@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADVERSARIES,
   ERAS,
+  MAX_ADVERSARY_STRENGTH,
+  MIN_ADVERSARY_STRENGTH,
   REQUIRED_SPIRITS_PER_ERA,
   REQUIRED_TESTIMONIES_PER_SPIRIT,
   ROSTER,
   SOURCES,
   SPIRITS,
+  TIMELINE_END_YEAR,
+  TIMELINE_START_YEAR,
   getSpiritsByEra,
   seedToNumber,
   selectSpirits,
+  validateAdversaries,
   validateRoster,
+  type Adversary,
   type Era,
   type Spirit,
 } from '../../src/TheRisingContent';
@@ -26,6 +33,16 @@ function mutableRoster(): MutableRoster {
 }
 
 function errorCodes(result: ReturnType<typeof validateRoster>): string[] {
+  return result.errors.map((error) => error.code);
+}
+
+type MutableAdversary = DeepMutable<Adversary>;
+
+function mutableAdversaries(): MutableAdversary[] {
+  return JSON.parse(JSON.stringify(ADVERSARIES)) as MutableAdversary[];
+}
+
+function adversaryErrorCodes(result: ReturnType<typeof validateAdversaries>): string[] {
   return result.errors.map((error) => error.code);
 }
 
@@ -282,5 +299,187 @@ describe('TheRisingContent — deterministic roster loading (AC3, AC5)', () => {
     expect(Number.isInteger(seedToNumber('rising-1916'))).toBe(true);
     expect(seedToNumber(42)).toBe(42);
     expect(seedToNumber(42.9)).toBe(42);
+  });
+});
+
+describe('TheRisingContent — adversary deck completeness (AC1–AC4)', () => {
+  it('exports one adversary per spirit, matching era for era', () => {
+    expect(ADVERSARIES).toHaveLength(SPIRITS.length);
+    const spiritsPerEra = new Map<string, number>();
+    for (const spirit of SPIRITS) {
+      spiritsPerEra.set(spirit.eraId, (spiritsPerEra.get(spirit.eraId) ?? 0) + 1);
+    }
+    const adversariesPerEra = new Map<string, number>();
+    for (const adversary of ADVERSARIES) {
+      adversariesPerEra.set(adversary.eraId, (adversariesPerEra.get(adversary.eraId) ?? 0) + 1);
+    }
+    expect([...adversariesPerEra.entries()].sort()).toEqual([...spiritsPerEra.entries()].sort());
+  });
+
+  it('gives every adversary a name, common name, summary and paired counter', () => {
+    for (const adversary of ADVERSARIES) {
+      expect(adversary.id.length, `id for "${adversary.name}"`).toBeGreaterThan(0);
+      expect(adversary.name.trim(), `name for "${adversary.id}"`).not.toBe('');
+      expect(adversary.commonName.trim(), `common name for "${adversary.id}"`).not.toBe('');
+      expect(adversary.summary.trim(), `summary for "${adversary.id}"`).not.toBe('');
+      expect(adversary.counterSpiritId.trim(), `counter for "${adversary.id}"`).not.toBe('');
+    }
+  });
+
+  it('keeps every date range inside the 1169–1916 timeline', () => {
+    for (const adversary of ADVERSARIES) {
+      expect(adversary.dateRange.from, `from for "${adversary.id}"`).toBeGreaterThanOrEqual(
+        TIMELINE_START_YEAR,
+      );
+      expect(adversary.dateRange.to, `to for "${adversary.id}"`).toBeLessThanOrEqual(TIMELINE_END_YEAR);
+      expect(adversary.dateRange.from, `from ≤ to for "${adversary.id}"`).toBeLessThanOrEqual(
+        adversary.dateRange.to,
+      );
+      expect(adversary.dateRange.label.trim(), `label for "${adversary.id}"`).not.toBe('');
+    }
+  });
+
+  it('keeps every strength within the declared bounds', () => {
+    for (const adversary of ADVERSARIES) {
+      expect(adversary.strength, `strength for "${adversary.id}"`).toBeGreaterThanOrEqual(
+        MIN_ADVERSARY_STRENGTH,
+      );
+      expect(adversary.strength, `strength for "${adversary.id}"`).toBeLessThanOrEqual(
+        MAX_ADVERSARY_STRENGTH,
+      );
+      expect(Number.isInteger(adversary.strength), `integer strength for "${adversary.id}"`).toBe(true);
+    }
+  });
+});
+
+describe('TheRisingContent — adversary bijection and sources (AC3, AC4)', () => {
+  it('pairs every spirit with exactly one adversary', () => {
+    const counters = ADVERSARIES.map((adversary) => adversary.counterSpiritId);
+    expect(new Set(counters).size).toBe(ADVERSARIES.length);
+    const spiritIds = new Set(SPIRITS.map((spirit) => spirit.id));
+    for (const counter of counters) {
+      expect(spiritIds.has(counter), `counter "${counter}" must be a spirit`).toBe(true);
+    }
+    for (const spirit of SPIRITS) {
+      expect(counters.filter((counter) => counter === spirit.id)).toHaveLength(1);
+    }
+  });
+
+  it('overlaps each adversary with its canonical counter spirit', () => {
+    const byId = new Map(SPIRITS.map((spirit) => [spirit.id, spirit]));
+    for (const adversary of ADVERSARIES) {
+      const spirit = byId.get(adversary.counterSpiritId);
+      expect(spirit, `counter spirit for "${adversary.id}"`).toBeDefined();
+      const overlaps =
+        adversary.dateRange.from <= spirit!.dateRange.to && spirit!.dateRange.from <= adversary.dateRange.to;
+      expect(overlaps, `"${adversary.id}" must overlap "${adversary.counterSpiritId}"`).toBe(true);
+    }
+  });
+
+  it('resolves every adversary primary reference', () => {
+    for (const adversary of ADVERSARIES) {
+      expect(SOURCES[adversary.primaryReference.id], `source for "${adversary.id}"`).toBeDefined();
+    }
+  });
+
+  it('passes its own validator with no errors', () => {
+    const result = validateAdversaries(ADVERSARIES, SPIRITS, SOURCES);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe('TheRisingContent — adversary validation failures (AC5, AC6)', () => {
+  it('flags duplicate adversary ids', () => {
+    const deck = mutableAdversaries();
+    deck[1].id = deck[0].id;
+    expect(adversaryErrorCodes(validateAdversaries(deck, SPIRITS, SOURCES))).toContain('duplicate-id');
+  });
+
+  it('flags an unknown era', () => {
+    const deck = mutableAdversaries();
+    deck[0].eraId = 'no-such-era';
+    expect(adversaryErrorCodes(validateAdversaries(deck, SPIRITS, SOURCES))).toContain('unknown-era');
+  });
+
+  it('flags a missing or unknown primary reference', () => {
+    const missing = mutableAdversaries();
+    missing[0].primaryReference = { id: '' };
+    expect(adversaryErrorCodes(validateAdversaries(missing, SPIRITS, SOURCES))).toContain(
+      'missing-primary-reference',
+    );
+
+    const unknown = mutableAdversaries();
+    unknown[0].primaryReference = { id: 'not-a-source' };
+    expect(adversaryErrorCodes(validateAdversaries(unknown, SPIRITS, SOURCES))).toContain('unknown-source');
+  });
+
+  it('flags an out-of-range strength', () => {
+    const tooStrong = mutableAdversaries();
+    Object.assign(tooStrong[0], { strength: MAX_ADVERSARY_STRENGTH + 1 });
+    expect(adversaryErrorCodes(validateAdversaries(tooStrong, SPIRITS, SOURCES))).toContain(
+      'invalid-strength',
+    );
+
+    const tooWeak = mutableAdversaries();
+    Object.assign(tooWeak[0], { strength: MIN_ADVERSARY_STRENGTH - 1 });
+    expect(adversaryErrorCodes(validateAdversaries(tooWeak, SPIRITS, SOURCES))).toContain('invalid-strength');
+  });
+
+  it('flags a date range outside the timeline', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1100, to: 1200, label: '1100–1200' };
+    expect(adversaryErrorCodes(validateAdversaries(deck, SPIRITS, SOURCES))).toContain('date-out-of-range');
+  });
+
+  it('flags an inverted date range', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1200, to: 1100, label: '1200–1100' };
+    expect(adversaryErrorCodes(validateAdversaries(deck, SPIRITS, SOURCES))).toContain('invalid-date-range');
+  });
+
+  it('flags an empty name or summary', () => {
+    const emptyName = mutableAdversaries();
+    emptyName[0].name = '   ';
+    expect(adversaryErrorCodes(validateAdversaries(emptyName, SPIRITS, SOURCES))).toContain('empty-name');
+
+    const emptySummary = mutableAdversaries();
+    emptySummary[0].summary = '   ';
+    expect(adversaryErrorCodes(validateAdversaries(emptySummary, SPIRITS, SOURCES))).toContain(
+      'empty-summary',
+    );
+  });
+
+  it('flags a missing or unknown counter spirit', () => {
+    const missing = mutableAdversaries();
+    missing[0].counterSpiritId = '';
+    expect(adversaryErrorCodes(validateAdversaries(missing, SPIRITS, SOURCES))).toContain(
+      'missing-counter-spirit',
+    );
+
+    const unknown = mutableAdversaries();
+    unknown[0].counterSpiritId = 'not-a-spirit';
+    expect(adversaryErrorCodes(validateAdversaries(unknown, SPIRITS, SOURCES))).toContain(
+      'unknown-counter-spirit',
+    );
+  });
+
+  it('flags a non-bijective counter mapping (duplicate and unpaired)', () => {
+    const duplicate = mutableAdversaries();
+    duplicate[1].counterSpiritId = duplicate[0].counterSpiritId;
+    const duplicateCodes = adversaryErrorCodes(validateAdversaries(duplicate, SPIRITS, SOURCES));
+    expect(duplicateCodes).toContain('duplicate-counter-spirit');
+    expect(duplicateCodes).toContain('unpaired-spirit');
+
+    const shortDeck = mutableAdversaries();
+    const removed = shortDeck.pop()!;
+    expect(removed.id.length).toBeGreaterThan(0);
+    expect(adversaryErrorCodes(validateAdversaries(shortDeck, SPIRITS, SOURCES))).toContain('unpaired-spirit');
+  });
+
+  it('flags an empty deck', () => {
+    const result = validateAdversaries([], SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(adversaryErrorCodes(result)).toContain('empty-deck');
   });
 });

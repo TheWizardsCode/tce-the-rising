@@ -9,9 +9,12 @@
  *
  * Everything here is data plus pure validation/selection helpers:
  * - {@link ROSTER} is the shipped roster.
+ * - {@link ADVERSARIES} is the shipped adversary deck (mirrored from
+ *   `src/data/adversaries.json`), paired 1:1 with the spirits.
  * - {@link SOURCES} is the structured citation table (mirrored from
  *   `src/data/sources.json`).
- * - {@link validateRoster} enforces the content contract.
+ * - {@link validateRoster} and {@link validateAdversaries} enforce the content
+ *   contracts.
  * - {@link selectSpirits} performs the seeded, reproducible subset draw used
  *   by demo and headless runs.
  *
@@ -21,12 +24,25 @@
 import { createSeededRng } from '@core-engine/SeededRng';
 import { shuffleArray } from '@card-system';
 import sourcesJson from './data/sources.json';
+import adversariesJson from './data/adversaries.json';
 
 /** Minimum number of spirit cards every era chapter must define. */
 export const REQUIRED_SPIRITS_PER_ERA = 3;
 
 /** Minimum number of testimonies every spirit card must define. */
 export const REQUIRED_TESTIMONIES_PER_SPIRIT = 3;
+
+/** Earliest year of the game's historical timeline (the Norman landings). */
+export const TIMELINE_START_YEAR = 1169;
+
+/** Latest year of the game's historical timeline (the Easter Rising). */
+export const TIMELINE_END_YEAR = 1916;
+
+/** Weakest admissible adversary strength. */
+export const MIN_ADVERSARY_STRENGTH = 1;
+
+/** Strongest admissible adversary strength. */
+export const MAX_ADVERSARY_STRENGTH = 3;
 
 /** The kinds of published source the game accepts for attribution. */
 export type SourceKind = 'book' | 'paper' | 'archive';
@@ -124,6 +140,38 @@ export interface Roster {
   readonly spirits: readonly Spirit[];
 }
 
+/** An adversary's strength on a three-point scale (weak → strong). */
+export type AdversaryStrength = 1 | 2 | 3;
+
+/**
+ * An adversary card: a historical counterpart drawn from the same 1169–1916
+ * timeline as the spirits and paired 1:1 with the spirit that canonically
+ * counters it.
+ */
+export interface Adversary {
+  /** Stable identifier (unique across the deck). */
+  readonly id: string;
+  /** Full name as used on the card face. */
+  readonly name: string;
+  /** Common or anglicised name. */
+  readonly commonName: string;
+  /** The era chapter this adversary belongs to. */
+  readonly eraId: string;
+  /** Documented date range, within the 1169–1916 timeline. */
+  readonly dateRange: DateRange;
+  /** Adversary strength (1 = weak, 3 = strong) driving the VP model. */
+  readonly strength: AdversaryStrength;
+  /** One-line description shown on the adversary card. */
+  readonly summary: string;
+  /** The spirit id that canonically counters this adversary (1:1 pairing). */
+  readonly counterSpiritId: string;
+  /** The adversary's primary historical reference. */
+  readonly primaryReference: SourceRef;
+}
+
+/** The full adversary deck in authored (pre-shuffle) order. */
+export type AdversaryDeck = readonly Adversary[];
+
 /** A deterministic seed: an integer or a string hashed to one. */
 export type Seed = number | string;
 
@@ -157,6 +205,38 @@ export interface RosterValidationError {
 export interface RosterValidationResult {
   readonly ok: boolean;
   readonly errors: readonly RosterValidationError[];
+}
+
+/** Machine-readable adversary validation failure codes. */
+export type AdversaryErrorCode =
+  | 'empty-deck'
+  | 'duplicate-id'
+  | 'empty-name'
+  | 'empty-summary'
+  | 'invalid-date-range'
+  | 'date-out-of-range'
+  | 'unknown-era'
+  | 'missing-primary-reference'
+  | 'unknown-source'
+  | 'invalid-strength'
+  | 'missing-counter-spirit'
+  | 'unknown-counter-spirit'
+  | 'duplicate-counter-spirit'
+  | 'unpaired-spirit';
+
+/** A single adversary validation failure. */
+export interface AdversaryValidationError {
+  readonly code: AdversaryErrorCode;
+  readonly message: string;
+  readonly adversaryId?: string;
+  readonly spiritId?: string;
+  readonly eraId?: string;
+}
+
+/** The result of {@link validateAdversaries}. */
+export interface AdversaryValidationResult {
+  readonly ok: boolean;
+  readonly errors: readonly AdversaryValidationError[];
 }
 
 /** The structured source table, keyed by source id. */
@@ -892,6 +972,15 @@ export const SPIRITS: readonly Spirit[] = [
   },
 ];
 
+/**
+ * The shipped adversary deck (mirrored from `src/data/adversaries.json`).
+ *
+ * One card per spirit (a strict 1:1 pairing), grouped across the same seven
+ * era chapters. The authored order here is stable; gameplay order is produced
+ * later by the seeded shuffle.
+ */
+export const ADVERSARIES: AdversaryDeck = adversariesJson as unknown as AdversaryDeck;
+
 /** The shipped roster: {@link ERAS} plus {@link SPIRITS}. */
 export const ROSTER: Roster = { eras: ERAS, spirits: SPIRITS };
 
@@ -1074,6 +1163,169 @@ export function validateRoster(
         );
       }
       previousFrom = spirit.dateRange.from;
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+function pushAdversaryError(
+  errors: AdversaryValidationError[],
+  code: AdversaryErrorCode,
+  message: string,
+  extra?: { adversaryId?: string; spiritId?: string; eraId?: string },
+): void {
+  errors.push({ code, message, ...extra });
+}
+
+/**
+ * Validate an adversary deck against the content contract.
+ *
+ * Enforces: a non-empty deck of unique ids; non-empty names and summaries; a
+ * valid date range within {@link TIMELINE_START_YEAR}–{@link TIMELINE_END_YEAR};
+ * adversaries bound to a known era; a resolvable primary reference; a strength
+ * in {@link MIN_ADVERSARY_STRENGTH}–{@link MAX_ADVERSARY_STRENGTH}; and a
+ * `counterSpiritId` mapping that is a strict bijection onto the supplied
+ * spirits (every adversary pairs a distinct spirit, and every spirit is the
+ * canonical counter for exactly one adversary).
+ *
+ * @param deck    The deck to validate (defaults to {@link ADVERSARIES}).
+ * @param spirits The spirit roster that defines the valid ids and eras
+ *                (defaults to {@link SPIRITS}).
+ * @param sources The source table to resolve references against (defaults to
+ *                {@link SOURCES}).
+ * @returns `{ ok, errors }` — `ok` is true only when `errors` is empty.
+ */
+export function validateAdversaries(
+  deck: AdversaryDeck = ADVERSARIES,
+  spirits: readonly Spirit[] = SPIRITS,
+  sources: Readonly<Record<string, Source>> = SOURCES,
+): AdversaryValidationResult {
+  const errors: AdversaryValidationError[] = [];
+
+  if (deck.length === 0) {
+    pushAdversaryError(errors, 'empty-deck', 'Adversary deck must define at least one card.');
+    return { ok: false, errors };
+  }
+
+  const spiritIds = new Set(spirits.map((spirit) => spirit.id));
+  const eraIds = new Set(spirits.map((spirit) => spirit.eraId));
+  const adversaryIds = new Set<string>();
+  const pairedSpirits = new Set<string>();
+
+  for (const adversary of deck) {
+    if (adversaryIds.has(adversary.id)) {
+      pushAdversaryError(errors, 'duplicate-id', `Duplicate adversary id "${adversary.id}".`, {
+        adversaryId: adversary.id,
+      });
+    }
+    adversaryIds.add(adversary.id);
+
+    if (!isNonEmpty(adversary.name)) {
+      pushAdversaryError(errors, 'empty-name', `Adversary "${adversary.id}" has an empty name.`, {
+        adversaryId: adversary.id,
+      });
+    }
+    if (!isNonEmpty(adversary.commonName)) {
+      pushAdversaryError(
+        errors,
+        'empty-name',
+        `Adversary "${adversary.id}" has an empty common name.`,
+        { adversaryId: adversary.id },
+      );
+    }
+    if (!isNonEmpty(adversary.summary)) {
+      pushAdversaryError(errors, 'empty-summary', `Adversary "${adversary.id}" has an empty summary.`, {
+        adversaryId: adversary.id,
+      });
+    }
+
+    const { from, to } = adversary.dateRange;
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from > to || !isNonEmpty(adversary.dateRange.label)) {
+      pushAdversaryError(
+        errors,
+        'invalid-date-range',
+        `Adversary "${adversary.id}" has an invalid date range (${from}–${to}).`,
+        { adversaryId: adversary.id },
+      );
+    } else if (from < TIMELINE_START_YEAR || to > TIMELINE_END_YEAR) {
+      pushAdversaryError(
+        errors,
+        'date-out-of-range',
+        `Adversary "${adversary.id}" date range (${from}–${to}) falls outside ${TIMELINE_START_YEAR}–${TIMELINE_END_YEAR}.`,
+        { adversaryId: adversary.id },
+      );
+    }
+
+    if (!eraIds.has(adversary.eraId)) {
+      pushAdversaryError(
+        errors,
+        'unknown-era',
+        `Adversary "${adversary.id}" references unknown era "${adversary.eraId}".`,
+        { adversaryId: adversary.id, eraId: adversary.eraId },
+      );
+    }
+
+    if (!isNonEmpty(adversary.primaryReference?.id)) {
+      pushAdversaryError(
+        errors,
+        'missing-primary-reference',
+        `Adversary "${adversary.id}" is missing a primary reference.`,
+        { adversaryId: adversary.id },
+      );
+    } else if (sources[adversary.primaryReference.id] === undefined) {
+      pushAdversaryError(
+        errors,
+        'unknown-source',
+        `Adversary "${adversary.id}" cites unknown source "${adversary.primaryReference.id}".`,
+        { adversaryId: adversary.id },
+      );
+    }
+
+    if (
+      !Number.isInteger(adversary.strength) ||
+      adversary.strength < MIN_ADVERSARY_STRENGTH ||
+      adversary.strength > MAX_ADVERSARY_STRENGTH
+    ) {
+      pushAdversaryError(
+        errors,
+        'invalid-strength',
+        `Adversary "${adversary.id}" has strength ${adversary.strength}; expected ${MIN_ADVERSARY_STRENGTH}–${MAX_ADVERSARY_STRENGTH}.`,
+        { adversaryId: adversary.id },
+      );
+    }
+
+    if (!isNonEmpty(adversary.counterSpiritId)) {
+      pushAdversaryError(
+        errors,
+        'missing-counter-spirit',
+        `Adversary "${adversary.id}" is missing a counter spirit.`,
+        { adversaryId: adversary.id },
+      );
+    } else if (!spiritIds.has(adversary.counterSpiritId)) {
+      pushAdversaryError(
+        errors,
+        'unknown-counter-spirit',
+        `Adversary "${adversary.id}" pairs with unknown spirit "${adversary.counterSpiritId}".`,
+        { adversaryId: adversary.id, spiritId: adversary.counterSpiritId },
+      );
+    } else if (pairedSpirits.has(adversary.counterSpiritId)) {
+      pushAdversaryError(
+        errors,
+        'duplicate-counter-spirit',
+        `Spirit "${adversary.counterSpiritId}" is the canonical counter for more than one adversary.`,
+        { adversaryId: adversary.id, spiritId: adversary.counterSpiritId },
+      );
+    } else {
+      pairedSpirits.add(adversary.counterSpiritId);
+    }
+  }
+
+  for (const spirit of spirits) {
+    if (!pairedSpirits.has(spirit.id)) {
+      pushAdversaryError(errors, 'unpaired-spirit', `Spirit "${spirit.id}" has no paired adversary.`, {
+        spiritId: spirit.id,
+      });
     }
   }
 
