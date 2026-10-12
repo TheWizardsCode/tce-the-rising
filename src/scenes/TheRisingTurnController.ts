@@ -11,13 +11,20 @@
  *   - **Hand click** (AC2) — selects a met spirit for placement and switches
  *     the UI into placing mode (selection lift via `HandView.setSelectionLift`).
  *   - **Timeline slot click** (AC3) — validates the placement through
- *     {@link canPlaceFromHand}, animates the card onto the timeline, awards
- *     Insight and advances the Rising clock; an illegal slot shakes the card.
+ *     {@link canPlaceFromHand}, animates the card onto the timeline and awards
+ *     Insight; the Rising clock holds until the adversary response closes the
+ *     round. An illegal slot shakes the card.
  *   - **Market → timeline drag** (AC4) — a drag-and-drop buy-and-place that
  *     runs the identical economy/scoring path as the click flow (never cheaper).
  *   - **Undo/redo** (AC5) — every committed placement is a
  *     {@link PlaceSpiritCommand} on an {@link UndoRedoManager}, so undo returns
- *     the spirit to hand (and rewinds the clock/Insight) and redo reinstates it.
+ *     the spirit to hand (and rewinds the placement/Insight, never the clock)
+ *     and redo reinstates it (re-entering the round loop).
+ *   - **Round loop** (F2) — once the spirit turn settles to `idle` the
+ *     controller notifies the scene ({@link RisingTurnControllerOptions.onSpiritTurnSettled}),
+ *     which auto-starts the adversary turn before the player responds. The
+ *     clock is advanced once per round by the pure `respondToAdversary`, and
+ *     the end-of-round checkpoint fires after that response.
  *   - **Adversary turn** (F4) — the adversary plays its next card to its own
  *     timeline, the player counters with a spirit or declines, both victory
  *     point totals update and the clock advances, all through the pure F2/F3
@@ -33,7 +40,7 @@
  */
 
 import Phaser from 'phaser';
-import { CompoundCommand, UndoRedoManager } from '@core-engine';
+import { UndoRedoManager } from '@core-engine';
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import { createDragDropManager, type DragDropManager } from '@ui';
 import {
@@ -60,12 +67,11 @@ import {
   conversationOptions,
   meetSpirit,
 } from '../TheRisingEconomy';
-import { completeTurn, type ClockAdvanceResult } from '../TheRisingClock';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit, type Testimony } from '../TheRisingContent';
 import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer } from './TheRisingRenderer';
 import type { TheRisingAnimator } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
-import { AdvanceClockCommand, PlaceSpiritCommand } from './TheRisingCommands';
+import { PlaceSpiritCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
@@ -131,8 +137,18 @@ export interface RisingTurnControllerOptions {
   readonly panel?: Phaser.GameObjects.Container | null;
   /** Called whenever the board reaches a settled state. */
   readonly onStateSettled?: (turn: number, phase: string) => void;
-  /** Called once a turn has fully completed (placement + clock advance). */
-  readonly onTurnCompleted?: (state: RisingState) => void;
+  /**
+   * Called after a spirit turn settles (the placement is committed and the
+   * phase returns to `idle`). The scene's round loop uses this to start the
+   * adversary turn before the player responds.
+   */
+  readonly onSpiritTurnSettled?: (state: RisingState) => void;
+  /**
+   * Called once a full round has completed — the player's adversary response
+   * has closed the round and advanced the clock. The scene uses this to
+   * autosave the end-of-round checkpoint.
+   */
+  readonly onRoundCompleted?: (state: RisingState) => void;
   /** Optional transcript recorder; every key action is recorded when present. */
   readonly transcript?: TheRisingTranscriptRecorder;
   /** Optional shared undo/redo manager (a fresh one is created by default). */
@@ -165,7 +181,8 @@ export class TheRisingTurnController {
   private readonly setState: (state: RisingState) => void;
   private readonly panel: Phaser.GameObjects.Container | null;
   private readonly onStateSettled?: (turn: number, phase: string) => void;
-  private readonly onTurnCompleted?: (state: RisingState) => void;
+  private readonly onSpiritTurnSettled?: (state: RisingState) => void;
+  private readonly onRoundCompleted?: (state: RisingState) => void;
   private readonly transcript: TheRisingTranscriptRecorder | null;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
@@ -184,7 +201,8 @@ export class TheRisingTurnController {
     this.setState = options.setState;
     this.panel = options.panel ?? null;
     this.onStateSettled = options.onStateSettled;
-    this.onTurnCompleted = options.onTurnCompleted;
+    this.onSpiritTurnSettled = options.onSpiritTurnSettled;
+    this.onRoundCompleted = options.onRoundCompleted;
     this.transcript = options.transcript ?? null;
     this.undoRedo = options.undoRedo ?? new UndoRedoManager();
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
@@ -487,8 +505,9 @@ export class TheRisingTurnController {
    * Place the selected hand card at a timeline slot.
    *
    * Validated through {@link canPlaceFromHand}; a legal placement animates the
-   * card, awards Insight and advances the clock; an illegal one shakes the
-   * card and leaves the timeline untouched.
+   * card, awards Insight and ends the spirit turn (the clock holds until the
+   * adversary response); an illegal one shakes the card and leaves the
+   * timeline untouched.
    */
   handleTimelineSlotClick(slotIndex: number): LegalityResult {
     const state = this.getState();
@@ -510,8 +529,9 @@ export class TheRisingTurnController {
   /**
    * Buy-and-place: drag a Spirit Row card directly onto a timeline slot.
    *
-   * Runs the identical meet → converse → place → clock path as the click
-   * flow, so the drag is priced identically (never cheaper).
+   * Runs the identical meet → converse → place → end-spirit-turn path as the
+   * click flow (the clock still holds until the adversary response), so the
+   * drag is priced identically (never cheaper).
    */
   handleMarketDrop(spiritId: string, slotIndex: number): LegalityResult {
     const state = this.getState();
@@ -552,8 +572,8 @@ export class TheRisingTurnController {
       this.rejectSpirit(spiritId);
       return placed.result;
     }
-    const completed = completeTurn(placed.state);
-    const after = completed.result.legal ? completed.state : placed.state;
+    const ended = transition(placed.state, { type: 'end-turn' });
+    const after = ended.result.legal ? ended.state : placed.state;
 
     this.transcript?.recordSpiritMet(state.turn, spirit.id, spirit.name, met.cost, met.state.memory);
     this.transcript?.recordQuestionChosen(
@@ -564,18 +584,16 @@ export class TheRisingTurnController {
       choice.testimony?.question ?? '',
       choice.insightAwarded,
     );
-    this.commitTurn(state, placed.state, after, spirit.id, placed.score, source, completed.clock);
-    this.selectedHandIndex = null;
-    this.uiPhase = 'idle';
+    this.commitTurn(state, placed.state, after, spirit.id, placed.score, source);
     return legalAction();
   }
 
   /**
    * Place a dragged hand card at a timeline slot.
    *
-   * The hand card is already met, so only the placement (and the clock) apply
-   * — the drag is the same placement the click flow performs, and the same
-   * pricing (no extra Memory).
+   * The hand card is already met, so only the placement applies — the drag is
+   * the same placement the click flow performs, and the same pricing (no
+   * extra Memory). The clock holds until the adversary response.
    */
   handleHandDrop(handIndex: number, slotIndex: number): LegalityResult {
     const state = this.getState();
@@ -652,6 +670,10 @@ export class TheRisingTurnController {
     this.applyState(result.state);
     this.popAdversaryResponseFeedback(result);
     this.recordAdversaryResponse(turn, result);
+    // The round is complete: autosave the checkpoint and finalize the
+    // session when the response has driven the clock to its final year.
+    this.onRoundCompleted?.(result.state);
+    this.maybeRecordGameEnd(result.state);
     return result;
   }
 
@@ -782,10 +804,10 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Validate and commit a placement, then close the turn (advance the clock).
+   * Validate and commit a placement, then end the spirit turn.
    *
    * The placement is wrapped in a {@link PlaceSpiritCommand} so it participates
-   * in the undo/redo history.
+   * in the undo/redo history (the clock is not part of the command).
    */
   private commitPlacement(
     spirit: Spirit,
@@ -814,20 +836,19 @@ export class TheRisingTurnController {
       this.rejectSpirit(spirit.id);
       return placed.result;
     }
-    const completed = completeTurn(placed.state);
-    const after = completed.result.legal ? completed.state : placed.state;
+    const ended = transition(placed.state, { type: 'end-turn' });
+    const after = ended.result.legal ? ended.state : placed.state;
 
-    this.commitTurn(state, placed.state, after, spirit.id, placed.score, source, completed.clock);
-    this.selectedHandIndex = null;
-    this.uiPhase = 'idle';
+    this.commitTurn(state, placed.state, after, spirit.id, placed.score, source);
     return legalAction();
   }
 
   /**
-   * Commit a completed turn: the placement and the clock advance are one
-   * {@link CompoundCommand} (one undo step). Records the transcript events,
-   * plays the Insight/clock feedback, notifies the checkpoint hook and checks
-   * for a session end.
+   * Commit a spirit turn: the placement is the single undo step (a
+   * {@link PlaceSpiritCommand}). Records the transcript events, plays the
+   * Insight feedback, then notifies the scene's round loop so the adversary
+   * turn can start before the player responds. The clock does **not** move
+   * here — the pure `respondToAdversary` advances it once when the round ends.
    */
   private commitTurn(
     before: RisingState,
@@ -836,18 +857,16 @@ export class TheRisingTurnController {
     spiritId: string,
     score: PlacementScore,
     source: { x: number; y: number } | undefined,
-    clock: ClockAdvanceResult | null,
   ): void {
     const turn = before.turn;
     const slotIndex = placed.timeline.findIndex((entry) => entry.spiritId === spiritId);
 
-    this.undoRedo.execute(new CompoundCommand(
-      [
-        new PlaceSpiritCommand(this, before, placed, spiritId, source),
-        new AdvanceClockCommand(this, placed, after),
-      ],
-      `Play turn ${turn + 1}: ${spiritId}`,
-    ));
+    // Clear the hand selection before the command repaints the board, so the
+    // re-apply-selection pass does not resurrect a placed card.
+    this.selectedHandIndex = null;
+    this.uiPhase = 'idle';
+
+    this.undoRedo.execute(new PlaceSpiritCommand(this, before, after, spiritId, source));
 
     this.transcript?.recordPlacementAttempted(turn, spiritId, slotIndex, true);
     this.transcript?.recordInsightAwarded(
@@ -859,9 +878,6 @@ export class TheRisingTurnController {
       placed.insight,
       score.completedEraId,
     );
-    if (clock) {
-      this.transcript?.recordClockAdvanced(turn, clock.previousYear, clock.newYear, clock.step);
-    }
 
     const sprite = this.renderer.findSpiritSprite('timeline', spiritId);
     if (sprite) {
@@ -870,15 +886,8 @@ export class TheRisingTurnController {
         y: sprite.y - RISING_CARD_H / 2 - 12,
       });
     }
-    if (clock) {
-      this.animator.popClockAdvance(clock.newYear, {
-        x: this.renderer.clockText.x,
-        y: this.renderer.clockText.y + 18,
-      });
-    }
 
-    this.onTurnCompleted?.(after);
-    this.maybeRecordGameEnd(after);
+    this.onSpiritTurnSettled?.(after);
   }
 
   /** Record and finalize the transcript when a turn ends the session. */
@@ -906,6 +915,10 @@ export class TheRisingTurnController {
   redo(): boolean {
     if (!this.undoRedo.canRedo()) return false;
     this.undoRedo.redo();
+    // A redone placement ends the spirit turn, so re-enter the round loop.
+    if (this.getState().phase === 'idle') {
+      this.onSpiritTurnSettled?.(this.getState());
+    }
     return true;
   }
 

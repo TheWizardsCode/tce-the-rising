@@ -193,7 +193,8 @@ export class TheRisingScene extends CardGameScene {
       panel: this.hudContainer,
       transcript: this.transcriptRecorder,
       onStateSettled: (turn) => this.emitStateSettled(turn, 'playing'),
-      onTurnCompleted: (state) => this.onTurnCompleted(state),
+      onSpiritTurnSettled: () => this.autoStartAdversaryTurn(),
+      onRoundCompleted: (state) => this.onRoundCompleted(state),
     });
     this.turnController.attach();
 
@@ -267,12 +268,29 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * End-of-turn hook: autosave a checkpoint so a session can be resumed.
+   * The round loop: after a spirit turn settles to `idle`, the adversary
+   * automatically plays its next card and awaits the player's response.
    *
-   * Storage is best-effort — a failure (or unavailable storage) never blocks
-   * play, and the checkpoint save is fire-and-forget.
+   * Skipped in replay mode and when the adversary deck is exhausted. The
+   * auto-start is idempotent — `startAdversaryTurn` is only legal from the
+   * `idle` phase, so a repeated call leaves the active round untouched.
    */
-  private onTurnCompleted(state: RisingState): void {
+  private autoStartAdversaryTurn(): void {
+    if (this.replayMode) return;
+    const state = this.risingState;
+    if (state.phase !== 'idle' || state.adversaryDeck.length === 0) return;
+    this.turnController.startAdversaryTurn();
+  }
+
+  /**
+   * End-of-round hook: autosave a checkpoint so a session can be resumed.
+   *
+   * Fires once per round, after the player's adversary response closes it
+   * (never after the spirit placement). Storage is best-effort — a failure
+   * (or unavailable storage) never blocks play, and the checkpoint save is
+   * fire-and-forget.
+   */
+  private onRoundCompleted(state: RisingState): void {
     void saveTurnCheckpoint(this.saveStore, state).catch(() => {
       // A failed checkpoint save must never interrupt play.
     });

@@ -198,7 +198,7 @@ describe('TheRisingScene interaction (F5)', () => {
 
   // ── AC3: Timeline placement ─────────────────────────────
 
-  it('AC3 — a legal placement awards Insight, advances the clock and commits the card', async () => {
+  it('AC3 — a legal placement awards Insight, holds the clock and commits the card', async () => {
     const scene = await bootScene();
     const state = sessionState({ hand: [EARLIEST], spiritRow: [MIDDLE, LATEST], phase: 'placing', activeSpiritId: EARLIEST, insight: 0 });
     setState(scene, state);
@@ -210,7 +210,7 @@ describe('TheRisingScene interaction (F5)', () => {
     expect(result.legal).toBe(true);
     expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
     expect(scene.risingState.insight).toBeGreaterThan(0);
-    expect(scene.risingState.clock).toBeGreaterThan(clockBefore);
+    expect(scene.risingState.clock).toBe(clockBefore);
     expect(scene.turnController.selectedHandIndex).toBeNull();
   });
 
@@ -622,14 +622,16 @@ describe('TheRisingScene interaction (F5)', () => {
   // expected-failure (the analogue of pytest's `xfail(strict)`). The suite
   // stays green while the red spec is pinned; when the behaviour lands the
   // marker must be removed as the spec flips to passing:
-  //   F2 → AC1 (auto-start) / AC2 (clock relocation)
-  //   F3 → AC3 (drag-to-counter) / AC4 (click-to-decline)
-  //   F4 → AC5 (VP-race end at 1916)
+  //   F2 → AC1 (auto-start) / AC2 (clock relocation) / AC5 (round-completion
+  //        hook now fires on the response, so the VP-race end is reached);
+  //   F3 → AC3 (drag-to-counter) / AC4 (click-to-decline);
+  //   F4 → retires the legacy `evaluateOutcome` path (outcome recorded as the
+  //        VP race) without changing these specs.
 
   describe('round loop (F1 red specs)', () => {
     const BAND = clockBandYearsForDifficulty('normal');
 
-    it.fails('AC1 — completing a spirit turn auto-starts the adversary turn before any response', async () => {
+    it('AC1 — completing a spirit turn auto-starts the adversary turn before any response', async () => {
       const scene = await bootScene();
       setState(scene, sessionState({
         hand: [EARLIEST],
@@ -651,7 +653,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.activeAdversaryId).toBe(ADVERSARY.id);
     });
 
-    it.fails('AC2 — placement holds the clock; the adversary response advances it one decade-band', async () => {
+    it('AC2 — placement holds the clock; the adversary response advances it one decade-band', async () => {
       const scene = await bootScene();
       setState(scene, sessionState({
         hand: [EARLIEST],
@@ -722,7 +724,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.adversaryVp).toBe(adversaryBefore);
     });
 
-    it.fails('AC5 — a full interactive round drives the VP race to an end at 1916', async () => {
+    it('AC5 — a full interactive round drives the VP race to an end at 1916', async () => {
       const scene = await bootScene();
       setState(scene, sessionState({
         hand: [EARLIEST],
@@ -749,6 +751,105 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(transcript.results).not.toBeNull();
       expect(transcript.results?.vpOutcome).toBe('won');
       expect(transcript.events[transcript.events.length - 1]?.type).toBe('game-end');
+    });
+  });
+
+  // ── F2: Round loop and clock relocation (RISE-0MV5DTRN60016X1W) ──
+
+  describe('round loop and clock relocation (F2)', () => {
+    const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+
+    /** A normal session staged for a single placement with a one-card deck. */
+    function stagedRound(overrides: Partial<RisingState> = {}): RisingState {
+      return sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [ADVERSARY.id],
+        ...overrides,
+      });
+    }
+
+    it('F2 — a placement holds the clock and its undo never rewinds it', async () => {
+      const scene = await bootScene();
+      setState(scene, stagedRound());
+
+      const clockBefore = scene.risingState.clock;
+      scene.turnController.handleHandCardClick(0);
+      expect(scene.turnController.handleTimelineSlotClick(0).legal).toBe(true);
+
+      // The placement committed but the clock has not moved.
+      expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
+      expect(scene.risingState.clock).toBe(clockBefore);
+
+      // Undo reverses the placement only; the clock is untouched.
+      expect(scene.turnController.undo()).toBe(true);
+      expect(scene.risingState.timeline).toHaveLength(0);
+      expect(scene.risingState.clock).toBe(clockBefore);
+
+      // Redo reinstates the placement; the clock still has not moved.
+      expect(scene.turnController.redo()).toBe(true);
+      expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
+      expect(scene.risingState.clock).toBe(clockBefore);
+    });
+
+    it('F2 — the end-of-round checkpoint autosave fires after the response, not the placement', async () => {
+      const scene = await bootScene();
+      const save = vi
+        .spyOn(scene.saveStore, 'saveRunCheckpoint')
+        .mockResolvedValue(undefined);
+      setState(scene, stagedRound());
+
+      scene.turnController.handleHandCardClick(0);
+      scene.turnController.handleTimelineSlotClick(0);
+      expect(save).not.toHaveBeenCalled();
+
+      const response = scene.turnController.declineAdversary();
+      expect(response.result.legal).toBe(true);
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it('F2 — the round loop starts the adversary turn exactly once per round', async () => {
+      const scene = await bootScene();
+      setState(scene, stagedRound());
+
+      scene.turnController.handleHandCardClick(0);
+      scene.turnController.handleTimelineSlotClick(0);
+
+      expect(scene.risingState.phase).toBe('adversary-turn');
+      expect(scene.risingState.adversaryTimeline).toEqual([ADVERSARY.id]);
+
+      // A second start is illegal from the adversary-turn phase, so the round
+      // does not gain another adversary card.
+      const again = scene.turnController.startAdversaryTurn();
+      expect(again.result.legal).toBe(false);
+      expect(scene.risingState.adversaryTimeline).toEqual([ADVERSARY.id]);
+    });
+
+    it('F2 — the round loop is skipped when the adversary deck is exhausted', async () => {
+      const scene = await bootScene();
+      setState(scene, stagedRound({ adversaryDeck: [] }));
+
+      scene.turnController.handleHandCardClick(0);
+      scene.turnController.handleTimelineSlotClick(0);
+
+      // The spirit turn still settles, but no adversary turn starts.
+      expect(scene.risingState.phase).toBe('idle');
+      expect(scene.risingState.adversaryTimeline).toEqual([]);
+      expect(scene.risingState.adversaryVp).toBe(0);
+    });
+
+    it('F2 — the round loop is skipped in replay mode', async () => {
+      const scene = await bootScene();
+      (scene as unknown as { replayMode: boolean }).replayMode = true;
+      setState(scene, stagedRound());
+
+      scene.turnController.handleHandCardClick(0);
+      scene.turnController.handleTimelineSlotClick(0);
+
+      expect(scene.risingState.phase).toBe('idle');
+      expect(scene.risingState.adversaryTimeline).toEqual([]);
     });
   });
 });
