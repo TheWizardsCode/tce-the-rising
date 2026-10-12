@@ -9,10 +9,12 @@
  * Memory economy, the hand/timeline contents, the UI phase and the undo/redo
  * history — not the shape of the implementation.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
+import { SaveLoadStore } from '@core-engine';
+import { clearTurnCheckpoint, loadTurnCheckpoint, saveTurnCheckpoint, THERISING_RUN_SLOT } from '../../src/TheRisingSaveLoad';
 import { createInitialState, RISING_FINAL_YEAR, RISING_START_YEAR, type RisingState } from '../../src/TheRisingState';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { PAIR_COUNTER_BONUS, dateRangesOverlap } from '../../src/TheRisingRules';
@@ -48,12 +50,18 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
 describe('TheRisingScene interaction (F5)', () => {
   let game: Phaser.Game | null = null;
 
-  afterEach(() => {
+  beforeEach(async () => {
+    // Keep the shared run checkpoint isolated between tests.
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
     if (game) game.destroy(true, false);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
     vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
   });
 
   async function bootScene(): Promise<TheRisingScene> {
@@ -1215,6 +1223,236 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.insight).toBeGreaterThan(insightBefore);
       // The clock still holds until the adversary response.
       expect(scene.risingState.clock).toBe(RISING_START_YEAR);
+    });
+  });
+
+  // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ──
+  //
+  // RED by design. The autosave/resume behaviour these specs pin is delivered
+  // by the follow-up items, so each new spec is marked `it.fails` — Vitest's
+  // strict expected-failure (the analogue of pytest's `xfail(strict)`). The
+  // suite stays green while the red specs are pinned; when the behaviour lands
+  // the marker must be removed and the spec flipped to a normal `it`:
+  //   F2 (RISE-0MV5QR3B8000GCLT) → the save-on-every-action hook
+  //   F3 (RISE-0MV5QR3G4001C4D3) → the resume overlay + startSession restore
+  //   F4 (RISE-0MV5QR3RS003NDE1) → the clear-on-game-end hook
+  //
+  // The specs assert observable behaviour only: what lands on the single
+  // `THERISING_RUN_SLOT` slot, which overlay the start path offers, and the
+  // restored state after Resume / New Game.
+
+  describe('autosave and resume (F1 red specs)', () => {
+    const BAND = clockBandYearsForDifficulty('normal');
+    const CHECKPOINT_ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+
+    /** A resumable checkpoint: mid-session in the transient adversary-turn phase. */
+    function checkpointState(overrides: Partial<RisingState> = {}): RisingState {
+      return sessionState({
+        turn: 4,
+        clock: 1385,
+        phase: 'adversary-turn',
+        playerVp: 3,
+        adversaryVp: 2,
+        memory: 4,
+        insight: 6,
+        hand: [MIDDLE],
+        spiritRow: [LATEST],
+        adversaryDeck: [],
+        adversaryRow: [CHECKPOINT_ADVERSARY.id],
+        adversaryTimeline: [CHECKPOINT_ADVERSARY.id],
+        activeAdversaryId: CHECKPOINT_ADVERSARY.id,
+        ...overrides,
+      });
+    }
+
+    /**
+     * AC3 — seed a checkpoint into the shared run slot and then boot the real
+     * scene, so the resume path sees it during `create()`.
+     */
+    async function bootSceneWithCheckpoint(state: RisingState): Promise<TheRisingScene> {
+      await saveTurnCheckpoint(new SaveLoadStore(), state);
+      return bootScene();
+    }
+
+    /** The visible overlay text with the given label, or null. */
+    function overlayText(scene: TheRisingScene, label: string): Phaser.GameObjects.Text | null {
+      for (const child of scene.children.list) {
+        const text = child as Phaser.GameObjects.Text;
+        if (text && typeof text.text === 'string' && text.text === label) return text;
+      }
+      return null;
+    }
+
+    /** Poll for an overlay label to appear after the asynchronous resume check. */
+    async function waitForOverlay(
+      scene: TheRisingScene,
+      label: string,
+      timeoutMs = 2000,
+    ): Promise<Phaser.GameObjects.Text> {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        const found = overlayText(scene, label);
+        if (found) return found;
+        await sleep(50);
+      }
+      throw new Error(`Resume overlay "${label}" never appeared`);
+    }
+
+    // ── AC1: Save after every card action ───────────────────
+
+    it.fails('AC1 — autosaves after a spirit placement onto the run slot', async () => {
+      const scene = await bootScene();
+      const save = vi.spyOn(scene.saveStore, 'saveRunCheckpoint');
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [],
+      }));
+
+      scene.turnController.handleHandCardClick(0);
+      expect(scene.turnController.handleTimelineSlotClick(0).legal).toBe(true);
+      await sleep(50);
+
+      expect(save).toHaveBeenCalled();
+      const calls = save.mock.calls;
+      expect(calls[calls.length - 1][1]).toBe(THERISING_RUN_SLOT);
+      const restored = await loadTurnCheckpoint(scene.saveStore);
+      expect(restored?.turn).toBe(scene.risingState.turn);
+      expect(restored?.timeline).toEqual(scene.risingState.timeline);
+    });
+
+    it.fails('AC1 — autosaves after the adversary play and the player response', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({ hand: [COUNTER_SPIRIT.id], adversaryDeck: [ADVERSARY.id] }));
+      const save = vi.spyOn(scene.saveStore, 'saveRunCheckpoint');
+
+      expect(scene.turnController.startAdversaryTurn().result.legal).toBe(true);
+      await sleep(30);
+      expect(save.mock.calls.length).toBeGreaterThanOrEqual(1);
+
+      expect(scene.turnController.counterAdversary(COUNTER_SPIRIT.id).result.legal).toBe(true);
+      await sleep(30);
+      expect(save.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it.fails('AC1 — autosaves after undo and redo', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [],
+      }));
+      scene.turnController.handleHandCardClick(0);
+      expect(scene.turnController.handleTimelineSlotClick(0).legal).toBe(true);
+
+      const save = vi.spyOn(scene.saveStore, 'saveRunCheckpoint');
+      expect(scene.turnController.undo()).toBe(true);
+      await sleep(30);
+      expect(save.mock.calls.length).toBeGreaterThanOrEqual(1);
+
+      expect(scene.turnController.redo()).toBe(true);
+      await sleep(30);
+      expect(save.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it.fails('AC1 — a rejected checkpoint save never interrupts play (fire-and-forget)', async () => {
+      const scene = await bootScene();
+      const save = vi
+        .spyOn(scene.saveStore, 'saveRunCheckpoint')
+        .mockRejectedValue(new Error('quota exceeded'));
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [],
+      }));
+
+      scene.turnController.handleHandCardClick(0);
+      const placed = scene.turnController.handleTimelineSlotClick(0);
+      await sleep(50);
+
+      expect(save).toHaveBeenCalled();
+      expect(placed.legal).toBe(true);
+      expect(scene.risingState.timeline).toHaveLength(1);
+      expect(scene.turnController.uiPhase).toBe('idle');
+    });
+
+    // ── AC2: Resume prompt and decision paths ───────────────
+
+    it.fails('AC2 — a checkpoint offers Resume and New Game; Resume restores the session', async () => {
+      const seeded = checkpointState();
+      const scene = await bootSceneWithCheckpoint(seeded);
+
+      const resumeButton = await waitForOverlay(scene, '[ Resume ]');
+      expect(overlayText(scene, 'Resume Saved Game?')).not.toBeNull();
+      expect(overlayText(scene, '[ New Game ]')).not.toBeNull();
+
+      resumeButton.emit('pointerdown');
+      await sleep(300);
+
+      expect(scene.risingState.turn).toBe(seeded.turn);
+      expect(scene.risingState.clock).toBe(seeded.clock);
+      expect(scene.risingState.phase).toBe(seeded.phase);
+      expect(scene.risingState.playerVp).toBe(seeded.playerVp);
+      expect(scene.risingState.adversaryVp).toBe(seeded.adversaryVp);
+      expect(scene.risingState.hand).toEqual(seeded.hand);
+      expect(scene.risingState.spiritRow).toEqual(seeded.spiritRow);
+      expect(scene.risingState.adversaryTimeline).toEqual(seeded.adversaryTimeline);
+      expect(scene.risingState.adversaryRow).toEqual(seeded.adversaryRow);
+    });
+
+    it.fails('AC2/AC3 — New Game clears the checkpoint and starts a fresh session', async () => {
+      const scene = await bootSceneWithCheckpoint(checkpointState());
+
+      const newGameButton = await waitForOverlay(scene, '[ New Game ]');
+      newGameButton.emit('pointerdown');
+      await sleep(300);
+
+      expect(await loadTurnCheckpoint(scene.saveStore)).toBeNull();
+      expect(scene.risingState.turn).toBe(0);
+      expect(scene.risingState.clock).toBe(RISING_START_YEAR);
+      expect(scene.risingState.timeline).toHaveLength(0);
+    });
+
+    it('AC2 — with no checkpoint the game starts fresh with no overlay', async () => {
+      const scene = await bootScene();
+      await sleep(300);
+
+      expect(overlayText(scene, 'Resume Saved Game?')).toBeNull();
+      expect(overlayText(scene, '[ Resume ]')).toBeNull();
+      expect(scene.risingState.turn).toBe(0);
+      expect(scene.risingState.clock).toBe(RISING_START_YEAR);
+    });
+
+    // ── AC4: Unfinished games only ──────────────────────────
+
+    it.fails('AC4 — the checkpoint is cleared when the clock reaches 1916', async () => {
+      const scene = await bootScene();
+      const nearEnd = sessionState({
+        clock: RISING_FINAL_YEAR - BAND,
+        playerVp: 6,
+        adversaryVp: 1,
+        phase: 'adversary-turn',
+        activeAdversaryId: ADVERSARY.id,
+        adversaryRow: [ADVERSARY.id],
+        adversaryTimeline: [ADVERSARY.id],
+        adversaryDeck: [],
+      });
+      setState(scene, nearEnd);
+      // Simulate an autosaved checkpoint from the live session.
+      await saveTurnCheckpoint(scene.saveStore, nearEnd);
+      expect(await loadTurnCheckpoint(scene.saveStore)).not.toBeNull();
+
+      scene.turnController.declineAdversary();
+      await sleep(300);
+
+      expect(scene.risingState.clock).toBe(RISING_FINAL_YEAR);
+      expect(await loadTurnCheckpoint(scene.saveStore)).toBeNull();
     });
   });
 });

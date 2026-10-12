@@ -51,9 +51,12 @@ import {
 import {
   THERISING_RUN_SLOT,
   THERISING_SAVE_SCHEMA_VERSION,
+  checkAndResumeRisingSession,
   createTheRisingCheckpointManager,
   deserializeRisingStateVersioned,
   loadTurnCheckpoint,
+  requestRisingAutosave,
+  requestRisingClear,
   saveTurnCheckpoint,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
@@ -795,3 +798,159 @@ describe('The Rising — adversary transcript events (F5 AC3)', () => {
     });
   });
 });
+
+// ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ─────────
+//
+// RED by design. The autosave/resume behaviour these specs pin is delivered by
+// the follow-up items, so every spec below is marked `it.fails` — Vitest's
+// strict expected-failure (the analogue of pytest's `xfail(strict)`). The suite
+// stays green while the red specs are pinned; when the behaviour lands the
+// marker must be removed and the spec flipped to a normal `it`:
+//   F2 (RISE-0MV5QR3B8000GCLT) → requestRisingAutosave specs
+//   F3 (RISE-0MV5QR3G4001C4D3) → checkAndResumeRisingSession specs
+//   F4 (RISE-0MV5QR3RS003NDE1) → requestRisingClear specs
+//
+// The specs assert observable behaviour only: what lands on the single
+// `THERISING_RUN_SLOT` (`turn-start`) slot, which overlay the resume decision
+// offers, and whether a rejected save propagates. They are the executable
+// definition of done for the scene-wiring specs in the interaction browser
+// suite.
+
+describe('The Rising — autosave and resume decision paths (F1 red specs)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', undefined);
+    vi.stubGlobal('localStorage', createLocalStorageMock());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * AC3 — a unit helper that injects a controllable save/load/clear spy.
+   *
+   * The real {@link SaveLoadStore} is kept (so a round-trip is observable);
+   * each persistence method is wrapped in a `vi.fn()` that calls through, so a
+   * spec can both assert on the call and inspect the stored payload.
+   */
+  function createControllableStore(): SaveLoadStore {
+    const store = new SaveLoadStore({ localStoragePrefix: 'the-rising-f1' });
+    vi.spyOn(store, 'saveRunCheckpoint');
+    vi.spyOn(store, 'loadRunCheckpoint');
+    vi.spyOn(store, 'remove');
+    return store;
+  }
+
+  // ── AC1: Autosave the settled session ───────────────────
+
+  it.fails('AC1 — autosaves a settled session onto the turn-start run slot', async () => {
+    const store = createControllableStore();
+    const state = sessionState({ turn: 4, clock: 1385, playerVp: 3, adversaryVp: 2 });
+
+    requestRisingAutosave(store, state);
+
+    await vi.waitFor(async () => {
+      expect(await loadTurnCheckpoint(store)).toEqual(state);
+    });
+    const calls = vi.mocked(store.saveRunCheckpoint).mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[calls.length - 1][1]).toBe(THERISING_RUN_SLOT);
+  });
+
+  it.fails('AC1 — a rejected save never propagates (fire-and-forget)', async () => {
+    const store = createControllableStore();
+    vi.mocked(store.saveRunCheckpoint).mockRejectedValue(new Error('quota exceeded'));
+
+    expect(() => requestRisingAutosave(store, sessionState({ turn: 4 }))).not.toThrow();
+    await vi.waitFor(() => {
+      expect(store.saveRunCheckpoint).toHaveBeenCalled();
+    });
+  });
+
+  // ── AC1/AC2: Resume decision paths ──────────────────────
+
+  it.fails('AC2 — with a checkpoint, offers Resume and New Game for the restored state', async () => {
+    const store = createControllableStore();
+    const state = sessionState({ turn: 4, clock: 1385, playerVp: 3, adversaryVp: 2 });
+    await saveTurnCheckpoint(store, state);
+
+    const freshStart = vi.fn();
+    const resume = vi.fn();
+    const createOverlay = vi.fn();
+
+    await checkAndResumeRisingSession(store, { freshStart, resume, createOverlay });
+
+    expect(createOverlay).toHaveBeenCalledTimes(1);
+    const [offered, onResume, onNewGame] = createOverlay.mock.calls[0];
+    expect(offered).toEqual(state);
+    expect(freshStart).not.toHaveBeenCalled();
+
+    onResume();
+    expect(resume).toHaveBeenCalledWith(state);
+
+    await onNewGame();
+    expect(freshStart).toHaveBeenCalledTimes(1);
+    expect(await loadTurnCheckpoint(store)).toBeNull();
+  });
+
+  it.fails('AC2 — with no checkpoint, starts fresh with no overlay', async () => {
+    const store = createControllableStore();
+    const freshStart = vi.fn();
+    const createOverlay = vi.fn();
+
+    await checkAndResumeRisingSession(store, { freshStart, resume: vi.fn(), createOverlay });
+
+    expect(freshStart).toHaveBeenCalledTimes(1);
+    expect(createOverlay).not.toHaveBeenCalled();
+  });
+
+  it.fails('AC2 — a schema-version mismatch is treated as no checkpoint', async () => {
+    const store = createControllableStore();
+    // Persist a payload from a newer, unknown schema so the versioned load
+    // rejects it; the resume decision must fall back to a fresh start.
+    await store.save(
+      'run-checkpoint',
+      THERISING_GAME_TYPE,
+      THERISING_RUN_SLOT,
+      THERISING_SAVE_SCHEMA_VERSION + 1,
+      {
+        schemaVersion: THERISING_SAVE_SCHEMA_VERSION + 1,
+        data: serializeRisingStateVersioned(sessionState()).data,
+      },
+    );
+
+    const freshStart = vi.fn();
+    const createOverlay = vi.fn();
+    await checkAndResumeRisingSession(store, { freshStart, resume: vi.fn(), createOverlay });
+
+    expect(freshStart).toHaveBeenCalledTimes(1);
+    expect(createOverlay).not.toHaveBeenCalled();
+  });
+
+  // ── AC4: Unfinished games only ──────────────────────────
+
+  it.fails('AC1/AC4 — clearing removes the checkpoint from the run slot', async () => {
+    const store = createControllableStore();
+    await saveTurnCheckpoint(store, sessionState({ turn: 4 }));
+
+    requestRisingClear(store);
+
+    await vi.waitFor(async () => {
+      expect(await loadTurnCheckpoint(store)).toBeNull();
+    });
+  });
+});
+
+/** A minimal in-memory localStorage implementation for the unit project. */
+function createLocalStorageMock(): Storage {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key: string) => (data.has(key) ? data.get(key)! : null),
+    setItem: (key: string, value: string) => { data.set(key, String(value)); },
+    removeItem: (key: string) => { data.delete(key); },
+    clear: () => data.clear(),
+    key: (index: number) => Array.from(data.keys())[index] ?? null,
+    get length() { return data.size; },
+  } as Storage;
+}
