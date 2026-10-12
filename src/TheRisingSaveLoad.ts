@@ -4,7 +4,8 @@
  * Wraps the game's pure {@link RisingState} serialisation in the shared
  * {@link SaveSerializer} contract so the core {@link SaveLoadStore} can persist
  * and restore a session, and the {@link CheckpointManager} can autosave a
- * checkpoint at the end of every turn.
+ * checkpoint after every state-changing card action (placement, adversary play,
+ * counter, decline and undo/redo).
  *
  * The serializer stores the state's JSON string as its wire format and carries
  * {@link RISING_STATE_VERSION} as the schema version, so

@@ -91,6 +91,22 @@ describe('TheRisingScene interaction (F5)', () => {
     scene.turnController.refresh();
   }
 
+  /**
+   * Reload the scene as a returning player would: destroy the running game and
+   * its container, then boot a fresh scene against the same persisted save
+   * storage. The checkpoint survives because it lives in the store, not the
+   * scene (the reloaded scene must offer it during `create()`).
+   */
+  async function reloadScene(): Promise<TheRisingScene> {
+    if (game) {
+      game.destroy(true, false);
+      game = null;
+    }
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    return bootScene();
+  }
+
   /** Dispatch a native DOM click (mousedown + mouseup) at scene coordinates. */
   async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
     const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
@@ -141,6 +157,30 @@ describe('TheRisingScene interaction (F5)', () => {
   /** Pause the test for `ms` so Phaser can process input/animation frames. */
   function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** The visible overlay text with the given label, or null. */
+  function overlayText(scene: TheRisingScene, label: string): Phaser.GameObjects.Text | null {
+    for (const child of scene.children.list) {
+      const text = child as Phaser.GameObjects.Text;
+      if (text && typeof text.text === 'string' && text.text === label) return text;
+    }
+    return null;
+  }
+
+  /** Poll for an overlay label to appear after the asynchronous resume check. */
+  async function waitForOverlay(
+    scene: TheRisingScene,
+    label: string,
+    timeoutMs = 2000,
+  ): Promise<Phaser.GameObjects.Text> {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const found = overlayText(scene, label);
+      if (found) return found;
+      await sleep(50);
+    }
+    throw new Error(`Resume overlay "${label}" never appeared`);
   }
 
   // ── AC1: Spirit Row interaction ─────────────────────────
@@ -1275,30 +1315,6 @@ describe('TheRisingScene interaction (F5)', () => {
       return bootScene();
     }
 
-    /** The visible overlay text with the given label, or null. */
-    function overlayText(scene: TheRisingScene, label: string): Phaser.GameObjects.Text | null {
-      for (const child of scene.children.list) {
-        const text = child as Phaser.GameObjects.Text;
-        if (text && typeof text.text === 'string' && text.text === label) return text;
-      }
-      return null;
-    }
-
-    /** Poll for an overlay label to appear after the asynchronous resume check. */
-    async function waitForOverlay(
-      scene: TheRisingScene,
-      label: string,
-      timeoutMs = 2000,
-    ): Promise<Phaser.GameObjects.Text> {
-      const start = Date.now();
-      while (Date.now() - start < timeoutMs) {
-        const found = overlayText(scene, label);
-        if (found) return found;
-        await sleep(50);
-      }
-      throw new Error(`Resume overlay "${label}" never appeared`);
-    }
-
     // ── AC1: Save after every card action ───────────────────
 
     it('AC1 — autosaves after a spirit placement onto the run slot', async () => {
@@ -1507,6 +1523,84 @@ describe('TheRisingScene interaction (F5)', () => {
       const firstClear = remove.mock.invocationCallOrder[0];
       expect(lastSave).toBeLessThan(firstClear);
       expect(await loadTurnCheckpoint(scene.saveStore)).toBeNull();
+    });
+  });
+
+  // ── End-to-end autosave/resume journeys (RISE-0MV5QR3KQ0057VBN) ──
+  //
+  // The F1 specs exercise each decision path in isolation. These journeys
+  // stitch the whole flow together as a player lives it: play a card, lose the
+  // tab, reopen the game and either resume exactly where they left off or start
+  // a clean new session. They assert observable behaviour only — the state the
+  // reloaded scene holds after the player's choice.
+
+  describe('end-to-end autosave/resume journey', () => {
+    /** Deep-clone the session state captured before a reload. */
+    function snapshot(state: RisingState): RisingState {
+      // A clone, so the live scene cannot mutate the captured baseline.
+      return JSON.parse(JSON.stringify(state)) as RisingState;
+    }
+
+    /**
+     * Play one card through the public interaction handlers and return the
+     * settled, checkpointed scene. The empty adversary deck keeps the journey
+     * to a single card play (no automatic adversary turn).
+     */
+    async function playCheckpointedCard(): Promise<TheRisingScene> {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [],
+      }));
+      scene.turnController.handleHandCardClick(0);
+      expect(scene.turnController.handleTimelineSlotClick(0).legal).toBe(true);
+      await sleep(100);
+      return scene;
+    }
+
+    it('AC1 — a played card is checkpointed, and Resume restores the exact session', async () => {
+      let scene = await playCheckpointedCard();
+
+      // The card settled into a written checkpoint...
+      const saved = await loadTurnCheckpoint(scene.saveStore);
+      expect(saved).not.toBeNull();
+      expect(saved!.placedSpiritIds).toEqual([EARLIEST]);
+      const beforeReload = snapshot(scene.risingState);
+
+      // ...and the checkpoint survives a full scene reload (the tab was closed
+      // and the game reopened) by offering the built-in resume overlay.
+      scene = await reloadScene();
+      const resumeButton = await waitForOverlay(scene, '[ Resume ]');
+      expect(overlayText(scene, 'Resume Saved Game?')).not.toBeNull();
+
+      resumeButton.emit('pointerdown');
+      await sleep(300);
+
+      // Resume restores the exact state the player left behind.
+      expect(scene.risingState).toEqual(beforeReload);
+      expect(scene.risingState.placedSpiritIds).toEqual([EARLIEST]);
+    });
+
+    it('AC1/AC4 — a reloaded checkpoint starts fresh when New Game is chosen', async () => {
+      let scene = await playCheckpointedCard();
+      expect(await loadTurnCheckpoint(scene.saveStore)).not.toBeNull();
+
+      // Reload, then choose New Game over the offered Resume.
+      scene = await reloadScene();
+      const newGameButton = await waitForOverlay(scene, '[ New Game ]');
+      newGameButton.emit('pointerdown');
+      await sleep(300);
+
+      // The checkpoint is cleared and a brand-new session stands.
+      expect(await loadTurnCheckpoint(scene.saveStore)).toBeNull();
+      expect(scene.risingState.turn).toBe(0);
+      expect(scene.risingState.clock).toBe(RISING_START_YEAR);
+      expect(scene.risingState.timeline).toHaveLength(0);
+      expect(scene.risingState.hand).toHaveLength(0);
+      expect(scene.risingState.placedSpiritIds).toHaveLength(0);
     });
   });
 });

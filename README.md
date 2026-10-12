@@ -79,6 +79,25 @@ The timeline spans seven chapters, from the Norman landing (1169) to the Road
 to the Rising (1913–1916), and the roster deliberately mixes Gaelic,
 Old English and Anglo-Irish figures across communities.
 
+### Saving and resuming
+
+The game saves automatically after **every state-changing card action** —
+placing a spirit, the adversary's play, your counter or decline, and
+undo/redo — to a single local save slot. Saves are fire-and-forget: a storage
+failure never interrupts play, so closing the tab never loses your progress.
+
+When you next open the game and an **unfinished** session is stored, a
+**Resume Saved Game?** prompt offers two choices:
+
+- **Resume** restores the checkpointed session exactly — turn, phase, clock,
+  victory points, hands, decks and timeline.
+- **New Game** clears the checkpoint and starts a fresh session.
+
+A finished game (the clock reaching 1916) and choosing New Game both clear the
+checkpoint, so a completed session is never offered for resume. Replay mode
+neither reads nor writes the player's checkpoint. Persistence reuses the shared
+`SaveLoadStore` / `CheckpointManager` over the single `turn-start` run slot.
+
 ## Repository model
 
 This repository follows the TCE multi-repo model: a game lives in its own

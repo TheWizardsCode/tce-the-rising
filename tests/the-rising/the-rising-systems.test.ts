@@ -423,6 +423,7 @@ describe('The Rising — help content (AC6)', () => {
   it('exposes the Gym-pattern sections plus the game-specific rules', () => {
     expect(THERISING_HELP_HEADINGS).toEqual([
       'How to Play',
+      'Saving and Resuming',
       'Features',
       'Controls',
       'Win / Loss Conditions',
@@ -477,6 +478,22 @@ describe('The Rising — help content (AC6)', () => {
     expect(howToPlay).toMatch(/hold(ing)? it in your hand/i);
     // The test plan covers the hold outcome.
     expect(testPlan).toMatch(/hold a met spirit/i);
+  });
+
+  it('documents auto-save and the resume prompt', () => {
+    const sections = buildRisingHelpSections();
+    const saving =
+      sections.find((section) => section.heading === 'Saving and Resuming')?.body ?? '';
+
+    // Auto-save after every card action...
+    expect(saving).toMatch(/saved automatically after every card action/i);
+    // ...the resume prompt and both choices...
+    expect(saving).toMatch(/Resume Saved Game\?/);
+    expect(saving).toMatch(/\bResume\b/);
+    expect(saving).toMatch(/New Game/);
+    // ...and that finished games are cleared so only unfinished ones remain.
+    expect(saving).toMatch(/cleared when a session ends/i);
+    expect(saving).toMatch(String(RISING_FINAL_YEAR));
   });
 
   it('leaves unknown placeholders untouched', () => {

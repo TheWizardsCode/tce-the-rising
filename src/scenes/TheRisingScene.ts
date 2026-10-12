@@ -13,8 +13,11 @@
  *     shared SFX and reduced-motion support.
  *
  * The scene is intentionally a *shell*: interaction (placement, drag-and-drop,
- * conversation) is layered on by later phases. It creates a fresh initial
- * state and paints it so the board boots cleanly from the Game Selector.
+ * conversation) is layered on by later phases. It starts a session from a fresh
+ * initial state — or, for a returning player, from an autosaved checkpoint
+ * offered through the engine's built-in resume overlay — and autosaves after
+ * every state-changing card action, so the tab can be closed and resumed
+ * without losing progress.
  *
  * @module TheRisingScene
  */
