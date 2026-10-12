@@ -13,9 +13,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
-import { createInitialState, RISING_START_YEAR, type RisingState } from '../../src/TheRisingState';
+import { createInitialState, RISING_FINAL_YEAR, RISING_START_YEAR, type RisingState } from '../../src/TheRisingState';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { PAIR_COUNTER_BONUS, dateRangesOverlap } from '../../src/TheRisingRules';
+import { clockBandYearsForDifficulty } from '../../src/TheRisingClock';
 import { HAND_SELECTION_LIFT } from '../../src/scenes/TheRisingTurnController';
 
 const EARLIEST = 'diarmait-mac-murchada'; // 1110
@@ -608,5 +609,146 @@ describe('TheRisingScene interaction (F5)', () => {
       discardedToClouded: true,
     });
     expect(scene.risingState.cloudedSpiritIds).toContain(WRONG_SPIRIT.id);
+  });
+
+  // ── F1: Round-loop acceptance specs (RISE-0MV5DTR5F0057W3O) ────────
+  //
+  // RED by design. The producer's round model (interview Q1-B) is:
+  //   spirit turn (no clock) → the adversary plays automatically →
+  //   the player counters/declines → the clock advances once, round ends.
+  //
+  // The behaviour these specs assert is delivered by the follow-up items
+  // F2–F4, so until then they are marked `it.fails` — Vitest's strict
+  // expected-failure (the analogue of pytest's `xfail(strict)`). The suite
+  // stays green while the red spec is pinned; when the behaviour lands the
+  // marker must be removed as the spec flips to passing:
+  //   F2 → AC1 (auto-start) / AC2 (clock relocation)
+  //   F3 → AC3 (drag-to-counter) / AC4 (click-to-decline)
+  //   F4 → AC5 (VP-race end at 1916)
+
+  describe('round loop (F1 red specs)', () => {
+    const BAND = clockBandYearsForDifficulty('normal');
+
+    it.fails('AC1 — completing a spirit turn auto-starts the adversary turn before any response', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [ADVERSARY.id],
+      }));
+
+      scene.turnController.handleHandCardClick(0);
+      const placed = scene.turnController.handleTimelineSlotClick(0);
+      expect(placed.legal).toBe(true);
+
+      // The adversary plays its next card automatically, before the player
+      // responds: its row grows and its victory-point total rises.
+      expect(scene.risingState.adversaryRow).toEqual([ADVERSARY.id]);
+      expect(scene.risingState.adversaryVp).toBe(ADVERSARY.strength);
+      expect(scene.risingState.phase).toBe('adversary-turn');
+      expect(scene.risingState.activeAdversaryId).toBe(ADVERSARY.id);
+    });
+
+    it.fails('AC2 — placement holds the clock; the adversary response advances it one decade-band', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [ADVERSARY.id],
+      }));
+
+      const clockBefore = scene.risingState.clock;
+      scene.turnController.handleHandCardClick(0);
+      scene.turnController.handleTimelineSlotClick(0);
+
+      // The spirit turn itself does not move the Rising clock.
+      expect(scene.risingState.clock).toBe(clockBefore);
+      expect(scene.risingState.phase).toBe('adversary-turn');
+
+      // The adversary response closes the round and advances the clock once.
+      const response = scene.turnController.declineAdversary();
+      expect(response.result.legal).toBe(true);
+      expect(scene.risingState.clock).toBe(clockBefore + BAND);
+      expect(scene.risingState.phase).toBe('idle');
+    });
+
+    it.fails('AC3 — dropping a hand spirit on the adversary row counters and moves both VP totals', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [COUNTER_SPIRIT.id],
+        adversaryDeck: [ADVERSARY.id],
+      }));
+
+      const playerBefore = scene.risingState.playerVp;
+      scene.turnController.startAdversaryTurn();
+      const adversaryAfterPlay = scene.risingState.adversaryVp;
+      expect(adversaryAfterPlay).toBe(ADVERSARY.strength);
+      expect(scene.risingState.phase).toBe('adversary-turn');
+
+      const sprite = scene.boardRenderer.findAdversarySprite(ADVERSARY.id);
+      expect(sprite).toBeTruthy();
+      const card = scene.boardRenderer.handView.getCardCenters()[0];
+      await simulateDrag(scene, card.x, card.y, sprite!.x, sprite!.y);
+
+      // The counter consumes the hand spirit and awards the player victory
+      // points; the adversary keeps the points it scored for its own play.
+      expect(scene.risingState.hand).not.toContain(COUNTER_SPIRIT.id);
+      expect(scene.risingState.playerVp).toBe(ADVERSARY.strength + PAIR_COUNTER_BONUS);
+      expect(scene.risingState.playerVp).toBeGreaterThan(playerBefore);
+      expect(scene.risingState.adversaryVp).toBe(adversaryAfterPlay);
+      expect(scene.risingState.phase).toBe('idle');
+    });
+
+    it.fails('AC4 — declining the adversary card ends the round with the clock advanced and no VP change', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({ adversaryDeck: [ADVERSARY.id] }));
+      scene.turnController.startAdversaryTurn();
+
+      const clockBefore = scene.risingState.clock;
+      const playerBefore = scene.risingState.playerVp;
+      const adversaryBefore = scene.risingState.adversaryVp;
+
+      const sprite = scene.boardRenderer.findAdversarySprite(ADVERSARY.id);
+      expect(sprite).toBeTruthy();
+      await dispatchClick(scene, sprite!.x, sprite!.y);
+
+      expect(scene.risingState.phase).toBe('idle');
+      expect(scene.risingState.clock).toBe(clockBefore + BAND);
+      expect(scene.risingState.playerVp).toBe(playerBefore);
+      expect(scene.risingState.adversaryVp).toBe(adversaryBefore);
+    });
+
+    it.fails('AC5 — a full interactive round drives the VP race to an end at 1916', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        adversaryDeck: [ADVERSARY.id],
+        clock: RISING_FINAL_YEAR - BAND,
+        playerVp: 5,
+        adversaryVp: 1,
+      }));
+
+      const clockBefore = scene.risingState.clock;
+      scene.turnController.handleHandCardClick(0);
+      scene.turnController.handleTimelineSlotClick(0);
+
+      // The spirit turn holds the clock; the round ends on the adversary
+      // response, which expires the clock and finalises the VP race.
+      expect(scene.risingState.clock).toBe(clockBefore);
+      scene.turnController.declineAdversary();
+
+      expect(scene.risingState.clock).toBe(RISING_FINAL_YEAR);
+      const transcript = scene.transcriptRecorder.getTranscript();
+      expect(transcript.results).not.toBeNull();
+      expect(transcript.results?.vpOutcome).toBe('won');
+      expect(transcript.events[transcript.events.length - 1]?.type).toBe('game-end');
+    });
   });
 });
