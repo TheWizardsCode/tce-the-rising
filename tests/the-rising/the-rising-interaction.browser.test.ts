@@ -611,24 +611,18 @@ describe('TheRisingScene interaction (F5)', () => {
     expect(scene.risingState.cloudedSpiritIds).toContain(WRONG_SPIRIT.id);
   });
 
-  // ── F1: Round-loop acceptance specs (RISE-0MV5DTR5F0057W3O) ────────
+  // ── F1/F3: Round-loop acceptance specs (RISE-0MV5DTR5F0057W3O) ────────
   //
-  // RED by design. The producer's round model (interview Q1-B) is:
+  // The producer's round model (interview Q1-B) is:
   //   spirit turn (no clock) → the adversary plays automatically →
   //   the player counters/declines → the clock advances once, round ends.
   //
-  // The behaviour these specs assert is delivered by the follow-up items
-  // F2–F4, so until then they are marked `it.fails` — Vitest's strict
-  // expected-failure (the analogue of pytest's `xfail(strict)`). The suite
-  // stays green while the red spec is pinned; when the behaviour lands the
-  // marker must be removed as the spec flips to passing:
-  //   F2 → AC1 (auto-start) / AC2 (clock relocation) / AC5 (round-completion
-  //        hook now fires on the response, so the VP-race end is reached);
-  //   F3 → AC3 (drag-to-counter) / AC4 (click-to-decline);
-  //   F4 → retires the legacy `evaluateOutcome` path (outcome recorded as the
-  //        VP race) without changing these specs.
+  // F2 delivered AC1 (auto-start), AC2 (clock relocation) and AC5 (VP-race
+  // end); F3 delivered the per-card interaction AC3 (drag-to-counter) and
+  // AC4 (click-to-decline), so every spec here now exercises shipped
+  // behaviour. F4 retires the legacy `evaluateOutcome` path.
 
-  describe('round loop (F1 red specs)', () => {
+  describe('round loop', () => {
     const BAND = clockBandYearsForDifficulty('normal');
 
     it('AC1 — completing a spirit turn auto-starts the adversary turn before any response', async () => {
@@ -678,7 +672,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.phase).toBe('idle');
     });
 
-    it.fails('AC3 — dropping a hand spirit on the adversary row counters and moves both VP totals', async () => {
+    it('AC3 — dropping a hand spirit on the adversary row counters and moves both VP totals', async () => {
       const scene = await bootScene();
       setState(scene, sessionState({
         hand: [COUNTER_SPIRIT.id],
@@ -705,7 +699,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.phase).toBe('idle');
     });
 
-    it.fails('AC4 — declining the adversary card ends the round with the clock advanced and no VP change', async () => {
+    it('AC4 — declining the adversary card ends the round with the clock advanced and no VP change', async () => {
       const scene = await bootScene();
       setState(scene, sessionState({ adversaryDeck: [ADVERSARY.id] }));
       scene.turnController.startAdversaryTurn();
@@ -751,6 +745,146 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(transcript.results).not.toBeNull();
       expect(transcript.results?.vpOutcome).toBe('won');
       expect(transcript.events[transcript.events.length - 1]?.type).toBe('game-end');
+    });
+  });
+
+  // ── F3: Per-card counter / decline interaction (RISE-0MV5DTS3H009L4Y0) ──
+
+  describe('per-card counter/decline interaction (F3)', () => {
+    /** A session in the adversary-turn phase with the given hand. */
+    function adversaryTurnState(
+      hand: readonly string[],
+      overrides: Partial<RisingState> = {},
+    ): RisingState {
+      return sessionState({
+        hand: [...hand],
+        spiritRow: [MIDDLE, LATEST],
+        adversaryTimeline: [ADVERSARY.id],
+        adversaryRow: [ADVERSARY.id],
+        activeAdversaryId: ADVERSARY.id,
+        phase: 'adversary-turn',
+        adversaryDeck: [],
+        ...overrides,
+      });
+    }
+
+    it('highlights the active adversary card while a hand spirit is dragged, then clears it', async () => {
+      const scene = await bootScene();
+      setState(scene, adversaryTurnState([COUNTER_SPIRIT.id]));
+
+      expect(scene.boardRenderer.getAdversaryTargetHighlight()).toBeNull();
+
+      const card = scene.boardRenderer.handView.getCardCenters()[0];
+      dispatchMouse(scene, 'mousedown', card.x, card.y);
+      await sleep(30);
+      dispatchMouse(scene, 'mousemove', card.x + 8, card.y);
+      await sleep(60);
+
+      const highlight = scene.boardRenderer.getAdversaryTargetHighlight();
+      expect(highlight).not.toBeNull();
+      expect(highlight?.getData('validDrop')).toBe(true);
+
+      // Release away from every target: the highlight clears.
+      dispatchMouse(scene, 'mousemove', 10, 10);
+      await sleep(30);
+      dispatchMouse(scene, 'mouseup', 10, 10);
+      await sleep(250);
+
+      expect(scene.boardRenderer.getAdversaryTargetHighlight()).toBeNull();
+    });
+
+    it('does not highlight the adversary target for a Spirit Row card', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        memory: 5,
+        adversaryTimeline: [ADVERSARY.id],
+        adversaryRow: [ADVERSARY.id],
+        activeAdversaryId: ADVERSARY.id,
+        phase: 'adversary-turn',
+      }));
+
+      expect(scene.turnController.canCounterAdversary({
+        kind: 'market', marketIndex: 0, spiritId: EARLIEST,
+      })).toBe(false);
+
+      const card = scene.boardRenderer.marketView.getCardCenters()[0];
+      dispatchMouse(scene, 'mousedown', card.x, card.y);
+      await sleep(30);
+      dispatchMouse(scene, 'mousemove', card.x + 8, card.y);
+      await sleep(60);
+
+      expect(scene.boardRenderer.getAdversaryTargetHighlight()).toBeNull();
+
+      dispatchMouse(scene, 'mouseup', card.x, card.y);
+      await sleep(250);
+    });
+
+    it('counters a wrong play dropped on the adversary card, discarding it to the Clouded pile', async () => {
+      const scene = await bootScene();
+      setState(scene, adversaryTurnState([WRONG_SPIRIT.id]));
+
+      const sprite = scene.boardRenderer.findAdversarySprite(ADVERSARY.id);
+      expect(sprite).toBeTruthy();
+      const card = scene.boardRenderer.handView.getCardCenters()[0];
+      await simulateDrag(scene, card.x, card.y, sprite!.x, sprite!.y);
+
+      expect(scene.risingState.hand).not.toContain(WRONG_SPIRIT.id);
+      expect(scene.risingState.cloudedSpiritIds).toContain(WRONG_SPIRIT.id);
+      expect(scene.risingState.adversaryVp).toBeGreaterThan(0);
+      expect(scene.risingState.phase).toBe('idle');
+    });
+
+    it('rejects a dropped spirit that is not in hand with container-safe feedback', async () => {
+      const scene = await bootScene();
+      setState(scene, adversaryTurnState([COUNTER_SPIRIT.id]));
+      const reject = vi.spyOn(scene.animator, 'rejectPlacement');
+
+      const result = scene.turnController.handleAdversaryDrop(EARLIEST);
+
+      expect(result.result.legal).toBe(false);
+      expect(reject).toHaveBeenCalled();
+      expect(scene.risingState.hand).toContain(COUNTER_SPIRIT.id);
+      expect(scene.risingState.playerVp).toBe(0);
+      expect(scene.risingState.phase).toBe('adversary-turn');
+    });
+
+    it('leaves the adversary target inactive outside the adversary-turn phase', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [COUNTER_SPIRIT.id],
+        spiritRow: [MIDDLE, LATEST],
+        adversaryTimeline: [ADVERSARY.id],
+        adversaryRow: [ADVERSARY.id],
+        activeAdversaryId: ADVERSARY.id,
+        phase: 'idle',
+        adversaryDeck: [],
+      }));
+      const reject = vi.spyOn(scene.animator, 'rejectPlacement');
+
+      const sprite = scene.boardRenderer.findAdversarySprite(ADVERSARY.id);
+      expect(sprite).toBeTruthy();
+      const card = scene.boardRenderer.handView.getCardCenters()[0];
+      await simulateDrag(scene, card.x, card.y, sprite!.x, sprite!.y);
+
+      // No counter: the spirit is still in hand, no VP moved, the round is
+      // still open and the illegal drop was rejected with feedback.
+      expect(scene.risingState.hand).toContain(COUNTER_SPIRIT.id);
+      expect(scene.risingState.playerVp).toBe(0);
+      expect(scene.risingState.clock).toBe(RISING_START_YEAR);
+      expect(scene.risingState.phase).toBe('idle');
+      expect(reject).toHaveBeenCalled();
+    });
+
+    it('ignores a click on an adversary card that is not the active one', async () => {
+      const scene = await bootScene();
+      setState(scene, adversaryTurnState([COUNTER_SPIRIT.id]));
+      const clockBefore = scene.risingState.clock;
+
+      const result = scene.turnController.handleAdversaryCardClick('some-other-adversary');
+
+      expect(result.legal).toBe(false);
+      expect(scene.risingState.clock).toBe(clockBefore);
+      expect(scene.risingState.phase).toBe('adversary-turn');
     });
   });
 

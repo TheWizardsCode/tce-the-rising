@@ -140,6 +140,11 @@ export class TheRisingRenderer {
    * swallowing input.
    */
   private timelineSlotRects: Phaser.GameObjects.Rectangle[] = [];
+  /**
+   * The active counter-target highlight, or `null` when the adversary card is
+   * not highlighted as a valid drop target.
+   */
+  private adversaryTargetRect: Phaser.GameObjects.Rectangle | null = null;
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
@@ -543,6 +548,63 @@ export class TheRisingRenderer {
     this.setTimelineSlotHighlights([]);
   }
 
+  // ── Adversary counter-target highlight ─────────────────
+
+  /**
+   * Highlight the active adversary card as a valid counter target while a
+   * hand spirit is being dragged, or clear the highlight.
+   *
+   * The highlight is a card-sized outlined rectangle centred on the active
+   * adversary's rendered sprite — so it tracks the row's compression — created
+   * fresh on demand and destroyed on clear. It reuses the timeline slot
+   * highlight styling and sits behind the card (the stroke is still visible
+   * around it). Applied instantly, so reduced motion is respected by
+   * construction. An empty/invalid request clears any existing highlight.
+   */
+  setAdversaryTargetHighlight(highlighted: boolean): void {
+    this.clearAdversaryTargetHighlight();
+    if (!highlighted) return;
+    const activeId = this.state.activeAdversaryId;
+    if (!activeId) return;
+    const sprite = this.findAdversarySprite(activeId);
+    if (!sprite) return;
+
+    const rect = this.scene.add.rectangle(
+      sprite.x,
+      sprite.y,
+      RISING_CARD_W + 8,
+      RISING_CARD_H + 8,
+      RISING_SLOT_HIGHLIGHT_FILL_COLOR,
+      RISING_SLOT_HIGHLIGHT_FILL_ALPHA,
+    );
+    rect.setStrokeStyle(
+      RISING_SLOT_HIGHLIGHT_STROKE_WIDTH,
+      RISING_SLOT_HIGHLIGHT_STROKE_COLOR,
+      1,
+    );
+    rect.setDepth(RISING_SLOT_DEPTH);
+    rect.setName('adversary-target-highlight');
+    rect.setData('validDrop', true);
+    this.adversaryTargetRect = rect;
+  }
+
+  /** Clear the adversary counter-target highlight (no-op when none is shown). */
+  clearAdversaryTargetHighlight(): void {
+    if (!this.adversaryTargetRect) return;
+    this.adversaryTargetRect.destroy();
+    this.adversaryTargetRect = null;
+  }
+
+  /**
+   * The visible adversary counter-target highlight, or `null` when the active
+   * adversary card is not currently highlighted as a valid drop target.
+   *
+   * Exposed for tests and for the turn controller's drag-highlight state.
+   */
+  getAdversaryTargetHighlight(): Phaser.GameObjects.Rectangle | null {
+    return this.adversaryTargetRect;
+  }
+
   /** Destroy every slot placeholder (called before a rebuild and on destroy). */
   clearTimelineSlots(): void {
     for (const rect of this.timelineSlotRects) {
@@ -583,6 +645,7 @@ export class TheRisingRenderer {
   /** Destroy every display object owned by the renderer. */
   destroy(): void {
     this.clearTimelineSlots();
+    this.clearAdversaryTargetHighlight();
     this.marketView.destroy();
     this.handView.destroy();
     this.timelineView.destroy();

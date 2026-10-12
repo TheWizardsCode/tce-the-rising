@@ -31,6 +31,11 @@
  *     APIs ({@link beginAdversaryTurn} / {@link respondToAdversary}). Every
  *     step is recorded on the transcript (`adversary-played`, `counter`,
  *     `wrong-play`, `vp-awarded`) for replay and audit (F5).
+ *   - **Per-card counter/decline** (F3) — the player interacts directly with
+ *     the adversary card: dragging a hand spirit onto the active adversary row
+ *     counters it (with the target highlighted while a valid card is dragged)
+ *     and clicking the active adversary card declines. Both routes route
+ *     through {@link counterAdversary} / {@link declineAdversary}.
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -108,6 +113,23 @@ export interface HandDragData {
 
 /** Any draggable card in the scene. */
 export type RisingDragData = MarketDragData | HandDragData;
+
+/**
+ * Drop-zone data marking the active adversary counter target.
+ *
+ * Timeline slots identify themselves with a numeric insertion index; the
+ * adversary target uses this tagged object so the hand card's drop handler can
+ * tell the two apart.
+ */
+export interface AdversaryDropTarget {
+  readonly kind: 'adversary';
+}
+
+/** Drop-zone data attached to any registered drop target. */
+export type RisingDropZoneData = number | AdversaryDropTarget;
+
+/** The shared adversary drop-target marker. */
+const ADVERSARY_DROP_TARGET: AdversaryDropTarget = { kind: 'adversary' };
 
 /** The live conversation overlay session. */
 export interface ConversationSession {
@@ -190,6 +212,7 @@ export class TheRisingTurnController {
   private dragManager: DragDropManager | null = null;
   private registeredDraggables: Phaser.GameObjects.Container[] = [];
   private timelineSlots: Phaser.GameObjects.Zone[] = [];
+  private adversaryDropZone: Phaser.GameObjects.Zone | null = null;
   private gestureDragged = false;
   private attached = false;
 
@@ -232,11 +255,17 @@ export class TheRisingTurnController {
         this.renderer.setTimelineSlotHighlights(
           data ? this.getValidDropSlots(data) : [],
         );
+        // The adversary counter target is highlighted alongside the legal
+        // timeline slots while a card that can counter it is dragged.
+        this.renderer.setAdversaryTargetHighlight(
+          data ? this.canCounterAdversary(data) : false,
+        );
       },
       onDragEnd: () => {
         // Clear the valid-drop highlight on both a successful drop and a
         // cancelled/illegal drag release (RISE-0MV2T1G9P004DOYF AC5).
         this.renderer.clearTimelineSlotHighlights();
+        this.renderer.clearAdversaryTargetHighlight();
       },
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
@@ -252,6 +281,7 @@ export class TheRisingTurnController {
   /** Remove all input wiring and overlay objects. Never throws. */
   destroy(): void {
     this.closeConversation(false);
+    this.clearAdversaryDropZone();
     this.unregisterDraggables();
     this.clearTimelineSlots();
     this.dragManager?.destroy();
@@ -268,6 +298,7 @@ export class TheRisingTurnController {
     this.renderer.setState(this.getState());
     this.renderer.refreshAll();
     this.rebuildTimelineSlots();
+    this.rebuildAdversaryDropZone();
     this.wireCardInteractivity();
     this.reapplySelection();
   }
@@ -656,6 +687,53 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Whether the dragged card may be dropped on the active adversary card to
+   * counter it.
+   *
+   * A counter requires a spirit that is **in hand** during the
+   * `adversary-turn` phase. Shared by the adversary drop zone's `canAccept`
+   * and the drag-start target highlight, so the highlighted target is always
+   * exactly what a release would accept (RISE-0MV5DTS3H009L4Y0).
+   */
+  canCounterAdversary(data: RisingDragData): boolean {
+    if (data.kind !== 'hand') return false;
+    const state = this.getState();
+    return state.phase === 'adversary-turn'
+      && state.activeAdversaryId !== null
+      && state.hand.includes(data.spiritId);
+  }
+
+  /**
+   * Counter the active adversary with a spirit dragged onto its card.
+   *
+   * Container-safe: an illegal drop (wrong phase, or a spirit not in hand) is
+   * rejected with illegal-move feedback and leaves the state untouched. A
+   * legal drop runs the identical pure path as {@link counterAdversary}.
+   */
+  handleAdversaryDrop(spiritId: string): AdversaryResponseResult {
+    const state = this.getState();
+    if (state.phase !== 'adversary-turn' || !state.hand.includes(spiritId)) {
+      this.rejectSpirit(spiritId);
+    }
+    return this.counterAdversary(spiritId);
+  }
+
+  /**
+   * Decline the active adversary by clicking its card.
+   *
+   * Only the active adversary card responds; a click on any other card (or
+   * outside the `adversary-turn` phase) is a no-op that leaves the state
+   * untouched.
+   */
+  handleAdversaryCardClick(adversaryId: string): LegalityResult {
+    const state = this.getState();
+    if (state.phase !== 'adversary-turn' || state.activeAdversaryId !== adversaryId) {
+      return illegalAction('Only the active adversary can be declined.');
+    }
+    return this.declineAdversary().result;
+  }
+
+  /**
    * Resolve the player's adversary response and paint the resulting feedback.
    *
    * Shared by {@link counterAdversary} and {@link declineAdversary} so the
@@ -992,9 +1070,14 @@ export class TheRisingTurnController {
           },
           onDrop: (payload) => {
             const dragged = payload.data as HandDragData | undefined;
-            const slot = payload.zoneData;
-            if (dragged && typeof slot === 'number') {
-              this.handleHandDrop(dragged.handIndex, slot);
+            if (!dragged) return;
+            const zone = payload.zoneData as RisingDropZoneData | undefined;
+            if (zone && typeof zone === 'object' && zone.kind === 'adversary') {
+              this.handleAdversaryDrop(dragged.spiritId);
+              return;
+            }
+            if (typeof zone === 'number') {
+              this.handleHandDrop(dragged.handIndex, zone);
             }
           },
         });
@@ -1073,6 +1156,57 @@ export class TheRisingTurnController {
       zone.destroy();
     }
     this.timelineSlots = [];
+  }
+
+  /**
+   * Rebuild the adversary counter target for the active adversary.
+   *
+   * The drop zone is a card-sized zone centred on the active adversary's
+   * rendered sprite, and is only registered during the `adversary-turn` phase
+   * (AC: "only active during the `adversary-turn` phase"). Its `canAccept`
+   * reuses {@link canCounterAdversary}, so the target accepts exactly the
+   * spirits in hand the highlight advertises.
+   */
+  private rebuildAdversaryDropZone(): void {
+    this.clearAdversaryDropZone();
+    const state = this.getState();
+    const activeId = state.activeAdversaryId;
+    if (state.phase !== 'adversary-turn' || !activeId) return;
+    const sprite = this.renderer.findAdversarySprite(activeId);
+    if (!sprite) return;
+
+    const zone = this.scene.add.zone(sprite.x, sprite.y, RISING_CARD_W, RISING_CARD_H);
+    zone.setRectangleDropZone(RISING_CARD_W, RISING_CARD_H);
+    zone.setName('adversary-drop-zone');
+    // Clicking the card (via its drop zone, which sits over it) declines the
+    // round; a drag that releases over the card is handled by the drop path.
+    zone.on('pointerdown', () => {
+      this.gestureDragged = false;
+    });
+    zone.on('pointerup', () => {
+      if (this.gestureDragged) {
+        this.gestureDragged = false;
+        return;
+      }
+      this.handleAdversaryCardClick(activeId);
+    });
+    this.dragManager?.registerDropZone({
+      zone,
+      data: ADVERSARY_DROP_TARGET,
+      canAccept: (payload) => {
+        const dragged = payload.data as RisingDragData | undefined;
+        return dragged ? this.canCounterAdversary(dragged) : false;
+      },
+    });
+    this.adversaryDropZone = zone;
+  }
+
+  /** Destroy and unregister the adversary counter drop zone. */
+  private clearAdversaryDropZone(): void {
+    if (!this.adversaryDropZone) return;
+    this.dragManager?.unregisterDropZone(this.adversaryDropZone);
+    this.adversaryDropZone.destroy();
+    this.adversaryDropZone = null;
   }
 
   /** Unregister every draggable market card (call before a renderer rebuild). */

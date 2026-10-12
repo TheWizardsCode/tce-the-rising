@@ -447,6 +447,14 @@ describe('The Rising — help content (AC6)', () => {
     expect(text).toContain('tie is a player win');
   });
 
+  it('documents the per-card counter (drag) and decline (click) affordances', () => {
+    const controls = buildRisingHelpSections().find(
+      (section) => section.heading === 'Controls',
+    )?.body ?? '';
+    expect(controls).toMatch(/drag a hand spirit onto the active adversary card/i);
+    expect(controls).toMatch(/click the active adversary card to skip the response/i);
+  });
+
   it('leaves unknown placeholders untouched', () => {
     expect(interpolateHelpText('Value {{insightTarget}} and {{unknown}}', { insightTarget: 7 })).toBe(
       'Value 7 and {{unknown}}',
