@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import {
   DIFFICULTY_SETTINGS,
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
   RISING_STATE_VERSION,
+  createAdversaryDeck,
   createInitialState,
   deserializeRisingState,
   isRisingState,
@@ -188,5 +189,98 @@ describe('TheRisingState — serialisation (AC2)', () => {
     expect(() => deserializeRisingState('{"phase":"idle"}')).toThrow(/structure does not match/);
     expect(isRisingState(null)).toBe(false);
     expect(isRisingState({ ...createInitialState(), phase: 'teleporting' })).toBe(false);
+  });
+});
+
+describe('TheRisingState — adversary schema (F3 AC1/AC3)', () => {
+  it('initialises the adversary fields and bumps the state version to 2', () => {
+    const state = createInitialState({ seed: 'adversary-schema' });
+    expect(RISING_STATE_VERSION).toBe(2);
+    expect(state.version).toBe(RISING_STATE_VERSION);
+    expect(state.adversaryDeck).toHaveLength(ADVERSARIES.length);
+    expect(new Set(state.adversaryDeck)).toEqual(new Set(ADVERSARIES.map((card) => card.id)));
+    expect(state.adversaryRow).toEqual([]);
+    expect(state.adversaryTimeline).toEqual([]);
+    expect(state.activeAdversaryId).toBeNull();
+    expect(state.playerVp).toBe(0);
+    expect(state.adversaryVp).toBe(0);
+  });
+
+  it('derives the same adversary order for the same seed (AC3)', () => {
+    const first = createInitialState({ seed: 'same-seed' });
+    const second = createInitialState({ seed: 'same-seed' });
+    const other = createInitialState({ seed: 'a-different-seed' });
+
+    expect(first.adversaryDeck).toEqual(second.adversaryDeck);
+    expect(first.adversaryDeck).not.toEqual(other.adversaryDeck);
+  });
+
+  it('builds an adversary deck as a permutation without mutating the source', () => {
+    const source = ADVERSARIES;
+    const before = source.map((card) => card.id);
+    const deck = createAdversaryDeck('permute-me', source);
+
+    expect(deck).toHaveLength(source.length);
+    expect(new Set(deck)).toEqual(new Set(before));
+    // The source deck is never reordered.
+    expect(source.map((card) => card.id)).toEqual(before);
+    // A seed override is honoured exactly (used by tests and headless runs).
+    expect(createInitialState({ adversaryDeck: ['henry-ii'] }).adversaryDeck).toEqual(['henry-ii']);
+  });
+
+  it('drives adversary-play → adversary-turn → idle through the state machine', () => {
+    const state = createInitialState({ adversaryDeck: ['henry-ii', 'strongbow'] });
+    const played = transition(state, { type: 'adversary-play' });
+    expect(played.result.legal).toBe(true);
+    expect(played.state.phase).toBe('adversary-turn');
+    expect(played.state.adversaryDeck).toEqual(['strongbow']);
+    expect(played.state.adversaryRow).toEqual(['henry-ii']);
+    expect(played.state.adversaryTimeline).toEqual(['henry-ii']);
+    expect(played.state.activeAdversaryId).toBe('henry-ii');
+    // The spirit turn fields are untouched by the adversary turn.
+    expect(played.state.activeSpiritId).toBeNull();
+
+    const ended = transition(played.state, { type: 'end-adversary-turn' });
+    expect(ended.result.legal).toBe(true);
+    expect(ended.state.phase).toBe('idle');
+    expect(ended.state.turn).toBe(1);
+    expect(ended.state.adversaryRow).toEqual([]);
+    expect(ended.state.activeAdversaryId).toBeNull();
+    // The played adversary persists on the adversary timeline.
+    expect(ended.state.adversaryTimeline).toEqual(['henry-ii']);
+  });
+
+  it('rejects adversary events out of phase and an empty deck', () => {
+    const emptyDeck = createInitialState({ adversaryDeck: [] });
+    const noCards = transition(emptyDeck, { type: 'adversary-play' });
+    expect(noCards.result.legal).toBe(false);
+    expect(noCards.state).toBe(emptyDeck);
+
+    const idle = createInitialState();
+    const endIdle = transition(idle, { type: 'end-adversary-turn' });
+    expect(endIdle.result.legal).toBe(false);
+    expect(endIdle.state).toBe(idle);
+
+    const played = transition(createInitialState(), { type: 'adversary-play' }).state;
+    const playAgain = transition(played, { type: 'adversary-play' });
+    expect(playAgain.result.legal).toBe(false);
+    expect(playAgain.state).toBe(played);
+  });
+
+  it('round-trips a state carrying adversary fields', () => {
+    const played = transition(
+      createInitialState({ seed: 'round-trip', adversaryDeck: ['henry-ii'] }),
+      { type: 'adversary-play' },
+    ).state;
+    const next: RisingState = { ...played, playerVp: 4, adversaryVp: 3 };
+
+    const restored = deserializeRisingState(serializeRisingState(next));
+    expect(restored).toEqual(next);
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('rejects a legacy state missing the adversary fields', () => {
+    const { adversaryDeck: _deck, ...legacy } = createInitialState();
+    expect(isRisingState(legacy)).toBe(false);
   });
 });

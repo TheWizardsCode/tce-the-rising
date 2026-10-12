@@ -5,8 +5,11 @@
  * {@link RisingState} record, the deterministic {@link RisingPhase} state
  * machine, and the pure timeline helpers the rules layer composes.
  *
- * Turn flow (one turn per spirit met):
+ * Spirit turn flow (one turn per spirit met):
  *   `idle` → `meeting` → `conversing` → `placing` → `resolved` → `idle`
+ *
+ * Adversary turn flow (one round per adversary card):
+ *   `idle` → `adversary-turn` → `idle`
  *
  * Transitions are driven by {@link RisingEvent}s through the pure
  * {@link transition} reducer. Invalid transitions are rejected with a
@@ -15,23 +18,47 @@
  * @module TheRisingState
  */
 
-import { ROSTER, seedToNumber, type Roster, type Seed } from './TheRisingContent';
+import { shuffleArray } from '@card-system';
+import { createSeededRng } from '@core-engine/SeededRng';
+import {
+  ADVERSARIES,
+  ROSTER,
+  seedToNumber,
+  type AdversaryDeck,
+  type Roster,
+  type Seed,
+} from './TheRisingContent';
 import type { LegalityResult } from '@rule-engine';
 import { illegalAction, legalAction } from '@rule-engine';
 
-/** Version tag persisted alongside a serialised state. */
-export const RISING_STATE_VERSION = 1;
+/**
+ * Version tag persisted alongside a serialised state.
+ *
+ * Bumped from `1` to `2` when the adversary fields (deck, row, timeline, both
+ * victory-point totals and the `adversary-turn` phase) were added in F3
+ * (RISE-0MV54DVAO0043OCH). Legacy `1` payloads are a clean break — there is no
+ * migration hook — and fail the structural guard rather than loading silently.
+ */
+export const RISING_STATE_VERSION = 2;
 
 /** The phase of a single turn. */
-export type RisingPhase = 'idle' | 'meeting' | 'conversing' | 'placing' | 'resolved';
+export type RisingPhase =
+  | 'idle'
+  | 'meeting'
+  | 'conversing'
+  | 'placing'
+  | 'resolved'
+  | 'adversary-turn';
 
-/** All phases, in turn order. */
+/** All phases. The spirit turn runs `meeting` → `conversing` → `placing` →
+ * `resolved`; the adversary turn is the standalone `adversary-turn` phase. */
 export const RISING_PHASES: readonly RisingPhase[] = [
   'idle',
   'meeting',
   'conversing',
   'placing',
   'resolved',
+  'adversary-turn',
 ];
 
 /** Type guard for {@link RisingPhase}. */
@@ -142,6 +169,18 @@ export interface RisingState {
   readonly activeTestimonyIndex: number | null;
   /** The spirit placed most recently (for resolved-phase feedback), if any. */
   readonly lastPlacedSpiritId: string | null;
+  /** Adversary ids still to be drawn, in deterministic gameplay order (front is next). */
+  readonly adversaryDeck: readonly string[];
+  /** Adversary ids currently on the table awaiting the player's response. */
+  readonly adversaryRow: readonly string[];
+  /** Adversary ids played to the adversary's own timeline, oldest first. */
+  readonly adversaryTimeline: readonly string[];
+  /** The adversary awaiting the player's response this round, if any. */
+  readonly activeAdversaryId: string | null;
+  /** Player victory points accrued from correct counters. */
+  readonly playerVp: number;
+  /** Adversary victory points accrued from its own plays and the player's wrong plays. */
+  readonly adversaryVp: number;
 }
 
 /** Options for {@link createInitialState}. */
@@ -162,6 +201,10 @@ export interface CreateInitialStateOptions {
   readonly targetSpiritIds?: readonly string[];
   /** The roster to derive defaults from (defaults to {@link ROSTER}). */
   readonly roster?: Roster;
+  /** Adversary deck to shuffle into gameplay order (defaults to {@link ADVERSARIES}). */
+  readonly adversaries?: AdversaryDeck;
+  /** Explicit adversary gameplay order, overriding the seeded shuffle (for tests). */
+  readonly adversaryDeck?: readonly string[];
 }
 
 /**
@@ -199,7 +242,32 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     activeSpiritId: null,
     activeTestimonyIndex: null,
     lastPlacedSpiritId: null,
+    adversaryDeck:
+      options.adversaryDeck !== undefined
+        ? [...options.adversaryDeck]
+        : createAdversaryDeck(options.seed ?? 0, options.adversaries ?? ADVERSARIES),
+    adversaryRow: [],
+    adversaryTimeline: [],
+    activeAdversaryId: null,
+    playerVp: 0,
+    adversaryVp: 0,
   };
+}
+
+/**
+ * Build the deterministic adversary gameplay order for a session.
+ *
+ * The source deck's ids are copied and shuffled with the session's seeded RNG,
+ * so the same seed always yields the same adversary order (AC3). The source
+ * deck is never mutated.
+ */
+export function createAdversaryDeck(
+  seed: Seed = 0,
+  deck: AdversaryDeck = ADVERSARIES,
+): string[] {
+  const ids = deck.map((adversary) => adversary.id);
+  shuffleArray(ids, createSeededRng(seedToNumber(seed)));
+  return ids;
 }
 
 // ── Pure timeline helpers ───────────────────────────────────
@@ -262,7 +330,9 @@ export type RisingEvent =
   | { readonly type: 'begin-conversation' }
   | { readonly type: 'choose-testimony'; readonly testimonyIndex: number }
   | { readonly type: 'place-spirit'; readonly placement: SpiritPlacement }
-  | { readonly type: 'end-turn' };
+  | { readonly type: 'end-turn' }
+  | { readonly type: 'adversary-play' }
+  | { readonly type: 'end-adversary-turn' };
 
 /** The outcome of applying a {@link RisingEvent}. */
 export interface TransitionResult {
@@ -378,6 +448,37 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       });
     }
 
+    case 'adversary-play': {
+      if (state.phase !== 'idle') {
+        return reject(state, `Cannot play an adversary while in phase "${state.phase}".`);
+      }
+      const [nextAdversaryId, ...remaining] = state.adversaryDeck;
+      if (nextAdversaryId === undefined) {
+        return reject(state, 'No adversaries remain in the deck.');
+      }
+      return accept({
+        ...state,
+        phase: 'adversary-turn',
+        adversaryDeck: remaining,
+        adversaryRow: [...state.adversaryRow, nextAdversaryId],
+        activeAdversaryId: nextAdversaryId,
+        adversaryTimeline: [...state.adversaryTimeline, nextAdversaryId],
+      });
+    }
+
+    case 'end-adversary-turn': {
+      if (state.phase !== 'adversary-turn') {
+        return reject(state, `Cannot end an adversary turn while in phase "${state.phase}".`);
+      }
+      return accept({
+        ...state,
+        phase: 'idle',
+        turn: state.turn + 1,
+        adversaryRow: [],
+        activeAdversaryId: null,
+      });
+    }
+
     default:
       return reject(state, 'Unknown event.');
   }
@@ -426,6 +527,12 @@ export function isRisingState(value: unknown): value is RisingState {
     isStringArray(state.placedSpiritIds) &&
     isStringArray(state.targetSpiritIds) &&
     isStringArray(state.cloudedSpiritIds) &&
+    isStringArray(state.adversaryDeck) &&
+    isStringArray(state.adversaryRow) &&
+    isStringArray(state.adversaryTimeline) &&
+    (state.activeAdversaryId === null || typeof state.activeAdversaryId === 'string') &&
+    typeof state.playerVp === 'number' &&
+    typeof state.adversaryVp === 'number' &&
     (state.activeSpiritId === null || typeof state.activeSpiritId === 'string') &&
     (state.activeTestimonyIndex === null || typeof state.activeTestimonyIndex === 'number') &&
     (state.lastPlacedSpiritId === null || typeof state.lastPlacedSpiritId === 'string')

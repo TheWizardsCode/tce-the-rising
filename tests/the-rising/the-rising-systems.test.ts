@@ -27,10 +27,22 @@ import {
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ROSTER, ADVERSARIES } from '../../src/TheRisingContent';
 import { chooseTestimony, meetSpirit } from '../../src/TheRisingEconomy';
-import { applyPlacement, evaluateOutcome } from '../../src/TheRisingRules';
+import {
+  ADVERSARY_VP_PER_STRENGTH,
+  PAIR_COUNTER_BONUS,
+  applyPlacement,
+  dateRangesOverlap,
+  evaluateOutcome,
+} from '../../src/TheRisingRules';
 import { advanceClock, clockBandYearsForDifficulty, completeTurn } from '../../src/TheRisingClock';
+import {
+  ADVERSARY_TURN_VP_PER_STRENGTH,
+  beginAdversaryTurn,
+  playAdversaryRound,
+  respondToAdversary,
+} from '../../src/TheRisingAdversary';
 import {
   THERISING_GAME_TYPE,
   THERISING_TRANSCRIPT_VERSION,
@@ -411,5 +423,127 @@ describe('The Rising — help content (AC6)', () => {
     for (const key of Object.values(THERISING_SFX_KEYS)) {
       expect(key).toMatch(/^sfx-/);
     }
+  });
+});
+
+// ── F3: Adversary state and active adversary turn ───────────
+
+describe('The Rising — active adversary turn (F3 AC2/AC3/AC4/AC5)', () => {
+  const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+  const COUNTER_SPIRIT = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
+  const WRONG_SPIRIT = ROSTER.spirits.find(
+    (spirit) =>
+      spirit.id !== ADVERSARY.counterSpiritId &&
+      !dateRangesOverlap(spirit.dateRange, ADVERSARY.dateRange),
+  )!;
+
+  /** A normal-difficulty session with a prepared hand and a one-card adversary deck. */
+  function adversarySession(hand: readonly string[], adversaryId = ADVERSARY.id): RisingState {
+    return {
+      ...createInitialState({
+        seed: 'f3-adversary',
+        difficulty: 'normal',
+        adversaryDeck: [adversaryId],
+      }),
+      hand: [...hand],
+    };
+  }
+
+  it('drives a full round: adversary timeline grows, both VP totals move and the clock advances', () => {
+    const begin = beginAdversaryTurn(adversarySession([COUNTER_SPIRIT.id]));
+
+    expect(begin.result.legal).toBe(true);
+    expect(begin.adversaryId).toBe(ADVERSARY.id);
+    expect(begin.adversaryVpGained).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
+    expect(begin.state.phase).toBe('adversary-turn');
+    expect(begin.state.adversaryTimeline).toEqual([ADVERSARY.id]);
+    expect(begin.state.adversaryRow).toEqual([ADVERSARY.id]);
+    // The adversary's own play already moves its VP total.
+    expect(begin.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
+
+    const response = respondToAdversary(begin.state, COUNTER_SPIRIT.id);
+
+    expect(response.result.legal).toBe(true);
+    expect(response.resolution?.kind).toBe('exact-pair');
+    expect(response.playerVpAwarded).toBe(ADVERSARY.strength + PAIR_COUNTER_BONUS);
+    expect(response.state.playerVp).toBe(ADVERSARY.strength + PAIR_COUNTER_BONUS);
+    expect(response.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
+    expect(response.state.adversaryTimeline).toEqual([ADVERSARY.id]);
+    expect(response.state.hand).not.toContain(COUNTER_SPIRIT.id);
+    expect(response.state.phase).toBe('idle');
+    expect(response.clock?.step).toBe(clockBandYearsForDifficulty('normal'));
+    expect(response.state.clock).toBe(RISING_START_YEAR + clockBandYearsForDifficulty('normal'));
+  });
+
+  it('discards a wrong play, awards the adversary VP and leaves the spirit unplayable', () => {
+    const begin = beginAdversaryTurn(adversarySession([WRONG_SPIRIT.id]));
+    const response = respondToAdversary(begin.state, WRONG_SPIRIT.id);
+
+    expect(response.result.legal).toBe(true);
+    expect(response.resolution?.kind).toBe('no-match');
+    expect(response.playerVpAwarded).toBe(0);
+    expect(response.adversaryVpAwarded).toBe(ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH);
+    expect(response.state.playerVp).toBe(0);
+    expect(response.state.adversaryVp).toBe(
+      ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH +
+        ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH,
+    );
+    expect(response.state.hand).not.toContain(WRONG_SPIRIT.id);
+    expect(response.state.cloudedSpiritIds).toContain(WRONG_SPIRIT.id);
+
+    // The discarded spirit cannot counter in a later round either.
+    const nextRound = { ...response.state, adversaryDeck: ['strongbow'] };
+    const replay = respondToAdversary(beginAdversaryTurn(nextRound).state, WRONG_SPIRIT.id);
+    expect(replay.result.legal).toBe(false);
+  });
+
+  it('lets the player decline: no counter VP, the timeline still grows and the clock advances', () => {
+    const round = playAdversaryRound(adversarySession([COUNTER_SPIRIT.id]), null);
+
+    expect(round.result.legal).toBe(true);
+    expect(round.response?.declined).toBe(true);
+    expect(round.state.playerVp).toBe(0);
+    expect(round.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
+    expect(round.state.adversaryTimeline).toEqual([ADVERSARY.id]);
+    expect(round.state.hand).toContain(COUNTER_SPIRIT.id);
+    expect(round.state.clock).toBe(RISING_START_YEAR + clockBandYearsForDifficulty('normal'));
+  });
+
+  it('rejects a counter the player does not hold without mutating the round', () => {
+    const begin = beginAdversaryTurn(adversarySession([]));
+    const response = respondToAdversary(begin.state, COUNTER_SPIRIT.id);
+
+    expect(response.result.legal).toBe(false);
+    expect(response.state).toBe(begin.state);
+    // The adversary play still stands; only the response was rejected.
+    expect(begin.state.adversaryTimeline).toEqual([ADVERSARY.id]);
+    expect(begin.state.phase).toBe('adversary-turn');
+  });
+
+  it('produces the same round sequence for the same seed (AC3)', () => {
+    const runSequence = (seed: string) => {
+      let state = createInitialState({ seed, difficulty: 'normal' });
+      const sequence: string[] = [];
+      const totals: Array<[number, number]> = [];
+      while (state.adversaryDeck.length > 0 && state.clock < RISING_FINAL_YEAR) {
+        const begin = beginAdversaryTurn(state);
+        if (!begin.result.legal) break;
+        sequence.push(begin.adversaryId ?? '');
+        state = respondToAdversary(begin.state, null).state;
+        totals.push([state.playerVp, state.adversaryVp]);
+      }
+      return { sequence, totals, state };
+    };
+
+    const first = runSequence('deterministic-seed');
+    const second = runSequence('deterministic-seed');
+
+    expect(first.sequence.length).toBeGreaterThan(0);
+    expect(first.sequence.length).toBeLessThanOrEqual(ADVERSARIES.length);
+    expect(first.sequence).toEqual(second.sequence);
+    expect(first.totals).toEqual(second.totals);
+    expect(first.state).toEqual(second.state);
+    // A different seed shuffles a different adversary order.
+    expect(runSequence('a-different-seed').sequence).not.toEqual(first.sequence);
   });
 });
