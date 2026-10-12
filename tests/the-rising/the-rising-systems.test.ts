@@ -801,13 +801,12 @@ describe('The Rising — adversary transcript events (F5 AC3)', () => {
 
 // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ─────────
 //
-// Two kinds of spec live here. The autosave specs pinned by F2
-// (RISE-0MV5QR3B8000GCLT) now assert shipped behaviour and are plain `it`; the
-// resume/clear specs remain RED by design until F3/F4 land, so they stay
-// `it.fails` — Vitest's strict expected-failure (the analogue of pytest's
-// `xfail(strict)`), keeping the suite green while the red specs are pinned.
-// When F3/F4 land their marker must be removed and the spec flipped to `it`:
-//   F3 (RISE-0MV5QR3G4001C4D3) → checkAndResumeRisingSession specs
+// The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT) and the resume specs
+// pinned by F3 (RISE-0MV5QR3G4001C4D3) now assert shipped behaviour and are
+// plain `it`; the remaining clear spec stays RED by design until F4 lands, so
+// it keeps `it.fails` — Vitest's strict expected-failure (the analogue of
+// pytest's `xfail(strict)`), keeping the suite green while the red spec is
+// pinned. When F4 lands its marker must be removed and the spec flipped to `it`:
 //   F4 (RISE-0MV5QR3RS003NDE1) → requestRisingClear specs
 //
 // The specs assert observable behaviour only: what lands on the single
@@ -870,7 +869,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
 
   // ── AC1/AC2: Resume decision paths ──────────────────────
 
-  it.fails('AC2 — with a checkpoint, offers Resume and New Game for the restored state', async () => {
+  it('AC2 — with a checkpoint, offers Resume and New Game for the restored state', async () => {
     const store = createControllableStore();
     const state = sessionState({ turn: 4, clock: 1385, playerVp: 3, adversaryVp: 2 });
     await saveTurnCheckpoint(store, state);
@@ -894,7 +893,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
     expect(await loadTurnCheckpoint(store)).toBeNull();
   });
 
-  it.fails('AC2 — with no checkpoint, starts fresh with no overlay', async () => {
+  it('AC2 — with no checkpoint, starts fresh with no overlay', async () => {
     const store = createControllableStore();
     const freshStart = vi.fn();
     const createOverlay = vi.fn();
@@ -905,7 +904,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
     expect(createOverlay).not.toHaveBeenCalled();
   });
 
-  it.fails('AC2 — a schema-version mismatch is treated as no checkpoint', async () => {
+  it('AC2 — a schema-version mismatch is treated as no checkpoint', async () => {
     const store = createControllableStore();
     // Persist a payload from a newer, unknown schema so the versioned load
     // rejects it; the resume decision must fall back to a fresh start.

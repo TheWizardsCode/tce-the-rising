@@ -24,7 +24,7 @@ import {
   audioPathWithFallback,
 } from '@ui/CardGameScene';
 import { getReducedMotion, getSelectedDifficulty } from '@ui/SettingsStore';
-import { SaveLoadStore } from '@core-engine';
+import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
 import { GAME_H, GAME_W } from '@ui/constants';
 import {
@@ -52,6 +52,7 @@ import {
 import { TheRisingTurnController } from './TheRisingTurnController';
 import { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import {
+  checkAndResumeRisingSession,
   requestRisingAutosave,
 } from '../TheRisingSaveLoad';
 import { buildRisingHelpSections, risingHelpValuesFor } from '../TheRisingHelpContent';
@@ -111,6 +112,8 @@ export class TheRisingScene extends CardGameScene {
    * and resets the array on dismiss.
    */
   public overlayObjects: Phaser.GameObjects.GameObject[] = [];
+  /** Whether {@link startSession} has built the current session's objects. */
+  private sessionStarted = false;
 
   constructor() {
     super({ key: THERISING_SCENE_KEY });
@@ -134,8 +137,15 @@ export class TheRisingScene extends CardGameScene {
 
   /**
    * Build the board: run the shared base setup, wire the sound system from
-   * the event mapping, resolve the SLL layout, create the initial state and
-   * paint it through the renderer.
+   * the event mapping and resolve the SLL layout, then start a session.
+   *
+   * The static setup (event system, sound, layout, difficulty, help/settings
+   * panels and undo/redo buttons) is session-independent. The session itself
+   * is built by the reusable {@link startSession}: a fresh session starts
+   * synchronously so a player with no checkpoint reaches the board immediately,
+   * and the checkpoint check then runs asynchronously to offer the built-in
+   * resume overlay (AC1/AC2). Replay mode never loads a checkpoint or shows
+   * the overlay (AC4).
    */
   create(): void {
     // Shared engine setup: event system, HUD container, menu button.
@@ -162,21 +172,65 @@ export class TheRisingScene extends CardGameScene {
     // clock band width (AC5).
     this.difficulty = this.resolveSessionDifficulty();
 
-    // A fresh session.
-    this.risingState = createInitialState({ seed: 0, difficulty: this.difficulty });
+    // End-of-turn checkpoint autosave (AC3).
+    this.saveStore = new SaveLoadStore();
+
+    // Undo/redo buttons reflect the placement history (AC5). They are created
+    // once and their callbacks read the live controller.
+    if (!this.replayMode) {
+      this.initUndoRedoButtons(
+        () => {
+          this.turnController.undo();
+          this.refreshUndoRedoButtonState();
+        },
+        () => {
+          this.turnController.redo();
+          this.refreshUndoRedoButtonState();
+        },
+      );
+    }
+
+    // Help and settings panels (skipped in replay mode). The help copy is
+    // built from `src/help-content.json` with the live difficulty values so
+    // the Insight target in the text matches the active session (AC6).
+    if (!this.replayMode) {
+      this.initHelpPanel(buildRisingHelpSections(risingHelpValuesFor(this.difficulty)));
+      this.initSettingsPanel(THERISING_DIFFICULTIES, this.difficulty, false);
+    }
+
+    // Start a fresh session synchronously so the no-checkpoint path reaches
+    // the board immediately (unchanged from before the resume work).
+    this.startSession(this.createFreshState());
+
+    // A valid unfinished checkpoint offers the built-in resume overlay; with
+    // none, the fresh session already running stands with no overlay. Replay
+    // mode never loads a checkpoint or shows the overlay (AC4).
+    if (!this.replayMode) {
+      void this.offerResume();
+    }
+  }
+
+  /**
+   * Build (or rebuild) the session-dependent board for `state`.
+   *
+   * Extracted from {@link create} so a session can start from either a fresh
+   * initial state or a restored checkpoint: it owns the transcript recorder,
+   * board renderer, animator and turn controller, so calling it a second time
+   * (on Resume) tears the previous session down first.
+   */
+  private startSession(state: RisingState): void {
+    this.teardownSession();
+    this.risingState = state;
 
     // Transcript recording (AC2): auto-saved to browser storage on every key
     // event. Skipped in replay mode, which renders silently.
-    this.transcriptRecorder = new TheRisingTranscriptRecorder(this.risingState);
+    this.transcriptRecorder = new TheRisingTranscriptRecorder(state);
     this.transcriptStore = new TranscriptStore();
     if (!this.replayMode) {
       this.transcriptRecorder.attachAutoSave(this.transcriptStore);
     }
 
-    // End-of-turn checkpoint autosave (AC3).
-    this.saveStore = new SaveLoadStore();
-
-    this.boardRenderer = new TheRisingRenderer(this, this.risingState, this.risingLayout);
+    this.boardRenderer = new TheRisingRenderer(this, state, this.risingLayout);
     this.boardRenderer.refreshAll();
 
     this.animator = new TheRisingAnimator(this, this.soundManager);
@@ -189,7 +243,7 @@ export class TheRisingScene extends CardGameScene {
       renderer: this.boardRenderer,
       animator: this.animator,
       getState: () => this.risingState,
-      setState: (state) => { this.risingState = state; },
+      setState: (next) => { this.risingState = next; },
       panel: this.hudContainer,
       transcript: this.transcriptRecorder,
       onStateSettled: (turn) => {
@@ -200,30 +254,66 @@ export class TheRisingScene extends CardGameScene {
     });
     this.turnController.attach();
 
-    // Undo/redo buttons reflect the placement history (AC5).
-    if (!this.replayMode) {
-      this.initUndoRedoButtons(
-        () => {
-          this.turnController.undo();
-          this.refreshUndoRedoButtonState();
-        },
-        () => {
-          this.turnController.redo();
-          this.refreshUndoRedoButtonState();
-        },
-      );
-      this.refreshUndoRedoButtonState();
-    }
-
-    // Help and settings panels (skipped in replay mode). The help copy is
-    // built from `src/help-content.json` with the live difficulty values so
-    // the Insight target in the text matches the active session (AC6).
-    if (!this.replayMode) {
-      this.initHelpPanel(buildRisingHelpSections(risingHelpValuesFor(this.difficulty)));
-      this.initSettingsPanel(THERISING_DIFFICULTIES, this.difficulty, false);
-    }
-
+    this.refreshUndoRedoButtonState();
     this.emitStateSettled(this.risingState.turn, 'setup');
+    this.sessionStarted = true;
+  }
+
+  /**
+   * Offer to resume a saved checkpoint (AC1/AC2).
+   *
+   * Uses the game's session seam over the shared checkpoint manager: with a
+   * checkpoint the built-in overlay offers Resume (rebuild the session from the
+   * restored state) and New Game (clear the checkpoint and keep the fresh
+   * session); with none, the fresh session already running stands. Storage
+   * failures fall through to that fresh session.
+   */
+  private async offerResume(): Promise<void> {
+    try {
+      await checkAndResumeRisingSession(this.saveStore, {
+        // A fresh session is already running, so no checkpoint needs no action.
+        freshStart: () => {
+          // The fresh session built in `create()` already stands.
+        },
+        resume: (state) => this.startSession(state),
+        createOverlay: (state, onResume, onNewGame) => {
+          // The checkpoint load is asynchronous: a scene shut down (or
+          // destroyed) while it was in flight must never render an overlay.
+          if (!this.scene.isActive()) return;
+          createDefaultResumeOverlay(this, state, onResume, onNewGame);
+        },
+      });
+    } catch {
+      // Offering resume is best-effort: a failed check must never interrupt
+      // play, so the fresh session that is already running stands.
+    }
+  }
+
+  /** A fresh initial session at the resolved session difficulty. */
+  private createFreshState(): RisingState {
+    return createInitialState({ seed: 0, difficulty: this.difficulty });
+  }
+
+  /**
+   * Tear down the session-dependent objects built by {@link startSession}, so a
+   * rebuild (Resume) leaves no duplicate display objects or input handlers
+   * behind. Static setup (panels, undo/redo buttons, sound, layout) is
+   * untouched.
+   */
+  private teardownSession(): void {
+    if (!this.sessionStarted) return;
+    try {
+      this.turnController.destroy();
+    } catch {
+      // The controller may be partially constructed if a build failed.
+    }
+    try {
+      this.boardRenderer.destroy();
+    } catch {
+      // The renderer may be partially constructed if a build failed.
+    }
+    this.overlayObjects = [];
+    this.sessionStarted = false;
   }
 
   /** Destroy owned display objects and run the shared base cleanup. */

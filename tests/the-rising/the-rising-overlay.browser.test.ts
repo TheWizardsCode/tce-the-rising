@@ -15,9 +15,11 @@
  *     overlay (the pure determinism itself is covered by the F3 unit test);
  *   - AC4: reduced motion skips the entrance fade, and Escape dismisses.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
+import { SaveLoadStore } from '@core-engine';
+import { clearTurnCheckpoint } from '../../src/TheRisingSaveLoad';
 import {
   CONVERSATION_BACKDROP_DEPTH,
   CONVERSATION_BOX_DEPTH,
@@ -60,11 +62,18 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
 describe('TheRisingScene conversation overlay (F6)', () => {
   let game: Phaser.Game | null = null;
 
-  afterEach(() => {
+  beforeEach(async () => {
+    // The scene consults the shared run checkpoint on start; keep it isolated
+    // between tests so a leaked checkpoint never offers a resume overlay.
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
     if (game) game.destroy(true, false);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
+    await clearTurnCheckpoint(new SaveLoadStore());
   });
 
   async function bootScene(): Promise<TheRisingScene> {

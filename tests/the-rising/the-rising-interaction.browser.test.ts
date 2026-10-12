@@ -1234,13 +1234,13 @@ describe('TheRisingScene interaction (F5)', () => {
 
   // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ──
   //
-  // The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT) now assert shipped
-  // behaviour and are plain `it`; the resume/clear specs remain RED by design
-  // until F3/F4 land, so they stay `it.fails` — Vitest's strict
-  // expected-failure (the analogue of pytest's `xfail(strict)`), keeping the
-  // suite green while the red specs are pinned. When F3/F4 land their marker
-  // must be removed and the spec flipped to `it`:
-  //   F3 (RISE-0MV5QR3G4001C4D3) → the resume overlay + startSession restore
+  // The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT) and the resume
+  // specs pinned by F3 (RISE-0MV5QR3G4001C4D3) now assert shipped behaviour and
+  // are plain `it`; the clear spec stays RED by design until F4 lands, so it
+  // keeps `it.fails` — Vitest's strict expected-failure (the analogue of
+  // pytest's `xfail(strict)`), keeping the suite green while the red spec is
+  // pinned. When F4 lands its marker must be removed and the spec flipped to
+  // `it`:
   //   F4 (RISE-0MV5QR3RS003NDE1) → the clear-on-game-end hook
   //
   // The specs assert observable behaviour only: what lands on the single
@@ -1390,7 +1390,7 @@ describe('TheRisingScene interaction (F5)', () => {
 
     // ── AC2: Resume prompt and decision paths ───────────────
 
-    it.fails('AC2 — a checkpoint offers Resume and New Game; Resume restores the session', async () => {
+    it('AC2 — a checkpoint offers Resume and New Game; Resume restores the session', async () => {
       const seeded = checkpointState();
       const scene = await bootSceneWithCheckpoint(seeded);
 
@@ -1412,7 +1412,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.adversaryRow).toEqual(seeded.adversaryRow);
     });
 
-    it.fails('AC2/AC3 — New Game clears the checkpoint and starts a fresh session', async () => {
+    it('AC2/AC3 — New Game clears the checkpoint and starts a fresh session', async () => {
       const scene = await bootSceneWithCheckpoint(checkpointState());
 
       const newGameButton = await waitForOverlay(scene, '[ New Game ]');
@@ -1436,6 +1436,27 @@ describe('TheRisingScene interaction (F5)', () => {
     });
 
     // ── AC4: Unfinished games only ──────────────────────────
+
+    it('AC4 — replay mode never loads a checkpoint or shows the resume overlay', async () => {
+      const originalSearch = window.location.search;
+      window.history.replaceState({}, '', '?mode=replay');
+      try {
+        const seeded = checkpointState();
+        await saveTurnCheckpoint(new SaveLoadStore(), seeded);
+        const scene = await bootScene();
+        await sleep(300);
+
+        // Replay renders a silent fresh session, never the saved one.
+        expect(scene.risingState.turn).toBe(0);
+        expect(scene.risingState.clock).toBe(RISING_START_YEAR);
+        expect(overlayText(scene, 'Resume Saved Game?')).toBeNull();
+        expect(overlayText(scene, '[ Resume ]')).toBeNull();
+        // ...and it must neither load nor clear the player's checkpoint.
+        expect(await loadTurnCheckpoint(scene.saveStore)).not.toBeNull();
+      } finally {
+        window.history.replaceState({}, '', originalSearch);
+      }
+    });
 
     it.fails('AC4 — the checkpoint is cleared when the clock reaches 1916', async () => {
       const scene = await bootScene();

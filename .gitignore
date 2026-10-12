@@ -76,6 +76,7 @@ results/
 # Per-test visual regression / Playwright screenshot artifacts
 # These are generated during tests and should not be committed.
 tests/**/__screenshots__/
+.vitest-attachments/
 
 # Local debug artifacts
 artifacts/

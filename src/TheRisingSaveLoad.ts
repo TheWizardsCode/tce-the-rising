@@ -155,18 +155,25 @@ export function requestRisingAutosave(
 /**
  * Offer resume-or-new-game for a saved checkpoint (F3).
  *
- * With a valid checkpoint the overlay is offered with Resume / New Game; with
- * none (or a schema mismatch) the fresh session starts immediately and no
- * overlay is shown.
+ * Thin game-specific wrapper over
+ * {@link createTheRisingCheckpointManager}: with a valid checkpoint the
+ * overlay is offered with Resume / New Game; with none (or a schema-version
+ * mismatch, which the manager treats as "no checkpoint") the fresh session
+ * starts immediately and no overlay is shown. Storage failures fall through to
+ * a fresh start so the game is always playable.
  *
- * @throws {Error} Always, until F3 implements the body.
+ * @param store   - The shared {@link SaveLoadStore} instance.
+ * @param options - The fresh-start, resume and overlay callbacks.
  */
 export async function checkAndResumeRisingSession(
-  _store: SaveLoadStore,
-  _options: RisingResumeOptions,
+  store: SaveLoadStore,
+  options: RisingResumeOptions,
 ): Promise<void> {
-  throw new Error(
-    'checkAndResumeRisingSession is implemented by F3 (RISE-0MV5QR3G4001C4D3)',
+  const manager = createTheRisingCheckpointManager(store);
+  await manager.checkAndResume(
+    options.freshStart,
+    options.resume,
+    options.createOverlay,
   );
 }
 
