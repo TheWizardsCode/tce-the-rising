@@ -5,13 +5,16 @@
  * asserts that:
  *   - the scene shell boots and becomes active;
  *   - the Spirit Row renders spirit cards through the shared `HandView`;
- *   - the HUD (Memory, Rising Clock, Insight) is created and visible.
+ *   - the adversary row/timeline renders adversary cards through `HandView`;
+ *   - the HUD (Memory, both victory-point totals, Rising Clock, Insight) is
+ *     created, visible and repaints from the live state.
  *
  * These are behavioural assertions on the rendered scene, not source greps.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
+import { createInitialState, type RisingState } from '../../src/TheRisingState';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 
 describe('TheRisingScene smoke', () => {
@@ -83,5 +86,54 @@ describe('TheRisingScene smoke', () => {
     expect(memoryText.text).toContain('Memory');
     expect(clockText.text).toContain('Rising Clock');
     expect(insightText.text).toContain('Insight');
+  });
+
+  it('renders adversary cards on the adversary row through the shared HandView', async () => {
+    const scene = await bootScene();
+
+    const state: RisingState = {
+      ...createInitialState({ seed: 'smoke-adversary' }),
+      adversaryTimeline: ['strongbow', 'henry-ii'],
+    };
+    scene.risingState = state;
+    scene.boardRenderer.setState(state);
+    scene.boardRenderer.refreshAll();
+
+    const sprites = scene.boardRenderer.adversaryView.getSprites();
+    expect(sprites).toHaveLength(2);
+
+    const first = sprites[0] as Phaser.GameObjects.Container;
+    expect(first.name).toBe('adversary-strongbow');
+    expect(Number.isFinite(first.x)).toBe(true);
+    expect(Number.isFinite(first.y)).toBe(true);
+    expect(scene.boardRenderer.findAdversarySprite('strongbow')).toBe(first);
+    expect(scene.boardRenderer.findAdversarySprite('not-present')).toBeUndefined();
+  });
+
+  it('shows both victory-point totals in the HUD', async () => {
+    const scene = await bootScene();
+
+    const { playerVpText, adversaryVpText } = scene.boardRenderer;
+
+    expect(playerVpText.visible).toBe(true);
+    expect(adversaryVpText.visible).toBe(true);
+    expect(playerVpText.text).toContain('Player VP');
+    expect(adversaryVpText.text).toContain('Adversary VP');
+  });
+
+  it('repaints both victory-point HUD totals from the live state', async () => {
+    const scene = await bootScene();
+
+    const state: RisingState = {
+      ...createInitialState({ seed: 'smoke-vp' }),
+      playerVp: 7,
+      adversaryVp: 4,
+    };
+    scene.risingState = state;
+    scene.boardRenderer.setState(state);
+    scene.boardRenderer.refreshHud();
+
+    expect(scene.boardRenderer.playerVpText.text).toBe('Player VP 7');
+    expect(scene.boardRenderer.adversaryVpText.text).toBe('Adversary VP 4');
   });
 });

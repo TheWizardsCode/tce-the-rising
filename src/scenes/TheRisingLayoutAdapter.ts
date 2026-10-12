@@ -3,9 +3,11 @@
  * game-specific anchor points and band bounds.
  *
  * The SLL document (`src/layouts/rising.layout.json`) is the single source of
- * truth for every UI position in the game: the HUD, the Spirit Row market, the
- * timeline track, the hand and the conversation overlay placeholder. Nothing
- * in the scene/renderer layer hard-codes pixel positions.
+ * truth for every UI position in the game: the HUD (Memory, both victory-point
+ * totals, the Rising clock and Insight), the Spirit Row market, the adversary
+ * row/timeline, the player timeline track, the hand and the conversation
+ * overlay placeholder. Nothing in the scene/renderer layer hard-codes pixel
+ * positions.
  *
  * The document is parsed and validated **at module load**; an invalid layout
  * throws immediately (fail-fast), so a broken layout can never reach a scene.
@@ -63,29 +65,37 @@ export const THE_RISING_LAYOUT: ScreenLayoutDocument = parseTheRisingLayout(risi
  */
 const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoint>>>> = {
   hud: {
-    left: { x: 0.02, y: 0.055 },
-    memory: { x: 0.16, y: 0.055 },
-    clock: { x: 0.5, y: 0.055 },
-    insight: { x: 0.84, y: 0.055 },
-    right: { x: 0.98, y: 0.055 },
+    left: { x: 0.02, y: 0.05 },
+    memory: { x: 0.13, y: 0.05 },
+    playerVp: { x: 0.28, y: 0.05 },
+    clock: { x: 0.5, y: 0.05 },
+    adversaryVp: { x: 0.66, y: 0.05 },
+    insight: { x: 0.85, y: 0.05 },
+    right: { x: 0.98, y: 0.05 },
   },
   spiritRow: {
-    label: { x: 0.06, y: 0.175 },
-    left: { x: 0.1, y: 0.28 },
-    center: { x: 0.5, y: 0.28 },
-    right: { x: 0.9, y: 0.28 },
+    label: { x: 0.06, y: 0.095 },
+    left: { x: 0.1, y: 0.2 },
+    center: { x: 0.5, y: 0.2 },
+    right: { x: 0.9, y: 0.2 },
+  },
+  adversaryRow: {
+    label: { x: 0.06, y: 0.295 },
+    left: { x: 0.1, y: 0.4 },
+    center: { x: 0.5, y: 0.4 },
+    right: { x: 0.9, y: 0.4 },
   },
   timeline: {
-    label: { x: 0.06, y: 0.415 },
-    left: { x: 0.1, y: 0.52 },
-    center: { x: 0.5, y: 0.52 },
-    right: { x: 0.9, y: 0.52 },
+    label: { x: 0.06, y: 0.495 },
+    left: { x: 0.1, y: 0.6 },
+    center: { x: 0.5, y: 0.6 },
+    right: { x: 0.9, y: 0.6 },
   },
   hand: {
-    label: { x: 0.06, y: 0.675 },
-    left: { x: 0.1, y: 0.8 },
-    center: { x: 0.5, y: 0.8 },
-    right: { x: 0.9, y: 0.8 },
+    label: { x: 0.06, y: 0.715 },
+    left: { x: 0.1, y: 0.82 },
+    center: { x: 0.5, y: 0.82 },
+    right: { x: 0.9, y: 0.82 },
   },
   cloudedPile: {
     center: { x: 0.905, y: 0.8 },
@@ -176,6 +186,14 @@ export function resolveSpiritRowAnchor(
   return resolveAnchor('spiritRow', anchor, viewport);
 }
 
+/** Resolve an anchor in the adversary row/timeline zone (default: `center`). */
+export function resolveAdversaryRowAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('adversaryRow', anchor, viewport);
+}
+
 /** Resolve an anchor in the timeline track zone (default: `center`). */
 export function resolveTimelineAnchor(
   anchor: string = 'center',
@@ -227,11 +245,14 @@ export interface TheRisingLayout {
   readonly hud: {
     readonly left: PixelPoint;
     readonly memory: PixelPoint;
+    readonly playerVp: PixelPoint;
     readonly clock: PixelPoint;
+    readonly adversaryVp: PixelPoint;
     readonly insight: PixelPoint;
     readonly right: PixelPoint;
   };
   readonly spiritRow: RisingBandLayout;
+  readonly adversaryRow: RisingBandLayout;
   readonly timeline: RisingBandLayout;
   readonly hand: RisingBandLayout;
   readonly cloudedPile: {
@@ -287,11 +308,14 @@ export function createTheRisingLayout(
     hud: {
       left: resolveAnchor('hud', 'left', viewport, layout),
       memory: resolveAnchor('hud', 'memory', viewport, layout),
+      playerVp: resolveAnchor('hud', 'playerVp', viewport, layout),
       clock: resolveAnchor('hud', 'clock', viewport, layout),
+      adversaryVp: resolveAnchor('hud', 'adversaryVp', viewport, layout),
       insight: resolveAnchor('hud', 'insight', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
     },
     spiritRow: buildBand('spiritRow', viewport, layout),
+    adversaryRow: buildBand('adversaryRow', viewport, layout),
     timeline: buildBand('timeline', viewport, layout),
     hand: buildBand('hand', viewport, layout),
     cloudedPile: {

@@ -198,6 +198,32 @@ export class TheRisingAnimator {
     });
   }
 
+  /**
+   * Pop a `+N VP` notification for a victory-point award.
+   *
+   * Player awards are painted green, adversary awards crimson, so the two
+   * sides are distinguishable at a glance. The shared score-reveal SFX plays
+   * once regardless of reduced motion; a non-positive award is a no-op.
+   */
+  popVp(
+    amount: number,
+    side: 'player' | 'adversary',
+    at?: { x: number; y: number },
+  ): void {
+    if (amount <= 0) return;
+    this.playSfx(THERISING_SFX_KEYS.INSIGHT_REVEAL);
+    if (!at) return;
+    const label = side === 'player' ? `Player +${amount} VP` : `Adversary +${amount} VP`;
+    void popTextOrIcon({
+      scene: this.scene,
+      x: at.x,
+      y: at.y,
+      label,
+      reducedMotion: this.reducedMotion,
+      style: { color: side === 'player' ? '#88ff88' : '#ff8888' },
+    });
+  }
+
   /** Play the win or loss sting for a finished session. */
   playGameResult(outcome: 'won' | 'lost' | 'in-progress'): void {
     if (outcome === 'won') {

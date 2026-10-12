@@ -18,6 +18,10 @@
  *   - **Undo/redo** (AC5) — every committed placement is a
  *     {@link PlaceSpiritCommand} on an {@link UndoRedoManager}, so undo returns
  *     the spirit to hand (and rewinds the clock/Insight) and redo reinstates it.
+ *   - **Adversary turn** (F4) — the adversary plays its next card to its own
+ *     timeline, the player counters with a spirit or declines, both victory
+ *     point totals update and the clock advances, all through the pure F2/F3
+ *     APIs ({@link beginAdversaryTurn} / {@link respondToAdversary}).
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -42,6 +46,12 @@ import {
   type PlacementScore,
 } from '../TheRisingRules';
 import { transition, type RisingState } from '../TheRisingState';
+import {
+  beginAdversaryTurn,
+  respondToAdversary,
+  type AdversaryPlayResult,
+  type AdversaryResponseResult,
+} from '../TheRisingAdversary';
 import {
   canMeetSpirit,
   chooseTestimony,
@@ -576,6 +586,98 @@ export class TheRisingTurnController {
     this.selectedHandIndex = handIndex;
     const source = this.renderer.handView.getBasePosition(handIndex);
     return this.commitPlacement(spirit, slotIndex, source);
+  }
+
+  // ── Adversary turn (F4) ─────────────────────────────────
+
+  /**
+   * Begin the adversary turn: the adversary plays its next card to its own
+   * timeline (accruing `strength` victory points) and enters the
+   * `adversary-turn` phase, awaiting the player's response.
+   *
+   * The player then counters with a spirit ({@link counterAdversary}) or
+   * declines ({@link declineAdversary}). Reuses the pure F3
+   * {@link beginAdversaryTurn}; an illegal play (wrong phase, empty deck)
+   * leaves the state untouched and returns its structured result.
+   */
+  startAdversaryTurn(): AdversaryPlayResult {
+    const result = beginAdversaryTurn(this.getState());
+    if (!result.result.legal) {
+      return result;
+    }
+    this.applyState(result.state);
+    this.popAdversaryPlayVp(result);
+    return result;
+  }
+
+  /**
+   * Counter the active adversary with a spirit.
+   *
+   * Resolved through the pure F3 {@link respondToAdversary}: a correct counter
+   * awards the player victory points and consumes the spirit; a wrong play
+   * discards it to the Clouded pile and awards the adversary victory points.
+   * Either way the round closes and the clock advances one decade-band.
+   */
+  counterAdversary(spiritId: string): AdversaryResponseResult {
+    return this.resolveAdversaryResponse(spiritId);
+  }
+
+  /**
+   * Decline to counter the active adversary, spending no spirit.
+   *
+   * The round still closes and the clock advances (the documented no-legal-
+   * counter fallback).
+   */
+  declineAdversary(): AdversaryResponseResult {
+    return this.resolveAdversaryResponse(null);
+  }
+
+  /**
+   * Resolve the player's adversary response and paint the resulting feedback.
+   *
+   * Shared by {@link counterAdversary} and {@link declineAdversary} so the
+   * counter and decline paths use the identical pure API and feedback.
+   */
+  private resolveAdversaryResponse(spiritId: string | null): AdversaryResponseResult {
+    const result = respondToAdversary(this.getState(), spiritId);
+    if (!result.result.legal) {
+      return result;
+    }
+    this.applyState(result.state);
+    this.popAdversaryResponseFeedback(result);
+    return result;
+  }
+
+  /** Pop the victory points the adversary gained by playing its own card. */
+  private popAdversaryPlayVp(result: AdversaryPlayResult): void {
+    if (result.adversaryId === null || result.adversaryVpGained <= 0) return;
+    const sprite = this.renderer.findAdversarySprite(result.adversaryId);
+    const at = sprite
+      ? { x: sprite.x, y: sprite.y - RISING_CARD_H / 2 - 12 }
+      : { x: this.renderer.adversaryVpText.x, y: this.renderer.adversaryVpText.y + 18 };
+    this.animator.popVp(result.adversaryVpGained, 'adversary', at);
+  }
+
+  /** Pop the player/adversary VP deltas and the clock advance for a response. */
+  private popAdversaryResponseFeedback(result: AdversaryResponseResult): void {
+    if (result.playerVpAwarded > 0) {
+      this.animator.popVp(result.playerVpAwarded, 'player', {
+        x: this.renderer.playerVpText.x,
+        y: this.renderer.playerVpText.y + 18,
+      });
+    }
+    if (result.adversaryVpAwarded > 0) {
+      this.animator.popVp(result.adversaryVpAwarded, 'adversary', {
+        x: this.renderer.adversaryVpText.x,
+        y: this.renderer.adversaryVpText.y + 18,
+      });
+    }
+    if (result.clock) {
+      this.animator.popClockAdvance(result.clock.newYear, {
+        x: this.renderer.clockText.x,
+        y: this.renderer.clockText.y + 18,
+      });
+    }
   }
 
   /**

@@ -1,15 +1,16 @@
 /**
  * TheRisingRenderer -- renders the The Rising board: the Spirit Row market,
- * the timeline track, the hand, the Clouded recovery pile and the HUD.
+ * the adversary row/timeline, the timeline track, the hand, the Clouded
+ * recovery pile and the HUD.
  *
  * Positioning comes entirely from {@link TheRisingLayout} (resolved from the
  * SLL document). Card rows are rendered through the core-engine `HandView`
  * component and the recovery pile through `PileView` — there is no bespoke
  * hand/pile rendering or hard-coded pixel positioning here (AC4).
  *
- * Spirit cards do not use the standard rank/suit model, so each `HandView` is
- * given a `renderCard` callback that paints a spirit face. `HandView` still
- * owns layout, spacing, compression and selection raise.
+ * Spirit and adversary cards do not use the standard rank/suit model, so each
+ * `HandView` is given a `renderCard` callback that paints a face. `HandView`
+ * still owns layout, spacing, compression and selection raise.
  *
  * @module src/scenes/TheRisingRenderer
  */
@@ -17,7 +18,7 @@
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
 import type { Card } from '@card-system/Card';
-import { ROSTER, type Spirit } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
 import type { TheRisingLayout } from './TheRisingLayoutAdapter';
 import {
@@ -54,6 +55,15 @@ export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
 };
 
 const FALLBACK_ERA_COLOR = 0x8899aa;
+
+/** Accent colour of an adversary card's strength band (a hostile crimson). */
+export const RISING_ADVERSARY_ACCENT = 0x8f3b3b;
+
+/** Background colour of an adversary card face. */
+export const RISING_ADVERSARY_BG = 0x2a1b1b;
+
+/** Border colour of an adversary card face. */
+export const RISING_ADVERSARY_BORDER = 0x5c3b3b;
 
 /**
  * A `CardPile`-shaped model over the Clouded spirit ids, so the core
@@ -93,24 +103,32 @@ export class TheRisingRenderer {
   public readonly handView: HandView;
   /** Placed spirits on the timeline, ordered left-to-right. */
   public readonly timelineView: HandView;
+  /** Adversaries played to the adversary's own timeline, ordered left-to-right. */
+  public readonly adversaryView: HandView;
   /** Clouded recovery pile. */
   public readonly cloudedPile: PileView;
 
   /** HUD: remaining / maximum Memory. */
   public readonly memoryText: Phaser.GameObjects.Text;
+  /** HUD: the player's victory-point total. */
+  public readonly playerVpText: Phaser.GameObjects.Text;
   /** HUD: the Rising clock year. */
   public readonly clockText: Phaser.GameObjects.Text;
+  /** HUD: the adversary's victory-point total. */
+  public readonly adversaryVpText: Phaser.GameObjects.Text;
   /** HUD: accumulated Insight versus the win target. */
   public readonly insightText: Phaser.GameObjects.Text;
 
   /** Section labels for each band. */
   public readonly marketLabel: Phaser.GameObjects.Text;
+  public readonly adversaryLabel: Phaser.GameObjects.Text;
   public readonly timelineLabel: Phaser.GameObjects.Text;
   public readonly handLabel: Phaser.GameObjects.Text;
 
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
+  private readonly adversaryById: ReadonlyMap<string, Adversary>;
   private readonly cloudedModel = new SpiritPileModel();
   /**
    * Visible insertion-slot placeholders, in insertion-index order.
@@ -129,16 +147,21 @@ export class TheRisingRenderer {
     this.state = state;
     this.layout = layout;
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
+    this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
 
     this.marketLabel = this.createBandLabel(layout.spiritRow.label, 'Spirit Row');
+    this.adversaryLabel = this.createBandLabel(layout.adversaryRow.label, 'Adversary');
     this.timelineLabel = this.createBandLabel(layout.timeline.label, 'Timeline');
     this.handLabel = this.createBandLabel(layout.hand.label, 'Hand');
 
     this.memoryText = this.createHudText(layout.hud.memory, 'rising-memory');
+    this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.clockText = this.createHudText(layout.hud.clock, 'rising-clock', 0.5);
+    this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
     this.insightText = this.createHudText(layout.hud.insight, 'rising-insight');
 
     this.marketView = this.createRow('market', layout.spiritRow);
+    this.adversaryView = this.createRow('adversary', layout.adversaryRow);
     this.timelineView = this.createRow('timeline', layout.timeline);
     this.handView = this.createRow('hand', layout.hand);
 
@@ -182,6 +205,22 @@ export class TheRisingRenderer {
     );
   }
 
+  /**
+   * Return the rendered display object for an adversary on the adversary row,
+   * or `undefined` when it is not currently rendered there.
+   *
+   * The display object is a `Container` whose `name` is
+   * `` `adversary-${adversaryId}` ``.
+   */
+  findAdversarySprite(
+    adversaryId: string,
+  ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
+    const name = `adversary-${adversaryId}`;
+    return (this.adversaryView.getSprites() as Array<
+      Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
+    >).find((sprite) => sprite.name === name);
+  }
+
   // ── Construction helpers ────────────────────────────────
 
   private createBandLabel(point: { x: number; y: number }, text: string): Phaser.GameObjects.Text {
@@ -212,7 +251,7 @@ export class TheRisingRenderer {
   }
 
   private createRow(
-    zone: 'market' | 'timeline' | 'hand',
+    zone: 'market' | 'adversary' | 'timeline' | 'hand',
     band: TheRisingLayout['spiritRow'],
   ): HandView {
     return new HandView(this.scene, {
@@ -226,7 +265,10 @@ export class TheRisingRenderer {
       showLabels: false,
       clickEnabled: false,
       selectionEnabled: false,
-      renderCard: (card) => this.renderSpiritFace(zone, card as unknown as Spirit),
+      renderCard:
+        zone === 'adversary'
+          ? (card) => this.renderAdversaryFace(card as unknown as Adversary)
+          : (card) => this.renderSpiritFace(zone, card as unknown as Spirit),
     });
   }
 
@@ -301,12 +343,92 @@ export class TheRisingRenderer {
     return container;
   }
 
+  /**
+   * Paint an adversary card face as a self-contained container.
+   *
+   * Adversary cards share the spirit card's geometry but use a hostile crimson
+   * palette and a strength band, so the player can tell the growing threat
+   * apart from their own spirits at a glance. The container is named
+   * `` `adversary-${id}` `` so {@link findAdversarySprite} can locate it.
+   */
+  private renderAdversaryFace(adversary: Adversary): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(`adversary-${adversary.id}`);
+
+    // A Container has no texture, so an explicit local hit area is required;
+    // its children are centred on (0, 0) so the rectangle spans the card.
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+
+    const halfH = RISING_CARD_H / 2;
+
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, RISING_ADVERSARY_BG);
+    bg.setStrokeStyle(2, RISING_ADVERSARY_BORDER);
+    container.add(bg);
+
+    const accent = this.scene.add.rectangle(
+      0,
+      -halfH + 10,
+      RISING_CARD_W - 10,
+      12,
+      RISING_ADVERSARY_ACCENT,
+    );
+    container.add(accent);
+
+    const name = this.scene.add
+      .text(0, -halfH + 26, adversary.name, {
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#f2d9d9',
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: RISING_CARD_W - 12 },
+      })
+      .setOrigin(0.5, 0);
+    container.add(name);
+
+    const strength = this.scene.add
+      .text(0, -halfH + 58, `Strength ${adversary.strength}`, {
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#e0a0a0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0);
+    container.add(strength);
+
+    const dates = this.scene.add
+      .text(0, -halfH + 74, adversary.dateRange.label, {
+        fontSize: '9px',
+        color: '#c8a0a0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0);
+    container.add(dates);
+
+    const summary = this.scene.add
+      .text(0, halfH - 40, adversary.summary, {
+        fontSize: '8px',
+        color: '#d8c7c7',
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: RISING_CARD_W - 12 },
+      })
+      .setOrigin(0.5, 0);
+    container.add(summary);
+
+    return container;
+  }
+
   // ── Refresh ─────────────────────────────────────────────
 
   /** Repaint every band and the HUD from the current state. */
   refreshAll(): void {
     this.marketView.setCards(this.toCards(this.resolveSpirits(this.state.spiritRow)));
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
+    this.adversaryView.setCards(this.toCards(this.resolveAdversaries(this.state.adversaryTimeline)));
     this.timelineView.setCards(
       this.toCards(this.state.timeline.map((entry) => this.rosterById.get(entry.spiritId)).filter(
         (spirit): spirit is Spirit => spirit !== undefined,
@@ -321,16 +443,19 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Repaint only the HUD counters (Memory / clock / Insight) from the current
-   * state, without rebuilding the card rows.
+   * Repaint only the HUD counters (Memory, both victory-point totals, the
+   * clock and Insight) from the current state, without rebuilding the card
+   * rows.
    *
-   * Used when a state change affects only the HUD (e.g. the end-of-turn clock
-   * advance) so an in-flight card animation is not destroyed by a full row
-   * rebuild.
+   * Used when a state change affects only the HUD (e.g. a victory-point award
+   * or the end-of-turn clock advance) so an in-flight card animation is not
+   * destroyed by a full row rebuild.
    */
   refreshHud(): void {
     this.memoryText.setText(`Memory ${this.state.memory}/${this.state.maxMemory}`);
+    this.playerVpText.setText(`Player VP ${this.state.playerVp}`);
     this.clockText.setText(`Rising Clock ${this.state.clock}`);
+    this.adversaryVpText.setText(`Adversary VP ${this.state.adversaryVp}`);
     this.insightText.setText(`Insight ${this.state.insight}/${this.state.insightTarget}`);
   }
 
@@ -338,6 +463,12 @@ export class TheRisingRenderer {
     return ids
       .map((id) => this.rosterById.get(id))
       .filter((spirit): spirit is Spirit => spirit !== undefined);
+  }
+
+  private resolveAdversaries(ids: readonly string[]): Adversary[] {
+    return ids
+      .map((id) => this.adversaryById.get(id))
+      .filter((adversary): adversary is Adversary => adversary !== undefined);
   }
 
   // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──
@@ -438,15 +569,15 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Present spirits to `HandView` as card-shaped objects.
+   * Present spirits/adversaries to `HandView` as card-shaped objects.
    *
    * `HandView` only requires the card object at runtime when a default texture
-   * resolver is used; with `renderCard` supplied the spirit itself is passed
-   * back to the renderer. The cast is therefore safe and keeps the row
+   * resolver is used; with `renderCard` supplied the spirit/adversary itself is
+   * passed back to the renderer. The cast is therefore safe and keeps the row
    * rendering on the shared component.
    */
-  private toCards(spirits: readonly Spirit[]): Card[] {
-    return spirits as unknown as Card[];
+  private toCards(entries: readonly (Spirit | Adversary)[]): Card[] {
+    return entries as unknown as Card[];
   }
 
   /** Destroy every display object owned by the renderer. */
@@ -455,11 +586,15 @@ export class TheRisingRenderer {
     this.marketView.destroy();
     this.handView.destroy();
     this.timelineView.destroy();
+    this.adversaryView.destroy();
     this.cloudedPile.destroy();
     this.memoryText.destroy();
+    this.playerVpText.destroy();
     this.clockText.destroy();
+    this.adversaryVpText.destroy();
     this.insightText.destroy();
     this.marketLabel.destroy();
+    this.adversaryLabel.destroy();
     this.timelineLabel.destroy();
     this.handLabel.destroy();
   }

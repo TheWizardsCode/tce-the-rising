@@ -13,6 +13,7 @@ import {
   THE_RISING_VIEWPORT,
   createTheRisingLayout,
   parseTheRisingLayout,
+  resolveAdversaryRowAnchor,
   resolveHudAnchor,
   resolveHandAnchor,
   resolveSpiritRowAnchor,
@@ -28,6 +29,7 @@ describe('TheRisingLayoutAdapter', () => {
     expect(THE_RISING_LAYOUT.id).toBe('the-rising');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('hud');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('spiritRow');
+    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('adversaryRow');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('timeline');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('hand');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('conversationOverlay');
@@ -43,10 +45,38 @@ describe('TheRisingLayoutAdapter', () => {
     const memory = resolveHudAnchor('memory', VIEWPORT);
     const clock = resolveHudAnchor('clock', VIEWPORT);
 
-    // The layout places Memory at x=0.16 and the clock at the horizontal centre.
-    expect(memory.x).toBeCloseTo(0.16 * 1280, 5);
+    // The layout places Memory at x=0.13 and the clock at the horizontal centre.
+    expect(memory.x).toBeCloseTo(0.13 * 1280, 5);
     expect(clock.x).toBeCloseTo(0.5 * 1280, 5);
     expect(clock.x).toBeGreaterThan(memory.x);
+  });
+
+  it('resolves both victory-point HUD anchors between Memory and Insight', () => {
+    const memory = resolveHudAnchor('memory', VIEWPORT);
+    const playerVp = resolveHudAnchor('playerVp', VIEWPORT);
+    const clock = resolveHudAnchor('clock', VIEWPORT);
+    const adversaryVp = resolveHudAnchor('adversaryVp', VIEWPORT);
+    const insight = resolveHudAnchor('insight', VIEWPORT);
+
+    // The scoreboard reads left → right: Memory, Player VP, clock, Adversary VP, Insight.
+    expect(memory.x).toBeLessThan(playerVp.x);
+    expect(playerVp.x).toBeLessThan(clock.x);
+    expect(clock.x).toBeLessThan(adversaryVp.x);
+    expect(adversaryVp.x).toBeLessThan(insight.x);
+    for (const anchor of [playerVp, adversaryVp]) {
+      expect(anchor.y).toBeGreaterThan(0);
+      expect(anchor.y).toBeLessThan(VIEWPORT.height);
+    }
+  });
+
+  it('resolves the adversary row anchors with left < center < right', () => {
+    const left = resolveAdversaryRowAnchor('left', VIEWPORT);
+    const center = resolveAdversaryRowAnchor('center', VIEWPORT);
+    const right = resolveAdversaryRowAnchor('right', VIEWPORT);
+    expect(left.x).toBeLessThan(center.x);
+    expect(center.x).toBeLessThan(right.x);
+    expect(center.y).toBeGreaterThan(0);
+    expect(center.y).toBeLessThan(VIEWPORT.height);
   });
 
   it('resolves the band anchors with left < center < right', () => {
@@ -84,8 +114,10 @@ describe('TheRisingLayoutAdapter', () => {
       expect(band.maxWidth).toBeLessThanOrEqual(VIEWPORT.width);
     }
 
-    // The Spirit Row sits above the timeline, which sits above the hand.
-    expect(layout.spiritRow.center.y).toBeLessThan(layout.timeline.center.y);
+    // The Spirit Row sits above the adversary row, which sits above the
+    // timeline, which sits above the hand.
+    expect(layout.spiritRow.center.y).toBeLessThan(layout.adversaryRow.center.y);
+    expect(layout.adversaryRow.center.y).toBeLessThan(layout.timeline.center.y);
     expect(layout.timeline.center.y).toBeLessThan(layout.hand.center.y);
   });
 
