@@ -11,7 +11,7 @@
     },
     {
       "heading": "Controls",
-      "body": "[ Spirit Row card ]: Click to meet the spirit (spends {{meetCost}} Memory) and open its conversation.\n[ Question button ]: Choose one of the spirit's 2–3 questions; the testimony is revealed and Insight is awarded.\n[ Continue ]: Close the conversation and move into placing mode.\n[ Hand card ]: Click to select a met spirit for placement.\n[ Timeline slot ]: Click an empty slot to place the selected spirit; an illegal slot shakes the card.\n[ Drag and drop ]: Drag a Spirit Row card or a hand card onto a timeline slot (priced identically to the click flow).\n[ Undo ] / [ Redo ]: Step back or forward through placements.\n[ Help ] / [ Settings ]: Open the rules panel or the settings panel (volume, difficulty)."
+      "body": "[ Spirit Row card ]: Click to meet the spirit (spends {{meetCost}} Memory) and open its conversation.\n[ Question button ]: Choose one of the spirit's 2–3 questions; the testimony is revealed and Insight is awarded.\n[ Continue ]: Close the conversation and move into placing mode.\n[ Hand card ]: Click to select a met spirit for placement.\n[ Timeline slot ]: Every empty insertion point is drawn as a slot on the Timeline; click a slot to place the selected spirit; an illegal slot shakes the card.\n[ Drag and drop ]: Drag a Spirit Row card or a hand card onto a timeline slot (priced identically to the click flow); the slots that can legally accept the card are highlighted while you drag.\n[ Undo ] / [ Redo ]: Step back or forward through placements.\n[ Help ] / [ Settings ]: Open the rules panel or the settings panel (volume, difficulty)."
     },
     {
       "heading": "Win / Loss Conditions",

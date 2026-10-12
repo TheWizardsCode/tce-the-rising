@@ -194,8 +194,17 @@ export class TheRisingTurnController {
     this.dragManager = createDragDropManager({
       scene: this.scene,
       dragDistanceThreshold: 5,
-      onDragStart: () => {
+      onDragStart: (payload) => {
         this.gestureDragged = true;
+        const data = payload.data as RisingDragData | undefined;
+        this.renderer.setTimelineSlotHighlights(
+          data ? this.getValidDropSlots(data) : [],
+        );
+      },
+      onDragEnd: () => {
+        // Clear the valid-drop highlight on both a successful drop and a
+        // cancelled/illegal drag release (RISE-0MV2T1G9P004DOYF AC5).
+        this.renderer.clearTimelineSlotHighlights();
       },
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
@@ -818,6 +827,27 @@ export class TheRisingTurnController {
     const state = this.getState();
     if (state.phase !== 'placing' || state.activeSpiritId !== spiritId) return false;
     return canPlaceFromHand(state, spiritId, slotIndex).legal;
+  }
+
+  /**
+   * The timeline slots that would legally accept the dragged card.
+   *
+   * Shared by the drag-start highlight and by tests: it reuses the exact
+   * `canAccept` validations the drop zones use, so the highlighted set is
+   * always the set a release would accept — `isSlotLegal` (plus affordability)
+   * for a Spirit Row card and `canPlaceFromHand` for a hand card
+   * (RISE-0MV2T1G9P004DOYF AC5).
+   */
+  getValidDropSlots(data: RisingDragData): number[] {
+    const count = this.getState().timeline.length;
+    const slots: number[] = [];
+    for (let slot = 0; slot <= count; slot += 1) {
+      const legal = data.kind === 'market'
+        ? this.canAcceptDrop(data.spiritId, slot)
+        : this.canAcceptHandDrop(data.spiritId, slot);
+      if (legal) slots.push(slot);
+    }
+    return slots;
   }
 
   /** Destroy and unregister the current timeline slot zones. */

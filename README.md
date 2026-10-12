@@ -22,9 +22,12 @@ chronological order before the Rising clock reaches 1916.
    opens.
 3. **Converse** — choose one of two or three questions. Each answer yields a
    **testimony** (a first-person period clue) and awards **Insight**.
-4. **Place** — play the spirit onto the **Timeline** track. A placement is
-   legal only when it preserves the relative chronological order of the spirits
-   already placed.
+4. **Place** — play the spirit onto the **Timeline** track. Every empty
+   insertion point is drawn as a card-sized slot, so you can see where the
+   spirit will land before you commit. A placement is legal only when it
+   preserves the relative chronological order of the spirits already placed;
+   while a card is being dragged, the slots that can legally accept it are
+   highlighted and the rest stay neutral.
 5. **Resolve** — a correct placement awards base Insight plus an era-completion
    bonus; an illegal placement is rejected with feedback and the card stays in
    hand.

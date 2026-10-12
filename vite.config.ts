@@ -11,6 +11,7 @@
 import { defineConfig } from 'vite';
 import path from 'path';
 import fs from 'fs';
+import { playwright } from '@vitest/browser-playwright';
 import {
   gameDiscoveryPlugin,
   resolveCoreAliases,
@@ -104,7 +105,7 @@ export default defineConfig(({ mode }) => ({
           testTimeout: 60_000,
           browser: {
             enabled: true,
-            provider: 'playwright',
+            provider: playwright(),
             headless: true,
             instances: [{ browser: 'chromium' }],
             viewport: { width: 900, height: 700 },

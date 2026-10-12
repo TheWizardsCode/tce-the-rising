@@ -38,6 +38,43 @@ export const THERISING_SFX_KEYS = {
   GAME_LOST: 'sfx-game-lost',
 } as const;
 
+// ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──────
+//
+// The Timeline band's placement targets were invisible `Zone`s; players were
+// told to "click an empty slot" that was never drawn. These constants style
+// the visible, card-sized outlined placeholder rendered at every insertion
+// position by `TheRisingRenderer`.
+
+/** Corner radius applied to a timeline slot placeholder (matches the cards). */
+export const RISING_SLOT_RADIUS = 8;
+
+/** Depth that keeps slot placeholders behind the placed timeline cards. */
+export const RISING_SLOT_DEPTH = -1;
+
+/** Stroke colour of an idle slot placeholder (the band-label parchment). */
+export const RISING_SLOT_STROKE_COLOR = 0xb9a97f;
+
+/** Stroke width of an idle slot placeholder, in pixels. */
+export const RISING_SLOT_STROKE_WIDTH = 2;
+
+/** Fill colour of an idle slot placeholder. */
+export const RISING_SLOT_FILL_COLOR = 0xb9a97f;
+
+/** Fill alpha of an idle slot placeholder (a faint tint, not a solid card). */
+export const RISING_SLOT_FILL_ALPHA = 0.06;
+
+/** Stroke colour of a slot placeholder highlighted as a valid drop target. */
+export const RISING_SLOT_HIGHLIGHT_STROKE_COLOR = 0x8fd9a5;
+
+/** Stroke width of a highlighted slot placeholder, in pixels. */
+export const RISING_SLOT_HIGHLIGHT_STROKE_WIDTH = 3;
+
+/** Fill colour of a highlighted slot placeholder. */
+export const RISING_SLOT_HIGHLIGHT_FILL_COLOR = 0x8fd9a5;
+
+/** Fill alpha of a highlighted slot placeholder. */
+export const RISING_SLOT_HIGHLIGHT_FILL_ALPHA = 0.2;
+
 /** Audio filenames for each SFX key, relative to the game's audio directory. */
 export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_KEYS, string>> = {
   SPIRIT_DEAL: 'card-draw.wav',

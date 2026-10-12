@@ -128,6 +128,11 @@ describe('TheRisingScene interaction (F5)', () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 
+  /** Pause the test for `ms` so Phaser can process input/animation frames. */
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   // ── AC1: Spirit Row interaction ─────────────────────────
 
   it('AC1 — clicking an affordable Spirit Row card spends Memory and opens the conversation', async () => {
@@ -318,6 +323,182 @@ describe('TheRisingScene interaction (F5)', () => {
 
     expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
     expect(scene.risingState.hand).not.toContain(EARLIEST);
+  });
+
+  // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──
+
+  /** A timeline entry for a spirit at the given slot. */
+  function placementFor(id: string, slotIndex: number) {
+    const spirit = spiritById(id);
+    return { spiritId: id, eraId: spirit.eraId, year: spirit.dateRange.from, slotIndex };
+  }
+
+  /** The insertion indices the renderer currently marks as valid drops. */
+  function highlightedSlots(scene: TheRisingScene): number[] {
+    return scene.boardRenderer
+      .getTimelineSlots()
+      .map((slot, index) => (slot.getData('validDrop') === true ? index : -1))
+      .filter((index) => index >= 0);
+  }
+
+  it('renders one visible slot placeholder per insertion position (n + 1)', async () => {
+    const scene = await bootScene();
+
+    setState(scene, sessionState());
+    expect(scene.boardRenderer.getTimelineSlots()).toHaveLength(1);
+
+    const timeline = TARGETS.map((id, index) => placementFor(id, index));
+    setState(scene, sessionState({
+      timeline,
+      placedSpiritIds: [...TARGETS],
+      hand: [],
+      spiritRow: [],
+    }));
+
+    const slots = scene.boardRenderer.getTimelineSlots();
+    expect(slots).toHaveLength(timeline.length + 1);
+    for (const slot of slots) {
+      expect(slot.visible).toBe(true);
+      expect(slot.alpha).toBeGreaterThan(0);
+      expect(slot.strokeAlpha).toBeGreaterThan(0);
+      expect(slot.width).toBeGreaterThan(0);
+      expect(slot.height).toBeGreaterThan(0);
+    }
+  });
+
+  it('centres each slot placeholder on its timeline insertion position', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({
+      timeline: [placementFor(EARLIEST, 0), placementFor(MIDDLE, 1)],
+      placedSpiritIds: [EARLIEST, MIDDLE],
+      hand: [],
+      spiritRow: [LATEST],
+    }));
+
+    const view = scene.boardRenderer.timelineView;
+    const slots = scene.boardRenderer.getTimelineSlots();
+    expect(slots).toHaveLength(3);
+    slots.forEach((slot, index) => {
+      const expected = view.getInsertionPosition(index);
+      expect(Math.abs(slot.x - expected.x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(slot.y - expected.y)).toBeLessThanOrEqual(0.5);
+    });
+  });
+
+  it('re-derives the slots after a placement with no stale placeholders', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({
+      hand: [EARLIEST],
+      spiritRow: [MIDDLE, LATEST],
+      phase: 'placing',
+      activeSpiritId: EARLIEST,
+    }));
+
+    const before = scene.boardRenderer.getTimelineSlots();
+    expect(before).toHaveLength(1);
+    const stale = before[0];
+
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.handleTimelineSlotClick(0).legal).toBe(true);
+
+    const after = scene.boardRenderer.getTimelineSlots();
+    expect(after).toHaveLength(2);
+    expect(after).not.toContain(stale);
+    expect(scene.children.exists(stale)).toBe(false);
+
+    const view = scene.boardRenderer.timelineView;
+    after.forEach((slot, index) => {
+      const expected = view.getInsertionPosition(index);
+      expect(Math.abs(slot.x - expected.x)).toBeLessThanOrEqual(0.5);
+    });
+  });
+
+  it('still places a hand card when the visible slot itself is clicked', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({
+      hand: [EARLIEST],
+      spiritRow: [MIDDLE, LATEST],
+      phase: 'placing',
+      activeSpiritId: EARLIEST,
+    }));
+    scene.turnController.handleHandCardClick(0);
+
+    const slot = scene.boardRenderer.getTimelineSlots()[0];
+    expect(slot).toBeTruthy();
+    await dispatchClick(scene, slot.x, slot.y);
+
+    expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
+  });
+
+  it('highlights exactly the legal slots during a drag and clears them on drag-end', async () => {
+    const scene = await bootScene();
+    // LATEST (1145) is already placed, so EARLIEST (1110) may only insert first.
+    setState(scene, sessionState({
+      hand: [EARLIEST],
+      spiritRow: [MIDDLE, LATEST],
+      phase: 'placing',
+      activeSpiritId: EARLIEST,
+      timeline: [placementFor(LATEST, 0)],
+      placedSpiritIds: [LATEST],
+    }));
+
+    const expected = scene.turnController.getValidDropSlots({
+      kind: 'hand',
+      handIndex: 0,
+      spiritId: EARLIEST,
+    });
+    expect(expected).toEqual([0]);
+
+    const card = scene.boardRenderer.handView.getCardCenters()[0];
+    dispatchMouse(scene, 'mousedown', card.x, card.y);
+    await sleep(30);
+    dispatchMouse(scene, 'mousemove', card.x + 8, card.y);
+    await sleep(60);
+
+    expect(highlightedSlots(scene)).toEqual(expected);
+
+    // Release away from any slot: the drag ends with no placement and the
+    // highlight clears.
+    dispatchMouse(scene, 'mousemove', 10, 10);
+    await sleep(30);
+    dispatchMouse(scene, 'mouseup', 10, 10);
+    await sleep(250);
+
+    expect(highlightedSlots(scene)).toEqual([]);
+    expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([LATEST]);
+  });
+
+  it('highlights the Spirit Row legal slots and clears them after a drop', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({
+      memory: 5,
+      timeline: [placementFor(LATEST, 0)],
+      placedSpiritIds: [LATEST],
+    }));
+
+    const expected = scene.turnController.getValidDropSlots({
+      kind: 'market',
+      marketIndex: 0,
+      spiritId: EARLIEST,
+    });
+    expect(expected).toEqual([0]);
+
+    const card = scene.boardRenderer.marketView.getCardCenters()[0];
+    dispatchMouse(scene, 'mousedown', card.x, card.y);
+    await sleep(30);
+    dispatchMouse(scene, 'mousemove', card.x + 8, card.y);
+    await sleep(60);
+
+    expect(highlightedSlots(scene)).toEqual(expected);
+
+    const target = scene.boardRenderer.timelineView.getInsertionPosition(0);
+    dispatchMouse(scene, 'mousemove', target.x, target.y);
+    await sleep(60);
+    dispatchMouse(scene, 'mouseup', target.x, target.y);
+    await sleep(250);
+
+    expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST, LATEST]);
+    expect(highlightedSlots(scene)).toEqual([]);
   });
 
   // ── Conversation flow ───────────────────────────────────

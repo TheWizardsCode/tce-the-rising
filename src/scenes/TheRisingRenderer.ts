@@ -20,6 +20,18 @@ import type { Card } from '@card-system/Card';
 import { ROSTER, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
 import type { TheRisingLayout } from './TheRisingLayoutAdapter';
+import {
+  RISING_SLOT_DEPTH,
+  RISING_SLOT_FILL_ALPHA,
+  RISING_SLOT_FILL_COLOR,
+  RISING_SLOT_HIGHLIGHT_FILL_ALPHA,
+  RISING_SLOT_HIGHLIGHT_FILL_COLOR,
+  RISING_SLOT_HIGHLIGHT_STROKE_COLOR,
+  RISING_SLOT_HIGHLIGHT_STROKE_WIDTH,
+  RISING_SLOT_RADIUS,
+  RISING_SLOT_STROKE_COLOR,
+  RISING_SLOT_STROKE_WIDTH,
+} from './TheRisingConstants';
 
 /** Width of a rendered spirit card, in logical pixels. */
 export const RISING_CARD_W = 96;
@@ -100,6 +112,16 @@ export class TheRisingRenderer {
   private readonly layout: TheRisingLayout;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly cloudedModel = new SpiritPileModel();
+  /**
+   * Visible insertion-slot placeholders, in insertion-index order.
+   *
+   * One card-sized outlined rectangle per empty insertion position
+   * (`0..timeline.length`), kept in lock-step with `timelineView` by
+   * {@link rebuildTimelineSlots}. They sit behind the placed cards and are
+   * never made interactive, so they advertise the drop targets without
+   * swallowing input.
+   */
+  private timelineSlotRects: Phaser.GameObjects.Rectangle[] = [];
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
@@ -290,6 +312,7 @@ export class TheRisingRenderer {
         (spirit): spirit is Spirit => spirit !== undefined,
       )),
     );
+    this.rebuildTimelineSlots();
 
     this.cloudedModel.setSpirits(this.resolveSpirits(this.state.cloudedSpiritIds));
     this.cloudedPile.update();
@@ -317,6 +340,103 @@ export class TheRisingRenderer {
       .filter((spirit): spirit is Spirit => spirit !== undefined);
   }
 
+  // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──
+
+  /**
+   * The visible insertion-slot placeholders, in insertion-index order.
+   *
+   * Exposed for tests and for the turn controller's drag highlight state. The
+   * array holds one rectangle per insertion position for the current timeline:
+   * `timeline.length + 1` slots.
+   */
+  getTimelineSlots(): readonly Phaser.GameObjects.Rectangle[] {
+    return [...this.timelineSlotRects];
+  }
+
+  /**
+   * Rebuild the visible insertion-slot placeholders from the current timeline.
+   *
+   * One card-sized outlined rectangle is drawn per insertion position
+   * (`0..timeline.length`), each centred on the same position a card would
+   * rest in if placed there — `timelineView.getInsertionPosition(i)` — so the
+   * placeholder marks exactly where the card will land (AC2). The slots sit
+   * behind the placed cards and are never made interactive, so they cannot
+   * swallow input intended for a placed card.
+   *
+   * Called on every full repaint, so the count and positions always re-derive
+   * from the new timeline length after a placement, undo or redo (AC3).
+   */
+  rebuildTimelineSlots(): void {
+    this.clearTimelineSlots();
+    const count = this.timelineView.getCards().length;
+    for (let slot = 0; slot <= count; slot += 1) {
+      const position = this.timelineView.getInsertionPosition(slot);
+      const rect = this.scene.add.rectangle(
+        position.x,
+        position.y,
+        RISING_CARD_W,
+        RISING_CARD_H,
+        RISING_SLOT_FILL_COLOR,
+        RISING_SLOT_FILL_ALPHA,
+      );
+      rect.setStrokeStyle(RISING_SLOT_STROKE_WIDTH, RISING_SLOT_STROKE_COLOR, 1);
+      const rounded = rect as unknown as { setRounded?: (radius: number) => void };
+      if (typeof rounded.setRounded === 'function') {
+        rounded.setRounded(RISING_SLOT_RADIUS);
+      }
+      rect.setDepth(RISING_SLOT_DEPTH);
+      rect.setName(`timeline-slot-${slot}`);
+      rect.setData('slotIndex', slot);
+      rect.setData('validDrop', false);
+      this.timelineSlotRects.push(rect);
+    }
+  }
+
+  /**
+   * Highlight the slots that can legally accept the card being dragged and
+   * clear every other highlight.
+   *
+   * The change is applied instantly (no tween), so it respects the
+   * reduced-motion setting by construction. An empty list clears all
+   * highlights; {@link clearTimelineSlotHighlights} is the explicit form.
+   */
+  setTimelineSlotHighlights(validSlots: readonly number[]): void {
+    const valid = new Set(validSlots);
+    this.timelineSlotRects.forEach((rect, index) => {
+      this.applySlotHighlight(rect, valid.has(index));
+    });
+  }
+
+  /** Clear every timeline slot highlight. */
+  clearTimelineSlotHighlights(): void {
+    this.setTimelineSlotHighlights([]);
+  }
+
+  /** Destroy every slot placeholder (called before a rebuild and on destroy). */
+  clearTimelineSlots(): void {
+    for (const rect of this.timelineSlotRects) {
+      rect.destroy();
+    }
+    this.timelineSlotRects = [];
+  }
+
+  /** Apply (or remove) the valid-drop styling and data flag on one slot. */
+  private applySlotHighlight(
+    rect: Phaser.GameObjects.Rectangle,
+    highlighted: boolean,
+  ): void {
+    rect.setStrokeStyle(
+      highlighted ? RISING_SLOT_HIGHLIGHT_STROKE_WIDTH : RISING_SLOT_STROKE_WIDTH,
+      highlighted ? RISING_SLOT_HIGHLIGHT_STROKE_COLOR : RISING_SLOT_STROKE_COLOR,
+      1,
+    );
+    rect.setFillStyle(
+      highlighted ? RISING_SLOT_HIGHLIGHT_FILL_COLOR : RISING_SLOT_FILL_COLOR,
+      highlighted ? RISING_SLOT_HIGHLIGHT_FILL_ALPHA : RISING_SLOT_FILL_ALPHA,
+    );
+    rect.setData('validDrop', highlighted);
+  }
+
   /**
    * Present spirits to `HandView` as card-shaped objects.
    *
@@ -331,6 +451,7 @@ export class TheRisingRenderer {
 
   /** Destroy every display object owned by the renderer. */
   destroy(): void {
+    this.clearTimelineSlots();
     this.marketView.destroy();
     this.handView.destroy();
     this.timelineView.destroy();
