@@ -54,6 +54,7 @@ import { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import {
   checkAndResumeRisingSession,
   requestRisingAutosave,
+  requestRisingClear,
 } from '../TheRisingSaveLoad';
 import { buildRisingHelpSections, risingHelpValuesFor } from '../TheRisingHelpContent';
 
@@ -251,6 +252,7 @@ export class TheRisingScene extends CardGameScene {
         this.emitStateSettled(turn, 'playing');
       },
       onSpiritTurnSettled: () => this.autoStartAdversaryTurn(),
+      onGameEnd: () => this.clearFinishedCheckpoint(),
     });
     this.turnController.attach();
 
@@ -386,6 +388,20 @@ export class TheRisingScene extends CardGameScene {
   private autosaveSettledSession(): void {
     if (this.replayMode) return;
     requestRisingAutosave(this.saveStore, this.risingState);
+  }
+
+  /**
+   * Clear the finished session's checkpoint when the clock reaches 1916 (AC4).
+   *
+   * Hooked to the turn controller's game-end finalisation, which fires after
+   * the end-of-round autosave, so a finished game is never re-saved after
+   * being cleared (AC2). Fire-and-forget and best-effort, so a failed clear
+   * never blocks the game-end animation; skipped in replay mode, which must
+   * neither load nor clear the player's checkpoint (AC4).
+   */
+  private clearFinishedCheckpoint(): void {
+    if (this.replayMode) return;
+    requestRisingClear(this.saveStore);
   }
 
   private resolveReducedMotion(): boolean {

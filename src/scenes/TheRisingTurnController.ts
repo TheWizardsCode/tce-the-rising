@@ -176,6 +176,14 @@ export interface RisingTurnControllerOptions {
    * autosave the end-of-round checkpoint.
    */
   readonly onRoundCompleted?: (state: RisingState) => void;
+  /**
+   * Called once the victory-point race ends (the clock reaches 1916 and
+   * {@link evaluateVpOutcome} resolves a `won`/`lost` outcome). The scene uses
+   * this to clear the finished session's checkpoint (AC4). Fired from the
+   * game-end finalisation, after the end-of-round autosave, so a finished game
+   * is never re-saved after being cleared (AC2).
+   */
+  readonly onGameEnd?: (state: RisingState) => void;
   /** Optional transcript recorder; every key action is recorded when present. */
   readonly transcript?: TheRisingTranscriptRecorder;
   /** Optional shared undo/redo manager (a fresh one is created by default). */
@@ -210,6 +218,7 @@ export class TheRisingTurnController {
   private readonly onStateSettled?: (turn: number, phase: string) => void;
   private readonly onSpiritTurnSettled?: (state: RisingState) => void;
   private readonly onRoundCompleted?: (state: RisingState) => void;
+  private readonly onGameEnd?: (state: RisingState) => void;
   private readonly transcript: TheRisingTranscriptRecorder | null;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
@@ -231,6 +240,7 @@ export class TheRisingTurnController {
     this.onStateSettled = options.onStateSettled;
     this.onSpiritTurnSettled = options.onSpiritTurnSettled;
     this.onRoundCompleted = options.onRoundCompleted;
+    this.onGameEnd = options.onGameEnd;
     this.transcript = options.transcript ?? null;
     this.undoRedo = options.undoRedo ?? new UndoRedoManager();
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
@@ -1026,6 +1036,10 @@ export class TheRisingTurnController {
     this.transcript.recordGameEnd(state);
     this.transcript.finalize(this.transcript.buildResult(state));
     this.animator.playGameResult(evaluation.outcome === 'lost' ? 'lost' : 'won');
+    // The finished session's checkpoint is cleared last, after the
+    // end-of-round autosave that already ran from `applyState`, so a finished
+    // game is never re-saved after being cleared (AC2/AC4).
+    this.onGameEnd?.(state);
   }
 
   // ── Undo / redo (AC5) ───────────────────────────────────

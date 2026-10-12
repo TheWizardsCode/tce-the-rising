@@ -801,13 +801,9 @@ describe('The Rising — adversary transcript events (F5 AC3)', () => {
 
 // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ─────────
 //
-// The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT) and the resume specs
-// pinned by F3 (RISE-0MV5QR3G4001C4D3) now assert shipped behaviour and are
-// plain `it`; the remaining clear spec stays RED by design until F4 lands, so
-// it keeps `it.fails` — Vitest's strict expected-failure (the analogue of
-// pytest's `xfail(strict)`), keeping the suite green while the red spec is
-// pinned. When F4 lands its marker must be removed and the spec flipped to `it`:
-//   F4 (RISE-0MV5QR3RS003NDE1) → requestRisingClear specs
+// The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT), the resume specs
+// pinned by F3 (RISE-0MV5QR3G4001C4D3) and the clear spec pinned by F4
+// (RISE-0MV5QR3RS003NDE1) now assert shipped behaviour and are plain `it`.
 //
 // The specs assert observable behaviour only: what lands on the single
 // `THERISING_RUN_SLOT` (`turn-start`) slot, which overlay the resume decision
@@ -929,7 +925,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
 
   // ── AC4: Unfinished games only ──────────────────────────
 
-  it.fails('AC1/AC4 — clearing removes the checkpoint from the run slot', async () => {
+  it('AC1/AC4 — clearing removes the checkpoint from the run slot', async () => {
     const store = createControllableStore();
     await saveTurnCheckpoint(store, sessionState({ turn: 4 }));
 
@@ -937,6 +933,17 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
 
     await vi.waitFor(async () => {
       expect(await loadTurnCheckpoint(store)).toBeNull();
+    });
+  });
+
+  it('AC4 — a rejected clear never propagates (fire-and-forget)', async () => {
+    const store = createControllableStore();
+    await saveTurnCheckpoint(store, sessionState({ turn: 4 }));
+    vi.mocked(store.remove).mockRejectedValue(new Error('storage unavailable'));
+
+    expect(() => requestRisingClear(store)).not.toThrow();
+    await vi.waitFor(() => {
+      expect(store.remove).toHaveBeenCalled();
     });
   });
 });

@@ -1234,14 +1234,9 @@ describe('TheRisingScene interaction (F5)', () => {
 
   // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ──
   //
-  // The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT) and the resume
-  // specs pinned by F3 (RISE-0MV5QR3G4001C4D3) now assert shipped behaviour and
-  // are plain `it`; the clear spec stays RED by design until F4 lands, so it
-  // keeps `it.fails` — Vitest's strict expected-failure (the analogue of
-  // pytest's `xfail(strict)`), keeping the suite green while the red spec is
-  // pinned. When F4 lands its marker must be removed and the spec flipped to
-  // `it`:
-  //   F4 (RISE-0MV5QR3RS003NDE1) → the clear-on-game-end hook
+  // The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT), the resume specs
+  // pinned by F3 (RISE-0MV5QR3G4001C4D3) and the clear spec pinned by F4
+  // (RISE-0MV5QR3RS003NDE1) now assert shipped behaviour and are plain `it`.
   //
   // The specs assert observable behaviour only: what lands on the single
   // `THERISING_RUN_SLOT` slot, which overlay the start path offers, and the
@@ -1458,7 +1453,7 @@ describe('TheRisingScene interaction (F5)', () => {
       }
     });
 
-    it.fails('AC4 — the checkpoint is cleared when the clock reaches 1916', async () => {
+    it('AC4 — the checkpoint is cleared when the clock reaches 1916', async () => {
       const scene = await bootScene();
       const nearEnd = sessionState({
         clock: RISING_FINAL_YEAR - BAND,
@@ -1479,6 +1474,38 @@ describe('TheRisingScene interaction (F5)', () => {
       await sleep(300);
 
       expect(scene.risingState.clock).toBe(RISING_FINAL_YEAR);
+      expect(await loadTurnCheckpoint(scene.saveStore)).toBeNull();
+    });
+
+    it('AC2 — the end-of-round save runs before the finished-game clear', async () => {
+      const scene = await bootScene();
+      // Observe the exact store calls so the order is deterministic rather
+      // than inferred from the final state alone.
+      const save = vi.spyOn(scene.saveStore, 'saveRunCheckpoint');
+      const remove = vi.spyOn(scene.saveStore, 'remove');
+      const nearEnd = sessionState({
+        clock: RISING_FINAL_YEAR - BAND,
+        playerVp: 6,
+        adversaryVp: 1,
+        phase: 'adversary-turn',
+        activeAdversaryId: ADVERSARY.id,
+        adversaryRow: [ADVERSARY.id],
+        adversaryTimeline: [ADVERSARY.id],
+        adversaryDeck: [],
+      });
+      setState(scene, nearEnd);
+
+      scene.turnController.declineAdversary();
+      await sleep(300);
+
+      expect(save).toHaveBeenCalled();
+      expect(remove).toHaveBeenCalled();
+      // The finished game is saved by the settled session's autosave and then
+      // cleared by the game-end finalisation; the clear must come last so the
+      // finished state is never re-saved after being cleared.
+      const lastSave = Math.max(...save.mock.invocationCallOrder);
+      const firstClear = remove.mock.invocationCallOrder[0];
+      expect(lastSave).toBeLessThan(firstClear);
       expect(await loadTurnCheckpoint(scene.saveStore)).toBeNull();
     });
   });

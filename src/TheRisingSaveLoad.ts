@@ -118,8 +118,8 @@ export async function clearTurnCheckpoint(store: SaveLoadStore): Promise<void> {
 // missing import:
 //
 //   - F2 (RISE-0MV5QR3B8000GCLT) -> requestRisingAutosave (landed; see below)
-//   - F3 (RISE-0MV5QR3G4001C4D3) -> checkAndResumeRisingSession
-//   - F4 (RISE-0MV5QR3RS003NDE1) -> requestRisingClear
+//   - F3 (RISE-0MV5QR3G4001C4D3) -> checkAndResumeRisingSession (landed; see below)
+//   - F4 (RISE-0MV5QR3RS003NDE1) -> requestRisingClear (landed; see below)
 
 /** Options for {@link checkAndResumeRisingSession}. */
 export interface RisingResumeOptions {
@@ -178,15 +178,16 @@ export async function checkAndResumeRisingSession(
 }
 
 /**
- * Clear the run checkpoint (F4).
+ * Clear the run checkpoint (F4, AC1/AC4).
  *
- * Fire-and-forget: clearing is best-effort and never blocks play or the
- * game-end animation.
- *
- * @throws {Error} Always, until F4 implements the body.
+ * Fire-and-forget: the checkpoint is removed from the single run slot
+ * (`turn-start`) and any failure — a rejected clear or unavailable storage —
+ * is swallowed, so clearing is best-effort and never blocks play or the
+ * game-end animation. Called once a session ends (the clock reaches 1916) and
+ * on New Game, so a finished game is never offered for resume.
  */
-export function requestRisingClear(_store: SaveLoadStore): void {
-  throw new Error(
-    'requestRisingClear is implemented by F4 (RISE-0MV5QR3RS003NDE1)',
-  );
+export function requestRisingClear(store: SaveLoadStore): void {
+  void clearTurnCheckpoint(store).catch(() => {
+    // A failed checkpoint clear must never interrupt play.
+  });
 }
