@@ -63,6 +63,16 @@ export interface ConversationOptions {
   readonly insight?: number;
 }
 
+/** The outcome of holding a met spirit in hand instead of placing it. */
+export interface HoldResult {
+  /** The next state (unchanged when the hold is rejected). */
+  readonly state: RisingState;
+  /** Whether the hold was accepted. */
+  readonly result: LegalityResult;
+  /** The spirit held in hand, or `null` when the hold was rejected. */
+  readonly spiritId: string | null;
+}
+
 /** The resolved Memory cost for an economy operation. */
 export function meetCostOf(options: EconomyOptions = {}): number {
   return options.meetCost ?? SPIRIT_MEET_MEMORY_COST;
@@ -312,5 +322,28 @@ export function chooseTestimony(
     optionIndex,
     testimonyIndex: option.testimonyIndex,
     insightAwarded: insight,
+  };
+}
+
+// ── Holding ─────────────────────────────────────────────────
+
+/**
+ * Hold the met spirit in hand instead of placing it.
+ *
+ * A legal hold keeps the spirit in `hand` (so it stays available to counter a
+ * later adversary), leaves the timeline and Insight untouched, and settles the
+ * spirit turn to `idle` with the active spirit and testimony cleared. The
+ * Memory already spent on the meet is not refunded. An illegal hold (wrong
+ * phase, or no spirit being met) leaves the state untouched.
+ *
+ * This is a thin, pure wrapper over the `hold-spirit` transition, mirroring
+ * {@link meetSpirit} and {@link chooseTestimony}.
+ */
+export function holdSpirit(state: RisingState): HoldResult {
+  const held = transition(state, { type: 'hold-spirit' });
+  return {
+    state: held.state,
+    result: held.result,
+    spiritId: held.result.legal ? state.activeSpiritId : null,
   };
 }

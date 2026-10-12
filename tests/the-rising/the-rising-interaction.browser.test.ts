@@ -1111,4 +1111,110 @@ describe('TheRisingScene interaction (F5)', () => {
       });
     });
   });
+
+  // ── Hand economy: hold makes the counter reachable (RISE-0MV5N4A5E006PIXI) ──
+  //
+  // Placement is optional: after the conversation the player may hold the met
+  // spirit in hand instead of placing it. The held spirit stays counter-eligible
+  // and the round loop starts the adversary turn, so the player's main source of
+  // victory points (the counter) is reachable with no test-seeded hand.
+
+  describe('hand economy — hold to counter', () => {
+    const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+    const COUNTER_SPIRIT = ROSTER.spirits.find(
+      (spirit) => spirit.id === ADVERSARY.counterSpiritId,
+    )!;
+
+    it('AC3 — a handless round can hold a spirit and counter the adversary for VP', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        memory: 5,
+        hand: [],
+        spiritRow: [COUNTER_SPIRIT.id],
+        targetSpiritIds: [COUNTER_SPIRIT.id],
+        adversaryDeck: [ADVERSARY.id],
+      }));
+      // A normal play state: no seeded hand.
+      expect(scene.risingState.hand).toHaveLength(0);
+
+      // Meet and converse with the only spirit in the row.
+      expect(scene.turnController.handleMarketCardClick(0).legal).toBe(true);
+      expect(scene.risingState.hand).toContain(COUNTER_SPIRIT.id);
+      expect(scene.turnController.handleConversationChoice(0).legal).toBe(true);
+      expect(scene.risingState.phase).toBe('placing');
+
+      // Hold it instead of placing it.
+      expect(scene.turnController.holdSpirit().legal).toBe(true);
+      expect(scene.risingState.hand).toContain(COUNTER_SPIRIT.id);
+      expect(scene.risingState.timeline).toHaveLength(0);
+
+      // Holding settles the spirit turn: the adversary plays automatically.
+      expect(scene.risingState.phase).toBe('adversary-turn');
+      expect(scene.risingState.activeAdversaryId).toBe(ADVERSARY.id);
+      expect(scene.risingState.adversaryRow).toEqual([ADVERSARY.id]);
+
+      // Counter with the held spirit: the player's main VP source is reachable.
+      const playerBefore = scene.risingState.playerVp;
+      const countered = scene.turnController.counterAdversary(COUNTER_SPIRIT.id);
+      expect(countered.result.legal).toBe(true);
+      expect(countered.resolution?.kind).toBe('exact-pair');
+      expect(scene.risingState.playerVp).toBeGreaterThan(playerBefore);
+      expect(scene.risingState.hand).not.toContain(COUNTER_SPIRIT.id);
+      expect(scene.risingState.phase).toBe('idle');
+
+      // The transcript records the counter and the VP award.
+      const types = scene.transcriptRecorder.getTranscript().events.map((event) => event.type);
+      expect(types).toContain('counter');
+      expect(types).toContain('vp-awarded');
+    });
+
+    it('AC2 — held spirits accumulate across rounds and counter a later adversary', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        memory: 5,
+        hand: [],
+        spiritRow: [COUNTER_SPIRIT.id, EARLIEST],
+        targetSpiritIds: [COUNTER_SPIRIT.id],
+        adversaryDeck: [ADVERSARY.id],
+      }));
+
+      // Round one: hold the counter spirit, then decline the adversary — the
+      // held spirit stays in hand across the round boundary.
+      scene.turnController.handleMarketCardClick(0);
+      scene.turnController.handleConversationChoice(0);
+      expect(scene.turnController.holdSpirit().legal).toBe(true);
+      expect(scene.risingState.hand).toContain(COUNTER_SPIRIT.id);
+      scene.turnController.declineAdversary();
+      expect(scene.risingState.phase).toBe('idle');
+      expect(scene.risingState.hand).toContain(COUNTER_SPIRIT.id);
+
+      // Round two: meet and hold a second spirit; both are now in hand.
+      expect(scene.turnController.handleMarketCardClick(0).legal).toBe(true);
+      scene.turnController.handleConversationChoice(0);
+      expect(scene.turnController.holdSpirit().legal).toBe(true);
+      expect(scene.risingState.hand).toEqual([COUNTER_SPIRIT.id, EARLIEST]);
+    });
+
+    it('AC4 — placing still consumes the spirit and awards placement Insight', async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        spiritRow: [MIDDLE, LATEST],
+        phase: 'placing',
+        activeSpiritId: EARLIEST,
+        insight: 1,
+        adversaryDeck: [],
+      }));
+
+      scene.turnController.handleHandCardClick(0);
+      const insightBefore = scene.risingState.insight;
+      expect(scene.turnController.handleTimelineSlotClick(0).legal).toBe(true);
+
+      expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
+      expect(scene.risingState.hand).not.toContain(EARLIEST);
+      expect(scene.risingState.insight).toBeGreaterThan(insightBefore);
+      // The clock still holds until the adversary response.
+      expect(scene.risingState.clock).toBe(RISING_START_YEAR);
+    });
+  });
 });

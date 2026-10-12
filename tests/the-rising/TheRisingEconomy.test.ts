@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { createInitialState, transition, type RisingState } from '../../src/TheRisingState';
 import {
   CONVERSATION_INSIGHT,
@@ -9,9 +9,11 @@ import {
   chooseTestimony,
   conversationOptions,
   conversationSeed,
+  holdSpirit,
   meetSpirit,
   testimonyOrder,
 } from '../../src/TheRisingEconomy';
+import { playAdversaryRound } from '../../src/TheRisingAdversary';
 
 const SPIRIT_ID = 'diarmait-mac-murchada';
 const OTHER_SPIRIT_ID = 'ruaidri-ua-conchobair';
@@ -194,5 +196,81 @@ describe('TheRisingEconomy — economy + conversation flow (AC1, AC2)', () => {
     expect(choice.state.phase).toBe('placing');
     expect(choice.state.activeSpiritId).toBe(SPIRIT_ID);
     expect(choice.state.activeTestimonyIndex).not.toBeNull();
+  });
+});
+
+describe('TheRisingEconomy — holding a spirit (AC1, AC2)', () => {
+  const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+  const COUNTER_SPIRIT = ROSTER.spirits.find(
+    (spirit) => spirit.id === ADVERSARY.counterSpiritId,
+  )!;
+  const OTHER_SPIRIT = ROSTER.spirits.find(
+    (spirit) => spirit.id !== COUNTER_SPIRIT.id,
+  )!;
+
+  /** Drive a fresh state through meet → converse → choose and hold the spirit. */
+  function holdTurn(state: RisingState, spiritId: string) {
+    const met = meetSpirit(state, spiritId);
+    expect(met.result.legal).toBe(true);
+    const talking = transition(met.state, { type: 'begin-conversation' });
+    expect(talking.result.legal).toBe(true);
+    const choice = chooseTestimony(talking.state, 0);
+    expect(choice.result.legal).toBe(true);
+    return holdSpirit(choice.state);
+  }
+
+  it('keeps the spirit in hand, settles the turn to idle and awards no placement Insight', () => {
+    const met = meetSpirit(createInitialState({ memory: 5 }), SPIRIT_ID);
+    const talking = transition(met.state, { type: 'begin-conversation' });
+    const choice = chooseTestimony(talking.state, 0);
+    const insightBeforeHold = choice.state.insight;
+
+    const held = holdSpirit(choice.state);
+
+    expect(held.result.legal).toBe(true);
+    expect(held.spiritId).toBe(SPIRIT_ID);
+    expect(held.state.hand).toContain(SPIRIT_ID);
+    expect(held.state.timeline).toEqual([]);
+    expect(held.state.placedSpiritIds).toEqual([]);
+    // Only the conversation Insight remains; no placement Insight is awarded.
+    expect(held.state.insight).toBe(insightBeforeHold);
+    expect(held.state.phase).toBe('idle');
+    expect(held.state.activeSpiritId).toBeNull();
+    expect(held.state.activeTestimonyIndex).toBeNull();
+    // Memory already paid for the meet is not refunded by holding.
+    expect(held.state.memory).toBe(4);
+    expect(held.state.turn).toBe(1);
+  });
+
+  it('rejects a hold outside the placing phase without mutating the state', () => {
+    const idle = createInitialState({ memory: 5 });
+    const rejected = holdSpirit(idle);
+    expect(rejected.result.legal).toBe(false);
+    expect(rejected.state).toBe(idle);
+    expect(rejected.spiritId).toBeNull();
+  });
+
+  it('accumulates held spirits and counters an earlier one in a later round (AC2)', () => {
+    const initial = createInitialState({ memory: 5, adversaryDeck: [ADVERSARY.id] });
+
+    // Round one: meet hedged counter spirit and hold it.
+    const heldFirst = holdTurn(initial, COUNTER_SPIRIT.id);
+    expect(heldFirst.result.legal).toBe(true);
+    expect(heldFirst.state.hand).toEqual([COUNTER_SPIRIT.id]);
+
+    // Round two: meet a different spirit and hold it too; both stay in hand.
+    const heldSecond = holdTurn(heldFirst.state, OTHER_SPIRIT.id);
+    expect(heldSecond.result.legal).toBe(true);
+    expect(heldSecond.state.hand).toEqual([COUNTER_SPIRIT.id, OTHER_SPIRIT.id]);
+    expect(heldSecond.state.hand).toHaveLength(2);
+
+    // A later round: the adversary plays, then the earlier held spirit counters it.
+    const round = playAdversaryRound(heldSecond.state, COUNTER_SPIRIT.id);
+    expect(round.result.legal).toBe(true);
+    expect(round.response?.resolution?.kind).toBe('exact-pair');
+    expect(round.response?.resolution?.spiritId).toBe(COUNTER_SPIRIT.id);
+    expect(round.state.playerVp).toBeGreaterThan(0);
+    expect(round.state.hand).not.toContain(COUNTER_SPIRIT.id);
+    expect(round.state.hand).toContain(OTHER_SPIRIT.id);
   });
 });

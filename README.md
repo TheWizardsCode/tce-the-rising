@@ -34,17 +34,21 @@ between adversaries and spirits.
    opens.
 3. **Converse** — choose one of two or three questions. Each answer yields a
    **testimony** (a first-person period clue) and awards **Insight**.
-4. **Place** — correctly ordered placements still score Insight: every empty
-   insertion point is drawn as a card-sized slot, so you can see where the
-   spirit will land before you commit; while a card is dragged the slots that
-   can legally accept it are highlighted. The spirit turn itself does not move
-   the clock.
+4. **Place or hold** — after the conversation you may either **place** the
+   spirit on the timeline or **hold** it in your hand. Correctly ordered
+   placements still score Insight: every empty insertion point is drawn as a
+   card-sized slot, so you can see where the spirit will land before you
+   commit; while a card is dragged the slots that can legally accept it are
+   highlighted. Holding costs no placement Insight and keeps the spirit in
+   hand; held spirits accumulate across rounds, so you can answer the
+   adversary now or save a spirit for a stronger adversary later. Either way
+   the spirit turn itself does not move the clock.
 5. **Adversary turn** — once your spirit turn settles, the adversary
    automatically plays its next card to its own timeline, strengthening its
    position and scoring its turn victory points before you respond.
-6. **Counter or decline** — answer the active adversary with a spirit. Drag a
-   hand spirit onto the active adversary card to counter; click that card to
-   decline. A spirit is a *correct counter* exactly when its date range
+6. **Counter or decline** — answer the active adversary with a held spirit.
+   Drag a hand spirit onto the active adversary card to counter; click that
+   card to decline. A spirit is a *correct counter* exactly when its date range
    overlaps the adversary's; the adversary's canonical paired spirit is an
    *exact pair*. A correct counter scores the player the adversary's strength
    in victory points; an exact pair adds the pair bonus. A **wrong play** (no

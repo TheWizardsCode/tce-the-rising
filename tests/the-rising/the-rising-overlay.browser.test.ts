@@ -27,7 +27,7 @@ import {
 } from '../../src/scenes/TheRisingOverlayContent';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 import { createInitialState, type RisingState } from '../../src/TheRisingState';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { conversationOptions } from '../../src/TheRisingEconomy';
 import { GAME_H, GAME_W } from '@ui/constants';
 
@@ -268,6 +268,56 @@ describe('TheRisingScene conversation overlay (F6)', () => {
 
     expect(placed.legal).toBe(true);
     expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
+  });
+
+  // ── AC5: Hold affordance (hand economy) ─────────────────
+
+  it('AC5 — the testimony reveal offers a Hold control that keeps the spirit in hand', async () => {
+    const scene = await bootScene();
+    // An empty deck stops the round loop from auto-starting an adversary turn,
+    // so the held state remains observable as `idle`.
+    setState(scene, sessionState({ adversaryDeck: [] }));
+    const spirit = spiritById(EARLIEST);
+    openConversation(scene);
+
+    const option = conversationOptions(scene.risingState, spirit.id)[0];
+    findOverlayText(scene, `[ ${option.question} ]`)!.emit('pointerdown');
+    // The testimony is revealed while the state is in the placing phase.
+    expect(scene.risingState.phase).toBe('placing');
+
+    // Both place and hold controls are offered.
+    expect(findOverlayText(scene, '[ Continue ]')).not.toBeNull();
+    const hold = findOverlayText(scene, '[ Hold ]');
+    expect(hold).not.toBeNull();
+
+    hold!.emit('pointerdown');
+
+    // The spirit stays in hand; nothing was placed and no placement Insight
+    // was awarded. The overlay closes and the turn settles to idle.
+    expect(scene.risingState.hand).toContain(EARLIEST);
+    expect(scene.risingState.timeline).toHaveLength(0);
+    expect(scene.risingState.phase).toBe('idle');
+    expect(scene.risingState.activeSpiritId).toBeNull();
+    expect(scene.turnController.conversation).toBeNull();
+    expect(scene.turnController.uiPhase).toBe('idle');
+    expect(scene.overlayObjects).toHaveLength(0);
+  });
+
+  it('AC5 — a held spirit stays in hand and the adversary turn starts automatically', async () => {
+    const scene = await bootScene();
+    const adversary = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+    setState(scene, sessionState({ adversaryDeck: [adversary.id] }));
+    openConversation(scene);
+
+    const option = conversationOptions(scene.risingState, spiritById(EARLIEST).id)[0];
+    findOverlayText(scene, `[ ${option.question} ]`)!.emit('pointerdown');
+    findOverlayText(scene, '[ Hold ]')!.emit('pointerdown');
+
+    // Holding settles the spirit turn, so the round loop plays the adversary.
+    expect(scene.risingState.hand).toContain(EARLIEST);
+    expect(scene.risingState.phase).toBe('adversary-turn');
+    expect(scene.risingState.adversaryRow).toEqual([adversary.id]);
+    expect(scene.risingState.timeline).toHaveLength(0);
   });
 
   // ── AC3: Deterministic conversation ─────────────────────

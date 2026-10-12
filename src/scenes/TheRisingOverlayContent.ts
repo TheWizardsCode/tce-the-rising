@@ -4,7 +4,11 @@
  * Meeting a spirit opens this modal overlay. It presents the spirit's name and
  * introduction, the deterministic 2–3 question options from the conversation
  * economy ({@link ../TheRisingEconomy}), and — once a question is chosen — a
- * testimony reveal panel with the awarded Insight. The overlay is a pure
+ * testimony reveal panel with the awarded Insight. The reveal offers
+ * **Continue** (place the spirit) and, when the caller supplies it, a **Hold**
+ * control that keeps the spirit in hand to counter a later adversary.
+ *
+ * The overlay is a pure
  * presentation helper: it never mutates game state, it forwards the player's
  * choices to the caller through callbacks so the turn controller stays the
  * single source of truth.
@@ -69,9 +73,16 @@ export interface ConversationOverlayHandle {
    *
    * @param testimony       The chosen testimony to display.
    * @param insightAwarded  The Insight awarded for the choice.
-   * @param onConfirm       Invoked when the player clicks Continue.
+   * @param onConfirm       Invoked when the player clicks Continue (place).
+   * @param onHold          Invoked when the player clicks Hold; when omitted,
+   *                        no Hold control is shown.
    */
-  reveal(testimony: Testimony, insightAwarded: number, onConfirm: () => void): void;
+  reveal(
+    testimony: Testimony,
+    insightAwarded: number,
+    onConfirm: () => void,
+    onHold?: () => void,
+  ): void;
   /** Dismiss the overlay, destroying its objects and resetting the registry. */
   dismiss(): void;
   /** Whether the overlay is still open. */
@@ -281,7 +292,7 @@ export function showConversationOverlay(
   const handle: ConversationOverlayHandle = {
     objects: allObjects,
     isOpen: () => open,
-    reveal(testimony, insightAwarded, onConfirm) {
+    reveal(testimony, insightAwarded, onConfirm, onHold) {
       if (!open) return;
       clearContent();
 
@@ -308,6 +319,17 @@ export function showConversationOverlay(
 
       const continueButton = addContentButton(anchors.confirm.x, anchors.confirm.y, '[ Continue ]');
       continueButton.on('pointerdown', () => onConfirm());
+
+      // The Hold control keeps the met spirit in hand so the player can answer
+      // the adversary with it later (the counter path). Only rendered when the
+      // caller supplies a handler.
+      if (onHold) {
+        const holdButton = addContentButton(anchors.cancel.x, anchors.cancel.y, '[ Hold ]', {
+          color: '#e8c078',
+          hoverColor: '#f5d9a0',
+        });
+        holdButton.on('pointerdown', () => onHold());
+      }
 
       applyEntrance(contentObjects);
     },

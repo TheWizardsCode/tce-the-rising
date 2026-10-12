@@ -20,6 +20,10 @@
  *     {@link PlaceSpiritCommand} on an {@link UndoRedoManager}, so undo returns
  *     the spirit to hand (and rewinds the placement/Insight, never the clock)
  *     and redo reinstates it (re-entering the round loop).
+ *   - **Hold** (hand economy) — after the conversation the player may keep the
+ *     met spirit in hand instead of placing it ({@link holdSpirit}); the
+ *     spirit stays counter-eligible in the current or any later round, and the
+ *     spirit turn settles so the round loop starts the adversary turn.
  *   - **Round loop** (F2) — once the spirit turn settles to `idle` the
  *     controller notifies the scene ({@link RisingTurnControllerOptions.onSpiritTurnSettled}),
  *     which auto-starts the adversary turn before the player responds. The
@@ -70,6 +74,7 @@ import {
   canMeetSpirit,
   chooseTestimony,
   conversationOptions,
+  holdSpirit as holdSpiritAction,
   meetSpirit,
 } from '../TheRisingEconomy';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit, type Testimony } from '../TheRisingContent';
@@ -476,11 +481,45 @@ export class TheRisingTurnController {
     );
 
     // Rebuild the board (Insight changed, phase → placing) but keep the
-    // overlay open so the testimony can be revealed.
+    // overlay open so the testimony can be revealed. The reveal offers
+    // Continue (place) and Hold (keep in hand).
     this.applyState(choice.state);
-    session.overlay.reveal(choice.testimony, choice.insightAwarded, () => {
-      this.closeConversation(true);
-    });
+    session.overlay.reveal(
+      choice.testimony,
+      choice.insightAwarded,
+      () => {
+        this.closeConversation(true);
+      },
+      () => {
+        this.holdSpirit();
+      },
+    );
+    return legalAction();
+  }
+
+  /**
+   * Hold the met spirit in hand instead of placing it.
+   *
+   * Ends the spirit turn without a {@link PlaceSpiritCommand}: the spirit stays
+   * in `hand` (counter-eligible now or in any later round), the timeline and
+   * Insight are untouched and the active spirit/testimony are cleared. The
+   * round loop is notified so the adversary turn starts automatically.
+   *
+   * Unlike a placement this is not undoable: it makes no timeline change, so
+   * there is nothing to reverse (a fully undoable hold is a follow-up).
+   */
+  holdSpirit(): LegalityResult {
+    const held = holdSpiritAction(this.getState());
+    if (!held.result.legal) {
+      return held.result;
+    }
+    // Dismiss the reveal panel when Hold was chosen from the conversation (a
+    // no-op in board placing mode).
+    this.closeConversation(false);
+    this.selectedHandIndex = null;
+    this.uiPhase = 'idle';
+    this.applyState(held.state);
+    this.onSpiritTurnSettled?.(held.state);
     return legalAction();
   }
 

@@ -461,6 +461,21 @@ describe('The Rising — help content (AC6)', () => {
     expect(controls).toMatch(/click the active adversary card to skip the response/i);
   });
 
+  it('documents holding a spirit as the way to reach the counter (hand economy)', () => {
+    const sections = buildRisingHelpSections();
+    const controls = sections.find((section) => section.heading === 'Controls')?.body ?? '';
+    const howToPlay = sections.find((section) => section.heading === 'How to Play')?.body ?? '';
+    const testPlan = sections.find((section) => section.heading === 'Test Plan')?.body ?? '';
+
+    // A visible Hold control is documented alongside Place/Continue.
+    expect(controls).toMatch(/\[ Hold \]/);
+    expect(controls).toMatch(/keep the met spirit in your hand/i);
+    // The core loop explains that holding is how you answer the adversary.
+    expect(howToPlay).toMatch(/hold(ing)? it in your hand/i);
+    // The test plan covers the hold outcome.
+    expect(testPlan).toMatch(/hold a met spirit/i);
+  });
+
   it('leaves unknown placeholders untouched', () => {
     expect(interpolateHelpText('Value {{insightTarget}} and {{unknown}}', { insightTarget: 7 })).toBe(
       'Value 7 and {{unknown}}',

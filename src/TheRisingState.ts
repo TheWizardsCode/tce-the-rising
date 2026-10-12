@@ -8,6 +8,9 @@
  * Spirit turn flow (one turn per spirit met):
  *   `idle` → `meeting` → `conversing` → `placing` → `resolved` → `idle`
  *
+ * Holding a spirit skips `resolved`: `placing` → `idle` (the spirit stays in
+ * hand for a later counter), so placement is optional.
+ *
  * Adversary turn flow (one round per adversary card):
  *   `idle` → `adversary-turn` → `idle`
  *
@@ -330,6 +333,7 @@ export type RisingEvent =
   | { readonly type: 'begin-conversation' }
   | { readonly type: 'choose-testimony'; readonly testimonyIndex: number }
   | { readonly type: 'place-spirit'; readonly placement: SpiritPlacement }
+  | { readonly type: 'hold-spirit' }
   | { readonly type: 'end-turn' }
   | { readonly type: 'adversary-play' }
   | { readonly type: 'end-adversary-turn' };
@@ -431,6 +435,26 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         placedSpiritIds: [...state.placedSpiritIds, placement.spiritId],
         hand: state.hand.filter((id) => id !== placement.spiritId),
         lastPlacedSpiritId: placement.spiritId,
+      });
+    }
+
+    case 'hold-spirit': {
+      if (state.phase !== 'placing') {
+        return reject(state, `Cannot hold a spirit while in phase "${state.phase}".`);
+      }
+      if (state.activeSpiritId === null) {
+        return reject(state, 'No spirit is being met.');
+      }
+      // Holding leaves the hand and timeline untouched, awards no placement
+      // Insight and settles the spirit turn to `idle` so the round loop can
+      // start the adversary turn.
+      return accept({
+        ...state,
+        phase: 'idle',
+        turn: state.turn + 1,
+        activeSpiritId: null,
+        activeTestimonyIndex: null,
+        lastPlacedSpiritId: null,
       });
     }
 

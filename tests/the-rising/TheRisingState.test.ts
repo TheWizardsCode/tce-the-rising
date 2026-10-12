@@ -104,6 +104,48 @@ describe('TheRisingState — phase state machine (AC2)', () => {
     expect(ended.state.lastPlacedSpiritId).toBeNull();
   });
 
+  it('holds a met spirit from `placing`: hand retained, timeline unchanged, phase idle (AC1)', () => {
+    const placing = transition(conversingState(), { type: 'choose-testimony', testimonyIndex: 1 }).state;
+    const insightBefore = placing.insight;
+
+    const held = transition(placing, { type: 'hold-spirit' });
+
+    expect(held.result.legal).toBe(true);
+    // The spirit stays in hand and never reaches the timeline.
+    expect(held.state.hand).toContain(SPIRIT_ID);
+    expect(held.state.timeline).toEqual([]);
+    expect(held.state.placedSpiritIds).toEqual([]);
+    // The spirit turn settles to idle without awarding placement Insight.
+    expect(held.state.phase).toBe('idle');
+    expect(held.state.insight).toBe(insightBefore);
+    // The active spirit/testimony are cleared so the next meet can begin.
+    expect(held.state.activeSpiritId).toBeNull();
+    expect(held.state.activeTestimonyIndex).toBeNull();
+    expect(held.state.lastPlacedSpiritId).toBeNull();
+    // Holding completes the spirit turn, exactly like end-turn does.
+    expect(held.state.turn).toBe(placing.turn + 1);
+  });
+
+  it('rejects holding outside the `placing` phase without mutating the state', () => {
+    const idle = createInitialState();
+    const holdIdle = transition(idle, { type: 'hold-spirit' });
+    expect(holdIdle.result.legal).toBe(false);
+    expect(holdIdle.state).toBe(idle);
+
+    const conversing = conversingState();
+    const holdConversing = transition(conversing, { type: 'hold-spirit' });
+    expect(holdConversing.result.legal).toBe(false);
+    expect(holdConversing.state).toBe(conversing);
+
+    const placed = transition(
+      transition(conversing, { type: 'choose-testimony', testimonyIndex: 0 }).state,
+      { type: 'place-spirit', placement: placement(SPIRIT_ID, 1110, 0) },
+    ).state;
+    const holdResolved = transition(placed, { type: 'hold-spirit' });
+    expect(holdResolved.result.legal).toBe(false);
+    expect(holdResolved.state).toBe(placed);
+  });
+
   it('rejects out-of-phase events without mutating the state', () => {
     const idle = createInitialState();
     const badCases: Array<Parameters<typeof transition>[1]> = [
