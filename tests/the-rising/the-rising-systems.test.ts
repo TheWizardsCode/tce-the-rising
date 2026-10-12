@@ -422,14 +422,29 @@ describe('The Rising — help content (AC6)', () => {
     ]);
   });
 
-  it('interpolates the live difficulty values with no placeholders left', () => {
-    const sections = buildRisingHelpSections(risingHelpValuesFor('hard'));
+  it('interpolates the live values with no placeholders left', () => {
+    const values = risingHelpValuesFor('hard');
+    const sections = buildRisingHelpSections(values);
     const allText = sections.map((section) => section.body ?? '').join('\n');
 
     expect(allText).not.toMatch(/\{\{\w+\}\}/);
-    expect(allText).toContain(String(DIFFICULTY_SETTINGS.hard.insightTarget));
+    expect(values.insightTarget).toBe(DIFFICULTY_SETTINGS.hard.insightTarget);
     expect(allText).toContain(String(RISING_FINAL_YEAR));
     expect(allText).toContain(String(RISING_START_YEAR));
+    expect(allText).toContain(String(values.playerVpPerStrength));
+    expect(allText).toContain(String(values.pairBonus));
+  });
+
+  it('documents the adversary race (countering, victory points, decline)', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n')
+      .toLowerCase();
+    expect(text).toContain('correct counter');
+    expect(text).toContain('victory points');
+    expect(text).toContain('adversary');
+    expect(text).toContain('decline');
+    expect(text).toContain('tie is a player win');
   });
 
   it('leaves unknown placeholders untouched', () => {

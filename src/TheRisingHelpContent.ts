@@ -4,8 +4,9 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. Dynamic values
- * (Insight target, clock years, Memory cost) are interpolated from the live
- * rules constants so the help never drifts from the implementation.
+ * (Insight target, clock years, Memory cost and the victory-point constants)
+ * are interpolated from the live rules constants so the help never drifts from
+ * the implementation.
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and
@@ -23,7 +24,14 @@ import {
 } from './TheRisingState';
 import { DIFFICULTY_SETTINGS } from './TheRisingState';
 import { SPIRIT_MEET_MEMORY_COST } from './TheRisingEconomy';
-import { BASE_PLACEMENT_INSIGHT, ERA_COMPLETION_BONUS } from './TheRisingRules';
+import {
+  ADVERSARY_VP_PER_STRENGTH,
+  BASE_PLACEMENT_INSIGHT,
+  ERA_COMPLETION_BONUS,
+  PAIR_COUNTER_BONUS,
+  PLAYER_VP_PER_STRENGTH,
+} from './TheRisingRules';
+import { ADVERSARY_TURN_VP_PER_STRENGTH } from './TheRisingAdversary';
 
 /** The dynamic values interpolated into the help copy. */
 export interface RisingHelpValues {
@@ -39,6 +47,14 @@ export interface RisingHelpValues {
   readonly baseInsight: number;
   /** Bonus Insight for completing an era. */
   readonly eraBonus: number;
+  /** Player victory points per point of adversary strength on a correct counter. */
+  readonly playerVpPerStrength: number;
+  /** Extra player victory points for countering with the canonical paired spirit. */
+  readonly pairBonus: number;
+  /** Adversary victory points per point of strength when the player makes a wrong play. */
+  readonly adversaryVpPerStrength: number;
+  /** Adversary victory points per point of strength when it plays a card. */
+  readonly adversaryTurnVpPerStrength: number;
 }
 
 /** A raw help section as authored in `help-content.json`. */
@@ -62,6 +78,10 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     meetCost: SPIRIT_MEET_MEMORY_COST,
     baseInsight: BASE_PLACEMENT_INSIGHT,
     eraBonus: ERA_COMPLETION_BONUS,
+    playerVpPerStrength: PLAYER_VP_PER_STRENGTH,
+    pairBonus: PAIR_COUNTER_BONUS,
+    adversaryVpPerStrength: ADVERSARY_VP_PER_STRENGTH,
+    adversaryTurnVpPerStrength: ADVERSARY_TURN_VP_PER_STRENGTH,
   };
 }
 

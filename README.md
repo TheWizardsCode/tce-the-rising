@@ -8,39 +8,65 @@ example game — **1916: The Rising** — alongside the core-owned **Gym** (alwa
 present in the engine's game selector).
 
 You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
-speak to someone who listens. Meet each spirit, hear a first-person testimony
-drawn from a cited source, and lay them on a shared timeline in the correct
-chronological order before the Rising clock reaches 1916.
+speak to someone who listens, but you do not walk the timeline alone. An active
+**adversary**, drawn from the same 1169–1916 history, contests you for the fate
+of the Rising: meet each spirit, hear a first-person testimony drawn from a
+cited source, and answer the adversary's next card before the **Rising clock**
+reaches 1916. The side with the most **victory points** when the clock strikes
+1916 wins.
 
 ## The game
 
-### Core loop (one turn)
+### The adversary
 
-1. **Encounter** — the **Spirit Row** (market) offers a hand of available
+`src/data/adversaries.json` ships **22 adversaries** — one per spirit, grouped
+across the same seven era chapters (three per era, four in *Fenians, the Land
+War & Home Rule*) — each with a **strength** of 1–3, a documented date range
+inside 1169–1916 and a canonical **counter spirit**. Every adversary cites a
+resolvable source, and a pure `validateAdversaries` enforces the 1:1 bijection
+between adversaries and spirits.
+
+### Core loop (one round)
+
+1. **Adversary turn** — the adversary plays its next card to its own timeline,
+   strengthening its position and scoring its turn victory points before you
+   respond.
+2. **Encounter** — the **Spirit Row** (market) offers a band of available
    spirits drawn from era-grouped decks.
-2. **Meet** — spend **Memory** to meet a spirit; the **Conversation** overlay
+3. **Meet** — spend **Memory** to meet a spirit; the **Conversation** overlay
    opens.
-3. **Converse** — choose one of two or three questions. Each answer yields a
+4. **Converse** — choose one of two or three questions. Each answer yields a
    **testimony** (a first-person period clue) and awards **Insight**.
-4. **Place** — play the spirit onto the **Timeline** track. Every empty
+5. **Counter or decline** — answer the active adversary with a spirit. A
+   spirit is a *correct counter* exactly when its date range overlaps the
+   adversary's; the adversary's canonical paired spirit is an *exact pair*.
+   A correct counter scores the player the adversary's strength in victory
+   points; an exact pair adds the pair bonus. A **wrong play** (no overlap)
+   discards the spirit to the **Clouded** pile and scores the adversary its
+   strength in victory points. You may also decline, spending no spirit.
+6. **Place** — correctly ordered placements still score Insight: every empty
    insertion point is drawn as a card-sized slot, so you can see where the
-   spirit will land before you commit. A placement is legal only when it
-   preserves the relative chronological order of the spirits already placed;
-   while a card is being dragged, the slots that can legally accept it are
-   highlighted and the rest stay neutral.
-5. **Resolve** — a correct placement awards base Insight plus an era-completion
-   bonus; an illegal placement is rejected with feedback and the card stays in
-   hand.
-6. **Clock** — after each completed turn the **Rising clock** advances one
+   spirit will land before you commit; while a card is dragged the slots that
+   can legally accept it are highlighted.
+7. **Clock** — after each completed round the **Rising clock** advances one
    decade-band.
 
-### Win and loss
+### Victory and defeat
 
-- **Win:** place every target spirit on the timeline in non-decreasing
-  chronological order and reach the Insight target before the clock reaches
-  1916.
-- **Loss:** the clock reaches 1916 with the timeline incomplete, or Memory is
-  depleted while spirits remain unplaced.
+The session ends when the **Rising clock** reaches **1916**. Both sides bank
+victory points as they play:
+
+- **Correct counter** — the player scores the adversary's strength (1–3); the
+  canonical pair adds the pair bonus.
+- **Wrong play** — the spirit is discarded to the Clouded pile and the
+  adversary scores its strength.
+- **Adversary turn** — the adversary scores its strength as each card is
+  played.
+
+The side with the most victory points at 1916 wins; a **tie is a player win**.
+Both totals render in the HUD. The pure race evaluation lives in
+`evaluateVpOutcome`; the earlier timeline-completion + Insight-target solitaire
+outcome helpers remain exported but are marked `@deprecated`.
 
 The timeline spans seven chapters, from the Norman landing (1169) to the Road
 to the Rising (1913–1916), and the roster deliberately mixes Gaelic,
@@ -104,9 +130,11 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 |------|---------|
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
-| `src/` | Game code: content, rules, economy, clock, scene, renderer, animator and turn controller. |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board. |
+| `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
+| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (play, counter/decline, clock). |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board, including the adversary row and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
+| `src/data/adversaries.json` | Machine-readable adversary deck (22 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
 | `tests/` | Vitest unit and browser suites. |
 | `public/assets/` | Audio and thumbnail assets bundled into the build. |
