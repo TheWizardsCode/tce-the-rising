@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Era, Roster, Spirit } from '../../src/TheRisingContent';
+import type {
+  Adversary,
+  AdversaryDeck,
+  AdversaryStrength,
+  Era,
+  Roster,
+  Spirit,
+} from '../../src/TheRisingContent';
 import {
   RISING_FINAL_YEAR,
   createInitialState,
@@ -8,16 +15,24 @@ import {
   type SpiritPlacement,
 } from '../../src/TheRisingState';
 import {
+  ADVERSARY_VP_PER_STRENGTH,
   BASE_PLACEMENT_INSIGHT,
   ERA_COMPLETION_BONUS,
+  PAIR_COUNTER_BONUS,
+  PLAYER_VP_PER_STRENGTH,
+  applyCounter,
   applyPlacement,
+  canCounter,
   canPlaceFromHand,
   canPlaceSpirit,
+  dateRangesOverlap,
   evaluateOutcome,
+  evaluateVpOutcome,
   findLegalSlots,
   isLoss,
   isTimelineComplete,
   isWin,
+  resolveCounter,
   scorePlacement,
 } from '../../src/TheRisingRules';
 
@@ -63,6 +78,34 @@ const ERA_2: Era = {
 };
 
 const ROSTER: Roster = { eras: [ERA_1, ERA_2], spirits: [A, B, C, D, E] };
+
+function adversary(
+  id: string,
+  eraId: string,
+  from: number,
+  to: number,
+  strength: AdversaryStrength,
+  counterSpiritId: string,
+): Adversary {
+  return {
+    id,
+    name: id.toUpperCase(),
+    commonName: id,
+    eraId,
+    dateRange: { from, to, label: `${from}–${to}` },
+    strength,
+    summary: `Summary for ${id}`,
+    counterSpiritId,
+    primaryReference: REFERENCE,
+  };
+}
+
+// A (1100–1140), B (1200–1240), C (1300–1340): `ADV_A` pairs with A and spans
+// into B's range, so B overlaps it without being the canonical pair.
+const ADV_A = adversary('adv-a', 'era-1', 1130, 1210, 3, 'a');
+const ADV_B = adversary('adv-b', 'era-2', 1190, 1250, 2, 'b');
+const DECK: AdversaryDeck = [ADV_A, ADV_B];
+const COUNTER_OPTIONS = { roster: ROSTER, deck: DECK } as const;
 
 function entry(candidate: Spirit, slotIndex = 0): SpiritPlacement {
   return {
@@ -255,6 +298,169 @@ describe('TheRisingRules — applyPlacement', () => {
     );
     expect(afterC.score?.eraBonus).toBe(ERA_COMPLETION_BONUS);
     expect(afterC.state.insight).toBe(BASE_PLACEMENT_INSIGHT * 3 + ERA_COMPLETION_BONUS);
+  });
+});
+
+// ── Counter matching and victory points (AC1–AC3) ───────────
+
+describe('TheRisingRules — counter matching (AC1)', () => {
+  it('detects overlapping date ranges inclusively', () => {
+    expect(dateRangesOverlap({ from: 1100, to: 1200, label: '' }, { from: 1200, to: 1300, label: '' })).toBe(
+      true,
+    );
+    expect(dateRangesOverlap({ from: 1100, to: 1199, label: '' }, { from: 1200, to: 1300, label: '' })).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ['a', 'adv-a', 'exact-pair'],
+    ['b', 'adv-a', 'overlap'],
+    ['c', 'adv-a', 'no-match'],
+    ['b', 'adv-b', 'exact-pair'],
+    ['a', 'adv-b', 'no-match'],
+    ['unknown', 'adv-a', 'no-match'],
+    ['a', 'unknown-adversary', 'no-match'],
+  ])('classifies spirit %s against adversary %s as %s', (spiritId, adversaryId, kind) => {
+    expect(canCounter(spiritId, adversaryId, COUNTER_OPTIONS)).toBe(kind);
+  });
+
+  it('accepts resolved spirit and adversary objects', () => {
+    expect(canCounter(A, ADV_A, COUNTER_OPTIONS)).toBe('exact-pair');
+    expect(canCounter(B, ADV_A, COUNTER_OPTIONS)).toBe('overlap');
+  });
+
+  it('is deterministic: the same inputs always resolve to the same match', () => {
+    const first = resolveCounter('b', 'adv-a', COUNTER_OPTIONS);
+    const second = resolveCounter('b', 'adv-a', COUNTER_OPTIONS);
+    expect(second).toEqual(first);
+  });
+});
+
+describe('TheRisingRules — counter victory points (AC2)', () => {
+  it('awards player VP scaled by the adversary strength for an overlap', () => {
+    const resolution = resolveCounter('b', 'adv-a', COUNTER_OPTIONS);
+    expect(resolution.kind).toBe('overlap');
+    expect(resolution.correct).toBe(true);
+    expect(resolution.strength).toBe(3);
+    expect(resolution.playerVp).toBe(3 * PLAYER_VP_PER_STRENGTH);
+    expect(resolution.pairBonus).toBe(0);
+    expect(resolution.adversaryVp).toBe(0);
+    expect(resolution.strengthensAdversary).toBe(false);
+  });
+
+  it('adds the named pair bonus for an exact-pair counter', () => {
+    const resolution = resolveCounter('a', 'adv-a', COUNTER_OPTIONS);
+    expect(resolution.kind).toBe('exact-pair');
+    expect(resolution.correct).toBe(true);
+    expect(resolution.pairBonus).toBe(PAIR_COUNTER_BONUS);
+    expect(resolution.playerVp).toBe(3 * PLAYER_VP_PER_STRENGTH + PAIR_COUNTER_BONUS);
+    expect(resolution.adversaryVp).toBe(0);
+  });
+
+  it('awards the adversary VP equal to strength on a wrong play', () => {
+    const resolution = resolveCounter('c', 'adv-a', COUNTER_OPTIONS);
+    expect(resolution.kind).toBe('no-match');
+    expect(resolution.correct).toBe(false);
+    expect(resolution.playerVp).toBe(0);
+    expect(resolution.pairBonus).toBe(0);
+    expect(resolution.adversaryVp).toBe(3 * ADVERSARY_VP_PER_STRENGTH);
+    expect(resolution.strengthensAdversary).toBe(true);
+  });
+
+  it('resolves unknown ids to a no-match with no VP change', () => {
+    for (const resolution of [
+      resolveCounter('unknown', 'adv-a', COUNTER_OPTIONS),
+      resolveCounter('a', 'unknown-adversary', COUNTER_OPTIONS),
+    ]) {
+      expect(resolution.kind).toBe('no-match');
+      expect(resolution.correct).toBe(false);
+      expect(resolution.playerVp).toBe(0);
+      expect(resolution.adversaryVp).toBe(0);
+      expect(resolution.strengthensAdversary).toBe(false);
+    }
+  });
+});
+
+describe('TheRisingRules — applying a counter (AC3)', () => {
+  function handState(spiritIds: string[], overrides: Partial<RisingState> = {}): RisingState {
+    const base = createInitialState({ roster: ROSTER });
+    return { ...base, hand: spiritIds, spiritRow: [], ...overrides };
+  }
+
+  it('spends a correct counter, returning the player VP delta', () => {
+    const state = handState(['a']);
+    const { state: next, result, resolution } = applyCounter(state, 'a', 'adv-a', COUNTER_OPTIONS);
+    expect(result.legal).toBe(true);
+    expect(resolution.kind).toBe('exact-pair');
+    expect(resolution.playerVp).toBe(3 * PLAYER_VP_PER_STRENGTH + PAIR_COUNTER_BONUS);
+    expect(next.hand).toEqual([]);
+    expect(next.cloudedSpiritIds).toEqual([]);
+  });
+
+  it('discards a wrong play to the Clouded pile and awards the adversary VP', () => {
+    const state = handState(['c']);
+    const { state: next, result, resolution } = applyCounter(state, 'c', 'adv-a', COUNTER_OPTIONS);
+    expect(result.legal).toBe(true);
+    expect(resolution.kind).toBe('no-match');
+    expect(resolution.adversaryVp).toBe(3 * ADVERSARY_VP_PER_STRENGTH);
+    expect(resolution.strengthensAdversary).toBe(true);
+    expect(next.hand).toEqual([]);
+    expect(next.cloudedSpiritIds).toEqual(['c']);
+  });
+
+  it('leaves the state untouched when the ids are unknown', () => {
+    const state = handState(['a']);
+    const unknownSpirit = applyCounter(state, 'nobody', 'adv-a', COUNTER_OPTIONS);
+    expect(unknownSpirit.result.legal).toBe(false);
+    expect(unknownSpirit.state).toBe(state);
+    const unknownAdversary = applyCounter(state, 'a', 'no-such-adversary', COUNTER_OPTIONS);
+    expect(unknownAdversary.result.legal).toBe(false);
+    expect(unknownAdversary.state).toBe(state);
+  });
+
+  it('cannot replay a spent spirit', () => {
+    const state = handState(['a']);
+    const first = applyCounter(state, 'a', 'adv-a', COUNTER_OPTIONS);
+    expect(first.result.legal).toBe(true);
+    const replay = applyCounter(first.state, 'a', 'adv-a', COUNTER_OPTIONS);
+    expect(replay.result.legal).toBe(false);
+    expect(replay.state).toBe(first.state);
+  });
+
+  it('cannot replay a discarded spirit', () => {
+    const state = handState(['c']);
+    const first = applyCounter(state, 'c', 'adv-a', COUNTER_OPTIONS);
+    const replay = applyCounter(first.state, 'c', 'adv-a', COUNTER_OPTIONS);
+    expect(replay.result.legal).toBe(false);
+    expect(replay.state).toBe(first.state);
+  });
+
+  it('removes a spirit spent on a weak adversary from later use', () => {
+    const state = handState(['b']);
+    const spent = applyCounter(state, 'b', 'adv-b', COUNTER_OPTIONS);
+    expect(spent.result.legal).toBe(true);
+    expect(canPlaceFromHand(spent.state, 'b', undefined, ROSTER).legal).toBe(false);
+    expect(applyCounter(spent.state, 'b', 'adv-b', COUNTER_OPTIONS).result.legal).toBe(false);
+  });
+});
+
+describe('TheRisingRules — victory-point race outcome (AC4)', () => {
+  it('stays in progress before the clock reaches 1916', () => {
+    const evaluation = evaluateVpOutcome({ playerVp: 9, adversaryVp: 2 }, 1500);
+    expect(evaluation).toMatchObject({ outcome: 'in-progress', winner: null, expired: false });
+  });
+
+  it.each([
+    [{ playerVp: 9, adversaryVp: 2 }, 'won', 'player'],
+    [{ playerVp: 2, adversaryVp: 9 }, 'lost', 'adversary'],
+    [{ playerVp: 4, adversaryVp: 4 }, 'tie', 'player'],
+  ] as const)('evaluates %o at 1916 as %s (%s)', (totals, outcome, winner) => {
+    const evaluation = evaluateVpOutcome(totals, RISING_FINAL_YEAR);
+    expect(evaluation.outcome).toBe(outcome);
+    expect(evaluation.winner).toBe(winner);
+    expect(evaluation.expired).toBe(true);
+    expect(evaluation.clock).toBe(RISING_FINAL_YEAR);
   });
 });
 
