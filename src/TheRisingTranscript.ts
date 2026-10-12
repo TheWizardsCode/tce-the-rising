@@ -16,7 +16,7 @@
  *   - `counter` — the player correctly countered an adversary with a spirit;
  *   - `wrong-play` — the player played a non-overlapping spirit (discarded);
  *   - `vp-awarded` — victory points were awarded to the player or adversary;
- *   - `game-end` — the session was won or lost.
+ *   - `game-end` — the session ended on the victory-point race.
  *
  * The recorder is renderer-free and deterministic, so it can be exercised in
  * Node. When a {@link TranscriptStore} is attached the transcript is
@@ -35,8 +35,6 @@ import type { Difficulty, RisingState } from './TheRisingState';
 import {
   evaluateVpOutcome,
   type CounterMatchKind,
-  type RisingOutcome,
-  type RisingOutcomeReason,
   type RisingRaceOutcome,
 } from './TheRisingRules';
 
@@ -50,8 +48,13 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * (F5, RISE-0MV54DVX7006PDC1): the snapshot/result gained the adversary deck,
  * row, timeline and both victory-point totals, and the event union gained
  * `adversary-played`, `counter`, `wrong-play` and `vp-awarded`.
+ *
+ * Bumped from `2` to `3` when the session end migrated from the retired
+ * timeline-completion / Insight-target outcome to the victory-point race
+ * (F4, RISE-0MV5DTSJY0084R2F): `game-end` and the result now carry the race
+ * `outcome` (`won`/`lost`/`tie`) and the legacy `reason` is gone.
  */
-export const THERISING_TRANSCRIPT_VERSION = 2;
+export const THERISING_TRANSCRIPT_VERSION = 3;
 
 /** The board snapshot captured before any action (the transcript's initial state). */
 export interface RisingTranscriptSnapshot {
@@ -203,12 +206,12 @@ export interface RisingVpAwardedEvent {
   readonly clock: number;
 }
 
-/** The session ended (win or loss). */
+/** The session ended on the victory-point race. */
 export interface RisingGameEndEvent {
   readonly type: 'game-end';
   readonly turn: number;
-  readonly outcome: RisingOutcome;
-  readonly reason: RisingOutcomeReason | null;
+  /** The race outcome: `won`/`lost`/`tie` (a tie is a player win). */
+  readonly outcome: RisingRaceOutcome;
   readonly insight: number;
   readonly insightTarget: number;
   readonly memory: number;
@@ -234,8 +237,8 @@ export type TheRisingTranscriptEvent =
 
 /** The final result recorded when the transcript is finalized. */
 export interface RisingTranscriptResult {
-  readonly outcome: RisingOutcome;
-  readonly reason: RisingOutcomeReason | null;
+  /** The victory-point race outcome (`won`/`lost`/`tie`, or `in-progress`). */
+  readonly outcome: RisingRaceOutcome;
   readonly insight: number;
   readonly insightTarget: number;
   readonly memory: number;
@@ -247,8 +250,6 @@ export interface RisingTranscriptResult {
   readonly playerVp: number;
   /** The adversary's final victory-point total. */
   readonly adversaryVp: number;
-  /** The victory-point race outcome (`won`/`lost`/`tie`, or `in-progress`). */
-  readonly vpOutcome: RisingRaceOutcome;
   /** How many adversaries reached the adversary timeline. */
   readonly adversariesPlayed: number;
 }
@@ -276,12 +277,6 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
   };
 }
 
-/** The outcome evaluation shape accepted by {@link TheRisingTranscriptRecorder.recordGameEnd}. */
-export interface RisingOutcomeEvaluation {
-  readonly outcome: RisingOutcome;
-  readonly reason: RisingOutcomeReason | null;
-}
-
 /**
  * Records a The Rising session's events.
  *
@@ -289,6 +284,11 @@ export interface RisingOutcomeEvaluation {
  * field) and exposes typed `record*` helpers. Attach a {@link TranscriptStore}
  * with {@link attachAutoSave} to persist the transcript on every key event — a
  * completed turn (`clock-advanced`) and the finalized game end.
+ *
+ * The game end is resolved through the canonical victory-point race evaluator
+ * ({@link evaluateVpOutcome}): {@link recordGameEnd} and {@link buildResult}
+ * derive the race `outcome` from the finalized state's victory-point totals and
+ * clock, so the transcript can never disagree with the live state.
  */
 export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisingTranscript> {
   /** Event types that trigger an auto-save (the significant milestones). */
@@ -530,13 +530,12 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     }) as RisingVpAwardedEvent;
   }
 
-  /** Record the session's end (win or loss). */
-  recordGameEnd(state: RisingState, evaluation: RisingOutcomeEvaluation): RisingGameEndEvent {
+  /** Record the session's end on the victory-point race. */
+  recordGameEnd(state: RisingState): RisingGameEndEvent {
     return this.recordEvent({
       type: 'game-end',
       turn: state.turn,
-      outcome: evaluation.outcome,
-      reason: evaluation.reason,
+      outcome: this.raceOutcome(state),
       insight: state.insight,
       insightTarget: state.insightTarget,
       memory: state.memory,
@@ -558,15 +557,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     return this.getTranscript();
   }
 
-  /** Build the finalized result record for a state and outcome evaluation. */
-  buildResult(state: RisingState, evaluation: RisingOutcomeEvaluation): RisingTranscriptResult {
-    const vp = evaluateVpOutcome(
-      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
-      state.clock,
-    );
+  /** Build the finalized result record for a state via the victory-point race. */
+  buildResult(state: RisingState): RisingTranscriptResult {
     return {
-      outcome: evaluation.outcome,
-      reason: evaluation.reason,
+      outcome: this.raceOutcome(state),
       insight: state.insight,
       insightTarget: state.insightTarget,
       memory: state.memory,
@@ -576,9 +570,19 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       spiritsTargeted: state.targetSpiritIds.length,
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
-      vpOutcome: vp.outcome,
       adversariesPlayed: state.adversaryTimeline.length,
     };
+  }
+
+  /**
+   * Resolve the state's victory-point race outcome through the canonical
+   * {@link evaluateVpOutcome} evaluator (a tie is a player win).
+   */
+  private raceOutcome(state: RisingState): RisingRaceOutcome {
+    return evaluateVpOutcome(
+      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
+      state.clock,
+    ).outcome;
   }
 
   private persistIfEnabled(): void {

@@ -9,20 +9,20 @@
  *    without breaking the relative chronological order of the placed spirits?
  * 2. **Scoring** — how much Insight does a correct placement award, and does
  *    it complete an era sub-sequence (an era bonus)?
- * 3. **Outcome** — is the session won, lost, or still in progress?
+ * 3. **Outcome** — who has won the victory-point race once the Rising clock
+ *    reaches 1916?
  * 4. **Countering** — does a spirit counter an adversary, and what victory
  *    points does the play award each side?
  *
- * The adversary (F2) mode replaces the solitaire placement/Insight outcome with
- * a victory-point race decided when the Rising clock reaches 1916: a spirit
+ * The adversary mode replaces the solitaire placement/Insight outcome with a
+ * victory-point race decided when the Rising clock reaches 1916: a spirit
  * counters an adversary exactly when their date ranges overlap, the canonical
  * 1:1 pair earns a bonus, and a wrong play discards the spirit to the Clouded
- * pile and strengthens the adversary. {@link evaluateVpOutcome} is the canonical
- * outcome evaluator for that race; the earlier timeline-completion /
- * Insight-target outcome ({@link isWin}, {@link isLoss},
- * {@link evaluateOutcome}) is retained only as the legacy solitaire evaluation
- * and is superseded once the F3 adversary turn wires the VP totals into
- * {@link ./TheRisingState}.
+ * pile and strengthens the adversary. {@link evaluateVpOutcome} is the sole,
+ * canonical outcome evaluator for that race; the legacy timeline-completion /
+ * Insight-target outcome helpers have been retired. {@link isTimelineComplete}
+ * is retained as a pure timeline predicate, but it no longer decides the
+ * session outcome.
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.
@@ -539,36 +539,15 @@ export function evaluateVpOutcome(
   return { ...base, outcome: 'tie', winner: 'player' };
 }
 
-// ── Win / loss (legacy solitaire outcome) ───────────────────
-
-/**
- * The evaluated outcome of a session.
- *
- * @deprecated Legacy solitaire outcome. The adversary mode uses the
- * victory-point race ({@link RisingRaceOutcome} / {@link evaluateVpOutcome}),
- * which the F3 adversary turn wires into {@link ./TheRisingState}.
- */
-export type RisingOutcome = 'in-progress' | 'won' | 'lost';
-
-/** Why a session ended. */
-export type RisingOutcomeReason = 'timeline-complete' | 'memory-depleted' | 'clock-expired';
-
-/** A full, inspectable outcome evaluation. */
-export interface OutcomeEvaluation {
-  readonly outcome: RisingOutcome;
-  readonly reason: RisingOutcomeReason | null;
-  readonly timelineComplete: boolean;
-  readonly insight: number;
-  readonly insightTarget: number;
-  readonly memory: number;
-  readonly clock: number;
-}
+// ── Timeline completion (retained) ──────────────────────────
 
 /**
  * Whether every target spirit has been placed and the timeline is ordered.
  *
- * The target defaults to the full roster (set at session creation) so the win
- * condition is "the full seven-era timeline is correctly ordered".
+ * Retained as a pure timeline predicate: the target defaults to the full
+ * roster (set at session creation), so it answers "is the full seven-era
+ * timeline correctly ordered?". It no longer decides the session outcome —
+ * that is the victory-point race ({@link evaluateVpOutcome}).
  */
 export function isTimelineComplete(state: RisingState): boolean {
   if (!isTimelineOrdered(state.timeline)) {
@@ -576,63 +555,4 @@ export function isTimelineComplete(state: RisingState): boolean {
   }
   const placed = new Set(state.timeline.map((entry) => entry.spiritId));
   return state.targetSpiritIds.every((spiritId) => placed.has(spiritId));
-}
-
-/**
- * Whether the session is won: timeline complete and Insight at or above target.
- *
- * @deprecated Legacy solitaire outcome superseded by the victory-point race
- * ({@link evaluateVpOutcome}).
- */
-export function isWin(state: RisingState): boolean {
-  return isTimelineComplete(state) && state.insight >= state.insightTarget;
-}
-
-/**
- * Whether the session is lost.
- *
- * Loss when the timeline is incomplete and either Memory is depleted or the
- * Rising clock has reached {@link RISING_FINAL_YEAR}. A complete-but-under-target
- * timeline that runs out of time also loses (the clock has expired).
- *
- * @deprecated Legacy solitaire outcome superseded by the victory-point race
- * ({@link evaluateVpOutcome}).
- */
-export function isLoss(state: RisingState): boolean {
-  if (isWin(state)) {
-    return false;
-  }
-  const complete = isTimelineComplete(state);
-  if (state.clock >= RISING_FINAL_YEAR) {
-    return true;
-  }
-  return !complete && state.memory <= 0;
-}
-
-/**
- * Evaluate the session outcome with an inspectable reason.
- *
- * @deprecated Legacy solitaire outcome superseded by the victory-point race
- * ({@link evaluateVpOutcome}).
- */
-export function evaluateOutcome(state: RisingState): OutcomeEvaluation {
-  const timelineComplete = isTimelineComplete(state);
-  const base = {
-    timelineComplete,
-    insight: state.insight,
-    insightTarget: state.insightTarget,
-    memory: state.memory,
-    clock: state.clock,
-  } as const;
-
-  if (timelineComplete && state.insight >= state.insightTarget) {
-    return { ...base, outcome: 'won', reason: 'timeline-complete' };
-  }
-  if (state.clock >= RISING_FINAL_YEAR) {
-    return { ...base, outcome: 'lost', reason: 'clock-expired' };
-  }
-  if (!timelineComplete && state.memory <= 0) {
-    return { ...base, outcome: 'lost', reason: 'memory-depleted' };
-  }
-  return { ...base, outcome: 'in-progress', reason: null };
 }

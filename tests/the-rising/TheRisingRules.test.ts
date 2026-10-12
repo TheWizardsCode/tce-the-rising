@@ -26,12 +26,9 @@ import {
   canPlaceFromHand,
   canPlaceSpirit,
   dateRangesOverlap,
-  evaluateOutcome,
   evaluateVpOutcome,
   findLegalSlots,
-  isLoss,
   isTimelineComplete,
-  isWin,
   resolveCounter,
   scorePlacement,
 } from '../../src/TheRisingRules';
@@ -464,51 +461,21 @@ describe('TheRisingRules — victory-point race outcome (AC4)', () => {
   });
 });
 
-// ── AC4: win / loss ─────────────────────────────────────────
+// ── Timeline completion predicate (retained; no longer decides the outcome) ──
 
-describe('TheRisingRules — win/loss (AC4)', () => {
+describe('TheRisingRules — timeline completion (retained)', () => {
   const fullTimeline = [entry(A), entry(B), entry(C), entry(D), entry(E)];
 
-  it('wins when the full timeline is placed and Insight meets the target', () => {
-    const win = stateWithTimeline(fullTimeline, { insight: 6 });
-    expect(isTimelineComplete(win)).toBe(true);
-    expect(isWin(win)).toBe(true);
-    expect(isLoss(win)).toBe(false);
-    expect(evaluateOutcome(win)).toMatchObject({ outcome: 'won', reason: 'timeline-complete' });
+  it('is complete when every target spirit is placed in order', () => {
+    expect(isTimelineComplete(stateWithTimeline(fullTimeline))).toBe(true);
   });
 
-  it('does not win one point below the target', () => {
-    const almost = stateWithTimeline(fullTimeline, { insight: 5 });
-    expect(isWin(almost)).toBe(false);
-    expect(evaluateOutcome(almost).outcome).toBe('in-progress');
-  });
-
-  it('loses when Memory is depleted with spirits unplaced', () => {
-    const loss = stateWithTimeline([entry(A)], { memory: 0 });
-    expect(isTimelineComplete(loss)).toBe(false);
-    expect(isLoss(loss)).toBe(true);
-    expect(evaluateOutcome(loss)).toMatchObject({ outcome: 'lost', reason: 'memory-depleted' });
-  });
-
-  it('loses when the Rising clock reaches 1916 with an incomplete timeline', () => {
-    const loss = stateWithTimeline([entry(A)], { clock: RISING_FINAL_YEAR });
-    expect(isLoss(loss)).toBe(true);
-    expect(evaluateOutcome(loss)).toMatchObject({ outcome: 'lost', reason: 'clock-expired' });
-  });
-
-  it('prioritises the win over a simultaneous clock expiry', () => {
-    const win = stateWithTimeline(fullTimeline, { insight: 6, clock: RISING_FINAL_YEAR });
-    expect(evaluateOutcome(win).outcome).toBe('won');
-  });
-
-  it('reports in-progress while the timeline is incomplete and resources remain', () => {
-    const state = stateWithTimeline([entry(A)], { memory: 3, clock: 1500 });
-    expect(evaluateOutcome(state)).toMatchObject({ outcome: 'in-progress', reason: null });
+  it('is incomplete while any target spirit is unplaced', () => {
+    expect(isTimelineComplete(stateWithTimeline([entry(A)]))).toBe(false);
   });
 
   it('treats an unordered timeline as incomplete', () => {
-    const unordered = stateWithTimeline([entry(C), entry(A)], { insight: 99 });
+    const unordered = stateWithTimeline([entry(C), entry(A)]);
     expect(isTimelineComplete(unordered)).toBe(false);
-    expect(isWin(unordered)).toBe(false);
   });
 });

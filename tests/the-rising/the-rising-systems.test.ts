@@ -34,7 +34,7 @@ import {
   PAIR_COUNTER_BONUS,
   applyPlacement,
   dateRangesOverlap,
-  evaluateOutcome,
+  evaluateVpOutcome,
 } from '../../src/TheRisingRules';
 import { advanceClock, clockBandYearsForDifficulty, completeTurn } from '../../src/TheRisingClock';
 import {
@@ -155,24 +155,30 @@ describe('The Rising — transcript recording (AC2)', () => {
     });
   });
 
-  it('finalizes with an end timestamp and result record on a win', () => {
+  it('finalizes with an end timestamp and result record on a race win', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
     let state = sessionState();
     state = playTurn(state, EARLIEST).after;
     state = playTurn(state, MIDDLE).after;
     state = playTurn(state, LATEST).after;
+    state = { ...state, clock: RISING_FINAL_YEAR, playerVp: 7, adversaryVp: 4 };
 
-    const evaluation = evaluateOutcome(state);
+    const evaluation = evaluateVpOutcome(
+      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
+      state.clock,
+    );
     expect(evaluation.outcome).toBe('won');
 
-    recorder.recordGameEnd(state, evaluation);
-    const transcript = recorder.finalize(recorder.buildResult(state, evaluation));
+    recorder.recordGameEnd(state);
+    const transcript = recorder.finalize(recorder.buildResult(state));
 
     expect(transcript.endedAt).not.toBe('');
     expect(transcript.results).toMatchObject({
       outcome: 'won',
       spiritsPlaced: 3,
       spiritsTargeted: 3,
+      playerVp: 7,
+      adversaryVp: 4,
     });
     expect(transcript.events[transcript.events.length - 1]).toMatchObject({ type: 'game-end', outcome: 'won' });
   });
@@ -200,7 +206,7 @@ describe('The Rising — transcript recording (AC2)', () => {
     );
 
     // Finalization always persists the finished transcript.
-    recorder.finalize(recorder.buildResult(sessionState(), { outcome: 'in-progress', reason: null }));
+    recorder.finalize(recorder.buildResult(sessionState()));
     expect(save).toHaveBeenCalledTimes(2);
   });
 
@@ -617,8 +623,8 @@ describe('The Rising — adversary transcript events (F5 AC3)', () => {
     const state = createInitialState({ seed: 'f5-snapshot', adversaryDeck: ['henry-ii'] });
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    expect(THERISING_TRANSCRIPT_VERSION).toBe(2);
-    expect(recorder.getTranscript().version).toBe(2);
+    expect(THERISING_TRANSCRIPT_VERSION).toBe(3);
+    expect(recorder.getTranscript().version).toBe(3);
     expect(recorder.getTranscript().initialState).toMatchObject({
       adversaryDeck: ['henry-ii'],
       adversaryRow: [],
@@ -764,14 +770,12 @@ describe('The Rising — adversary transcript events (F5 AC3)', () => {
       adversaryVp: 4,
     };
     const recorder = new TheRisingTranscriptRecorder(state);
-    const transcript = recorder.finalize(
-      recorder.buildResult(state, { outcome: 'won', reason: null }),
-    );
+    const transcript = recorder.finalize(recorder.buildResult(state));
 
     expect(transcript.results).toMatchObject({
       playerVp: 7,
       adversaryVp: 4,
-      vpOutcome: 'won',
+      outcome: 'won',
       adversariesPlayed: 0,
     });
   });

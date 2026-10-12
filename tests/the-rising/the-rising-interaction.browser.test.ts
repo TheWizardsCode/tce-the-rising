@@ -620,7 +620,8 @@ describe('TheRisingScene interaction (F5)', () => {
   // F2 delivered AC1 (auto-start), AC2 (clock relocation) and AC5 (VP-race
   // end); F3 delivered the per-card interaction AC3 (drag-to-counter) and
   // AC4 (click-to-decline), so every spec here now exercises shipped
-  // behaviour. F4 retires the legacy `evaluateOutcome` path.
+  // behaviour. F4 retired the legacy `evaluateOutcome` path and moved the
+  // transcript's game-end record onto the VP race outcome.
 
   describe('round loop', () => {
     const BAND = clockBandYearsForDifficulty('normal');
@@ -743,7 +744,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.clock).toBe(RISING_FINAL_YEAR);
       const transcript = scene.transcriptRecorder.getTranscript();
       expect(transcript.results).not.toBeNull();
-      expect(transcript.results?.vpOutcome).toBe('won');
+      expect(transcript.results?.outcome).toBe('won');
       expect(transcript.events[transcript.events.length - 1]?.type).toBe('game-end');
     });
   });

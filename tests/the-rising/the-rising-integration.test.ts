@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
 import {
   applyPlacement,
-  evaluateOutcome,
+  evaluateVpOutcome,
   isTimelineComplete,
   type PlacementScore,
 } from '../../src/TheRisingRules';
@@ -113,7 +113,7 @@ describe('The Rising — full-turn integration (AC4)', () => {
     expect(afterTwo.state.turn).toBe(2);
   });
 
-  it('runs a multi-turn session and reaches a win', () => {
+  it('runs a multi-turn session and completes the timeline', () => {
     let state = sessionState();
     state = playTurn(state, EARLIEST).state;
     state = playTurn(state, MIDDLE).state;
@@ -121,10 +121,16 @@ describe('The Rising — full-turn integration (AC4)', () => {
 
     expect(isTimelineComplete(state)).toBe(true);
     expect(state.insight).toBeGreaterThanOrEqual(state.insightTarget);
-    expect(evaluateOutcome(state)).toMatchObject({ outcome: 'won', reason: 'timeline-complete' });
+    // Completing the timeline no longer ends the session: the victory-point
+    // race is still in progress until the clock reaches 1916.
+    const race = evaluateVpOutcome(
+      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
+      state.clock,
+    );
+    expect(race.outcome).toBe('in-progress');
   });
 
-  it('loses when Memory is depleted with spirits still unplaced', () => {
+  it('does not end on depleted Memory; the race waits for the clock', () => {
     // Only two meets are affordable for a three-spirit target.
     let state = sessionState({ memory: 2 });
     state = playTurn(state, EARLIEST).state;
@@ -135,17 +141,29 @@ describe('The Rising — full-turn integration (AC4)', () => {
 
     const third = meetSpirit(state, LATEST);
     expect(third.result.legal).toBe(false);
-    expect(evaluateOutcome(state)).toMatchObject({ outcome: 'lost', reason: 'memory-depleted' });
+    // Depleted Memory no longer ends the session.
+    const race = evaluateVpOutcome(
+      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
+      state.clock,
+    );
+    expect(race.outcome).toBe('in-progress');
   });
 
-  it('loses when the Rising clock expires with the timeline incomplete', () => {
+  it('ends on the victory-point race when the Rising clock expires', () => {
     // Near-final clock: a single completed turn pushes the clock to 1916.
     let state = sessionState({ clock: RISING_FINAL_YEAR - 5 });
     state = playTurn(state, EARLIEST).state;
 
     expect(state.clock).toBe(RISING_FINAL_YEAR);
     expect(isTimelineComplete(state)).toBe(false);
-    expect(evaluateOutcome(state)).toMatchObject({ outcome: 'lost', reason: 'clock-expired' });
+    // Clock expiry hands the session to the race; a 0–0 tie is a player win.
+    const race = evaluateVpOutcome(
+      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
+      state.clock,
+    );
+    expect(race.expired).toBe(true);
+    expect(race.outcome).toBe('tie');
+    expect(race.winner).toBe('player');
   });
 });
 

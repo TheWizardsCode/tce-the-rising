@@ -65,8 +65,9 @@ victory points as they play:
 
 The side with the most victory points at 1916 wins; a **tie is a player win**.
 Both totals render in the HUD. The pure race evaluation lives in
-`evaluateVpOutcome`; the earlier timeline-completion + Insight-target solitaire
-outcome helpers remain exported but are marked `@deprecated`.
+`evaluateVpOutcome`; it is the sole session-outcome evaluator — the earlier
+timeline-completion + Insight-target solitaire outcome helpers have been
+removed.
 
 The timeline spans seven chapters, from the Norman landing (1169) to the Road
 to the Rising (1913–1916), and the roster deliberately mixes Gaelic,

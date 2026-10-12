@@ -55,7 +55,7 @@ import {
 import {
   applyPlacement,
   canPlaceFromHand,
-  evaluateOutcome,
+  evaluateVpOutcome,
   isSlotLegal,
   type PlacementScore,
 } from '../TheRisingRules';
@@ -968,14 +968,25 @@ export class TheRisingTurnController {
     this.onSpiritTurnSettled?.(after);
   }
 
-  /** Record and finalize the transcript when a turn ends the session. */
+  /**
+   * Record and finalize the transcript when the victory-point race ends.
+   *
+   * The session ends only when the Rising clock reaches 1916: the race outcome
+   * is resolved through {@link evaluateVpOutcome}, so the retired
+   * timeline-completion / Insight-target and Memory-depletion conditions can no
+   * longer end a session. A tie is a player win, so only an outright loss plays
+   * the loss sting.
+   */
   private maybeRecordGameEnd(state: RisingState): void {
     if (!this.transcript) return;
-    const evaluation = evaluateOutcome(state);
+    const evaluation = evaluateVpOutcome(
+      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
+      state.clock,
+    );
     if (evaluation.outcome === 'in-progress') return;
-    this.transcript.recordGameEnd(state, evaluation);
-    this.transcript.finalize(this.transcript.buildResult(state, evaluation));
-    this.animator.playGameResult(evaluation.outcome);
+    this.transcript.recordGameEnd(state);
+    this.transcript.finalize(this.transcript.buildResult(state));
+    this.animator.playGameResult(evaluation.outcome === 'lost' ? 'lost' : 'won');
   }
 
   // ── Undo / redo (AC5) ───────────────────────────────────
