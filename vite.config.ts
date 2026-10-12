@@ -16,6 +16,7 @@ import {
   gameDiscoveryPlugin,
   resolveCoreAliases,
 } from './core/scripts/vite-game-discovery-plugin';
+import { DEV_WATCH_IGNORE_PATTERNS } from './core/scripts/vite-transcript-plugin';
 
 const coreRoot = path.resolve(__dirname, './core');
 const pkg = JSON.parse(
@@ -70,6 +71,14 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: 3000,
     open: false,
+    watch: {
+      // Exclude dev-output trees and the `.worklog/` worktree checkouts from the
+      // file watcher. `.worklog/worktrees/*` are symlinks into other full project
+      // checkouts (including a tce-the-rising <-> Tableau-Card-Engine cycle), so
+      // a recursive watch walks ~66k directories and exhausts
+      // fs.inotify.max_user_watches (ENOSPC), crashing the dev server on startup.
+      ignored: [...DEV_WATCH_IGNORE_PATTERNS],
+    },
   },
   test: {
     projects: [
