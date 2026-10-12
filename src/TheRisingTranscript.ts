@@ -12,6 +12,10 @@
  *     illegal, with the rejection reason when illegal);
  *   - `insight-awarded` — Insight was awarded for a placement;
  *   - `clock-advanced` — the Rising clock advanced one decade-band;
+ *   - `adversary-played` — the adversary played its next card to its timeline;
+ *   - `counter` — the player correctly countered an adversary with a spirit;
+ *   - `wrong-play` — the player played a non-overlapping spirit (discarded);
+ *   - `vp-awarded` — victory points were awarded to the player or adversary;
  *   - `game-end` — the session was won or lost.
  *
  * The recorder is renderer-free and deterministic, so it can be exercised in
@@ -28,13 +32,26 @@ import {
   type TranscriptStore,
 } from '@core-engine/transcript';
 import type { Difficulty, RisingState } from './TheRisingState';
-import type { RisingOutcome, RisingOutcomeReason } from './TheRisingRules';
+import {
+  evaluateVpOutcome,
+  type CounterMatchKind,
+  type RisingOutcome,
+  type RisingOutcomeReason,
+  type RisingRaceOutcome,
+} from './TheRisingRules';
 
 /** The game-type identifier used for transcripts and save games. */
 export const THERISING_GAME_TYPE = 'the-rising';
 
-/** The transcript format version. */
-export const THERISING_TRANSCRIPT_VERSION = 1;
+/**
+ * The transcript format version.
+ *
+ * Bumped from `1` to `2` when the adversary vocabulary was added
+ * (F5, RISE-0MV54DVX7006PDC1): the snapshot/result gained the adversary deck,
+ * row, timeline and both victory-point totals, and the event union gained
+ * `adversary-played`, `counter`, `wrong-play` and `vp-awarded`.
+ */
+export const THERISING_TRANSCRIPT_VERSION = 2;
 
 /** The board snapshot captured before any action (the transcript's initial state). */
 export interface RisingTranscriptSnapshot {
@@ -52,6 +69,18 @@ export interface RisingTranscriptSnapshot {
   readonly clock: number;
   /** Spirit ids required to complete the timeline. */
   readonly targetSpiritIds: readonly string[];
+  /** Adversary ids still to be drawn, in deterministic gameplay order. */
+  readonly adversaryDeck: readonly string[];
+  /** Adversary ids currently on the table awaiting the player's response. */
+  readonly adversaryRow: readonly string[];
+  /** Adversary ids already played to the adversary's own timeline. */
+  readonly adversaryTimeline: readonly string[];
+  /** The adversary awaiting the player's response, if any. */
+  readonly activeAdversaryId: string | null;
+  /** Player victory points at the start of the session. */
+  readonly playerVp: number;
+  /** Adversary victory points at the start of the session. */
+  readonly adversaryVp: number;
 }
 
 /** A spirit was met from the Spirit Row. */
@@ -108,6 +137,72 @@ export interface RisingClockAdvancedEvent {
   readonly step: number;
 }
 
+/** The adversary played its next card to its own timeline. */
+export interface RisingAdversaryPlayedEvent {
+  readonly type: 'adversary-played';
+  readonly turn: number;
+  readonly adversaryId: string;
+  readonly adversaryName: string;
+  readonly strength: number;
+  /** Adversary victory points gained by the play itself. */
+  readonly adversaryVpGained: number;
+  /** The running adversary victory-point total after the play. */
+  readonly adversaryVpTotal: number;
+  /** How many adversaries are on the adversary timeline after the play. */
+  readonly adversaryTimelineSize: number;
+  readonly clock: number;
+}
+
+/** The player correctly countered an adversary with a spirit. */
+export interface RisingCounterEvent {
+  readonly type: 'counter';
+  readonly turn: number;
+  readonly spiritId: string;
+  readonly spiritName: string;
+  readonly adversaryId: string;
+  /** `exact-pair` for the canonical pairing, `overlap` for a non-pair overlap. */
+  readonly matchKind: Extract<CounterMatchKind, 'exact-pair' | 'overlap'>;
+  readonly strength: number;
+  /** The pair bonus included in {@link playerVpAwarded}, or `0`. */
+  readonly pairBonus: number;
+  readonly playerVpAwarded: number;
+  readonly playerVpTotal: number;
+  readonly clock: number;
+}
+
+/** The player played a spirit with no date overlap: a wrong play. */
+export interface RisingWrongPlayEvent {
+  readonly type: 'wrong-play';
+  readonly turn: number;
+  readonly spiritId: string;
+  readonly spiritName: string;
+  readonly adversaryId: string;
+  readonly strength: number;
+  readonly adversaryVpAwarded: number;
+  readonly adversaryVpTotal: number;
+  /** The wrong play always discards the spirit to the Clouded pile. */
+  readonly discardedToClouded: true;
+  readonly clock: number;
+}
+
+/** The source of a victory-point award, for auditability. */
+export type RisingVpSource =
+  | 'adversary-play'
+  | 'counter'
+  | 'wrong-play';
+
+/** Victory points were awarded to one side. */
+export interface RisingVpAwardedEvent {
+  readonly type: 'vp-awarded';
+  readonly turn: number;
+  readonly side: 'player' | 'adversary';
+  readonly amount: number;
+  readonly playerVpTotal: number;
+  readonly adversaryVpTotal: number;
+  readonly source: RisingVpSource;
+  readonly clock: number;
+}
+
 /** The session ended (win or loss). */
 export interface RisingGameEndEvent {
   readonly type: 'game-end';
@@ -118,6 +213,10 @@ export interface RisingGameEndEvent {
   readonly insightTarget: number;
   readonly memory: number;
   readonly clock: number;
+  /** The player's final victory-point total. */
+  readonly playerVp: number;
+  /** The adversary's final victory-point total. */
+  readonly adversaryVp: number;
 }
 
 /** Every event The Rising records. */
@@ -127,6 +226,10 @@ export type TheRisingTranscriptEvent =
   | RisingPlacementAttemptedEvent
   | RisingInsightAwardedEvent
   | RisingClockAdvancedEvent
+  | RisingAdversaryPlayedEvent
+  | RisingCounterEvent
+  | RisingWrongPlayEvent
+  | RisingVpAwardedEvent
   | RisingGameEndEvent;
 
 /** The final result recorded when the transcript is finalized. */
@@ -140,6 +243,14 @@ export interface RisingTranscriptResult {
   readonly turn: number;
   readonly spiritsPlaced: number;
   readonly spiritsTargeted: number;
+  /** The player's final victory-point total. */
+  readonly playerVp: number;
+  /** The adversary's final victory-point total. */
+  readonly adversaryVp: number;
+  /** The victory-point race outcome (`won`/`lost`/`tie`, or `in-progress`). */
+  readonly vpOutcome: RisingRaceOutcome;
+  /** How many adversaries reached the adversary timeline. */
+  readonly adversariesPlayed: number;
 }
 
 /** The Rising's concrete transcript shape. */
@@ -156,6 +267,12 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
     insightTarget: state.insightTarget,
     clock: state.clock,
     targetSpiritIds: [...state.targetSpiritIds],
+    adversaryDeck: [...state.adversaryDeck],
+    adversaryRow: [...state.adversaryRow],
+    adversaryTimeline: [...state.adversaryTimeline],
+    activeAdversaryId: state.activeAdversaryId,
+    playerVp: state.playerVp,
+    adversaryVp: state.adversaryVp,
   };
 }
 
@@ -314,6 +431,105 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     }) as RisingClockAdvancedEvent;
   }
 
+  /** Record that the adversary played its next card to its timeline. */
+  recordAdversaryPlayed(
+    turn: number,
+    adversaryId: string,
+    adversaryName: string,
+    strength: number,
+    adversaryVpGained: number,
+    adversaryVpTotal: number,
+    adversaryTimelineSize: number,
+    clock: number,
+  ): RisingAdversaryPlayedEvent {
+    return this.recordEvent({
+      type: 'adversary-played',
+      turn,
+      adversaryId,
+      adversaryName,
+      strength,
+      adversaryVpGained,
+      adversaryVpTotal,
+      adversaryTimelineSize,
+      clock,
+    }) as RisingAdversaryPlayedEvent;
+  }
+
+  /** Record that the player correctly countered an adversary with a spirit. */
+  recordCounter(
+    turn: number,
+    spiritId: string,
+    spiritName: string,
+    adversaryId: string,
+    matchKind: Extract<CounterMatchKind, 'exact-pair' | 'overlap'>,
+    strength: number,
+    pairBonus: number,
+    playerVpAwarded: number,
+    playerVpTotal: number,
+    clock: number,
+  ): RisingCounterEvent {
+    return this.recordEvent({
+      type: 'counter',
+      turn,
+      spiritId,
+      spiritName,
+      adversaryId,
+      matchKind,
+      strength,
+      pairBonus,
+      playerVpAwarded,
+      playerVpTotal,
+      clock,
+    }) as RisingCounterEvent;
+  }
+
+  /** Record that the player played a spirit with no date overlap (discarded). */
+  recordWrongPlay(
+    turn: number,
+    spiritId: string,
+    spiritName: string,
+    adversaryId: string,
+    strength: number,
+    adversaryVpAwarded: number,
+    adversaryVpTotal: number,
+    clock: number,
+  ): RisingWrongPlayEvent {
+    return this.recordEvent({
+      type: 'wrong-play',
+      turn,
+      spiritId,
+      spiritName,
+      adversaryId,
+      strength,
+      adversaryVpAwarded,
+      adversaryVpTotal,
+      discardedToClouded: true,
+      clock,
+    }) as RisingWrongPlayEvent;
+  }
+
+  /** Record a victory-point award to one side of the race. */
+  recordVpAwarded(
+    turn: number,
+    side: 'player' | 'adversary',
+    amount: number,
+    playerVpTotal: number,
+    adversaryVpTotal: number,
+    source: RisingVpSource,
+    clock: number,
+  ): RisingVpAwardedEvent {
+    return this.recordEvent({
+      type: 'vp-awarded',
+      turn,
+      side,
+      amount,
+      playerVpTotal,
+      adversaryVpTotal,
+      source,
+      clock,
+    }) as RisingVpAwardedEvent;
+  }
+
   /** Record the session's end (win or loss). */
   recordGameEnd(state: RisingState, evaluation: RisingOutcomeEvaluation): RisingGameEndEvent {
     return this.recordEvent({
@@ -325,6 +541,8 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       insightTarget: state.insightTarget,
       memory: state.memory,
       clock: state.clock,
+      playerVp: state.playerVp,
+      adversaryVp: state.adversaryVp,
     }) as RisingGameEndEvent;
   }
 
@@ -342,6 +560,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
 
   /** Build the finalized result record for a state and outcome evaluation. */
   buildResult(state: RisingState, evaluation: RisingOutcomeEvaluation): RisingTranscriptResult {
+    const vp = evaluateVpOutcome(
+      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
+      state.clock,
+    );
     return {
       outcome: evaluation.outcome,
       reason: evaluation.reason,
@@ -352,6 +574,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       turn: state.turn,
       spiritsPlaced: state.timeline.length,
       spiritsTargeted: state.targetSpiritIds.length,
+      playerVp: state.playerVp,
+      adversaryVp: state.adversaryVp,
+      vpOutcome: vp.outcome,
+      adversariesPlayed: state.adversaryTimeline.length,
     };
   }
 

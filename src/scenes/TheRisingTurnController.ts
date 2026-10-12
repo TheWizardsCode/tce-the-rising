@@ -21,7 +21,9 @@
  *   - **Adversary turn** (F4) — the adversary plays its next card to its own
  *     timeline, the player counters with a spirit or declines, both victory
  *     point totals update and the clock advances, all through the pure F2/F3
- *     APIs ({@link beginAdversaryTurn} / {@link respondToAdversary}).
+ *     APIs ({@link beginAdversaryTurn} / {@link respondToAdversary}). Every
+ *     step is recorded on the transcript (`adversary-played`, `counter`,
+ *     `wrong-play`, `vp-awarded`) for replay and audit (F5).
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -59,7 +61,7 @@ import {
   meetSpirit,
 } from '../TheRisingEconomy';
 import { completeTurn, type ClockAdvanceResult } from '../TheRisingClock';
-import { ROSTER, type Spirit, type Testimony } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, type Adversary, type Spirit, type Testimony } from '../TheRisingContent';
 import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer } from './TheRisingRenderer';
 import type { TheRisingAnimator } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
@@ -166,6 +168,7 @@ export class TheRisingTurnController {
   private readonly onTurnCompleted?: (state: RisingState) => void;
   private readonly transcript: TheRisingTranscriptRecorder | null;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
+  private readonly adversaryById: ReadonlyMap<string, Adversary>;
 
   private dragManager: DragDropManager | null = null;
   private registeredDraggables: Phaser.GameObjects.Container[] = [];
@@ -185,6 +188,7 @@ export class TheRisingTurnController {
     this.transcript = options.transcript ?? null;
     this.undoRedo = options.undoRedo ?? new UndoRedoManager();
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
+    this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
   }
 
   // ── Lifecycle ───────────────────────────────────────────
@@ -607,6 +611,7 @@ export class TheRisingTurnController {
     }
     this.applyState(result.state);
     this.popAdversaryPlayVp(result);
+    this.recordAdversaryPlay(result);
     return result;
   }
 
@@ -639,13 +644,109 @@ export class TheRisingTurnController {
    * counter and decline paths use the identical pure API and feedback.
    */
   private resolveAdversaryResponse(spiritId: string | null): AdversaryResponseResult {
+    const turn = this.getState().turn;
     const result = respondToAdversary(this.getState(), spiritId);
     if (!result.result.legal) {
       return result;
     }
     this.applyState(result.state);
     this.popAdversaryResponseFeedback(result);
+    this.recordAdversaryResponse(turn, result);
     return result;
+  }
+
+  /** Record the adversary's own play and the victory points it gains. */
+  private recordAdversaryPlay(result: AdversaryPlayResult): void {
+    if (!this.transcript || result.adversaryId === null) return;
+    const state = this.getState();
+    const adversary = this.adversaryById.get(result.adversaryId);
+    this.transcript.recordAdversaryPlayed(
+      state.turn,
+      result.adversaryId,
+      adversary?.name ?? result.adversaryId,
+      adversary?.strength ?? 0,
+      result.adversaryVpGained,
+      state.adversaryVp,
+      state.adversaryTimeline.length,
+      state.clock,
+    );
+    if (result.adversaryVpGained > 0) {
+      this.transcript.recordVpAwarded(
+        state.turn,
+        'adversary',
+        result.adversaryVpGained,
+        state.playerVp,
+        state.adversaryVp,
+        'adversary-play',
+        state.clock,
+      );
+    }
+  }
+
+  /**
+   * Record the player's response to the active adversary and the completed
+   * round: a `counter`/`wrong-play` plus its `vp-awarded` event, then the
+   * end-of-round `clock-advanced` milestone.
+   */
+  private recordAdversaryResponse(turn: number, result: AdversaryResponseResult): void {
+    if (!this.transcript) return;
+    const state = this.getState();
+    const resolution = result.resolution;
+    if (resolution && !result.declined) {
+      const spirit = this.rosterById.get(resolution.spiritId);
+      const spiritName = spirit?.name ?? resolution.spiritId;
+      if (resolution.correct) {
+        this.transcript.recordCounter(
+          turn,
+          resolution.spiritId,
+          spiritName,
+          resolution.adversaryId,
+          resolution.kind as 'exact-pair' | 'overlap',
+          resolution.strength,
+          resolution.pairBonus,
+          result.playerVpAwarded,
+          state.playerVp,
+          state.clock,
+        );
+        this.transcript.recordVpAwarded(
+          turn,
+          'player',
+          result.playerVpAwarded,
+          state.playerVp,
+          state.adversaryVp,
+          'counter',
+          state.clock,
+        );
+      } else {
+        this.transcript.recordWrongPlay(
+          turn,
+          resolution.spiritId,
+          spiritName,
+          resolution.adversaryId,
+          resolution.strength,
+          result.adversaryVpAwarded,
+          state.adversaryVp,
+          state.clock,
+        );
+        this.transcript.recordVpAwarded(
+          turn,
+          'adversary',
+          result.adversaryVpAwarded,
+          state.playerVp,
+          state.adversaryVp,
+          'wrong-play',
+          state.clock,
+        );
+      }
+    }
+    if (result.clock) {
+      this.transcript.recordClockAdvanced(
+        turn,
+        result.clock.previousYear,
+        result.clock.newYear,
+        result.clock.step,
+      );
+    }
   }
 
   /** Pop the victory points the adversary gained by playing its own card. */

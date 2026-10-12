@@ -232,12 +232,31 @@ describe('The Rising — versioned save/load (AC3)', () => {
   });
 
   it('round-trips a state through the versioned payload helpers', () => {
-    const state = sessionState({ insight: 9, clock: 1300 });
+    const state = sessionState({
+      insight: 9,
+      clock: 1300,
+      phase: 'adversary-turn',
+      adversaryDeck: ['strongbow'],
+      adversaryRow: ['henry-ii'],
+      adversaryTimeline: ['henry-ii'],
+      activeAdversaryId: 'henry-ii',
+      playerVp: 5,
+      adversaryVp: 3,
+    });
     const payload = serializeRisingStateVersioned(state);
     expect(payload.schemaVersion).toBe(THERISING_SAVE_SCHEMA_VERSION);
 
     const restored = deserializeRisingStateVersioned(payload);
     expect(restored).toEqual(state);
+    // The adversary schema (deck, row, timeline, active id, both VP totals and
+    // the phase) survives the round-trip explicitly (AC1).
+    expect(restored.adversaryDeck).toEqual(['strongbow']);
+    expect(restored.adversaryRow).toEqual(['henry-ii']);
+    expect(restored.adversaryTimeline).toEqual(['henry-ii']);
+    expect(restored.activeAdversaryId).toBe('henry-ii');
+    expect(restored.playerVp).toBe(5);
+    expect(restored.adversaryVp).toBe(3);
+    expect(restored.phase).toBe('adversary-turn');
   });
 
   it('fails on a schema version mismatch instead of corrupting state', () => {
@@ -545,5 +564,192 @@ describe('The Rising — active adversary turn (F3 AC2/AC3/AC4/AC5)', () => {
     expect(first.state).toEqual(second.state);
     // A different seed shuffles a different adversary order.
     expect(runSequence('a-different-seed').sequence).not.toEqual(first.sequence);
+  });
+});
+
+// ── F5: Adversary transcript events ─────────────────────────
+
+describe('The Rising — adversary transcript events (F5 AC3)', () => {
+  const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+  const COUNTER_SPIRIT = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
+  const WRONG_SPIRIT = ROSTER.spirits.find(
+    (spirit) =>
+      spirit.id !== ADVERSARY.counterSpiritId &&
+      !dateRangesOverlap(spirit.dateRange, ADVERSARY.dateRange),
+  )!;
+
+  /** A normal-difficulty session with a prepared hand and a one-card adversary deck. */
+  function adversarySession(hand: readonly string[]): RisingState {
+    return {
+      ...createInitialState({
+        seed: 'f5-transcript',
+        difficulty: 'normal',
+        adversaryDeck: [ADVERSARY.id],
+      }),
+      hand: [...hand],
+    };
+  }
+
+  it('bumps the transcript version and captures the adversary snapshot', () => {
+    const state = createInitialState({ seed: 'f5-snapshot', adversaryDeck: ['henry-ii'] });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    expect(THERISING_TRANSCRIPT_VERSION).toBe(2);
+    expect(recorder.getTranscript().version).toBe(2);
+    expect(recorder.getTranscript().initialState).toMatchObject({
+      adversaryDeck: ['henry-ii'],
+      adversaryRow: [],
+      adversaryTimeline: [],
+      activeAdversaryId: null,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+  });
+
+  it('records the adversary play, the counter and both VP awards', () => {
+    const state = adversarySession([COUNTER_SPIRIT.id]);
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    const begin = beginAdversaryTurn(state);
+    recorder.recordAdversaryPlayed(
+      state.turn,
+      ADVERSARY.id,
+      ADVERSARY.name,
+      ADVERSARY.strength,
+      begin.adversaryVpGained,
+      begin.state.adversaryVp,
+      begin.state.adversaryTimeline.length,
+      begin.state.clock,
+    );
+    recorder.recordVpAwarded(
+      state.turn,
+      'adversary',
+      begin.adversaryVpGained,
+      begin.state.playerVp,
+      begin.state.adversaryVp,
+      'adversary-play',
+      begin.state.clock,
+    );
+
+    const response = respondToAdversary(begin.state, COUNTER_SPIRIT.id);
+    recorder.recordCounter(
+      state.turn,
+      COUNTER_SPIRIT.id,
+      COUNTER_SPIRIT.name,
+      ADVERSARY.id,
+      response.resolution!.kind as 'exact-pair' | 'overlap',
+      ADVERSARY.strength,
+      response.resolution!.pairBonus,
+      response.playerVpAwarded,
+      response.state.playerVp,
+      response.state.clock,
+    );
+    recorder.recordVpAwarded(
+      state.turn,
+      'player',
+      response.playerVpAwarded,
+      response.state.playerVp,
+      response.state.adversaryVp,
+      'counter',
+      response.state.clock,
+    );
+
+    const events = recorder.getTranscript().events;
+    expect(events.map((event) => event.type)).toEqual([
+      'adversary-played',
+      'vp-awarded',
+      'counter',
+      'vp-awarded',
+    ]);
+    expect(events[0]).toMatchObject({
+      type: 'adversary-played',
+      adversaryId: ADVERSARY.id,
+      adversaryName: ADVERSARY.name,
+      strength: ADVERSARY.strength,
+      adversaryVpGained: ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH,
+      adversaryVpTotal: ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH,
+      adversaryTimelineSize: 1,
+    });
+    expect(events[1]).toMatchObject({
+      type: 'vp-awarded',
+      side: 'adversary',
+      source: 'adversary-play',
+      amount: ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH,
+    });
+    expect(events[2]).toMatchObject({
+      type: 'counter',
+      spiritId: COUNTER_SPIRIT.id,
+      matchKind: 'exact-pair',
+      playerVpAwarded: ADVERSARY.strength + PAIR_COUNTER_BONUS,
+    });
+    expect(events[3]).toMatchObject({
+      type: 'vp-awarded',
+      side: 'player',
+      source: 'counter',
+      amount: ADVERSARY.strength + PAIR_COUNTER_BONUS,
+    });
+  });
+
+  it('records a wrong play, the discard and the adversary VP award', () => {
+    const state = adversarySession([WRONG_SPIRIT.id]);
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const begin = beginAdversaryTurn(state);
+    const response = respondToAdversary(begin.state, WRONG_SPIRIT.id);
+    expect(response.resolution?.kind).toBe('no-match');
+
+    recorder.recordWrongPlay(
+      state.turn,
+      WRONG_SPIRIT.id,
+      WRONG_SPIRIT.name,
+      ADVERSARY.id,
+      ADVERSARY.strength,
+      response.adversaryVpAwarded,
+      response.state.adversaryVp,
+      response.state.clock,
+    );
+    recorder.recordVpAwarded(
+      state.turn,
+      'adversary',
+      response.adversaryVpAwarded,
+      response.state.playerVp,
+      response.state.adversaryVp,
+      'wrong-play',
+      response.state.clock,
+    );
+
+    const events = recorder.getTranscript().events;
+    expect(events[0]).toMatchObject({
+      type: 'wrong-play',
+      spiritId: WRONG_SPIRIT.id,
+      adversaryId: ADVERSARY.id,
+      discardedToClouded: true,
+      adversaryVpAwarded: ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH,
+    });
+    expect(events[1]).toMatchObject({
+      type: 'vp-awarded',
+      side: 'adversary',
+      source: 'wrong-play',
+      amount: ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH,
+    });
+  });
+
+  it('records the victory-point race result when finalizing', () => {
+    const state: RisingState = {
+      ...createInitialState({ seed: 'f5-result' }),
+      clock: RISING_FINAL_YEAR,
+      playerVp: 7,
+      adversaryVp: 4,
+    };
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const transcript = recorder.finalize(
+      recorder.buildResult(state, { outcome: 'won', reason: null }),
+    );
+
+    expect(transcript.results).toMatchObject({
+      playerVp: 7,
+      adversaryVp: 4,
+      vpOutcome: 'won',
+      adversariesPlayed: 0,
+    });
   });
 });

@@ -14,7 +14,8 @@ import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 import { createInitialState, RISING_START_YEAR, type RisingState } from '../../src/TheRisingState';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import { PAIR_COUNTER_BONUS, dateRangesOverlap } from '../../src/TheRisingRules';
 import { HAND_SELECTION_LIFT } from '../../src/scenes/TheRisingTurnController';
 
 const EARLIEST = 'diarmait-mac-murchada'; // 1110
@@ -538,5 +539,74 @@ describe('TheRisingScene interaction (F5)', () => {
     expect(scene.risingState.hand).not.toContain(EARLIEST);
     expect(scene.turnController.conversation).toBeNull();
     expect(scene.turnController.uiPhase).toBe('idle');
+  });
+
+  // ── F5: Adversary transcript wiring ─────────────────────
+
+  const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
+  const COUNTER_SPIRIT = ROSTER.spirits.find(
+    (spirit) => spirit.id === ADVERSARY.counterSpiritId,
+  )!;
+  const WRONG_SPIRIT = ROSTER.spirits.find(
+    (spirit) =>
+      spirit.id !== ADVERSARY.counterSpiritId &&
+      !dateRangesOverlap(spirit.dateRange, ADVERSARY.dateRange),
+  )!;
+
+  it('F5 AC3 — records the adversary play, the counter and both VP awards', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [COUNTER_SPIRIT.id], adversaryDeck: [ADVERSARY.id] }));
+
+    const started = scene.turnController.startAdversaryTurn();
+    expect(started.result.legal).toBe(true);
+    const responded = scene.turnController.counterAdversary(COUNTER_SPIRIT.id);
+    expect(responded.result.legal).toBe(true);
+
+    const events = scene.transcriptRecorder.getTranscript().events;
+    expect(events.map((event) => event.type)).toEqual([
+      'adversary-played',
+      'vp-awarded',
+      'counter',
+      'vp-awarded',
+      'clock-advanced',
+    ]);
+    expect(events[0]).toMatchObject({
+      type: 'adversary-played',
+      adversaryId: ADVERSARY.id,
+      strength: ADVERSARY.strength,
+      adversaryTimelineSize: 1,
+    });
+    expect(events[2]).toMatchObject({
+      type: 'counter',
+      spiritId: COUNTER_SPIRIT.id,
+      matchKind: 'exact-pair',
+      playerVpAwarded: ADVERSARY.strength + PAIR_COUNTER_BONUS,
+    });
+    expect(scene.risingState.playerVp).toBe(ADVERSARY.strength + PAIR_COUNTER_BONUS);
+  });
+
+  it('F5 AC3 — records a wrong play and the adversary VP award', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [WRONG_SPIRIT.id], adversaryDeck: [ADVERSARY.id] }));
+
+    scene.turnController.startAdversaryTurn();
+    const responded = scene.turnController.counterAdversary(WRONG_SPIRIT.id);
+    expect(responded.result.legal).toBe(true);
+    expect(responded.resolution?.kind).toBe('no-match');
+
+    const events = scene.transcriptRecorder.getTranscript().events;
+    expect(events.map((event) => event.type)).toEqual([
+      'adversary-played',
+      'vp-awarded',
+      'wrong-play',
+      'vp-awarded',
+      'clock-advanced',
+    ]);
+    expect(events[2]).toMatchObject({
+      type: 'wrong-play',
+      spiritId: WRONG_SPIRIT.id,
+      discardedToClouded: true,
+    });
+    expect(scene.risingState.cloudedSpiritIds).toContain(WRONG_SPIRIT.id);
   });
 });
