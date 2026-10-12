@@ -112,14 +112,14 @@ export async function clearTurnCheckpoint(store: SaveLoadStore): Promise<void> {
 // ── Session autosave/resume seam (F1 acceptance-spec contract) ───────────────
 //
 // The three helpers below are the **game-specific session seam** pinned by the
-// F1 acceptance specs (RISE-0MV5QQZDD00112QN). They are deliberately left
-// unimplemented so the red specs fail on the missing behaviour rather than on a
-// missing import. F2/F3/F4 implement the bodies and wire them into
-// `TheRisingScene`:
+// F1 acceptance specs (RISE-0MV5QQZDD00112QN). F2/F3/F4 implement the bodies
+// and wire them into `TheRisingScene`; any helper that has not landed yet
+// throws, so its red specs fail on the missing behaviour rather than on a
+// missing import:
 //
-//   - F2 (RISE-0MV5QR3B8000GCLT) → requestRisingAutosave
-//   - F3 (RISE-0MV5QR3G4001C4D3) → checkAndResumeRisingSession
-//   - F4 (RISE-0MV5QR3RS003NDE1) → requestRisingClear
+//   - F2 (RISE-0MV5QR3B8000GCLT) -> requestRisingAutosave (landed; see below)
+//   - F3 (RISE-0MV5QR3G4001C4D3) -> checkAndResumeRisingSession
+//   - F4 (RISE-0MV5QR3RS003NDE1) -> requestRisingClear
 
 /** Options for {@link checkAndResumeRisingSession}. */
 export interface RisingResumeOptions {
@@ -136,20 +136,20 @@ export interface RisingResumeOptions {
 }
 
 /**
- * Autosave a settled session to the single run checkpoint (F2).
+ * Autosave a settled session to the single run checkpoint (F2, AC1).
  *
- * Fire-and-forget: a failed or unavailable save is swallowed so play is never
- * interrupted.
- *
- * @throws {Error} Always, until F2 implements the body.
+ * Fire-and-forget: the checkpoint write is dispatched on the existing
+ * {@link THERISING_RUN_SLOT} (`turn-start`) slot and any failure — a rejected
+ * write or unavailable storage — is swallowed, so play is never interrupted.
+ * Repeated calls overwrite that one slot, so the checkpoint stays idempotent.
  */
 export function requestRisingAutosave(
-  _store: SaveLoadStore,
-  _state: RisingState,
+  store: SaveLoadStore,
+  state: RisingState,
 ): void {
-  throw new Error(
-    'requestRisingAutosave is implemented by F2 (RISE-0MV5QR3B8000GCLT)',
-  );
+  void saveTurnCheckpoint(store, state).catch(() => {
+    // A failed checkpoint save must never interrupt play.
+  });
 }
 
 /**

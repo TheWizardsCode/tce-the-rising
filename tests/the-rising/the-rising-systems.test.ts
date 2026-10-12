@@ -801,12 +801,12 @@ describe('The Rising — adversary transcript events (F5 AC3)', () => {
 
 // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ─────────
 //
-// RED by design. The autosave/resume behaviour these specs pin is delivered by
-// the follow-up items, so every spec below is marked `it.fails` — Vitest's
-// strict expected-failure (the analogue of pytest's `xfail(strict)`). The suite
-// stays green while the red specs are pinned; when the behaviour lands the
-// marker must be removed and the spec flipped to a normal `it`:
-//   F2 (RISE-0MV5QR3B8000GCLT) → requestRisingAutosave specs
+// Two kinds of spec live here. The autosave specs pinned by F2
+// (RISE-0MV5QR3B8000GCLT) now assert shipped behaviour and are plain `it`; the
+// resume/clear specs remain RED by design until F3/F4 land, so they stay
+// `it.fails` — Vitest's strict expected-failure (the analogue of pytest's
+// `xfail(strict)`), keeping the suite green while the red specs are pinned.
+// When F3/F4 land their marker must be removed and the spec flipped to `it`:
 //   F3 (RISE-0MV5QR3G4001C4D3) → checkAndResumeRisingSession specs
 //   F4 (RISE-0MV5QR3RS003NDE1) → requestRisingClear specs
 //
@@ -844,7 +844,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
 
   // ── AC1: Autosave the settled session ───────────────────
 
-  it.fails('AC1 — autosaves a settled session onto the turn-start run slot', async () => {
+  it('AC1 — autosaves a settled session onto the turn-start run slot', async () => {
     const store = createControllableStore();
     const state = sessionState({ turn: 4, clock: 1385, playerVp: 3, adversaryVp: 2 });
 
@@ -858,7 +858,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
     expect(calls[calls.length - 1][1]).toBe(THERISING_RUN_SLOT);
   });
 
-  it.fails('AC1 — a rejected save never propagates (fire-and-forget)', async () => {
+  it('AC1 — a rejected save never propagates (fire-and-forget)', async () => {
     const store = createControllableStore();
     vi.mocked(store.saveRunCheckpoint).mockRejectedValue(new Error('quota exceeded'));
 

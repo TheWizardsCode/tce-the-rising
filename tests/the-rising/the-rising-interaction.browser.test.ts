@@ -937,7 +937,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.clock).toBe(clockBefore);
     });
 
-    it('F2 — the end-of-round checkpoint autosave fires after the response, not the placement', async () => {
+    it('F2 — the checkpoint autosave fires on every settle and lands on the run slot', async () => {
       const scene = await bootScene();
       const save = vi
         .spyOn(scene.saveStore, 'saveRunCheckpoint')
@@ -946,11 +946,17 @@ describe('TheRisingScene interaction (F5)', () => {
 
       scene.turnController.handleHandCardClick(0);
       scene.turnController.handleTimelineSlotClick(0);
-      expect(save).not.toHaveBeenCalled();
+      // The spirit placement settles and autosaves (AC1); the adversary turn
+      // then auto-starts and autosaves again on the same slot.
+      expect(save.mock.calls.length).toBeGreaterThanOrEqual(1);
 
       const response = scene.turnController.declineAdversary();
       expect(response.result.legal).toBe(true);
-      expect(save).toHaveBeenCalledTimes(1);
+      // The response settles the round and autosaves once more (AC1/AC2).
+      expect(save.mock.calls.length).toBeGreaterThanOrEqual(2);
+      for (const call of save.mock.calls) {
+        expect(call[1]).toBe(THERISING_RUN_SLOT);
+      }
     });
 
     it('F2 — the round loop starts the adversary turn exactly once per round', async () => {
@@ -1228,12 +1234,12 @@ describe('TheRisingScene interaction (F5)', () => {
 
   // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ──
   //
-  // RED by design. The autosave/resume behaviour these specs pin is delivered
-  // by the follow-up items, so each new spec is marked `it.fails` — Vitest's
-  // strict expected-failure (the analogue of pytest's `xfail(strict)`). The
-  // suite stays green while the red specs are pinned; when the behaviour lands
-  // the marker must be removed and the spec flipped to a normal `it`:
-  //   F2 (RISE-0MV5QR3B8000GCLT) → the save-on-every-action hook
+  // The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT) now assert shipped
+  // behaviour and are plain `it`; the resume/clear specs remain RED by design
+  // until F3/F4 land, so they stay `it.fails` — Vitest's strict
+  // expected-failure (the analogue of pytest's `xfail(strict)`), keeping the
+  // suite green while the red specs are pinned. When F3/F4 land their marker
+  // must be removed and the spec flipped to `it`:
   //   F3 (RISE-0MV5QR3G4001C4D3) → the resume overlay + startSession restore
   //   F4 (RISE-0MV5QR3RS003NDE1) → the clear-on-game-end hook
   //
@@ -1300,7 +1306,7 @@ describe('TheRisingScene interaction (F5)', () => {
 
     // ── AC1: Save after every card action ───────────────────
 
-    it.fails('AC1 — autosaves after a spirit placement onto the run slot', async () => {
+    it('AC1 — autosaves after a spirit placement onto the run slot', async () => {
       const scene = await bootScene();
       const save = vi.spyOn(scene.saveStore, 'saveRunCheckpoint');
       setState(scene, sessionState({
@@ -1323,7 +1329,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(restored?.timeline).toEqual(scene.risingState.timeline);
     });
 
-    it.fails('AC1 — autosaves after the adversary play and the player response', async () => {
+    it('AC1 — autosaves after the adversary play and the player response', async () => {
       const scene = await bootScene();
       setState(scene, sessionState({ hand: [COUNTER_SPIRIT.id], adversaryDeck: [ADVERSARY.id] }));
       const save = vi.spyOn(scene.saveStore, 'saveRunCheckpoint');
@@ -1337,7 +1343,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(save.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
 
-    it.fails('AC1 — autosaves after undo and redo', async () => {
+    it('AC1 — autosaves after undo and redo', async () => {
       const scene = await bootScene();
       setState(scene, sessionState({
         hand: [EARLIEST],
@@ -1359,7 +1365,7 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(save.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
 
-    it.fails('AC1 — a rejected checkpoint save never interrupts play (fire-and-forget)', async () => {
+    it('AC1 — a rejected checkpoint save never interrupts play (fire-and-forget)', async () => {
       const scene = await bootScene();
       const save = vi
         .spyOn(scene.saveStore, 'saveRunCheckpoint')

@@ -52,7 +52,7 @@ import {
 import { TheRisingTurnController } from './TheRisingTurnController';
 import { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import {
-  saveTurnCheckpoint,
+  requestRisingAutosave,
 } from '../TheRisingSaveLoad';
 import { buildRisingHelpSections, risingHelpValuesFor } from '../TheRisingHelpContent';
 
@@ -192,9 +192,11 @@ export class TheRisingScene extends CardGameScene {
       setState: (state) => { this.risingState = state; },
       panel: this.hudContainer,
       transcript: this.transcriptRecorder,
-      onStateSettled: (turn) => this.emitStateSettled(turn, 'playing'),
+      onStateSettled: (turn) => {
+        this.autosaveSettledSession();
+        this.emitStateSettled(turn, 'playing');
+      },
       onSpiritTurnSettled: () => this.autoStartAdversaryTurn(),
-      onRoundCompleted: (state) => this.onRoundCompleted(state),
     });
     this.turnController.attach();
 
@@ -283,17 +285,17 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * End-of-round hook: autosave a checkpoint so a session can be resumed.
+   * Autosave the settled session after every state-changing card action (AC1).
    *
-   * Fires once per round, after the player's adversary response closes it
-   * (never after the spirit placement). Storage is best-effort — a failure
-   * (or unavailable storage) never blocks play, and the checkpoint save is
-   * fire-and-forget.
+   * Fired by the turn controller's `onStateSettled` for the player's spirit
+   * placement, the adversary's card play, the player's counter and decline,
+   * plus undo/redo — so the single `turn-start` run slot
+   * (`THERISING_RUN_SLOT`) always reflects the latest settled state. Fire-and-forget, so a
+   * failed or unavailable save never blocks play; skipped in replay mode.
    */
-  private onRoundCompleted(state: RisingState): void {
-    void saveTurnCheckpoint(this.saveStore, state).catch(() => {
-      // A failed checkpoint save must never interrupt play.
-    });
+  private autosaveSettledSession(): void {
+    if (this.replayMode) return;
+    requestRisingAutosave(this.saveStore, this.risingState);
   }
 
   private resolveReducedMotion(): boolean {
