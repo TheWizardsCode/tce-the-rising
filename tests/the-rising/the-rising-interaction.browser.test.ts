@@ -987,4 +987,128 @@ describe('TheRisingScene interaction (F5)', () => {
       expect(scene.risingState.adversaryTimeline).toEqual([]);
     });
   });
+
+  // ── F5: End-to-end VP race (RISE-0MV5DTT0T0064FGR) ─────────
+  //
+  // One browser test drives a full interactive round from the Spirit Row
+  // (spirit turn → automatic adversary play → response) and then scripts the
+  // remaining rounds to 1916, asserting the VP-race end and the recorded
+  // transcript. This is the F5 end-to-end verification of the interactive
+  // round model (interview Q1-B).
+
+  describe('end-to-end VP race (F5)', () => {
+    const BAND = clockBandYearsForDifficulty('normal');
+
+    // The normal-difficulty band reaches 1916 in ten rounds: nine rounds of
+    // 75 years (675) plus the last band clamp the clock from 1169 to 1916.
+    const RACE_ADVERSARIES = ADVERSARIES.slice(0, 10);
+    /** Every roster spirit in chronological order (era chapters, oldest first). */
+    const CHRONOLOGICAL_SPIRITS = ROSTER.eras.flatMap((era) => era.spiritIds);
+    /** The counter spirits the scripted race spends — never also placed. */
+    const RACE_COUNTER_SPIRITS = new Set(
+      RACE_ADVERSARIES.map((adversary) => adversary.counterSpiritId),
+    );
+    /** Chronological placement spirits, distinct from every counter spirit spent. */
+    const RACE_PLACEMENT_SPIRITS = CHRONOLOGICAL_SPIRITS.filter(
+      (id) => !RACE_COUNTER_SPIRITS.has(id),
+    ).slice(0, RACE_ADVERSARIES.length);
+
+    it('AC3/AC5 — an interactive round and a scripted race to 1916 record the VP-race end', async () => {
+      const scene = await bootScene();
+      // A full race deck so every scripted placement auto-starts the next
+      // adversary turn (the round loop is skipped on an exhausted deck).
+      setState(scene, sessionState({
+        memory: 5,
+        adversaryDeck: RACE_ADVERSARIES.map((adversary) => adversary.id),
+      }));
+
+      // ── Phase 1: a full interactive round from the Spirit Row ──
+      const firstAdversary = RACE_ADVERSARIES[0];
+      expect(scene.turnController.handleMarketCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleConversationChoice(0).legal).toBe(true);
+      scene.turnController.closeConversation(true);
+      scene.turnController.handleHandCardClick(0);
+
+      const roundStartClock = scene.risingState.clock;
+      expect(scene.turnController.handleTimelineSlotClick(0).legal).toBe(true);
+
+      // The spirit turn holds the clock; the adversary plays automatically
+      // before any player response.
+      expect(scene.risingState.clock).toBe(roundStartClock);
+      expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
+      expect(scene.risingState.phase).toBe('adversary-turn');
+      expect(scene.risingState.adversaryTimeline).toEqual([firstAdversary.id]);
+      expect(scene.risingState.adversaryVp).toBe(firstAdversary.strength);
+
+      // Respond by declining through the real adversary-card pointer target.
+      const sprite = scene.boardRenderer.findAdversarySprite(firstAdversary.id);
+      expect(sprite).toBeTruthy();
+      await dispatchClick(scene, sprite!.x, sprite!.y);
+
+      expect(scene.risingState.phase).toBe('idle');
+      expect(scene.risingState.clock).toBe(roundStartClock + BAND);
+
+      // ── Phase 2: script the remaining rounds to 1916 ──
+      for (let round = 1; round < RACE_ADVERSARIES.length; round += 1) {
+        const adversary = RACE_ADVERSARIES[round];
+        const placement = RACE_PLACEMENT_SPIRITS[round - 1];
+        const counter = adversary.counterSpiritId;
+        const current = scene.risingState;
+
+        // Stage the round: one spirit to place, plus the paired counter spirit.
+        setState(scene, {
+          ...current,
+          hand: [placement, counter],
+          spiritRow: [],
+          phase: 'placing',
+          activeSpiritId: placement,
+        });
+
+        expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+        expect(
+          scene.turnController.handleTimelineSlotClick(current.timeline.length).legal,
+        ).toBe(true);
+
+        // The adversary turn auto-started before the response; counter it with
+        // the canonical pair so the player banks the pair bonus.
+        expect(scene.risingState.phase).toBe('adversary-turn');
+        expect(scene.risingState.adversaryTimeline[round]).toBe(adversary.id);
+        const countered = scene.turnController.counterAdversary(counter);
+        expect(countered.result.legal).toBe(true);
+        expect(countered.resolution?.kind).toBe('exact-pair');
+        expect(scene.risingState.phase).toBe('idle');
+      }
+
+      // ── The VP race ends at 1916 and the transcript records it ──
+      expect(scene.risingState.clock).toBe(RISING_FINAL_YEAR);
+      expect(scene.risingState.playerVp).toBeGreaterThan(scene.risingState.adversaryVp);
+
+      const transcript = scene.transcriptRecorder.getTranscript();
+      const events = transcript.events;
+      expect(events[events.length - 1]).toMatchObject({
+        type: 'game-end',
+        outcome: 'won',
+        clock: RISING_FINAL_YEAR,
+        playerVp: scene.risingState.playerVp,
+        adversaryVp: scene.risingState.adversaryVp,
+      });
+      expect(events.filter((event) => event.type === 'adversary-played')).toHaveLength(
+        RACE_ADVERSARIES.length,
+      );
+      expect(events.filter((event) => event.type === 'counter')).toHaveLength(
+        RACE_ADVERSARIES.length - 1,
+      );
+      expect(events.filter((event) => event.type === 'clock-advanced')).toHaveLength(
+        RACE_ADVERSARIES.length,
+      );
+      expect(events.filter((event) => event.type === 'game-end')).toHaveLength(1);
+      expect(transcript.results).toMatchObject({
+        outcome: 'won',
+        clock: RISING_FINAL_YEAR,
+        playerVp: scene.risingState.playerVp,
+        adversaryVp: scene.risingState.adversaryVp,
+        adversariesPlayed: RACE_ADVERSARIES.length,
+      });
+    });
+  });
 });

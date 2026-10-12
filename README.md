@@ -28,28 +28,30 @@ between adversaries and spirits.
 
 ### Core loop (one round)
 
-1. **Adversary turn** — the adversary plays its next card to its own timeline,
-   strengthening its position and scoring its turn victory points before you
-   respond.
-2. **Encounter** — the **Spirit Row** (market) offers a band of available
+1. **Encounter** — the **Spirit Row** (market) offers a band of available
    spirits drawn from era-grouped decks.
-3. **Meet** — spend **Memory** to meet a spirit; the **Conversation** overlay
+2. **Meet** — spend **Memory** to meet a spirit; the **Conversation** overlay
    opens.
-4. **Converse** — choose one of two or three questions. Each answer yields a
+3. **Converse** — choose one of two or three questions. Each answer yields a
    **testimony** (a first-person period clue) and awards **Insight**.
-5. **Counter or decline** — answer the active adversary with a spirit. A
-   spirit is a *correct counter* exactly when its date range overlaps the
-   adversary's; the adversary's canonical paired spirit is an *exact pair*.
-   A correct counter scores the player the adversary's strength in victory
-   points; an exact pair adds the pair bonus. A **wrong play** (no overlap)
-   discards the spirit to the **Clouded** pile and scores the adversary its
-   strength in victory points. You may also decline, spending no spirit.
-6. **Place** — correctly ordered placements still score Insight: every empty
+4. **Place** — correctly ordered placements still score Insight: every empty
    insertion point is drawn as a card-sized slot, so you can see where the
    spirit will land before you commit; while a card is dragged the slots that
-   can legally accept it are highlighted.
-7. **Clock** — after each completed round the **Rising clock** advances one
-   decade-band.
+   can legally accept it are highlighted. The spirit turn itself does not move
+   the clock.
+5. **Adversary turn** — once your spirit turn settles, the adversary
+   automatically plays its next card to its own timeline, strengthening its
+   position and scoring its turn victory points before you respond.
+6. **Counter or decline** — answer the active adversary with a spirit. Drag a
+   hand spirit onto the active adversary card to counter; click that card to
+   decline. A spirit is a *correct counter* exactly when its date range
+   overlaps the adversary's; the adversary's canonical paired spirit is an
+   *exact pair*. A correct counter scores the player the adversary's strength
+   in victory points; an exact pair adds the pair bonus. A **wrong play** (no
+   overlap) discards the spirit to the **Clouded** pile and scores the
+   adversary its strength in victory points. Declining spends no spirit.
+7. **Clock** — your response closes the round, and the **Rising clock**
+   advances one decade-band.
 
 ### Victory and defeat
 
