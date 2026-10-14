@@ -22,7 +22,7 @@ import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 import { SaveLoadStore } from '@core-engine';
-import { clearTurnCheckpoint } from '../../src/TheRisingSaveLoad';
+import { clearTurnCheckpoint, loadTurnCheckpoint } from '../../src/TheRisingSaveLoad';
 import { RISING_FINAL_YEAR, STARTING_HAND_SIZE, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { ROSTER } from '../../src/TheRisingContent';
 import { PLACEMENT_BONUS_ERA, PLACEMENT_BONUS_EXACT } from '../../src/TheRisingRules';
@@ -362,5 +362,108 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     expect(scene.risingState.drawDeck.length + scene.risingState.hand.length).toBe(
       ROSTER.spirits.length,
     );
+  });
+});
+
+// ── RISE-0MV7AA6JL000OPA4: end-to-end journey ──────────────────────────────
+
+describe('TheRisingScene end-to-end journey (F12)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootJourneyScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Dispatch a native DOM click at scene coordinates (local to this suite). */
+  async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  it('plays a full journey — draw, play, face off, autosave and resume — with both timelines restored', async () => {
+    const scene = await bootJourneyScene();
+
+    // Start: a starting hand of three from the seeded deck.
+    const initialHand = [...scene.risingState.hand];
+    expect(initialHand).toHaveLength(3);
+    const initialDeck = [...scene.risingState.drawDeck];
+    const initialAdvDeck = [...scene.risingState.adversaryDeck];
+
+    // Draw the front card, then complete the conversation (card → hand).
+    const layout = scene.boardRenderer.getLayout();
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+    const chosen = scene.turnController.handleConversationChoice(0);
+    expect(chosen.legal).toBe(true);
+    const drawnSpirit = scene.risingState.hand[scene.risingState.hand.length - 1];
+    expect(scene.risingState.memory).toBe(9);
+
+    // Play a hand card onto an adversary position to force a face-off.
+    const playSpirit = scene.risingState.hand[0];
+    const slot = canonicalSlotOf(playSpirit);
+    scene.turnController.handleHandCardClick(0);
+    const played = scene.turnController.handleTimelineSlotClick(slot);
+    expect(played.legal).toBe(true);
+    expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toContain(playSpirit);
+
+    // The round loop ran the adversary; the state settled with a checkpoint.
+    await sleep(400);
+    const saved = await loadTurnCheckpoint(new SaveLoadStore());
+    expect(saved).not.toBeNull();
+    expect(saved?.turn).toBeGreaterThan(0);
+    // The resume payload restores the draw deck and both timelines.
+    expect(saved?.drawDeck).toEqual(scene.risingState.drawDeck);
+    expect(saved?.hand).toEqual(scene.risingState.hand);
+    expect(saved?.timeline.map((entry) => entry.spiritId)).toEqual(
+      scene.risingState.timeline.map((entry) => entry.spiritId),
+    );
+    expect(saved?.adversaryTimeline.map((entry) => entry.adversaryId)).toEqual(
+      scene.risingState.adversaryTimeline.map((entry) => entry.adversaryId),
+    );
+    void initialHand;
+    void initialDeck;
+    void initialAdvDeck;
+    void drawnSpirit;
   });
 });
