@@ -59,15 +59,19 @@ describe('TheRisingScene smoke', () => {
     expect(scene.risingLayout.viewport.height).toBeGreaterThan(0);
   });
 
-  it('renders Spirit Row cards through the shared HandView', async () => {
+  it('renders the draw deck as a pile and the hand through the shared HandView', async () => {
     const scene = await bootScene();
 
-    const marketSprites = scene.boardRenderer.marketView.getSprites();
-    expect(marketSprites.length).toBeGreaterThan(0);
+    // The Spirit Row market is retired: the draw deck is a pile and the hand
+    // holds the starting hand of three.
+    expect(scene.risingState.hand).toHaveLength(3);
+    const handSprites = scene.boardRenderer.handView.getSprites();
+    expect(handSprites.length).toBeGreaterThan(0);
+    expect(scene.boardRenderer.drawDeckPile).toBeTruthy();
 
-    // Each rendered spirit face is a container owned by the market view, and
+    // Each rendered spirit face is a container owned by the hand view, and
     // is positioned on-screen (not left at the (0, 0) origin).
-    const first = marketSprites[0] as Phaser.GameObjects.Container;
+    const first = handSprites[0] as Phaser.GameObjects.Container;
     expect(first).toBeTruthy();
     expect(typeof first.x).toBe('number');
     expect(Number.isFinite(first.x)).toBe(true);
@@ -88,12 +92,15 @@ describe('TheRisingScene smoke', () => {
     expect(insightText.text).toContain('Insight');
   });
 
-  it('renders adversary cards on the adversary row through the shared HandView', async () => {
+  it('renders adversary placements on the adversary timeline through the shared HandView', async () => {
     const scene = await bootScene();
 
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-adversary' }),
-      adversaryTimeline: ['strongbow', 'henry-ii'],
+      adversaryTimeline: [
+        { adversaryId: 'strongbow', eraId: 'norman-lordship', slotIndex: 0 },
+        { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 },
+      ],
     };
     scene.risingState = state;
     scene.boardRenderer.setState(state);

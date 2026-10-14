@@ -1,19 +1,22 @@
 /**
- * 1916: The Rising — conversation overlay browser tests (F6, AC1–AC4).
+ * 1916: The Rising — conversation overlay browser tests (F6, AC1–AC4),
+ * reworked for the draw-or-play model (RISE-0MV75X0CS0059QL1).
  *
  * Boots the real {@link TheRisingScene} in a headless Phaser browser and
  * exercises the conversation overlay through the turn controller's public
- * interaction API. The tests assert observable behaviour on the rendered
- * scene and public state:
+ * interaction API (the draw action opens it). The tests assert observable
+ * behaviour on the rendered scene and public state:
  *
- *   - AC1: meeting a spirit opens a modal overlay showing the spirit name,
+ *   - AC1: drawing a card opens a modal overlay showing the spirit name,
  *     introduction and 2–3 question buttons, all parented into the HUD
  *     container with the backdrop 199 / box 200 / content 201 depth ordering;
  *   - AC2: choosing a question reveals the testimony (first-person clue),
- *     awards Insight, and Continue closes the overlay into placing mode;
+ *     awards Insight, settles the drawn card into the hand, and Continue
+ *     closes the overlay so the round loop can run;
  *   - AC3: the same seed + same choice yields the same testimony through the
- *     overlay (the pure determinism itself is covered by the F3 unit test);
- *   - AC4: reduced motion skips the entrance fade, and Escape dismisses.
+ *     overlay (the pure determinism itself is covered by the unit tests);
+ *   - AC4: reduced motion skips the entrance fade, and Escape dismisses the
+ *     draw and refunds Memory.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
@@ -29,14 +32,12 @@ import {
 } from '../../src/scenes/TheRisingOverlayContent';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 import { createInitialState, type RisingState } from '../../src/TheRisingState';
-import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import { ROSTER } from '../../src/TheRisingContent';
 import { conversationOptions } from '../../src/TheRisingEconomy';
 import { GAME_H, GAME_W } from '@ui/constants';
 
 const EARLIEST = 'diarmait-mac-murchada';
-const MIDDLE = 'ruaidri-ua-conchobair';
-const LATEST = 'aoife-mac-murrough';
-const TARGETS = [EARLIEST, MIDDLE, LATEST] as const;
+const TARGETS = [EARLIEST] as const;
 
 function spiritById(id: string) {
   const spirit = ROSTER.spirits.find((candidate) => candidate.id === id);
@@ -44,7 +45,7 @@ function spiritById(id: string) {
   return spirit;
 }
 
-/** A small controllable state: 5 Memory, a 3-spirit row/target, low Insight bar. */
+/** A small controllable state: 5 Memory, a 1-card draw deck, low Insight bar. */
 function sessionState(overrides: Partial<RisingState> = {}): RisingState {
   return {
     ...createInitialState({
@@ -52,19 +53,18 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
       difficulty: 'normal',
       memory: 5,
       insightTarget: 5,
-      rowSpiritIds: [...TARGETS],
+      drawDeck: [...TARGETS],
+      startingHand: [],
       targetSpiritIds: [...TARGETS],
     }),
     ...overrides,
   };
 }
 
-describe('TheRisingScene conversation overlay (F6)', () => {
+describe('TheRisingScene conversation overlay (F6, draw-or-play)', () => {
   let game: Phaser.Game | null = null;
 
   beforeEach(async () => {
-    // The scene consults the shared run checkpoint on start; keep it isolated
-    // between tests so a leaked checkpoint never offers a resume overlay.
     await clearTurnCheckpoint(new SaveLoadStore());
   });
 
@@ -142,15 +142,23 @@ describe('TheRisingScene conversation overlay (F6)', () => {
     );
   }
 
-  /** Open the conversation for the first Spirit Row spirit. */
+  /** Open the conversation by drawing the front deck card. */
   function openConversation(scene: TheRisingScene): void {
-    const result = scene.turnController.handleMarketCardClick(0);
+    const result = scene.turnController.handleDrawClick();
     expect(result.legal).toBe(true);
+  }
+
+  /** Choose question 0 and continue to settle the draw. */
+  function completeDraw(scene: TheRisingScene, spiritId = EARLIEST): void {
+    const option = conversationOptions(scene.risingState, spiritById(spiritId).id)[0];
+    findOverlayText(scene, `[ ${option.question} ]`)!.emit('pointerdown');
+    const continueButton = findOverlayText(scene, '[ Continue ]');
+    if (continueButton) continueButton.emit('pointerdown');
   }
 
   // ── AC1: Overlay UI ─────────────────────────────────────
 
-  it('AC1 — meeting a spirit opens the overlay with name, introduction and question buttons', async () => {
+  it('AC1 — drawing a card opens the overlay with name, introduction and question buttons', async () => {
     const scene = await bootScene();
     setState(scene, sessionState());
     const spirit = spiritById(EARLIEST);
@@ -228,7 +236,7 @@ describe('TheRisingScene conversation overlay (F6)', () => {
 
   // ── AC2: Testimony reveal ───────────────────────────────
 
-  it('AC2 — choosing a question reveals the testimony, awards Insight and Continue closes into placing', async () => {
+  it('AC2 — choosing a question reveals the testimony, awards Insight and settles the draw', async () => {
     const scene = await bootScene();
     setState(scene, sessionState());
     const spirit = spiritById(EARLIEST);
@@ -248,85 +256,33 @@ describe('TheRisingScene conversation overlay (F6)', () => {
     expect(findOverlayText(scene, `\u201c${expectedAnswer}\u201d`)).not.toBeNull();
     expect(findOverlayText(scene, '+1 Insight')).not.toBeNull();
 
-    // Insight is awarded and the state advances to placing.
+    // Insight is awarded and the drawn card settles into the hand (idle).
     expect(scene.risingState.insight).toBe(insightBefore + 1);
-    expect(scene.risingState.phase).toBe('placing');
+    expect(scene.risingState.phase).toBe('idle');
+    expect(scene.risingState.hand).toContain(EARLIEST);
     expect(scene.turnController.conversation?.testimony?.answer).toBe(expectedAnswer);
 
-    // Continue closes the overlay and moves the UI into placing mode.
+    // Continue closes the overlay; the turn has already settled.
     const continueButton = findOverlayText(scene, '[ Continue ]');
     expect(continueButton).not.toBeNull();
     continueButton!.emit('pointerdown');
 
     expect(scene.turnController.conversation).toBeNull();
-    expect(scene.turnController.uiPhase).toBe('placing');
-    expect(scene.overlayObjects).toHaveLength(0);
-  });
-
-  it('AC2 — the player can place the spirit after the testimony is revealed', async () => {
-    const scene = await bootScene();
-    setState(scene, sessionState());
-    openConversation(scene);
-
-    const option = conversationOptions(scene.risingState, spiritById(EARLIEST).id)[0];
-    findOverlayText(scene, `[ ${option.question} ]`)!.emit('pointerdown');
-    findOverlayText(scene, '[ Continue ]')!.emit('pointerdown');
-
-    scene.turnController.handleHandCardClick(0);
-    const placed = scene.turnController.handleTimelineSlotClick(0);
-
-    expect(placed.legal).toBe(true);
-    expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
-  });
-
-  // ── AC5: Hold affordance (hand economy) ─────────────────
-
-  it('AC5 — the testimony reveal offers a Hold control that keeps the spirit in hand', async () => {
-    const scene = await bootScene();
-    // An empty deck stops the round loop from auto-starting an adversary turn,
-    // so the held state remains observable as `idle`.
-    setState(scene, sessionState({ adversaryDeck: [] }));
-    const spirit = spiritById(EARLIEST);
-    openConversation(scene);
-
-    const option = conversationOptions(scene.risingState, spirit.id)[0];
-    findOverlayText(scene, `[ ${option.question} ]`)!.emit('pointerdown');
-    // The testimony is revealed while the state is in the placing phase.
-    expect(scene.risingState.phase).toBe('placing');
-
-    // Both place and hold controls are offered.
-    expect(findOverlayText(scene, '[ Continue ]')).not.toBeNull();
-    const hold = findOverlayText(scene, '[ Hold ]');
-    expect(hold).not.toBeNull();
-
-    hold!.emit('pointerdown');
-
-    // The spirit stays in hand; nothing was placed and no placement Insight
-    // was awarded. The overlay closes and the turn settles to idle.
-    expect(scene.risingState.hand).toContain(EARLIEST);
-    expect(scene.risingState.timeline).toHaveLength(0);
-    expect(scene.risingState.phase).toBe('idle');
-    expect(scene.risingState.activeSpiritId).toBeNull();
-    expect(scene.turnController.conversation).toBeNull();
     expect(scene.turnController.uiPhase).toBe('idle');
     expect(scene.overlayObjects).toHaveLength(0);
   });
 
-  it('AC5 — a held spirit stays in hand and the adversary turn starts automatically', async () => {
+  it('AC2 — the drawn card can be played from the hand afterwards', async () => {
     const scene = await bootScene();
-    const adversary = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
-    setState(scene, sessionState({ adversaryDeck: [adversary.id] }));
+    setState(scene, sessionState({ adversaryDeck: [] }));
     openConversation(scene);
+    completeDraw(scene);
 
-    const option = conversationOptions(scene.risingState, spiritById(EARLIEST).id)[0];
-    findOverlayText(scene, `[ ${option.question} ]`)!.emit('pointerdown');
-    findOverlayText(scene, '[ Hold ]')!.emit('pointerdown');
+    scene.turnController.handleHandCardClick(scene.risingState.hand.indexOf(EARLIEST));
+    const placed = scene.turnController.handleTimelineSlotClick(0);
 
-    // Holding settles the spirit turn, so the round loop plays the adversary.
-    expect(scene.risingState.hand).toContain(EARLIEST);
-    expect(scene.risingState.phase).toBe('adversary-turn');
-    expect(scene.risingState.adversaryRow).toEqual([adversary.id]);
-    expect(scene.risingState.timeline).toHaveLength(0);
+    expect(placed.legal).toBe(true);
+    expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
   });
 
   // ── AC3: Deterministic conversation ─────────────────────
@@ -386,7 +342,7 @@ describe('TheRisingScene conversation overlay (F6)', () => {
     expect(title!.alpha).toBe(0);
   });
 
-  it('AC4 — Escape dismisses the overlay and refunds the meet', async () => {
+  it('AC4 — Escape dismisses the draw and refunds Memory', async () => {
     const scene = await bootScene();
     setState(scene, sessionState());
     openConversation(scene);
@@ -397,11 +353,11 @@ describe('TheRisingScene conversation overlay (F6)', () => {
     expect(scene.turnController.conversation).toBeNull();
     expect(scene.turnController.uiPhase).toBe('idle');
     expect(scene.risingState.memory).toBe(5);
-    expect(scene.risingState.spiritRow).toContain(EARLIEST);
+    expect(scene.risingState.drawDeck).toContain(EARLIEST);
     expect(scene.overlayObjects).toHaveLength(0);
   });
 
-  it('AC4 — the Cancel button dismisses the overlay and refunds the meet', async () => {
+  it('AC4 — the Cancel button dismisses the draw and refunds Memory', async () => {
     const scene = await bootScene();
     setState(scene, sessionState());
     openConversation(scene);

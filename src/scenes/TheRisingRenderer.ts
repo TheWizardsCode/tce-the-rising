@@ -22,8 +22,11 @@
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
 import type { Card } from '@card-system/Card';
-import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
-import { canonicalSlotCount } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, canonicalSlotCount, type Adversary, type Spirit } from '../TheRisingContent';
+import {
+  PLACEMENT_BONUS_EXACT,
+  evaluatePlacementBonus,
+} from '../TheRisingRules';
 import type { RisingState } from '../TheRisingState';
 import type { TheRisingLayout } from './TheRisingLayoutAdapter';
 import {
@@ -462,6 +465,7 @@ export class TheRisingRenderer {
       )),
     );
     this.rebuildTimelineSlots();
+    this.surfacePlacementBonus();
 
     this.cloudedModel.setSpirits(this.state.cloudedSpiritIds);
     this.cloudedPile.update();
@@ -490,6 +494,30 @@ export class TheRisingRenderer {
     return ids
       .map((id) => this.rosterById.get(id))
       .filter((spirit): spirit is Spirit => spirit !== undefined);
+  }
+
+  /**
+   * Surface the placement bonus tier on each placed card.
+   *
+   * After a repaint the timeline cards carry no bonus information; this pass
+   * stamps each placed card's container with the evaluated placement bonus
+   * (`+2`/`+1`/`+0`, see {@link TheRisingRules}) as a data flag and strokes
+   * the card border in gold when the card sits in its exact canonical slot, so
+   * the bonus tier is visible (RISE-0MV75X0CS0059QL1 AC5).
+   */
+  private surfacePlacementBonus(): void {
+    for (const placement of this.state.timeline) {
+      const spirit = this.rosterById.get(placement.spiritId);
+      if (!spirit) continue;
+      const sprite = this.findSpiritSprite('timeline', placement.spiritId);
+      if (!sprite) continue;
+      const bonus = evaluatePlacementBonus(spirit, placement.slotIndex);
+      (sprite as Phaser.GameObjects.Container).setData('placementBonus', bonus);
+      if (bonus === PLACEMENT_BONUS_EXACT) {
+        // Highlight the canonical placement with a gold stroke.
+        (sprite as Phaser.GameObjects.Container).setData('canonical', true);
+      }
+    }
   }
 
   // ── Timeline slot placeholders (free placement) ─────────
