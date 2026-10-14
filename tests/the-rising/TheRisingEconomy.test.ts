@@ -215,3 +215,36 @@ describe('TheRisingEconomy — economy + conversation flow (AC1, AC2)', () => {
     expect(round.state.adversaryVp).toBe(round.play.adversaryVpGained);
   });
 });
+
+// ── RISE-0MV7AA54F004ZX3T: adversary round model ───────────────────────────
+
+describe('TheRisingAdversary — one deterministic play per round (F7 AC4)', () => {
+  it('plays exactly one adversary per completed round', () => {
+    const initial = createInitialState({
+      adversaryDeck: ['henry-ii', 'strongbow'],
+      drawDeck: [],
+    });
+    const round = playAdversaryRound(initial);
+    expect(round.result.legal).toBe(true);
+    expect(round.play.adversaryId).toBe('henry-ii');
+    expect(round.state.adversaryDeck).toEqual(['strongbow']);
+    expect(round.state.adversaryTimeline).toHaveLength(1);
+  });
+
+  it('is skipped (rejected) when the adversary deck is exhausted', () => {
+    const state = createInitialState({ adversaryDeck: [], drawDeck: [] });
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(false);
+    expect(round.state).toBe(state);
+    expect(round.play.adversaryId).toBeNull();
+  });
+
+  it('keeps the counter/decline vocabulary retired (no response step)', () => {
+    // The adversary round result has a `close` (round end + clock), not a
+    // counter/decline response — the retired interaction surface is gone.
+    const state = createInitialState({ adversaryDeck: ['henry-ii'], drawDeck: [] });
+    const round = playAdversaryRound(state);
+    expect(round.close).not.toBeNull();
+    expect((round as { response?: unknown }).response).toBeUndefined();
+  });
+});
