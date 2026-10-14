@@ -268,6 +268,18 @@ describe('TheRisingState — v3 schema and legacy rejection (AC1)', () => {
     expect(isRisingState(legacy)).toBe(false);
   });
 
+  it('rejects payloads missing the draw deck or the starting hand fields', () => {
+    const state = createInitialState({ seed: 'guard' });
+    const { drawDeck: _drawDeck, ...noDeck } = state;
+    expect(isRisingState(noDeck)).toBe(false);
+    expect(() => deserializeRisingState(serializeRisingState(noDeck as RisingState))).toThrow(
+      /structure does not match/,
+    );
+
+    const { hand: _hand, ...noHand } = state;
+    expect(isRisingState(noHand)).toBe(false);
+  });
+
   it('builds a spirit draw deck as a permutation without mutating the source', () => {
     const deck = createSpiritDrawDeck('permute-me');
     expect(deck).toHaveLength(ROSTER.spirits.length);
