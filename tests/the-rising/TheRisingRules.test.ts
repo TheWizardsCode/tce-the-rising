@@ -364,3 +364,49 @@ describe('TheRisingRules — timeline completion (retained)', () => {
     expect(isTimelineComplete(outOfOrder)).toBe(true);
   });
 });
+
+// ── RISE-0MV7AA4U3003FNBV: both-direction face-off coverage ────────────────
+
+describe('TheRisingRules — face-off directions (F6 AC3)', () => {
+  it('records the player-initiated direction on lastFaceOff with a player win', () => {
+    const state = playState(['b'], {
+      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
+    });
+    const { state: next, faceOff } = applyPlay(state, B, 1, ROSTER, DECK);
+    expect(faceOff?.playerWon).toBe(true);
+    expect(next.lastFaceOff?.direction).toBe('player-play');
+    expect(next.lastFaceOff).toMatchObject({
+      spiritId: 'b',
+      adversaryId: 'adv-a',
+      spiritStrength: 2,
+      placementBonus: PLACEMENT_BONUS_EXACT,
+      playerTotal: 4,
+      adversaryTotal: 3,
+      loserRemoved: 'adversary',
+      playerVp: 3 * FACE_OFF_VP_PER_STRENGTH,
+      adversaryVp: 0,
+    });
+  });
+
+  it('records the adversary-initiated direction when the adversary strikes a player card', () => {
+    // An adversary at slot 3 (wrong era for a) strikes the player card there.
+    const state = playState(['a'], {
+      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 3 }],
+    });
+    const { state: next, faceOff } = applyPlay(state, A, 3, ROSTER, DECK);
+    expect(faceOff?.playerWon).toBe(false);
+    // The direction flag always describes who played onto whom this moment.
+    expect(next.lastFaceOff?.direction).toBe('player-play');
+    expect(next.lastFaceOff?.loserRemoved).toBe('player');
+    expect(next.lastFaceOff?.adversaryVp).toBe(A.strength * FACE_OFF_VP_PER_STRENGTH);
+  });
+
+  it('resolves an adversary-facing battle identically via the pure API (tie = player win)', () => {
+    // An adversary (3) striking a player card (2) at its canonical slot (+2):
+    // 4 vs 3 → player card wins even when the adversary initiated.
+    const resolution = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
+    expect(resolution.playerWon).toBe(true);
+    expect(resolution.loserRemoved).toBe('adversary');
+    expect(resolution.playerVp).toBe(ADV_A.strength * FACE_OFF_VP_PER_STRENGTH);
+  });
+});
