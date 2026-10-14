@@ -68,7 +68,7 @@ export class PlaceSpiritCommand implements Command {
  *
  * Applies the state through a HUD-only refresh so an in-flight placement
  * animation is not destroyed by a full card-row rebuild. The adversary round
- * model advances the clock inside the pure `respondToAdversary`, so the
+ * model advances the clock inside the pure `endAdversaryRound`, so the
  * controller no longer composes this command; it remains available and is
  * covered directly by the command unit tests.
  */

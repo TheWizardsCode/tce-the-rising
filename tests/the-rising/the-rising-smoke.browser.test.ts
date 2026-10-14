@@ -4,7 +4,8 @@
  * Boots {@link TheRisingScene} in a headless Phaser browser environment and
  * asserts that:
  *   - the scene shell boots and becomes active;
- *   - the Spirit Row renders spirit cards through the shared `HandView`;
+ *   - the draw deck renders as a pile and the hand renders spirit cards through
+ *     the shared `HandView`;
  *   - the adversary row/timeline renders adversary cards through `HandView`;
  *   - the HUD (Memory, both victory-point totals, Rising Clock, Insight) is
  *     created, visible and repaints from the live state.
