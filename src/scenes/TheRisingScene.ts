@@ -7,7 +7,7 @@
  *
  *   - the SLL layout adapter ({@link createTheRisingLayout}) resolves every UI
  *     position from `src/layouts/rising.layout.json` — no hardcoded pixels;
- *   - the renderer ({@link TheRisingRenderer}) paints the Spirit Row, the
+ *   - the renderer ({@link TheRisingRenderer}) paints the draw deck, the
  *     timeline, the hand, the Clouded recovery pile and the HUD;
  *   - the animator ({@link TheRisingAnimator}) animates card movement with
  *     shared SFX and reduced-motion support.
@@ -96,7 +96,7 @@ export class TheRisingScene extends CardGameScene {
   public risingState!: RisingState;
   /** The resolved SLL layout for this scene. */
   public risingLayout!: TheRisingLayout;
-  /** The board renderer (Spirit Row, timeline, hand, HUD). */
+  /** The board renderer (draw deck, timeline, hand, HUD). */
   public boardRenderer!: TheRisingRenderer;
   /** The card animator (deal, place, reject). */
   public animator!: TheRisingAnimator;

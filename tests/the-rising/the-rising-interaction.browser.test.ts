@@ -151,7 +151,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     setState(scene, sessionState());
     const layout = scene.boardRenderer.getLayout();
 
-    await dispatchClick(scene, layout.spiritRow.center.x, layout.spiritRow.center.y);
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
 
     // A draw opened the conversation with the front deck card (Memory spent).
     expect(scene.risingState.phase).toBe('conversing');
@@ -164,7 +164,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     const scene = await bootScene();
     setState(scene, sessionState());
     const layout = scene.boardRenderer.getLayout();
-    await dispatchClick(scene, layout.spiritRow.center.x, layout.spiritRow.center.y);
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
 
     const choice = scene.turnController.handleConversationChoice(0);
     expect(choice.legal).toBe(true);
@@ -179,7 +179,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     const scene = await bootScene();
     setState(scene, sessionState());
     const layout = scene.boardRenderer.getLayout();
-    await dispatchClick(scene, layout.spiritRow.center.x, layout.spiritRow.center.y);
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
     expect(scene.risingState.memory).toBe(4);
 
     scene.turnController.cancelConversation();
@@ -332,7 +332,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
 
     // Draw the front card and complete the conversation.
     const layout = scene.boardRenderer.getLayout();
-    await dispatchClick(scene, layout.spiritRow.center.x, layout.spiritRow.center.y);
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
     const choice = scene.turnController.handleConversationChoice(0);
     expect(choice.legal).toBe(true);
     expect(scene.risingState.hand).toContain(EARLIEST);

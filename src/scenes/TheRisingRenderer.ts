@@ -157,7 +157,7 @@ export class TheRisingRenderer {
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
 
-    this.drawLabel = this.createBandLabel(layout.spiritRow.label, 'Draw Deck');
+    this.drawLabel = this.createBandLabel(layout.drawDeck.label, 'Draw Deck');
     this.adversaryLabel = this.createBandLabel(layout.adversaryRow.label, 'Adversary');
     this.timelineLabel = this.createBandLabel(layout.timeline.label, 'Timeline');
     this.handLabel = this.createBandLabel(layout.hand.label, 'Hand');
@@ -169,8 +169,8 @@ export class TheRisingRenderer {
     this.insightText = this.createHudText(layout.hud.insight, 'rising-insight');
 
     this.drawDeckPile = new PileView(scene, {
-      x: layout.spiritRow.center.x,
-      y: layout.spiritRow.center.y,
+      x: layout.drawDeck.center.x,
+      y: layout.drawDeck.center.y,
       label: 'Draw Deck',
       countColor: '#b9a97f',
       cardTextureFn: () => 'card_back',
@@ -268,7 +268,7 @@ export class TheRisingRenderer {
 
   private createRow(
     zone: 'adversary' | 'timeline' | 'hand',
-    band: TheRisingLayout['spiritRow'],
+    band: TheRisingLayout['drawDeck'],
   ): HandView {
     return new HandView(this.scene, {
       baseX: band.center.x,

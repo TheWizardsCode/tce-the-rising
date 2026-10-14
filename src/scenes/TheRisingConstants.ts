@@ -18,7 +18,7 @@ export const THERISING_AUDIO_DIR = 'the-rising';
 
 /** SFX keys used by The Rising. */
 export const THERISING_SFX_KEYS = {
-  /** A spirit is dealt from the Spirit Row. */
+  /** A spirit is dealt from the draw deck. */
   SPIRIT_DEAL: 'sfx-card-draw',
   /** A spirit is placed on the timeline. */
   SPIRIT_PLACE: 'sfx-card-swap',

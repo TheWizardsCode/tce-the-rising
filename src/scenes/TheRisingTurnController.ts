@@ -350,7 +350,7 @@ export class TheRisingTurnController {
     }
 
     const layout = this.renderer.getLayout();
-    const source = { x: layout.spiritRow.center.x, y: layout.spiritRow.center.y };
+    const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
     this.applyState(talking.state);
     this.transcript?.recordDraw(
@@ -858,7 +858,7 @@ export class TheRisingTurnController {
   private rebuildDrawZone(): void {
     this.clearDrawZone();
     const layout = this.renderer.getLayout();
-    const zone = this.scene.add.zone(layout.spiritRow.center.x, layout.spiritRow.center.y, RISING_CARD_W, RISING_CARD_H);
+    const zone = this.scene.add.zone(layout.drawDeck.center.x, layout.drawDeck.center.y, RISING_CARD_W, RISING_CARD_H);
     zone.setInteractive({ useHandCursor: true });
     zone.setName('draw-deck-zone');
     zone.on('pointerup', () => {

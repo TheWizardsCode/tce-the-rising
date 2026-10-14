@@ -16,7 +16,7 @@ import {
   resolveAdversaryRowAnchor,
   resolveHudAnchor,
   resolveHandAnchor,
-  resolveSpiritRowAnchor,
+  resolveDrawDeckAnchor,
   resolveTimelineAnchor,
   resolveAnchor,
   resolveZoneBounds,
@@ -28,7 +28,7 @@ describe('TheRisingLayoutAdapter', () => {
   it('parses the shipped layout document', () => {
     expect(THE_RISING_LAYOUT.id).toBe('the-rising');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('hud');
-    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('spiritRow');
+    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('drawDeck');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('adversaryRow');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('timeline');
     expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('hand');
@@ -80,7 +80,7 @@ describe('TheRisingLayoutAdapter', () => {
   });
 
   it('resolves the band anchors with left < center < right', () => {
-    for (const resolve of [resolveSpiritRowAnchor, resolveTimelineAnchor, resolveHandAnchor]) {
+    for (const resolve of [resolveDrawDeckAnchor, resolveTimelineAnchor, resolveHandAnchor]) {
       const left = resolve('left', VIEWPORT);
       const center = resolve('center', VIEWPORT);
       const right = resolve('right', VIEWPORT);
@@ -107,16 +107,16 @@ describe('TheRisingLayoutAdapter', () => {
 
     expect(layout.viewport).toEqual({ width: 1280, height: 720 });
 
-    for (const band of [layout.spiritRow, layout.timeline, layout.hand]) {
+    for (const band of [layout.drawDeck, layout.timeline, layout.hand]) {
       expect(band.left.x).toBeLessThan(band.center.x);
       expect(band.center.x).toBeLessThan(band.right.x);
       expect(band.maxWidth).toBeGreaterThan(0);
       expect(band.maxWidth).toBeLessThanOrEqual(VIEWPORT.width);
     }
 
-    // The Spirit Row sits above the adversary row, which sits above the
+    // The draw deck sits above the adversary row, which sits above the
     // timeline, which sits above the hand.
-    expect(layout.spiritRow.center.y).toBeLessThan(layout.adversaryRow.center.y);
+    expect(layout.drawDeck.center.y).toBeLessThan(layout.adversaryRow.center.y);
     expect(layout.adversaryRow.center.y).toBeLessThan(layout.timeline.center.y);
     expect(layout.timeline.center.y).toBeLessThan(layout.hand.center.y);
   });

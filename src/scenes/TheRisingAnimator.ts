@@ -22,11 +22,11 @@ export const RISING_ANIM_DURATION = 380;
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
 
-/** Options for dealing a spirit from the Spirit Row. */
+/** Options for dealing a drawn spirit into the hand. */
 export interface DealFromMarketOptions {
   /** The card display object to animate. */
   readonly target: RisingCardTarget;
-  /** Source position (usually the Spirit Row slot). */
+  /** Source position (usually the draw deck). */
   readonly source: { x: number; y: number };
   /** Destination position (usually the hand). */
   readonly destination: { x: number; y: number };
@@ -57,7 +57,7 @@ export class TheRisingAnimator {
   ) {}
 
   /**
-   * Animate a spirit being dealt from the Spirit Row into the hand.
+   * Animate a drawn spirit being dealt from the draw deck into the hand.
    *
    * Plays `sfx-card-draw` at the start; the reveal sound plays at the end so a
    * card entering the hand is both seen and heard.

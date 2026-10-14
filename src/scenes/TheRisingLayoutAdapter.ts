@@ -4,7 +4,7 @@
  *
  * The SLL document (`src/layouts/rising.layout.json`) is the single source of
  * truth for every UI position in the game: the HUD (Memory, both victory-point
- * totals, the Rising clock and Insight), the Spirit Row market, the adversary
+ * totals, the Rising clock and Insight), the draw deck, the adversary
  * row/timeline, the player timeline track, the hand and the conversation
  * overlay placeholder. Nothing in the scene/renderer layer hard-codes pixel
  * positions.
@@ -73,7 +73,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     insight: { x: 0.85, y: 0.05 },
     right: { x: 0.98, y: 0.05 },
   },
-  spiritRow: {
+  drawDeck: {
     label: { x: 0.06, y: 0.095 },
     left: { x: 0.1, y: 0.2 },
     center: { x: 0.5, y: 0.2 },
@@ -178,12 +178,12 @@ export function resolveHudAnchor(
   return resolveAnchor('hud', anchor, viewport);
 }
 
-/** Resolve an anchor in the Spirit Row (market) zone (default: `center`). */
-export function resolveSpiritRowAnchor(
+/** Resolve an anchor in the draw deck zone (default: `center`). */
+export function resolveDrawDeckAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
-  return resolveAnchor('spiritRow', anchor, viewport);
+  return resolveAnchor('drawDeck', anchor, viewport);
 }
 
 /** Resolve an anchor in the adversary row/timeline zone (default: `center`). */
@@ -251,7 +251,7 @@ export interface TheRisingLayout {
     readonly insight: PixelPoint;
     readonly right: PixelPoint;
   };
-  readonly spiritRow: RisingBandLayout;
+  readonly drawDeck: RisingBandLayout;
   readonly adversaryRow: RisingBandLayout;
   readonly timeline: RisingBandLayout;
   readonly hand: RisingBandLayout;
@@ -314,7 +314,7 @@ export function createTheRisingLayout(
       insight: resolveAnchor('hud', 'insight', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
     },
-    spiritRow: buildBand('spiritRow', viewport, layout),
+    drawDeck: buildBand('drawDeck', viewport, layout),
     adversaryRow: buildBand('adversaryRow', viewport, layout),
     timeline: buildBand('timeline', viewport, layout),
     hand: buildBand('hand', viewport, layout),
