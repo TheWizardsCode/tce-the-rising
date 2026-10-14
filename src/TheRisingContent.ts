@@ -32,6 +32,12 @@ export const REQUIRED_SPIRITS_PER_ERA = 3;
 /** Minimum number of testimonies every spirit card must define. */
 export const REQUIRED_TESTIMONIES_PER_SPIRIT = 3;
 
+/** Minimum admissible spirit strength in a face-off (weak). */
+export const MIN_SPIRIT_STRENGTH = 1;
+
+/** Maximum admissible spirit strength in a face-off (strong). */
+export const MAX_SPIRIT_STRENGTH = 3;
+
 /** Earliest year of the game's historical timeline (the Norman landings). */
 export const TIMELINE_START_YEAR = 1169;
 
@@ -43,6 +49,9 @@ export const MIN_ADVERSARY_STRENGTH = 1;
 
 /** Strongest admissible adversary strength. */
 export const MAX_ADVERSARY_STRENGTH = 3;
+
+/** Spirit strength in a face-off: 1 (weak) to 3 (strong). */
+export type SpiritStrength = 1 | 2 | 3;
 
 /** The kinds of published source the game accepts for attribution. */
 export type SourceKind = 'book' | 'paper' | 'archive';
@@ -114,6 +123,11 @@ export interface Spirit {
   readonly summary: string;
   /** The spirit's primary historical reference. */
   readonly primaryReference: SourceRef;
+  /** The spirit's strength in a face-off (1 = weak, 3 = strong).
+   * Values are chosen to make face-offs non-trivial without guaranteeing
+   * placement-bonus triviality.
+   */
+  readonly strength: SpiritStrength;
   /** The first-person testimonies (at least {@link REQUIRED_TESTIMONIES_PER_SPIRIT}). */
   readonly testimonies: readonly Testimony[];
 }
@@ -191,7 +205,8 @@ export type RosterErrorCode =
   | 'unknown-source'
   | 'too-few-testimonies'
   | 'invalid-testimony'
-  | 'missing-testimony-source';
+  | 'missing-testimony-source'
+  | 'invalid-spirit-strength';
 
 /** A single validation failure. */
 export interface RosterValidationError {
@@ -328,6 +343,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1110, to: 1171, label: 'c. 1110–1171' },
     summary: 'King of Leinster whose appeal for foreign help began the Norman invasion.',
     primaryReference: { id: 'dib' },
+    strength: 2,
     testimonies: [
       {
         question: 'Why did you look beyond Ireland for help?',
@@ -357,6 +373,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1116, to: 1198, label: 'c. 1116–1198' },
     summary: 'Last effective High King of Ireland, who contested the Norman advance.',
     primaryReference: { id: 'dib' },
+    strength: 3,
     testimonies: [
       {
         question: 'What did it mean to be High King?',
@@ -386,6 +403,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1145, to: 1188, label: 'c. 1145–1188' },
     summary: 'Daughter of Diarmait and wife of Strongbow, a bridge between Gaelic and Norman worlds.',
     primaryReference: { id: 'dib' },
+    strength: 1,
     testimonies: [
       {
         question: 'What was the price of your marriage?',
@@ -417,6 +435,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1357, to: 1417, label: 'c. 1357–1417' },
     summary: 'King of Leinster who led a powerful Gaelic recovery in the late fourteenth century.',
     primaryReference: { id: 'dib' },
+    strength: 2,
     testimonies: [
       {
         question: 'You were called Mór — the great. What did you rule?',
@@ -446,6 +465,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1530, to: 1603, label: 'c. 1530–c. 1603' },
     summary: 'Sea-captain and chieftain of Connacht who met Elizabeth I.',
     primaryReference: { id: 'chambers-grace-omalley' },
+    strength: 3,
     testimonies: [
       {
         question: 'How did a woman come to command a fleet?',
@@ -475,6 +495,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616' },
     summary: "The last great Gaelic lord to challenge Elizabeth's conquest of Ireland.",
     primaryReference: { id: 'morgan-tyrones-rebellion' },
+    strength: 3,
     testimonies: [
       {
         question: 'You were raised among the English, were you not?',
@@ -506,6 +527,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1575, to: 1608, label: '1575–1608' },
     summary: "Flight of the Earls figure and claimant to the O'Donnell lordship.",
     primaryReference: { id: 'dib' },
+    strength: 1,
     testimonies: [
       {
         question: 'Why did you leave Ireland in 1607?',
@@ -535,6 +557,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1585, to: 1649, label: 'c. 1585–1649' },
     summary: 'Commander of the Confederate Ulster army during the wars of the 1640s.',
     primaryReference: { id: 'dib' },
+    strength: 3,
     testimonies: [
       {
         question: 'You spent years in Spanish service?',
@@ -564,6 +587,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1655, to: 1693, label: 'c. 1655–1693' },
     summary: 'Jacobite commander at Limerick during the Williamite war.',
     primaryReference: { id: 'simms-jacobite-ireland' },
+    strength: 2,
     testimonies: [
       {
         question: 'What did you defend at Limerick?',
@@ -595,6 +619,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1667, to: 1745, label: '1667–1745' },
     summary: "Satirist and Dean of St Patrick's, who chafed against English misrule.",
     primaryReference: { id: 'damrosch-swift' },
+    strength: 1,
     testimonies: [
       {
         question: 'You were born in Dublin, not England?',
@@ -624,6 +649,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1763, to: 1798, label: '1763–1798' },
     summary: 'United Irishmen leader who died for the rebellion of 1798.',
     primaryReference: { id: 'curtin-united-irishmen' },
+    strength: 2,
     testimonies: [
       {
         question: 'You were an aristocrat — why join the United Irishmen?',
@@ -653,6 +679,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1763, to: 1798, label: '1763–1798' },
     summary: 'Founder of the United Irishmen and a father of Irish republicanism.',
     primaryReference: { id: 'elliott-wolfe-tone' },
+    strength: 3,
     testimonies: [
       {
         question: 'What did the United Irishmen stand for?',
@@ -684,6 +711,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1775, to: 1847, label: '1775–1847' },
     summary: 'The Liberator, who won Catholic Emancipation through mass politics.',
     primaryReference: { id: 'macdonagh-oconnell' },
+    strength: 2,
     testimonies: [
       {
         question: 'The Emancipation of 1829 — how was it won?',
@@ -713,6 +741,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1792, to: 1855, label: '1792–1855' },
     summary: 'American reformer who walked Ireland during the Great Famine and wrote what she saw.',
     primaryReference: { id: 'nicholson-annals' },
+    strength: 1,
     testimonies: [
       {
         question: 'Why did an American come to Ireland?',
@@ -742,6 +771,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1814, to: 1845, label: '1814–1845' },
     summary: 'Young Ireland poet and writer who shaped a cultural nationalism.',
     primaryReference: { id: 'dib' },
+    strength: 1,
     testimonies: [
       {
         question: 'You founded a newspaper?',
@@ -773,6 +803,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1825, to: 1901, label: '1825–1901' },
     summary: 'Founder of the Irish Republican Brotherhood.',
     primaryReference: { id: 'comerford-fenians' },
+    strength: 2,
     testimonies: [
       {
         question: 'What was the IRB?',
@@ -802,6 +833,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1846, to: 1906, label: '1846–1906' },
     summary: 'Land League founder and champion of the small tenant farmer.',
     primaryReference: { id: 'jordan-land-popular-politics' },
+    strength: 2,
     testimonies: [
       {
         question: 'What happened to your family?',
@@ -831,6 +863,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1846, to: 1891, label: '1846–1891' },
     summary: 'Home Rule leader who brought constitutional nationalism to its height.',
     primaryReference: { id: 'lyons-parnell' },
+    strength: 3,
     testimonies: [
       {
         question: 'You were an unlikely leader, were you not?',
@@ -860,6 +893,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1866, to: 1953, label: '1866–1953' },
     summary: 'Nationalist activist and founder of Inghinidhe na hÉireann.',
     primaryReference: { id: 'ward-maud-gonne' },
+    strength: 2,
     testimonies: [
       {
         question: 'You were born in England — why take up Ireland’s cause?',
@@ -891,6 +925,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1868, to: 1916, label: '1868–1916' },
     summary: 'Socialist and labour leader who commanded the Dublin rising.',
     primaryReference: { id: 'nevin-connolly' },
+    strength: 3,
     testimonies: [
       {
         question: 'You were born in Edinburgh, not Ireland?',
@@ -920,6 +955,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1868, to: 1927, label: '1868–1927' },
     summary: 'Revolutionary, labour advocate and the first woman elected to Westminster.',
     primaryReference: { id: 'haverty-markievicz' },
+    strength: 2,
     testimonies: [
       {
         question: 'You were born to wealth — why give it up?',
@@ -949,6 +985,7 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1879, to: 1916, label: '1879–1916' },
     summary: 'Teacher, writer and leader of the Easter Rising.',
     primaryReference: { id: 'augusteijn-pearse' },
+    strength: 3,
     testimonies: [
       {
         question: 'You were a teacher, not a soldier?',
@@ -1086,6 +1123,19 @@ export function validateRoster(
         errors,
         'unknown-source',
         `Spirit "${spirit.id}" cites unknown primary source "${spirit.primaryReference.id}".`,
+        { spiritId: spirit.id },
+      );
+    }
+
+    if (
+      !Number.isInteger(spirit.strength) ||
+      spirit.strength < MIN_SPIRIT_STRENGTH ||
+      spirit.strength > MAX_SPIRIT_STRENGTH
+    ) {
+      pushError(
+        errors,
+        'invalid-spirit-strength',
+        `Spirit "${spirit.id}" has strength ${spirit.strength}; expected ${MIN_SPIRIT_STRENGTH}–${MAX_SPIRIT_STRENGTH}.`,
         { spiritId: spirit.id },
       );
     }
@@ -1348,6 +1398,58 @@ export function getSpiritsByEra(eraId: string, roster: Roster = ROSTER): Spirit[
   return era.spiritIds
     .map((id) => byId.get(id))
     .filter((spirit): spirit is Spirit => spirit !== undefined);
+}
+
+/**
+ * The canonical placement layout: an ordered map of spirit id → canonical
+ * timeline slot.
+ *
+ * The canonical order is derived from the era chapters exactly as-authored:
+ * `ERAS[].spiritIds`, concatenated in era order. A spirit therefore has a
+ * single canonical slot (its index in that combined list), and the era
+ * ('epoch') boundaries are the era chapter boundaries.
+ *
+ * @param roster The roster to derive the layout from (defaults to {@link ROSTER}).
+ * @returns A `{ index, eraId }` record per spirit id; unknown ids are absent.
+ */
+export interface CanonicalSlot {
+  /** The canonical slot index (0-based over the combined era order). */
+  readonly index: number;
+  /** The era chapter the canonical slot belongs to. */
+  readonly eraId: string;
+}
+
+/**
+ * Derive the canonical timeline layout from the roster's era chapters.
+ *
+ * The order is `ERAS[].spiritIds` flattened in era order; the canonical slot
+ * for a spirit is its index in that flattened list. The era ('epoch') boundary
+ * for a slot is the era that contributed it.
+ *
+ * @param roster The roster to derive the layout from (defaults to {@link ROSTER}).
+ * @returns A read-only map of spirit id → canonical slot.
+ */
+export function buildCanonicalLayout(
+  roster: Roster = ROSTER,
+): Readonly<Record<string, CanonicalSlot>> {
+  const layout: Record<string, CanonicalSlot> = {};
+  let index = 0;
+  for (const era of roster.eras) {
+    for (const spiritId of era.spiritIds) {
+      layout[spiritId] = { index, eraId: era.id };
+      index += 1;
+    }
+  }
+  return layout;
+}
+
+/**
+ * The total number of canonical timeline slots (spirits) in a roster.
+ *
+ * @param roster The roster to count (defaults to {@link ROSTER}).
+ */
+export function canonicalSlotCount(roster: Roster = ROSTER): number {
+  return roster.eras.reduce((total, era) => total + era.spiritIds.length, 0);
 }
 
 /**

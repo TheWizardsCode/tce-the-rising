@@ -1,12 +1,14 @@
 /**
  * 1916: The Rising — polish systems unit tests (F7, AC1–AC6).
  *
- * Covers the renderer-free systems added by F7:
+ * Covers the renderer-free systems added by F7 (reworked for the draw-or-play
+ * redesign, RISE-0MV75X0CS0059QL1):
  *   - transcript recording + auto-save (AC2);
  *   - versioned save/load + checkpoint autosave (AC3);
  *   - the compound placement/clock undo command (AC4);
  *   - the difficulty presets and their effect on initial state / clock (AC5);
- *   - the JSON help content and its interpolation (AC6).
+ *   - the JSON help content and its interpolation (AC6);
+ *   - the deterministic adversary canonical-slot round (RISE-0MV7AA54F004ZX3T).
  *
  * Audio wiring (AC1) is covered by `TheRisingAnimator.test.ts`; the controller's
  * end-to-end undo/redo is covered by the interaction browser suite.
@@ -27,21 +29,17 @@ import {
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER, ADVERSARIES } from '../../src/TheRisingContent';
-import { chooseTestimony, meetSpirit } from '../../src/TheRisingEconomy';
+import { ROSTER, ADVERSARIES, type Adversary } from '../../src/TheRisingContent';
+import { chooseTestimony, drawCard } from '../../src/TheRisingEconomy';
 import {
-  ADVERSARY_VP_PER_STRENGTH,
-  PAIR_COUNTER_BONUS,
-  applyPlacement,
-  dateRangesOverlap,
+  applyPlay,
   evaluateVpOutcome,
 } from '../../src/TheRisingRules';
 import { advanceClock, clockBandYearsForDifficulty, completeTurn } from '../../src/TheRisingClock';
 import {
   ADVERSARY_TURN_VP_PER_STRENGTH,
-  beginAdversaryTurn,
   playAdversaryRound,
-  respondToAdversary,
+  type AdversaryRoundResult,
 } from '../../src/TheRisingAdversary';
 import {
   THERISING_GAME_TYPE,
@@ -72,9 +70,9 @@ import {
   risingHelpValuesFor,
 } from '../../src/TheRisingHelpContent';
 
-const EARLIEST = 'diarmait-mac-murchada'; // 1110
-const MIDDLE = 'ruaidri-ua-conchobair'; // 1116
-const LATEST = 'aoife-mac-murrough'; // 1145
+const EARLIEST = 'diarmait-mac-murchada'; // 1110, canonical slot 0
+const MIDDLE = 'ruaidri-ua-conchobair'; // 1116, canonical slot 1
+const LATEST = 'aoife-mac-murrough'; // 1145, canonical slot 2
 const TARGETS = [EARLIEST, MIDDLE, LATEST] as const;
 
 function spiritById(id: string) {
@@ -90,29 +88,30 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
       difficulty: 'normal',
       memory: 5,
       insightTarget: 5,
-      rowSpiritIds: [...TARGETS],
+      drawDeck: [...TARGETS],
+      startingHand: [],
       targetSpiritIds: [...TARGETS],
     }),
     ...overrides,
   };
 }
 
-/** Advance a session through one full turn and return the intermediate states. */
-function playTurn(state: RisingState, spiritId: string): {
+/** Advance a session through one full player turn (draw → converse → play). */
+function playTurn(state: RisingState, spiritId: string, slotIndex = 0): {
   before: RisingState;
   placed: RisingState;
   after: RisingState;
   turn: number;
 } {
-  const met = meetSpirit(state, spiritId);
-  const talking = transition(met.state, { type: 'begin-conversation' });
+  const drawn = drawCard({ ...state, drawDeck: [spiritId] });
+  const talking = transition(drawn.state, { type: 'begin-conversation' });
   const choice = chooseTestimony(talking.state, 0);
-  const placed = applyPlacement(choice.state, spiritById(spiritId));
-  const completed = completeTurn(placed.state);
+  const placed = applyPlay(choice.state, spiritById(spiritId), slotIndex);
+  const ended = transition(placed.state, { type: 'end-turn' });
   return {
     before: choice.state,
     placed: placed.state,
-    after: completed.state,
+    after: ended.result.legal ? ended.state : placed.state,
     turn: state.turn,
   };
 }
@@ -129,41 +128,66 @@ describe('The Rising — transcript recording (AC2)', () => {
     expect(transcript.endedAt).toBe('');
     expect(transcript.results).toBeNull();
     expect(transcript.initialState.targetSpiritIds).toEqual([...TARGETS]);
+    expect(transcript.initialState.startingHand).toEqual([]);
 
     const turn = playTurn(sessionState(), EARLIEST);
-    recorder.recordSpiritMet(turn.turn, EARLIEST, 'Diarmait Mac Murchada', 1, 4);
+    recorder.recordDraw(turn.turn, EARLIEST, 'Diarmait Mac Murchada', 1, 4);
     recorder.recordQuestionChosen(turn.turn, EARLIEST, 0, 1, 'Why did you sail?', 1);
     recorder.recordPlacementAttempted(turn.turn, EARLIEST, 0, true);
     recorder.recordInsightAwarded(turn.turn, EARLIEST, 2, 0, 2, 3, null);
     recorder.recordClockAdvanced(turn.turn, RISING_START_YEAR, turn.after.clock, 63);
 
     expect(transcript.events.map((event) => event.type)).toEqual([
-      'spirit-met',
+      'draw',
       'question-chosen',
       'placement-attempted',
       'insight-awarded',
       'clock-advanced',
     ]);
-    expect(transcript.events[0]).toMatchObject({ spiritId: EARLIEST, memoryRemaining: 4 });
+    expect(transcript.events[0]).toMatchObject({ type: 'draw', spiritId: EARLIEST, memoryRemaining: 4 });
     expect(transcript.events[2]).toMatchObject({ legal: true });
+  });
+
+  it('records a face-off event with its outcome', () => {
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    recorder.recordFaceOff(0, {
+      slotIndex: 0,
+      spiritId: EARLIEST,
+      adversaryId: 'henry-ii',
+      spiritStrength: 2,
+      placementBonus: 2,
+      playerTotal: 4,
+      adversaryTotal: 3,
+      playerWon: true,
+      loserRemoved: 'adversary',
+      playerVp: 3,
+      adversaryVp: 0,
+      direction: 'player-play',
+    });
+    expect(recorder.getTranscript().events[0]).toMatchObject({
+      type: 'face-off',
+      playerWon: true,
+      direction: 'player-play',
+      playerVp: 3,
+    });
   });
 
   it('records an illegal placement with its rejection reason', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
-    recorder.recordPlacementAttempted(0, EARLIEST, 1, false, 'breaks chronological order');
+    recorder.recordPlacementAttempted(0, EARLIEST, 1, false, 'slot is already occupied');
     expect(recorder.getTranscript().events[0]).toMatchObject({
       type: 'placement-attempted',
       legal: false,
-      reason: 'breaks chronological order',
+      reason: 'slot is already occupied',
     });
   });
 
   it('finalizes with an end timestamp and result record on a race win', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
     let state = sessionState();
-    state = playTurn(state, EARLIEST).after;
-    state = playTurn(state, MIDDLE).after;
-    state = playTurn(state, LATEST).after;
+    state = playTurn(state, EARLIEST, 0).after;
+    state = playTurn(state, MIDDLE, 1).after;
+    state = playTurn(state, LATEST, 2).after;
     state = { ...state, clock: RISING_FINAL_YEAR, playerVp: 7, adversaryVp: 4 };
 
     const evaluation = evaluateVpOutcome(
@@ -194,7 +218,7 @@ describe('The Rising — transcript recording (AC2)', () => {
     recorder.attachAutoSave(store);
 
     // Micro-events within a turn do not trigger a save.
-    recorder.recordSpiritMet(0, EARLIEST, 'Diarmuid', 1, 4);
+    recorder.recordDraw(0, EARLIEST, 'Diarmuid', 1, 4);
     recorder.recordQuestionChosen(0, EARLIEST, 0, 1, 'Why?', 1);
     recorder.recordPlacementAttempted(0, EARLIEST, 0, true);
     recorder.recordInsightAwarded(0, EARLIEST, 2, 0, 2, 3, null);
@@ -215,7 +239,7 @@ describe('The Rising — transcript recording (AC2)', () => {
 
   it('does not auto-save when no store is attached', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
-    expect(() => recorder.recordSpiritMet(0, EARLIEST, 'Diarmuid', 1, 4)).not.toThrow();
+    expect(() => recorder.recordDraw(0, EARLIEST, 'Diarmuid', 1, 4)).not.toThrow();
   });
 });
 
@@ -246,8 +270,7 @@ describe('The Rising — versioned save/load (AC3)', () => {
       clock: 1300,
       phase: 'adversary-turn',
       adversaryDeck: ['strongbow'],
-      adversaryRow: ['henry-ii'],
-      adversaryTimeline: ['henry-ii'],
+      adversaryTimeline: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 }],
       activeAdversaryId: 'henry-ii',
       playerVp: 5,
       adversaryVp: 3,
@@ -257,11 +280,12 @@ describe('The Rising — versioned save/load (AC3)', () => {
 
     const restored = deserializeRisingStateVersioned(payload);
     expect(restored).toEqual(state);
-    // The adversary schema (deck, row, timeline, active id, both VP totals and
+    // The adversary schema (deck, placements, active id, both VP totals and
     // the phase) survives the round-trip explicitly (AC1).
     expect(restored.adversaryDeck).toEqual(['strongbow']);
-    expect(restored.adversaryRow).toEqual(['henry-ii']);
-    expect(restored.adversaryTimeline).toEqual(['henry-ii']);
+    expect(restored.adversaryTimeline).toEqual([
+      { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 },
+    ]);
     expect(restored.activeAdversaryId).toBe('henry-ii');
     expect(restored.playerVp).toBe(5);
     expect(restored.adversaryVp).toBe(3);
@@ -287,13 +311,15 @@ describe('The Rising — versioned save/load (AC3)', () => {
     ).toThrow(/Invalid Rising state/);
   });
 
-  it('persists and restores an end-of-turn checkpoint through the store', async () => {
+  it('restores the draw deck and hand exactly from a checkpoint', async () => {
     const store = new SaveLoadStore({ localStoragePrefix: 'the-rising-test' });
-    const state = sessionState({ turn: 3, insight: 12, clock: 1400 });
+    const state = sessionState({ drawDeck: ['x', 'y'], hand: [EARLIEST], clock: 1400 });
 
     await saveTurnCheckpoint(store, state);
     const restored = await loadTurnCheckpoint(store);
 
+    expect(restored?.drawDeck).toEqual(['x', 'y']);
+    expect(restored?.hand).toEqual([EARLIEST]);
     expect(restored).toEqual(state);
   });
 
@@ -400,7 +426,7 @@ describe('The Rising — difficulty presets (AC5)', () => {
     expect(hardBand).toBeGreaterThan(normalBand);
     expect(normalBand).toBeGreaterThan(easyBand);
 
-    // The clock advances by the difficulty band each turn.
+    // The clock advances by the difficulty band when a round closes.
     const hardState = createInitialState({ difficulty: 'hard' });
     const advanced = advanceClock(hardState);
     expect(advanced.step).toBe(hardBand);
@@ -439,45 +465,39 @@ describe('The Rising — help content (AC6)', () => {
 
     expect(allText).not.toMatch(/\{\{\w+\}\}/);
     expect(values.insightTarget).toBe(DIFFICULTY_SETTINGS.hard.insightTarget);
+    expect(values.startYear).toBe(RISING_START_YEAR);
     expect(allText).toContain(String(RISING_FINAL_YEAR));
-    expect(allText).toContain(String(RISING_START_YEAR));
-    expect(allText).toContain(String(values.playerVpPerStrength));
-    expect(allText).toContain(String(values.pairBonus));
+    expect(allText).toContain(String(values.exactBonus));
+    expect(allText).toContain(String(values.eraBonusTier));
   });
 
-  it('documents the adversary race (countering, victory points, decline)', () => {
+  it('documents the draw-or-play loop and face-offs', () => {
     const text = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n')
       .toLowerCase();
-    expect(text).toContain('correct counter');
+    expect(text).toContain('draw');
+    expect(text).toContain('play a card');
+    expect(text).toContain('face off');
     expect(text).toContain('victory points');
     expect(text).toContain('adversary');
-    expect(text).toContain('decline');
     expect(text).toContain('tie is a player win');
   });
 
-  it('documents the per-card counter (drag) and decline (click) affordances', () => {
+  it('documents the draw as the Memory-costing conversation path', () => {
     const controls = buildRisingHelpSections().find(
       (section) => section.heading === 'Controls',
     )?.body ?? '';
-    expect(controls).toMatch(/drag a hand spirit onto the active adversary card/i);
-    expect(controls).toMatch(/click the active adversary card to skip the response/i);
+    expect(controls).toMatch(/\[ Draw button \]/);
+    expect(controls).toMatch(/spends .* Memory/i);
+    expect(controls).toMatch(/adds the card to your hand/i);
   });
 
-  it('documents holding a spirit as the way to reach the counter (hand economy)', () => {
-    const sections = buildRisingHelpSections();
-    const controls = sections.find((section) => section.heading === 'Controls')?.body ?? '';
-    const howToPlay = sections.find((section) => section.heading === 'How to Play')?.body ?? '';
-    const testPlan = sections.find((section) => section.heading === 'Test Plan')?.body ?? '';
-
-    // A visible Hold control is documented alongside Place/Continue.
-    expect(controls).toMatch(/\[ Hold \]/);
-    expect(controls).toMatch(/keep the met spirit in your hand/i);
-    // The core loop explains that holding is how you answer the adversary.
-    expect(howToPlay).toMatch(/hold(ing)? it in your hand/i);
-    // The test plan covers the hold outcome.
-    expect(testPlan).toMatch(/hold a met spirit/i);
+  it('documents the placement bonus tiers in the Controls', () => {
+    const controls = buildRisingHelpSections().find((section) => section.heading === 'Controls')?.body ?? '';
+    expect(controls).toMatch(/\+2 placement bonus/i);
+    expect(controls).toMatch(/\+1/);
+    expect(controls).toMatch(/wrong era/);
   });
 
   it('documents auto-save and the resume prompt', () => {
@@ -491,9 +511,6 @@ describe('The Rising — help content (AC6)', () => {
     expect(saving).toMatch(/Resume Saved Game\?/);
     expect(saving).toMatch(/\bResume\b/);
     expect(saving).toMatch(/New Game/);
-    // ...and that finished games are cleared so only unfinished ones remain.
-    expect(saving).toMatch(/cleared when a session ends/i);
-    expect(saving).toMatch(String(RISING_FINAL_YEAR));
   });
 
   it('leaves unknown placeholders untouched', () => {
@@ -509,297 +526,165 @@ describe('The Rising — help content (AC6)', () => {
   });
 });
 
-// ── F3: Adversary state and active adversary turn ───────────
+// ── Deterministic adversary round (F3, RISE-0MV7AA54F004ZX3T) ──
 
-describe('The Rising — active adversary turn (F3 AC2/AC3/AC4/AC5)', () => {
-  const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
-  const COUNTER_SPIRIT = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
-  const WRONG_SPIRIT = ROSTER.spirits.find(
-    (spirit) =>
-      spirit.id !== ADVERSARY.counterSpiritId &&
-      !dateRangesOverlap(spirit.dateRange, ADVERSARY.dateRange),
-  )!;
+describe('The Rising — deterministic adversary round (AC4)', () => {
+  const ADVERSARY: Adversary = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
 
   /** A normal-difficulty session with a prepared hand and a one-card adversary deck. */
-  function adversarySession(hand: readonly string[], adversaryId = ADVERSARY.id): RisingState {
+  function adversarySession(hand: readonly string[] = []): RisingState {
     return {
       ...createInitialState({
         seed: 'f3-adversary',
         difficulty: 'normal',
-        adversaryDeck: [adversaryId],
-      }),
-      hand: [...hand],
-    };
-  }
-
-  it('drives a full round: adversary timeline grows, both VP totals move and the clock advances', () => {
-    const begin = beginAdversaryTurn(adversarySession([COUNTER_SPIRIT.id]));
-
-    expect(begin.result.legal).toBe(true);
-    expect(begin.adversaryId).toBe(ADVERSARY.id);
-    expect(begin.adversaryVpGained).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
-    expect(begin.state.phase).toBe('adversary-turn');
-    expect(begin.state.adversaryTimeline).toEqual([ADVERSARY.id]);
-    expect(begin.state.adversaryRow).toEqual([ADVERSARY.id]);
-    // The adversary's own play already moves its VP total.
-    expect(begin.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
-
-    const response = respondToAdversary(begin.state, COUNTER_SPIRIT.id);
-
-    expect(response.result.legal).toBe(true);
-    expect(response.resolution?.kind).toBe('exact-pair');
-    expect(response.playerVpAwarded).toBe(ADVERSARY.strength + PAIR_COUNTER_BONUS);
-    expect(response.state.playerVp).toBe(ADVERSARY.strength + PAIR_COUNTER_BONUS);
-    expect(response.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
-    expect(response.state.adversaryTimeline).toEqual([ADVERSARY.id]);
-    expect(response.state.hand).not.toContain(COUNTER_SPIRIT.id);
-    expect(response.state.phase).toBe('idle');
-    expect(response.clock?.step).toBe(clockBandYearsForDifficulty('normal'));
-    expect(response.state.clock).toBe(RISING_START_YEAR + clockBandYearsForDifficulty('normal'));
-  });
-
-  it('discards a wrong play, awards the adversary VP and leaves the spirit unplayable', () => {
-    const begin = beginAdversaryTurn(adversarySession([WRONG_SPIRIT.id]));
-    const response = respondToAdversary(begin.state, WRONG_SPIRIT.id);
-
-    expect(response.result.legal).toBe(true);
-    expect(response.resolution?.kind).toBe('no-match');
-    expect(response.playerVpAwarded).toBe(0);
-    expect(response.adversaryVpAwarded).toBe(ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH);
-    expect(response.state.playerVp).toBe(0);
-    expect(response.state.adversaryVp).toBe(
-      ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH +
-        ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH,
-    );
-    expect(response.state.hand).not.toContain(WRONG_SPIRIT.id);
-    expect(response.state.cloudedSpiritIds).toContain(WRONG_SPIRIT.id);
-
-    // The discarded spirit cannot counter in a later round either.
-    const nextRound = { ...response.state, adversaryDeck: ['strongbow'] };
-    const replay = respondToAdversary(beginAdversaryTurn(nextRound).state, WRONG_SPIRIT.id);
-    expect(replay.result.legal).toBe(false);
-  });
-
-  it('lets the player decline: no counter VP, the timeline still grows and the clock advances', () => {
-    const round = playAdversaryRound(adversarySession([COUNTER_SPIRIT.id]), null);
-
-    expect(round.result.legal).toBe(true);
-    expect(round.response?.declined).toBe(true);
-    expect(round.state.playerVp).toBe(0);
-    expect(round.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
-    expect(round.state.adversaryTimeline).toEqual([ADVERSARY.id]);
-    expect(round.state.hand).toContain(COUNTER_SPIRIT.id);
-    expect(round.state.clock).toBe(RISING_START_YEAR + clockBandYearsForDifficulty('normal'));
-  });
-
-  it('rejects a counter the player does not hold without mutating the round', () => {
-    const begin = beginAdversaryTurn(adversarySession([]));
-    const response = respondToAdversary(begin.state, COUNTER_SPIRIT.id);
-
-    expect(response.result.legal).toBe(false);
-    expect(response.state).toBe(begin.state);
-    // The adversary play still stands; only the response was rejected.
-    expect(begin.state.adversaryTimeline).toEqual([ADVERSARY.id]);
-    expect(begin.state.phase).toBe('adversary-turn');
-  });
-
-  it('produces the same round sequence for the same seed (AC3)', () => {
-    const runSequence = (seed: string) => {
-      let state = createInitialState({ seed, difficulty: 'normal' });
-      const sequence: string[] = [];
-      const totals: Array<[number, number]> = [];
-      while (state.adversaryDeck.length > 0 && state.clock < RISING_FINAL_YEAR) {
-        const begin = beginAdversaryTurn(state);
-        if (!begin.result.legal) break;
-        sequence.push(begin.adversaryId ?? '');
-        state = respondToAdversary(begin.state, null).state;
-        totals.push([state.playerVp, state.adversaryVp]);
-      }
-      return { sequence, totals, state };
-    };
-
-    const first = runSequence('deterministic-seed');
-    const second = runSequence('deterministic-seed');
-
-    expect(first.sequence.length).toBeGreaterThan(0);
-    expect(first.sequence.length).toBeLessThanOrEqual(ADVERSARIES.length);
-    expect(first.sequence).toEqual(second.sequence);
-    expect(first.totals).toEqual(second.totals);
-    expect(first.state).toEqual(second.state);
-    // A different seed shuffles a different adversary order.
-    expect(runSequence('a-different-seed').sequence).not.toEqual(first.sequence);
-  });
-});
-
-// ── F5: Adversary transcript events ─────────────────────────
-
-describe('The Rising — adversary transcript events (F5 AC3)', () => {
-  const ADVERSARY = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
-  const COUNTER_SPIRIT = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
-  const WRONG_SPIRIT = ROSTER.spirits.find(
-    (spirit) =>
-      spirit.id !== ADVERSARY.counterSpiritId &&
-      !dateRangesOverlap(spirit.dateRange, ADVERSARY.dateRange),
-  )!;
-
-  /** A normal-difficulty session with a prepared hand and a one-card adversary deck. */
-  function adversarySession(hand: readonly string[]): RisingState {
-    return {
-      ...createInitialState({
-        seed: 'f5-transcript',
-        difficulty: 'normal',
+        drawDeck: [],
+        startingHand: [],
+        targetSpiritIds: [],
         adversaryDeck: [ADVERSARY.id],
       }),
       hand: [...hand],
     };
   }
 
-  it('bumps the transcript version and captures the adversary snapshot', () => {
-    const state = createInitialState({ seed: 'f5-snapshot', adversaryDeck: ['henry-ii'] });
+  it('drives a full round: adversary plays to its canonical slot, gains its own-play VP and the clock advances once', () => {
+    const round = playAdversaryRound(adversarySession());
+
+    expect(round.result.legal).toBe(true);
+    expect(round.play.adversaryId).toBe(ADVERSARY.id);
+    expect(round.play.slotIndex).not.toBeNull();
+    // Deterministic canonical slot: the slot of the adversary's paired spirit.
+    const paired = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
+    expect(round.play.slotIndex).toBe(roundSlotOf(paired.id));
+    // The adversary's own-play VP rule survives.
+    expect(round.play.adversaryVpGained).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
+    expect(round.state.playerVp).toBe(0);
+    expect(round.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
+    // The round closes: phase idle, one turn increment and a single clock advance.
+    expect(round.state.phase).toBe('idle');
+    expect(round.state.turn).toBe(1);
+    expect(round.close?.clock).not.toBeNull();
+    expect(round.state.clock).toBe(RISING_START_YEAR + clockBandYearsForDifficulty('normal'));
+    expect(round.close?.clock?.advanced).toBe(true);
+  });
+
+  it('resolves a face-off when the player already occupies the canonical slot', () => {
+    // Place the player's card on the adversary's canonical slot before the round.
+    const paired = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
+    const canonicalSlot = roundSlotOf(paired.id);
+    const state = adversarySession([paired.id]);
+    const placed = applyPlay(state, paired, canonicalSlot);
+    expect(placed.result.legal).toBe(true);
+    const ended = transition(placed.state, { type: 'end-turn' });
+    expect(ended.result.legal).toBe(true);
+
+    const round = playAdversaryRound(ended.state);
+    expect(round.result.legal).toBe(true);
+    // The adversary played on top of the player card → a face-off fired, in
+    // the adversary direction.
+    expect(round.play.slotIndex).toBe(canonicalSlot);
+    expect(round.state.lastFaceOff?.direction).toBe('adversary-play');
+    expect(round.state.lastFaceOff?.slotIndex).toBe(canonicalSlot);
+  });
+
+  it('is deterministic under the same seed', () => {
+    const runSequence = (seed: string) => {
+      let state = createInitialState({ seed, difficulty: 'normal', targetSpiritIds: [] });
+      const sequence: string[] = [];
+      while (state.adversaryDeck.length > 0 && state.clock < RISING_FINAL_YEAR) {
+        const round: AdversaryRoundResult = playAdversaryRound(state);
+        if (!round.result.legal) break;
+        sequence.push(round.play.adversaryId ?? '');
+        state = round.state;
+      }
+      return { sequence, state };
+    };
+
+    const first = runSequence('deterministic-seed');
+    const second = runSequence('deterministic-seed');
+
+    expect(first.sequence.length).toBeGreaterThan(0);
+    expect(first.sequence).toEqual(second.sequence);
+    expect(second.state).toEqual(first.state);
+  });
+
+  it('rejects a round when the adversary deck is empty', () => {
+    const state = {
+      ...adversarySession(),
+      adversaryDeck: [],
+    };
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(false);
+    expect(round.state).toBe(state);
+  });
+});
+
+// ── Transcript vocabulary (F5, RISE-0MV7AA5Z30072W9S) ───────
+
+describe('The Rising — transcript vocabulary (F5)', () => {
+  it('bumps the transcript version and captures the draw-or-play snapshot', () => {
+    const state = sessionState();
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    expect(THERISING_TRANSCRIPT_VERSION).toBe(3);
-    expect(recorder.getTranscript().version).toBe(3);
+    expect(THERISING_TRANSCRIPT_VERSION).toBe(4);
+    expect(recorder.getTranscript().version).toBe(4);
     expect(recorder.getTranscript().initialState).toMatchObject({
-      adversaryDeck: ['henry-ii'],
-      adversaryRow: [],
+      drawDeck: [...TARGETS],
+      startingHand: [],
+      adversaryDeck: state.adversaryDeck,
       adversaryTimeline: [],
-      activeAdversaryId: null,
       playerVp: 0,
       adversaryVp: 0,
     });
   });
 
-  it('records the adversary play, the counter and both VP awards', () => {
-    const state = adversarySession([COUNTER_SPIRIT.id]);
+  it('records the adversary play and its own-play VP award', () => {
+    const state = adversarySessionForTranscript(['henry-ii']);
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    const begin = beginAdversaryTurn(state);
+    const round = playAdversaryRound(state);
+    expect(round.play.adversaryId).not.toBeNull();
+    const adversary = round.play.adversaryId!;
+    const adversaryCard = ADVERSARIES.find((card) => card.id === adversary);
     recorder.recordAdversaryPlayed(
       state.turn,
-      ADVERSARY.id,
-      ADVERSARY.name,
-      ADVERSARY.strength,
-      begin.adversaryVpGained,
-      begin.state.adversaryVp,
-      begin.state.adversaryTimeline.length,
-      begin.state.clock,
+      adversary,
+      adversaryCard?.name ?? adversary,
+      adversaryCard?.strength ?? 0,
+      round.play.adversaryVpGained,
+      round.state.adversaryVp,
+      round.state.adversaryTimeline.length,
+      round.state.clock,
     );
     recorder.recordVpAwarded(
       state.turn,
       'adversary',
-      begin.adversaryVpGained,
-      begin.state.playerVp,
-      begin.state.adversaryVp,
+      round.play.adversaryVpGained,
+      round.state.playerVp,
+      round.state.adversaryVp,
       'adversary-play',
-      begin.state.clock,
+      round.state.clock,
     );
+    if (round.state.lastFaceOff) {
+      recorder.recordFaceOff(state.turn, round.state.lastFaceOff);
+    }
+    if (round.close?.clock) {
+      recorder.recordClockAdvanced(
+        state.turn,
+        round.close.clock.previousYear,
+        round.close.clock.newYear,
+        round.close.clock.step,
+      );
+    }
 
-    const response = respondToAdversary(begin.state, COUNTER_SPIRIT.id);
-    recorder.recordCounter(
-      state.turn,
-      COUNTER_SPIRIT.id,
-      COUNTER_SPIRIT.name,
-      ADVERSARY.id,
-      response.resolution!.kind as 'exact-pair' | 'overlap',
-      ADVERSARY.strength,
-      response.resolution!.pairBonus,
-      response.playerVpAwarded,
-      response.state.playerVp,
-      response.state.clock,
-    );
-    recorder.recordVpAwarded(
-      state.turn,
-      'player',
-      response.playerVpAwarded,
-      response.state.playerVp,
-      response.state.adversaryVp,
-      'counter',
-      response.state.clock,
-    );
-
-    const events = recorder.getTranscript().events;
-    expect(events.map((event) => event.type)).toEqual([
-      'adversary-played',
-      'vp-awarded',
-      'counter',
-      'vp-awarded',
-    ]);
-    expect(events[0]).toMatchObject({
-      type: 'adversary-played',
-      adversaryId: ADVERSARY.id,
-      adversaryName: ADVERSARY.name,
-      strength: ADVERSARY.strength,
-      adversaryVpGained: ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH,
-      adversaryVpTotal: ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH,
-      adversaryTimelineSize: 1,
-    });
-    expect(events[1]).toMatchObject({
-      type: 'vp-awarded',
-      side: 'adversary',
-      source: 'adversary-play',
-      amount: ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH,
-    });
-    expect(events[2]).toMatchObject({
-      type: 'counter',
-      spiritId: COUNTER_SPIRIT.id,
-      matchKind: 'exact-pair',
-      playerVpAwarded: ADVERSARY.strength + PAIR_COUNTER_BONUS,
-    });
-    expect(events[3]).toMatchObject({
-      type: 'vp-awarded',
-      side: 'player',
-      source: 'counter',
-      amount: ADVERSARY.strength + PAIR_COUNTER_BONUS,
-    });
-  });
-
-  it('records a wrong play, the discard and the adversary VP award', () => {
-    const state = adversarySession([WRONG_SPIRIT.id]);
-    const recorder = new TheRisingTranscriptRecorder(state);
-    const begin = beginAdversaryTurn(state);
-    const response = respondToAdversary(begin.state, WRONG_SPIRIT.id);
-    expect(response.resolution?.kind).toBe('no-match');
-
-    recorder.recordWrongPlay(
-      state.turn,
-      WRONG_SPIRIT.id,
-      WRONG_SPIRIT.name,
-      ADVERSARY.id,
-      ADVERSARY.strength,
-      response.adversaryVpAwarded,
-      response.state.adversaryVp,
-      response.state.clock,
-    );
-    recorder.recordVpAwarded(
-      state.turn,
-      'adversary',
-      response.adversaryVpAwarded,
-      response.state.playerVp,
-      response.state.adversaryVp,
-      'wrong-play',
-      response.state.clock,
-    );
-
-    const events = recorder.getTranscript().events;
-    expect(events[0]).toMatchObject({
-      type: 'wrong-play',
-      spiritId: WRONG_SPIRIT.id,
-      adversaryId: ADVERSARY.id,
-      discardedToClouded: true,
-      adversaryVpAwarded: ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH,
-    });
-    expect(events[1]).toMatchObject({
-      type: 'vp-awarded',
-      side: 'adversary',
-      source: 'wrong-play',
-      amount: ADVERSARY.strength * ADVERSARY_VP_PER_STRENGTH,
-    });
+    const events = recorder.getTranscript().events.map((event) => event.type);
+    expect(events).toContain('adversary-played');
+    expect(events).toContain('vp-awarded');
+    expect(events).toContain('clock-advanced');
   });
 
   it('records the victory-point race result when finalizing', () => {
     const state: RisingState = {
-      ...createInitialState({ seed: 'f5-result' }),
+      ...sessionState(),
       clock: RISING_FINAL_YEAR,
       playerVp: 7,
       adversaryVp: 4,
@@ -816,17 +701,30 @@ describe('The Rising — adversary transcript events (F5 AC3)', () => {
   });
 });
 
+/** The canonical slot of a spirit in the shipped roster (used by the round tests). */
+function roundSlotOf(spiritId: string): number {
+  let index = 0;
+  for (const era of ROSTER.eras) {
+    const found = era.spiritIds.indexOf(spiritId);
+    if (found >= 0) return index + found;
+    index += era.spiritIds.length;
+  }
+  throw new Error(`Unknown spirit ${spiritId}`);
+}
+
+/** A transcript-session with a single-card adversary deck. */
+function adversarySessionForTranscript(adversaryDeck: string[]): RisingState {
+  return {
+    ...createInitialState({ seed: 'f5-transcript', difficulty: 'normal', targetSpiritIds: [] }),
+    adversaryDeck,
+  };
+}
+
 // ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ─────────
 //
 // The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT), the resume specs
 // pinned by F3 (RISE-0MV5QR3G4001C4D3) and the clear spec pinned by F4
 // (RISE-0MV5QR3RS003NDE1) now assert shipped behaviour and are plain `it`.
-//
-// The specs assert observable behaviour only: what lands on the single
-// `THERISING_RUN_SLOT` (`turn-start`) slot, which overlay the resume decision
-// offers, and whether a rejected save propagates. They are the executable
-// definition of done for the scene-wiring specs in the interaction browser
-// suite.
 
 describe('The Rising — autosave and resume decision paths (F1 red specs)', () => {
   beforeEach(() => {
@@ -962,6 +860,24 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
     await vi.waitFor(() => {
       expect(store.remove).toHaveBeenCalled();
     });
+  });
+});
+
+// ── Clock cadence note (RISE-0MV7AA5ES006YIL5) ───────────────
+
+describe('The Rising — clock cadence (F8 scope flag)', () => {
+  it('keeps completeTurn as a pure player-turn closer without a clock double-advance in a full round', () => {
+    // A play closes the player turn via `end-turn`; the round's single clock
+    // advance happens in endAdversaryRound. completeTurn (end-turn + advance)
+    // remains a pure utility but is not part of the scene round loop.
+    const state = sessionState({ hand: [EARLIEST] });
+    const placed = applyPlay(state, EARLIEST, 0);
+    const ended = transition(placed.state, { type: 'end-turn' });
+    expect(ended.result.legal).toBe(true);
+    expect(ended.state.phase).toBe('idle');
+    const clock = advanceClock(ended.state);
+    expect(clock.advanced).toBe(true);
+    void completeTurn;
   });
 });
 

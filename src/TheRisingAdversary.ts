@@ -1,25 +1,29 @@
 /**
  * 1916: The Rising — the active adversary turn.
  *
- * Composes the pure pieces of the adversary loop into one deterministic round.
- * Each round the adversary plays its next card from its deck to its own
- * timeline — before the player responds — then the player either counters with
- * a spirit or declines, and the Rising clock advances one decade-band (AC2).
+ * Composes the pure pieces of the adversary loop into one deterministic round
+ * (RISE-0MV75X0CS0059QL1). Each round the adversary plays its next card from
+ * its deck to a **deterministic (canonical) slot** on its own timeline — its
+ * canonical position derived from the spirit it is paired with — and, when a
+ * player card sits at that slot, the two **face off** by strength. The
+ * counter/decline response is retired: conflict happens only via face-offs,
+ * which fire in both directions. The adversary's VP-from-its-own-play rule
+ * survives. The round closes and the Rising clock advances one decade-band
+ * once per completed round.
  *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the `adversary-turn` phase and its transitions;
- * - {@link ./TheRisingRules} — `applyCounter`/`resolveCounter` for the counter
- *   match and the player/adversary victory-point deltas;
+ * - {@link ./TheRisingRules} — `resolveFaceOff`/`applyFaceOffOutcome` for the
+ *   strength battle and the victory-point deltas;
  * - {@link ./TheRisingClock} — the one-band-per-round clock advance.
  *
  * The entry points are:
- * - {@link beginAdversaryTurn} — draws the next adversary card, adds it to the
- *   adversary timeline/row, accrues the adversary's turn victory points and
- *   enters the `adversary-turn` phase.
- * - {@link respondToAdversary} — resolves the player's response (a spirit
- *   counter or a decline), accrues the victory points on both sides, ends the
- *   turn and advances the clock.
- * - {@link playAdversaryRound} — runs a whole round headlessly.
+ * - {@link beginAdversaryTurn} — draws the next adversary card, plays it to
+ *   its canonical slot, resolves the face-off (if any) and accrues the
+ *   adversary's victory points.
+ * - {@link endAdversaryRound} — closes the round (ends the adversary turn) and
+ *   advances the clock one decade-band.
+ * - {@link playAdversaryRound} — runs a whole headless round (play + close).
  *
  * Every balance value is a named constant so the battle model can be tuned
  * without touching the rules logic, and every function is deterministic: the
@@ -29,13 +33,28 @@
  */
 
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
-import { ADVERSARIES, type AdversaryDeck } from './TheRisingContent';
-import { transition, type RisingState } from './TheRisingState';
-import { advanceClock, type ClockAdvanceResult, type ClockOptions } from './TheRisingClock';
 import {
-  applyCounter,
-  type CounterResolution,
-  type CounterResolutionOptions,
+  ADVERSARIES,
+  buildCanonicalLayout,
+  ROSTER,
+  type Adversary,
+  type AdversaryDeck,
+  type Roster,
+} from './TheRisingContent';
+import {
+  transition,
+  type AdversaryPlacement,
+  type RisingState,
+} from './TheRisingState';
+import {
+  advanceClock,
+  type ClockAdvanceResult,
+  type ClockOptions,
+} from './TheRisingClock';
+import {
+  applyFaceOffOutcome,
+  resolveFaceOff,
+  type FaceOffResolution,
 } from './TheRisingRules';
 
 /**
@@ -46,13 +65,38 @@ import {
 export const ADVERSARY_TURN_VP_PER_STRENGTH = 1;
 
 /** Options accepted by the adversary-turn helpers. */
-export interface AdversaryTurnOptions extends CounterResolutionOptions, ClockOptions {}
+export interface AdversaryTurnOptions extends ClockOptions {
+  /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
+  readonly deck?: AdversaryDeck;
+  /** Roster to resolve the canonical layout from (defaults to {@link ROSTER}). */
+  readonly roster?: Roster;
+}
 
-function strengthOf(adversaryId: string | null, deck: AdversaryDeck): number {
-  if (adversaryId === null) {
-    return 0;
+/**
+ * The deterministic canonical slot an adversary plays to.
+ *
+ * The adversary pairs 1:1 with a spirit (`counterSpiritId`); its canonical
+ * position on the timeline is that spirit's canonical slot in the layout
+ * derived from the era chapters' `spiritIds` order.
+ *
+ * @returns The canonical slot index, or `null` for an unknown adversary/era.
+ */
+export function adversaryCanonicalSlot(
+  adversaryOrId: Adversary | string,
+  options: AdversaryTurnOptions = {},
+): number | null {
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const adversary =
+    typeof adversaryOrId === 'string'
+      ? deck.find((candidate) => candidate.id === adversaryOrId)
+      : adversaryOrId;
+  if (!adversary) {
+    return null;
   }
-  return deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
+  const layout = buildCanonicalLayout(roster);
+  const slot = layout[adversary.counterSpiritId];
+  return slot?.index ?? null;
 }
 
 /** The outcome of the adversary playing its next card. */
@@ -63,17 +107,26 @@ export interface AdversaryPlayResult {
   readonly result: LegalityResult;
   /** The adversary that was played, or `null` when rejected. */
   readonly adversaryId: string | null;
-  /** Adversary victory points gained by the play itself. */
+  /** The slot the adversary played to, or `null` when rejected. */
+  readonly slotIndex: number | null;
+  /** Adversary victory points gained by the play itself (own-play rule). */
   readonly adversaryVpGained: number;
+  /** The face-off the play triggered, or `null` when no player card sat at the slot. */
+  readonly faceOff: FaceOffResolution | null;
+  /** Adversary victory points gained from a won face-off. */
+  readonly faceOffVpGained: number;
 }
 
 /**
- * Begin an adversary turn: play the next adversary card to its own timeline.
+ * Begin an adversary turn: play the next adversary card to its canonical slot.
  *
- * Draws the front card from `state.adversaryDeck`, adds it to the adversary row
- * and timeline, accrues `strength × {@link ADVERSARY_TURN_VP_PER_STRENGTH}`
- * adversary victory points and enters the `adversary-turn` phase. The player
- * responds afterwards via {@link respondToAdversary}.
+ * Draws the front card from `state.adversaryDeck`, places it at its
+ * deterministic canonical slot, accrues `strength ×
+ * {@link ADVERSARY_TURN_VP_PER_STRENGTH}` adversary victory points (the
+ * own-play rule survives) and, when a player card occupies that slot, resolves
+ * the face-off in the adversary's favour (the loser is removed and the
+ * adversary scores the player card's strength in VP). The turn enters the
+ * `adversary-turn` phase, closed by {@link endAdversaryRound}.
  *
  * Pure: a rejected play (wrong phase, or no cards left) returns the original
  * state untouched with a structured {@link LegalityResult}.
@@ -82,119 +135,108 @@ export function beginAdversaryTurn(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryPlayResult {
-  const played = transition(state, { type: 'adversary-play' });
-  if (!played.result.legal) {
-    return { state, result: played.result, adversaryId: null, adversaryVpGained: 0 };
+  const [nextAdversaryId] = state.adversaryDeck;
+  const slotIndex =
+    nextAdversaryId === undefined
+      ? null
+      : adversaryCanonicalSlot(nextAdversaryId, options);
+  if (slotIndex === null || nextAdversaryId === undefined) {
+    return {
+      state,
+      result: illegalAction(
+        nextAdversaryId === undefined
+          ? 'No adversaries remain in the deck.'
+          : `No canonical slot for adversary "${nextAdversaryId}".`,
+      ),
+      adversaryId: nextAdversaryId ?? null,
+      slotIndex: null,
+      adversaryVpGained: 0,
+      faceOff: null,
+      faceOffVpGained: 0,
+    };
   }
-  const adversaryId = played.state.activeAdversaryId;
-  const adversaryVpGained =
-    strengthOf(adversaryId, options.deck ?? ADVERSARIES) * ADVERSARY_TURN_VP_PER_STRENGTH;
+
+  const placement: AdversaryPlacement = {
+    adversaryId: nextAdversaryId,
+    eraId: adversaryEraId(nextAdversaryId, options.deck ?? ADVERSARIES),
+    slotIndex,
+  };
+  const played = transition(state, { type: 'adversary-play', placement });
+  if (!played.result.legal) {
+    return {
+      state,
+      result: played.result,
+      adversaryId: null,
+      slotIndex,
+      adversaryVpGained: 0,
+      faceOff: null,
+      faceOffVpGained: 0,
+    };
+  }
+
+  const deck = options.deck ?? ADVERSARIES;
+  const strength =
+    deck.find((adversary) => adversary.id === nextAdversaryId)?.strength ?? 0;
+  const ownVp = strength * ADVERSARY_TURN_VP_PER_STRENGTH;
+
+  // Face-off: when a player card sits at the adversary's canonical slot, the
+  // two battle; the adversary wins on its own play with no placement bonus.
+  const playerCard = played.state.timeline.find((entry) => entry.slotIndex === slotIndex);
+  let next = { ...played.state, adversaryVp: played.state.adversaryVp + ownVp };
+  let faceOff: FaceOffResolution | null = null;
+  if (playerCard) {
+    const roster = options.roster ?? ROSTER;
+    const spirit = roster.spirits.find((candidate) => candidate.id === playerCard.spiritId);
+    if (spirit) {
+      faceOff = resolveFaceOff(spirit, nextAdversaryId, slotIndex, { roster, deck });
+      next = applyFaceOffOutcome(next, faceOff, placement, 'adversary-play');
+    }
+  }
+
   return {
-    state: { ...played.state, adversaryVp: played.state.adversaryVp + adversaryVpGained },
+    state: next,
     result: legalAction(),
-    adversaryId,
-    adversaryVpGained,
+    adversaryId: nextAdversaryId,
+    slotIndex,
+    adversaryVpGained: ownVp,
+    faceOff,
+    faceOffVpGained: faceOff ? faceOff.adversaryVp : 0,
   };
 }
 
-/** The outcome of the player responding to the active adversary. */
-export interface AdversaryResponseResult {
-  /** The next state (the original state when the response was rejected). */
+function adversaryEraId(adversaryId: string, deck: AdversaryDeck): string {
+  return deck.find((adversary) => adversary.id === adversaryId)?.eraId ?? '';
+}
+
+/** The outcome of closing the adversary turn. */
+export interface AdversaryRoundClose {
+  /** The next state (the original state when the round could not close). */
   readonly state: RisingState;
-  /** Whether the response was accepted. */
+  /** Whether the round closed. */
   readonly result: LegalityResult;
-  /** Whether the player declined to counter. */
-  readonly declined: boolean;
-  /** The resolved counter match and deltas, or `null` when the player declined. */
-  readonly resolution: CounterResolution | null;
-  /** Player victory points awarded by this response. */
-  readonly playerVpAwarded: number;
-  /** Adversary victory points awarded by this response. */
-  readonly adversaryVpAwarded: number;
   /** The clock advance for the completed round, or `null` when rejected. */
   readonly clock: ClockAdvanceResult | null;
 }
 
-function rejectedResponse(
-  state: RisingState,
-  result: LegalityResult,
-  resolution: CounterResolution | null = null,
-): AdversaryResponseResult {
-  return {
-    state,
-    result,
-    declined: false,
-    resolution,
-    playerVpAwarded: 0,
-    adversaryVpAwarded: 0,
-    clock: null,
-  };
-}
-
 /**
- * Resolve the player's response to the active adversary and close the round.
+ * Close the adversary turn and advance the clock.
  *
- * With a spirit id, the play is resolved through {@link ./TheRisingRules}'s
- * `applyCounter`: a correct counter consumes the spirit and awards the player
- * victory points, while a wrong play discards it to the Clouded pile and awards
- * the adversary victory points. A `null` spirit id is a decline (no victory
- * points, no spirit spent). Either way the `adversary-turn` phase ends and the
- * Rising clock advances one decade-band.
+ * Ends the `adversary-turn` phase (the round is over — there is no player
+ * counter/decline response anymore) and advances the Rising clock one
+ * decade-band, exactly once per completed round.
  *
- * Pure: an illegal response (wrong phase, or a spirit the player does not hold)
- * returns the original state untouched.
+ * Pure: an illegal close (wrong phase) returns the original state untouched.
  */
-export function respondToAdversary(
+export function endAdversaryRound(
   state: RisingState,
-  spiritId: string | null,
   options: AdversaryTurnOptions = {},
-): AdversaryResponseResult {
-  if (state.phase !== 'adversary-turn') {
-    return rejectedResponse(
-      state,
-      illegalAction(`Cannot respond to an adversary while in phase "${state.phase}".`),
-    );
-  }
-  const activeAdversaryId = state.activeAdversaryId;
-  if (activeAdversaryId === null) {
-    return rejectedResponse(state, illegalAction('No active adversary to respond to.'));
-  }
-
-  const declined = spiritId === null;
-  let next = state;
-  let resolution: CounterResolution | null = null;
-  let playerVpAwarded = 0;
-  let adversaryVpAwarded = 0;
-
-  if (spiritId !== null) {
-    const applied = applyCounter(state, spiritId, activeAdversaryId, options);
-    if (!applied.result.legal) {
-      return rejectedResponse(state, applied.result, applied.resolution);
-    }
-    resolution = applied.resolution;
-    playerVpAwarded = applied.resolution.playerVp;
-    adversaryVpAwarded = applied.resolution.adversaryVp;
-    next = {
-      ...applied.state,
-      playerVp: applied.state.playerVp + playerVpAwarded,
-      adversaryVp: applied.state.adversaryVp + adversaryVpAwarded,
-    };
-  }
-
-  const ended = transition(next, { type: 'end-adversary-turn' });
+): AdversaryRoundClose {
+  const ended = transition(state, { type: 'end-adversary-turn' });
   if (!ended.result.legal) {
-    return rejectedResponse(state, ended.result, resolution);
+    return { state, result: ended.result, clock: null };
   }
   const clock = advanceClock(ended.state, options);
-  return {
-    state: clock.state,
-    result: legalAction(),
-    declined,
-    resolution,
-    playerVpAwarded,
-    adversaryVpAwarded,
-    clock,
-  };
+  return { state: clock.state, result: legalAction(), clock };
 }
 
 /** The outcome of a whole headless adversary round. */
@@ -205,24 +247,24 @@ export interface AdversaryRoundResult {
   readonly result: LegalityResult;
   /** The adversary play that opened the round. */
   readonly play: AdversaryPlayResult;
-  /** The player's response, or `null` when the play was rejected. */
-  readonly response: AdversaryResponseResult | null;
+  /** The round's close, or `null` when the play was rejected. */
+  readonly close: AdversaryRoundClose | null;
 }
 
 /**
- * Run one whole headless adversary round: the adversary plays, the player
- * responds (counter or decline), and the clock advances. Convenience wrapper
- * around {@link beginAdversaryTurn} and {@link respondToAdversary}.
+ * Run one whole headless adversary round: the adversary plays to its canonical
+ * slot (resolving any face-off), the round closes and the clock advances.
+ * Convenience wrapper around {@link beginAdversaryTurn} and
+ * {@link endAdversaryRound}.
  */
 export function playAdversaryRound(
   state: RisingState,
-  spiritId: string | null,
   options: AdversaryTurnOptions = {},
 ): AdversaryRoundResult {
   const play = beginAdversaryTurn(state, options);
   if (!play.result.legal) {
-    return { state, result: play.result, play, response: null };
+    return { state, result: play.result, play, close: null };
   }
-  const response = respondToAdversary(play.state, spiritId, options);
-  return { state: response.state, result: response.result, play, response };
+  const close = endAdversaryRound(play.state, options);
+  return { state: close.state, result: close.result, play, close };
 }

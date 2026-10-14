@@ -11,6 +11,8 @@ import {
   SPIRITS,
   TIMELINE_END_YEAR,
   TIMELINE_START_YEAR,
+  buildCanonicalLayout,
+  canonicalSlotCount,
   getSpiritsByEra,
   seedToNumber,
   selectSpirits,
@@ -299,6 +301,53 @@ describe('TheRisingContent — deterministic roster loading (AC3, AC5)', () => {
     expect(Number.isInteger(seedToNumber('rising-1916'))).toBe(true);
     expect(seedToNumber(42)).toBe(42);
     expect(seedToNumber(42.9)).toBe(42);
+  });
+});
+
+describe('TheRisingContent — spirit strength and canonical layout (RISE-0MV75X0CS0059QL1)', () => {
+  it('gives every spirit an explicit strength in the 1–3 range', () => {
+    for (const spirit of ROSTER.spirits) {
+      expect(Number.isInteger(spirit.strength)).toBe(true);
+      expect(spirit.strength).toBeGreaterThanOrEqual(1);
+      expect(spirit.strength).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('mixes the strength values so face-offs are not trivial', () => {
+    const values = new Set(ROSTER.spirits.map((spirit) => spirit.strength));
+    expect(values.size).toBeGreaterThan(1);
+  });
+
+  it('derives the canonical layout from the era spiritIds order', () => {
+    const layout = buildCanonicalLayout(ROSTER);
+    let index = 0;
+    for (const era of ROSTER.eras) {
+      for (const spiritId of era.spiritIds) {
+        expect(layout[spiritId]).toEqual({ index, eraId: era.id });
+        index += 1;
+      }
+    }
+    expect(canonicalSlotCount(ROSTER)).toBe(ROSTER.spirits.length);
+  });
+
+  it('validates the roster including the strength range', () => {
+    const result = validateRoster(ROSTER);
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+
+  it('rejects an out-of-range spirit strength', () => {
+    const bad = {
+      ...ROSTER,
+      spirits: ROSTER.spirits.map((spirit, handled) =>
+        handled === 0 ? { ...spirit, strength: 0 as never } : spirit,
+      ),
+    };
+    const result = validateRoster(bad);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors[0].code).toBe('invalid-spirit-strength');
+    }
   });
 });
 

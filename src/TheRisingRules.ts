@@ -1,28 +1,24 @@
 /**
- * 1916: The Rising — timeline legality, placement scoring and win/loss.
+ * 1916: The Rising — free placement, placement bonuses, face-offs and
+ * win/loss.
  *
  * The rules layer is pure and renderer-free. It composes the timeline helpers
- * from {@link ./TheRisingState} with the content roster to answer three
- * questions:
+ * from {@link ./TheRisingState} with the content roster to answer:
  *
- * 1. **Legality** — may a spirit be placed on the timeline at a given slot
- *    without breaking the relative chronological order of the placed spirits?
- * 2. **Scoring** — how much Insight does a correct placement award, and does
- *    it complete an era sub-sequence (an era bonus)?
- * 3. **Outcome** — who has won the victory-point race once the Rising clock
- *    reaches 1916?
- * 4. **Countering** — does a spirit counter an adversary, and what victory
- *    points does the play award each side?
- *
- * The adversary mode replaces the solitaire placement/Insight outcome with a
- * victory-point race decided when the Rising clock reaches 1916: a spirit
- * counters an adversary exactly when their date ranges overlap, the canonical
- * 1:1 pair earns a bonus, and a wrong play discards the spirit to the Clouded
- * pile and strengthens the adversary. {@link evaluateVpOutcome} is the sole,
- * canonical outcome evaluator for that race; the legacy timeline-completion /
- * Insight-target outcome helpers have been retired. {@link isTimelineComplete}
- * is retained as a pure timeline predicate, but it no longer decides the
- * session outcome.
+ * 1. **Legality** — may a spirit be played from hand to a timeline slot?
+ *    Placement is **free**: any slot in the canonical layout is legal as long
+ *    as a player card does not already occupy it (the chronological-order
+ *    constraint is retired, RISE-0MV75X0CS0059QL1).
+ * 2. **Placement bonus** — how correct is a placement against the canonical
+ *    timeline layout? Exact canonical slot **+2**, correct era but wrong slot
+ *    **+1**, wrong era **+0**.
+ * 3. **Face-offs** — when a card is placed at a position the opposing side
+ *    occupies (in either direction), the two cards battle by total strength
+ *    (strength plus the placement bonus for the player). The higher total
+ *    wins; the loser is removed from the timeline; the winner's side scores
+ *    the loser's strength in victory points; a tie is a player win.
+ * 4. **Outcome** — who has won the victory-point race once the Rising clock
+ *    reaches 1916? (`evaluateVpOutcome`, unchanged.)
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.
@@ -34,101 +30,53 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
   ROSTER,
+  buildCanonicalLayout,
   type Adversary,
   type AdversaryDeck,
-  type DateRange,
   type Roster,
   type Spirit,
 } from './TheRisingContent';
 import {
   RISING_FINAL_YEAR,
-  isSlotLegal,
-  isTimelineOrdered,
-  resolvePlacementSlot,
+  isValidSlotIndex,
   transition,
+  type AdversaryPlacement,
   type RisingState,
   type SpiritPlacement,
 } from './TheRisingState';
 
-// Re-export the pure timeline helpers so rules consumers have one entry point.
-export { isTimelineOrdered, isSlotLegal, resolvePlacementSlot } from './TheRisingState';
-
-/** Insight awarded for any correct placement. */
+/** Insight awarded for any correct placement (the Insight economy is kept). */
 export const BASE_PLACEMENT_INSIGHT = 2;
 
 /** Bonus Insight awarded when a placement completes an era sub-sequence. */
 export const ERA_COMPLETION_BONUS = 5;
 
-// ── Legality ────────────────────────────────────────────────
+/** Placement bonus for a card in its exact canonical slot. */
+export const PLACEMENT_BONUS_EXACT = 2;
+
+/** Placement bonus for a card in the correct era but a wrong slot. */
+export const PLACEMENT_BONUS_ERA = 1;
+
+/** Placement bonus for a card in the wrong era. */
+export const PLACEMENT_BONUS_NONE = 0;
+
+/** Victory points the winning side scores per point of the loser's strength. */
+export const FACE_OFF_VP_PER_STRENGTH = 1;
+
+// ── Free-placement legality ─────────────────────────────────
 
 /**
- * Every slot at which `spirit` could legally be inserted, in ascending order.
+ * Whether `spirit` may be played from hand to `slotIndex`.
  *
- * Returns `[]` when the timeline is already unordered (a defensive guard: a
- * valid timeline can always accept at least one slot for any spirit).
- */
-export function findLegalSlots(
-  timeline: readonly SpiritPlacement[],
-  spirit: Spirit,
-): number[] {
-  if (!isTimelineOrdered(timeline)) {
-    return [];
-  }
-  const slots: number[] = [];
-  for (let slot = 0; slot <= timeline.length; slot += 1) {
-    if (isSlotLegal(timeline, spirit.dateRange.from, slot)) {
-      slots.push(slot);
-    }
-  }
-  return slots;
-}
-
-/**
- * Whether `spirit` may be placed on the timeline.
- *
- * Checks that the spirit is not already placed, that the timeline is already
- * ordered, and — when a `slotIndex` is supplied — that the chosen slot
- * preserves chronological order. With no slot, the placement is legal when at
- * least one slot exists.
- */
-export function canPlaceSpirit(
-  state: RisingState,
-  spirit: Spirit,
-  slotIndex?: number,
-): LegalityResult {
-  if (state.timeline.some((entry) => entry.spiritId === spirit.id)) {
-    return illegalAction(`${spirit.name} is already on the timeline.`);
-  }
-  if (state.placedSpiritIds.includes(spirit.id)) {
-    return illegalAction(`${spirit.name} is already on the timeline.`);
-  }
-  if (!isTimelineOrdered(state.timeline)) {
-    return illegalAction('The timeline is not in chronological order.');
-  }
-  const year = spirit.dateRange.from;
-  if (slotIndex === undefined) {
-    return findLegalSlots(state.timeline, spirit).length > 0
-      ? legalAction()
-      : illegalAction(`${spirit.name} cannot be placed in chronological order.`);
-  }
-  if (isSlotLegal(state.timeline, year, slotIndex)) {
-    return legalAction();
-  }
-  return illegalAction(
-    `Placing ${spirit.name} at slot ${slotIndex} breaks the timeline's chronological order.`,
-  );
-}
-
-/**
- * Whether a spirit held in hand (or currently being met) may be placed.
- *
- * Resolves an id against the roster; the spirit must be in `state.hand` or be
- * the `activeSpiritId`.
+ * Free placement: the slot must be a valid canonical slot, the player must
+ * hold the spirit, and no player card may already occupy it. The
+ * chronological-order constraint is retired, and adversary cards never block a
+ * player placement — an adversary-occupied slot is where face-offs happen.
  */
 export function canPlaceFromHand(
   state: RisingState,
   spiritOrId: Spirit | string,
-  slotIndex?: number,
+  slotIndex: number,
   roster: Roster = ROSTER,
 ): LegalityResult {
   const spirit =
@@ -138,12 +86,305 @@ export function canPlaceFromHand(
   if (!spirit) {
     return illegalAction(`Unknown spirit "${String(spiritOrId)}".`);
   }
-  const inHand = state.hand.includes(spirit.id);
-  const isActive = state.activeSpiritId === spirit.id;
-  if (!inHand && !isActive) {
+  if (state.phase !== 'idle' && state.phase !== 'placing') {
+    return illegalAction(`Cannot play a spirit while in phase "${state.phase}".`);
+  }
+  if (!state.hand.includes(spirit.id)) {
     return illegalAction(`${spirit.name} is not in hand.`);
   }
-  return canPlaceSpirit(state, spirit, slotIndex);
+  if (state.timeline.some((entry) => entry.spiritId === spirit.id)) {
+    return illegalAction(`${spirit.name} is already on the timeline.`);
+  }
+  if (!isValidSlotIndex(slotIndex, roster)) {
+    return illegalAction(`Slot ${slotIndex} is not a valid timeline slot.`);
+  }
+  if (!isSlotFreeForPlayer(state.timeline, slotIndex)) {
+    return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
+  }
+  return legalAction();
+}
+
+/** Whether a slot is free of player cards (adversary cards do not block). */
+export function isSlotFreeForPlayer(
+  timeline: readonly SpiritPlacement[],
+  slotIndex: number,
+): boolean {
+  return !timeline.some((entry) => entry.slotIndex === slotIndex);
+}
+
+// ── Placement bonus ─────────────────────────────────────────
+
+/**
+ * The placement bonus tier for a spirit at a timeline slot.
+ *
+ * Exact canonical slot → {@link PLACEMENT_BONUS_EXACT}; correct era but wrong
+ * position within the era → {@link PLACEMENT_BONUS_ERA}; wrong era →
+ * {@link PLACEMENT_BONUS_NONE}. The canonical layout is derived from the era
+ * chapters' `spiritIds` order via {@link buildCanonicalLayout}.
+ *
+ * Pure and deterministic.
+ */
+export function evaluatePlacementBonus(
+  spiritOrId: Spirit | string,
+  slotIndex: number,
+  roster: Roster = ROSTER,
+): 0 | 1 | 2 {
+  const spirit =
+    typeof spiritOrId === 'string'
+      ? roster.spirits.find((candidate) => candidate.id === spiritOrId)
+      : spiritOrId;
+  if (!spirit) {
+    return PLACEMENT_BONUS_NONE;
+  }
+  const layout = buildCanonicalLayout(roster);
+  const canonical = layout[spirit.id];
+  if (!canonical) {
+    return PLACEMENT_BONUS_NONE;
+  }
+  if (canonical.index === slotIndex) {
+    return PLACEMENT_BONUS_EXACT;
+  }
+  const slotEra = eraOfSlot(slotIndex, roster);
+  if (slotEra !== null && slotEra === spirit.eraId) {
+    return PLACEMENT_BONUS_ERA;
+  }
+  return PLACEMENT_BONUS_NONE;
+}
+
+/** The era chapter that owns a canonical slot, or `null` for an out-of-range slot. */
+function eraOfSlot(
+  slotIndex: number,
+  roster: Roster,
+): string | null {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0) {
+    return null;
+  }
+  // Walk the era spiritIds in order; the era that contains the slot index owns
+  // it. The layout map is fastest for known spirits; this walk handles slots
+  // with no spirit assigned yet.
+  let cursor = 0;
+  for (const era of roster.eras) {
+    const next = cursor + era.spiritIds.length;
+    if (slotIndex >= cursor && slotIndex < next) {
+      return era.id;
+    }
+    cursor = next;
+  }
+  return null;
+}
+
+// ── Face-offs ───────────────────────────────────────────────
+
+/** The outcome of a single timeline face-off. */
+export interface FaceOffResolution {
+  /** The timeline slot the battle took place at. */
+  readonly slotIndex: number;
+  /** The player's spirit id. */
+  readonly spiritId: string;
+  /** The adversary id. */
+  readonly adversaryId: string;
+  /** The player's base strength. */
+  readonly spiritStrength: number;
+  /** The placement bonus applied to the player's strength. */
+  readonly placementBonus: number;
+  /** The player's total strength (strength + bonus). */
+  readonly playerTotal: number;
+  /** The adversary's total strength. */
+  readonly adversaryTotal: number;
+  /** Whether the player won (a tie is a player win). */
+  readonly playerWon: boolean;
+  /** Which side's card is removed from the timeline. */
+  readonly loserRemoved: 'player' | 'adversary';
+  /** Victory points the player gains (loser's strength when the player wins). */
+  readonly playerVp: number;
+  /** Victory points the adversary gains (loser's strength when the adversary wins). */
+  readonly adversaryVp: number;
+}
+
+/**
+ * Resolve a face-off between a player spirit (with its placement bonus) and an
+ * adversary at the same timeline slot.
+ *
+ * Pure and deterministic: the higher total strength wins (`strength + bonus`
+ * vs the adversary's strength); the loser is removed from the timeline; the
+ * winner's side scores the loser's strength in victory points
+ * (`strength × {@link FACE_OFF_VP_PER_STRENGTH}`); a tie is a player win.
+ */
+export function resolveFaceOff(
+  spiritOrId: Spirit | string,
+  adversaryOrId: Adversary | string,
+  slotIndex: number,
+  options: { roster?: Roster; deck?: AdversaryDeck } = {},
+): FaceOffResolution {
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const spirit =
+    typeof spiritOrId === 'string'
+      ? roster.spirits.find((candidate) => candidate.id === spiritOrId)
+      : spiritOrId;
+  const adversary =
+    typeof adversaryOrId === 'string'
+      ? deck.find((candidate) => candidate.id === adversaryOrId)
+      : adversaryOrId;
+
+  const spiritId = spirit?.id ?? String(spiritOrId);
+  const adversaryId = adversary?.id ?? String(adversaryOrId);
+  const spiritStrength = spirit?.strength ?? 0;
+  const adversaryStrength = adversary?.strength ?? 0;
+  const placementBonus = spirit ? evaluatePlacementBonus(spirit, slotIndex, roster) : 0;
+  const playerTotal = spiritStrength + placementBonus;
+  const adversaryTotal = adversaryStrength;
+
+  // A tie is a player win (mirroring the VP-race rule).
+  const playerWon = playerTotal >= adversaryTotal;
+  const loserRemoved: 'player' | 'adversary' = playerWon ? 'adversary' : 'player';
+
+  return {
+    slotIndex,
+    spiritId,
+    adversaryId,
+    spiritStrength,
+    placementBonus,
+    playerTotal,
+    adversaryTotal,
+    playerWon,
+    loserRemoved,
+    playerVp: playerWon ? adversaryStrength * FACE_OFF_VP_PER_STRENGTH : 0,
+    adversaryVp: playerWon ? 0 : spiritStrength * FACE_OFF_VP_PER_STRENGTH,
+  };
+}
+
+// ── Placement application ───────────────────────────────────
+
+/** The result of attempting to play a hand card. */
+export interface PlayResult {
+  /** The next state (unchanged when the play is illegal). */
+  readonly state: RisingState;
+  /** Whether the play was legal. */
+  readonly result: LegalityResult;
+  /** The placement bonus tier applied (+2/+1/+0), or `null` when rejected. */
+  readonly placementBonus: number | null;
+  /** The committed placement, or `null` when rejected. */
+  readonly placement: SpiritPlacement | null;
+  /** The face-off the play triggered, or `null` when no adversary sat at the slot. */
+  readonly faceOff: FaceOffResolution | null;
+  /** The Insight breakdown for the placement, or `null` when rejected. */
+  readonly score: PlacementScore | null;
+}
+
+/**
+ * Validate and commit a play of a hand card to a free slot.
+ *
+ * Free placement at any free slot. The placement awards Insight
+ * ({@link scorePlacement}) and, when an adversary card occupies the slot,
+ * resolves the face-off: the loser is removed from its side's timeline and
+ * the winner's side scores the loser's strength in victory points. A legal
+ * play leaves the state in the `resolved` phase.
+ */
+export function applyPlay(
+  state: RisingState,
+  spiritOrId: Spirit | string,
+  slotIndex: number,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): PlayResult {
+  const legality = canPlaceFromHand(state, spiritOrId, slotIndex, roster);
+  if (!legality.legal) {
+    return { state, result: legality, placementBonus: null, placement: null, faceOff: null, score: null };
+  }
+  const spirit =
+    typeof spiritOrId === 'string'
+      ? roster.spirits.find((candidate) => candidate.id === spiritOrId)
+      : spiritOrId;
+  if (!spirit) {
+    return {
+      state,
+      result: illegalAction(`Unknown spirit "${String(spiritOrId)}".`),
+      placementBonus: null,
+      placement: null,
+      faceOff: null,
+      score: null,
+    };
+  }
+
+  const placement: SpiritPlacement = {
+    spiritId: spirit.id,
+    eraId: spirit.eraId,
+    year: spirit.dateRange.from,
+    slotIndex,
+  };
+  const placed = transition(state, { type: 'place-spirit', placement });
+  if (!placed.result.legal) {
+    return { state, result: placed.result, placementBonus: null, placement: null, faceOff: null, score: null };
+  }
+
+  // Resolve a face-off when an adversary card sits at the same slot.
+  const adversary = state.adversaryTimeline.find((entry) => entry.slotIndex === slotIndex);
+  let next = placed.state;
+  let faceOff: FaceOffResolution | null = null;
+  if (adversary) {
+    faceOff = resolveFaceOff(spirit, adversary.adversaryId, slotIndex, { roster, deck });
+    next = applyFaceOffOutcome(next, faceOff, adversary, 'player-play');
+  }
+
+  const score = scorePlacement(placed.state, spirit, roster);
+  const insightState = { ...next, insight: next.insight + score.total };
+  return {
+    state: insightState,
+    result: legalAction(),
+    placementBonus: evaluatePlacementBonus(spirit, slotIndex, roster),
+    placement,
+    faceOff,
+    score,
+  };
+}
+
+/**
+ * Fold a face-off outcome into a state: remove the loser from its side's
+ * timeline, accrue the winner's victory points and record {@link RisingState.lastFaceOff}.
+ *
+ * Shared by both directions — the player playing onto an adversary slot
+ * (`player-play`) and the adversary playing onto a player slot
+ * (`adversary-play`, RISE-0MV7AA54F004ZX3T).
+ */
+export function applyFaceOffOutcome(
+  state: RisingState,
+  resolution: FaceOffResolution,
+  opponentPlacement: AdversaryPlacement | undefined,
+  direction: 'player-play' | 'adversary-play',
+): RisingState {
+  const next = { ...state };
+
+  if (resolution.loserRemoved === 'adversary') {
+    next.adversaryTimeline = state.adversaryTimeline.filter(
+      (entry) => entry.adversaryId !== resolution.adversaryId,
+    );
+  } else if (resolution.loserRemoved === 'player') {
+    // Remove the player's card from the timeline (it was the one just placed
+    // or the one already sitting at the slot).
+    next.timeline = state.timeline.filter((entry) => entry.spiritId !== resolution.spiritId);
+    next.placedSpiritIds = state.placedSpiritIds.filter((id) => id !== resolution.spiritId);
+  }
+
+  next.playerVp = state.playerVp + resolution.playerVp;
+  next.adversaryVp = state.adversaryVp + resolution.adversaryVp;
+
+  next.lastFaceOff = {
+    slotIndex: resolution.slotIndex,
+    spiritId: resolution.spiritId,
+    adversaryId: resolution.adversaryId,
+    spiritStrength: resolution.spiritStrength,
+    placementBonus: resolution.placementBonus,
+    playerTotal: resolution.playerTotal,
+    adversaryTotal: resolution.adversaryTotal,
+    playerWon: resolution.playerWon,
+    loserRemoved: resolution.loserRemoved,
+    playerVp: resolution.playerVp,
+    adversaryVp: resolution.adversaryVp,
+    direction,
+  };
+  void opponentPlacement;
+  return next;
 }
 
 // ── Scoring ─────────────────────────────────────────────────
@@ -161,7 +402,7 @@ export interface PlacementScore {
 }
 
 /**
- * Score a correct placement.
+ * Score a placement's Insight.
  *
  * Era bonus: when every spirit in the placement's era has now been placed
  * (counting the spirit being placed), the placement completes the era's
@@ -189,295 +430,7 @@ export function scorePlacement(
   };
 }
 
-// ── Placement application ───────────────────────────────────
-
-/** The result of attempting to place a spirit. */
-export interface PlacementResult {
-  /** The next state (unchanged when the placement is illegal). */
-  readonly state: RisingState;
-  /** Whether the placement was legal. */
-  readonly result: LegalityResult;
-  /** The score applied, or `null` when the placement was rejected. */
-  readonly score: PlacementScore | null;
-  /** The committed placement, or `null` when rejected. */
-  readonly placement: SpiritPlacement | null;
-}
-
-/**
- * Validate and commit a placement.
- *
- * The supplied `slotIndex` (optional) must preserve chronological order; when
- * omitted, the card is inserted at its canonical chronological slot.
- * A legal placement moves the spirit from hand to the timeline, advances the
- * phase to `resolved`, and awards the {@link scorePlacement} Insight.
- */
-export function applyPlacement(
-  state: RisingState,
-  spirit: Spirit,
-  slotIndex?: number,
-  roster: Roster = ROSTER,
-): PlacementResult {
-  const legality = canPlaceSpirit(state, spirit, slotIndex);
-  if (!legality.legal) {
-    return { state, result: legality, score: null, placement: null };
-  }
-
-  const slot = slotIndex ?? resolvePlacementSlot(state.timeline, spirit.dateRange.from);
-  const score = scorePlacement(state, spirit, roster);
-  const placement: SpiritPlacement = {
-    spiritId: spirit.id,
-    eraId: spirit.eraId,
-    year: spirit.dateRange.from,
-    slotIndex: slot,
-  };
-
-  const placed = transition(state, { type: 'place-spirit', placement });
-  if (!placed.result.legal) {
-    return { state, result: placed.result, score: null, placement: null };
-  }
-
-  return {
-    state: { ...placed.state, insight: placed.state.insight + score.total },
-    result: legalAction(),
-    score,
-    placement,
-  };
-}
-
-// ── Counter matching & victory points ───────────────────────
-
-/** Player victory points awarded per point of adversary strength for a correct overlap counter. */
-export const PLAYER_VP_PER_STRENGTH = 1;
-
-/** Extra player victory points awarded when the counter is the adversary's canonical pair. */
-export const PAIR_COUNTER_BONUS = 2;
-
-/** Adversary victory points awarded per point of strength when the player makes a wrong play. */
-export const ADVERSARY_VP_PER_STRENGTH = 1;
-
-/** How a spirit's date range matches an adversary's. */
-export type CounterMatchKind = 'exact-pair' | 'overlap' | 'no-match';
-
-/** Every {@link CounterMatchKind}, most specific first. */
-export const COUNTER_MATCH_KINDS: readonly CounterMatchKind[] = [
-  'exact-pair',
-  'overlap',
-  'no-match',
-];
-
-/** Whether two inclusive date ranges overlap. */
-export function dateRangesOverlap(left: DateRange, right: DateRange): boolean {
-  return left.from <= right.to && right.from <= left.to;
-}
-
-/** Options for the counter-matching helpers (roster/deck overrides for tests). */
-export interface CounterResolutionOptions {
-  /** The roster used to resolve spirit ids (defaults to {@link ROSTER}). */
-  readonly roster?: Roster;
-  /** The deck used to resolve adversary ids (defaults to {@link ADVERSARIES}). */
-  readonly deck?: AdversaryDeck;
-}
-
-/** A fully resolved counter attempt: the match kind and the VP each side earns. */
-export interface CounterResolution {
-  /** The kind of match between the spirit and the adversary. */
-  readonly kind: CounterMatchKind;
-  /** Whether the play is a correct counter (an overlap or the exact pair). */
-  readonly correct: boolean;
-  /** The spirit id played (as supplied, even when unknown). */
-  readonly spiritId: string;
-  /** The adversary id played against (as supplied, even when unknown). */
-  readonly adversaryId: string;
-  /** The adversary's strength, or `0` when either id is unknown. */
-  readonly strength: number;
-  /** Player victory points awarded by this play. */
-  readonly playerVp: number;
-  /** Adversary victory points awarded by this play. */
-  readonly adversaryVp: number;
-  /** The pair bonus included in {@link playerVp}, or `0`. */
-  readonly pairBonus: number;
-  /** Whether the wrong play strengthens the adversary timeline. */
-  readonly strengthensAdversary: boolean;
-}
-
-function resolveSpirit(spiritOrId: Spirit | string, roster: Roster): Spirit | undefined {
-  return typeof spiritOrId === 'string'
-    ? roster.spirits.find((candidate) => candidate.id === spiritOrId)
-    : spiritOrId;
-}
-
-function resolveAdversary(adversaryOrId: Adversary | string, deck: AdversaryDeck): Adversary | undefined {
-  return typeof adversaryOrId === 'string'
-    ? deck.find((candidate) => candidate.id === adversaryOrId)
-    : adversaryOrId;
-}
-
-/**
- * Resolve a spirit/adversary pair to its match kind.
- *
- * A counter is correct exactly when the two date ranges overlap. The
- * adversary's canonical 1:1 paired spirit is `exact-pair`; any other
- * overlapping spirit is `overlap`; anything else — including an unknown spirit
- * or adversary id — is `no-match`.
- */
-export function canCounter(
-  spiritOrId: Spirit | string,
-  adversaryOrId: Adversary | string,
-  options: CounterResolutionOptions = {},
-): CounterMatchKind {
-  return resolveCounter(spiritOrId, adversaryOrId, options).kind;
-}
-
-/**
- * Resolve a counter attempt into its match kind and victory-point deltas.
- *
- * Pure and deterministic. A correct counter awards the player
- * `strength × {@link PLAYER_VP_PER_STRENGTH}` VP, plus
- * {@link PAIR_COUNTER_BONUS} for the canonical pair. A wrong play (a known
- * spirit and adversary with no overlap) awards the adversary
- * `strength × {@link ADVERSARY_VP_PER_STRENGTH}` VP and flags the adversary
- * timeline as strengthened. Unknown ids resolve to `no-match` with no VP
- * change on either side.
- */
-export function resolveCounter(
-  spiritOrId: Spirit | string,
-  adversaryOrId: Adversary | string,
-  options: CounterResolutionOptions = {},
-): CounterResolution {
-  const roster = options.roster ?? ROSTER;
-  const deck = options.deck ?? ADVERSARIES;
-  const spirit = resolveSpirit(spiritOrId, roster);
-  const adversary = resolveAdversary(adversaryOrId, deck);
-  const spiritId = typeof spiritOrId === 'string' ? spiritOrId : spiritOrId.id;
-  const adversaryId = typeof adversaryOrId === 'string' ? adversaryOrId : adversaryOrId.id;
-
-  const base = {
-    spiritId,
-    adversaryId,
-    strength: 0,
-    playerVp: 0,
-    adversaryVp: 0,
-    pairBonus: 0,
-    strengthensAdversary: false,
-  } as const;
-
-  if (!spirit || !adversary) {
-    return { ...base, kind: 'no-match', correct: false };
-  }
-
-  if (adversary.counterSpiritId === spirit.id) {
-    const pairBonus = PAIR_COUNTER_BONUS;
-    return {
-      ...base,
-      kind: 'exact-pair',
-      correct: true,
-      strength: adversary.strength,
-      playerVp: adversary.strength * PLAYER_VP_PER_STRENGTH + pairBonus,
-      pairBonus,
-    };
-  }
-
-  if (dateRangesOverlap(spirit.dateRange, adversary.dateRange)) {
-    return {
-      ...base,
-      kind: 'overlap',
-      correct: true,
-      strength: adversary.strength,
-      playerVp: adversary.strength * PLAYER_VP_PER_STRENGTH,
-    };
-  }
-
-  return {
-    ...base,
-    kind: 'no-match',
-    correct: false,
-    strength: adversary.strength,
-    adversaryVp: adversary.strength * ADVERSARY_VP_PER_STRENGTH,
-    strengthensAdversary: true,
-  };
-}
-
-/** The result of applying a counter to a state. */
-export interface CounterApplication {
-  /** The next state (unchanged when the counter is rejected). */
-  readonly state: RisingState;
-  /** Whether the counter was applied. */
-  readonly result: LegalityResult;
-  /** The resolved match and VP deltas (also carried when rejected). */
-  readonly resolution: CounterResolution;
-}
-
-/**
- * Apply a counter play to the state.
- *
- * The supplied spirit must be in hand (or the active spirit) — a spirit that
- * has already been spent cannot be replayed. A correct counter consumes the
- * spirit (it leaves hand); a wrong play additionally discards it to the Clouded
- * pile. The VP deltas are returned in the {@link CounterResolution} for the
- * caller (the adversary turn) to accrue; the state itself is not yet
- * VP-bearing (see F3, RISE-0MV54DVAO0043OCH). Unknown ids are rejected.
- */
-export function applyCounter(
-  state: RisingState,
-  spiritOrId: Spirit | string,
-  adversaryOrId: Adversary | string,
-  options: CounterResolutionOptions = {},
-): CounterApplication {
-  const roster = options.roster ?? ROSTER;
-  const deck = options.deck ?? ADVERSARIES;
-  const spirit = resolveSpirit(spiritOrId, roster);
-  const adversary = resolveAdversary(adversaryOrId, deck);
-  const resolution = resolveCounter(spiritOrId, adversaryOrId, options);
-
-  if (!spirit) {
-    return {
-      state,
-      result: illegalAction(`Unknown spirit "${String(spiritOrId)}".`),
-      resolution,
-    };
-  }
-  if (!adversary) {
-    return {
-      state,
-      result: illegalAction(`Unknown adversary "${String(adversaryOrId)}".`),
-      resolution,
-    };
-  }
-
-  const inHand = state.hand.includes(spirit.id);
-  const isActive = state.activeSpiritId === spirit.id;
-  if (!inHand && !isActive) {
-    return {
-      state,
-      result: illegalAction(`${spirit.name} is not available to counter; it has already been used.`),
-      resolution,
-    };
-  }
-
-  const hand = state.hand.filter((id) => id !== spirit.id);
-  const activeSpiritId = isActive ? null : state.activeSpiritId;
-
-  if (resolution.correct) {
-    return {
-      state: { ...state, hand, activeSpiritId },
-      result: legalAction(),
-      resolution,
-    };
-  }
-
-  return {
-    state: {
-      ...state,
-      hand,
-      activeSpiritId,
-      cloudedSpiritIds: state.cloudedSpiritIds.includes(spirit.id)
-        ? state.cloudedSpiritIds
-        : [...state.cloudedSpiritIds, spirit.id],
-    },
-    result: legalAction(),
-    resolution,
-  };
-}
+// ── Victory-point race (unchanged) ──────────────────────────
 
 /** The player and adversary victory-point totals at a point in time. */
 export interface RisingVpTotals {
@@ -542,17 +495,15 @@ export function evaluateVpOutcome(
 // ── Timeline completion (retained) ──────────────────────────
 
 /**
- * Whether every target spirit has been placed and the timeline is ordered.
+ * Whether every target spirit has been placed.
  *
  * Retained as a pure timeline predicate: the target defaults to the full
  * roster (set at session creation), so it answers "is the full seven-era
- * timeline correctly ordered?". It no longer decides the session outcome —
- * that is the victory-point race ({@link evaluateVpOutcome}).
+ * timeline complete?". Placement order no longer matters (free placement), so
+ * chronological ordering is not checked. It no longer decides the session
+ * outcome — that is the victory-point race ({@link evaluateVpOutcome}).
  */
 export function isTimelineComplete(state: RisingState): boolean {
-  if (!isTimelineOrdered(state.timeline)) {
-    return false;
-  }
-  const placed = new Set(state.timeline.map((entry) => entry.spiritId));
+  const placed = new Set(state.placedSpiritIds);
   return state.targetSpiritIds.every((spiritId) => placed.has(spiritId));
 }

@@ -3,11 +3,12 @@
  *
  * The clock is a pure, renderer-free year counter. It starts at
  * {@link RISING_START_YEAR} (1169) and is clamped at
- * {@link RISING_FINAL_YEAR} (1916). After each completed turn it advances one
- * **decade-band** — a fixed number of years — so the player is always racing
- * the clock while they reconstruct the timeline. When the clock reaches 1916
- * with the timeline incomplete, the session is lost (evaluated by
- * {@link ./TheRisingRules}).
+ * {@link RISING_FINAL_YEAR} (1916). After each completed **round** (the
+ * player's draw-or-play turn followed by the adversary's canonical-slot play)
+ * it advances one **decade-band** — a fixed number of years — so the player is
+ * always racing the clock while they reconstruct the timeline. When the clock
+ * reaches 1916 the session's winner is decided by the victory-point race
+ * (evaluated by {@link ./TheRisingRules}).
  *
  * The band width is derived from the difficulty preset so that each preset
  * reaches 1916 on its last affordable meet:
@@ -15,7 +16,7 @@
  *   band = ceil(747 / (maxMemory / meetCost))
  *
  * giving easy `63`, normal `75` and hard `94` years per band with the default
- * one-Memory meet cost. A larger band therefore means a faster clock. Callers
+ * one-Memory draw cost. A larger band therefore means a faster clock. Callers
  * may override the band explicitly for tuning and tests.
  *
  * @module TheRisingClock

@@ -10,34 +10,29 @@ import type {
 import {
   RISING_FINAL_YEAR,
   createInitialState,
-  isTimelineOrdered,
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
 import {
-  ADVERSARY_VP_PER_STRENGTH,
   BASE_PLACEMENT_INSIGHT,
   ERA_COMPLETION_BONUS,
-  PAIR_COUNTER_BONUS,
-  PLAYER_VP_PER_STRENGTH,
-  applyCounter,
-  applyPlacement,
-  canCounter,
+  FACE_OFF_VP_PER_STRENGTH,
+  PLACEMENT_BONUS_ERA,
+  PLACEMENT_BONUS_EXACT,
+  PLACEMENT_BONUS_NONE,
+  applyPlay,
   canPlaceFromHand,
-  canPlaceSpirit,
-  dateRangesOverlap,
+  evaluatePlacementBonus,
   evaluateVpOutcome,
-  findLegalSlots,
   isTimelineComplete,
-  resolveCounter,
-  scorePlacement,
+  resolveFaceOff,
 } from '../../src/TheRisingRules';
 
 // ── Fixtures ────────────────────────────────────────────────
 
 const REFERENCE = { id: 'source' };
 
-function spirit(id: string, eraId: string, from: number): Spirit {
+function spirit(id: string, eraId: string, from: number, strength: number = 2): Spirit {
   return {
     id,
     name: id.toUpperCase(),
@@ -46,15 +41,16 @@ function spirit(id: string, eraId: string, from: number): Spirit {
     dateRange: { from, to: from + 40, label: `${from}–${from + 40}` },
     summary: `Summary for ${id}`,
     primaryReference: REFERENCE,
+    strength: strength as 1 | 2 | 3,
     testimonies: [],
   };
 }
 
-const A = spirit('a', 'era-1', 1100);
-const B = spirit('b', 'era-1', 1200);
-const C = spirit('c', 'era-1', 1300);
-const D = spirit('d', 'era-2', 1400);
-const E = spirit('e', 'era-2', 1500);
+const A = spirit('a', 'era-1', 1100, 1);
+const B = spirit('b', 'era-1', 1200, 2);
+const C = spirit('c', 'era-1', 1300, 3);
+const D = spirit('d', 'era-2', 1400, 1);
+const E = spirit('e', 'era-2', 1500, 2);
 
 const ERA_1: Era = {
   id: 'era-1',
@@ -75,6 +71,8 @@ const ERA_2: Era = {
 };
 
 const ROSTER: Roster = { eras: [ERA_1, ERA_2], spirits: [A, B, C, D, E] };
+
+// Canonical layout: a=0 (era-1), b=1 (era-1), c=2 (era-1), d=3 (era-2), e=4 (era-2).
 
 function adversary(
   id: string,
@@ -97,14 +95,12 @@ function adversary(
   };
 }
 
-// A (1100–1140), B (1200–1240), C (1300–1340): `ADV_A` pairs with A and spans
-// into B's range, so B overlaps it without being the canonical pair.
 const ADV_A = adversary('adv-a', 'era-1', 1130, 1210, 3, 'a');
 const ADV_B = adversary('adv-b', 'era-2', 1190, 1250, 2, 'b');
 const DECK: AdversaryDeck = [ADV_A, ADV_B];
-const COUNTER_OPTIONS = { roster: ROSTER, deck: DECK } as const;
+const FACE_OFF_OPTIONS = { roster: ROSTER, deck: DECK } as const;
 
-function entry(candidate: Spirit, slotIndex = 0): SpiritPlacement {
+function entry(candidate: Spirit, slotIndex: number): SpiritPlacement {
   return {
     spiritId: candidate.id,
     eraId: candidate.eraId,
@@ -113,334 +109,207 @@ function entry(candidate: Spirit, slotIndex = 0): SpiritPlacement {
   };
 }
 
-/** A state held in the `placing` phase, ready for `applyPlacement`. */
-function placingState(overrides: Partial<RisingState> = {}): RisingState {
-  const base = createInitialState({ roster: ROSTER, insightTarget: 6 });
-  return { ...base, phase: 'placing', ...overrides };
+/** A state with a controlled hand, ready for `applyPlay`. */
+function playState(hand: string[], overrides: Partial<RisingState> = {}): RisingState {
+  return {
+    ...createInitialState({ roster: ROSTER, insightTarget: 6, drawDeck: [], startingHand: hand }),
+    ...overrides,
+  };
 }
 
 function stateWithTimeline(timeline: SpiritPlacement[], overrides: Partial<RisingState> = {}): RisingState {
   return {
-    ...createInitialState({ roster: ROSTER, insightTarget: 6 }),
+    ...createInitialState({ roster: ROSTER, insightTarget: 6, drawDeck: [], startingHand: [] }),
     timeline,
     placedSpiritIds: timeline.map((placed) => placed.spiritId),
     ...overrides,
   };
 }
 
-// ── AC1: timeline placement legality ────────────────────────
+// ── AC2: placement bonus tiers ──────────────────────────────
 
-describe('TheRisingRules — timeline legality (AC1)', () => {
-  it('always permits the first placement on an empty timeline', () => {
-    const state = createInitialState({ roster: ROSTER });
-    for (const candidate of ROSTER.spirits) {
-      expect(canPlaceSpirit(state, candidate).legal, candidate.id).toBe(true);
-      expect(canPlaceSpirit(state, candidate, 0).legal, candidate.id).toBe(true);
-    }
-    expect(findLegalSlots(state.timeline, C)).toEqual([0]);
+describe('TheRisingRules — placement bonus (AC2)', () => {
+  it('awards +2 for the exact canonical slot', () => {
+    expect(evaluatePlacementBonus(A, 0, ROSTER)).toBe(PLACEMENT_BONUS_EXACT);
+    expect(evaluatePlacementBonus(C, 2, ROSTER)).toBe(PLACEMENT_BONUS_EXACT);
+    expect(evaluatePlacementBonus(E, 4, ROSTER)).toBe(PLACEMENT_BONUS_EXACT);
   });
 
-  it('permits in-order placements on either side of the timeline', () => {
-    const state = stateWithTimeline([entry(A), entry(C)]);
-    // B (1200) belongs between A and C.
-    expect(canPlaceSpirit(state, B).legal).toBe(true);
-    expect(canPlaceSpirit(state, B, 1).legal).toBe(true);
-    expect(findLegalSlots(state.timeline, B)).toEqual([1]);
-    // A later spirit appends at the end.
-    expect(canPlaceSpirit(state, E, 2).legal).toBe(true);
+  it('awards +1 for a correct era but the wrong position within it', () => {
+    // A belongs at 0; 1 and 2 are both in era-1.
+    expect(evaluatePlacementBonus(A, 1, ROSTER)).toBe(PLACEMENT_BONUS_ERA);
+    expect(evaluatePlacementBonus(A, 2, ROSTER)).toBe(PLACEMENT_BONUS_ERA);
+    expect(evaluatePlacementBonus(D, 4, ROSTER)).toBe(PLACEMENT_BONUS_ERA);
   });
 
-  it('rejects out-of-order placements with a structured reason', () => {
-    const state = stateWithTimeline([entry(A), entry(C)]);
-    // B before A breaks order.
-    const before = canPlaceSpirit(state, B, 0);
-    expect(before.legal).toBe(false);
-    if (!before.legal) {
-      expect(before.reason).toMatch(/order/i);
-    }
-    // B after C breaks order.
-    expect(canPlaceSpirit(state, B, 2).legal).toBe(false);
-    // D (1400) cannot precede C.
-    expect(canPlaceSpirit(state, D, 1).legal).toBe(false);
+  it('awards +0 for a wrong era', () => {
+    expect(evaluatePlacementBonus(A, 3, ROSTER)).toBe(PLACEMENT_BONUS_NONE);
+    expect(evaluatePlacementBonus(D, 0, ROSTER)).toBe(PLACEMENT_BONUS_NONE);
+    expect(evaluatePlacementBonus(E, 0, ROSTER)).toBe(PLACEMENT_BONUS_NONE);
   });
 
-  it('handles the earliest and latest boundary slots', () => {
-    const state = stateWithTimeline([entry(B), entry(D)]);
-    // Earliest spirit may take slot 0 but not slot 1.
-    expect(canPlaceSpirit(state, A, 0).legal).toBe(true);
-    expect(canPlaceSpirit(state, A, 1).legal).toBe(false);
-    // Latest spirit may append but not lead.
-    expect(canPlaceSpirit(state, E, 2).legal).toBe(true);
-    expect(canPlaceSpirit(state, E, 0).legal).toBe(false);
-  });
-
-  it('rejects a spirit already on the timeline', () => {
-    const state = stateWithTimeline([entry(A)]);
-    const result = canPlaceSpirit(state, A, 1);
-    expect(result.legal).toBe(false);
-    if (!result.legal) {
-      expect(result.reason).toMatch(/already/);
-    }
-  });
-
-  it('rejects any slot out of range', () => {
-    const state = stateWithTimeline([entry(A)]);
-    expect(canPlaceSpirit(state, B, -1).legal).toBe(false);
-    expect(canPlaceSpirit(state, B, 2).legal).toBe(false);
-  });
-
-  it('detects an unordered timeline as a defensive guard', () => {
-    const unordered = [entry(C), entry(A)];
-    expect(isTimelineOrdered(unordered)).toBe(false);
-    expect(findLegalSlots(unordered, B)).toEqual([]);
-    const state = stateWithTimeline(unordered);
-    expect(canPlaceSpirit(state, B).legal).toBe(false);
-  });
-
-  it('validates placement from hand and resolves spirit ids', () => {
-    const inHand = placingState({ hand: ['a'], activeSpiritId: 'a' });
-    expect(canPlaceFromHand(inHand, 'a', undefined, ROSTER).legal).toBe(true);
-    expect(canPlaceFromHand(inHand, A, undefined, ROSTER).legal).toBe(true);
-
-    const notInHand = placingState({ hand: [], activeSpiritId: null });
-    expect(canPlaceFromHand(notInHand, 'a', undefined, ROSTER).legal).toBe(false);
-    expect(canPlaceFromHand(notInHand, 'unknown', undefined, ROSTER).legal).toBe(false);
-    if (!canPlaceFromHand(notInHand, 'unknown', undefined, ROSTER).legal) {
-      expect(canPlaceFromHand(notInHand, 'unknown', undefined, ROSTER)).toMatchObject({
-        reason: expect.stringMatching(/Unknown/),
-      });
-    }
+  it('resolves spirits by id and is deterministic', () => {
+    const byId = evaluatePlacementBonus('d', 3, ROSTER);
+    const byObject = evaluatePlacementBonus(D, 3, ROSTER);
+    expect(byId).toBe(byObject);
+    expect(byId).toBe(PLACEMENT_BONUS_EXACT);
   });
 });
 
-// ── AC3: scoring ────────────────────────────────────────────
+// ── Free placement legality (AC2) ───────────────────────────
 
-describe('TheRisingRules — scoring (AC3)', () => {
-  it('awards base Insight for a placement with no era completion', () => {
-    const state = stateWithTimeline([entry(A)]);
-    const score = scorePlacement(state, B, ROSTER);
-    expect(score.base).toBe(BASE_PLACEMENT_INSIGHT);
-    expect(score.eraBonus).toBe(0);
-    expect(score.total).toBe(BASE_PLACEMENT_INSIGHT);
-    expect(score.completedEraId).toBeNull();
+describe('TheRisingRules — free placement (AC2)', () => {
+  it('permits playing a hand card at any free slot', () => {
+    const state = playState(['a']);
+    expect(canPlaceFromHand(state, A, 0, ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(state, A, 4, ROSTER).legal).toBe(true);
   });
 
-  it('awards an era bonus when the placement completes an era sub-sequence', () => {
-    const state = stateWithTimeline([entry(A), entry(B)]);
-    const score = scorePlacement(state, C, ROSTER);
-    expect(score.eraBonus).toBe(ERA_COMPLETION_BONUS);
-    expect(score.completedEraId).toBe('era-1');
-    expect(score.total).toBe(BASE_PLACEMENT_INSIGHT + ERA_COMPLETION_BONUS);
+  it('rejects a slot already occupied by a player card', () => {
+    const state = playState(['b'], { timeline: [entry(A, 0)], placedSpiritIds: ['a'] });
+    expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(false);
   });
 
-  it('is deterministic: same state + same placement → same score change', () => {
-    const state = stateWithTimeline([entry(A), entry(B)]);
-    const first = scorePlacement(state, C, ROSTER);
-    const second = scorePlacement(state, C, ROSTER);
+  it('adversary-occupied slots are legal targets (face-off positions)', () => {
+    const state = playState(['b'], {
+      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 0 }],
+    });
+    expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(true);
+  });
+
+  it('rejects a hand card, unknown spirit and out-of-range slots', () => {
+    const state = playState(['a']);
+    expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(false);
+    expect(canPlaceFromHand(state, 'unknown', 0, ROSTER).legal).toBe(false);
+    expect(canPlaceFromHand(state, A, -1, ROSTER).legal).toBe(false);
+    expect(canPlaceFromHand(state, A, 5, ROSTER).legal).toBe(false); // canonicalSlotCount
+  });
+});
+
+// ── AC3: face-offs ──────────────────────────────────────────
+
+describe('TheRisingRules — face-off resolution (AC3)', () => {
+  it('the higher total strength wins; the winner scores the loser strength in VP', () => {
+    // B (strength 2) at its canonical slot 1 (+2) faces ADV_A (3): 4 > 3.
+    const resolution = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
+    expect(resolution.playerTotal).toBe(2 + PLACEMENT_BONUS_EXACT);
+    expect(resolution.adversaryTotal).toBe(3);
+    expect(resolution.playerWon).toBe(true);
+    expect(resolution.loserRemoved).toBe('adversary');
+    expect(resolution.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.adversaryVp).toBe(0);
+  });
+
+  it('a weaker total loses the face-off and the own strength is scored', () => {
+    // A (strength 1) at slot 3 (wrong era, +0) faces ADV_A (3): 1 < 3.
+    const resolution = resolveFaceOff(A, ADV_A, 3, FACE_OFF_OPTIONS);
+    expect(resolution.playerTotal).toBe(1);
+    expect(resolution.playerWon).toBe(false);
+    expect(resolution.loserRemoved).toBe('player');
+    expect(resolution.playerVp).toBe(0);
+    expect(resolution.adversaryVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+  });
+
+  it('a tie is a player win', () => {
+    // E (strength 2) at slot 0 (wrong era for E, +0) faces ADV_B (2): 2 = 2.
+    const resolution = resolveFaceOff(E, ADV_B, 0, FACE_OFF_OPTIONS);
+    expect(resolution.playerTotal).toBe(2);
+    expect(resolution.adversaryTotal).toBe(2);
+    expect(resolution.playerWon).toBe(true);
+    expect(resolution.loserRemoved).toBe('adversary');
+    expect(resolution.playerVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
+  });
+
+  it('applies the placement bonus tiers to strength', () => {
+    // C (3) faces ADV_A (3): at the canonical slot (2) → 5 > 3 wins; at a
+    // wrong-era slot (3) → 3 = 3 still a player win (tie rule).
+    expect(resolveFaceOff(C, ADV_A, 2, FACE_OFF_OPTIONS).playerWon).toBe(true);
+    expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).playerWon).toBe(true);
+    expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).placementBonus).toBe(PLACEMENT_BONUS_NONE);
+  });
+
+  it('is deterministic', () => {
+    const first = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
+    const second = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
     expect(second).toEqual(first);
   });
 });
 
-// ── Placement application ───────────────────────────────────
+// ── AC3: applying a play ───────────────────────────────────
 
-describe('TheRisingRules — applyPlacement', () => {
-  it('commits a legal placement, awards Insight and moves to resolved', () => {
-    const state = placingState({ hand: ['a'], activeSpiritId: 'a' });
-    const { state: next, result, score, placement } = applyPlacement(state, A, undefined, ROSTER);
+describe('TheRisingRules — applyPlay', () => {
+  it('commits a free placement with no adversary: cardinal Insight + no face-off', () => {
+    const state = playState(['a']);
+    const { state: next, result, placement, faceOff, score } = applyPlay(state, A, 0, ROSTER);
     expect(result.legal).toBe(true);
+    expect(placement?.slotIndex).toBe(0);
+    expect(faceOff).toBeNull();
     expect(score?.total).toBe(BASE_PLACEMENT_INSIGHT);
-    expect(placement?.year).toBe(1100);
     expect(next.phase).toBe('resolved');
     expect(next.timeline.map((placed) => placed.spiritId)).toEqual(['a']);
-    expect(next.placedSpiritIds).toEqual(['a']);
     expect(next.hand).toEqual([]);
-    expect(next.insight).toBe(BASE_PLACEMENT_INSIGHT);
+    expect(next.lastFaceOff).toBeNull();
   });
 
-  it('inserts at the canonical chronological slot when none is supplied', () => {
-    const state: RisingState = {
-      ...placingState({ hand: ['b'], activeSpiritId: 'b' }),
-      timeline: [entry(A), entry(C)],
-      placedSpiritIds: ['a', 'c'],
-    };
-    const { state: next, placement } = applyPlacement(state, B, undefined, ROSTER);
-    expect(placement?.slotIndex).toBe(1);
-    expect(next.timeline.map((placed) => placed.spiritId)).toEqual(['a', 'b', 'c']);
-  });
-
-  it('leaves the state untouched on an illegal placement', () => {
-    const state = placingState({ hand: ['b'], activeSpiritId: 'b' });
-    const { state: next, result, score, placement } = applyPlacement(state, B, 5, ROSTER);
-    expect(result.legal).toBe(false);
-    expect(score).toBeNull();
-    expect(placement).toBeNull();
-    expect(next).toBe(state);
-  });
-
-  it('awards the era bonus through a full sub-sequence', () => {
-    let state = placingState({ hand: ['a'], activeSpiritId: 'a' });
-    state = applyPlacement(state, A, undefined, ROSTER).state;
-    const afterB = applyPlacement(
-      { ...state, phase: 'placing', hand: ['b'], activeSpiritId: 'b' },
-      B,
-      undefined,
-      ROSTER,
-    );
-    expect(afterB.score?.eraBonus).toBe(0);
-    const afterC = applyPlacement(
-      { ...afterB.state, phase: 'placing', hand: ['c'], activeSpiritId: 'c' },
-      C,
-      undefined,
-      ROSTER,
-    );
-    expect(afterC.score?.eraBonus).toBe(ERA_COMPLETION_BONUS);
-    expect(afterC.state.insight).toBe(BASE_PLACEMENT_INSIGHT * 3 + ERA_COMPLETION_BONUS);
-  });
-});
-
-// ── Counter matching and victory points (AC1–AC3) ───────────
-
-describe('TheRisingRules — counter matching (AC1)', () => {
-  it('detects overlapping date ranges inclusively', () => {
-    expect(dateRangesOverlap({ from: 1100, to: 1200, label: '' }, { from: 1200, to: 1300, label: '' })).toBe(
-      true,
-    );
-    expect(dateRangesOverlap({ from: 1100, to: 1199, label: '' }, { from: 1200, to: 1300, label: '' })).toBe(
-      false,
-    );
-  });
-
-  it.each([
-    ['a', 'adv-a', 'exact-pair'],
-    ['b', 'adv-a', 'overlap'],
-    ['c', 'adv-a', 'no-match'],
-    ['b', 'adv-b', 'exact-pair'],
-    ['a', 'adv-b', 'no-match'],
-    ['unknown', 'adv-a', 'no-match'],
-    ['a', 'unknown-adversary', 'no-match'],
-  ])('classifies spirit %s against adversary %s as %s', (spiritId, adversaryId, kind) => {
-    expect(canCounter(spiritId, adversaryId, COUNTER_OPTIONS)).toBe(kind);
-  });
-
-  it('accepts resolved spirit and adversary objects', () => {
-    expect(canCounter(A, ADV_A, COUNTER_OPTIONS)).toBe('exact-pair');
-    expect(canCounter(B, ADV_A, COUNTER_OPTIONS)).toBe('overlap');
-  });
-
-  it('is deterministic: the same inputs always resolve to the same match', () => {
-    const first = resolveCounter('b', 'adv-a', COUNTER_OPTIONS);
-    const second = resolveCounter('b', 'adv-a', COUNTER_OPTIONS);
-    expect(second).toEqual(first);
-  });
-});
-
-describe('TheRisingRules — counter victory points (AC2)', () => {
-  it('awards player VP scaled by the adversary strength for an overlap', () => {
-    const resolution = resolveCounter('b', 'adv-a', COUNTER_OPTIONS);
-    expect(resolution.kind).toBe('overlap');
-    expect(resolution.correct).toBe(true);
-    expect(resolution.strength).toBe(3);
-    expect(resolution.playerVp).toBe(3 * PLAYER_VP_PER_STRENGTH);
-    expect(resolution.pairBonus).toBe(0);
-    expect(resolution.adversaryVp).toBe(0);
-    expect(resolution.strengthensAdversary).toBe(false);
-  });
-
-  it('adds the named pair bonus for an exact-pair counter', () => {
-    const resolution = resolveCounter('a', 'adv-a', COUNTER_OPTIONS);
-    expect(resolution.kind).toBe('exact-pair');
-    expect(resolution.correct).toBe(true);
-    expect(resolution.pairBonus).toBe(PAIR_COUNTER_BONUS);
-    expect(resolution.playerVp).toBe(3 * PLAYER_VP_PER_STRENGTH + PAIR_COUNTER_BONUS);
-    expect(resolution.adversaryVp).toBe(0);
-  });
-
-  it('awards the adversary VP equal to strength on a wrong play', () => {
-    const resolution = resolveCounter('c', 'adv-a', COUNTER_OPTIONS);
-    expect(resolution.kind).toBe('no-match');
-    expect(resolution.correct).toBe(false);
-    expect(resolution.playerVp).toBe(0);
-    expect(resolution.pairBonus).toBe(0);
-    expect(resolution.adversaryVp).toBe(3 * ADVERSARY_VP_PER_STRENGTH);
-    expect(resolution.strengthensAdversary).toBe(true);
-  });
-
-  it('resolves unknown ids to a no-match with no VP change', () => {
-    for (const resolution of [
-      resolveCounter('unknown', 'adv-a', COUNTER_OPTIONS),
-      resolveCounter('a', 'unknown-adversary', COUNTER_OPTIONS),
-    ]) {
-      expect(resolution.kind).toBe('no-match');
-      expect(resolution.correct).toBe(false);
-      expect(resolution.playerVp).toBe(0);
-      expect(resolution.adversaryVp).toBe(0);
-      expect(resolution.strengthensAdversary).toBe(false);
-    }
-  });
-});
-
-describe('TheRisingRules — applying a counter (AC3)', () => {
-  function handState(spiritIds: string[], overrides: Partial<RisingState> = {}): RisingState {
-    const base = createInitialState({ roster: ROSTER });
-    return { ...base, hand: spiritIds, spiritRow: [], ...overrides };
-  }
-
-  it('spends a correct counter, returning the player VP delta', () => {
-    const state = handState(['a']);
-    const { state: next, result, resolution } = applyCounter(state, 'a', 'adv-a', COUNTER_OPTIONS);
+  it('resolves a face-off when an adversary sits at the slot and removes the loser', () => {
+    const state = playState(['b'], {
+      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
+    });
+    const { state: next, result, faceOff } = applyPlay(state, B, 1, ROSTER, DECK);
     expect(result.legal).toBe(true);
-    expect(resolution.kind).toBe('exact-pair');
-    expect(resolution.playerVp).toBe(3 * PLAYER_VP_PER_STRENGTH + PAIR_COUNTER_BONUS);
-    expect(next.hand).toEqual([]);
-    expect(next.cloudedSpiritIds).toEqual([]);
+    expect(faceOff?.playerWon).toBe(true);
+    // The losing adversary is removed from its timeline; the player scores its strength.
+    expect(next.adversaryTimeline).toEqual([]);
+    expect(next.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(next.lastFaceOff?.direction).toBe('player-play');
+    expect(next.lastFaceOff?.playerWon).toBe(true);
   });
 
-  it('discards a wrong play to the Clouded pile and awards the adversary VP', () => {
-    const state = handState(['c']);
-    const { state: next, result, resolution } = applyCounter(state, 'c', 'adv-a', COUNTER_OPTIONS);
+  it('removes the player card from the timeline when the player loses', () => {
+    const state = playState(['a'], {
+      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 3 }],
+    });
+    // A (1) at slot 3 (wrong era, +0) vs ADV_A (3) → adversary wins.
+    const { state: next, result, faceOff } = applyPlay(state, A, 3, ROSTER, DECK);
     expect(result.legal).toBe(true);
-    expect(resolution.kind).toBe('no-match');
-    expect(resolution.adversaryVp).toBe(3 * ADVERSARY_VP_PER_STRENGTH);
-    expect(resolution.strengthensAdversary).toBe(true);
-    expect(next.hand).toEqual([]);
-    expect(next.cloudedSpiritIds).toEqual(['c']);
+    expect(faceOff?.playerWon).toBe(false);
+    expect(next.timeline).toEqual([]);
+    expect(next.placedSpiritIds).toEqual([]);
+    expect(next.adversaryVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+    expect(next.lastFaceOff?.loserRemoved).toBe('player');
   });
 
-  it('leaves the state untouched when the ids are unknown', () => {
-    const state = handState(['a']);
-    const unknownSpirit = applyCounter(state, 'nobody', 'adv-a', COUNTER_OPTIONS);
-    expect(unknownSpirit.result.legal).toBe(false);
-    expect(unknownSpirit.state).toBe(state);
-    const unknownAdversary = applyCounter(state, 'a', 'no-such-adversary', COUNTER_OPTIONS);
-    expect(unknownAdversary.result.legal).toBe(false);
-    expect(unknownAdversary.state).toBe(state);
+  it('awards Insight alongside a face-off outcome', () => {
+    const state = playState(['b'], {
+      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
+    });
+    const { state: next, score } = applyPlay(state, B, 1, ROSTER, DECK);
+    expect(score?.total).toBeGreaterThan(0);
+    expect(next.insight).toBe(score?.total ?? 0);
   });
 
-  it('cannot replay a spent spirit', () => {
-    const state = handState(['a']);
-    const first = applyCounter(state, 'a', 'adv-a', COUNTER_OPTIONS);
-    expect(first.result.legal).toBe(true);
-    const replay = applyCounter(first.state, 'a', 'adv-a', COUNTER_OPTIONS);
+  it('leaves the state untouched on an illegal play', () => {
+    const state = playState(['a']);
+    const occupied = applyPlay(state, A, 1, ROSTER); // slot 1 occupied by nothing → legal; use duplicate
+    expect(occupied.result.legal).toBe(true);
+    const replay = applyPlay(occupied.state, A, 1, ROSTER); // A is no longer in hand
     expect(replay.result.legal).toBe(false);
-    expect(replay.state).toBe(first.state);
+    expect(replay.state).toBe(occupied.state);
   });
 
-  it('cannot replay a discarded spirit', () => {
-    const state = handState(['c']);
-    const first = applyCounter(state, 'c', 'adv-a', COUNTER_OPTIONS);
-    const replay = applyCounter(first.state, 'c', 'adv-a', COUNTER_OPTIONS);
-    expect(replay.result.legal).toBe(false);
-    expect(replay.state).toBe(first.state);
-  });
-
-  it('removes a spirit spent on a weak adversary from later use', () => {
-    const state = handState(['b']);
-    const spent = applyCounter(state, 'b', 'adv-b', COUNTER_OPTIONS);
-    expect(spent.result.legal).toBe(true);
-    expect(canPlaceFromHand(spent.state, 'b', undefined, ROSTER).legal).toBe(false);
-    expect(applyCounter(spent.state, 'b', 'adv-b', COUNTER_OPTIONS).result.legal).toBe(false);
+  it('awards the era bonus through a full era sub-sequence', () => {
+    const state = playState(['c'], {
+      timeline: [entry(A, 0), entry(B, 1)],
+      placedSpiritIds: ['a', 'b'],
+    });
+    const { state: next, score } = applyPlay(state, C, 2, ROSTER);
+    expect(score?.eraBonus).toBe(ERA_COMPLETION_BONUS);
+    expect(score?.total).toBe(BASE_PLACEMENT_INSIGHT + ERA_COMPLETION_BONUS);
+    expect(next.insight).toBe(score?.total ?? 0);
   });
 });
+
+// ── Victory-point race outcome (retained) ───────────────────
 
 describe('TheRisingRules — victory-point race outcome (AC4)', () => {
   it('stays in progress before the clock reaches 1916', () => {
@@ -464,18 +333,18 @@ describe('TheRisingRules — victory-point race outcome (AC4)', () => {
 // ── Timeline completion predicate (retained; no longer decides the outcome) ──
 
 describe('TheRisingRules — timeline completion (retained)', () => {
-  const fullTimeline = [entry(A), entry(B), entry(C), entry(D), entry(E)];
+  const fullTimeline = [entry(A, 0), entry(B, 1), entry(C, 2), entry(D, 3), entry(E, 4)];
 
-  it('is complete when every target spirit is placed in order', () => {
+  it('is complete when every target spirit is placed (free order)', () => {
     expect(isTimelineComplete(stateWithTimeline(fullTimeline))).toBe(true);
   });
 
   it('is incomplete while any target spirit is unplaced', () => {
-    expect(isTimelineComplete(stateWithTimeline([entry(A)]))).toBe(false);
+    expect(isTimelineComplete(stateWithTimeline([entry(A, 0)]))).toBe(false);
   });
 
-  it('treats an unordered timeline as incomplete', () => {
-    const unordered = stateWithTimeline([entry(C), entry(A)]);
-    expect(isTimelineComplete(unordered)).toBe(false);
+  it('does not require chronological ordering anymore (free placement)', () => {
+    const outOfOrder = stateWithTimeline([entry(C, 0), entry(A, 1), entry(B, 2), entry(D, 3), entry(E, 4)]);
+    expect(isTimelineComplete(outOfOrder)).toBe(true);
   });
 });

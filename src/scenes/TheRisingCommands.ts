@@ -1,11 +1,12 @@
 /**
  * 1916: The Rising — undo/redo commands for a turn.
  *
- * Under the adversary round model the controller commits a spirit turn as a
- * single {@link PlaceSpiritCommand} — the placement itself (hand → timeline,
- * Insight awarded), which also replays the place animation. The clock is no
- * longer part of the placement: the pure `respondToAdversary` advances it once
- * when the player's response closes the round.
+ * Under the draw-or-play round model the controller commits a player play as a
+ * single {@link PlaceSpiritCommand} — the play itself (hand → timeline,
+ * placement Insight, any face-off resolution and the victory-point deltas),
+ * which also replays the place animation. The clock is no longer part of the
+ * placement: the pure adversary round close (`endAdversaryRound`) advances it
+ * once when the round completes.
  *
  * {@link AdvanceClockCommand} remains a reusable, reversible HUD-only clock
  * step (applied through a HUD-only refresh so an in-flight placement animation

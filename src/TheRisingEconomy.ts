@@ -1,16 +1,19 @@
 /**
- * 1916: The Rising — the Memory economy and the Conversation mechanic.
+ * 1916: The Rising — the Memory economy, the draw action and the Conversation
+ * mechanic.
  *
  * This module is deliberately renderer-free and deterministic. It sits between
  * the pure state machine ({@link ./TheRisingState}) and the content roster
  * ({@link ./TheRisingContent}), and answers two questions:
  *
- * 1. **Economy** — may the player spend Memory to meet a spirit? Meeting costs
- *    a fixed amount; the affordability check is enforced through an
- *    {@link EconomyLedger} with a zero floor, so an unaffordable meet is
- *    rejected with a structured {@link LegalityResult} and leaves the state
- *    untouched.
- * 2. **Conversation** — which questions does a spirit offer, and what
+ * 1. **Economy — the draw action** — may the player spend Memory to draw the
+ *    front card of the spirit draw deck? Drawing is the current meet path
+ *    (RISE-0MV75X0CS0059QL1 Q4): spend Memory, open the conversation, earn
+ *    Insight from the testimony, and the card lands in hand for a later play.
+ *    The affordability check is enforced through an {@link EconomyLedger} with
+ *    a zero floor, so an unaffordable draw is rejected with a structured
+ *    {@link LegalityResult} and leaves the state untouched.
+ * 2. **Conversation** — which questions does a drawn spirit offer, and what
  *    testimony does the chosen question yield? The 2–3 questions are the
  *    spirit's testimonies presented in an order derived from the session seed
  *    and the spirit id, so the same seed and the same chosen index always
@@ -33,8 +36,14 @@ import {
 import { ROSTER, seedToNumber, type Roster, type Spirit, type Testimony } from './TheRisingContent';
 import { transition, type RisingState } from './TheRisingState';
 
-/** The fixed Memory cost of meeting one spirit. */
+/**
+ * The fixed Memory cost of drawing one card (the named `SPIRIT_MEET_MEMORY_COST`
+ * balance point is retained for the clock's round-cadence derivation).
+ */
 export const SPIRIT_MEET_MEMORY_COST = 1;
+
+/** The fixed Memory cost of a draw, mirroring {@link SPIRIT_MEET_MEMORY_COST}. */
+export const SPIRIT_DRAW_MEMORY_COST = SPIRIT_MEET_MEMORY_COST;
 
 /** Insight awarded for choosing a testimony during a conversation. */
 export const CONVERSATION_INSIGHT = 1;
@@ -49,8 +58,8 @@ export const CONVERSATION_MIN_OPTIONS = 2;
 export interface EconomyOptions {
   /** The roster to resolve spirits against (defaults to {@link ROSTER}). */
   readonly roster?: Roster;
-  /** The Memory cost of meeting a spirit (defaults to {@link SPIRIT_MEET_MEMORY_COST}). */
-  readonly meetCost?: number;
+  /** The Memory cost of a draw (defaults to {@link SPIRIT_DRAW_MEMORY_COST}). */
+  readonly drawCost?: number;
 }
 
 /** Options accepted by the conversation helpers. */
@@ -63,19 +72,9 @@ export interface ConversationOptions {
   readonly insight?: number;
 }
 
-/** The outcome of holding a met spirit in hand instead of placing it. */
-export interface HoldResult {
-  /** The next state (unchanged when the hold is rejected). */
-  readonly state: RisingState;
-  /** Whether the hold was accepted. */
-  readonly result: LegalityResult;
-  /** The spirit held in hand, or `null` when the hold was rejected. */
-  readonly spiritId: string | null;
-}
-
-/** The resolved Memory cost for an economy operation. */
-export function meetCostOf(options: EconomyOptions = {}): number {
-  return options.meetCost ?? SPIRIT_MEET_MEMORY_COST;
+/** The resolved Memory cost for a draw. */
+export function drawCostOf(options: EconomyOptions = {}): number {
+  return options.drawCost ?? SPIRIT_DRAW_MEMORY_COST;
 }
 
 function resolveSpirit(spiritOrId: Spirit | string, roster: Roster): Spirit | undefined {
@@ -84,36 +83,31 @@ function resolveSpirit(spiritOrId: Spirit | string, roster: Roster): Spirit | un
     : spiritOrId;
 }
 
-// ── Memory economy ──────────────────────────────────────────
+// ── Memory economy: the draw ────────────────────────────────
 
 /**
- * Whether the player may spend Memory to meet `spiritOrId`.
+ * Whether the player may spend Memory to draw the front card of the deck.
  *
  * Enforced via an {@link EconomyLedger} whose coins floor is zero, so the check
  * is the same mechanism that guards every other engine economy.
  */
-export function canMeetSpirit(
+export function canDrawCard(
   state: RisingState,
-  spiritOrId: Spirit | string,
   options: EconomyOptions = {},
 ): LegalityResult {
-  const roster = options.roster ?? ROSTER;
-  const cost = meetCostOf(options);
-  const spirit = resolveSpirit(spiritOrId, roster);
-  if (!spirit) {
-    return illegalAction(`Unknown spirit "${String(spiritOrId)}".`);
-  }
+  const cost = drawCostOf(options);
   if (state.phase !== 'idle') {
-    return illegalAction(`Cannot meet a spirit while in phase "${state.phase}".`);
+    return illegalAction(`Cannot draw a card while in phase "${state.phase}".`);
   }
-  if (!state.spiritRow.includes(spirit.id)) {
-    return illegalAction(`${spirit.name} is not available in the Spirit Row.`);
+  const [nextSpiritId] = state.drawDeck;
+  if (nextSpiritId === undefined) {
+    return illegalAction('The draw deck is empty.');
   }
-  if (state.hand.includes(spirit.id)) {
-    return illegalAction(`${spirit.name} has already been met.`);
+  if (state.hand.includes(nextSpiritId)) {
+    return illegalAction(`${nextSpiritId} has already been drawn.`);
   }
-  if (state.timeline.some((entry) => entry.spiritId === spirit.id)) {
-    return illegalAction(`${spirit.name} is already on the timeline.`);
+  if (state.timeline.some((entry) => entry.spiritId === nextSpiritId)) {
+    return illegalAction(`${nextSpiritId} is already on the timeline.`);
   }
   const ledger = createEconomyLedger({
     coins: state.memory,
@@ -121,49 +115,51 @@ export function canMeetSpirit(
   });
   if (!ledger.canApply({ coins: -cost })) {
     return illegalAction(
-      `Not enough Memory to meet ${spirit.name}: ${state.memory} remaining, ${cost} required.`,
+      `Not enough Memory to draw: ${state.memory} remaining, ${cost} required.`,
     );
   }
   return legalAction();
 }
 
-/** The outcome of attempting to meet (and pay for) a spirit. */
-export interface MeetResult {
-  /** The next state (unchanged when the meet is rejected). */
+/** The outcome of attempting to draw (and pay for) the front card. */
+export interface DrawResult {
+  /** The next state (unchanged when the draw is rejected). */
   readonly state: RisingState;
-  /** Whether the meet was accepted. */
+  /** Whether the draw was accepted. */
   readonly result: LegalityResult;
   /** The Memory cost that applied (or would have applied). */
   readonly cost: number;
-  /** The resolved spirit, or `null` when the id was unknown. */
+  /** The spirit drawn, or `null` when the deck is empty or the draw was rejected. */
   readonly spirit: Spirit | null;
 }
 
 /**
- * Spend Memory to meet a spirit.
+ * Spend Memory to draw the front card of the draw deck.
  *
- * A legal meet deducts {@link EconomyOptions.meetCost} from the state's Memory
- * and drives the state machine into the `meeting` phase. An illegal meet (wrong
- * phase, unavailable spirit, insufficient Memory) leaves the state untouched.
+ * A legal draw deducts the draw cost from the state's Memory and drives the
+ * state machine into the `meeting` phase with the drawn card active, so the
+ * conversation can open. An illegal draw (wrong phase, empty deck,
+ * insufficient Memory) leaves the state untouched.
  */
-export function meetSpirit(
+export function drawCard(
   state: RisingState,
-  spiritOrId: Spirit | string,
   options: EconomyOptions = {},
-): MeetResult {
-  const cost = meetCostOf(options);
+): DrawResult {
+  const cost = drawCostOf(options);
   const roster = options.roster ?? ROSTER;
-  const spirit = resolveSpirit(spiritOrId, roster) ?? null;
-  const legality = canMeetSpirit(state, spiritOrId, options);
+  const [nextSpiritId] = state.drawDeck;
+  const spirit =
+    nextSpiritId === undefined ? null : resolveSpirit(nextSpiritId, roster) ?? null;
+  const legality = canDrawCard(state, options);
   if (!legality.legal) {
     return { state, result: legality, cost, spirit };
   }
-  const met = transition(state, { type: 'meet', spiritId: spirit!.id });
-  if (!met.result.legal) {
-    return { state, result: met.result, cost, spirit };
+  const drawn = transition(state, { type: 'draw' });
+  if (!drawn.result.legal) {
+    return { state, result: drawn.result, cost, spirit };
   }
   return {
-    state: { ...met.state, memory: met.state.memory - cost },
+    state: { ...drawn.state, memory: drawn.state.memory - cost },
     result: legalAction(),
     cost,
     spirit,
@@ -272,11 +268,12 @@ function rejectedChoice(state: RisingState, optionIndex: number): TestimonyChoic
 }
 
 /**
- * Choose one of a spirit's offered questions.
+ * Choose one of a drawn spirit's offered questions.
  *
  * A legal choice records the underlying testimony index on the state machine,
- * advances to the `placing` phase and awards {@link CONVERSATION_INSIGHT}. The
- * same state seed and the same presented index always yield the same testimony.
+ * settles the draw (the card enters the hand and the turn ends) and awards
+ * {@link CONVERSATION_INSIGHT}. The same state seed and the same presented
+ * index always yield the same testimony.
  */
 export function chooseTestimony(
   state: RisingState,
@@ -322,28 +319,5 @@ export function chooseTestimony(
     optionIndex,
     testimonyIndex: option.testimonyIndex,
     insightAwarded: insight,
-  };
-}
-
-// ── Holding ─────────────────────────────────────────────────
-
-/**
- * Hold the met spirit in hand instead of placing it.
- *
- * A legal hold keeps the spirit in `hand` (so it stays available to counter a
- * later adversary), leaves the timeline and Insight untouched, and settles the
- * spirit turn to `idle` with the active spirit and testimony cleared. The
- * Memory already spent on the meet is not refunded. An illegal hold (wrong
- * phase, or no spirit being met) leaves the state untouched.
- *
- * This is a thin, pure wrapper over the `hold-spirit` transition, mirroring
- * {@link meetSpirit} and {@link chooseTestimony}.
- */
-export function holdSpirit(state: RisingState): HoldResult {
-  const held = transition(state, { type: 'hold-spirit' });
-  return {
-    state: held.state,
-    result: held.result,
-    spiritId: held.result.legal ? state.activeSpiritId : null,
   };
 }
