@@ -63,6 +63,43 @@ export const PLACEMENT_BONUS_NONE = 0;
 /** Victory points the winning side scores per point of the loser's strength. */
 export const FACE_OFF_VP_PER_STRENGTH = 1;
 
+// ── Pure timeline helpers (informational) ──────────────────
+
+/**
+ * Informational: whether a timeline is ordered by slot.
+ *
+ * Free placement (RISE-0MV75X0CS0059QL1) never constrains the player to
+ * chronological order, so this predicate no longer gates legality — it is
+ * retained as an informational helper describing the slot-sorted display
+ * order the renderer keeps the timeline in.
+ */
+export function isTimelineOrdered(timeline: readonly SpiritPlacement[]): boolean {
+  for (let index = 1; index < timeline.length; index += 1) {
+    if (timeline[index - 1].slotIndex > timeline[index].slotIndex) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Informational: the chronological insertion position for a spirit's year.
+ *
+ * Retained as an informational helper for the canonical layout (the era
+ * `spiritIds` order) and for tools that compare against a chronologically
+ * sorted display. Free placement never constrains the player to this value.
+ */
+export function resolvePlacementSlot(
+  timeline: readonly SpiritPlacement[],
+  year: number,
+): number {
+  let index = 0;
+  while (index < timeline.length && timeline[index].year <= year) {
+    index += 1;
+  }
+  return index;
+}
+
 // ── Free-placement legality ─────────────────────────────────
 
 /**

@@ -25,7 +25,9 @@ import {
   evaluatePlacementBonus,
   evaluateVpOutcome,
   isTimelineComplete,
+  isTimelineOrdered,
   resolveFaceOff,
+  resolvePlacementSlot,
 } from '../../src/TheRisingRules';
 
 // ── Fixtures ────────────────────────────────────────────────
@@ -183,6 +185,20 @@ describe('TheRisingRules — free placement (AC2)', () => {
     expect(canPlaceFromHand(state, 'unknown', 0, ROSTER).legal).toBe(false);
     expect(canPlaceFromHand(state, A, -1, ROSTER).legal).toBe(false);
     expect(canPlaceFromHand(state, A, 5, ROSTER).legal).toBe(false); // canonicalSlotCount
+  });
+
+  it('retains the timeline order helpers as informational, without constraining placement', () => {
+    const ordered = [entry(A, 0), entry(B, 1)];
+    const unordered = [entry(B, 1), entry(A, 0)];
+    expect(isTimelineOrdered(ordered)).toBe(true);
+    expect(isTimelineOrdered(unordered)).toBe(false);
+    // The chronological insertion helper is informational; free placement does
+    // not consult it for legality.
+    expect(resolvePlacementSlot([], 1200)).toBe(0);
+    expect(resolvePlacementSlot(stateWithTimeline([entry(A, 0)]).timeline, 1200)).toBe(1);
+    // Placing at a non-chronological slot is still legal.
+    const state = playState(['a', 'b']);
+    expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(true);
   });
 });
 
