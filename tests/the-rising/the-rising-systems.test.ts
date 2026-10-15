@@ -467,8 +467,7 @@ describe('The Rising — help content (AC6)', () => {
     expect(values.insightTarget).toBe(DIFFICULTY_SETTINGS.hard.insightTarget);
     expect(values.startYear).toBe(RISING_START_YEAR);
     expect(allText).toContain(String(RISING_FINAL_YEAR));
-    expect(allText).toContain(String(values.exactBonus));
-    expect(allText).toContain(String(values.eraBonusTier));
+    expect(allText).toContain(String(values.meetCost));
   });
 
   it('documents the draw-or-play loop and face-offs', () => {
@@ -493,11 +492,11 @@ describe('The Rising — help content (AC6)', () => {
     expect(controls).toMatch(/adds the card to your hand/i);
   });
 
-  it('documents the placement bonus tiers in the Controls', () => {
+  it('documents free placement and retires the canonical bonus tiers', () => {
     const controls = buildRisingHelpSections().find((section) => section.heading === 'Controls')?.body ?? '';
-    expect(controls).toMatch(/\+2 placement bonus/i);
-    expect(controls).toMatch(/\+1/);
-    expect(controls).toMatch(/wrong era/);
+    expect(controls).toMatch(/free/i);
+    expect(controls).not.toMatch(/\+2 placement bonus/i);
+    expect(controls).not.toMatch(/wrong era/i);
   });
 
   it('documents auto-save and the resume prompt', () => {

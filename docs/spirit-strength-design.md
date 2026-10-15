@@ -1,19 +1,21 @@
-# Spirit strength values and the canonical layout
+# Spirit strength values (canonical layout retired)
 
 Part of the core-loop redesign (RISE-0MV75X0CS0059QL1). This document records
-the authored spirit strength values (1–3, mirroring the adversary scale) and
-the canonical-layout derivation used by the placement bonus tiers, in UK
-English, so content authors can tune the battle model with a named, single
-source of truth.
+in UK English the authored spirit strength values (1–3, mirroring the
+adversary scale), which are kept unchanged by the confirmed design. It also
+records that the canonical-layout derivation and its placement bonus tiers are
+**retired**: the shared 5-slot board has no canonical position model, and
+face-offs compare card strength (with the confirmed chronological +1 bonus
+evaluated per board against death dates).
 
 ## Strength values (1–3)
 
 Each spirit carries an explicit `strength` in the validated range 1–3
 (`MIN_SPIRIT_STRENGTH`–`MAX_SPIRIT_STRENGTH` in `src/TheRisingContent.ts`).
-The values are chosen so that face-offs are *non-trivial* — the placement
-bonus must meaningfully change who wins at a shared position — while a card
-placed in its exact canonical slot can still be beaten by a stronger
-adversary or a strong rival.
+The values are authored so that face-offs are *non-trivial* — a strong card
+can still be beaten by a stronger adversary or a strong rival, and the
+confirmed +1 chronological bonus can reward a well-ordered run next to raw
+strength.
 
 | Era | Spirit | Strength | Rationale |
 |-----|--------|----------|-----------|
@@ -40,24 +42,20 @@ adversary or a strong rival.
 | road-to-the-rising | Constance Markievicz | 2 | Second-in-command at St Stephen's Green |
 | road-to-the-rising | Patrick Pearse | 3 | The Rising's declared voice and leader |
 
-The 22-spirit roster and 7-era structure are unchanged by this addition: only
-the `strength` field and its 1–3 validation were added to the content contract.
+The 22-spirit roster and 7-era structure are unchanged: only the `strength`
+field and its 1–3 validation were added to the content contract.
 `validateRoster` emits `invalid-spirit-strength` when a value falls outside the
-range.
+range. The death year of every spirit and adversary is its `dateRange.to` and
+is exposed by the `deathYear` helper (`src/TheRisingContent.ts`), which feeds
+`BoardCard.deathYear` so the confirmed chronological +1 bonus and the
+death-date clock operate on the authored dates.
 
-## Canonical layout derivation
+## Canonical layout (retired)
 
-The canonical layout is derived entirely from the era chapters' `spiritIds`
-order (`src/TheRisingContent.ts` → `buildCanonicalLayout`): the era chapters
-are concatenated in order and each spirit is assigned the index of its position
-in that combined list. The era ('epoch') boundaries are the era chapter
-boundaries exactly as authored.
-
-The placement bonus tiers compare a played card's slot to this layout:
-
-- exact canonical slot → **+2** (`PLACEMENT_BONUS_EXACT`);
-- correct era, wrong position within the era → **+1** (`PLACEMENT_BONUS_ERA`);
-- wrong era → **+0** (`PLACEMENT_BONUS_NONE`).
-
-Because the layout is derived from the authored roster, an era restructure is a
-content change, not a rules change.
+The canonical-layout machinery (`buildCanonicalLayout`, `canonicalSlotCount`,
+era-of-slot) and the +2/+1/+0 placement bonus tiers of the original design are
+**removed**. Under the confirmed shared 5-slot board there is no canonical
+position per spirit: placement is free, and at face-off a card compares its
+base strength (the chronological +1 is evaluated per board against the board
+cards' death dates). An era restructure therefore no longer changes any rules
+behaviour — the era chapters remain an authored content grouping only.

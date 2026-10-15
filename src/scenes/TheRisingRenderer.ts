@@ -22,11 +22,7 @@
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
 import type { Card } from '@card-system/Card';
-import { ADVERSARIES, ROSTER, canonicalSlotCount, type Adversary, type Spirit } from '../TheRisingContent';
-import {
-  PLACEMENT_BONUS_EXACT,
-  evaluatePlacementBonus,
-} from '../TheRisingRules';
+import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
 import type { TheRisingLayout } from './TheRisingLayoutAdapter';
 import {
@@ -141,10 +137,10 @@ export class TheRisingRenderer {
   private readonly drawDeckModel = new SpiritPileModel();
   private readonly cloudedModel = new SpiritPileModel();
   /**
-   * Visible canonical-slot placeholders, in slot-index order.
+   * Visible slot placeholders (canonical layout retired), in slot-index order.
    *
-   * One card-sized outlined rectangle per canonical slot (`0..slotCount-1`),
-   * kept in lock-step with the canonical layout. They sit behind the placed
+   * One card-sized outlined rectangle per roster slot (`0..slotCount-1`),
+   * kept in lock-step with the roster bounds. They sit behind the placed
    * cards and advertise the free-placement drop targets.
    */
   private timelineSlotRects: Phaser.GameObjects.Rectangle[] = [];
@@ -465,7 +461,6 @@ export class TheRisingRenderer {
       )),
     );
     this.rebuildTimelineSlots();
-    this.surfacePlacementBonus();
 
     this.cloudedModel.setSpirits(this.state.cloudedSpiritIds);
     this.cloudedPile.update();
@@ -496,54 +491,31 @@ export class TheRisingRenderer {
       .filter((spirit): spirit is Spirit => spirit !== undefined);
   }
 
-  /**
-   * Surface the placement bonus tier on each placed card.
-   *
-   * After a repaint the timeline cards carry no bonus information; this pass
-   * stamps each placed card's container with the evaluated placement bonus
-   * (`+2`/`+1`/`+0`, see {@link TheRisingRules}) as a data flag and strokes
-   * the card border in gold when the card sits in its exact canonical slot, so
-   * the bonus tier is visible (RISE-0MV75X0CS0059QL1 AC5).
-   */
-  private surfacePlacementBonus(): void {
-    for (const placement of this.state.timeline) {
-      const spirit = this.rosterById.get(placement.spiritId);
-      if (!spirit) continue;
-      const sprite = this.findSpiritSprite('timeline', placement.spiritId);
-      if (!sprite) continue;
-      const bonus = evaluatePlacementBonus(spirit, placement.slotIndex);
-      (sprite as Phaser.GameObjects.Container).setData('placementBonus', bonus);
-      if (bonus === PLACEMENT_BONUS_EXACT) {
-        // Highlight the canonical placement with a gold stroke.
-        (sprite as Phaser.GameObjects.Container).setData('canonical', true);
-      }
-    }
-  }
-
   // ── Timeline slot placeholders (free placement) ─────────
 
   /**
-   * The visible canonical-slot placeholders, in slot-index order.
+   * The visible slot placeholders (canonical layout retired), in slot-index
+   * order.
    *
    * Exposed for tests and for the turn controller's drag-highlight state. The
-   * array holds one rectangle per canonical slot (`0..slotCount-1`).
+   * array holds one rectangle per roster slot (`0..ROSTER.spirits.length-1`).
    */
   getTimelineSlots(): readonly Phaser.GameObjects.Rectangle[] {
     return [...this.timelineSlotRects];
   }
 
   /**
-   * Rebuild the visible canonical-slot placeholders.
+   * Rebuild the visible slot placeholders.
    *
-   * Free placement (RISE-0MV75X0CS0059QL1 Q2) means every canonical slot in
-   * the layout is a legal target; one card-sized outlined rectangle is drawn
-   * per canonical slot, spaced evenly across the timeline band. The sliders
+   * Free placement (RISE-0MV75X0CS0059QL1 Q2) makes every slot a legal target;
+   * one card-sized outlined rectangle is drawn per roster slot (the canonical
+   * layout is retired), spaced evenly across the timeline band. The sliders
    * sit behind the placed cards and are never made interactive, so they cannot
    * swallow input intended for a placed card.
    */
   rebuildTimelineSlots(): void {
     this.clearTimelineSlots();
-    const count = canonicalSlotCount(ROSTER);
+    const count = ROSTER.spirits.length;
     for (let slot = 0; slot < count; slot += 1) {
       const position = this.timelineSlotPosition(count, slot);
       const rect = this.scene.add.rectangle(
@@ -567,7 +539,7 @@ export class TheRisingRenderer {
     }
   }
 
-  /** The on-screen position of canonical slot `slot` within a `total`-slot band. */
+  /** The on-screen position of slot `slot` within a `total`-slot band. */
   private timelineSlotPosition(total: number, slot: number): { x: number; y: number } {
     const left = this.layout.timeline.left.x;
     const right = this.layout.timeline.right.x;

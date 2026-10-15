@@ -6,12 +6,12 @@
  * from {@link ./TheRisingState} with the content roster to answer:
  *
  * 1. **Legality** — may a spirit be played from hand to a timeline slot?
- *    Placement is **free**: any slot in the canonical layout is legal as long
+ *    Placement is **free**: any slot in the roster's bounds is legal as long
  *    as a player card does not already occupy it (the chronological-order
  *    constraint is retired, RISE-0MV75X0CS0059QL1).
- * 2. **Placement bonus** — how correct is a placement against the canonical
- *    timeline layout? Exact canonical slot **+2**, correct era but wrong slot
- *    **+1**, wrong era **+0**.
+ * 2. **Placement bonus** — the canonical +2/+1/+0 layout bonus is **retired**;
+ *    face-offs compare raw strength (the confirmed +1 chronological bonus is
+ *    evaluated per-board against the shared 5-slot board, below).
  * 3. **Face-offs** — when a card is placed at a position the opposing side
  *    occupies (in either direction), the two cards battle by total strength
  *    (strength plus the placement bonus for the player). The higher total
@@ -30,7 +30,7 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
   ROSTER,
-  buildCanonicalLayout,
+  deathYear,
   type Adversary,
   type AdversaryDeck,
   type Roster,
@@ -51,15 +51,6 @@ export const BASE_PLACEMENT_INSIGHT = 2;
 
 /** Bonus Insight awarded when a placement completes an era sub-sequence. */
 export const ERA_COMPLETION_BONUS = 5;
-
-/** Placement bonus for a card in its exact canonical slot. */
-export const PLACEMENT_BONUS_EXACT = 2;
-
-/** Placement bonus for a card in the correct era but a wrong slot. */
-export const PLACEMENT_BONUS_ERA = 1;
-
-/** Placement bonus for a card in the wrong era. */
-export const PLACEMENT_BONUS_NONE = 0;
 
 /** Victory points the winning side scores per point of the loser's strength. */
 export const FACE_OFF_VP_PER_STRENGTH = 1;
@@ -86,9 +77,9 @@ export function isTimelineOrdered(timeline: readonly SpiritPlacement[]): boolean
 /**
  * Informational: the chronological insertion position for a spirit's year.
  *
- * Retained as an informational helper for the canonical layout (the era
- * `spiritIds` order) and for tools that compare against a chronologically
- * sorted display. Free placement never constrains the player to this value.
+ * Retained as an informational helper for tools that compare against a
+ * chronologically sorted display. Free placement never constrains the player
+ * to this value.
  */
 export function resolvePlacementSlot(
   timeline: readonly SpiritPlacement[],
@@ -150,67 +141,6 @@ export function isSlotFreeForPlayer(
   return !timeline.some((entry) => entry.slotIndex === slotIndex);
 }
 
-// ── Placement bonus ─────────────────────────────────────────
-
-/**
- * The placement bonus tier for a spirit at a timeline slot.
- *
- * Exact canonical slot → {@link PLACEMENT_BONUS_EXACT}; correct era but wrong
- * position within the era → {@link PLACEMENT_BONUS_ERA}; wrong era →
- * {@link PLACEMENT_BONUS_NONE}. The canonical layout is derived from the era
- * chapters' `spiritIds` order via {@link buildCanonicalLayout}.
- *
- * Pure and deterministic.
- */
-export function evaluatePlacementBonus(
-  spiritOrId: Spirit | string,
-  slotIndex: number,
-  roster: Roster = ROSTER,
-): 0 | 1 | 2 {
-  const spirit =
-    typeof spiritOrId === 'string'
-      ? roster.spirits.find((candidate) => candidate.id === spiritOrId)
-      : spiritOrId;
-  if (!spirit) {
-    return PLACEMENT_BONUS_NONE;
-  }
-  const layout = buildCanonicalLayout(roster);
-  const canonical = layout[spirit.id];
-  if (!canonical) {
-    return PLACEMENT_BONUS_NONE;
-  }
-  if (canonical.index === slotIndex) {
-    return PLACEMENT_BONUS_EXACT;
-  }
-  const slotEra = eraOfSlot(slotIndex, roster);
-  if (slotEra !== null && slotEra === spirit.eraId) {
-    return PLACEMENT_BONUS_ERA;
-  }
-  return PLACEMENT_BONUS_NONE;
-}
-
-/** The era chapter that owns a canonical slot, or `null` for an out-of-range slot. */
-function eraOfSlot(
-  slotIndex: number,
-  roster: Roster,
-): string | null {
-  if (!Number.isInteger(slotIndex) || slotIndex < 0) {
-    return null;
-  }
-  // Walk the era spiritIds in order; the era that contains the slot index owns
-  // it. The layout map is fastest for known spirits; this walk handles slots
-  // with no spirit assigned yet.
-  let cursor = 0;
-  for (const era of roster.eras) {
-    const next = cursor + era.spiritIds.length;
-    if (slotIndex >= cursor && slotIndex < next) {
-      return era.id;
-    }
-    cursor = next;
-  }
-  return null;
-}
-
 // ── Face-offs ───────────────────────────────────────────────
 
 /** The outcome of a single timeline face-off. */
@@ -223,7 +153,9 @@ export interface FaceOffResolution {
   readonly adversaryId: string;
   /** The player's base strength. */
   readonly spiritStrength: number;
-  /** The placement bonus applied to the player's strength. */
+  /** The placement bonus applied to the player's strength (always 0 — the
+   * canonical bonus is retired; the confirmed +1 chronological bonus is
+   * evaluated per-board via {@link evaluateChronologicalBonus}). */
   readonly placementBonus: number;
   /** The player's total strength (strength + bonus). */
   readonly playerTotal: number;
@@ -240,11 +172,13 @@ export interface FaceOffResolution {
 }
 
 /**
- * Resolve a face-off between a player spirit (with its placement bonus) and an
- * adversary at the same timeline slot.
+ * Resolve a face-off between a player spirit and an adversary at the same
+ * timeline slot.
  *
- * Pure and deterministic: the higher total strength wins (`strength + bonus`
- * vs the adversary's strength); the loser is removed from the timeline; the
+ * Pure and deterministic: the higher total strength wins (`spirit.strength`
+ * vs the adversary's strength — the canonical +2/+1/+0 placement bonus is
+ * retired, RISE-0MV75X0CS0059QL1; the confirmed +1 chronological bonus is
+ * evaluated at board resolution); the loser is removed from the timeline; the
  * winner's side scores the loser's strength in victory points
  * (`strength × {@link FACE_OFF_VP_PER_STRENGTH}`); a tie is a player win.
  */
@@ -269,7 +203,10 @@ export function resolveFaceOff(
   const adversaryId = adversary?.id ?? String(adversaryOrId);
   const spiritStrength = spirit?.strength ?? 0;
   const adversaryStrength = adversary?.strength ?? 0;
-  const placementBonus = spirit ? evaluatePlacementBonus(spirit, slotIndex, roster) : 0;
+  // Raw strength: the canonical placement bonus is retired (RISE-0MV75X0CS0059QL1),
+  // so a face-off compares base strengths. The confirmed +1 chronological bonus
+  // belongs to the shared-board resolution, not to this legacy per-play path.
+  const placementBonus = 0;
   const playerTotal = spiritStrength + placementBonus;
   const adversaryTotal = adversaryStrength;
 
@@ -300,7 +237,8 @@ export interface PlayResult {
   readonly state: RisingState;
   /** Whether the play was legal. */
   readonly result: LegalityResult;
-  /** The placement bonus tier applied (+2/+1/+0), or `null` when rejected. */
+  /** The placement bonus tier applied (always `0` — the canonical +2/+1/+0
+   * tiers are retired), or `null` when rejected. */
   readonly placementBonus: number | null;
   /** The committed placement, or `null` when rejected. */
   readonly placement: SpiritPlacement | null;
@@ -370,7 +308,9 @@ export function applyPlay(
   return {
     state: insightState,
     result: legalAction(),
-    placementBonus: evaluatePlacementBonus(spirit, slotIndex, roster),
+    // The canonical placement bonus is retired; the confirmed +1 chronological
+    // bonus is board-level (RISE-0MV75X0CS0059QL1).
+    placementBonus: 0,
     placement,
     faceOff,
     score,
@@ -597,6 +537,32 @@ export interface BoardCard {
  */
 export interface LoopBoard {
   readonly cards: readonly BoardCard[];
+}
+
+/**
+ * Produce a {@link BoardCard} for a roster figure (spirit or adversary) at a
+ * board slot.
+ *
+ * The card's death year is the figure's `dateRange.to` via
+ * {@link deathYear} — the value the chronological +1 bonus and the
+ * death-date clock operate on (RISE-0MV75X0CS0059QL1; F3 AC1).
+ *
+ * @param figure    The spirit or adversary to commit to the board.
+ * @param side      Which side of the board the card sits on.
+ * @param slotIndex The board slot the card occupies.
+ */
+export function figureToBoardCard(
+  figure: Spirit | Adversary,
+  side: BoardSide,
+  slotIndex: number,
+): BoardCard {
+  return {
+    cardId: figure.id,
+    side,
+    slotIndex,
+    strength: figure.strength,
+    deathYear: deathYear(figure),
+  };
 }
 
 /** The card at `(side, slotIndex)`, or `undefined` when the slot is empty on that side. */

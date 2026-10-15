@@ -4,9 +4,9 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. Dynamic values
- * (Insight target, clock years, Memory draw cost, the placement bonus tiers and
- * the face-off victory-point constant) are interpolated from the live rules
- * constants so the help never drifts from the implementation.
+ * (Insight target, clock years, Memory draw cost and the face-off victory-point
+ * constant) are interpolated from the live rules constants so the help never
+ * drifts from the implementation.
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and
@@ -28,8 +28,6 @@ import {
   BASE_PLACEMENT_INSIGHT,
   ERA_COMPLETION_BONUS,
   FACE_OFF_VP_PER_STRENGTH,
-  PLACEMENT_BONUS_ERA,
-  PLACEMENT_BONUS_EXACT,
 } from './TheRisingRules';
 
 /** The dynamic values interpolated into the help copy. */
@@ -46,10 +44,6 @@ export interface RisingHelpValues {
   readonly baseInsight: number;
   /** Bonus Insight for completing an era. */
   readonly eraBonus: number;
-  /** The placement bonus for an exact canonical slot. */
-  readonly exactBonus: number;
-  /** The placement bonus for a correct era but wrong position. */
-  readonly eraBonusTier: number;
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
 }
@@ -75,8 +69,6 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     meetCost: SPIRIT_MEET_MEMORY_COST,
     baseInsight: BASE_PLACEMENT_INSIGHT,
     eraBonus: ERA_COMPLETION_BONUS,
-    exactBonus: PLACEMENT_BONUS_EXACT,
-    eraBonusTier: PLACEMENT_BONUS_ERA,
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
   };
 }

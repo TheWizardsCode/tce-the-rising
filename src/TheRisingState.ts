@@ -31,7 +31,6 @@ import { createSeededRng } from '@core-engine/SeededRng';
 import {
   ADVERSARIES,
   ROSTER,
-  canonicalSlotCount,
   seedToNumber,
   type AdversaryDeck,
   type Roster,
@@ -382,15 +381,20 @@ export function isSlotFree(timeline: readonly SpiritPlacement[], slotIndex: numb
 }
 
 /**
- * Whether a timeline slot is within the canonical layout's bounds.
+ * Whether a timeline slot is within the roster's bounds.
  *
- * @param roster Roster providing the canonical slot count (defaults to {@link ROSTER}).
+ * The canonical slot count is retired (RISE-0MV75X0CS0059QL1): slots are
+ * bounded by the roster's spirit count for the legacy timeline, and the
+ * fixed 5-slot shared board's bounds arrive with the confirmed state schema
+ * (F4, RISE-0MV9MDRH00005PUB).
+ *
+ * @param roster Roster providing the slot count (defaults to {@link ROSTER}).
  */
 export function isValidSlotIndex(
   slotIndex: number,
   roster: Roster = ROSTER,
 ): boolean {
-  return Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < canonicalSlotCount(roster);
+  return Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < roster.spirits.length;
 }
 
 /**

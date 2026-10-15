@@ -19,17 +19,14 @@ import {
   CHRONOLOGICAL_BONUS,
   ERA_COMPLETION_BONUS,
   FACE_OFF_VP_PER_STRENGTH,
-  PLACEMENT_BONUS_ERA,
-  PLACEMENT_BONUS_EXACT,
-  PLACEMENT_BONUS_NONE,
   advanceClockToLatestWinning,
   applyPlay,
   boardCardAt,
   canPlaceFromHand,
   evaluateChronologicalBonus,
   evaluateConfirmedMatchOutcome,
-  evaluatePlacementBonus,
   evaluateVpOutcome,
+  figureToBoardCard,
   isBoardFull,
   isConfirmedGameOver,
   isTimelineComplete,
@@ -141,33 +138,38 @@ function stateWithTimeline(timeline: SpiritPlacement[], overrides: Partial<Risin
   };
 }
 
-// ── AC2: placement bonus tiers ──────────────────────────────
+// ── AC2: death-year board cards (canonical layout retired) ──
 
-describe('TheRisingRules — placement bonus (AC2)', () => {
-  it('awards +2 for the exact canonical slot', () => {
-    expect(evaluatePlacementBonus(A, 0, ROSTER)).toBe(PLACEMENT_BONUS_EXACT);
-    expect(evaluatePlacementBonus(C, 2, ROSTER)).toBe(PLACEMENT_BONUS_EXACT);
-    expect(evaluatePlacementBonus(E, 4, ROSTER)).toBe(PLACEMENT_BONUS_EXACT);
+describe('TheRisingRules — death-year board cards (AC2)', () => {
+  it('builds a board card from a spirit with its strength and death year', () => {
+    expect(figureToBoardCard(A, 'player', 0)).toEqual({
+      cardId: 'a',
+      side: 'player',
+      slotIndex: 0,
+      strength: A.strength,
+      deathYear: A.dateRange.to,
+    });
   });
 
-  it('awards +1 for a correct era but the wrong position within it', () => {
-    // A belongs at 0; 1 and 2 are both in era-1.
-    expect(evaluatePlacementBonus(A, 1, ROSTER)).toBe(PLACEMENT_BONUS_ERA);
-    expect(evaluatePlacementBonus(A, 2, ROSTER)).toBe(PLACEMENT_BONUS_ERA);
-    expect(evaluatePlacementBonus(D, 4, ROSTER)).toBe(PLACEMENT_BONUS_ERA);
+  it('builds a board card from an adversary with its strength and death year', () => {
+    expect(figureToBoardCard(ADV_A, 'adversary', 3)).toEqual({
+      cardId: 'adv-a',
+      side: 'adversary',
+      slotIndex: 3,
+      strength: ADV_A.strength,
+      deathYear: ADV_A.dateRange.to,
+    });
   });
 
-  it('awards +0 for a wrong era', () => {
-    expect(evaluatePlacementBonus(A, 3, ROSTER)).toBe(PLACEMENT_BONUS_NONE);
-    expect(evaluatePlacementBonus(D, 0, ROSTER)).toBe(PLACEMENT_BONUS_NONE);
-    expect(evaluatePlacementBonus(E, 0, ROSTER)).toBe(PLACEMENT_BONUS_NONE);
-  });
-
-  it('resolves spirits by id and is deterministic', () => {
-    const byId = evaluatePlacementBonus('d', 3, ROSTER);
-    const byObject = evaluatePlacementBonus(D, 3, ROSTER);
-    expect(byId).toBe(byObject);
-    expect(byId).toBe(PLACEMENT_BONUS_EXACT);
+  it('feeds the chronological +1 bonus from the content death years', () => {
+    // A.to = 1140, B.to = 1240: non-decreasing left → right, so the end slot
+    // earns the +1 bonus. The bonus is derived from the board card deathYear,
+    // which the helper reads from `dateRange.to`.
+    const state: LoopBoard = {
+      cards: [figureToBoardCard(A, 'player', 0), figureToBoardCard(B, 'player', 1)],
+    };
+    expect(evaluateChronologicalBonus(state, 'player', 0)).toBe(CHRONOLOGICAL_BONUS);
+    expect(boardCardAt(state, 'player', 0)?.deathYear).toBe(A.dateRange.to);
   });
 });
 
@@ -197,7 +199,7 @@ describe('TheRisingRules — free placement (AC2)', () => {
     expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(false);
     expect(canPlaceFromHand(state, 'unknown', 0, ROSTER).legal).toBe(false);
     expect(canPlaceFromHand(state, A, -1, ROSTER).legal).toBe(false);
-    expect(canPlaceFromHand(state, A, 5, ROSTER).legal).toBe(false); // canonicalSlotCount
+    expect(canPlaceFromHand(state, A, 5, ROSTER).legal).toBe(false); // beyond the roster's slot bounds
   });
 
   it('retains the timeline order helpers as informational, without constraining placement', () => {
@@ -218,19 +220,20 @@ describe('TheRisingRules — free placement (AC2)', () => {
 // ── AC3: face-offs ──────────────────────────────────────────
 
 describe('TheRisingRules — face-off resolution (AC3)', () => {
-  it('the higher total strength wins; the winner scores the loser strength in VP', () => {
-    // B (strength 2) at its canonical slot 1 (+2) faces ADV_A (3): 4 > 3.
-    const resolution = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
-    expect(resolution.playerTotal).toBe(2 + PLACEMENT_BONUS_EXACT);
-    expect(resolution.adversaryTotal).toBe(3);
+  it('the higher strength wins; the winner scores the loser strength in VP', () => {
+    // C (strength 3) faces ADV_B (2): 3 > 2, no canonical placement bonus.
+    const resolution = resolveFaceOff(C, ADV_B, 1, FACE_OFF_OPTIONS);
+    expect(resolution.playerTotal).toBe(3);
+    expect(resolution.adversaryTotal).toBe(2);
+    expect(resolution.placementBonus).toBe(0);
     expect(resolution.playerWon).toBe(true);
     expect(resolution.loserRemoved).toBe('adversary');
-    expect(resolution.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
     expect(resolution.adversaryVp).toBe(0);
   });
 
   it('a weaker total loses the face-off and the own strength is scored', () => {
-    // A (strength 1) at slot 3 (wrong era, +0) faces ADV_A (3): 1 < 3.
+    // A (strength 1) faces ADV_A (3): 1 < 3.
     const resolution = resolveFaceOff(A, ADV_A, 3, FACE_OFF_OPTIONS);
     expect(resolution.playerTotal).toBe(1);
     expect(resolution.playerWon).toBe(false);
@@ -240,7 +243,7 @@ describe('TheRisingRules — face-off resolution (AC3)', () => {
   });
 
   it('a tie is a player win', () => {
-    // E (strength 2) at slot 0 (wrong era for E, +0) faces ADV_B (2): 2 = 2.
+    // E (strength 2) faces ADV_B (2): 2 = 2.
     const resolution = resolveFaceOff(E, ADV_B, 0, FACE_OFF_OPTIONS);
     expect(resolution.playerTotal).toBe(2);
     expect(resolution.adversaryTotal).toBe(2);
@@ -249,12 +252,12 @@ describe('TheRisingRules — face-off resolution (AC3)', () => {
     expect(resolution.playerVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
   });
 
-  it('applies the placement bonus tiers to strength', () => {
-    // C (3) faces ADV_A (3): at the canonical slot (2) → 5 > 3 wins; at a
-    // wrong-era slot (3) → 3 = 3 still a player win (tie rule).
-    expect(resolveFaceOff(C, ADV_A, 2, FACE_OFF_OPTIONS).playerWon).toBe(true);
+  it('uses raw strength: the canonical placement bonus is retired', () => {
+    // C (3) vs ADV_A (3) is a tie (player win) at every slot; no +2/+1 tier is
+    // applied — the placement bonus is always zero under the shared board.
+    expect(resolveFaceOff(C, ADV_A, 2, FACE_OFF_OPTIONS).playerTotal).toBe(3);
+    expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).placementBonus).toBe(0);
     expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).playerWon).toBe(true);
-    expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).placementBonus).toBe(PLACEMENT_BONUS_NONE);
   });
 
   it('is deterministic', () => {
@@ -281,10 +284,10 @@ describe('TheRisingRules — applyPlay', () => {
   });
 
   it('resolves a face-off when an adversary sits at the slot and removes the loser', () => {
-    const state = playState(['b'], {
+    const state = playState(['c'], {
       adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
     });
-    const { state: next, result, faceOff } = applyPlay(state, B, 1, ROSTER, DECK);
+    const { state: next, result, faceOff } = applyPlay(state, C, 1, ROSTER, DECK);
     expect(result.legal).toBe(true);
     expect(faceOff?.playerWon).toBe(true);
     // The losing adversary is removed from its timeline; the player scores its strength.
@@ -309,10 +312,10 @@ describe('TheRisingRules — applyPlay', () => {
   });
 
   it('awards Insight alongside a face-off outcome', () => {
-    const state = playState(['b'], {
+    const state = playState(['c'], {
       adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
     });
-    const { state: next, score } = applyPlay(state, B, 1, ROSTER, DECK);
+    const { state: next, score } = applyPlay(state, C, 1, ROSTER, DECK);
     expect(score?.total).toBeGreaterThan(0);
     expect(next.insight).toBe(score?.total ?? 0);
   });
@@ -382,18 +385,18 @@ describe('TheRisingRules — timeline completion (retained)', () => {
 
 describe('TheRisingRules — face-off directions (F6 AC3)', () => {
   it('records the player-initiated direction on lastFaceOff with a player win', () => {
-    const state = playState(['b'], {
+    const state = playState(['c'], {
       adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
     });
-    const { state: next, faceOff } = applyPlay(state, B, 1, ROSTER, DECK);
+    const { state: next, faceOff } = applyPlay(state, C, 1, ROSTER, DECK);
     expect(faceOff?.playerWon).toBe(true);
     expect(next.lastFaceOff?.direction).toBe('player-play');
     expect(next.lastFaceOff).toMatchObject({
-      spiritId: 'b',
+      spiritId: 'c',
       adversaryId: 'adv-a',
-      spiritStrength: 2,
-      placementBonus: PLACEMENT_BONUS_EXACT,
-      playerTotal: 4,
+      spiritStrength: 3,
+      placementBonus: 0,
+      playerTotal: 3,
       adversaryTotal: 3,
       loserRemoved: 'adversary',
       playerVp: 3 * FACE_OFF_VP_PER_STRENGTH,
@@ -415,9 +418,9 @@ describe('TheRisingRules — face-off directions (F6 AC3)', () => {
   });
 
   it('resolves an adversary-facing battle identically via the pure API (tie = player win)', () => {
-    // An adversary (3) striking a player card (2) at its canonical slot (+2):
-    // 4 vs 3 → player card wins even when the adversary initiated.
-    const resolution = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
+    // An adversary (3) striking a player card (3) at the same slot: 3 = 3, and
+    // a tie is a player win (the canonical +2 bonus is retired).
+    const resolution = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
     expect(resolution.playerWon).toBe(true);
     expect(resolution.loserRemoved).toBe('adversary');
     expect(resolution.playerVp).toBe(ADV_A.strength * FACE_OFF_VP_PER_STRENGTH);

@@ -3,7 +3,7 @@
   "sections": [
     {
       "heading": "How to Play",
-      "body": "You are a seanchaí, a keeper of memory. Meet the spirits of Irish history and face the adversary who contests the timeline from the Norman landings to the Easter Rising.\n\nYou begin with a starting hand of three spirit cards. Each round is a single decision: draw a card from the deck (costing {{meetCost}} Memory, opening a conversation that awards Insight, and adding the card to your hand) or play a card from your hand onto the timeline at any position. The adversary then plays one card of its own to a fixed, canonical position each round — if your card sits at that position, the two face off by strength."
+      "body": "You are a seanchaí, a keeper of memory. Meet the spirits of Irish history and face the adversary who contests the timeline from the Norman landings to the Easter Rising.\n\nYou begin with a starting hand of three spirit cards. Each round is a single decision: draw a card from the deck (costing {{meetCost}} Memory, opening a conversation that awards Insight, and adding the card to your hand) or play a card from your hand onto the timeline at any position. The adversary then plays one card of its own to a fixed position each round — if your card sits at that position, the two face off by strength."
     },
     {
       "heading": "Saving and Resuming",
@@ -11,23 +11,23 @@
     },
     {
       "heading": "Features",
-      "body": "Pure, deterministic game logic: free placement, the placement bonus tiers, face-offs, the Memory economy, victory points and the clock are all renderer-free and seeded, so the same seed always produces the same draw deck, conversation and adversary order.\n\nShared engine components throughout: HandView and PileView render every card row, the SLL layout document positions the board (including the draw deck, hand, both timelines and both victory-point tracks), and the seeker with improver confirms every battle."
+      "body": "Pure, deterministic game logic: free placement, face-offs, the Memory economy, victory points and the clock are all renderer-free and seeded, so the same seed always produces the same draw deck, conversation and adversary order.\n\nShared engine components throughout: HandView and PileView render every card row, the SLL layout document positions the board (including the draw deck, hand, both timelines and both victory-point tracks), and the seeker with improver confirms every battle."
     },
     {
       "heading": "Controls",
-      "body": "[ Draw button ]: Draw the front card of the deck (spends {{meetCost}} Memory) and open its conversation; choosing a question awards Insight and adds the card to your hand.\n[ Hand card ]: Click or drag a hand card to select it, then click any timeline slot to play it there — the position is free unless a player card already sits in it.\n[ Question button ]: Choose one of the spirit's 2–3 questions; the testimony is revealed and Insight is awarded.\n[ Timeline slot ]: The slot your card is played into. A card in its exact canonical position earns a +{{exactBonus}} placement bonus, the right era but a wrong position +{{eraBonusTier}} and the wrong era none."
+      "body": "[ Draw button ]: Draw the front card of the deck (spends {{meetCost}} Memory) and open its conversation; choosing a question awards Insight and adds the card to your hand.\n[ Hand card ]: Click or drag a hand card to select it, then click any timeline slot to play it there — the position is free unless a player card already sits in it.\n[ Question button ]: Choose one of the spirit's 2–3 questions; the testimony is revealed and Insight is awarded.\n[ Timeline slot ]: The slot your card is played into. Placement is free — play onto any slot that does not already hold a player card; face-offs compare card strength."
     },
     {
       "heading": "Win / Loss Conditions",
-      "body": "Win: hold more victory points than the adversary when the Rising Clock reaches {{finalYear}}. A tie is a player win.\n\nLose: the adversary holds more victory points when the Rising Clock reaches {{finalYear}}.\n\nVictory points come from face-offs: when two cards occupy the same position they battle by strength (the player's strength plus the placement bonus), the loser is removed from the timeline, and the winner's side scores the loser's strength in VP at {{faceOffVpPerStrength}} per point."
+      "body": "Win: hold more victory points than the adversary when the Rising Clock reaches {{finalYear}}. A tie is a player win.\n\nLose: the adversary holds more victory points when the Rising Clock reaches {{finalYear}}.\n\nVictory points come from face-offs: when two cards occupy the same position they battle by strength, the loser is removed from the timeline, and the winner's side scores the loser's strength in VP at {{faceOffVpPerStrength}} per point."
     },
     {
       "heading": "Usage Example",
-      "body": "In a session the player begins with three cards in hand. On the first round they draw, spending one Memory and opening the conversation with the front card of the deck, and choose a question to gain Insight — the card lands in hand. On the next round they play a hand card at the position of a spirit they expect to face, winning the placement bonus if the position is canonical. The adversary then plays its next card to its own canonical position: if the player's card sits there, the two face off and the winner scores the loser's strength in victory points; the round closes and the clock advances."
+      "body": "In a session the player begins with three cards in hand. On the first round they draw, spending one Memory and opening the conversation with the front card of the deck, and choose a question to gain Insight — the card lands in hand. On the next round they play a hand card at the position of a spirit they expect to face. The adversary then plays its next card to its own fixed position: if the player's card sits there, the two face off and the winner scores the loser's strength in victory points; the round closes and the clock advances."
     },
     {
       "heading": "Test Plan",
-      "body": "1. Draw an affordable card → Memory decreases by {{meetCost}}, the conversation opens, and choosing a question moves the card to hand.\n2. Draw with an empty deck or insufficient Memory → rejected with no state change.\n3. Play a hand card at any free slot → the card lands on the timeline; placing at the canonical slot shows the +{{exactBonus}} bonus.\n4. Face the adversary at a shared position → the higher total strength wins, the loser is removed, and the winner's side scores the loser's strength in VP; a tie is a player win.\n5. Each completed round advances the Rising clock one decade-band towards {{finalYear}}."
+      "body": "1. Draw an affordable card → Memory decreases by {{meetCost}}, the conversation opens, and choosing a question moves the card to hand.\n2. Draw with an empty deck or insufficient Memory → rejected with no state change.\n3. Play a hand card at any free slot → the card lands on the timeline; placement is free, with no canonical bonus.\n4. Face the adversary at a shared position → the higher total strength wins, the loser is removed, and the winner's side scores the loser's strength in VP; a tie is a player win.\n5. Each completed round advances the Rising clock one decade-band towards {{finalYear}}."
     }
   ]
 }

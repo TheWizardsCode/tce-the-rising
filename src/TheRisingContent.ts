@@ -97,6 +97,21 @@ export interface DateRange {
   readonly label: string;
 }
 
+/**
+ * The death year of a dated figure — its `dateRange.to`.
+ *
+ * Both {@link Spirit} and {@link Adversary} carry a documented `dateRange`,
+ * so this single helper is the source of the death-year value the confirmed
+ * chronological +1 placement bonus and the death-date clock operate on. The
+ * canonical placement layout is retired (RISE-0MV75X0CS0059QL1), so `to` is
+ * the death date used by the shared-board rules.
+ *
+ * @param figure A spirit or adversary with a documented date range.
+ */
+export function deathYear(figure: { readonly dateRange: DateRange }): number {
+  return figure.dateRange.to;
+}
+
 /** A first-person period clue revealed by the conversation mechanic. */
 export interface Testimony {
   /** The question the player puts to the spirit. */
@@ -1398,58 +1413,6 @@ export function getSpiritsByEra(eraId: string, roster: Roster = ROSTER): Spirit[
   return era.spiritIds
     .map((id) => byId.get(id))
     .filter((spirit): spirit is Spirit => spirit !== undefined);
-}
-
-/**
- * The canonical placement layout: an ordered map of spirit id → canonical
- * timeline slot.
- *
- * The canonical order is derived from the era chapters exactly as-authored:
- * `ERAS[].spiritIds`, concatenated in era order. A spirit therefore has a
- * single canonical slot (its index in that combined list), and the era
- * ('epoch') boundaries are the era chapter boundaries.
- *
- * @param roster The roster to derive the layout from (defaults to {@link ROSTER}).
- * @returns A `{ index, eraId }` record per spirit id; unknown ids are absent.
- */
-export interface CanonicalSlot {
-  /** The canonical slot index (0-based over the combined era order). */
-  readonly index: number;
-  /** The era chapter the canonical slot belongs to. */
-  readonly eraId: string;
-}
-
-/**
- * Derive the canonical timeline layout from the roster's era chapters.
- *
- * The order is `ERAS[].spiritIds` flattened in era order; the canonical slot
- * for a spirit is its index in that flattened list. The era ('epoch') boundary
- * for a slot is the era that contributed it.
- *
- * @param roster The roster to derive the layout from (defaults to {@link ROSTER}).
- * @returns A read-only map of spirit id → canonical slot.
- */
-export function buildCanonicalLayout(
-  roster: Roster = ROSTER,
-): Readonly<Record<string, CanonicalSlot>> {
-  const layout: Record<string, CanonicalSlot> = {};
-  let index = 0;
-  for (const era of roster.eras) {
-    for (const spiritId of era.spiritIds) {
-      layout[spiritId] = { index, eraId: era.id };
-      index += 1;
-    }
-  }
-  return layout;
-}
-
-/**
- * The total number of canonical timeline slots (spirits) in a roster.
- *
- * @param roster The roster to count (defaults to {@link ROSTER}).
- */
-export function canonicalSlotCount(roster: Roster = ROSTER): number {
-  return roster.eras.reduce((total, era) => total + era.spiritIds.length, 0);
 }
 
 /**

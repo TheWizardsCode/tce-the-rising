@@ -11,8 +11,7 @@ import {
   SPIRITS,
   TIMELINE_END_YEAR,
   TIMELINE_START_YEAR,
-  buildCanonicalLayout,
-  canonicalSlotCount,
+  deathYear,
   getSpiritsByEra,
   seedToNumber,
   selectSpirits,
@@ -304,7 +303,7 @@ describe('TheRisingContent — deterministic roster loading (AC3, AC5)', () => {
   });
 });
 
-describe('TheRisingContent — spirit strength and canonical layout (RISE-0MV75X0CS0059QL1)', () => {
+describe('TheRisingContent — spirit strength (RISE-0MV75X0CS0059QL1)', () => {
   it('gives every spirit an explicit strength in the 1–3 range', () => {
     for (const spirit of ROSTER.spirits) {
       expect(Number.isInteger(spirit.strength)).toBe(true);
@@ -318,16 +317,12 @@ describe('TheRisingContent — spirit strength and canonical layout (RISE-0MV75X
     expect(values.size).toBeGreaterThan(1);
   });
 
-  it('derives the canonical layout from the era spiritIds order', () => {
-    const layout = buildCanonicalLayout(ROSTER);
-    let index = 0;
-    for (const era of ROSTER.eras) {
-      for (const spiritId of era.spiritIds) {
-        expect(layout[spiritId]).toEqual({ index, eraId: era.id });
-        index += 1;
-      }
+  it('mixes the spirit death years across the timeline (dates kept)', () => {
+    const years = new Set(ROSTER.spirits.map((spirit) => spirit.dateRange.to));
+    expect(years.size).toBeGreaterThan(1);
+    for (const spirit of ROSTER.spirits) {
+      expect(spirit.dateRange.to).toBeGreaterThanOrEqual(spirit.dateRange.from);
     }
-    expect(canonicalSlotCount(ROSTER)).toBe(ROSTER.spirits.length);
   });
 
   it('validates the roster including the strength range', () => {
@@ -347,6 +342,31 @@ describe('TheRisingContent — spirit strength and canonical layout (RISE-0MV75X
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.errors[0].code).toBe('invalid-spirit-strength');
+    }
+  });
+});
+
+describe('TheRisingContent — death-year helper (F3 AC1/AC4)', () => {
+  it('exposes the death year for every spirit in the roster', () => {
+    expect(SPIRITS.length).toBeGreaterThanOrEqual(22);
+    for (const spirit of SPIRITS) {
+      expect(deathYear(spirit), `death year for "${spirit.id}"`).toBe(spirit.dateRange.to);
+    }
+  });
+
+  it('exposes the death year for every adversary in the deck', () => {
+    expect(ADVERSARIES.length).toBeGreaterThanOrEqual(22);
+    for (const adversary of ADVERSARIES) {
+      expect(deathYear(adversary), `death year for "${adversary.id}"`).toBe(adversary.dateRange.to);
+    }
+  });
+
+  it('is the upper bound of the documented date range (death dates kept)', () => {
+    for (const spirit of SPIRITS) {
+      expect(deathYear(spirit)).toBeGreaterThanOrEqual(spirit.dateRange.from);
+    }
+    for (const adversary of ADVERSARIES) {
+      expect(deathYear(adversary)).toBeGreaterThanOrEqual(adversary.dateRange.from);
     }
   });
 });

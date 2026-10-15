@@ -35,7 +35,6 @@
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
-  buildCanonicalLayout,
   ROSTER,
   type Adversary,
   type AdversaryDeck,
@@ -68,18 +67,19 @@ export const ADVERSARY_TURN_VP_PER_STRENGTH = 1;
 export interface AdversaryTurnOptions extends ClockOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
   readonly deck?: AdversaryDeck;
-  /** Roster to resolve the canonical layout from (defaults to {@link ROSTER}). */
+  /** Roster to resolve the paired-spirit slot from (defaults to {@link ROSTER}). */
   readonly roster?: Roster;
 }
 
 /**
  * The deterministic canonical slot an adversary plays to.
  *
- * The adversary pairs 1:1 with a spirit (`counterSpiritId`); its canonical
- * position on the timeline is that spirit's canonical slot in the layout
- * derived from the era chapters' `spiritIds` order.
+ * The adversary pairs 1:1 with a spirit (`counterSpiritId`); its paired slot
+ * is that spirit's position in the roster order (the era `spiritIds` flattened
+ * in era order). The canonical-layout map is retired, so the position is
+ * derived directly from the roster (RISE-0MV75X0CS0059QL1).
  *
- * @returns The canonical slot index, or `null` for an unknown adversary/era.
+ * @returns The paired slot index, or `null` for an unknown adversary/counter spirit.
  */
 export function adversaryCanonicalSlot(
   adversaryOrId: Adversary | string,
@@ -94,9 +94,10 @@ export function adversaryCanonicalSlot(
   if (!adversary) {
     return null;
   }
-  const layout = buildCanonicalLayout(roster);
-  const slot = layout[adversary.counterSpiritId];
-  return slot?.index ?? null;
+  // The roster's flat spirit order equals the era-flattened canonical order,
+  // so the counter spirit's roster index is its canonical slot.
+  const slot = roster.spirits.findIndex((spirit) => spirit.id === adversary.counterSpiritId);
+  return slot >= 0 ? slot : null;
 }
 
 /** The outcome of the adversary playing its next card. */

@@ -42,7 +42,7 @@ import {
   evaluateVpOutcome,
   type PlacementScore,
 } from '../TheRisingRules';
-import { canonicalSlotCount, ROSTER, type Spirit, type Testimony } from '../TheRisingContent';
+import { ROSTER, type Spirit, type Testimony } from '../TheRisingContent';
 import {
   transition,
   type RisingState,
@@ -882,7 +882,7 @@ export class TheRisingTurnController {
    */
   private rebuildTimelineSlots(): void {
     this.clearTimelineSlots();
-    const count = canonicalSlotCount(ROSTER);
+    const count = ROSTER.spirits.length;
     for (let slot = 0; slot < count; slot += 1) {
       const rects = this.renderer.getTimelineSlots();
       const rect = rects[slot] ?? null;
@@ -921,7 +921,7 @@ export class TheRisingTurnController {
    * always the set a release would accept.
    */
   getValidDropSlots(data: RisingDragData): number[] {
-    const count = canonicalSlotCount(ROSTER);
+    const count = ROSTER.spirits.length;
     const slots: number[] = [];
     for (let slot = 0; slot < count; slot += 1) {
       if (this.canAcceptHandDrop(data.spiritId, slot)) slots.push(slot);
@@ -976,6 +976,6 @@ function canPlaceFree(
   // A hand card may be played from `idle`/`placing` at any free slot.
   const inHand = state.hand.includes(spiritId);
   const occupied = state.timeline.some((entry) => entry.slotIndex === slotIndex);
-  const inRange = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < canonicalSlotCount(ROSTER);
+  const inRange = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < ROSTER.spirits.length;
   return { legal: inHand && !occupied && inRange };
 }

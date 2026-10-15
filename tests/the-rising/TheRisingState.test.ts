@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADVERSARIES, ROSTER, canonicalSlotCount } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   DIFFICULTY_SETTINGS,
@@ -15,6 +15,7 @@ import {
   deserializeRisingState,
   drawCard,
   isRisingState,
+  isValidSlotIndex,
   serializeRisingState,
   transition,
   type RisingState,
@@ -383,8 +384,11 @@ describe('TheRisingState — adversary schema (F3 AC1/AC3)', () => {
     expect(isRisingState(restored)).toBe(true);
   });
 
-  it('exposes the canonical slot count from the roster layout', () => {
-    expect(canonicalSlotCount(ROSTER)).toBe(ROSTER.spirits.length);
+  it('bounds timeline slots by the roster size (canonical slot count retired)', () => {
+    expect(isValidSlotIndex(0)).toBe(true);
+    expect(isValidSlotIndex(ROSTER.spirits.length - 1)).toBe(true);
+    expect(isValidSlotIndex(ROSTER.spirits.length)).toBe(false);
+    expect(isValidSlotIndex(-1)).toBe(false);
   });
 });
 

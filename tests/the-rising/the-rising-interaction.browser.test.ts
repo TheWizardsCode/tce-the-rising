@@ -34,8 +34,6 @@ import {
 import { ROSTER } from '../../src/TheRisingContent';
 import {
   CONFIRMED_CLOCK_START_YEAR,
-  PLACEMENT_BONUS_ERA,
-  PLACEMENT_BONUS_EXACT,
   type BoardCard,
   type BoardFaceOffResolution,
   type BoardSide,
@@ -209,7 +207,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
 
   // ── AC5: the play action (free placement) ────────────────
 
-  it('AC5 — playing a hand card at its canonical slot surfaces the +2 bonus', async () => {
+  it('AC5 — playing a hand card to a slot places it (canonical bonus retired)', async () => {
     const scene = await bootScene();
     const state = sessionState();
     setState(scene, state);
@@ -219,7 +217,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     // Nothing selected yet: the click is rejected without a selection.
     expect(scene.turnController.selectedHandIndex).toBeNull();
 
-    // Select the first hand card, then play it at a canonical slot.
+    // Select the first hand card, then play it.
     setState(scene, { ...state, hand: [EARLIEST] });
     const selected = scene.turnController.handleHandCardClick(0);
     expect(selected.legal).toBe(true);
@@ -229,25 +227,23 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     expect(scene.risingState.timeline.map((entry) => entry.spiritId)).toEqual([EARLIEST]);
     expect(scene.risingState.phase).toBe('idle');
 
-    // The bonus tier is surfaced on the placed card.
+    // The canonical +2/+1/+0 tier is retired — no placement-bonus data is
+    // surfaced on the placed card (the confirmed +1 is board-level, F5).
     const sprite = scene.boardRenderer.findSpiritSprite('timeline', EARLIEST);
     expect(sprite).toBeTruthy();
-    expect((sprite as Phaser.GameObjects.Container).getData('placementBonus')).toBe(
-      PLACEMENT_BONUS_EXACT,
-    );
+    expect((sprite as Phaser.GameObjects.Container).getData('placementBonus')).toBeUndefined();
   });
 
-  it('AC5 — a play into the correct era but a wrong slot surfaces the +1 bonus', async () => {
+  it('AC5 — a play into another slot likewise surfaces no canonical bonus', async () => {
     const scene = await bootScene();
     const state = { ...sessionState(), hand: [EARLIEST] };
     setState(scene, state);
     scene.turnController.handleHandCardClick(0);
 
-    // EARLIEST is canonical slot 0; slot 1 is same era (norman-lordship) → +1.
     const placed = scene.turnController.handleTimelineSlotClick(1);
     expect(placed.legal).toBe(true);
     const sprite = scene.boardRenderer.findSpiritSprite('timeline', EARLIEST);
-    expect((sprite as Phaser.GameObjects.Container).getData('placementBonus')).toBe(PLACEMENT_BONUS_ERA);
+    expect((sprite as Phaser.GameObjects.Container).getData('placementBonus')).toBeUndefined();
   });
 
   it('AC5 — a hand card can be dragged onto a free slot (drag path, same price)', async () => {
@@ -283,20 +279,21 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     const state = {
       ...sessionState({ hand: [EARLIEST] }),
       adversaryTimeline: [
-        { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: canonicalSlotOf(EARLIEST) },
+        { adversaryId: 'strongbow', eraId: 'norman-lordship', slotIndex: canonicalSlotOf(EARLIEST) },
       ],
     };
     setState(scene, state);
     scene.turnController.handleHandCardClick(0);
 
     const beforeVp = scene.risingState.playerVp;
-    // EARLIEST (strength 2) at its canonical slot (+2) = 4 beats Henry II (3).
+    // EARLIEST (strength 2) faces Strongbow (strength 2): an equal-strength
+    // face-off is a player win (tie rule) — no canonical +2 bonus applies.
     const placed = scene.turnController.handleTimelineSlotClick(canonicalSlotOf(EARLIEST));
     expect(placed.legal).toBe(true);
     expect(scene.risingState.playerVp).toBeGreaterThan(beforeVp);
-    // The losing adversary (henry-ii) is removed from its timeline.
+    // The losing adversary (strongbow) is removed from its timeline.
     expect(scene.risingState.adversaryTimeline.map((entry) => entry.adversaryId)).not.toContain(
-      'henry-ii',
+      'strongbow',
     );
     expect(scene.risingState.lastFaceOff?.playerWon).toBe(true);
     expect(scene.risingState.lastFaceOff?.direction).toBe('player-play');
