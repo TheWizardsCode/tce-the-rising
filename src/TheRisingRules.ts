@@ -454,10 +454,11 @@ export function isTimelineComplete(state: RisingState): boolean {
 // a tie being a player win.
 //
 // This additive section is a pure, renderer-free reference implementation of
-// those confirmed rules. It is deliberately written in terms of plain board
-// fixtures (it does not depend on the retired v3 `RisingState` timeline
-// machinery), so the acceptance tests (F1) and the follow-up schema/rules
-// children (F4–F7) can adopt it without a flag day.
+// those confirmed rules, written in terms of plain board fixtures. The bonus
+// and face-off rules remain here; the **clock, sweep, game-end and match
+// outcome** were adopted into their canonical home in
+// {@link ./TheRisingClock} (RISE-0MV9MDSIY005AE92) — see the re-exports at
+// the end of this module.
 
 /** The +1 magnitude of the confirmed chronological placement bonus. */
 export const CHRONOLOGICAL_BONUS = 1;
@@ -723,66 +724,19 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
   };
 }
 
-/** The confirmed clock's start year. */
-export const CONFIRMED_CLOCK_START_YEAR = 1169;
-
-/**
- * Advance the confirmed clock to the **latest winning-card death date**,
- * monotonically (never decreases).
- */
-export function advanceClockToLatestWinning(
-  currentClock: number,
-  winningDeathYears: readonly number[],
-): number {
-  const latest = winningDeathYears.length > 0 ? Math.max(...winningDeathYears) : currentClock;
-  return Math.max(currentClock, latest);
-}
-
-/**
- * The **death sweep**: remove every board card whose death date is **strictly
- * earlier than** the clock; cards whose death year **equals** the clock stay.
- */
-export function sweepBoardByClock(board: LoopBoard, clock: number): LoopBoard {
-  return {
-    cards: board.cards.filter((card) => card.deathYear >= clock),
-  };
-}
-
-/**
- * Whether the match is over **after a board resolves**: the clock has reached
- * the final year (1916), or either side's draw deck has run out (no re-shuffle).
- */
-export function isConfirmedGameOver(
-  clock: number,
-  playerDeckRemaining: number,
-  adversaryDeckRemaining: number,
-): boolean {
-  return clock >= RISING_FINAL_YEAR || playerDeckRemaining <= 0 || adversaryDeckRemaining <= 0;
-}
-
-/** The result of the confirmed match: the side with the most VP wins. */
-export interface ConfirmedMatchOutcome {
-  /** The winner ('player' on a tie — a tie is a player win). */
-  readonly winner: BoardSide;
-  /** Whether the VP totals were exactly equal. */
-  readonly tie: boolean;
-  readonly playerVp: number;
-  readonly adversaryVp: number;
-}
-
-/**
- * The confirmed **match outcome**: most VP wins; **a tie is a player win**
- * (mirrors the retired VP-race tie rule).
- */
-export function evaluateConfirmedMatchOutcome(
-  playerVp: number,
-  adversaryVp: number,
-): ConfirmedMatchOutcome {
-  const tie = playerVp === adversaryVp;
-  return {
-    winner: tie || playerVp > adversaryVp ? 'player' : 'adversary',
-    tie,
-    playerVp,
-    adversaryVp,
-  };
-}
+// ── Confirmed clock, sweep and game end (RISE-0MV9MDSIY005AE92) ──
+//
+// The canonical death-date clock ({@link advanceClockToLatestWinning}), death
+// sweep ({@link sweepBoardByClock}), game-end predicate
+// ({@link isConfirmedGameOver}) and match outcome
+// ({@link evaluateConfirmedMatchOutcome}) live in {@link ./TheRisingClock};
+// re-exported here so callers that resolve the confirmed loop through the
+// rules layer keep a stable public surface.
+export {
+  CONFIRMED_CLOCK_START_YEAR,
+  advanceClockToLatestWinning,
+  evaluateConfirmedMatchOutcome,
+  isConfirmedGameOver,
+  sweepBoardByClock,
+  type ConfirmedMatchOutcome,
+} from './TheRisingClock';

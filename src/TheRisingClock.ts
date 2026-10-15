@@ -3,15 +3,24 @@
  *
  * The clock is a pure, renderer-free year counter. It starts at
  * {@link RISING_START_YEAR} (1169) and is clamped at
- * {@link RISING_FINAL_YEAR} (1916). After each completed **round** (the
- * player's draw-or-play turn followed by the adversary's canonical-slot play)
- * it advances one **decade-band** — a fixed number of years — so the player is
- * always racing the clock while they reconstruct the timeline. When the clock
- * reaches 1916 the session's winner is decided by the victory-point race
- * (evaluated by {@link ./TheRisingRules}).
+ * {@link RISING_FINAL_YEAR} (1916).
  *
- * The difficulty presets are removed (RISE-0MV9MDUKS005BRMH): every session
- * uses the same fixed {@link DEFAULT_CLOCK_BAND_YEARS} band. Callers may
+ * **Confirmed death-date clock (RISE-0MV9MDSIY005AE92).** After a board
+ * resolves, the clock is set to the **latest winning-card death date**, never
+ * decreasing (monotonic — {@link advanceClockToLatestWinning}), every board
+ * card whose death date is **strictly earlier** than the clock is swept away
+ * (a card at the clock's year stays — {@link sweepBoardByClock}), the match
+ * ends once the clock reaches 1916 after a board resolves or a draw deck runs
+ * out (no re-shuffle — {@link isConfirmedGameOver}), and the side with the
+ * most victory points wins, a tie being a player win
+ * ({@link evaluateConfirmedMatchOutcome}). The board-facing helpers it
+ * composes live in {@link ./TheRisingRules}.
+ *
+ * **Interim band cadence.** {@link advanceClock} and the fixed
+ * {@link DEFAULT_CLOCK_BAND_YEARS} band remain as the round cadence used by
+ * the interim adversary turn until that child wires the death-date clock into
+ * the headless loop. The difficulty presets are removed
+ * (RISE-0MV9MDUKS005BRMH): every session uses the same fixed band; callers may
  * override the band explicitly for tuning and tests.
  *
  * @module TheRisingClock
@@ -24,6 +33,7 @@ import {
   transition,
   type RisingState,
 } from './TheRisingState';
+import type { BoardSide, LoopBoard } from './TheRisingRules'; // type-only — erased at runtime (no import cycle)
 
 /** The full span of the Rising clock, in years. */
 export const RISING_CLOCK_SPAN_YEARS = RISING_FINAL_YEAR - RISING_START_YEAR;
@@ -148,4 +158,82 @@ export function turnsUntilClockExpiry(state: RisingState, options: ClockOptions 
   }
   const step = Math.max(1, Math.trunc(clockBandYears(options)));
   return Math.ceil((RISING_FINAL_YEAR - state.clock) / step);
+}
+
+// ── Confirmed death-date clock, sweep, game end and match outcome ──
+//
+// The canonical home of the confirmed loop's clock and termination logic
+// (RISE-0MV9MDSIY005AE92, parent AC4). Adopted from the reference block that
+// originally shipped with the rules acceptance tests; the rules module now
+// re-exports these so callers resolving the confirmed loop via the rules layer
+// keep a stable public surface.
+
+/** The confirmed clock's start year (identical to {@link RISING_START_YEAR}). */
+export const CONFIRMED_CLOCK_START_YEAR = RISING_START_YEAR;
+
+/**
+ * Advance the confirmed clock to the **latest winning-card death date**,
+ * monotonically (never decreases) — AC1.
+ *
+ * `next = max(currentClock, latest of winningDeathYears)`: losing cards' and
+ * older boards' death dates can never move the clock backwards. When nothing
+ * was won the clock is unchanged.
+ */
+export function advanceClockToLatestWinning(
+  currentClock: number,
+  winningDeathYears: readonly number[],
+): number {
+  const latest = winningDeathYears.length > 0 ? Math.max(...winningDeathYears) : currentClock;
+  return Math.max(currentClock, latest);
+}
+
+/**
+ * The **death sweep** (AC2): remove every board card whose death date is
+ * **strictly earlier than** the clock, on **both sides**; cards whose death
+ * year **equals** the clock stay.
+ */
+export function sweepBoardByClock(board: LoopBoard, clock: number): LoopBoard {
+  return {
+    cards: board.cards.filter((card) => card.deathYear >= clock),
+  };
+}
+
+/**
+ * Whether the match is **over after a board resolves** (AC3): the clock has
+ * reached the final year (1916), or either side's draw deck has run out — an
+ * exhausted deck is never re-shuffled.
+ */
+export function isConfirmedGameOver(
+  clock: number,
+  playerDeckRemaining: number,
+  adversaryDeckRemaining: number,
+): boolean {
+  return clock >= RISING_FINAL_YEAR || playerDeckRemaining <= 0 || adversaryDeckRemaining <= 0;
+}
+
+/** The result of the confirmed match: the side with the most VP wins (AC4). */
+export interface ConfirmedMatchOutcome {
+  /** The winner (`'player'` on a tie — a tie is a player win). */
+  readonly winner: BoardSide;
+  /** Whether the VP totals were exactly equal. */
+  readonly tie: boolean;
+  readonly playerVp: number;
+  readonly adversaryVp: number;
+}
+
+/**
+ * The confirmed **match outcome** (AC4): most VP wins; **a tie is a player
+ * win** (mirrors the retired VP-race tie rule).
+ */
+export function evaluateConfirmedMatchOutcome(
+  playerVp: number,
+  adversaryVp: number,
+): ConfirmedMatchOutcome {
+  const tie = playerVp === adversaryVp;
+  return {
+    winner: tie || playerVp > adversaryVp ? 'player' : 'adversary',
+    tie,
+    playerVp,
+    adversaryVp,
+  };
 }

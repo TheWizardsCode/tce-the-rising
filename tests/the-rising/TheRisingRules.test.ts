@@ -17,19 +17,15 @@ import {
 import {
   CHRONOLOGICAL_BONUS,
   FACE_OFF_VP_PER_STRENGTH,
-  advanceClockToLatestWinning,
   applyPlay,
   boardCardAt,
   canPlaceFromHand,
   evaluateChronologicalBonus,
-  evaluateConfirmedMatchOutcome,
   evaluateVpOutcome,
   figureToBoardCard,
   isBoardFull,
-  isConfirmedGameOver,
   resolveBoardFaceOffs,
   resolveFaceOff,
-  sweepBoardByClock,
   type BoardCard,
   type BoardSide,
   type LoopBoard,
@@ -391,14 +387,14 @@ describe('TheRisingRules — face-off directions (F6 AC3)', () => {
   });
 });
 
-// ── Confirmed core loop: chronological +1 bonus, face-offs, clock, match ──
+// ── Confirmed core loop: chronological +1 bonus and end-of-board face-offs ──
 //
 // Producer-confirmed redesign (RISE-0MV75X0CS0059QL1, 2026-10-15): shared
 // 5-slot board; +1 chronological bonus (end slot: single neighbour; middle:
 // both neighbours; death dates non-decreasing); end-of-board face-offs (higher
-// total strength wins, tie = player win, VP = loser's strength, loser removed);
-// monotonic death-date clock with a death<clock sweep; 1916 / deck-exhaustion
-// end; most VP wins, tie = player win. See RISE-0MV9MDQG4003QXLV AC2–AC5.
+// total strength wins, tie = player win, VP = loser's strength, loser removed).
+// The confirmed clock/sweep/game-end/match API moved to
+// {@link TheRisingClock.test} with RISE-0MV9MDSIY005AE92.
 
 function boardCard(
   cardId: string,
@@ -649,81 +645,3 @@ function bonuslessBoardFillers(side: BoardSide, fromSlot: number): BoardCard[] {
   }
   return cards;
 }
-
-// ── AC4: clock, sweep and game end ─────────────────────────
-
-describe('TheRisingRules — confirmed clock and sweep (AC4)', () => {
-  it('advances the clock to the latest winning-card death date', () => {
-    expect(advanceClockToLatestWinning(1169, [1212, 1345, 1457])).toBe(1457);
-    expect(advanceClockToLatestWinning(1169, [1457, 1345, 1212])).toBe(1457);
-  });
-
-  it('is monotonic — an older board can never move the clock backwards', () => {
-    expect(advanceClockToLatestWinning(1500, [1212, 1345])).toBe(1500);
-    expect(advanceClockToLatestWinning(1457, [1457])).toBe(1457);
-  });
-
-  it('keeps the clock unchanged when nothing was won', () => {
-    expect(advanceClockToLatestWinning(1200, [])).toBe(1200);
-  });
-
-  it('sweeps cards whose death date is strictly earlier than the clock', () => {
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1168),
-      boardCard('p1', 'player', 1, 2, 1169),
-      boardCard('p2', 'player', 2, 2, 1200),
-    ]);
-    const swept = sweepBoardByClock(state, 1169);
-    // 1168 < 1169 removed; the card at the clock year (1169) stays.
-    expect(swept.cards.map((card) => card.slotIndex)).toEqual([1, 2]);
-  });
-
-  it('sweeps both sides equally', () => {
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1160),
-      boardCard('a0', 'adversary', 0, 3, 1169),
-      boardCard('p1', 'player', 1, 2, 1170),
-      boardCard('a2', 'adversary', 2, 3, 1171),
-    ]);
-    const swept = sweepBoardByClock(state, 1170);
-    const remaining = swept.cards.map((card) => card.cardId);
-    expect(remaining).toEqual(['p1', 'a2']);
-  });
-
-  it('decides game end: clock reached 1916 after a board resolves', () => {
-    expect(isConfirmedGameOver(1916, 5, 5)).toBe(true);
-    expect(isConfirmedGameOver(1915, 5, 5)).toBe(false);
-    expect(isConfirmedGameOver(2000, 5, 5)).toBe(true);
-  });
-
-  it('decides game end: a draw deck running out ends the game (no re-shuffle)', () => {
-    expect(isConfirmedGameOver(1500, 0, 5)).toBe(true);
-    expect(isConfirmedGameOver(1500, 5, 0)).toBe(true);
-    expect(isConfirmedGameOver(1500, 0, 0)).toBe(true);
-    expect(isConfirmedGameOver(1500, 1, 1)).toBe(false);
-  });
-});
-
-// ── AC5: match outcome ─────────────────────────────────────
-
-describe('TheRisingRules — confirmed match outcome (AC5)', () => {
-  it('the side with the most VP wins', () => {
-    expect(evaluateConfirmedMatchOutcome(9, 4)).toMatchObject({ winner: 'player', tie: false });
-    expect(evaluateConfirmedMatchOutcome(4, 9)).toMatchObject({ winner: 'adversary', tie: false });
-  });
-
-  it('a tie is a player win', () => {
-    const outcome = evaluateConfirmedMatchOutcome(5, 5);
-    expect(outcome.tie).toBe(true);
-    expect(outcome.winner).toBe('player');
-  });
-
-  it('reports the totals on the outcome', () => {
-    expect(evaluateConfirmedMatchOutcome(7, 3)).toEqual({
-      winner: 'player',
-      tie: false,
-      playerVp: 7,
-      adversaryVp: 3,
-    });
-  });
-});

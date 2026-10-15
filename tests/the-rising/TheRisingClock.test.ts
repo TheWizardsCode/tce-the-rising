@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONFIRMED_CLOCK_START_YEAR,
   DEFAULT_CLOCK_BAND_YEARS,
   RISING_CLOCK_SPAN_YEARS,
   advanceClock,
+  advanceClockToLatestWinning,
   clockBandIndex,
   clockBandYears,
   clockBandsTotal,
   clockProgress,
   completeTurn,
+  evaluateConfirmedMatchOutcome,
+  isConfirmedGameOver,
+  sweepBoardByClock,
   turnsUntilClockExpiry,
 } from '../../src/TheRisingClock';
 import {
@@ -18,6 +23,11 @@ import {
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
+import type {
+  BoardCard,
+  BoardSide,
+  LoopBoard,
+} from '../../src/TheRisingRules';
 import { drawCard } from '../../src/TheRisingEconomy';
 
 /** A state whose board is full and ready to resolve. */
@@ -173,5 +183,118 @@ describe('TheRisingClock — confirmed cadence and free draw (F8 AC4/AC6)', () =
     const again = drawCard(drawn.state);
     expect(again.result.legal).toBe(false);
     expect(again.state).toBe(drawn.state);
+  });
+});
+
+// ── Confirmed death-date clock, sweep, game end and match outcome ──
+//
+// The canonical home of the confirmed loop's clock and termination logic
+// (RISE-0MV9MDSIY005AE92): after a board resolves the clock is set to the
+// latest winning-card death date (monotonic), cards with death < clock are
+// swept, the game ends at 1916 or on deck exhaustion, and the side with most
+// VP wins (tie = player). Adopted from the rules acceptance tests; the rules
+// module re-exports these same functions for API continuity.
+
+function boardCard(
+  cardId: string,
+  side: BoardSide,
+  slotIndex: number,
+  strength: number,
+  deathYear: number,
+): BoardCard {
+  return { cardId, side, slotIndex, strength, deathYear };
+}
+
+function board(cards: BoardCard[]): LoopBoard {
+  return { cards };
+}
+
+// ── AC1: monotonic death-date advance ──────────────────────
+
+describe('TheRisingClock — monotonic death-date advance (AC1)', () => {
+  it('advances the clock to the latest winning-card death date', () => {
+    expect(advanceClockToLatestWinning(1169, [1212, 1345, 1457])).toBe(1457);
+    expect(advanceClockToLatestWinning(1169, [1457, 1345, 1212])).toBe(1457);
+  });
+
+  it('is monotonic — an older board can never move the clock backwards', () => {
+    expect(advanceClockToLatestWinning(1500, [1212, 1345])).toBe(1500);
+    expect(advanceClockToLatestWinning(1457, [1457])).toBe(1457);
+  });
+
+  it('keeps the clock unchanged when nothing was won', () => {
+    expect(advanceClockToLatestWinning(1200, [])).toBe(1200);
+  });
+
+  it('starts the confirmed clock at 1169', () => {
+    expect(CONFIRMED_CLOCK_START_YEAR).toBe(RISING_START_YEAR);
+  });
+});
+
+// ── AC2: death sweep boundaries ────────────────────────────
+
+describe('TheRisingClock — death sweep (AC2)', () => {
+  it('removes cards whose death date is strictly earlier than the clock and keeps those at the clock year', () => {
+    const state = board([
+      boardCard('p0', 'player', 0, 2, 1168),
+      boardCard('p1', 'player', 1, 2, 1169),
+      boardCard('p2', 'player', 2, 2, 1200),
+    ]);
+    const swept = sweepBoardByClock(state, 1169);
+    // 1168 < 1169 removed; the card at the clock year (1169) stays.
+    expect(swept.cards.map((card) => card.slotIndex)).toEqual([1, 2]);
+  });
+
+  it('sweeps both sides equally', () => {
+    const state = board([
+      boardCard('p0', 'player', 0, 2, 1160),
+      boardCard('a0', 'adversary', 0, 3, 1169),
+      boardCard('p1', 'player', 1, 2, 1170),
+      boardCard('a2', 'adversary', 2, 3, 1171),
+    ]);
+    const swept = sweepBoardByClock(state, 1170);
+    const remaining = swept.cards.map((card) => card.cardId);
+    expect(remaining).toEqual(['p1', 'a2']);
+  });
+});
+
+// ── AC3: game end — 1916 after a board resolves, or deck exhaustion ──
+
+describe('TheRisingClock — game end (AC3)', () => {
+  it('ends the match once the clock reaches 1916 after a board resolves', () => {
+    expect(isConfirmedGameOver(1916, 5, 5)).toBe(true);
+    expect(isConfirmedGameOver(1915, 5, 5)).toBe(false);
+    expect(isConfirmedGameOver(2000, 5, 5)).toBe(true);
+  });
+
+  it('ends the match when a draw deck runs out (no re-shuffle)', () => {
+    expect(isConfirmedGameOver(1500, 0, 5)).toBe(true);
+    expect(isConfirmedGameOver(1500, 5, 0)).toBe(true);
+    expect(isConfirmedGameOver(1500, 0, 0)).toBe(true);
+    expect(isConfirmedGameOver(1500, 1, 1)).toBe(false);
+  });
+});
+
+// ── AC4: match outcome — most VP wins, tie = player ────────
+
+describe('TheRisingClock — match outcome (AC4)', () => {
+  it('declares the side with the most VP the winner', () => {
+    expect(evaluateConfirmedMatchOutcome(9, 4)).toMatchObject({ winner: 'player', tie: false });
+    expect(evaluateConfirmedMatchOutcome(4, 9)).toMatchObject({ winner: 'adversary', tie: false });
+  });
+
+  it('counts a tie as a player win', () => {
+    const outcome = evaluateConfirmedMatchOutcome(5, 5);
+    expect(outcome.tie).toBe(true);
+    expect(outcome.winner).toBe('player');
+  });
+
+  it('reports the totals on the outcome', () => {
+    expect(evaluateConfirmedMatchOutcome(7, 3)).toEqual({
+      winner: 'player',
+      tie: false,
+      playerVp: 7,
+      adversaryVp: 3,
+    });
   });
 });
