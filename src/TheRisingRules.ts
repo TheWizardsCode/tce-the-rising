@@ -69,11 +69,13 @@ export const FACE_OFF_VP_PER_STRENGTH = 1;
 /**
  * Whether `spirit` may be played from hand to board `slotIndex`.
  *
- * Free placement on the confirmed shared board: the slot must be one of the
- * five board slots, the player must hold the spirit, the spirit must not
- * already sit on the board, and no player card may already occupy the slot.
- * An adversary card never blocks a player placement — battles resolve once
- * the board is full.
+ * Free placement on the confirmed shared board: a play is legal only while
+ * the state is in a place-legal phase (`idle` or `place` — one action per
+ * turn, mirroring the v4 state machine), the slot must be one of the five
+ * board slots, the player must hold the spirit, the spirit must not already
+ * sit on the board, and no player card may already occupy the slot. An
+ * adversary card never blocks a player placement — battles resolve once the
+ * board is full.
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -81,6 +83,9 @@ export function canPlaceFromHand(
   slotIndex: number,
   roster: Roster = ROSTER,
 ): LegalityResult {
+  if (state.phase !== 'idle' && state.phase !== 'place') {
+    return illegalAction(`Cannot place a spirit while in phase "${state.phase}".`);
+  }
   const spirit =
     typeof spiritOrId === 'string'
       ? roster.spirits.find((candidate) => candidate.id === spiritOrId)

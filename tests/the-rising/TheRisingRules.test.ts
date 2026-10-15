@@ -215,6 +215,21 @@ describe('TheRisingRules — free placement (AC2)', () => {
     const alreadyPlaced = stateWithPlayerAt(0, { hand: ['a'] });
     expect(canPlaceFromHand(alreadyPlaced, A, 2, ROSTER).legal).toBe(false);
   });
+
+  it('rejects placement in a non-place phase (draw / board-resolution / game-over)', () => {
+    const idle = playState(['a']);
+    expect(canPlaceFromHand(idle, A, 0, ROSTER).legal).toBe(true); // idle is place-legal
+    const placePhase: RisingState = { ...idle, phase: 'place' };
+    expect(canPlaceFromHand(placePhase, A, 1, ROSTER).legal).toBe(true); // ongoing play is place-legal
+    for (const phase of ['draw', 'board-resolution', 'game-over'] as const) {
+      const blocked: RisingState = { ...idle, phase };
+      const result = canPlaceFromHand(blocked, A, 2, ROSTER);
+      expect(result.legal).toBe(false);
+      if (!result.legal) {
+        expect(result.reason).toMatch(/phase/);
+      }
+    }
+  });
 });
 
 // ── AC3: face-offs ──────────────────────────────────────────
