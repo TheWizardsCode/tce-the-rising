@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER, canonicalSlotCount } from '../../src/TheRisingContent';
 import {
+  BOARD_SLOT_COUNT,
   DIFFICULTY_SETTINGS,
+  HAND_CAP,
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
   RISING_STATE_VERSION,
   STARTING_HAND_SIZE,
+  canDraw,
   createAdversaryDeck,
   createInitialState,
   createSpiritDrawDeck,
   deserializeRisingState,
+  drawCard,
   isRisingState,
   serializeRisingState,
   transition,
@@ -381,5 +385,84 @@ describe('TheRisingState — adversary schema (F3 AC1/AC3)', () => {
 
   it('exposes the canonical slot count from the roster layout', () => {
     expect(canonicalSlotCount(ROSTER)).toBe(ROSTER.spirits.length);
+  });
+});
+
+// ── Confirmed core loop: free draw (RISE-0MV9MDQG4003QXLV AC1) ─────────────
+//
+// The producer confirmed a **free draw** (no Memory, conversation or Insight)
+// with a **three-card starting hand** and a **cap of five**: a side at the cap
+// must place a card before it may draw again.
+
+describe('TheRisingState — confirmed free draw (AC1)', () => {
+  it('exposes the confirmed board width and hand cap as named constants', () => {
+    expect(BOARD_SLOT_COUNT).toBe(5);
+    expect(HAND_CAP).toBe(5);
+    expect(STARTING_HAND_SIZE).toBe(3);
+  });
+
+  it('allows drawing while the deck holds a card and the hand is below the cap', () => {
+    expect(canDraw(['a', 'b'], ['c', 'd']).legal).toBe(true);
+    expect(canDraw([], ['c', 'd']).legal).toBe(true);
+    expect(canDraw(['a', 'b', 'c', 'd'], ['e']).legal).toBe(true);
+  });
+
+  it('rejects a draw when the hand is at the cap of 5 (must place first)', () => {
+    const atCap = canDraw(['a', 'b', 'c', 'd', 'e'], ['f']);
+    expect(atCap.legal).toBe(false);
+    if (!atCap.legal) {
+      expect(atCap.reason).toContain('cap');
+    }
+  });
+
+  it('rejects a draw when the deck is empty', () => {
+    const empty = canDraw(['a'], []);
+    expect(empty.legal).toBe(false);
+    if (!empty.legal) {
+      expect(empty.reason).toContain('empty');
+    }
+  });
+
+  it('drawCard moves the front deck card into the hand for free', () => {
+    const result = drawCard(['a', 'b'], ['c', 'd', 'e']);
+    expect(result.result.legal).toBe(true);
+    expect(result.drawn).toBe('c');
+    expect(result.hand).toEqual(['a', 'b', 'c']);
+    expect(result.deck).toEqual(['d', 'e']);
+  });
+
+  it('drawCard is pure: it never mutates the inputs', () => {
+    const hand = ['a'];
+    const deck = ['b', 'c'];
+    const result = drawCard(hand, deck);
+    expect(hand).toEqual(['a']);
+    expect(deck).toEqual(['b', 'c']);
+    expect(result.hand).not.toBe(hand);
+    expect(result.deck).not.toBe(deck);
+  });
+
+  it('drawCard leaves everything untouched on an illegal draw', () => {
+    const atCap = drawCard(['a', 'b', 'c', 'd', 'e'], ['f']);
+    expect(atCap.result.legal).toBe(false);
+    expect(atCap.drawn).toBeNull();
+    expect(atCap.hand).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(atCap.deck).toEqual(['f']);
+
+    const emptyDeck = drawCard(['a'], []);
+    expect(emptyDeck.result.legal).toBe(false);
+    expect(emptyDeck.drawn).toBeNull();
+    expect(emptyDeck.deck).toEqual([]);
+  });
+
+  it('free-draw semantics: no resource fields are touched, only the deck and hand', () => {
+    // The confirmed loop's draw is a pure hand/deck function — there is no
+    // Memory, conversation or Insight involved anywhere in its contract.
+    const result = drawCard(['a'], ['b']);
+    expect(result).toMatchObject({
+      hand: ['a', 'b'],
+      deck: [],
+      drawn: 'b',
+    });
+    expect(result.result).toEqual({ legal: true });
   });
 });

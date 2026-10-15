@@ -131,6 +131,19 @@ export const RISING_FINAL_YEAR = 1916;
 /** The number of cards dealt into the starting hand at session creation. */
 export const STARTING_HAND_SIZE = 3;
 
+/**
+ * The number of slots on the **confirmed** shared board
+ * (RISE-0MV75X0CS0059QL1): each slot holds at most one card per side, so a full
+ * board carries ten cards.
+ */
+export const BOARD_SLOT_COUNT = 5;
+
+/**
+ * The maximum number of cards a side may hold in the confirmed core loop; a
+ * side at the cap must **place** a card before it may draw again.
+ */
+export const HAND_CAP = 5;
+
 /** A spirit card placed on the timeline. */
 export interface SpiritPlacement {
   /** The spirit's stable id. */
@@ -415,6 +428,58 @@ export function insertPlacement(
   next.push(placement);
   next.sort((left, right) => left.slotIndex - right.slotIndex);
   return next;
+}
+
+// ── Confirmed core loop: free draw (RISE-0MV75X0CS0059QL1) ──
+
+/**
+ * The result of drawing a card from a side's deck in the confirmed loop.
+ *
+ * Both arrays are fresh: the inputs are never mutated. `drawn` is the id of
+ * the card moved into hand, or `null` when the draw was rejected.
+ */
+export interface FreeDrawResult {
+  /** The next hand (the input hand plus the drawn card, or unchanged). */
+  readonly hand: readonly string[];
+  /** The next deck (the input deck without its front card, or unchanged). */
+  readonly deck: readonly string[];
+  /** The id of the drawn card, or `null` when the draw was rejected. */
+  readonly drawn: string | null;
+  /** Whether the draw was legal. */
+  readonly result: LegalityResult;
+}
+
+/**
+ * Whether a side may draw in the confirmed core loop.
+ *
+ * Drawing is **free** — it spends no Memory, conversation or Insight — and is
+ * legal only while the deck holds a card and the hand is below the
+ * {@link HAND_CAP}-card cap (a side at the cap must place before drawing).
+ */
+export function canDraw(hand: readonly string[], deck: readonly string[]): LegalityResult {
+  if (deck.length === 0) {
+    return illegalAction('The draw deck is empty.');
+  }
+  if (hand.length >= HAND_CAP) {
+    return illegalAction(`Hand is at its cap of ${HAND_CAP}; place a card before drawing.`);
+  }
+  return legalAction();
+}
+
+/**
+ * Draw the front card of `deck` into `hand` for free.
+ *
+ * Pure: returns the next hand and deck (both fresh arrays) plus the drawn card
+ * id. An illegal draw (empty deck or a hand at {@link HAND_CAP}) returns the
+ * inputs untouched with a structured {@link LegalityResult}.
+ */
+export function drawCard(hand: readonly string[], deck: readonly string[]): FreeDrawResult {
+  const result = canDraw(hand, deck);
+  if (!result.legal) {
+    return { hand, deck, drawn: null, result };
+  }
+  const [drawn, ...rest] = deck;
+  return { hand: [...hand, drawn], deck: rest, drawn, result };
 }
 
 // ── State machine ───────────────────────────────────────────

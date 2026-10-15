@@ -37,6 +37,7 @@ import {
   type Spirit,
 } from './TheRisingContent';
 import {
+  BOARD_SLOT_COUNT,
   RISING_FINAL_YEAR,
   isValidSlotIndex,
   transition,
@@ -543,4 +544,326 @@ export function evaluateVpOutcome(
 export function isTimelineComplete(state: RisingState): boolean {
   const placed = new Set(state.placedSpiritIds);
   return state.targetSpiritIds.every((spiritId) => placed.has(spiritId));
+}
+
+// ── Confirmed core loop: shared 5-slot board (RISE-0MV75X0CS0059QL1) ──
+//
+// The producer confirmed a leaner core loop on 2026-10-15: a **shared board of
+// five slots** (at most one card per side per slot), **place-or-draw turns**
+// with a three-card starting hand and a cap of five, a **free draw** (no
+// Memory/conversation/Insight), a **+1 chronological placement bonus** (a card
+// in order with every existing same-side neighbour gets +1 at face-off),
+// **end-of-board face-offs** (higher total strength wins, tie = player win, the
+// winner's side scores the loser's strength in VP, the losing card is removed),
+// a **monotonic death-date clock**, a **sweep of cards whose death date
+// precedes the clock**, and a game end when the clock reaches **1916** (after a
+// board resolves) or a **draw deck runs out** — the side with the most VP wins,
+// a tie being a player win.
+//
+// This additive section is a pure, renderer-free reference implementation of
+// those confirmed rules. It is deliberately written in terms of plain board
+// fixtures (it does not depend on the retired v3 `RisingState` timeline
+// machinery), so the acceptance tests (F1) and the follow-up schema/rules
+// children (F4–F7) can adopt it without a flag day.
+
+/** The +1 magnitude of the confirmed chronological placement bonus. */
+export const CHRONOLOGICAL_BONUS = 1;
+
+/** Which side of the shared board a card belongs to. */
+export type BoardSide = 'player' | 'adversary';
+
+/**
+ * A card committed to a slot of the confirmed shared board.
+ *
+ * `deathYear` is the card's death date (`dateRange.to`), the key the
+ * chronological bonus and the clock operate on.
+ */
+export interface BoardCard {
+  /** The spirit or adversary id. */
+  readonly cardId: string;
+  /** Which side the card sits on. */
+  readonly side: BoardSide;
+  /** The board slot the card occupies (`0`…{@link BOARD_SLOT_COUNT}−1). */
+  readonly slotIndex: number;
+  /** Base strength in a face-off (`1`–`3`). */
+  readonly strength: number;
+  /** The card's death year. */
+  readonly deathYear: number;
+}
+
+/**
+ * The confirmed shared board: a flat set of {@link BoardCard}s, at most one
+ * card per side per slot.
+ */
+export interface LoopBoard {
+  readonly cards: readonly BoardCard[];
+}
+
+/** The card at `(side, slotIndex)`, or `undefined` when the slot is empty on that side. */
+export function boardCardAt(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+): BoardCard | undefined {
+  return board.cards.find(
+    (card) => card.side === side && card.slotIndex === slotIndex,
+  );
+}
+
+/** Whether a side has placed a card at `slotIndex`. */
+export function boardSideAt(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+): boolean {
+  return boardCardAt(board, side, slotIndex) !== undefined;
+}
+
+/**
+ * Whether the shared board is **full**: every slot holds one card on each side
+ * (both players have filled all five slots).
+ */
+export function isBoardFull(board: LoopBoard): boolean {
+  if (board.cards.length !== BOARD_SLOT_COUNT * 2) {
+    return false;
+  }
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    if (!boardSideAt(board, 'player', slot) || !boardSideAt(board, 'adversary', slot)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The confirmed **+1 chronological placement bonus** for a card at a slot.
+ *
+ * A card gains {@link CHRONOLOGICAL_BONUS} at face-off when **every adjacent
+ * slot that exists** is occupied by a **same-side** card (an end slot needs its
+ * single neighbour, a middle slot needs both) **and** the death dates across the
+ * sequence left → centre → right are **non-decreasing**.
+ *
+ * Pure and deterministic; the adversary earns the bonus symmetrically.
+ */
+export function evaluateChronologicalBonus(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+): 0 | 1 {
+  const centre = boardCardAt(board, side, slotIndex);
+  if (!centre) {
+    return 0;
+  }
+  const left = slotIndex - 1 >= 0 ? boardCardAt(board, side, slotIndex - 1) : undefined;
+  const right = slotIndex + 1 < BOARD_SLOT_COUNT ? boardCardAt(board, side, slotIndex + 1) : undefined;
+  // Every adjacent slot that exists must hold a same-side card.
+  if (slotIndex - 1 >= 0 && !left) {
+    return 0;
+  }
+  if (slotIndex + 1 < BOARD_SLOT_COUNT && !right) {
+    return 0;
+  }
+  // Death dates across the sequence (left → centre → right) must be
+  // non-decreasing.
+  const sequence = [left, centre, right].filter(
+    (card): card is BoardCard => card !== undefined,
+  );
+  for (let i = 1; i < sequence.length; i += 1) {
+    if (sequence[i - 1].deathYear > sequence[i].deathYear) {
+      return 0;
+    }
+  }
+  return CHRONOLOGICAL_BONUS;
+}
+
+/**
+ * A single resolved slot battle: totals, the winner and the VP delta.
+ *
+ * `winner` is the side whose card survives the slot; `loserCardId` names the
+ * removed card. A **tie is a player win** with **no VP delta** (there is no
+ * loser strength to score — F6 AC2 records the same rule).
+ */
+export interface SlotFaceOff {
+  readonly slotIndex: number;
+  readonly playerId: string;
+  readonly adversaryId: string;
+  readonly playerStrength: number;
+  readonly adversaryStrength: number;
+  readonly playerBonus: 0 | 1;
+  readonly adversaryBonus: 0 | 1;
+  readonly playerTotal: number;
+  readonly adversaryTotal: number;
+  readonly tie: boolean;
+  readonly winner: BoardSide;
+  readonly loser: BoardSide;
+  readonly loserCardId: string;
+  /** The winner's side gains the loser's **base** strength in VP (0 on a tie). */
+  readonly playerVp: number;
+  /** The loser's **base** strength in VP for the adversary (0 on a tie). */
+  readonly adversaryVp: number;
+}
+
+/**
+ * The end-of-board face-off resolution: one battle per slot, both directions.
+ *
+ * Only meaningful when the board is full ({@link isBoardFull}); the caller is
+ * responsible for checking `full` first.
+ */
+export interface BoardFaceOffResolution {
+  /** Every slot's battle, in slot order. */
+  readonly faceOffs: readonly SlotFaceOff[];
+  /** The winner's side of each slot. */
+  readonly winners: readonly BoardSide[];
+  /** The death year of each slot's winning card, in slot order. */
+  readonly winningDeathYears: readonly number[];
+  /** The ids of every losing card (removed after the resolution). */
+  readonly removedCardIds: readonly string[];
+  /** The player's total VP delta from all slots. */
+  readonly playerVpGained: number;
+  /** The adversary's total VP delta from all slots. */
+  readonly adversaryVpGained: number;
+  /** The board after removal of the losing cards. */
+  readonly swept: LoopBoard;
+}
+
+/**
+ * Resolve every slot of a **full** shared board (AC3).
+ *
+ * Per slot: total strength = base strength + {@link evaluateChronologicalBonus};
+ * the **higher total wins**, a **tie is a player win**; the winner's side
+ * **scores the loser's base strength** in VP, and the **losing card is
+ * removed** from the board (`swept`). Produces an inspectable per-slot record
+ * for both directions.
+ *
+ * Pure and deterministic; throws no assumptions about the caller's phase.
+ */
+export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
+  const faceOffs: SlotFaceOff[] = [];
+  const winners: BoardSide[] = [];
+  const winningDeathYears: number[] = [];
+  const removed: BoardCard[] = [];
+  let playerVpGained = 0;
+  let adversaryVpGained = 0;
+
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const player = boardCardAt(board, 'player', slot);
+    const adversary = boardCardAt(board, 'adversary', slot);
+    if (!player || !adversary) {
+      // Not a full board: leave this slot unresolved and move on (the caller
+      // gates on isBoardFull in practice; this keeps the loop total).
+      continue;
+    }
+    const playerBonus = evaluateChronologicalBonus(board, 'player', slot);
+    const adversaryBonus = evaluateChronologicalBonus(board, 'adversary', slot);
+    const playerTotal = player.strength + playerBonus;
+    const adversaryTotal = adversary.strength + adversaryBonus;
+    const tie = playerTotal === adversaryTotal;
+    const playerWon = playerTotal >= adversaryTotal; // a tie is a player win
+    const winner: BoardSide = playerWon ? 'player' : 'adversary';
+    const loser: BoardSide = playerWon ? 'adversary' : 'player';
+    const winnerCard = playerWon ? player : adversary;
+    const loserCard = playerWon ? adversary : player;
+    const playerVp = playerWon && !tie ? loserCard.strength * FACE_OFF_VP_PER_STRENGTH : 0;
+    const adversaryVp = !playerWon ? loserCard.strength * FACE_OFF_VP_PER_STRENGTH : 0;
+
+    faceOffs.push({
+      slotIndex: slot,
+      playerId: player.cardId,
+      adversaryId: adversary.cardId,
+      playerStrength: player.strength,
+      adversaryStrength: adversary.strength,
+      playerBonus,
+      adversaryBonus,
+      playerTotal,
+      adversaryTotal,
+      tie,
+      winner,
+      loser,
+      loserCardId: loserCard.cardId,
+      playerVp,
+      adversaryVp,
+    });
+    winners.push(winner);
+    winningDeathYears.push(winnerCard.deathYear);
+    removed.push(loserCard);
+    playerVpGained += playerVp;
+    adversaryVpGained += adversaryVp;
+  }
+
+  const removedIds = new Set(removed.map((card) => card.cardId));
+  return {
+    faceOffs,
+    winners,
+    winningDeathYears,
+    removedCardIds: removed.map((card) => card.cardId),
+    playerVpGained,
+    adversaryVpGained,
+    swept: {
+      cards: board.cards.filter((card) => !removedIds.has(card.cardId)),
+    },
+  };
+}
+
+/** The confirmed clock's start year. */
+export const CONFIRMED_CLOCK_START_YEAR = 1169;
+
+/**
+ * Advance the confirmed clock to the **latest winning-card death date**,
+ * monotonically (never decreases).
+ */
+export function advanceClockToLatestWinning(
+  currentClock: number,
+  winningDeathYears: readonly number[],
+): number {
+  const latest = winningDeathYears.length > 0 ? Math.max(...winningDeathYears) : currentClock;
+  return Math.max(currentClock, latest);
+}
+
+/**
+ * The **death sweep**: remove every board card whose death date is **strictly
+ * earlier than** the clock; cards whose death year **equals** the clock stay.
+ */
+export function sweepBoardByClock(board: LoopBoard, clock: number): LoopBoard {
+  return {
+    cards: board.cards.filter((card) => card.deathYear >= clock),
+  };
+}
+
+/**
+ * Whether the match is over **after a board resolves**: the clock has reached
+ * the final year (1916), or either side's draw deck has run out (no re-shuffle).
+ */
+export function isConfirmedGameOver(
+  clock: number,
+  playerDeckRemaining: number,
+  adversaryDeckRemaining: number,
+): boolean {
+  return clock >= RISING_FINAL_YEAR || playerDeckRemaining <= 0 || adversaryDeckRemaining <= 0;
+}
+
+/** The result of the confirmed match: the side with the most VP wins. */
+export interface ConfirmedMatchOutcome {
+  /** The winner ('player' on a tie — a tie is a player win). */
+  readonly winner: BoardSide;
+  /** Whether the VP totals were exactly equal. */
+  readonly tie: boolean;
+  readonly playerVp: number;
+  readonly adversaryVp: number;
+}
+
+/**
+ * The confirmed **match outcome**: most VP wins; **a tie is a player win**
+ * (mirrors the retired VP-race tie rule).
+ */
+export function evaluateConfirmedMatchOutcome(
+  playerVp: number,
+  adversaryVp: number,
+): ConfirmedMatchOutcome {
+  const tie = playerVp === adversaryVp;
+  return {
+    winner: tie || playerVp > adversaryVp ? 'player' : 'adversary',
+    tie,
+    playerVp,
+    adversaryVp,
+  };
 }
