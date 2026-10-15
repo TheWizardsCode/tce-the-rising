@@ -31,7 +31,6 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
   return {
     ...createInitialState({
       seed: 'integration-seed',
-      difficulty: 'normal',
       drawDeck: [...TARGETS, 'beded-the-stammerer'],
       startingHand: [],
       adversaryDeck: ['henry-ii', 'strongbow'],
@@ -119,7 +118,6 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
     const adversaryIds = ['a0', 'a1', 'a2', 'a3', 'a4'];
     const state = createInitialState({
       seed: 'integration-seed',
-      difficulty: 'normal',
       drawDeck: [],
       adversaryDeck: [],
       startingHand: [...playerIds],

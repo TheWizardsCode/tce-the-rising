@@ -10,14 +10,9 @@
  * reaches 1916 the session's winner is decided by the victory-point race
  * (evaluated by {@link ./TheRisingRules}).
  *
- * The band width is derived from the difficulty preset so that each preset
- * reaches 1916 on its last affordable meet:
- *
- *   band = ceil(747 / (maxMemory / meetCost))
- *
- * giving easy `63`, normal `75` and hard `94` years per band with the default
- * one-Memory draw cost. A larger band therefore means a faster clock. Callers
- * may override the band explicitly for tuning and tests.
+ * The difficulty presets are removed (RISE-0MV9MDUKS005BRMH): every session
+ * uses the same fixed {@link DEFAULT_CLOCK_BAND_YEARS} band. Callers may
+ * override the band explicitly for tuning and tests.
  *
  * @module TheRisingClock
  */
@@ -27,7 +22,6 @@ import {
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
   transition,
-  type Difficulty,
   type RisingState,
 } from './TheRisingState';
 
@@ -38,7 +32,7 @@ export const RISING_CLOCK_SPAN_YEARS = RISING_FINAL_YEAR - RISING_START_YEAR;
  * The default number of years one decade-band advances the clock.
  *
  * The old difficulty-derived band (63/75/94 from the Memory economy) is
- * retired with the Insight economy (AC2); the confirmed loop uses the
+ * retired with the Insight economy; the confirmed loop uses the
  * death-date clock. A single fixed band keeps the cadence deterministic for
  * the turn controller until the death-date wiring lands in a later child.
  */
@@ -46,29 +40,13 @@ export const DEFAULT_CLOCK_BAND_YEARS = 75;
 
 /** Options accepted by the clock helpers. */
 export interface ClockOptions {
-  /** Explicit band width in years, overriding the difficulty-derived band. */
+  /** Explicit band width in years, overriding the default band. */
   readonly step?: number;
 }
 
-/**
- * The number of years one decade-band advances the clock.
- *
- * The difficulty/Memory-derived band is retired (AC2); the fixed
- * {@link DEFAULT_CLOCK_BAND_YEARS} band applies for every difficulty.
- *
- * @param difficulty The difficulty preset (ignored — bands are uniform now).
- * @param meetCost   Retired Memory cost (ignored).
- */
-export function clockBandYearsForDifficulty(
-  _difficulty: Difficulty,
-  _meetCost: number = 0,
-): number {
-  return DEFAULT_CLOCK_BAND_YEARS;
-}
-
-/** The band width (in years) that applies to a state. */
-export function clockBandYears(state: RisingState, options: ClockOptions = {}): number {
-  return options.step ?? clockBandYearsForDifficulty(state.difficulty);
+/** The band width (in years), uniform across all sessions. */
+export function clockBandYears(options: ClockOptions = {}): number {
+  return options.step ?? DEFAULT_CLOCK_BAND_YEARS;
 }
 
 /** The outcome of advancing the clock. */
@@ -95,7 +73,7 @@ export interface ClockAdvanceResult {
  * no-op.
  */
 export function advanceClock(state: RisingState, options: ClockOptions = {}): ClockAdvanceResult {
-  const step = Math.max(1, Math.trunc(clockBandYears(state, options)));
+  const step = Math.max(1, Math.trunc(clockBandYears(options)));
   const previousYear = state.clock;
   const newYear = Math.min(previousYear + step, RISING_FINAL_YEAR);
   const advanced = newYear !== previousYear;
@@ -153,13 +131,13 @@ export function clockProgress(state: RisingState): number {
 
 /** The number of completed decade-bands (the clock's current band index). */
 export function clockBandIndex(state: RisingState, options: ClockOptions = {}): number {
-  const step = Math.max(1, Math.trunc(clockBandYears(state, options)));
+  const step = Math.max(1, Math.trunc(clockBandYears(options)));
   return Math.floor((state.clock - RISING_START_YEAR) / step);
 }
 
 /** The total number of decade-bands the clock spans. */
-export function clockBandsTotal(state: RisingState, options: ClockOptions = {}): number {
-  const step = Math.max(1, Math.trunc(clockBandYears(state, options)));
+export function clockBandsTotal(options: ClockOptions = {}): number {
+  const step = Math.max(1, Math.trunc(clockBandYears(options)));
   return Math.ceil(RISING_CLOCK_SPAN_YEARS / step);
 }
 
@@ -168,6 +146,6 @@ export function turnsUntilClockExpiry(state: RisingState, options: ClockOptions 
   if (isClockExpired(state)) {
     return 0;
   }
-  const step = Math.max(1, Math.trunc(clockBandYears(state, options)));
+  const step = Math.max(1, Math.trunc(clockBandYears(options)));
   return Math.ceil((RISING_FINAL_YEAR - state.clock) / step);
 }

@@ -34,7 +34,7 @@ import {
   type BaseTranscript,
   type TranscriptStore,
 } from '@core-engine/transcript';
-import type { Difficulty, RisingState } from './TheRisingState';
+import type { RisingState } from './TheRisingState';
 import { evaluateVpOutcome, type RisingRaceOutcome } from './TheRisingRules';
 
 /** The game-type identifier used for transcripts and save games. */
@@ -65,8 +65,6 @@ export const THERISING_TRANSCRIPT_VERSION = 4;
 export interface RisingTranscriptSnapshot {
   /** The session seed. */
   readonly seed: number;
-  /** The chosen difficulty preset. */
-  readonly difficulty: Difficulty;
   /** Starting Memory. */
   readonly memory: number;
   /** Starting (and maximum) Memory. */
@@ -251,7 +249,6 @@ export interface TheRisingTranscript
 export function snapshotRisingState(state: RisingState): RisingTranscriptSnapshot {
   return {
     seed: state.seed,
-    difficulty: state.difficulty,
     // Retired with the Memory/Insight economy (AC2): neutralised to keep the
     // transcript vocabulary stable until F10 reworks it.
     memory: 0,

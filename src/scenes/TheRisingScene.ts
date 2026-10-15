@@ -26,7 +26,7 @@ import {
   CardGameScene,
   audioPathWithFallback,
 } from '@ui/CardGameScene';
-import { getReducedMotion, getSelectedDifficulty } from '@ui/SettingsStore';
+import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
 import { GAME_H, GAME_W } from '@ui/constants';
@@ -45,11 +45,7 @@ import {
   THERISING_SFX_KEYS,
 } from './TheRisingConstants';
 import {
-  THERISING_DEFAULT_DIFFICULTY,
-  THERISING_DIFFICULTIES,
   createInitialState,
-  resolveDifficulty,
-  type Difficulty,
   type RisingState,
 } from '../TheRisingState';
 import { TheRisingTurnController } from './TheRisingTurnController';
@@ -59,7 +55,7 @@ import {
   requestRisingAutosave,
   requestRisingClear,
 } from '../TheRisingSaveLoad';
-import { buildRisingHelpSections, risingHelpValuesFor } from '../TheRisingHelpContent';
+import { buildRisingHelpSections } from '../TheRisingHelpContent';
 
 /** The scene key used to register and start {@link TheRisingScene}. */
 export const THERISING_SCENE_KEY = 'TheRisingScene';
@@ -82,7 +78,7 @@ export const GAME_INFO = {
 } as const;
 
 // The help copy lives in `src/help-content.json`; the scene builds the
-// difficulty-specific sections at runtime via `buildRisingHelpSections`.
+// sections at runtime via `buildRisingHelpSections`.
 export { THERISING_HELP_SECTIONS } from '../TheRisingHelpContent';
 
 /**
@@ -108,8 +104,6 @@ export class TheRisingScene extends CardGameScene {
   public transcriptStore!: TranscriptStore;
   /** The shared save/load store backing end-of-turn checkpoints. */
   public saveStore!: SaveLoadStore;
-  /** The resolved difficulty preset for this session. */
-  public difficulty: Difficulty = THERISING_DEFAULT_DIFFICULTY;
   /**
    * Live modal-overlay objects (conversation dialogue), following the shared
    * AGENTS.md overlay convention. The overlay module pushes its objects here
@@ -143,8 +137,8 @@ export class TheRisingScene extends CardGameScene {
    * Build the board: run the shared base setup, wire the sound system from
    * the event mapping and resolve the SLL layout, then start a session.
    *
-   * The static setup (event system, sound, layout, difficulty, help/settings
-   * panels and undo/redo buttons) is session-independent. The session itself
+   * The static setup (event system, sound, layout, help/settings panels and
+   * undo/redo buttons) is session-independent. The session itself
    * is built by the reusable {@link startSession}: a fresh session starts
    * synchronously so a player with no checkpoint reaches the board immediately,
    * and the checkpoint check then runs asynchronously to offer the built-in
@@ -171,11 +165,6 @@ export class TheRisingScene extends CardGameScene {
     const viewport = this.resolveViewport();
     this.risingLayout = createTheRisingLayout(THE_RISING_LAYOUT, viewport);
 
-    // Difficulty preset: the persisted settings-panel selection, defaulting to
-    // Normal. The preset drives starting Memory, the Insight target and the
-    // clock band width (AC5).
-    this.difficulty = this.resolveSessionDifficulty();
-
     // End-of-turn checkpoint autosave (AC3).
     this.saveStore = new SaveLoadStore();
 
@@ -195,11 +184,11 @@ export class TheRisingScene extends CardGameScene {
     }
 
     // Help and settings panels (skipped in replay mode). The help copy is
-    // built from `src/help-content.json` with the live difficulty values so
-    // the Insight target in the text matches the active session (AC6).
+    // built from `src/help-content.json` with the live values so the text
+    // never drifts from the rules constants (AC6).
     if (!this.replayMode) {
-      this.initHelpPanel(buildRisingHelpSections(risingHelpValuesFor(this.difficulty)));
-      this.initSettingsPanel(THERISING_DIFFICULTIES, this.difficulty, false);
+      this.initHelpPanel(buildRisingHelpSections());
+      this.initSettingsPanel(undefined, undefined, false);
     }
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
@@ -294,9 +283,9 @@ export class TheRisingScene extends CardGameScene {
     }
   }
 
-  /** A fresh initial session at the resolved session difficulty. */
+  /** A fresh initial session. */
   private createFreshState(): RisingState {
-    return createInitialState({ seed: 0, difficulty: this.difficulty });
+    return createInitialState({ seed: 0 });
   }
 
   /**
@@ -350,18 +339,6 @@ export class TheRisingScene extends CardGameScene {
       width: width > 0 ? width : GAME_W,
       height: height > 0 ? height : GAME_H,
     };
-  }
-
-  /**
-   * Resolve the difficulty preset from the persisted settings-panel selection,
-   * falling back to Normal when none is stored or the value is unknown.
-   */
-  private resolveSessionDifficulty(): Difficulty {
-    try {
-      return resolveDifficulty(getSelectedDifficulty(undefined, THERISING_DIFFICULTIES));
-    } catch {
-      return THERISING_DEFAULT_DIFFICULTY;
-    }
   }
 
   /**

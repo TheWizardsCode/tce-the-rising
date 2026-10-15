@@ -17,11 +17,7 @@
 
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
-import {
-  RISING_FINAL_YEAR,
-  RISING_START_YEAR,
-  type Difficulty,
-} from './TheRisingState';
+import { RISING_FINAL_YEAR, RISING_START_YEAR } from './TheRisingState';
 import {
   BASE_PLACEMENT_INSIGHT,
   ERA_COMPLETION_BONUS,
@@ -35,7 +31,7 @@ import {
  * interpolate as `0` so legacy placeholders resolve without drift.
  */
 export interface RisingHelpValues {
-  /** Insight required to win for the active difficulty (retired — `0`). */
+  /** Insight required to win (retired — `0`). */
   readonly insightTarget: number;
   /** The starting clock year. */
   readonly startYear: number;
@@ -63,7 +59,7 @@ interface RawHelpContent {
   readonly sections: readonly RawHelpSection[];
 }
 
-/** The default interpolation values (Normal difficulty). */
+/** The default interpolation values. */
 export function defaultRisingHelpValues(): RisingHelpValues {
   return {
     insightTarget: 0,
@@ -74,12 +70,6 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     eraBonus: ERA_COMPLETION_BONUS,
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
   };
-}
-
-/** Resolve the interpolation values for a difficulty preset. */
-export function risingHelpValuesFor(difficulty: Difficulty): RisingHelpValues {
-  void difficulty;
-  return defaultRisingHelpValues();
 }
 
 /**
@@ -111,7 +101,7 @@ export function buildRisingHelpSections(
   }));
 }
 
-/** The help sections for the default (Normal) difficulty. */
+/** The help sections. */
 export const THERISING_HELP_SECTIONS: readonly HelpSection[] = buildRisingHelpSections();
 
 /** The heading of every section, in order, as authored in the JSON. */

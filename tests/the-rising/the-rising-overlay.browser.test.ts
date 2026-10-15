@@ -50,7 +50,6 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
   return {
     ...createInitialState({
       seed: 'f6-overlay',
-      difficulty: 'normal',
       memory: 5,
       insightTarget: 5,
       drawDeck: [...TARGETS],

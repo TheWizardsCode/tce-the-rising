@@ -5,7 +5,6 @@ import {
   advanceClock,
   clockBandIndex,
   clockBandYears,
-  clockBandYearsForDifficulty,
   clockBandsTotal,
   clockProgress,
   completeTurn,
@@ -47,23 +46,19 @@ function boardResolutionState(overrides: Partial<RisingState> = {}): RisingState
 }
 
 describe('TheRisingClock — band (AC3)', () => {
-  it('uses the fixed confirmed band for every difficulty', () => {
+  it('is a single fixed band (difficulty presets are removed)', () => {
     expect(DEFAULT_CLOCK_BAND_YEARS).toBe(75);
-    expect(clockBandYearsForDifficulty('easy')).toBe(DEFAULT_CLOCK_BAND_YEARS);
-    expect(clockBandYearsForDifficulty('normal')).toBe(DEFAULT_CLOCK_BAND_YEARS);
-    expect(clockBandYearsForDifficulty('hard')).toBe(DEFAULT_CLOCK_BAND_YEARS);
+    expect(clockBandYears()).toBe(DEFAULT_CLOCK_BAND_YEARS);
   });
 
-  it('falls back to the fixed band and honours an explicit step', () => {
-    const state = createInitialState({ difficulty: 'normal' });
-    expect(clockBandYears(state)).toBe(75);
-    expect(clockBandYears(state, { step: 10 })).toBe(10);
+  it('honours an explicit step override', () => {
+    expect(clockBandYears({ step: 10 })).toBe(10);
   });
 });
 
 describe('TheRisingClock — advancement (AC3)', () => {
   it('starts at 1169 and advances one band per call', () => {
-    const state = createInitialState({ difficulty: 'normal' });
+    const state = createInitialState();
     expect(state.clock).toBe(RISING_START_YEAR);
 
     const advanced = advanceClock(state);
@@ -136,9 +131,9 @@ describe('TheRisingClock — progress accessors (AC3)', () => {
   });
 
   it('tracks the current band index and the total number of bands', () => {
-    const state = createInitialState({ difficulty: 'normal' });
+    const state = createInitialState();
     expect(clockBandIndex(state)).toBe(0);
-    expect(clockBandsTotal(state)).toBe(Math.ceil(RISING_CLOCK_SPAN_YEARS / DEFAULT_CLOCK_BAND_YEARS));
+    expect(clockBandsTotal()).toBe(Math.ceil(RISING_CLOCK_SPAN_YEARS / DEFAULT_CLOCK_BAND_YEARS));
 
     const advanced = advanceClock(state);
     expect(clockBandIndex(advanced.state)).toBe(1);
@@ -154,17 +149,14 @@ describe('TheRisingClock — progress accessors (AC3)', () => {
 // ── Confirmed shape: fixed-band cadence and free-draw deck exhaustion ──────
 
 describe('TheRisingClock — confirmed cadence and free draw (F8 AC4/AC6)', () => {
-  it('gives a positive number of full rounds before 1916 for every difficulty', () => {
-    for (const difficulty of ['easy', 'normal', 'hard'] as const) {
-      const state = createInitialState({ difficulty });
-      const rounds = turnsUntilClockExpiry(state);
-      expect(rounds).toBeGreaterThan(0);
-    }
+  it('gives a positive number of full rounds before 1916', () => {
+    const state = createInitialState();
+    const rounds = turnsUntilClockExpiry(state);
+    expect(rounds).toBeGreaterThan(0);
   });
 
   it('keeps a free draw from advancing the clock (only board resolution does)', () => {
     const state = createInitialState({
-      difficulty: 'normal',
       drawDeck: ['diarmait-mac-murchada'],
     });
     const drawn = drawCard(state);

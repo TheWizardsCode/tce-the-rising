@@ -50,16 +50,17 @@ function playerAt(state: RisingState, spiritId: string, slotIndex: number): Risi
 }
 
 describe('TheRisingState — v4 initial state (AC1)', () => {
-  it('creates a serialisable idle state for the normal preset', () => {
+  it('creates a serialisable idle state', () => {
     const state = createInitialState();
     expect(state.version).toBe(RISING_STATE_VERSION);
     expect(state.phase).toBe('idle');
-    expect(state.difficulty).toBe('normal');
     expect(state.clock).toBe(RISING_START_YEAR);
     expect(state.turn).toBe(0);
     expect(state.gameOver).toBe(false);
     expect(state.board).toHaveLength(BOARD_SLOT_COUNT);
     expect(state.board.every((slot) => slot.player === null && slot.adversary === null)).toBe(true);
+    // The difficulty preset is dropped from state v4 (RISE-0MV9MDUKS005BRMH).
+    expect('difficulty' in state).toBe(false);
   });
 
   it('models the shared 5-slot board with per-side occupancy', () => {
@@ -489,6 +490,19 @@ describe('TheRisingState — v4 serialisation and legacy rejection (AC4)', () =>
     expect(() => deserializeRisingState(serializeRisingState(legacy as RisingState))).toThrow(
       /structure does not match/,
     );
+  });
+
+  it('rejects a v4 payload still carrying the dropped difficulty field', () => {
+    // The difficulty preset is removed from state v4 (RISE-0MV9MDUKS005BRMH):
+    // a payload that keeps it must fail the structural guard, not load silently.
+    const withDifficulty = {
+      ...createInitialState({ seed: 'difficulty' }),
+      difficulty: 'easy',
+    };
+    expect(isRisingState(withDifficulty)).toBe(false);
+    expect(() =>
+      deserializeRisingState(serializeRisingState(withDifficulty as RisingState)),
+    ).toThrow(/structure does not match/);
   });
 
   it('rejects payloads missing the board, hands or decks', () => {

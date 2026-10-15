@@ -39,7 +39,7 @@ import {
   type BoardSide,
   type LoopBoard,
 } from '../../src/TheRisingRules';
-import { clockBandYearsForDifficulty } from '../../src/TheRisingClock';
+import { DEFAULT_CLOCK_BAND_YEARS } from '../../src/TheRisingClock';
 import type { LegalityResult } from '@rule-engine';
 import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
 import type { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
@@ -65,7 +65,6 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
   return {
     ...createInitialState({
       seed: 'f5-interaction',
-      difficulty: 'normal',
       memory: 5,
       insightTarget: 5,
       drawDeck: [...TARGETS],
@@ -313,7 +312,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
     expect(scene.risingState.adversaryTimeline.length).toBeGreaterThan(0);
     expect(scene.risingState.phase).toBe('idle');
     // The round's single clock advance.
-    const expectedBand = clockBandYearsForDifficulty('normal');
+    const expectedBand = DEFAULT_CLOCK_BAND_YEARS;
     expect(scene.risingState.clock).toBeLessThanOrEqual(1169 + expectedBand);
   });
 
@@ -342,7 +341,7 @@ describe('TheRisingScene interaction (F2, draw-or-play)', () => {
 
   it('AC5 — a full draw round then a play round reaches the VP race at 1916', async () => {
     const scene = await bootScene();
-    const state = sessionState({ clock: RISING_FINAL_YEAR - clockBandYearsForDifficulty('normal') });
+    const state = sessionState({ clock: RISING_FINAL_YEAR - DEFAULT_CLOCK_BAND_YEARS });
     setState(scene, state);
 
     // Draw the front card and complete the conversation.
@@ -630,7 +629,6 @@ describe('TheRisingScene confirmed core loop (F2, AC1–AC4 draw/play + face-off
     return {
       ...createInitialState({
         seed: 'f2-confirmed-loop',
-        difficulty: 'normal',
         drawDeck: [],
         startingHand: [],
         targetSpiritIds: [],

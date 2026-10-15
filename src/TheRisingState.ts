@@ -42,9 +42,11 @@ import { illegalAction, legalAction } from '@rule-engine';
  *
  * Bumped from `3` to `4` by the confirmed-core-loop redesign (RISE-0MV75X0CS0059QL1):
  * the game shifts to a shared 5-slot board, free draw (no Memory/conversation/
- * Insight), place-or-draw phases, and end-of-board face-off resolution. Legacy
- * v3 payloads are a clean break — there is no migration hook — and fail the
- * structural guard rather than loading silently.
+ * Insight), place-or-draw phases, and end-of-board face-off resolution, and the
+ * difficulty preset is dropped (RISE-0MV9MDUKS005BRMH) — the Memory/Insight
+ * economy it tuned no longer exists. Legacy v3 payloads are a clean break —
+ * there is no migration hook — and fail the structural guard rather than
+ * loading silently.
  */
 export const RISING_STATE_VERSION = 4;
 
@@ -68,31 +70,6 @@ export const RISING_PHASES: readonly RisingPhase[] = [
 /** Type guard for {@link RisingPhase}. */
 export function isRisingPhase(value: unknown): value is RisingPhase {
   return typeof value === 'string' && (RISING_PHASES as readonly string[]).includes(value);
-}
-
-/** Difficulty presets. */
-export type Difficulty = 'easy' | 'normal' | 'hard';
-
-/** Type guard for {@link Difficulty}. */
-export function isDifficulty(value: unknown): value is Difficulty {
-  return value === 'easy' || value === 'normal' || value === 'hard';
-}
-
-/** Every difficulty preset, easiest first. */
-export const THERISING_DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard'];
-
-/** The default difficulty when none is selected. */
-export const THERISING_DEFAULT_DIFFICULTY: Difficulty = 'normal';
-
-/**
- * Coerce an arbitrary value to a difficulty preset, falling back when it is
- * not one of the known presets.
- */
-export function resolveDifficulty(
-  value: unknown,
-  fallback: Difficulty = THERISING_DEFAULT_DIFFICULTY,
-): Difficulty {
-  return isDifficulty(value) ? value : fallback;
 }
 
 /** The year the Rising clock starts at. */
@@ -188,8 +165,6 @@ export interface RisingState {
   readonly phase: RisingPhase;
   /** Deterministic seed the session was created with (as an integer). */
   readonly seed: number;
-  /** The chosen difficulty preset. */
-  readonly difficulty: Difficulty;
   /** The Rising clock, as a year. */
   readonly clock: number;
   /** Completed rounds so far. */
@@ -224,8 +199,6 @@ export interface RisingState {
 export interface CreateInitialStateOptions {
   /** Session seed (integer or string). Defaults to `0`. */
   readonly seed?: Seed;
-  /** Difficulty preset. Defaults to `normal`. */
-  readonly difficulty?: Difficulty;
   /** Override the starting clock year (defaults to {@link RISING_START_YEAR}). */
   readonly clock?: number;
   /** Explicit spirit draw deck order (defaults to the seeded roster shuffle). */
@@ -252,7 +225,6 @@ export interface CreateInitialStateOptions {
  * tests.
  */
 export function createInitialState(options: CreateInitialStateOptions = {}): RisingState {
-  const difficulty = options.difficulty ?? 'normal';
   const roster = options.roster ?? ROSTER;
   const deck =
     options.drawDeck !== undefined ? [...options.drawDeck] : createSpiritDrawDeck(options.seed ?? 0, roster);
@@ -281,7 +253,6 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     version: RISING_STATE_VERSION,
     phase: 'idle',
     seed: seedToNumber(options.seed ?? 0),
-    difficulty,
     clock: options.clock ?? RISING_START_YEAR,
     turn: 0,
     drawDeck: remainingDeck,
@@ -674,8 +645,9 @@ function isFaceOffRecord(value: unknown): value is FaceOffRecord {
  * Structural type guard for a deserialised {@link RisingState}.
  *
  * The retired v3 fields are a structural break: any payload carrying the v2
- * Spirit Row market, the v3 per-side timelines, or the removed Memory/Insight/
- * conversation fields must not load silently (AC2/AC4).
+ * Spirit Row market, the v3 per-side timelines, the removed Memory/Insight/
+ * conversation fields, or the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
+ * must not load silently (AC2/AC4).
  */
 export function isRisingState(value: unknown): value is RisingState {
   if (typeof value !== 'object' || value === null) {
@@ -693,6 +665,7 @@ export function isRisingState(value: unknown): value is RisingState {
     'maxMemory' in state ||
     'insight' in state ||
     'insightTarget' in state ||
+    'difficulty' in state ||
     'activeSpiritId' in state ||
     'activeTestimonyIndex' in state
   ) {
@@ -702,7 +675,6 @@ export function isRisingState(value: unknown): value is RisingState {
     state.version === RISING_STATE_VERSION &&
     isRisingPhase(state.phase) &&
     typeof state.seed === 'number' &&
-    isDifficulty(state.difficulty) &&
     typeof state.clock === 'number' &&
     typeof state.turn === 'number' &&
     isStringArray(state.drawDeck) &&

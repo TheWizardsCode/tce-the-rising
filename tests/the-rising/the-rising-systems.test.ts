@@ -6,7 +6,6 @@
  *   - transcript recording + auto-save (AC2);
  *   - versioned save/load + checkpoint autosave (AC3);
  *   - the compound placement/clock undo command (AC4);
- *   - the difficulty presets and their effect on initial state / clock (AC5);
  *   - the JSON help content and its interpolation (AC6);
  *   - the deterministic adversary shared-board round.
  */
@@ -18,19 +17,21 @@ import type { TranscriptStore } from '@core-engine/transcript';
 import {
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
-  THERISING_DEFAULT_DIFFICULTY,
-  THERISING_DIFFICULTIES,
   createInitialState,
-  resolveDifficulty,
+  isRisingState,
   type RisingState,
 } from '../../src/TheRisingState';
 import { ROSTER, ADVERSARIES, type Adversary } from '../../src/TheRisingContent';
 import { drawCard } from '../../src/TheRisingEconomy';
 import {
+  DEFAULT_CLOCK_BAND_YEARS,
+  advanceClock,
+  completeTurn,
+} from '../../src/TheRisingClock';
+import {
   applyPlay,
   evaluateVpOutcome,
 } from '../../src/TheRisingRules';
-import { advanceClock, clockBandYearsForDifficulty, completeTurn } from '../../src/TheRisingClock';
 import {
   playAdversaryRound,
   type AdversaryRoundResult,
@@ -60,8 +61,8 @@ import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
   THERISING_HELP_HEADINGS,
   buildRisingHelpSections,
+  defaultRisingHelpValues,
   interpolateHelpText,
-  risingHelpValuesFor,
 } from '../../src/TheRisingHelpContent';
 
 const EARLIEST = 'diarmait-mac-murchada'; // 1110
@@ -79,7 +80,6 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
   return {
     ...createInitialState({
       seed: 'f7-systems',
-      difficulty: 'normal',
       drawDeck: [...TARGETS],
       startingHand: [],
       adversaryDeck: ['henry-ii', 'strongbow'],
@@ -373,46 +373,29 @@ describe('The Rising — compound placement/clock command (AC4)', () => {
   });
 });
 
-// ── AC5: Difficulty presets ─────────────────────────────────
+// ── AC5: Difficulty presets (removed) ────────────────────────
 
-describe('The Rising — difficulty presets (AC5)', () => {
-  it('provides three ordered presets', () => {
-    expect(THERISING_DIFFICULTIES).toEqual(['easy', 'normal', 'hard']);
-    expect(THERISING_DEFAULT_DIFFICULTY).toBe('normal');
+describe('The Rising — difficulty presets removed (AC5)', () => {
+  it('drops the difficulty field from the initial state', () => {
+    const state = createInitialState();
+    expect('difficulty' in state).toBe(false);
   });
 
-  it('applies the preset to the initial state', () => {
-    const easy = createInitialState({ difficulty: 'easy' });
-    const normal = createInitialState({ difficulty: 'normal' });
-    const hard = createInitialState({ difficulty: 'hard' });
-
-    expect(easy.difficulty).toBe('easy');
-    expect(hard.difficulty).toBe('hard');
-    expect(normal.difficulty).toBe('normal');
+  it('rejects a payload still carrying the dropped difficulty field', () => {
+    const withDifficulty = { ...createInitialState(), difficulty: 'normal' } as unknown;
+    expect(isRisingState(withDifficulty)).toBe(false);
   });
 
-  it('uses the fixed confirmed band for every difficulty', () => {
-    const easyBand = clockBandYearsForDifficulty('easy');
-    const normalBand = clockBandYearsForDifficulty('normal');
-    const hardBand = clockBandYearsForDifficulty('hard');
-    expect(hardBand).toBe(75);
-    expect(normalBand).toBe(75);
-    expect(easyBand).toBe(75);
-
-    // The clock advances by the band when a round closes.
-    const hardState = createInitialState({ difficulty: 'hard' });
-    const advanced = advanceClock(hardState);
-    expect(advanced.step).toBe(hardBand);
-    expect(advanced.newYear).toBe(RISING_START_YEAR + hardBand);
+  it('uses the single fixed clock band for every session', () => {
+    // Every session shares the fixed band: clocks advance identically for all
+    // players (the difficulty-derived band is removed).
+    const state = createInitialState();
+    const advanced = advanceClock(state);
+    expect(advanced.step).toBe(DEFAULT_CLOCK_BAND_YEARS);
+    expect(advanced.newYear).toBe(RISING_START_YEAR + DEFAULT_CLOCK_BAND_YEARS);
     // The clock clamps at the final year.
-    const nearEnd = createInitialState({ difficulty: 'hard', clock: RISING_FINAL_YEAR - 1 });
+    const nearEnd = createInitialState({ clock: RISING_FINAL_YEAR - 1 });
     expect(advanceClock(nearEnd).newYear).toBe(RISING_FINAL_YEAR);
-  });
-
-  it('coerces unknown difficulty values to the fallback', () => {
-    expect(resolveDifficulty('hard')).toBe('hard');
-    expect(resolveDifficulty('impossible')).toBe(THERISING_DEFAULT_DIFFICULTY);
-    expect(resolveDifficulty(undefined, 'easy')).toBe('easy');
   });
 });
 
@@ -432,7 +415,7 @@ describe('The Rising — help content (AC6)', () => {
   });
 
   it('interpolates the live values with no placeholders left', () => {
-    const values = risingHelpValuesFor('hard');
+    const values = defaultRisingHelpValues();
     const sections = buildRisingHelpSections(values);
     const allText = sections.map((section) => section.body ?? '').join('\n');
 
@@ -511,7 +494,6 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     return {
       ...createInitialState({
         seed: 'f3-adversary',
-        difficulty: 'normal',
         drawDeck: [],
         startingHand: [],
         adversaryDeck: [ADVERSARY.id],
@@ -534,7 +516,7 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     // The round closes with a single clock advance.
     expect(round.state.turn).toBe(1);
     expect(round.close?.clock).not.toBeNull();
-    expect(round.state.clock).toBe(RISING_START_YEAR + clockBandYearsForDifficulty('normal'));
+    expect(round.state.clock).toBe(RISING_START_YEAR + DEFAULT_CLOCK_BAND_YEARS);
     expect(round.close?.clock?.advanced).toBe(true);
   });
 
@@ -552,7 +534,7 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
 
   it('is deterministic under the same seed', () => {
     const runSequence = (seed: string) => {
-      let state = createInitialState({ seed, difficulty: 'normal' });
+      let state = createInitialState({ seed });
       const sequence: string[] = [];
       while (state.adversaryDeck.length > 0 && state.clock < RISING_FINAL_YEAR) {
         const round: AdversaryRoundResult = playAdversaryRound(state);
@@ -604,7 +586,6 @@ describe('The Rising — transcript vocabulary', () => {
   it('records the adversary play and the clock advance', () => {
     const state = createInitialState({
       seed: 'f5-transcript',
-      difficulty: 'normal',
       drawDeck: [],
       adversaryDeck: ['henry-ii'],
     });
