@@ -252,15 +252,19 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
   return {
     seed: state.seed,
     difficulty: state.difficulty,
-    memory: state.memory,
-    maxMemory: state.maxMemory,
-    insightTarget: state.insightTarget,
+    // Retired with the Memory/Insight economy (AC2): neutralised to keep the
+    // transcript vocabulary stable until F10 reworks it.
+    memory: 0,
+    maxMemory: 0,
+    insightTarget: 0,
     clock: state.clock,
-    targetSpiritIds: [...state.targetSpiritIds],
+    targetSpiritIds: [],
     drawDeck: [...state.drawDeck],
     startingHand: [...state.hand],
     adversaryDeck: [...state.adversaryDeck],
-    adversaryTimeline: state.adversaryTimeline.map((placement) => placement.adversaryId),
+    adversaryTimeline: state.board
+      .map((slot) => slot.adversary?.adversaryId)
+      .filter((id): id is string => id !== undefined),
     activeAdversaryId: state.activeAdversaryId,
     playerVp: state.playerVp,
     adversaryVp: state.adversaryVp,
@@ -498,9 +502,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       type: 'game-end',
       turn: state.turn,
       outcome: this.raceOutcome(state),
-      insight: state.insight,
-      insightTarget: state.insightTarget,
-      memory: state.memory,
+      // Retired with the Memory/Insight economy (AC2).
+      insight: 0,
+      insightTarget: 0,
+      memory: 0,
       clock: state.clock,
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
@@ -521,18 +526,21 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
 
   /** Build the finalized result record for a state via the victory-point race. */
   buildResult(state: RisingState): RisingTranscriptResult {
+    const playerCards = state.board.filter((slot) => slot.player !== null).length;
+    const adversaryCards = state.board.filter((slot) => slot.adversary !== null).length;
     return {
       outcome: this.raceOutcome(state),
-      insight: state.insight,
-      insightTarget: state.insightTarget,
-      memory: state.memory,
+      // Retired with the Memory/Insight economy (AC2).
+      insight: 0,
+      insightTarget: 0,
+      memory: 0,
       clock: state.clock,
       turn: state.turn,
-      spiritsPlaced: state.timeline.length,
-      spiritsTargeted: state.targetSpiritIds.length,
+      spiritsPlaced: playerCards,
+      spiritsTargeted: 0,
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
-      adversariesPlayed: state.adversaryTimeline.length,
+      adversariesPlayed: adversaryCards,
     };
   }
 

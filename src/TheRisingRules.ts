@@ -2,23 +2,20 @@
  * 1916: The Rising — free placement, placement bonuses, face-offs and
  * win/loss.
  *
- * The rules layer is pure and renderer-free. It composes the timeline helpers
- * from {@link ./TheRisingState} with the content roster to answer:
+ * The rules layer is pure and renderer-free. It composes the pure board
+ * helpers from {@link ./TheRisingState} with the content roster to answer:
  *
- * 1. **Legality** — may a spirit be played from hand to a timeline slot?
- *    Placement is **free**: any slot in the roster's bounds is legal as long
- *    as a player card does not already occupy it (the chronological-order
- *    constraint is retired, RISE-0MV75X0CS0059QL1).
- * 2. **Placement bonus** — the canonical +2/+1/+0 layout bonus is **retired**;
- *    face-offs compare raw strength (the confirmed +1 chronological bonus is
- *    evaluated per-board against the shared 5-slot board, below).
- * 3. **Face-offs** — when a card is placed at a position the opposing side
- *    occupies (in either direction), the two cards battle by total strength
- *    (strength plus the placement bonus for the player). The higher total
- *    wins; the loser is removed from the timeline; the winner's side scores
- *    the loser's strength in victory points; a tie is a player win.
- * 4. **Outcome** — who has won the victory-point race once the Rising clock
- *    reaches 1916? (`evaluateVpOutcome`, unchanged.)
+ * 1. **Legality** — may a spirit be played from hand to a shared-board slot?
+ *    Placement is **free**: any of the five board slots is legal as long
+ *    as a player card does not already occupy it. The chronological-order
+ *    constraint, the per-side timelines and the Memory/Insight/conversation
+ *    economy are all retired by the confirmed core loop
+ *    (RISE-0MV75X0CS0059QL1, AC2).
+ * 2. **Face-offs** — battles are resolved at **board resolution** on a full
+ *    board via {@link resolveBoardFaceOffs}; this module keeps the pure
+ *    single-slot {@link resolveFaceOff} for legacy callers.
+ * 3. **Outcome** — at the end of the match the side with the most VP wins
+ *    ({@link evaluateConfirmedMatchOutcome}; tie = player).
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.
@@ -39,68 +36,44 @@ import {
 import {
   BOARD_SLOT_COUNT,
   RISING_FINAL_YEAR,
+  isBoardFull as isStateBoardFull,
   isValidSlotIndex,
   transition,
-  type AdversaryPlacement,
+  type BoardSlot,
   type RisingState,
   type SpiritPlacement,
 } from './TheRisingState';
 
-/** Insight awarded for any correct placement (the Insight economy is kept). */
-export const BASE_PLACEMENT_INSIGHT = 2;
+/**
+ * Insight awarded for any correct placement.
+ *
+ * Retired by the confirmed core loop (AC2): the Memory/Insight/conversation
+ * economy no longer exists. Retained as a constant only for callers that
+ * interpolate legacy copy; the confirmed loop never spends it.
+ */
+export const BASE_PLACEMENT_INSIGHT = 0;
 
-/** Bonus Insight awarded when a placement completes an era sub-sequence. */
-export const ERA_COMPLETION_BONUS = 5;
+/**
+ * Bonus Insight awarded when a placement completes an era sub-sequence.
+ *
+ * Retired with the Insight economy (AC2): era-completion bonuses no longer
+ * exist in the confirmed core loop.
+ */
+export const ERA_COMPLETION_BONUS = 0;
 
 /** Victory points the winning side scores per point of the loser's strength. */
 export const FACE_OFF_VP_PER_STRENGTH = 1;
 
-// ── Pure timeline helpers (informational) ──────────────────
+// ── Free-placement legality (confirmed core loop, AC2) ─────
 
 /**
- * Informational: whether a timeline is ordered by slot.
+ * Whether `spirit` may be played from hand to board `slotIndex`.
  *
- * Free placement (RISE-0MV75X0CS0059QL1) never constrains the player to
- * chronological order, so this predicate no longer gates legality — it is
- * retained as an informational helper describing the slot-sorted display
- * order the renderer keeps the timeline in.
- */
-export function isTimelineOrdered(timeline: readonly SpiritPlacement[]): boolean {
-  for (let index = 1; index < timeline.length; index += 1) {
-    if (timeline[index - 1].slotIndex > timeline[index].slotIndex) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
- * Informational: the chronological insertion position for a spirit's year.
- *
- * Retained as an informational helper for tools that compare against a
- * chronologically sorted display. Free placement never constrains the player
- * to this value.
- */
-export function resolvePlacementSlot(
-  timeline: readonly SpiritPlacement[],
-  year: number,
-): number {
-  let index = 0;
-  while (index < timeline.length && timeline[index].year <= year) {
-    index += 1;
-  }
-  return index;
-}
-
-// ── Free-placement legality ─────────────────────────────────
-
-/**
- * Whether `spirit` may be played from hand to `slotIndex`.
- *
- * Free placement: the slot must be a valid canonical slot, the player must
- * hold the spirit, and no player card may already occupy it. The
- * chronological-order constraint is retired, and adversary cards never block a
- * player placement — an adversary-occupied slot is where face-offs happen.
+ * Free placement on the confirmed shared board: the slot must be one of the
+ * five board slots, the player must hold the spirit, the spirit must not
+ * already sit on the board, and no player card may already occupy the slot.
+ * An adversary card never blocks a player placement — battles resolve once
+ * the board is full.
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -115,37 +88,34 @@ export function canPlaceFromHand(
   if (!spirit) {
     return illegalAction(`Unknown spirit "${String(spiritOrId)}".`);
   }
-  if (state.phase !== 'idle' && state.phase !== 'placing') {
-    return illegalAction(`Cannot play a spirit while in phase "${state.phase}".`);
-  }
   if (!state.hand.includes(spirit.id)) {
     return illegalAction(`${spirit.name} is not in hand.`);
   }
-  if (state.timeline.some((entry) => entry.spiritId === spirit.id)) {
-    return illegalAction(`${spirit.name} is already on the timeline.`);
+  if (state.board.some((slot) => slot.player?.spiritId === spirit.id)) {
+    return illegalAction(`${spirit.name} is already on the board.`);
   }
-  if (!isValidSlotIndex(slotIndex, roster)) {
-    return illegalAction(`Slot ${slotIndex} is not a valid timeline slot.`);
+  if (!isValidSlotIndex(slotIndex)) {
+    return illegalAction(`Slot ${slotIndex} is not a valid board slot.`);
   }
-  if (!isSlotFreeForPlayer(state.timeline, slotIndex)) {
+  if (!isSlotFreeForPlayer(state.board, slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
   }
   return legalAction();
 }
 
-/** Whether a slot is free of player cards (adversary cards do not block). */
+/** Whether a board slot is free of player cards (adversary cards do not block). */
 export function isSlotFreeForPlayer(
-  timeline: readonly SpiritPlacement[],
+  board: readonly BoardSlot[],
   slotIndex: number,
 ): boolean {
-  return !timeline.some((entry) => entry.slotIndex === slotIndex);
+  return isValidSlotIndex(slotIndex) && (board[slotIndex]?.player ?? null) === null;
 }
 
-// ── Face-offs ───────────────────────────────────────────────
+// ── Face-offs (confirmed board resolution) ────────────────
 
-/** The outcome of a single timeline face-off. */
+/** The outcome of a single board-slot face-off. */
 export interface FaceOffResolution {
-  /** The timeline slot the battle took place at. */
+  /** The board slot the battle took place at. */
   readonly slotIndex: number;
   /** The player's spirit id. */
   readonly spiritId: string;
@@ -163,7 +133,7 @@ export interface FaceOffResolution {
   readonly adversaryTotal: number;
   /** Whether the player won (a tie is a player win). */
   readonly playerWon: boolean;
-  /** Which side's card is removed from the timeline. */
+  /** Which side's card is removed from the board. */
   readonly loserRemoved: 'player' | 'adversary';
   /** Victory points the player gains (loser's strength when the player wins). */
   readonly playerVp: number;
@@ -172,15 +142,11 @@ export interface FaceOffResolution {
 }
 
 /**
- * Resolve a face-off between a player spirit and an adversary at the same
- * timeline slot.
+ * Resolve a single slot face-off between a player spirit and an adversary.
  *
  * Pure and deterministic: the higher total strength wins (`spirit.strength`
- * vs the adversary's strength — the canonical +2/+1/+0 placement bonus is
- * retired, RISE-0MV75X0CS0059QL1; the confirmed +1 chronological bonus is
- * evaluated at board resolution); the loser is removed from the timeline; the
- * winner's side scores the loser's strength in victory points
- * (`strength × {@link FACE_OFF_VP_PER_STRENGTH}`); a tie is a player win.
+ * vs the adversary's strength); the loser is removed; the winner's side scores
+ * the loser's strength in victory points; a tie is a player win.
  */
 export function resolveFaceOff(
   spiritOrId: Spirit | string,
@@ -203,9 +169,8 @@ export function resolveFaceOff(
   const adversaryId = adversary?.id ?? String(adversaryOrId);
   const spiritStrength = spirit?.strength ?? 0;
   const adversaryStrength = adversary?.strength ?? 0;
-  // Raw strength: the canonical placement bonus is retired (RISE-0MV75X0CS0059QL1),
-  // so a face-off compares base strengths. The confirmed +1 chronological bonus
-  // belongs to the shared-board resolution, not to this legacy per-play path.
+  // Raw strength: the canonical placement bonus is retired; the confirmed +1
+  // chronological bonus is evaluated per-board via evaluateChronologicalBonus.
   const placementBonus = 0;
   const playerTotal = spiritStrength + placementBonus;
   const adversaryTotal = adversaryStrength;
@@ -262,7 +227,7 @@ export function applyPlay(
   spiritOrId: Spirit | string,
   slotIndex: number,
   roster: Roster = ROSTER,
-  deck: AdversaryDeck = ADVERSARIES,
+  _deck: AdversaryDeck = ADVERSARIES,
 ): PlayResult {
   const legality = canPlaceFromHand(state, spiritOrId, slotIndex, roster);
   if (!legality.legal) {
@@ -287,65 +252,60 @@ export function applyPlay(
     spiritId: spirit.id,
     eraId: spirit.eraId,
     year: spirit.dateRange.from,
-    slotIndex,
   };
-  const placed = transition(state, { type: 'place-spirit', placement });
+  const placed = transition(state, { type: 'place-spirit', slotIndex, placement });
   if (!placed.result.legal) {
     return { state, result: placed.result, placementBonus: null, placement: null, faceOff: null, score: null };
   }
 
-  // Resolve a face-off when an adversary card sits at the same slot.
-  const adversary = state.adversaryTimeline.find((entry) => entry.slotIndex === slotIndex);
-  let next = placed.state;
-  let faceOff: FaceOffResolution | null = null;
-  if (adversary) {
-    faceOff = resolveFaceOff(spirit, adversary.adversaryId, slotIndex, { roster, deck });
-    next = applyFaceOffOutcome(next, faceOff, adversary, 'player-play');
-  }
-
-  const score = scorePlacement(placed.state, spirit, roster);
-  const insightState = { ...next, insight: next.insight + score.total };
+  // Face-offs are resolved at board resolution (resolveBoardFaceOffs) once the
+  // shared board is full — not on placement. The Insight economy is retired.
+  const score = { base: 0, eraBonus: 0, total: 0, completedEraId: null };
+  const next = placed.state;
   return {
-    state: insightState,
+    state: next,
     result: legalAction(),
     // The canonical placement bonus is retired; the confirmed +1 chronological
     // bonus is board-level (RISE-0MV75X0CS0059QL1).
     placementBonus: 0,
     placement,
-    faceOff,
+    faceOff: null,
     score,
   };
 }
 
 /**
- * Fold a face-off outcome into a state: remove the loser from its side's
- * timeline, accrue the winner's victory points and record {@link RisingState.lastFaceOff}.
+ * Fold a face-off outcome into a state: remove the loser from its side of the
+ * board slot, accrue the winner's victory points and record {@link RisingState.lastFaceOff}.
  *
- * Shared by both directions — the player playing onto an adversary slot
- * (`player-play`) and the adversary playing onto a player slot
- * (`adversary-play`, RISE-0MV7AA54F004ZX3T).
+ * Shared by both directions — the player facing an adversary slot
+ * (`player-play`) and the adversary facing a player slot
+ * (`adversary-play`).
  */
 export function applyFaceOffOutcome(
   state: RisingState,
   resolution: FaceOffResolution,
-  opponentPlacement: AdversaryPlacement | undefined,
+  opponentPlacement: { adversaryId: string } | undefined,
   direction: 'player-play' | 'adversary-play',
 ): RisingState {
-  const next = { ...state };
-
-  if (resolution.loserRemoved === 'adversary') {
-    next.adversaryTimeline = state.adversaryTimeline.filter(
-      (entry) => entry.adversaryId !== resolution.adversaryId,
-    );
-  } else if (resolution.loserRemoved === 'player') {
-    // Remove the player's card from the timeline (it was the one just placed
-    // or the one already sitting at the slot).
-    next.timeline = state.timeline.filter((entry) => entry.spiritId !== resolution.spiritId);
-    next.placedSpiritIds = state.placedSpiritIds.filter((id) => id !== resolution.spiritId);
-  }
-
-  next.playerVp = state.playerVp + resolution.playerVp;
-  next.adversaryVp = state.adversaryVp + resolution.adversaryVp;
+  const board = state.board.map((slot, index) => {
+    if (index !== resolution.slotIndex) {
+      return slot;
+    }
+    if (resolution.loserRemoved === 'adversary') {
+      return { ...slot, adversary: null };
+    }
+    if (resolution.loserRemoved === 'player') {
+      return { ...slot, player: null };
+    }
+    return slot;
+  });
+  const next = {
+    ...state,
+    board,
+    playerVp: state.playerVp + resolution.playerVp,
+    adversaryVp: state.adversaryVp + resolution.adversaryVp,
+  };
 
   next.lastFaceOff = {
     slotIndex: resolution.slotIndex,
@@ -382,29 +342,23 @@ export interface PlacementScore {
 /**
  * Score a placement's Insight.
  *
- * Era bonus: when every spirit in the placement's era has now been placed
- * (counting the spirit being placed), the placement completes the era's
- * sub-sequence and awards {@link ERA_COMPLETION_BONUS}.
- *
- * Pure and deterministic — this function does not mutate any state and is safe
- * to call speculatively before committing a placement.
+ * The Insight economy is retired by the confirmed core loop (AC2): placements
+ * score no Insight and award no era-completion bonus. Kept as a zero-valued
+ * compat shim for legacy callers.
  */
 export function scorePlacement(
   state: RisingState,
   spirit: Spirit,
   roster: Roster = ROSTER,
 ): PlacementScore {
-  const placed = new Set(state.placedSpiritIds);
-  placed.add(spirit.id);
-  const era = roster.eras.find((candidate) => candidate.id === spirit.eraId);
-  const completesEra =
-    era !== undefined && era.spiritIds.every((spiritId) => placed.has(spiritId));
-  const eraBonus = completesEra ? ERA_COMPLETION_BONUS : 0;
+  void state;
+  void spirit;
+  void roster;
   return {
     base: BASE_PLACEMENT_INSIGHT,
-    eraBonus,
-    total: BASE_PLACEMENT_INSIGHT + eraBonus,
-    completedEraId: completesEra && era ? era.id : null,
+    eraBonus: ERA_COMPLETION_BONUS,
+    total: BASE_PLACEMENT_INSIGHT + ERA_COMPLETION_BONUS,
+    completedEraId: null,
   };
 }
 
@@ -470,20 +424,14 @@ export function evaluateVpOutcome(
   return { ...base, outcome: 'tie', winner: 'player' };
 }
 
-// ── Timeline completion (retained) ──────────────────────────
+// ── Board completion (the confirmed loop's win clock) ──────
 
 /**
- * Whether every target spirit has been placed.
- *
- * Retained as a pure timeline predicate: the target defaults to the full
- * roster (set at session creation), so it answers "is the full seven-era
- * timeline complete?". Placement order no longer matters (free placement), so
- * chronological ordering is not checked. It no longer decides the session
- * outcome — that is the victory-point race ({@link evaluateVpOutcome}).
+ * Whether every slot of the shared board holds both a player and an adversary
+ * card — the moment board resolution triggers (a confirmed-loop predicate).
  */
 export function isTimelineComplete(state: RisingState): boolean {
-  const placed = new Set(state.placedSpiritIds);
-  return state.targetSpiritIds.every((spiritId) => placed.has(spiritId));
+  return isStateBoardFull(state.board);
 }
 
 // ── Confirmed core loop: shared 5-slot board (RISE-0MV75X0CS0059QL1) ──

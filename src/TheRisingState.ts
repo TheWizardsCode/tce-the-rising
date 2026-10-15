@@ -3,21 +3,19 @@
  *
  * This module is deliberately renderer-free. It defines the serialisable
  * {@link RisingState} record, the deterministic {@link RisingPhase} state
- * machine, and the pure timeline helpers the rules layer composes.
+ * machine, and the pure helpers the rules layer composes.
  *
- * Core loop (draw-or-play, RISE-0MV75X0CS0059QL1):
+ * Core loop (confirmed, RISE-0MV75X0CS0059QL1):
  *
- *   The Spirit Row market is retired. Each session deals a **starting hand of
- *   three** from a shuffled spirit **draw deck**, and each turn is a single
- *   decision:
- *     `idle` → `draw` → `meeting` → `conversing` → `idle`   (card → hand)
- *     `idle` → `place-spirit` → `resolved` → `idle`         (hand card → timeline)
- *
- *   Conflict with the adversary is positional: when a card is placed at the
- *   same timeline position as an opposing card, the two face off by strength
- *   (see {@link ./TheRisingRules}). The adversary still plays one card per
- *   round to a deterministic (canonical) slot:
- *     `idle` → `adversary-turn` → `idle`
+ *   A **shared board of 5 slots** — at most one card per side per slot.
+ *   Each side starts with a 3-card hand (cap 5). Each turn a side either
+ *   **draws** (free, no resources) or **places** a card onto the board.
+ *   When all 5 slots are filled by both sides, the board resolves:
+ *   face-offs pair the cards in each slot (higher strength wins, tie = player),
+ *   the loser's strength becomes the winner's VP, and losing cards are removed.
+ *   The clock advances to the latest winning death date; cards whose death
+ *   date precedes the clock are swept away. The game ends when the clock
+ *   reaches 1916 or a draw deck is exhausted; most VP wins.
  *
  * Transitions are driven by {@link RisingEvent}s through the pure
  * {@link transition} reducer. Invalid transitions are rejected with a
@@ -42,33 +40,29 @@ import { illegalAction, legalAction } from '@rule-engine';
 /**
  * Version tag persisted alongside a serialised state.
  *
- * Bumped from `2` to `3` by the core-loop redesign (RISE-0MV75X0CS0059QL1):
- * the Spirit Row market (`spiritRow`) and the adversary response row
- * (`adversaryRow`) are retired, replaced by a spirit **draw deck** plus a
- * dealt **starting hand of three**, and face-off state (`lastFaceOff`).
- * Legacy `2` payloads are a clean break — there is no migration hook — and
- * fail the structural guard rather than loading silently.
+ * Bumped from `3` to `4` by the confirmed-core-loop redesign (RISE-0MV75X0CS0059QL1):
+ * the game shifts to a shared 5-slot board, free draw (no Memory/conversation/
+ * Insight), place-or-draw phases, and end-of-board face-off resolution. Legacy
+ * v3 payloads are a clean break — there is no migration hook — and fail the
+ * structural guard rather than loading silently.
  */
-export const RISING_STATE_VERSION = 3;
+export const RISING_STATE_VERSION = 4;
 
-/** The phase of a single turn. */
+/** The phase of a game session. */
 export type RisingPhase =
-  | 'idle'
-  | 'meeting'
-  | 'conversing'
-  | 'placing'
-  | 'resolved'
-  | 'adversary-turn';
+  | 'idle'            /** Session start / between rounds. */
+  | 'draw'            /** A card was drawn from the deck into a hand. */
+  | 'place'           /** A card was placed on the shared board. */
+  | 'board-resolution' /** Board is full; face-offs resolve before the next round. */
+  | 'game-over';      /** Clock reached 1916 or a draw deck was exhausted. */
 
-/** All phases. The draw runs `meeting` → `conversing`; a play runs directly
- * to `resolved`; the adversary turn is the standalone `adversary-turn` phase. */
+/** All phases. */
 export const RISING_PHASES: readonly RisingPhase[] = [
   'idle',
-  'meeting',
-  'conversing',
-  'placing',
-  'resolved',
-  'adversary-turn',
+  'draw',
+  'place',
+  'board-resolution',
+  'game-over',
 ];
 
 /** Type guard for {@link RisingPhase}. */
@@ -78,26 +72,6 @@ export function isRisingPhase(value: unknown): value is RisingPhase {
 
 /** Difficulty presets. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
-
-/** The initial state values a difficulty preset controls. */
-export interface DifficultySettings {
-  /** Starting (and maximum) Memory. */
-  readonly maxMemory: number;
-  /** Insight required to win once the timeline is complete. */
-  readonly insightTarget: number;
-}
-
-/**
- * Difficulty presets.
- *
- * The clock step (how many years the Rising clock advances per round) is owned
- * by the clock module; these presets cover the state-level values only.
- */
-export const DIFFICULTY_SETTINGS: Readonly<Record<Difficulty, DifficultySettings>> = {
-  easy: { maxMemory: 12, insightTarget: 30 },
-  normal: { maxMemory: 10, insightTarget: 45 },
-  hard: { maxMemory: 8, insightTarget: 60 },
-};
 
 /** Type guard for {@link Difficulty}. */
 export function isDifficulty(value: unknown): value is Difficulty {
@@ -143,7 +117,7 @@ export const BOARD_SLOT_COUNT = 5;
  */
 export const HAND_CAP = 5;
 
-/** A spirit card placed on the timeline. */
+/** A spirit card committed to a board slot. */
 export interface SpiritPlacement {
   /** The spirit's stable id. */
   readonly spiritId: string;
@@ -151,29 +125,36 @@ export interface SpiritPlacement {
   readonly eraId: string;
   /** The spirit's `dateRange.from` (informational). */
   readonly year: number;
-  /** The timeline slot the card occupies (free placement position, `0`-based). */
-  readonly slotIndex: number;
 }
 
-/** An adversary card placed on the adversary's own timeline. */
+/** An adversary card committed to a board slot. */
 export interface AdversaryPlacement {
   /** The adversary's stable id. */
   readonly adversaryId: string;
   /** The adversary's era chapter id. */
   readonly eraId: string;
-  /** The deterministic (canonical) slot the adversary plays to. */
-  readonly slotIndex: number;
 }
 
 /**
- * A resolved timeline face-off: the two battling cards and their outcome.
+ * One slot of the shared board: at most one player card and at most one
+ * adversary card per slot (a full board carries ten cards).
+ */
+export interface BoardSlot {
+  /** The player's spirit in this slot, or `null` when the side is empty. */
+  readonly player: SpiritPlacement | null;
+  /** The adversary's card in this slot, or `null` when the side is empty. */
+  readonly adversary: AdversaryPlacement | null;
+}
+
+/**
+ * A resolved board face-off: the two battling cards and their outcome.
  *
  * Written to {@link RisingState.lastFaceOff} whenever a face-off resolves so
  * the scene can animate the winner/loser and the VP pop, and so checkpoints
  * restore the most recent battle exactly.
  */
 export interface FaceOffRecord {
-  /** The timeline slot the battle took place at. */
+  /** The board slot the battle took place at. */
   readonly slotIndex: number;
   /** The player's spirit id. */
   readonly spiritId: string;
@@ -181,7 +162,7 @@ export interface FaceOffRecord {
   readonly adversaryId: string;
   /** The player's base strength (before the placement bonus). */
   readonly spiritStrength: number;
-  /** The placement bonus applied to the player's strength (+2/+1/+0). */
+  /** The placement bonus applied to the player's strength (+1/+0). */
   readonly placementBonus: number;
   /** The player's total strength (strength + bonus). */
   readonly playerTotal: number;
@@ -189,7 +170,7 @@ export interface FaceOffRecord {
   readonly adversaryTotal: number;
   /** Whether the player won the battle (a tie is a player win). */
   readonly playerWon: boolean;
-  /** Which side's card was removed from the timeline (`null` on a draw with no removal). */
+  /** Which side's card was removed from the board (`null` on a tie). */
   readonly loserRemoved: 'player' | 'adversary' | null;
   /** The victory points the player gained from the winner's scoring rule. */
   readonly playerVp: number;
@@ -203,54 +184,40 @@ export interface FaceOffRecord {
 export interface RisingState {
   /** Serialisation version. */
   readonly version: number;
-  /** The current turn phase. */
+  /** The current phase. */
   readonly phase: RisingPhase;
   /** Deterministic seed the session was created with (as an integer). */
   readonly seed: number;
   /** The chosen difficulty preset. */
   readonly difficulty: Difficulty;
-  /** Remaining Memory. */
-  readonly memory: number;
-  /** Starting Memory (the cap). */
-  readonly maxMemory: number;
-  /** Accumulated Insight. */
-  readonly insight: number;
-  /** Insight required to win once the timeline is complete. */
-  readonly insightTarget: number;
   /** The Rising clock, as a year. */
   readonly clock: number;
   /** Completed rounds so far. */
   readonly turn: number;
-  /** Spirit ids still in the draw deck (front is drawn next). */
+  /** Player spirit ids still in the draw deck (front is drawn next). */
   readonly drawDeck: readonly string[];
-  /** Spirit ids currently held in hand (the starting hand plus drawn cards). */
+  /** Player spirit ids currently held in hand (starting hand plus draws). */
   readonly hand: readonly string[];
-  /** Placed spirits, ordered by slot. */
-  readonly timeline: readonly SpiritPlacement[];
-  /** Ids of every placed spirit (kept alongside {@link timeline}). */
-  readonly placedSpiritIds: readonly string[];
-  /** Spirit ids that must be placed to complete the timeline. */
-  readonly targetSpiritIds: readonly string[];
-  /** Spirit ids sent to the Clouded recovery area. */
+  /** The shared board: exactly {@link BOARD_SLOT_COUNT} slots. */
+  readonly board: readonly BoardSlot[];
+  /** Player spirit ids sent to the Clouded recovery area. */
   readonly cloudedSpiritIds: readonly string[];
-  /** The spirit currently being met / conversed with, if any. */
-  readonly activeSpiritId: string | null;
-  /** The testimony chosen this turn, if any. */
-  readonly activeTestimonyIndex: number | null;
-  /** The spirit placed most recently (for resolved-phase feedback), if any. */
+  /** The spirit placed most recently (for settled-phase feedback), if any. */
   readonly lastPlacedSpiritId: string | null;
-  /** The most recently resolved timeline face-off, if any. */
+  /** The most recently resolved board face-off, if any. */
   readonly lastFaceOff: FaceOffRecord | null;
   /** Adversary ids still to be drawn, in deterministic gameplay order (front is next). */
   readonly adversaryDeck: readonly string[];
-  /** Adversary placements on the adversary's own timeline, oldest first. */
-  readonly adversaryTimeline: readonly AdversaryPlacement[];
-  /** The adversary that played this round, if any. */
+  /** Adversary ids currently held in hand. */
+  readonly adversaryHand: readonly string[];
+  /** The adversary that played this round (front of the deck at play time). */
   readonly activeAdversaryId: string | null;
   /** Player victory points accrued from winning face-offs. */
   readonly playerVp: number;
-  /** Adversary victory points accrued from its own plays and won face-offs. */
+  /** Adversary victory points accrued from won face-offs. */
   readonly adversaryVp: number;
+  /** Whether the match has ended (clock reached 1916 or a deck was exhausted). */
+  readonly gameOver: boolean;
 }
 
 /** Options for {@link createInitialState}. */
@@ -259,39 +226,34 @@ export interface CreateInitialStateOptions {
   readonly seed?: Seed;
   /** Difficulty preset. Defaults to `normal`. */
   readonly difficulty?: Difficulty;
-  /** Override the starting Memory (defaults to the preset's `maxMemory`). */
-  readonly memory?: number;
-  /** Override the Insight target (defaults to the preset's `insightTarget`). */
-  readonly insightTarget?: number;
   /** Override the starting clock year (defaults to {@link RISING_START_YEAR}). */
   readonly clock?: number;
   /** Explicit spirit draw deck order (defaults to the seeded roster shuffle). */
   readonly drawDeck?: readonly string[];
   /** Explicit starting hand (defaults to the first {@link STARTING_HAND_SIZE} of the deck). */
   readonly startingHand?: readonly string[];
-  /** Spirit ids required to complete the timeline (defaults to every roster spirit). */
-  readonly targetSpiritIds?: readonly string[];
   /** The roster to derive defaults from (defaults to {@link ROSTER}). */
   readonly roster?: Roster;
   /** Adversary deck to shuffle into gameplay order (defaults to {@link ADVERSARIES}). */
   readonly adversaries?: AdversaryDeck;
   /** Explicit adversary gameplay order, overriding the seeded shuffle (for tests). */
   readonly adversaryDeck?: readonly string[];
+  /** Explicit adversary starting hand (defaults to the first {@link STARTING_HAND_SIZE} of the deck). */
+  readonly adversaryHand?: readonly string[];
 }
 
 /**
  * Create a fresh, serialisable game state.
  *
  * The returned state is always in the `idle` phase with a **starting hand of
- * three** dealt from a freshly shuffled spirit draw deck. The win target
- * defaults to the full roster. An explicit `drawDeck`/`startingHand` override
- * the seeded shuffle for deterministic tests.
+ * three** dealt from a freshly shuffled spirit draw deck, on an empty shared
+ * board of {@link BOARD_SLOT_COUNT} slots. An explicit
+ * `drawDeck`/`startingHand` override the seeded shuffle for deterministic
+ * tests.
  */
 export function createInitialState(options: CreateInitialStateOptions = {}): RisingState {
   const difficulty = options.difficulty ?? 'normal';
-  const settings = DIFFICULTY_SETTINGS[difficulty];
   const roster = options.roster ?? ROSTER;
-  const allSpiritIds = roster.spirits.map((spirit) => spirit.id);
   const deck =
     options.drawDeck !== undefined ? [...options.drawDeck] : createSpiritDrawDeck(options.seed ?? 0, roster);
   // An explicit draw deck is authoritative: the starting hand is dealt from it
@@ -305,36 +267,35 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
         : deck.slice(0, STARTING_HAND_SIZE);
   const remainingDeck = deck.slice(startingHand.length);
 
+  const adversaryDeck =
+    options.adversaryDeck !== undefined
+      ? [...options.adversaryDeck]
+      : createAdversaryDeck(options.seed ?? 0, options.adversaries ?? ADVERSARIES);
+  const adversaryHand =
+    options.adversaryHand !== undefined
+      ? [...options.adversaryHand]
+      : adversaryDeck.slice(0, STARTING_HAND_SIZE);
+  const remainingAdversaryDeck = adversaryDeck.slice(adversaryHand.length);
+
   return {
     version: RISING_STATE_VERSION,
     phase: 'idle',
     seed: seedToNumber(options.seed ?? 0),
     difficulty,
-    memory: options.memory ?? settings.maxMemory,
-    maxMemory: settings.maxMemory,
-    insight: 0,
-    insightTarget: options.insightTarget ?? settings.insightTarget,
     clock: options.clock ?? RISING_START_YEAR,
     turn: 0,
     drawDeck: remainingDeck,
     hand: [...startingHand],
-    timeline: [],
-    placedSpiritIds: [],
-    targetSpiritIds:
-      options.targetSpiritIds !== undefined ? [...options.targetSpiritIds] : [...allSpiritIds],
+    board: Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: null, adversary: null })),
     cloudedSpiritIds: [],
-    activeSpiritId: null,
-    activeTestimonyIndex: null,
     lastPlacedSpiritId: null,
     lastFaceOff: null,
-    adversaryDeck:
-      options.adversaryDeck !== undefined
-        ? [...options.adversaryDeck]
-        : createAdversaryDeck(options.seed ?? 0, options.adversaries ?? ADVERSARIES),
-    adversaryTimeline: [],
+    adversaryDeck: remainingAdversaryDeck,
+    adversaryHand,
     activeAdversaryId: null,
     playerVp: 0,
     adversaryVp: 0,
+    gameOver: false,
   };
 }
 
@@ -367,71 +328,49 @@ export function createAdversaryDeck(
   return ids;
 }
 
-// ── Pure timeline helpers ───────────────────────────────────
+// ── Pure shared-board helpers (RISE-0MV9MDRH00005PUB) ─────
 
 /**
- * Whether a player card already occupies `slotIndex` on the timeline.
+ * Whether a board slot is within the shared board's bounds.
  *
- * Free placement permits any slot in the canonical layout; a slot is only
- * unavailable when a player card already sits there (two player cards can
- * never share a position).
+ * The board has exactly {@link BOARD_SLOT_COUNT} slots (`0`…4).
  */
-export function isSlotFree(timeline: readonly SpiritPlacement[], slotIndex: number): boolean {
-  return !timeline.some((entry) => entry.slotIndex === slotIndex);
+export function isValidSlotIndex(slotIndex: number): boolean {
+  return Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < BOARD_SLOT_COUNT;
 }
 
-/**
- * Whether a timeline slot is within the roster's bounds.
- *
- * The canonical slot count is retired (RISE-0MV75X0CS0059QL1): slots are
- * bounded by the roster's spirit count for the legacy timeline, and the
- * fixed 5-slot shared board's bounds arrive with the confirmed state schema
- * (F4, RISE-0MV9MDRH00005PUB).
- *
- * @param roster Roster providing the slot count (defaults to {@link ROSTER}).
- */
-export function isValidSlotIndex(
+/** The player's placement at a board slot, or `null` when empty. */
+export function playerAtSlot(
+  board: readonly BoardSlot[],
   slotIndex: number,
-  roster: Roster = ROSTER,
-): boolean {
-  return Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < roster.spirits.length;
+): SpiritPlacement | null {
+  return isValidSlotIndex(slotIndex) ? (board[slotIndex]?.player ?? null) : null;
 }
 
-/**
- * The placement at a timeline slot, or `undefined` when the slot is empty.
- */
-export function placementAtSlot(
-  timeline: readonly SpiritPlacement[],
-  slotIndex: number,
-): SpiritPlacement | undefined {
-  return timeline.find((entry) => entry.slotIndex === slotIndex);
-}
-
-/**
- * The adversary placement at a timeline slot, or `undefined` when free.
- */
+/** The adversary's placement at a board slot, or `null` when empty. */
 export function adversaryAtSlot(
-  adversaryTimeline: readonly AdversaryPlacement[],
+  board: readonly BoardSlot[],
   slotIndex: number,
-): AdversaryPlacement | undefined {
-  return adversaryTimeline.find((entry) => entry.slotIndex === slotIndex);
+): AdversaryPlacement | null {
+  return isValidSlotIndex(slotIndex) ? (board[slotIndex]?.adversary ?? null) : null;
 }
 
 /**
- * Insert a placement into a slot-sorted timeline.
- *
- * Replaces any prior entry at the same slot (callers guard this via
- * {@link isSlotFree}) and keeps the list ordered by `slotIndex` for stable
- * rendering.
+ * Whether a board slot is free **for a player placement**: no player card may
+ * already occupy it (two player cards can never share a position). An
+ * adversary card in the slot does not block a player placement — adversary
+ * cards resolve at board resolution, not placement.
  */
-export function insertPlacement(
-  timeline: readonly SpiritPlacement[],
-  placement: SpiritPlacement,
-): readonly SpiritPlacement[] {
-  const next = timeline.filter((entry) => entry.slotIndex !== placement.slotIndex);
-  next.push(placement);
-  next.sort((left, right) => left.slotIndex - right.slotIndex);
-  return next;
+export function isSlotFree(board: readonly BoardSlot[], slotIndex: number): boolean {
+  return isValidSlotIndex(slotIndex) && (board[slotIndex]?.player ?? null) === null;
+}
+
+/**
+ * Whether a board slot is free **for an adversary placement**: no adversary
+ * card may already occupy it.
+ */
+export function isAdversarySlotFree(board: readonly BoardSlot[], slotIndex: number): boolean {
+  return isValidSlotIndex(slotIndex) && (board[slotIndex]?.adversary ?? null) === null;
 }
 
 // ── Confirmed core loop: free draw (RISE-0MV75X0CS0059QL1) ──
@@ -491,12 +430,11 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
 /** Events that drive the phase state machine. */
 export type RisingEvent =
   | { readonly type: 'draw' }
-  | { readonly type: 'begin-conversation' }
-  | { readonly type: 'choose-testimony'; readonly testimonyIndex: number }
-  | { readonly type: 'place-spirit'; readonly placement: SpiritPlacement }
+  | { readonly type: 'place-spirit'; readonly slotIndex: number; readonly placement: SpiritPlacement }
+  | { readonly type: 'adversary-play'; readonly slotIndex: number; readonly placement: AdversaryPlacement }
   | { readonly type: 'end-turn' }
-  | { readonly type: 'adversary-play'; readonly placement: AdversaryPlacement }
-  | { readonly type: 'end-adversary-turn' };
+  | { readonly type: 'resolve-board' }
+  | { readonly type: 'end-game' };
 
 /** The outcome of applying a {@link RisingEvent}. */
 export interface TransitionResult {
@@ -515,16 +453,36 @@ function accept(state: RisingState): TransitionResult {
 }
 
 /**
+ * Whether every slot of the shared board holds **both** a player and an
+ * adversary card — the moment face-offs resolve.
+ */
+export function isBoardFull(board: readonly BoardSlot[]): boolean {
+  return (
+    board.length === BOARD_SLOT_COUNT &&
+    board.every((slot) => slot.player !== null && slot.adversary !== null)
+  );
+}
+
+/**
  * Apply a game event to the state machine.
  *
  * Pure: never mutates `state`; returns the next state and a structured
  * {@link LegalityResult}. A rejected event returns the original state with an
  * illegal result and a human-readable reason.
+ *
+ * Turn flow: `idle` → `draw` (card into hand) or `place` (card onto the board,
+ * player or adversary). A side takes one action per turn; `end-turn` settles
+ * the phase back to `idle`. When the last slot fills, the state enters
+ * `board-resolution`; `resolve-board` settles the round back to `idle`.
+ * `end-game` transitions to the terminal `game-over` phase.
  */
 export function transition(state: RisingState, event: RisingEvent): TransitionResult {
   switch (event.type) {
     case 'draw': {
-      if (state.phase !== 'idle') {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot draw while in phase "${state.phase}".`);
       }
       const [nextSpiritId, ...remaining] = state.drawDeck;
@@ -534,122 +492,112 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.hand.includes(nextSpiritId)) {
         return reject(state, `Spirit "${nextSpiritId}" has already been drawn.`);
       }
+      const legality = canDraw(state.hand, state.drawDeck);
+      if (!legality.legal) {
+        return reject(state, legality.reason ?? 'Cannot draw.');
+      }
       return accept({
         ...state,
-        phase: 'meeting',
-        activeSpiritId: nextSpiritId,
+        phase: 'draw',
+        hand: [...state.hand, nextSpiritId],
         drawDeck: remaining,
       });
     }
 
-    case 'begin-conversation': {
-      if (state.phase !== 'meeting') {
-        return reject(state, `Cannot converse while in phase "${state.phase}".`);
-      }
-      if (state.activeSpiritId === null) {
-        return reject(state, 'No spirit is being met.');
-      }
-      return accept({ ...state, phase: 'conversing' });
-    }
-
-    case 'choose-testimony': {
-      if (state.phase !== 'conversing') {
-        return reject(state, `Cannot choose a testimony while in phase "${state.phase}".`);
-      }
-      if (state.activeSpiritId === null) {
-        return reject(state, 'No spirit is being conversed with.');
-      }
-      if (!Number.isInteger(event.testimonyIndex) || event.testimonyIndex < 0) {
-        return reject(state, `Invalid testimony index ${event.testimonyIndex}.`);
-      }
-      // A draw completes by moving the met spirit into hand and settling the
-      // turn, so the player can play it on a later turn.
-      return accept({
-        ...state,
-        phase: 'idle',
-        turn: state.turn + 1,
-        activeSpiritId: null,
-        activeTestimonyIndex: event.testimonyIndex,
-        hand: [...state.hand, state.activeSpiritId],
-      });
-    }
-
     case 'place-spirit': {
-      if (state.phase !== 'idle' && state.phase !== 'placing') {
-        return reject(state, `Cannot place a spirit while in phase "${state.phase}".`);
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase !== 'idle' && state.phase !== 'place') {
+        return reject(state, `Cannot place while in phase "${state.phase}".`);
+      }
+      if (!isValidSlotIndex(event.slotIndex)) {
+        return reject(state, `Slot ${event.slotIndex} is not a valid board slot.`);
       }
       const { placement } = event;
       if (!state.hand.includes(placement.spiritId)) {
         return reject(state, `Spirit "${placement.spiritId}" is not in hand.`);
       }
-      if (state.timeline.some((entry) => entry.spiritId === placement.spiritId)) {
-        return reject(state, `Spirit "${placement.spiritId}" is already on the timeline.`);
+      if (state.board.some((slot) => slot.player?.spiritId === placement.spiritId)) {
+        return reject(state, `Spirit "${placement.spiritId}" is already on the board.`);
       }
-      if (!isSlotFree(state.timeline, placement.slotIndex)) {
-        return reject(
-          state,
-          `Timeline slot ${placement.slotIndex} is already occupied by a placed card.`,
-        );
+      if (!isSlotFree(state.board, event.slotIndex)) {
+        return reject(state, `Board slot ${event.slotIndex} already holds a player card.`);
       }
-      const timeline = insertPlacement(state.timeline, placement);
-      return accept({
+      const board = state.board.map((slot, index) =>
+        index === event.slotIndex ? { ...slot, player: placement } : slot,
+      );
+      const next: RisingState = {
         ...state,
-        phase: 'resolved',
-        timeline,
-        placedSpiritIds: [...state.placedSpiritIds, placement.spiritId],
+        phase: isBoardFull(board) ? 'board-resolution' : 'place',
+        board,
         hand: state.hand.filter((id) => id !== placement.spiritId),
         lastPlacedSpiritId: placement.spiritId,
-      });
-    }
-
-    case 'end-turn': {
-      if (state.phase !== 'resolved') {
-        return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
-      }
-      return accept({
-        ...state,
-        phase: 'idle',
-        turn: state.turn + 1,
-        activeSpiritId: null,
-        activeTestimonyIndex: null,
-        lastPlacedSpiritId: null,
-      });
+      };
+      return accept(next);
     }
 
     case 'adversary-play': {
-      if (state.phase !== 'idle') {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase === 'board-resolution') {
+        return reject(state, `Cannot place while in phase "${state.phase}".`);
+      }
+      if (state.phase !== 'idle' && state.phase !== 'draw' && state.phase !== 'place') {
         return reject(state, `Cannot play an adversary while in phase "${state.phase}".`);
       }
-      const [nextAdversaryId, ...remaining] = state.adversaryDeck;
-      if (nextAdversaryId === undefined) {
-        return reject(state, 'No adversaries remain in the deck.');
+      if (!isValidSlotIndex(event.slotIndex)) {
+        return reject(state, `Slot ${event.slotIndex} is not a valid board slot.`);
       }
-      if (
-        state.adversaryTimeline.some(
-          (entry) => entry.adversaryId === nextAdversaryId || entry.slotIndex === event.placement.slotIndex,
-        )
-      ) {
-        return reject(state, `Adversary "${nextAdversaryId}" cannot play to slot ${event.placement.slotIndex}.`);
+      const { placement } = event;
+      if (!state.adversaryHand.includes(placement.adversaryId)) {
+        return reject(state, `Adversary "${placement.adversaryId}" is not in hand.`);
       }
-      return accept({
+      if (state.board.some((slot) => slot.adversary?.adversaryId === placement.adversaryId)) {
+        return reject(state, `Adversary "${placement.adversaryId}" is already on the board.`);
+      }
+      if (!isAdversarySlotFree(state.board, event.slotIndex)) {
+        return reject(state, `Board slot ${event.slotIndex} already holds an adversary card.`);
+      }
+      const board = state.board.map((slot, index) =>
+        index === event.slotIndex ? { ...slot, adversary: placement } : slot,
+      );
+      const next: RisingState = {
         ...state,
-        phase: 'adversary-turn',
-        adversaryDeck: remaining,
-        activeAdversaryId: nextAdversaryId,
-        adversaryTimeline: [...state.adversaryTimeline, event.placement],
-      });
+        phase: isBoardFull(board) ? 'board-resolution' : 'place',
+        board,
+        adversaryHand: state.adversaryHand.filter((id) => id !== placement.adversaryId),
+        activeAdversaryId: placement.adversaryId,
+        turn: state.turn + 1,
+      };
+      return accept(next);
     }
 
-    case 'end-adversary-turn': {
-      if (state.phase !== 'adversary-turn') {
-        return reject(state, `Cannot end an adversary turn while in phase "${state.phase}".`);
+    case 'end-turn': {
+      if (state.phase !== 'draw' && state.phase !== 'place') {
+        return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
       }
-      return accept({
-        ...state,
-        phase: 'idle',
-        turn: state.turn + 1,
-        activeAdversaryId: null,
-      });
+      return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
+    }
+
+    case 'resolve-board': {
+      if (state.phase !== 'board-resolution') {
+        return reject(state, `Cannot resolve the board while in phase "${state.phase}".`);
+      }
+      return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
+    }
+
+    case 'end-game': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is already over.');
+      }
+      if (state.phase !== 'board-resolution') {
+        // The confirmed loop ends the match after a board resolves (clock
+        // reaches 1916 or a deck runs out — F7 wires that evaluation in).
+        return reject(state, `The game can only end when the board resolves (phase "${state.phase}").`);
+      }
+      return accept({ ...state, phase: 'game-over', gameOver: true });
     }
 
     default:
@@ -672,7 +620,7 @@ function isSpiritPlacement(value: unknown): value is SpiritPlacement {
     typeof placement.spiritId === 'string' &&
     typeof placement.eraId === 'string' &&
     typeof placement.year === 'number' &&
-    typeof placement.slotIndex === 'number'
+    !('slotIndex' in placement)
   );
 }
 
@@ -684,7 +632,18 @@ function isAdversaryPlacement(value: unknown): value is AdversaryPlacement {
   return (
     typeof placement.adversaryId === 'string' &&
     typeof placement.eraId === 'string' &&
-    typeof placement.slotIndex === 'number'
+    !('slotIndex' in placement)
+  );
+}
+
+function isBoardSlot(value: unknown): value is BoardSlot {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const slot = value as Record<string, unknown>;
+  return (
+    (slot.player === null || isSpiritPlacement(slot.player)) &&
+    (slot.adversary === null || isAdversaryPlacement(slot.adversary))
   );
 }
 
@@ -711,45 +670,55 @@ function isFaceOffRecord(value: unknown): value is FaceOffRecord {
   );
 }
 
-/** Structural type guard for a deserialised {@link RisingState}. */
+/**
+ * Structural type guard for a deserialised {@link RisingState}.
+ *
+ * The retired v3 fields are a structural break: any payload carrying the v2
+ * Spirit Row market, the v3 per-side timelines, or the removed Memory/Insight/
+ * conversation fields must not load silently (AC2/AC4).
+ */
 export function isRisingState(value: unknown): value is RisingState {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
   const state = value as Record<string, unknown>;
-  // The retired Spirit Row market field is a structural break: any payload
-  // still carrying it is a legacy v2 save and must not load silently.
-  if ('spiritRow' in state || 'adversaryRow' in state) {
+  if (
+    'spiritRow' in state ||
+    'adversaryRow' in state ||
+    'timeline' in state ||
+    'adversaryTimeline' in state ||
+    'placedSpiritIds' in state ||
+    'targetSpiritIds' in state ||
+    'memory' in state ||
+    'maxMemory' in state ||
+    'insight' in state ||
+    'insightTarget' in state ||
+    'activeSpiritId' in state ||
+    'activeTestimonyIndex' in state
+  ) {
     return false;
   }
   return (
-    typeof state.version === 'number' &&
+    state.version === RISING_STATE_VERSION &&
     isRisingPhase(state.phase) &&
     typeof state.seed === 'number' &&
     isDifficulty(state.difficulty) &&
-    typeof state.memory === 'number' &&
-    typeof state.maxMemory === 'number' &&
-    typeof state.insight === 'number' &&
-    typeof state.insightTarget === 'number' &&
     typeof state.clock === 'number' &&
     typeof state.turn === 'number' &&
     isStringArray(state.drawDeck) &&
     isStringArray(state.hand) &&
-    Array.isArray(state.timeline) &&
-    state.timeline.every(isSpiritPlacement) &&
-    isStringArray(state.placedSpiritIds) &&
-    isStringArray(state.targetSpiritIds) &&
+    Array.isArray(state.board) &&
+    state.board.length === BOARD_SLOT_COUNT &&
+    state.board.every(isBoardSlot) &&
     isStringArray(state.cloudedSpiritIds) &&
-    (state.activeSpiritId === null || typeof state.activeSpiritId === 'string') &&
-    (state.activeTestimonyIndex === null || typeof state.activeTestimonyIndex === 'number') &&
     (state.lastPlacedSpiritId === null || typeof state.lastPlacedSpiritId === 'string') &&
     (state.lastFaceOff === null || isFaceOffRecord(state.lastFaceOff)) &&
     isStringArray(state.adversaryDeck) &&
-    Array.isArray(state.adversaryTimeline) &&
-    state.adversaryTimeline.every(isAdversaryPlacement) &&
+    isStringArray(state.adversaryHand) &&
     (state.activeAdversaryId === null || typeof state.activeAdversaryId === 'string') &&
     typeof state.playerVp === 'number' &&
-    typeof state.adversaryVp === 'number'
+    typeof state.adversaryVp === 'number' &&
+    typeof state.gameOver === 'boolean'
   );
 }
 

@@ -22,10 +22,8 @@
  * @module TheRisingClock
  */
 
-import { legalAction, type LegalityResult } from '@rule-engine';
-import { SPIRIT_MEET_MEMORY_COST } from './TheRisingEconomy';
+import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
-  DIFFICULTY_SETTINGS,
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
   transition,
@@ -39,13 +37,12 @@ export const RISING_CLOCK_SPAN_YEARS = RISING_FINAL_YEAR - RISING_START_YEAR;
 /**
  * The default number of years one decade-band advances the clock.
  *
- * Derived from the `normal` preset so the band is meaningful when no explicit
- * step or difficulty is consulted.
+ * The old difficulty-derived band (63/75/94 from the Memory economy) is
+ * retired with the Insight economy (AC2); the confirmed loop uses the
+ * death-date clock. A single fixed band keeps the cadence deterministic for
+ * the turn controller until the death-date wiring lands in a later child.
  */
-export const DEFAULT_CLOCK_BAND_YEARS = Math.max(
-  1,
-  Math.ceil(RISING_CLOCK_SPAN_YEARS / DIFFICULTY_SETTINGS.normal.maxMemory),
-);
+export const DEFAULT_CLOCK_BAND_YEARS = 75;
 
 /** Options accepted by the clock helpers. */
 export interface ClockOptions {
@@ -54,18 +51,19 @@ export interface ClockOptions {
 }
 
 /**
- * The number of years one decade-band advances the clock for a difficulty.
+ * The number of years one decade-band advances the clock.
  *
- * @param difficulty The difficulty preset.
- * @param meetCost   The Memory cost of one meet (defaults to one).
+ * The difficulty/Memory-derived band is retired (AC2); the fixed
+ * {@link DEFAULT_CLOCK_BAND_YEARS} band applies for every difficulty.
+ *
+ * @param difficulty The difficulty preset (ignored — bands are uniform now).
+ * @param meetCost   Retired Memory cost (ignored).
  */
 export function clockBandYearsForDifficulty(
-  difficulty: Difficulty,
-  meetCost: number = SPIRIT_MEET_MEMORY_COST,
+  _difficulty: Difficulty,
+  _meetCost: number = 0,
 ): number {
-  const cost = Number.isFinite(meetCost) && meetCost > 0 ? meetCost : 1;
-  const maxMeets = Math.max(1, Math.floor(DIFFICULTY_SETTINGS[difficulty].maxMemory / cost));
-  return Math.max(1, Math.ceil(RISING_CLOCK_SPAN_YEARS / maxMeets));
+  return DEFAULT_CLOCK_BAND_YEARS;
 }
 
 /** The band width (in years) that applies to a state. */
@@ -125,18 +123,17 @@ export interface TurnCompletion {
 /**
  * Complete the current turn and advance the clock.
  *
- * Composes the state machine's `end-turn` event (which resets the phase,
- * clears the active spirit and increments the turn counter) with a clock
- * advance. A turn can only be completed from the `resolved` phase; otherwise
- * the state is returned untouched. This is the single entry point the turn
- * controller uses to close a turn (AC3).
+ * Under the confirmed loop the clock advances when a board resolves; the
+ * state machine has no `end-turn` event (AC3). This helper settles a
+ * `board-resolution` phase via `resolve-board` and then advances the clock;
+ * callers outside board resolution are returned untouched.
  */
 export function completeTurn(state: RisingState, options: ClockOptions = {}): TurnCompletion {
-  const ended = transition(state, { type: 'end-turn' });
-  if (!ended.result.legal) {
-    return { state, result: ended.result, clock: null };
+  const resolved = state.phase === 'board-resolution' ? transition(state, { type: 'resolve-board' }) : { state, result: illegalAction('A turn can only be completed when the board resolves.') as LegalityResult };
+  if (!resolved.result.legal) {
+    return { state, result: resolved.result, clock: null };
   }
-  const clock = advanceClock(ended.state, options);
+  const clock = advanceClock(resolved.state, options);
   return { state: clock.state, result: legalAction(), clock };
 }
 

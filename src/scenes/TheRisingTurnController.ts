@@ -34,26 +34,17 @@ import { UndoRedoManager } from '@core-engine';
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import { createDragDropManager, type DragDropManager } from '@ui';
 import {
-  showConversationOverlay,
-  type ConversationOverlayHandle,
-} from './TheRisingOverlayContent';
-import {
   applyPlay,
   evaluateVpOutcome,
   type PlacementScore,
 } from '../TheRisingRules';
-import { ROSTER, type Spirit, type Testimony } from '../TheRisingContent';
-import {
-  transition,
-  type RisingState,
-} from '../TheRisingState';
+import { ROSTER, type Spirit } from '../TheRisingContent';
+import { BOARD_SLOT_COUNT, type RisingState } from '../TheRisingState';
 import {
   playAdversaryRound,
   type AdversaryRoundResult,
 } from '../TheRisingAdversary';
 import {
-  chooseTestimony,
-  conversationOptions,
   drawCard,
 } from '../TheRisingEconomy';
 import { ADVERSARIES, type Adversary } from '../TheRisingContent';
@@ -93,18 +84,6 @@ export type RisingDragData = HandDragData;
 
 /** Drop-zone data attached to any registered drop target (a canonical slot). */
 export type RisingDropZoneData = number;
-
-/** The live conversation overlay session. */
-export interface ConversationSession {
-  /** The spirit being conversed with. */
-  readonly spirit: Spirit;
-  /** The state before the draw (used by Cancel to abort and refund Memory). */
-  readonly beforeState: RisingState;
-  /** The overlay presentation handle (owns the display objects). */
-  readonly overlay: ConversationOverlayHandle;
-  /** The testimony chosen this conversation, once selected. */
-  testimony: Testimony | null;
-}
 
 /** Options accepted by {@link TheRisingTurnController}. */
 export interface RisingTurnControllerOptions {
@@ -163,14 +142,13 @@ export class TheRisingTurnController {
   public uiPhase: RisingUiPhase = 'idle';
 
   /** The open conversation overlay, or `null`. */
-  public conversation: ConversationSession | null = null;
+  public conversation: null = null;
 
   private readonly scene: Phaser.Scene;
   private readonly renderer: TheRisingRenderer;
   private readonly animator: TheRisingAnimator;
   private readonly getState: () => RisingState;
   private readonly setState: (state: RisingState) => void;
-  private readonly panel: Phaser.GameObjects.Container | null;
   private readonly onStateSettled?: (turn: number, phase: string) => void;
   private readonly onSpiritTurnSettled?: (state: RisingState) => void;
   private readonly onRoundCompleted?: (state: RisingState) => void;
@@ -192,7 +170,6 @@ export class TheRisingTurnController {
     this.animator = options.animator;
     this.getState = options.getState;
     this.setState = options.setState;
-    this.panel = options.panel ?? null;
     this.onStateSettled = options.onStateSettled;
     this.onSpiritTurnSettled = options.onSpiritTurnSettled;
     this.onRoundCompleted = options.onRoundCompleted;
@@ -244,7 +221,6 @@ export class TheRisingTurnController {
 
   /** Remove all input wiring and overlay objects. Never throws. */
   destroy(): void {
-    this.closeConversation(false);
     this.clearDrawZone();
     this.unregisterDraggables();
     this.clearTimelineSlots();
@@ -344,138 +320,25 @@ export class TheRisingTurnController {
     if (drawn.spirit === null) {
       return illegalAction('The draw deck is empty.');
     }
-    const talking = transition(drawn.state, { type: 'begin-conversation' });
-    if (!talking.result.legal) {
-      return talking.result;
-    }
 
+    // The confirmed loop's draw is free: the card moves straight into hand
+    // (no Memory cost, no conversation — AC2).
     const layout = this.renderer.getLayout();
     const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
-    this.applyState(talking.state);
+    this.applyState(drawn.state);
     this.transcript?.recordDraw(
       state.turn,
       drawn.spirit.id,
       drawn.spirit.name,
       drawn.cost,
-      talking.state.memory,
+      0,
     );
-    this.openConversation(drawn.spirit, state);
     void source;
     return legalAction();
   }
 
   // ── Conversation bridge ─────────────────────────────────
-
-  /**
-   * Open the conversation overlay for a freshly drawn spirit.
-   *
-   * The presentation is delegated to {@link showConversationOverlay} in
-   * `TheRisingOverlayContent.ts`: it renders the spirit name, introduction and
-   * deterministic questions, parents every object into the HUD container, and
-   * owns the depth/overlay-object conventions. This controller remains the
-   * single source of truth — question choices are routed back through
-   * {@link handleConversationChoice}, and Cancel/Continue route back through
-   * {@link cancelConversation}/{@link closeConversation}.
-   */
-  openConversation(spirit: Spirit, beforeState: RisingState): void {
-    this.closeConversation(false);
-    this.uiPhase = 'conversing';
-
-    const questions = conversationOptions(this.getState(), spirit.id);
-    const overlay = showConversationOverlay({
-      scene: this.scene,
-      layout: this.renderer.getLayout(),
-      spirit,
-      questions,
-      panel: this.panel,
-      reducedMotion: this.animator.reducedMotion,
-      onChoose: (optionIndex) => {
-        this.handleConversationChoice(optionIndex);
-      },
-      onCancel: () => {
-        this.cancelConversation();
-      },
-    });
-
-    this.conversation = {
-      spirit,
-      beforeState,
-      overlay,
-      testimony: null,
-    };
-  }
-
-  /**
-   * Handle a question choice: award the testimony's Insight through the pure
-   * economy module, then reveal the testimony. The drawn card lands in hand
-   * and the turn settles once the player continues.
-   */
-  handleConversationChoice(optionIndex: number): LegalityResult {
-    const session = this.conversation;
-    if (!session) {
-      return illegalAction('No conversation is open.');
-    }
-    if (session.testimony) {
-      return illegalAction('A testimony has already been chosen.');
-    }
-    const choice = chooseTestimony(this.getState(), optionIndex);
-    if (!choice.result.legal || !choice.testimony) {
-      return choice.result;
-    }
-    session.testimony = choice.testimony;
-
-    this.transcript?.recordQuestionChosen(
-      this.getState().turn,
-      session.spirit.id,
-      optionIndex,
-      choice.testimonyIndex ?? -1,
-      choice.testimony.question,
-      choice.insightAwarded,
-    );
-
-    // The draw completes: the card is in hand and the turn has settled (the
-    // state machine's choose-testimony resets to `idle` and increments turn).
-    this.applyState(choice.state);
-    session.overlay.reveal(
-      choice.testimony,
-      choice.insightAwarded,
-      () => {
-        this.closeConversation(false);
-        this.onSpiritTurnSettled?.(this.getState());
-      },
-    );
-    return legalAction();
-  }
-
-  /**
-   * Close the open conversation.
-   *
-   * @param toPlacing When true the UI moves into placing mode; when false the
-   *                  board simply returns to idle.
-   */
-  closeConversation(toPlacing: boolean): void {
-    if (!this.conversation) {
-      if (toPlacing) this.uiPhase = 'placing';
-      return;
-    }
-    this.conversation.overlay.dismiss();
-    this.conversation = null;
-    this.uiPhase = toPlacing ? 'placing' : 'idle';
-  }
-
-  /**
-   * Abort the conversation entirely: refund the draw's Memory and restore the
-   * deck, leaving the board as it was before the draw click.
-   */
-  cancelConversation(): void {
-    const session = this.conversation;
-    if (!session) return;
-    session.overlay.dismiss();
-    this.conversation = null;
-    this.uiPhase = 'idle';
-    this.applyState(session.beforeState);
-  }
 
   // ── Hand interaction ────────────────────────────────────
 
@@ -569,10 +432,8 @@ export class TheRisingTurnController {
       this.rejectSpirit(spirit.id);
       return played.result;
     }
-    const ended = transition(played.state, { type: 'end-turn' });
-    const after = ended.result.legal ? ended.state : played.state;
 
-    this.commitTurn(state, played.state, after, spirit.id, played.score, source, played.state.lastFaceOff);
+    this.commitTurn(state, played.state, played.state, spirit.id, slotIndex, played.score, source, played.state.lastFaceOff);
     return legalAction();
   }
 
@@ -588,13 +449,12 @@ export class TheRisingTurnController {
     played: RisingState,
     after: RisingState,
     spiritId: string,
+    slotIndex: number,
     score: PlacementScore,
     source: { x: number; y: number } | undefined,
     faceOff: RisingState['lastFaceOff'],
   ): void {
     const turn = before.turn;
-    const placement = played.timeline.find((entry) => entry.spiritId === spiritId);
-    const slotIndex = placement?.slotIndex ?? -1;
 
     // Clear the hand selection before the command repaints the board.
     this.selectedHandIndex = null;
@@ -609,7 +469,7 @@ export class TheRisingTurnController {
       score.base,
       score.eraBonus,
       score.total,
-      played.insight,
+      0,
       score.completedEraId,
     );
     if (faceOff) {
@@ -704,7 +564,7 @@ export class TheRisingTurnController {
         adversary?.strength ?? 0,
         play.adversaryVpGained,
         state.adversaryVp,
-        state.adversaryTimeline.length,
+        state.board.filter((slot) => slot.adversary !== null).length,
         state.clock,
       );
       if (play.adversaryVpGained > 0) {
@@ -973,9 +833,10 @@ function canPlaceFree(
   spiritId: string,
   slotIndex: number,
 ): { readonly legal: boolean } {
-  // A hand card may be played from `idle`/`placing` at any free slot.
+  // A hand card may be played to any free board slot (confirmed 5-slot board).
   const inHand = state.hand.includes(spiritId);
-  const occupied = state.timeline.some((entry) => entry.slotIndex === slotIndex);
-  const inRange = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < ROSTER.spirits.length;
-  return { legal: inHand && !occupied && inRange };
+  const alreadyPlaced = state.board.some((slot) => slot.player?.spiritId === spiritId);
+  const occupied = (state.board[slotIndex]?.player ?? null) !== null;
+  const inRange = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < BOARD_SLOT_COUNT;
+  return { legal: inHand && !alreadyPlaced && !occupied && inRange };
 }

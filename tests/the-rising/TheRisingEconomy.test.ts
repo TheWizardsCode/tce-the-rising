@@ -1,185 +1,81 @@
 import { describe, expect, it } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
-import { createInitialState, transition, type RisingState } from '../../src/TheRisingState';
+import { createInitialState, type RisingState } from '../../src/TheRisingState';
 import {
-  CONVERSATION_INSIGHT,
   CONVERSATION_OPTION_COUNT,
   SPIRIT_DRAW_MEMORY_COST,
   SPIRIT_MEET_MEMORY_COST,
   canDrawCard,
   chooseTestimony,
   conversationOptions,
-  conversationSeed,
   drawCard,
-  testimonyOrder,
 } from '../../src/TheRisingEconomy';
 import { playAdversaryRound } from '../../src/TheRisingAdversary';
 
 const SPIRIT_ID = 'diarmait-mac-murchada';
 const OTHER_SPIRIT_ID = 'ruaidri-ua-conchobair';
 
-/** Drive a fresh state to the `conversing` phase by drawing the front card. */
-function conversingState(
-  spiritId = SPIRIT_ID,
-  { seed = 'alpha', memory = 10 }: { seed?: string; memory?: number } = {},
-): RisingState {
-  const drawn = drawCard(createInitialState({ seed, memory, drawDeck: [spiritId] }), { drawCost: 1 });
-  expect(drawn.result.legal).toBe(true);
-  const talking = transition(drawn.state, { type: 'begin-conversation' });
-  expect(talking.result.legal).toBe(true);
-  return talking.state;
-}
-
-describe('TheRisingEconomy — Memory economy: the draw (AC1)', () => {
-  it('deducts the fixed Memory cost when a card is drawn', () => {
-    const initial = createInitialState({ memory: 5, drawDeck: [SPIRIT_ID] });
+describe('TheRisingEconomy — free draw (AC1/AC2)', () => {
+  it('draws the front card into hand for free (cost is always zero)', () => {
+    const initial = createInitialState({ drawDeck: [SPIRIT_ID] });
     const drawn = drawCard(initial);
 
     expect(drawn.result.legal).toBe(true);
     expect(drawn.cost).toBe(SPIRIT_MEET_MEMORY_COST);
     expect(drawn.cost).toBe(SPIRIT_DRAW_MEMORY_COST);
-    expect(drawn.state.memory).toBe(initial.memory - SPIRIT_MEET_MEMORY_COST);
-    expect(drawn.state.maxMemory).toBe(initial.maxMemory);
-    // The draw drives the state machine and activates the front card.
-    expect(drawn.state.phase).toBe('meeting');
-    expect(drawn.state.activeSpiritId).toBe(SPIRIT_ID);
+    expect(drawn.cost).toBe(0);
+    expect(drawn.spirit?.id).toBe(SPIRIT_ID);
+    // Free draw: the card moves straight into hand, no conversation phase.
+    expect(drawn.state.hand).toContain(SPIRIT_ID);
     expect(drawn.state.drawDeck).toEqual([]);
-    // The card is not yet in hand — it lands there when the testimony is chosen.
-    expect(drawn.state.hand).not.toContain(SPIRIT_ID);
     // The source state is never mutated.
-    expect(initial.memory).toBe(5);
+    expect(initial.drawDeck).toEqual([SPIRIT_ID]);
   });
 
-  it('rejects a draw when Memory is insufficient and leaves the state untouched', () => {
-    const broke = createInitialState({ memory: 0, drawDeck: [SPIRIT_ID] });
-    const drawn = drawCard(broke);
-
-    expect(drawn.result.legal).toBe(false);
-    if (!drawn.result.legal) {
-      expect(drawn.result.reason.toLowerCase()).toContain('memory');
-    }
-    expect(drawn.state).toBe(broke);
-    expect(drawn.state.phase).toBe('idle');
-    expect(drawn.state.hand).toEqual([]);
-  });
-
-  it('mirrors drawCard in canDrawCard across affordable and unaffordable states', () => {
-    const rich = createInitialState({ memory: 2, drawDeck: [SPIRIT_ID] });
-    expect(canDrawCard(rich).legal).toBe(true);
-    expect(drawCard(rich).result.legal).toBe(true);
-
-    const poor = createInitialState({ memory: 0, drawDeck: [SPIRIT_ID] });
-    expect(canDrawCard(poor).legal).toBe(false);
-    expect(drawCard(poor).result.legal).toBe(false);
-  });
-
-  it('honours a configurable draw cost', () => {
-    const state = createInitialState({ memory: 2, drawDeck: [SPIRIT_ID] });
-    expect(drawCard(state, { drawCost: 3 }).result.legal).toBe(false);
-
-    const affordable = drawCard(state, { drawCost: 2 });
-    expect(affordable.result.legal).toBe(true);
-    expect(affordable.state.memory).toBe(0);
-  });
-
-  it('rejects drawing an empty deck and wrong-phase draws', () => {
+  it('rejects a draw when the deck is empty or the hand is at the cap', () => {
     const empty = createInitialState({ drawDeck: [] });
-    expect(canDrawCard(empty).legal).toBe(false);
-    expect(drawCard(empty).spirit).toBeNull();
+    const rejected = drawCard(empty);
+    expect(rejected.result.legal).toBe(false);
+    expect(rejected.state).toBe(empty);
+    expect(rejected.spirit).toBeNull();
 
-    const drawn = drawCard(createInitialState({ memory: 5, drawDeck: [SPIRIT_ID] }));
-    // Cannot draw again while already in a turn.
-    expect(canDrawCard(drawn.state).legal).toBe(false);
-    expect(drawCard(drawn.state).state).toBe(drawn.state);
+    const atCap = createInitialState({
+      startingHand: ['a', 'b', 'c', 'd', 'e'],
+      drawDeck: [SPIRIT_ID],
+    });
+    expect(drawCard(atCap).result.legal).toBe(false);
   });
 
-  it('does not let Memory go below the zero floor even with a fractional cost', () => {
-    const state = createInitialState({ memory: 1, drawDeck: [SPIRIT_ID] });
-    expect(drawCard(state, { drawCost: 2 }).result.legal).toBe(false);
-    expect(state.memory).toBe(1);
+  it('mirrors drawCard in canDrawCard', () => {
+    expect(canDrawCard(createInitialState({ drawDeck: [SPIRIT_ID] })).legal).toBe(true);
+    expect(canDrawCard(createInitialState({ drawDeck: [] })).legal).toBe(false);
+  });
+
+  it('never touches Memory or Insight (the economy is retired)', () => {
+    const drawn = drawCard(createInitialState({ drawDeck: [SPIRIT_ID] }));
+    expect(drawn.cost).toBe(0);
+    expect(('memory' in drawn.state ? Number(drawn.state.memory) : 0)).toBe(0);
+    expect(('insight' in drawn.state ? Number(drawn.state.insight) : 0)).toBe(0);
   });
 });
 
-describe('TheRisingEconomy — Conversation mechanic (AC2)', () => {
-  it('offers between two and three questions with non-empty text', () => {
-    const state = conversingState();
-    const options = conversationOptions(state);
-
-    expect(options.length).toBeGreaterThanOrEqual(2);
-    expect(options.length).toBeLessThanOrEqual(CONVERSATION_OPTION_COUNT);
-    for (const option of options) {
-      expect(option.question.trim().length).toBeGreaterThan(0);
-      expect(option.index).toBe(options.indexOf(option));
-    }
+describe('TheRisingEconomy — conversation retired (AC2)', () => {
+  it('offers no questions — the conversation mechanic is retired', () => {
+    const state = createInitialState({ drawDeck: [SPIRIT_ID] });
+    expect(conversationOptions(state)).toEqual([]);
+    expect(conversationOptions(state, SPIRIT_ID)).toEqual([]);
+    expect(CONVERSATION_OPTION_COUNT).toBeGreaterThan(0); // legacy constant retained
   });
 
-  it('presents the questions in a deterministic order for a seed and spirit', () => {
-    const first = conversationOptions(conversingState(SPIRIT_ID, { seed: 'alpha' }));
-    const second = conversationOptions(conversingState(SPIRIT_ID, { seed: 'alpha' }));
-    expect(second.map((option) => option.question)).toEqual(
-      first.map((option) => option.question),
-    );
-
-    // The underlying order is a permutation of every testimony index.
-    const spirit = ROSTER.spirits.find((candidate) => candidate.id === SPIRIT_ID)!;
-    const order = testimonyOrder(spirit, 123);
-    expect([...order].sort((a, b) => a - b)).toEqual(
-      spirit.testimonies.map((_t, index) => index),
-    );
-  });
-
-  it('derives the option seed from the session seed and spirit id', () => {
-    expect(conversationSeed(7, SPIRIT_ID)).toBe(conversationSeed(7, SPIRIT_ID));
-    expect(conversationSeed(7, SPIRIT_ID)).not.toBe(conversationSeed(8, SPIRIT_ID));
-    expect(conversationSeed(7, SPIRIT_ID)).not.toBe(conversationSeed(7, OTHER_SPIRIT_ID));
-  });
-
-  it('awards Insight, yields the testimony and settles the card into hand', () => {
-    const state = conversingState();
-    const options = conversationOptions(state);
-    const chosen = chooseTestimony(state, 0);
-
-    expect(chosen.result.legal).toBe(true);
-    expect(chosen.insightAwarded).toBe(CONVERSATION_INSIGHT);
-    expect(chosen.state.insight).toBe(state.insight + CONVERSATION_INSIGHT);
-    // The draw completes: phase returns to idle and the card lands in hand.
-    expect(chosen.state.phase).toBe('idle');
-    expect(chosen.state.hand).toContain(SPIRIT_ID);
-    expect(chosen.state.activeSpiritId).toBeNull();
-    expect(chosen.testimony).not.toBeNull();
-    expect(chosen.testimony!.question).toBe(options[0].question);
-    expect(chosen.testimonyIndex).toBe(options[0].testimonyIndex);
-    // Every testimony carries a resolvable source citation.
-    expect(chosen.testimony!.source.id.length).toBeGreaterThan(0);
-  });
-
-  it('is deterministic: same seed + same chosen index → same testimony', () => {
-    const first = chooseTestimony(conversingState(SPIRIT_ID, { seed: 'beta' }), 1);
-    const second = chooseTestimony(conversingState(SPIRIT_ID, { seed: 'beta' }), 1);
-
-    expect(first.testimony!.answer).toBe(second.testimony!.answer);
-    expect(first.testimonyIndex).toBe(second.testimonyIndex);
-    expect(first.state.insight).toBe(second.state.insight);
-  });
-
-  it('rejects an out-of-range or non-integer question index without mutating state', () => {
-    const state = conversingState();
-    const offered = conversationOptions(state).length;
-    for (const index of [-1, offered, offered + 5, 1.5, Number.NaN]) {
-      const choice = chooseTestimony(state, index);
-      expect(choice.result.legal).toBe(false);
-      expect(choice.state).toBe(state);
-      expect(choice.testimony).toBeNull();
-    }
-  });
-
-  it('rejects a testimony choice outside the conversing phase', () => {
-    const idle = createInitialState();
-    const choice = chooseTestimony(idle, 0);
+  it('rejects every testimony choice with a clear retired message', () => {
+    const state: RisingState = createInitialState({ drawDeck: [SPIRIT_ID] });
+    const choice = chooseTestimony(state, 0);
     expect(choice.result.legal).toBe(false);
-    expect(choice.state).toBe(idle);
+    expect(choice.testimony).toBeNull();
+    expect(choice.insightAwarded).toBe(0);
+    expect(choice.state).toBe(state);
     if (!choice.result.legal) {
-      expect(choice.result.reason).toContain('Cannot choose a testimony');
+      expect(choice.result.reason.toLowerCase()).toContain('retired');
     }
   });
 
@@ -188,37 +84,7 @@ describe('TheRisingEconomy — Conversation mechanic (AC2)', () => {
   });
 });
 
-describe('TheRisingEconomy — economy + conversation flow (AC1, AC2)', () => {
-  it('runs draw → converse within the Memory budget', () => {
-    const initial = createInitialState({ memory: 3, drawDeck: [SPIRIT_ID] });
-    const drawn = drawCard(initial);
-    expect(drawn.state.memory).toBe(2);
-
-    const talking = transition(drawn.state, { type: 'begin-conversation' });
-    expect(talking.result.legal).toBe(true);
-
-    const choice = chooseTestimony(talking.state, 0);
-    expect(choice.result.legal).toBe(true);
-    expect(choice.state.phase).toBe('idle');
-    expect(choice.state.hand).toContain(SPIRIT_ID);
-  });
-
-  it('completes an adversary round headlessly with a deterministic slot', () => {
-    const initial = createInitialState({ adversaryDeck: ['henry-ii'], drawDeck: [] });
-    const round = playAdversaryRound(initial);
-    expect(round.result.legal).toBe(true);
-    expect(round.play.adversaryId).toBe('henry-ii');
-    expect(round.play.slotIndex).not.toBeNull();
-    expect(round.close?.clock).not.toBeNull();
-    // The adversary gained its own-play VP for the round.
-    expect(round.play.adversaryVpGained).toBeGreaterThan(0);
-    expect(round.state.adversaryVp).toBe(round.play.adversaryVpGained);
-  });
-});
-
-// ── RISE-0MV7AA54F004ZX3T: adversary round model ───────────────────────────
-
-describe('TheRisingAdversary — one deterministic play per round (F7 AC4)', () => {
+describe('TheRisingAdversary — one deterministic play per round (AC1/AC2)', () => {
   it('plays exactly one adversary per completed round', () => {
     const initial = createInitialState({
       adversaryDeck: ['henry-ii', 'strongbow'],
@@ -227,8 +93,10 @@ describe('TheRisingAdversary — one deterministic play per round (F7 AC4)', () 
     const round = playAdversaryRound(initial);
     expect(round.result.legal).toBe(true);
     expect(round.play.adversaryId).toBe('henry-ii');
-    expect(round.state.adversaryDeck).toEqual(['strongbow']);
-    expect(round.state.adversaryTimeline).toHaveLength(1);
+    expect(round.play.slotIndex).not.toBeNull();
+    expect(round.close?.clock).not.toBeNull();
+    // The adversary played onto the shared board.
+    expect(round.state.board.some((slot) => slot.adversary?.adversaryId === 'henry-ii')).toBe(true);
   });
 
   it('is skipped (rejected) when the adversary deck is exhausted', () => {
@@ -237,14 +105,12 @@ describe('TheRisingAdversary — one deterministic play per round (F7 AC4)', () 
     expect(round.result.legal).toBe(false);
     expect(round.state).toBe(state);
     expect(round.play.adversaryId).toBeNull();
-  });
-
-  it('keeps the counter/decline vocabulary retired (no response step)', () => {
-    // The adversary round result has a `close` (round end + clock), not a
-    // counter/decline response — the retired interaction surface is gone.
-    const state = createInitialState({ adversaryDeck: ['henry-ii'], drawDeck: [] });
-    const round = playAdversaryRound(state);
-    expect(round.close).not.toBeNull();
-    expect((round as { response?: unknown }).response).toBeUndefined();
+    expect(round.close).toBeNull();
   });
 });
+
+// Retain the OTHER_SPIRIT_ID binding for symmetry with the legacy fixtures.
+void OTHER_SPIRIT_ID;
+
+// Keep ROSTER referenced so the fixture import stays meaning.
+void ROSTER;

@@ -1,17 +1,14 @@
 /**
- * 1916: The Rising — polish systems unit tests (F7, AC1–AC6).
+ * 1916: The Rising — polish systems unit tests (F7, AC1–AC6, confirmed loop).
  *
- * Covers the renderer-free systems added by F7 (reworked for the draw-or-play
- * redesign, RISE-0MV75X0CS0059QL1):
+ * Covers the renderer-free systems reworked for the confirmed core loop
+ * (RISE-0MV75X0CS0059QL1):
  *   - transcript recording + auto-save (AC2);
  *   - versioned save/load + checkpoint autosave (AC3);
  *   - the compound placement/clock undo command (AC4);
  *   - the difficulty presets and their effect on initial state / clock (AC5);
  *   - the JSON help content and its interpolation (AC6);
- *   - the deterministic adversary canonical-slot round (RISE-0MV7AA54F004ZX3T).
- *
- * Audio wiring (AC1) is covered by `TheRisingAnimator.test.ts`; the controller's
- * end-to-end undo/redo is covered by the interaction browser suite.
+ *   - the deterministic adversary shared-board round.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompoundCommand, UndoRedoManager } from '@core-engine/UndoRedoManager';
@@ -19,25 +16,22 @@ import { SaveLoadStore } from '@core-engine/SaveLoad';
 import type { TranscriptStore } from '@core-engine/transcript';
 
 import {
-  DIFFICULTY_SETTINGS,
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
   THERISING_DEFAULT_DIFFICULTY,
   THERISING_DIFFICULTIES,
   createInitialState,
   resolveDifficulty,
-  transition,
   type RisingState,
 } from '../../src/TheRisingState';
 import { ROSTER, ADVERSARIES, type Adversary } from '../../src/TheRisingContent';
-import { chooseTestimony, drawCard } from '../../src/TheRisingEconomy';
+import { drawCard } from '../../src/TheRisingEconomy';
 import {
   applyPlay,
   evaluateVpOutcome,
 } from '../../src/TheRisingRules';
 import { advanceClock, clockBandYearsForDifficulty, completeTurn } from '../../src/TheRisingClock';
 import {
-  ADVERSARY_TURN_VP_PER_STRENGTH,
   playAdversaryRound,
   type AdversaryRoundResult,
 } from '../../src/TheRisingAdversary';
@@ -70,9 +64,9 @@ import {
   risingHelpValuesFor,
 } from '../../src/TheRisingHelpContent';
 
-const EARLIEST = 'diarmait-mac-murchada'; // 1110, canonical slot 0
-const MIDDLE = 'ruaidri-ua-conchobair'; // 1116, canonical slot 1
-const LATEST = 'aoife-mac-murrough'; // 1145, canonical slot 2
+const EARLIEST = 'diarmait-mac-murchada'; // 1110
+const MIDDLE = 'ruaidri-ua-conchobair'; // 1116
+const LATEST = 'aoife-mac-murrough'; // 1145
 const TARGETS = [EARLIEST, MIDDLE, LATEST] as const;
 
 function spiritById(id: string) {
@@ -86,17 +80,15 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
     ...createInitialState({
       seed: 'f7-systems',
       difficulty: 'normal',
-      memory: 5,
-      insightTarget: 5,
       drawDeck: [...TARGETS],
       startingHand: [],
-      targetSpiritIds: [...TARGETS],
+      adversaryDeck: ['henry-ii', 'strongbow'],
     }),
     ...overrides,
   };
 }
 
-/** Advance a session through one full player turn (draw → converse → play). */
+/** Advance a session through one full player turn (free draw → place). */
 function playTurn(state: RisingState, spiritId: string, slotIndex = 0): {
   before: RisingState;
   placed: RisingState;
@@ -104,14 +96,13 @@ function playTurn(state: RisingState, spiritId: string, slotIndex = 0): {
   turn: number;
 } {
   const drawn = drawCard({ ...state, drawDeck: [spiritId] });
-  const talking = transition(drawn.state, { type: 'begin-conversation' });
-  const choice = chooseTestimony(talking.state, 0);
-  const placed = applyPlay(choice.state, spiritById(spiritId), slotIndex);
-  const ended = transition(placed.state, { type: 'end-turn' });
+  expect(drawn.result.legal).toBe(true);
+  const placed = applyPlay(drawn.state, spiritById(spiritId), slotIndex);
+  expect(placed.result.legal).toBe(true);
   return {
-    before: choice.state,
+    before: state,
     placed: placed.state,
-    after: ended.result.legal ? ended.state : placed.state,
+    after: placed.state,
     turn: state.turn,
   };
 }
@@ -127,25 +118,20 @@ describe('The Rising — transcript recording (AC2)', () => {
     expect(transcript.version).toBe(THERISING_TRANSCRIPT_VERSION);
     expect(transcript.endedAt).toBe('');
     expect(transcript.results).toBeNull();
-    expect(transcript.initialState.targetSpiritIds).toEqual([...TARGETS]);
     expect(transcript.initialState.startingHand).toEqual([]);
 
     const turn = playTurn(sessionState(), EARLIEST);
-    recorder.recordDraw(turn.turn, EARLIEST, 'Diarmait Mac Murchada', 1, 4);
-    recorder.recordQuestionChosen(turn.turn, EARLIEST, 0, 1, 'Why did you sail?', 1);
+    recorder.recordDraw(turn.turn, EARLIEST, 'Diarmait Mac Murchada', 0, 0);
     recorder.recordPlacementAttempted(turn.turn, EARLIEST, 0, true);
-    recorder.recordInsightAwarded(turn.turn, EARLIEST, 2, 0, 2, 3, null);
-    recorder.recordClockAdvanced(turn.turn, RISING_START_YEAR, turn.after.clock, 63);
+    recorder.recordClockAdvanced(turn.turn, RISING_START_YEAR, turn.after.clock, 75);
 
     expect(transcript.events.map((event) => event.type)).toEqual([
       'draw',
-      'question-chosen',
       'placement-attempted',
-      'insight-awarded',
       'clock-advanced',
     ]);
-    expect(transcript.events[0]).toMatchObject({ type: 'draw', spiritId: EARLIEST, memoryRemaining: 4 });
-    expect(transcript.events[2]).toMatchObject({ legal: true });
+    expect(transcript.events[0]).toMatchObject({ type: 'draw', spiritId: EARLIEST, memoryRemaining: 0 });
+    expect(transcript.events[1]).toMatchObject({ legal: true });
   });
 
   it('records a face-off event with its outcome', () => {
@@ -155,8 +141,8 @@ describe('The Rising — transcript recording (AC2)', () => {
       spiritId: EARLIEST,
       adversaryId: 'henry-ii',
       spiritStrength: 2,
-      placementBonus: 2,
-      playerTotal: 4,
+      placementBonus: 0,
+      playerTotal: 2,
       adversaryTotal: 3,
       playerWon: true,
       loserRemoved: 'adversary',
@@ -202,8 +188,6 @@ describe('The Rising — transcript recording (AC2)', () => {
     expect(transcript.endedAt).not.toBe('');
     expect(transcript.results).toMatchObject({
       outcome: 'won',
-      spiritsPlaced: 3,
-      spiritsTargeted: 3,
       playerVp: 7,
       adversaryVp: 4,
     });
@@ -218,14 +202,12 @@ describe('The Rising — transcript recording (AC2)', () => {
     recorder.attachAutoSave(store);
 
     // Micro-events within a turn do not trigger a save.
-    recorder.recordDraw(0, EARLIEST, 'Diarmuid', 1, 4);
-    recorder.recordQuestionChosen(0, EARLIEST, 0, 1, 'Why?', 1);
+    recorder.recordDraw(0, EARLIEST, 'Diarmuid', 0, 0);
     recorder.recordPlacementAttempted(0, EARLIEST, 0, true);
-    recorder.recordInsightAwarded(0, EARLIEST, 2, 0, 2, 3, null);
     expect(save).not.toHaveBeenCalled();
 
     // The completed-turn clock advance is a key milestone.
-    recorder.recordClockAdvanced(0, RISING_START_YEAR, RISING_START_YEAR + 63, 63);
+    recorder.recordClockAdvanced(0, RISING_START_YEAR, RISING_START_YEAR + 75, 75);
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith(
       THERISING_GAME_TYPE,
@@ -239,7 +221,7 @@ describe('The Rising — transcript recording (AC2)', () => {
 
   it('does not auto-save when no store is attached', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
-    expect(() => recorder.recordDraw(0, EARLIEST, 'Diarmuid', 1, 4)).not.toThrow();
+    expect(() => recorder.recordDraw(0, EARLIEST, 'Diarmuid', 0, 0)).not.toThrow();
   });
 });
 
@@ -266,30 +248,28 @@ describe('The Rising — versioned save/load (AC3)', () => {
 
   it('round-trips a state through the versioned payload helpers', () => {
     const state = sessionState({
-      insight: 9,
-      clock: 1300,
-      phase: 'adversary-turn',
+      phase: 'board-resolution',
       adversaryDeck: ['strongbow'],
-      adversaryTimeline: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 }],
       activeAdversaryId: 'henry-ii',
       playerVp: 5,
       adversaryVp: 3,
+      turn: 2,
+      gameOver: false,
     });
     const payload = serializeRisingStateVersioned(state);
     expect(payload.schemaVersion).toBe(THERISING_SAVE_SCHEMA_VERSION);
 
     const restored = deserializeRisingStateVersioned(payload);
     expect(restored).toEqual(state);
-    // The adversary schema (deck, placements, active id, both VP totals and
-    // the phase) survives the round-trip explicitly (AC1).
-    expect(restored.adversaryDeck).toEqual(['strongbow']);
-    expect(restored.adversaryTimeline).toEqual([
-      { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 },
-    ]);
-    expect(restored.activeAdversaryId).toBe('henry-ii');
+    // The shared board, both hands, both decks, VP totals and the phase
+    // survive the round-trip explicitly (AC1/AC4).
+    expect(restored.board).toEqual(state.board);
+    expect(restored.hand).toEqual(state.hand);
+    expect(restored.adversaryHand).toEqual(state.adversaryHand);
+    expect(restored.drawDeck).toEqual(state.drawDeck);
     expect(restored.playerVp).toBe(5);
     expect(restored.adversaryVp).toBe(3);
-    expect(restored.phase).toBe('adversary-turn');
+    expect(restored.phase).toBe('board-resolution');
   });
 
   it('fails on a schema version mismatch instead of corrupting state', () => {
@@ -361,8 +341,8 @@ describe('The Rising — compound placement/clock command (AC4)', () => {
 
   it('invalidates the redo stack after a new action (standard stack semantics)', () => {
     const before = sessionState();
-    const placed = sessionState({ insight: 3 });
-    const after = sessionState({ turn: 1, clock: 1300 });
+    const placed = sessionState({ turn: 1 });
+    const after = sessionState({ turn: 2, clock: 1300 });
     const applied: RisingState[] = [];
     const controller = {
       applyState: (state: RisingState) => applied.push(state),
@@ -399,34 +379,27 @@ describe('The Rising — difficulty presets (AC5)', () => {
   it('provides three ordered presets', () => {
     expect(THERISING_DIFFICULTIES).toEqual(['easy', 'normal', 'hard']);
     expect(THERISING_DEFAULT_DIFFICULTY).toBe('normal');
-    expect(DIFFICULTY_SETTINGS.easy.maxMemory).toBeGreaterThan(DIFFICULTY_SETTINGS.normal.maxMemory);
-    expect(DIFFICULTY_SETTINGS.normal.maxMemory).toBeGreaterThan(DIFFICULTY_SETTINGS.hard.maxMemory);
-    expect(DIFFICULTY_SETTINGS.easy.insightTarget).toBeLessThan(DIFFICULTY_SETTINGS.normal.insightTarget);
-    expect(DIFFICULTY_SETTINGS.normal.insightTarget).toBeLessThan(DIFFICULTY_SETTINGS.hard.insightTarget);
   });
 
-  it('applies the preset to the initial state values', () => {
+  it('applies the preset to the initial state', () => {
     const easy = createInitialState({ difficulty: 'easy' });
     const normal = createInitialState({ difficulty: 'normal' });
     const hard = createInitialState({ difficulty: 'hard' });
 
-    expect(easy.memory).toBe(DIFFICULTY_SETTINGS.easy.maxMemory);
-    expect(easy.insightTarget).toBe(DIFFICULTY_SETTINGS.easy.insightTarget);
-    expect(hard.memory).toBe(DIFFICULTY_SETTINGS.hard.maxMemory);
-    expect(hard.insightTarget).toBe(DIFFICULTY_SETTINGS.hard.insightTarget);
     expect(easy.difficulty).toBe('easy');
     expect(hard.difficulty).toBe('hard');
     expect(normal.difficulty).toBe('normal');
   });
 
-  it('gives Hard a faster clock than Easy', () => {
+  it('uses the fixed confirmed band for every difficulty', () => {
     const easyBand = clockBandYearsForDifficulty('easy');
     const normalBand = clockBandYearsForDifficulty('normal');
     const hardBand = clockBandYearsForDifficulty('hard');
-    expect(hardBand).toBeGreaterThan(normalBand);
-    expect(normalBand).toBeGreaterThan(easyBand);
+    expect(hardBand).toBe(75);
+    expect(normalBand).toBe(75);
+    expect(easyBand).toBe(75);
 
-    // The clock advances by the difficulty band when a round closes.
+    // The clock advances by the band when a round closes.
     const hardState = createInitialState({ difficulty: 'hard' });
     const advanced = advanceClock(hardState);
     expect(advanced.step).toBe(hardBand);
@@ -464,10 +437,11 @@ describe('The Rising — help content (AC6)', () => {
     const allText = sections.map((section) => section.body ?? '').join('\n');
 
     expect(allText).not.toMatch(/\{\{\w+\}\}/);
-    expect(values.insightTarget).toBe(DIFFICULTY_SETTINGS.hard.insightTarget);
+    expect(values.insightTarget).toBe(0); // Insight retired (AC2)
     expect(values.startYear).toBe(RISING_START_YEAR);
     expect(allText).toContain(String(RISING_FINAL_YEAR));
-    expect(allText).toContain(String(values.meetCost));
+    expect(allText.toLowerCase()).toContain('free'); // the free-draw copy
+    expect(String(values.meetCost)).toBe('0');
   });
 
   it('documents the draw-or-play loop and face-offs', () => {
@@ -483,20 +457,22 @@ describe('The Rising — help content (AC6)', () => {
     expect(text).toContain('tie is a player win');
   });
 
-  it('documents the draw as the Memory-costing conversation path', () => {
+  it('documents the free draw and the shared board', () => {
     const controls = buildRisingHelpSections().find(
       (section) => section.heading === 'Controls',
     )?.body ?? '';
     expect(controls).toMatch(/\[ Draw button \]/);
-    expect(controls).toMatch(/spends .* Memory/i);
-    expect(controls).toMatch(/adds the card to your hand/i);
+    expect(controls).toMatch(/for free/i);
+    expect(controls).toMatch(/free board slot/i);
   });
 
-  it('documents free placement and retires the canonical bonus tiers', () => {
-    const controls = buildRisingHelpSections().find((section) => section.heading === 'Controls')?.body ?? '';
-    expect(controls).toMatch(/free/i);
-    expect(controls).not.toMatch(/\+2 placement bonus/i);
-    expect(controls).not.toMatch(/wrong era/i);
+  it('retires the Memory/conversation and canonical-bonus vocabulary', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n');
+    expect(text).not.toMatch(/\+2 placement bonus/i);
+    expect(text).not.toMatch(/wrong era/i);
+    expect(text).not.toMatch(/spends .* Memory/i);
   });
 
   it('documents auto-save and the resume prompt', () => {
@@ -525,12 +501,12 @@ describe('The Rising — help content (AC6)', () => {
   });
 });
 
-// ── Deterministic adversary round (F3, RISE-0MV7AA54F004ZX3T) ──
+// ── Deterministic adversary round (shared board) ───────────
 
 describe('The Rising — deterministic adversary round (AC4)', () => {
   const ADVERSARY: Adversary = ADVERSARIES.find((card) => card.id === 'henry-ii')!;
 
-  /** A normal-difficulty session with a prepared hand and a one-card adversary deck. */
+  /** A session with a prepared hand and a one-card adversary deck. */
   function adversarySession(hand: readonly string[] = []): RisingState {
     return {
       ...createInitialState({
@@ -538,56 +514,45 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
         difficulty: 'normal',
         drawDeck: [],
         startingHand: [],
-        targetSpiritIds: [],
         adversaryDeck: [ADVERSARY.id],
       }),
       hand: [...hand],
     };
   }
 
-  it('drives a full round: adversary plays to its canonical slot, gains its own-play VP and the clock advances once', () => {
+  it('drives a full round: adversary plays to the lowest free slot and advances the clock once', () => {
     const round = playAdversaryRound(adversarySession());
 
     expect(round.result.legal).toBe(true);
     expect(round.play.adversaryId).toBe(ADVERSARY.id);
-    expect(round.play.slotIndex).not.toBeNull();
-    // Deterministic canonical slot: the slot of the adversary's paired spirit.
-    const paired = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
-    expect(round.play.slotIndex).toBe(roundSlotOf(paired.id));
-    // The adversary's own-play VP rule survives.
-    expect(round.play.adversaryVpGained).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
-    expect(round.state.playerVp).toBe(0);
-    expect(round.state.adversaryVp).toBe(ADVERSARY.strength * ADVERSARY_TURN_VP_PER_STRENGTH);
-    // The round closes: phase idle, one turn increment and a single clock advance.
-    expect(round.state.phase).toBe('idle');
+    expect(round.play.slotIndex).toBe(0);
+    // The own-play VP rule is retired; adversary VP comes only from face-offs.
+    expect(round.play.adversaryVpGained).toBe(0);
+    expect(round.state.adversaryVp).toBe(0);
+    // The adversary card sits on the shared board.
+    expect(round.state.board[0]?.adversary?.adversaryId).toBe(ADVERSARY.id);
+    // The round closes with a single clock advance.
     expect(round.state.turn).toBe(1);
     expect(round.close?.clock).not.toBeNull();
     expect(round.state.clock).toBe(RISING_START_YEAR + clockBandYearsForDifficulty('normal'));
     expect(round.close?.clock?.advanced).toBe(true);
   });
 
-  it('resolves a face-off when the player already occupies the canonical slot', () => {
-    // Place the player's card on the adversary's canonical slot before the round.
-    const paired = ROSTER.spirits.find((spirit) => spirit.id === ADVERSARY.counterSpiritId)!;
-    const canonicalSlot = roundSlotOf(paired.id);
-    const state = adversarySession([paired.id]);
-    const placed = applyPlay(state, paired, canonicalSlot);
-    expect(placed.result.legal).toBe(true);
-    const ended = transition(placed.state, { type: 'end-turn' });
-    expect(ended.result.legal).toBe(true);
-
-    const round = playAdversaryRound(ended.state);
+  it('plays to the next free slot when the lowest is occupied', () => {
+    const occupied: RisingState = {
+      ...adversarySession(),
+      board: adversarySession().board.map((slot, index) =>
+        index === 0 ? { ...slot, adversary: { adversaryId: 'strongbow', eraId: 'era' } } : slot,
+      ),
+    };
+    const round = playAdversaryRound(occupied);
     expect(round.result.legal).toBe(true);
-    // The adversary played on top of the player card → a face-off fired, in
-    // the adversary direction.
-    expect(round.play.slotIndex).toBe(canonicalSlot);
-    expect(round.state.lastFaceOff?.direction).toBe('adversary-play');
-    expect(round.state.lastFaceOff?.slotIndex).toBe(canonicalSlot);
+    expect(round.play.slotIndex).toBe(1);
   });
 
   it('is deterministic under the same seed', () => {
     const runSequence = (seed: string) => {
-      let state = createInitialState({ seed, difficulty: 'normal', targetSpiritIds: [] });
+      let state = createInitialState({ seed, difficulty: 'normal' });
       const sequence: string[] = [];
       while (state.adversaryDeck.length > 0 && state.clock < RISING_FINAL_YEAR) {
         const round: AdversaryRoundResult = playAdversaryRound(state);
@@ -606,10 +571,11 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     expect(second.state).toEqual(first.state);
   });
 
-  it('rejects a round when the adversary deck is empty', () => {
+  it('rejects a round when the adversary has no cards in hand or deck', () => {
     const state = {
       ...adversarySession(),
       adversaryDeck: [],
+      adversaryHand: [],
     };
     const round = playAdversaryRound(state);
     expect(round.result.legal).toBe(false);
@@ -617,10 +583,10 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
   });
 });
 
-// ── Transcript vocabulary (F5, RISE-0MV7AA5Z30072W9S) ───────
+// ── Transcript vocabulary ───────────────────────────────────
 
-describe('The Rising — transcript vocabulary (F5)', () => {
-  it('bumps the transcript version and captures the draw-or-play snapshot', () => {
+describe('The Rising — transcript vocabulary', () => {
+  it('bumps the transcript version and captures the v4 snapshot', () => {
     const state = sessionState();
     const recorder = new TheRisingTranscriptRecorder(state);
 
@@ -630,14 +596,18 @@ describe('The Rising — transcript vocabulary (F5)', () => {
       drawDeck: [...TARGETS],
       startingHand: [],
       adversaryDeck: state.adversaryDeck,
-      adversaryTimeline: [],
       playerVp: 0,
       adversaryVp: 0,
     });
   });
 
-  it('records the adversary play and its own-play VP award', () => {
-    const state = adversarySessionForTranscript(['henry-ii']);
+  it('records the adversary play and the clock advance', () => {
+    const state = createInitialState({
+      seed: 'f5-transcript',
+      difficulty: 'normal',
+      drawDeck: [],
+      adversaryDeck: ['henry-ii'],
+    });
     const recorder = new TheRisingTranscriptRecorder(state);
 
     const round = playAdversaryRound(state);
@@ -651,16 +621,7 @@ describe('The Rising — transcript vocabulary (F5)', () => {
       adversaryCard?.strength ?? 0,
       round.play.adversaryVpGained,
       round.state.adversaryVp,
-      round.state.adversaryTimeline.length,
-      round.state.clock,
-    );
-    recorder.recordVpAwarded(
-      state.turn,
-      'adversary',
-      round.play.adversaryVpGained,
-      round.state.playerVp,
-      round.state.adversaryVp,
-      'adversary-play',
+      round.state.board.filter((slot) => slot.adversary !== null).length,
       round.state.clock,
     );
     if (round.state.lastFaceOff) {
@@ -677,7 +638,6 @@ describe('The Rising — transcript vocabulary (F5)', () => {
 
     const events = recorder.getTranscript().events.map((event) => event.type);
     expect(events).toContain('adversary-played');
-    expect(events).toContain('vp-awarded');
     expect(events).toContain('clock-advanced');
   });
 
@@ -700,30 +660,7 @@ describe('The Rising — transcript vocabulary (F5)', () => {
   });
 });
 
-/** The canonical slot of a spirit in the shipped roster (used by the round tests). */
-function roundSlotOf(spiritId: string): number {
-  let index = 0;
-  for (const era of ROSTER.eras) {
-    const found = era.spiritIds.indexOf(spiritId);
-    if (found >= 0) return index + found;
-    index += era.spiritIds.length;
-  }
-  throw new Error(`Unknown spirit ${spiritId}`);
-}
-
-/** A transcript-session with a single-card adversary deck. */
-function adversarySessionForTranscript(adversaryDeck: string[]): RisingState {
-  return {
-    ...createInitialState({ seed: 'f5-transcript', difficulty: 'normal', targetSpiritIds: [] }),
-    adversaryDeck,
-  };
-}
-
-// ── F1: Autosave and resume acceptance specs (RISE-0MV5QQZDD00112QN) ─────────
-//
-// The autosave specs pinned by F2 (RISE-0MV5QR3B8000GCLT), the resume specs
-// pinned by F3 (RISE-0MV5QR3G4001C4D3) and the clear spec pinned by F4
-// (RISE-0MV5QR3RS003NDE1) now assert shipped behaviour and are plain `it`.
+// ── F1: Autosave and resume acceptance specs ────────────────
 
 describe('The Rising — autosave and resume decision paths (F1 red specs)', () => {
   beforeEach(() => {
@@ -737,7 +674,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
   });
 
   /**
-   * AC3 — a unit helper that injects a controllable save/load/clear spy.
+   * A unit helper that injects a controllable save/load/clear spy.
    *
    * The real {@link SaveLoadStore} is kept (so a round-trip is observable);
    * each persistence method is wrapped in a `vi.fn()` that calls through, so a
@@ -862,21 +799,19 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
   });
 });
 
-// ── Clock cadence note (RISE-0MV7AA5ES006YIL5) ───────────────
+// ── Clock cadence note ──────────────────────────────────────
 
 describe('The Rising — clock cadence (F8 scope flag)', () => {
-  it('keeps completeTurn as a pure player-turn closer without a clock double-advance in a full round', () => {
-    // A play closes the player turn via `end-turn`; the round's single clock
-    // advance happens in endAdversaryRound. completeTurn (end-turn + advance)
-    // remains a pure utility but is not part of the scene round loop.
-    const state = sessionState({ hand: [EARLIEST] });
-    const placed = applyPlay(state, EARLIEST, 0);
-    const ended = transition(placed.state, { type: 'end-turn' });
-    expect(ended.result.legal).toBe(true);
-    expect(ended.state.phase).toBe('idle');
-    const clock = advanceClock(ended.state);
-    expect(clock.advanced).toBe(true);
-    void completeTurn;
+  it('keeps completeTurn as a pure board-resolution closer without a clock double-advance', () => {
+    // Board resolution closes via resolve-board; the round's single clock
+    // advance happens in endAdversaryRound. completeTurn remains a pure utility
+    // that is not part of the scene round loop.
+    const state = sessionState();
+    const idle = createInitialState();
+    const attempted = completeTurn(idle);
+    expect(attempted.result.legal).toBe(false);
+    expect(attempted.clock).toBeNull();
+    void state;
   });
 });
 

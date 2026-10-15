@@ -450,15 +450,21 @@ export class TheRisingRenderer {
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
     this.adversaryView.setCards(
       this.toCards(
-        this.state.adversaryTimeline
+        this.state.board
+          .map((slot) => slot.adversary)
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
           .map((entry) => this.adversaryById.get(entry.adversaryId))
           .filter((adversary): adversary is Adversary => adversary !== undefined),
       ),
     );
     this.timelineView.setCards(
-      this.toCards(this.state.timeline.map((entry) => this.rosterById.get(entry.spiritId)).filter(
-        (spirit): spirit is Spirit => spirit !== undefined,
-      )),
+      this.toCards(
+        this.state.board
+          .map((slot) => slot.player)
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+          .map((entry) => this.rosterById.get(entry.spiritId))
+          .filter((spirit): spirit is Spirit => spirit !== undefined),
+      ),
     );
     this.rebuildTimelineSlots();
 
@@ -478,11 +484,13 @@ export class TheRisingRenderer {
    * destroyed by a full row rebuild.
    */
   refreshHud(): void {
-    this.memoryText.setText(`Memory ${this.state.memory}/${this.state.maxMemory}`);
+    // Memory and Insight are retired by the confirmed core loop (AC2); their
+    // HUD labels are reworked in F9 and show a neutral placeholder meanwhile.
+    this.memoryText.setText('Memory —');
     this.playerVpText.setText(`Player VP ${this.state.playerVp}`);
     this.clockText.setText(`Rising Clock ${this.state.clock}`);
     this.adversaryVpText.setText(`Adversary VP ${this.state.adversaryVp}`);
-    this.insightText.setText(`Insight ${this.state.insight}/${this.state.insightTarget}`);
+    this.insightText.setText('Insight —');
   }
 
   private resolveSpirits(ids: readonly string[]): Spirit[] {

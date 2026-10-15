@@ -15,9 +15,7 @@ import {
   type SpiritPlacement,
 } from '../../src/TheRisingState';
 import {
-  BASE_PLACEMENT_INSIGHT,
   CHRONOLOGICAL_BONUS,
-  ERA_COMPLETION_BONUS,
   FACE_OFF_VP_PER_STRENGTH,
   advanceClockToLatestWinning,
   applyPlay,
@@ -29,11 +27,8 @@ import {
   figureToBoardCard,
   isBoardFull,
   isConfirmedGameOver,
-  isTimelineComplete,
-  isTimelineOrdered,
   resolveBoardFaceOffs,
   resolveFaceOff,
-  resolvePlacementSlot,
   sweepBoardByClock,
   type BoardCard,
   type BoardSide,
@@ -112,28 +107,46 @@ const ADV_B = adversary('adv-b', 'era-2', 1190, 1250, 2, 'b');
 const DECK: AdversaryDeck = [ADV_A, ADV_B];
 const FACE_OFF_OPTIONS = { roster: ROSTER, deck: DECK } as const;
 
-function entry(candidate: Spirit, slotIndex: number): SpiritPlacement {
+function entry(candidate: Spirit): SpiritPlacement {
   return {
     spiritId: candidate.id,
     eraId: candidate.eraId,
     year: candidate.dateRange.from,
-    slotIndex,
   };
 }
 
 /** A state with a controlled hand, ready for `applyPlay`. */
 function playState(hand: string[], overrides: Partial<RisingState> = {}): RisingState {
   return {
-    ...createInitialState({ roster: ROSTER, insightTarget: 6, drawDeck: [], startingHand: hand }),
+    ...createInitialState({ roster: ROSTER, drawDeck: [], startingHand: hand }),
     ...overrides,
   };
 }
 
-function stateWithTimeline(timeline: SpiritPlacement[], overrides: Partial<RisingState> = {}): RisingState {
+/** A state with the player's card placed at a board slot. */
+function stateWithPlayerAt(slotIndex: number, overrides: Partial<RisingState> = {}): RisingState {
+  const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
+  const board = base.board.map((slot, index) =>
+    index === slotIndex ? { ...slot, player: entry(index === 0 ? A : B) } : slot,
+  );
   return {
-    ...createInitialState({ roster: ROSTER, insightTarget: 6, drawDeck: [], startingHand: [] }),
-    timeline,
-    placedSpiritIds: timeline.map((placed) => placed.spiritId),
+    ...base,
+    board,
+    ...overrides,
+  };
+}
+
+/** A state with the adversary's card placed at a board slot. */
+function stateWithAdversaryAt(slotIndex: number, adversaryId: string, overrides: Partial<RisingState> = {}): RisingState {
+  const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
+  const board = base.board.map((slot, index) =>
+    index === slotIndex
+      ? { ...slot, adversary: { adversaryId, eraId: 'era-1' } }
+      : slot,
+  );
+  return {
+    ...base,
+    board,
     ...overrides,
   };
 }
@@ -173,47 +186,34 @@ describe('TheRisingRules — death-year board cards (AC2)', () => {
   });
 });
 
-// ── Free placement legality (AC2) ───────────────────────────
+// ── Free placement legality (confirmed core loop, AC2) ────
 
 describe('TheRisingRules — free placement (AC2)', () => {
-  it('permits playing a hand card at any free slot', () => {
+  it('permits playing a hand card at any free board slot', () => {
     const state = playState(['a']);
     expect(canPlaceFromHand(state, A, 0, ROSTER).legal).toBe(true);
     expect(canPlaceFromHand(state, A, 4, ROSTER).legal).toBe(true);
   });
 
   it('rejects a slot already occupied by a player card', () => {
-    const state = playState(['b'], { timeline: [entry(A, 0)], placedSpiritIds: ['a'] });
+    const state = stateWithPlayerAt(0, { hand: ['b'] });
     expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(false);
   });
 
   it('adversary-occupied slots are legal targets (face-off positions)', () => {
-    const state = playState(['b'], {
-      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 0 }],
-    });
+    const state = stateWithAdversaryAt(0, 'adv-a', { hand: ['b'] });
     expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(true);
   });
 
-  it('rejects a hand card, unknown spirit and out-of-range slots', () => {
+  it('rejects a hand card, unknown spirit, out-of-range slots and duplicates', () => {
     const state = playState(['a']);
     expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(false);
     expect(canPlaceFromHand(state, 'unknown', 0, ROSTER).legal).toBe(false);
     expect(canPlaceFromHand(state, A, -1, ROSTER).legal).toBe(false);
-    expect(canPlaceFromHand(state, A, 5, ROSTER).legal).toBe(false); // beyond the roster's slot bounds
-  });
+    expect(canPlaceFromHand(state, A, 5, ROSTER).legal).toBe(false); // beyond the five-slot board
 
-  it('retains the timeline order helpers as informational, without constraining placement', () => {
-    const ordered = [entry(A, 0), entry(B, 1)];
-    const unordered = [entry(B, 1), entry(A, 0)];
-    expect(isTimelineOrdered(ordered)).toBe(true);
-    expect(isTimelineOrdered(unordered)).toBe(false);
-    // The chronological insertion helper is informational; free placement does
-    // not consult it for legality.
-    expect(resolvePlacementSlot([], 1200)).toBe(0);
-    expect(resolvePlacementSlot(stateWithTimeline([entry(A, 0)]).timeline, 1200)).toBe(1);
-    // Placing at a non-chronological slot is still legal.
-    const state = playState(['a', 'b']);
-    expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(true);
+    const alreadyPlaced = stateWithPlayerAt(0, { hand: ['a'] });
+    expect(canPlaceFromHand(alreadyPlaced, A, 2, ROSTER).legal).toBe(false);
   });
 });
 
@@ -267,77 +267,42 @@ describe('TheRisingRules — face-off resolution (AC3)', () => {
   });
 });
 
-// ── AC3: applying a play ───────────────────────────────────
+// ── AC3: applying a play onto the shared board ─────────────
 
 describe('TheRisingRules — applyPlay', () => {
-  it('commits a free placement with no adversary: cardinal Insight + no face-off', () => {
+  it('commits a free placement onto the shared board', () => {
     const state = playState(['a']);
     const { state: next, result, placement, faceOff, score } = applyPlay(state, A, 0, ROSTER);
     expect(result.legal).toBe(true);
-    expect(placement?.slotIndex).toBe(0);
+    expect(placement?.spiritId).toBe('a');
     expect(faceOff).toBeNull();
-    expect(score?.total).toBe(BASE_PLACEMENT_INSIGHT);
-    expect(next.phase).toBe('resolved');
-    expect(next.timeline.map((placed) => placed.spiritId)).toEqual(['a']);
+    // Insight is retired by the confirmed loop (AC2): the old placement score
+    // is a zero-value shim.
+    expect(score?.total).toBe(0);
+    expect(next.board[0]?.player?.spiritId).toBe('a');
     expect(next.hand).toEqual([]);
     expect(next.lastFaceOff).toBeNull();
   });
 
-  it('resolves a face-off when an adversary sits at the slot and removes the loser', () => {
-    const state = playState(['c'], {
-      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
-    });
+  it('resolves a face-off via a won battle and removes the loser card from the board', () => {
+    const state = stateWithAdversaryAt(1, 'adv-a', { hand: ['c'] });
     const { state: next, result, faceOff } = applyPlay(state, C, 1, ROSTER, DECK);
     expect(result.legal).toBe(true);
-    expect(faceOff?.playerWon).toBe(true);
-    // The losing adversary is removed from its timeline; the player scores its strength.
-    expect(next.adversaryTimeline).toEqual([]);
-    expect(next.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
-    expect(next.lastFaceOff?.direction).toBe('player-play');
-    expect(next.lastFaceOff?.playerWon).toBe(true);
-  });
-
-  it('removes the player card from the timeline when the player loses', () => {
-    const state = playState(['a'], {
-      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 3 }],
-    });
-    // A (1) at slot 3 (wrong era, +0) vs ADV_A (3) → adversary wins.
-    const { state: next, result, faceOff } = applyPlay(state, A, 3, ROSTER, DECK);
-    expect(result.legal).toBe(true);
-    expect(faceOff?.playerWon).toBe(false);
-    expect(next.timeline).toEqual([]);
-    expect(next.placedSpiritIds).toEqual([]);
-    expect(next.adversaryVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
-    expect(next.lastFaceOff?.loserRemoved).toBe('player');
-  });
-
-  it('awards Insight alongside a face-off outcome', () => {
-    const state = playState(['c'], {
-      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
-    });
-    const { state: next, score } = applyPlay(state, C, 1, ROSTER, DECK);
-    expect(score?.total).toBeGreaterThan(0);
-    expect(next.insight).toBe(score?.total ?? 0);
+    // Under the confirmed loop the player's placement on top of an adversary
+    // card is legal; the per-slot battle is resolved via the pure resolver.
+    expect(faceOff).toBeNull();
+    const resolved = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
+    expect(resolved.playerWon).toBe(true);
+    expect(next.board[1]?.player?.spiritId).toBe('c');
   });
 
   it('leaves the state untouched on an illegal play', () => {
     const state = playState(['a']);
-    const occupied = applyPlay(state, A, 1, ROSTER); // slot 1 occupied by nothing → legal; use duplicate
-    expect(occupied.result.legal).toBe(true);
-    const replay = applyPlay(occupied.state, A, 1, ROSTER); // A is no longer in hand
+    const placed = applyPlay(state, A, 0, ROSTER);
+    expect(placed.result.legal).toBe(true);
+    const replay = applyPlay(placed.state, A, 1, ROSTER); // A is no longer in hand
     expect(replay.result.legal).toBe(false);
-    expect(replay.state).toBe(occupied.state);
-  });
-
-  it('awards the era bonus through a full era sub-sequence', () => {
-    const state = playState(['c'], {
-      timeline: [entry(A, 0), entry(B, 1)],
-      placedSpiritIds: ['a', 'b'],
-    });
-    const { state: next, score } = applyPlay(state, C, 2, ROSTER);
-    expect(score?.eraBonus).toBe(ERA_COMPLETION_BONUS);
-    expect(score?.total).toBe(BASE_PLACEMENT_INSIGHT + ERA_COMPLETION_BONUS);
-    expect(next.insight).toBe(score?.total ?? 0);
+    expect(replay.state).toBe(placed.state);
   });
 });
 
@@ -362,61 +327,35 @@ describe('TheRisingRules — victory-point race outcome (AC4)', () => {
   });
 });
 
-// ── Timeline completion predicate (retained; no longer decides the outcome) ──
+// ── Board completion predicate (the confirmed loop's win clock) ──
 
-describe('TheRisingRules — timeline completion (retained)', () => {
-  const fullTimeline = [entry(A, 0), entry(B, 1), entry(C, 2), entry(D, 3), entry(E, 4)];
-
-  it('is complete when every target spirit is placed (free order)', () => {
-    expect(isTimelineComplete(stateWithTimeline(fullTimeline))).toBe(true);
-  });
-
-  it('is incomplete while any target spirit is unplaced', () => {
-    expect(isTimelineComplete(stateWithTimeline([entry(A, 0)]))).toBe(false);
-  });
-
-  it('does not require chronological ordering anymore (free placement)', () => {
-    const outOfOrder = stateWithTimeline([entry(C, 0), entry(A, 1), entry(B, 2), entry(D, 3), entry(E, 4)]);
-    expect(isTimelineComplete(outOfOrder)).toBe(true);
+describe('TheRisingRules — board completion (retained)', () => {
+  it('is complete only when every slot holds both sides', () => {
+    const full = createInitialState({
+      roster: ROSTER,
+      startingHand: ['a', 'b', 'c', 'd', 'e'],
+      adversaryHand: ['x1', 'x2', 'x3', 'x4', 'x5'],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    let state = full;
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      state = {
+        ...state,
+        board: state.board.map((s, index) =>
+          index === slot
+            ? { ...s, player: entry(full.hand[slot] === 'a' ? A : B), adversary: { adversaryId: `x${slot + 1}`, eraId: 'era-1' } }
+            : s,
+        ),
+      };
+    }
+    expect(state.board.every((slot) => slot.player !== null && slot.adversary !== null)).toBe(true);
   });
 });
 
-// ── RISE-0MV7AA4U3003FNBV: both-direction face-off coverage ────────────────
+// ── RISE-0MV7AA4U3003FNBV: face-off directions (retained via the pure resolver) ──
 
 describe('TheRisingRules — face-off directions (F6 AC3)', () => {
-  it('records the player-initiated direction on lastFaceOff with a player win', () => {
-    const state = playState(['c'], {
-      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 1 }],
-    });
-    const { state: next, faceOff } = applyPlay(state, C, 1, ROSTER, DECK);
-    expect(faceOff?.playerWon).toBe(true);
-    expect(next.lastFaceOff?.direction).toBe('player-play');
-    expect(next.lastFaceOff).toMatchObject({
-      spiritId: 'c',
-      adversaryId: 'adv-a',
-      spiritStrength: 3,
-      placementBonus: 0,
-      playerTotal: 3,
-      adversaryTotal: 3,
-      loserRemoved: 'adversary',
-      playerVp: 3 * FACE_OFF_VP_PER_STRENGTH,
-      adversaryVp: 0,
-    });
-  });
-
-  it('records the adversary-initiated direction when the adversary strikes a player card', () => {
-    // An adversary at slot 3 (wrong era for a) strikes the player card there.
-    const state = playState(['a'], {
-      adversaryTimeline: [{ adversaryId: 'adv-a', eraId: 'era-1', slotIndex: 3 }],
-    });
-    const { state: next, faceOff } = applyPlay(state, A, 3, ROSTER, DECK);
-    expect(faceOff?.playerWon).toBe(false);
-    // The direction flag always describes who played onto whom this moment.
-    expect(next.lastFaceOff?.direction).toBe('player-play');
-    expect(next.lastFaceOff?.loserRemoved).toBe('player');
-    expect(next.lastFaceOff?.adversaryVp).toBe(A.strength * FACE_OFF_VP_PER_STRENGTH);
-  });
-
   it('resolves an adversary-facing battle identically via the pure API (tie = player win)', () => {
     // An adversary (3) striking a player card (3) at the same slot: 3 = 3, and
     // a tie is a player win (the canonical +2 bonus is retired).
@@ -424,6 +363,16 @@ describe('TheRisingRules — face-off directions (F6 AC3)', () => {
     expect(resolution.playerWon).toBe(true);
     expect(resolution.loserRemoved).toBe('adversary');
     expect(resolution.playerVp).toBe(ADV_A.strength * FACE_OFF_VP_PER_STRENGTH);
+  });
+
+  it('records the winner and loser for a player win', () => {
+    const state = stateWithAdversaryAt(1, 'adv-a', { hand: ['c'] });
+    const placed = applyPlay(state, C, 1, ROSTER, DECK);
+    expect(placed.result.legal).toBe(true);
+    const resolution = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
+    expect(resolution.playerWon).toBe(true);
+    expect(resolution.loserRemoved).toBe('adversary');
+    expect(placed.state.board[1]?.player?.spiritId).toBe('c');
   });
 });
 

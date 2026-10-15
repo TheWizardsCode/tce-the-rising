@@ -22,27 +22,30 @@ import {
   RISING_START_YEAR,
   type Difficulty,
 } from './TheRisingState';
-import { DIFFICULTY_SETTINGS } from './TheRisingState';
-import { SPIRIT_MEET_MEMORY_COST } from './TheRisingEconomy';
 import {
   BASE_PLACEMENT_INSIGHT,
   ERA_COMPLETION_BONUS,
   FACE_OFF_VP_PER_STRENGTH,
 } from './TheRisingRules';
 
-/** The dynamic values interpolated into the help copy. */
+/**
+ * The dynamic values interpolated into the help copy.
+ *
+ * The Memory/Insight values are retired by the confirmed core loop (AC2) and
+ * interpolate as `0` so legacy placeholders resolve without drift.
+ */
 export interface RisingHelpValues {
-  /** Insight required to win for the active difficulty. */
+  /** Insight required to win for the active difficulty (retired — `0`). */
   readonly insightTarget: number;
   /** The starting clock year. */
   readonly startYear: number;
   /** The final clock year. */
   readonly finalYear: number;
-  /** The Memory cost of drawing one card. */
+  /** The Memory cost of drawing one card (retired — `0`). */
   readonly meetCost: number;
-  /** Insight awarded for a correct placement. */
+  /** Insight awarded for a correct placement (retired — `0`). */
   readonly baseInsight: number;
-  /** Bonus Insight for completing an era. */
+  /** Bonus Insight for completing an era (retired — `0`). */
   readonly eraBonus: number;
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
@@ -63,10 +66,10 @@ interface RawHelpContent {
 /** The default interpolation values (Normal difficulty). */
 export function defaultRisingHelpValues(): RisingHelpValues {
   return {
-    insightTarget: DIFFICULTY_SETTINGS.normal.insightTarget,
+    insightTarget: 0,
     startYear: RISING_START_YEAR,
     finalYear: RISING_FINAL_YEAR,
-    meetCost: SPIRIT_MEET_MEMORY_COST,
+    meetCost: 0,
     baseInsight: BASE_PLACEMENT_INSIGHT,
     eraBonus: ERA_COMPLETION_BONUS,
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
@@ -75,10 +78,8 @@ export function defaultRisingHelpValues(): RisingHelpValues {
 
 /** Resolve the interpolation values for a difficulty preset. */
 export function risingHelpValuesFor(difficulty: Difficulty): RisingHelpValues {
-  return {
-    ...defaultRisingHelpValues(),
-    insightTarget: DIFFICULTY_SETTINGS[difficulty].insightTarget,
-  };
+  void difficulty;
+  return defaultRisingHelpValues();
 }
 
 /**

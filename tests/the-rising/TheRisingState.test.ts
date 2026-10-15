@@ -2,20 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
-  DIFFICULTY_SETTINGS,
   HAND_CAP,
-  RISING_FINAL_YEAR,
+  RISING_PHASES,
   RISING_START_YEAR,
   RISING_STATE_VERSION,
   STARTING_HAND_SIZE,
+  adversaryAtSlot,
   canDraw,
   createAdversaryDeck,
   createInitialState,
   createSpiritDrawDeck,
   deserializeRisingState,
   drawCard,
+  isAdversarySlotFree,
+  isBoardFull,
+  isRisingPhase,
   isRisingState,
+  isSlotFree,
   isValidSlotIndex,
+  playerAtSlot,
   serializeRisingState,
   transition,
   type RisingState,
@@ -24,19 +29,11 @@ import {
 
 const SPIRIT_ID = 'diarmait-mac-murchada';
 const OTHER_SPIRIT_ID = 'ruaidri-ua-conchobair';
+const ADVERSARY_ID = 'henry-ii';
 
-function placement(spiritId: string, year: number, slotIndex: number): SpiritPlacement {
+function placement(spiritId: string, year: number): SpiritPlacement {
   const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
-  return { spiritId, eraId: spirit?.eraId ?? 'unknown', year, slotIndex };
-}
-
-/** Drive a fresh state to the `conversing` phase by drawing the front card. */
-function conversingState(spiritId = SPIRIT_ID): RisingState {
-  const drawn = transition(createInitialState({ drawDeck: [spiritId] }), { type: 'draw' });
-  expect(drawn.result.legal).toBe(true);
-  const talking = transition(drawn.state, { type: 'begin-conversation' });
-  expect(talking.result.legal).toBe(true);
-  return talking.state;
+  return { spiritId, eraId: spirit?.eraId ?? 'unknown', year };
 }
 
 /** A fresh state with an explicit draw deck `{ front, ...rest }`. */
@@ -44,19 +41,34 @@ function drawDeckState(deck: string[]): RisingState {
   return createInitialState({ drawDeck: deck });
 }
 
-describe('TheRisingState — initial state (AC1)', () => {
+/** A fresh state whose board slot `0` already holds the given player card. */
+function playerAt(state: RisingState, spiritId: string, slotIndex: number): RisingState {
+  const board = state.board.map((slot, index) =>
+    index === slotIndex ? { ...slot, player: placement(spiritId, 1110) } : slot,
+  );
+  return { ...state, board };
+}
+
+describe('TheRisingState — v4 initial state (AC1)', () => {
   it('creates a serialisable idle state for the normal preset', () => {
     const state = createInitialState();
     expect(state.version).toBe(RISING_STATE_VERSION);
     expect(state.phase).toBe('idle');
     expect(state.difficulty).toBe('normal');
-    expect(state.memory).toBe(DIFFICULTY_SETTINGS.normal.maxMemory);
-    expect(state.maxMemory).toBe(DIFFICULTY_SETTINGS.normal.maxMemory);
-    expect(state.insight).toBe(0);
-    expect(state.insightTarget).toBe(DIFFICULTY_SETTINGS.normal.insightTarget);
     expect(state.clock).toBe(RISING_START_YEAR);
     expect(state.turn).toBe(0);
-    expect(state.timeline).toEqual([]);
+    expect(state.gameOver).toBe(false);
+    expect(state.board).toHaveLength(BOARD_SLOT_COUNT);
+    expect(state.board.every((slot) => slot.player === null && slot.adversary === null)).toBe(true);
+  });
+
+  it('models the shared 5-slot board with per-side occupancy', () => {
+    const state = createInitialState({ seed: 'board-shape' });
+    expect(state.board).toHaveLength(BOARD_SLOT_COUNT);
+    expect(BOARD_SLOT_COUNT).toBe(5);
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      expect(state.board[slot]).toMatchObject({ player: null, adversary: null });
+    }
   });
 
   it('deals a starting hand of three from the draw deck and keeps the rest', () => {
@@ -64,7 +76,6 @@ describe('TheRisingState — initial state (AC1)', () => {
     expect(state.hand).toHaveLength(STARTING_HAND_SIZE);
     expect(new Set(state.hand).size).toBe(STARTING_HAND_SIZE);
     expect(state.drawDeck.length + state.hand.length).toBe(ROSTER.spirits.length);
-    // The hand is dealt off the front of the deck: deck + hand = full roster.
     const all = [...state.drawDeck, ...state.hand];
     expect(new Set(all)).toEqual(new Set(ROSTER.spirits.map((spirit) => spirit.id)));
   });
@@ -84,321 +95,24 @@ describe('TheRisingState — initial state (AC1)', () => {
     expect(state.drawDeck).toEqual(['b', 'c', 'd']);
   });
 
-  it('honours difficulty overrides and explicit values', () => {
-    const easy = createInitialState({ difficulty: 'easy', seed: 'alpha' });
-    expect(easy.maxMemory).toBe(DIFFICULTY_SETTINGS.easy.maxMemory);
-    expect(easy.insightTarget).toBe(DIFFICULTY_SETTINGS.easy.insightTarget);
-    expect(easy.seed).toBe(createInitialState({ seed: 'alpha' }).seed);
-
-    const custom = createInitialState({ memory: 0, insightTarget: 3, clock: RISING_FINAL_YEAR });
-    expect(custom.memory).toBe(0);
-    expect(custom.insightTarget).toBe(3);
-    expect(custom.clock).toBe(RISING_FINAL_YEAR);
-  });
-});
-
-describe('TheRisingState — phase state machine (AC1)', () => {
-  it('runs the draw chain idle → meeting → conversing → idle with the card in hand', () => {
-    const initial = drawDeckState([SPIRIT_ID]);
-
-    const drawn = transition(initial, { type: 'draw' });
-    expect(drawn.result.legal).toBe(true);
-    expect(drawn.state.phase).toBe('meeting');
-    expect(drawn.state.activeSpiritId).toBe(SPIRIT_ID);
-    // The front card leaves the deck; it is not in hand until the testimony.
-    expect(drawn.state.drawDeck).toEqual([]);
-    expect(drawn.state.hand).not.toContain(SPIRIT_ID);
-
-    const talking = transition(drawn.state, { type: 'begin-conversation' });
-    expect(talking.result.legal).toBe(true);
-    expect(talking.state.phase).toBe('conversing');
-
-    const chosen = transition(talking.state, { type: 'choose-testimony', testimonyIndex: 1 });
-    expect(chosen.result.legal).toBe(true);
-    // The draw completes: the card enters the hand and the turn settles.
-    expect(chosen.state.phase).toBe('idle');
-    expect(chosen.state.hand).toContain(SPIRIT_ID);
-    expect(chosen.state.activeSpiritId).toBeNull();
-    expect(chosen.state.turn).toBe(1);
-  });
-
-  it('runs a play idle → resolved → idle without the meet chain', () => {
-    const state = createInitialState({ startingHand: [SPIRIT_ID, OTHER_SPIRIT_ID] });
-    const played = transition(state, {
-      type: 'place-spirit',
-      placement: placement(SPIRIT_ID, 1110, 0),
-    });
-    expect(played.result.legal).toBe(true);
-    expect(played.state.phase).toBe('resolved');
-    expect(played.state.timeline).toHaveLength(1);
-    expect(played.state.placedSpiritIds).toEqual([SPIRIT_ID]);
-    expect(played.state.hand).toEqual([OTHER_SPIRIT_ID]);
-    expect(played.state.lastPlacedSpiritId).toBe(SPIRIT_ID);
-
-    const ended = transition(played.state, { type: 'end-turn' });
-    expect(ended.result.legal).toBe(true);
-    expect(ended.state.phase).toBe('idle');
-    expect(ended.state.turn).toBe(1);
-    expect(ended.state.lastPlacedSpiritId).toBeNull();
-  });
-
-  it('rejects a play from a card not in hand and an occupied slot', () => {
-    const state = createInitialState({ startingHand: [SPIRIT_ID] });
-    const notInHand = transition(state, {
-      type: 'place-spirit',
-      placement: placement(OTHER_SPIRIT_ID, 1116, 0),
-    });
-    expect(notInHand.result.legal).toBe(false);
-    expect(notInHand.state).toBe(state);
-
-    const occupied: RisingState = {
-      ...state,
-      timeline: [placement(OTHER_SPIRIT_ID, 1116, 0)],
-      placedSpiritIds: [OTHER_SPIRIT_ID],
-    };
-    const clash = transition(occupied, {
-      type: 'place-spirit',
-      placement: placement(SPIRIT_ID, 1110, 0),
-    });
-    expect(clash.result.legal).toBe(false);
-    expect(clash.state).toBe(occupied);
-  });
-
-  it('rejects out-of-phase events without mutating the state', () => {
-    const idle = createInitialState();
-    const badCases: Array<Parameters<typeof transition>[1]> = [
-      { type: 'begin-conversation' },
-      { type: 'choose-testimony', testimonyIndex: 0 },
-      { type: 'end-turn' },
-    ];
-    for (const event of badCases) {
-      const result = transition(idle, event);
-      expect(result.result.legal, (event as { type: string }).type).toBe(false);
-      expect(result.state).toBe(idle);
-    }
-  });
-
-  it('rejects drawing an empty deck and a second draw in the same turn', () => {
-    const empty = drawDeckState([]);
-    const emptyDraw = transition(empty, { type: 'draw' });
-    expect(emptyDraw.result.legal).toBe(false);
-    expect(emptyDraw.state.phase).toBe('idle');
-
-    const drawn = transition(drawDeckState([SPIRIT_ID, OTHER_SPIRIT_ID]), { type: 'draw' });
-    const second = transition(drawn.state, { type: 'draw' });
-    expect(second.result.legal).toBe(false);
-    expect(second.state).toBe(drawn.state);
-  });
-
-  it('rejects an invalid testimony index', () => {
-    const result = transition(conversingState(), { type: 'choose-testimony', testimonyIndex: -1 });
-    expect(result.result.legal).toBe(false);
-    expect(result.state.phase).toBe('conversing');
-  });
-
-  it('rejects a duplicate placement of an already placed spirit', () => {
-    const base = createInitialState({ startingHand: [SPIRIT_ID] });
-    const placed = transition(base, { type: 'place-spirit', placement: placement(SPIRIT_ID, 1110, 0) }).state;
-    const duplicateBase: RisingState = {
-      ...placed,
-      hand: [SPIRIT_ID],
-      placedSpiritIds: [SPIRIT_ID],
-    };
-    const duplicateResult = transition(duplicateBase, {
-      type: 'place-spirit',
-      placement: placement(SPIRIT_ID, 1110, 1),
-    });
-    expect(duplicateResult.result.legal).toBe(false);
-    expect(duplicateResult.state).toBe(duplicateBase);
-  });
-});
-
-describe('TheRisingState — serialisation (AC1)', () => {
-  it('round-trips a mid-turn state', () => {
-    const state = transition(conversingState(), { type: 'choose-testimony', testimonyIndex: 2 }).state;
-    const restored = deserializeRisingState(serializeRisingState(state));
-    expect(restored).toEqual(state);
-    expect(isRisingState(restored)).toBe(true);
-  });
-
-  it('rejects malformed payloads', () => {
-    expect(() => deserializeRisingState('not json')).toThrow(/not valid JSON/);
-    expect(() => deserializeRisingState('{"phase":"idle"}')).toThrow(/structure does not match/);
-    expect(isRisingState(null)).toBe(false);
-    expect(isRisingState({ ...createInitialState(), phase: 'teleporting' })).toBe(false);
-  });
-
-  it('round-trips a state carrying a face-off record', () => {
-    const state: RisingState = {
-      ...createInitialState({ seed: 'round-trip' }),
-      lastFaceOff: {
-        slotIndex: 4,
-        spiritId: 'diarmait-mac-murchada',
-        adversaryId: 'henry-ii',
-        spiritStrength: 2,
-        placementBonus: 2,
-        playerTotal: 4,
-        adversaryTotal: 3,
-        playerWon: true,
-        loserRemoved: 'adversary',
-        playerVp: 3,
-        adversaryVp: 0,
-        direction: 'player-play',
-      },
-    };
-    const restored = deserializeRisingState(serializeRisingState(state));
-    expect(restored).toEqual(state);
-    expect(isRisingState(restored)).toBe(true);
-  });
-});
-
-describe('TheRisingState — v3 schema and legacy rejection (AC1)', () => {
-  it('bumps the state version to 3 and retires the Spirit Row', () => {
-    const state = createInitialState({ seed: 'v3-schema' });
-    expect(RISING_STATE_VERSION).toBe(3);
-    expect(state.version).toBe(RISING_STATE_VERSION);
-    expect('spiritRow' in state).toBe(false);
-    expect(state.drawDeck).toBeDefined();
-    expect(state.lastFaceOff).toBeNull();
-    expect(state.adversaryTimeline).toEqual([]);
-    expect(state.playerVp).toBe(0);
-    expect(state.adversaryVp).toBe(0);
-  });
-
-  it('rejects a legacy v2 payload carrying the retired spiritRow field', () => {
-    const legacy = {
-      ...createInitialState({ seed: 'legacy', drawDeck: [] }),
-      spiritRow: ['some-spirit'],
-    };
-    expect(isRisingState(legacy)).toBe(false);
-  });
-
-  it('rejects payloads missing the draw deck or the starting hand fields', () => {
-    const state = createInitialState({ seed: 'guard' });
-    const { drawDeck: _drawDeck, ...noDeck } = state;
-    expect(isRisingState(noDeck)).toBe(false);
-    expect(() => deserializeRisingState(serializeRisingState(noDeck as RisingState))).toThrow(
-      /structure does not match/,
-    );
-
-    const { hand: _hand, ...noHand } = state;
-    expect(isRisingState(noHand)).toBe(false);
-  });
-
-  it('builds a spirit draw deck as a permutation without mutating the source', () => {
-    const deck = createSpiritDrawDeck('permute-me');
-    expect(deck).toHaveLength(ROSTER.spirits.length);
-    expect(new Set(deck)).toEqual(new Set(ROSTER.spirits.map((spirit) => spirit.id)));
-  });
-});
-
-describe('TheRisingState — adversary schema (F3 AC1/AC3)', () => {
-  it('initialises the adversary fields', () => {
+  it('initialises the adversary hand and deck under the confirmed cap', () => {
     const state = createInitialState({ seed: 'adversary-schema' });
-    expect(state.adversaryDeck).toHaveLength(ADVERSARIES.length);
-    expect(new Set(state.adversaryDeck)).toEqual(new Set(ADVERSARIES.map((card) => card.id)));
-    expect(state.adversaryTimeline).toEqual([]);
+    expect(state.adversaryDeck).toHaveLength(ADVERSARIES.length - STARTING_HAND_SIZE);
+    expect(state.adversaryHand).toHaveLength(STARTING_HAND_SIZE);
     expect(state.activeAdversaryId).toBeNull();
-    expect(state.playerVp).toBe(0);
     expect(state.adversaryVp).toBe(0);
+    expect(state.playerVp).toBe(0);
+    expect(state.adversaryHand.length).toBeLessThanOrEqual(HAND_CAP);
   });
 
-  it('derives the same adversary order for the same seed (AC3)', () => {
-    const first = createInitialState({ seed: 'same-seed' });
-    const second = createInitialState({ seed: 'same-seed' });
-    const other = createInitialState({ seed: 'a-different-seed' });
-
-    expect(first.adversaryDeck).toEqual(second.adversaryDeck);
-    expect(first.adversaryDeck).not.toEqual(other.adversaryDeck);
-  });
-
-  it('builds an adversary deck as a permutation without mutating the source', () => {
-    const source = ADVERSARIES;
-    const before = source.map((card) => card.id);
-    const deck = createAdversaryDeck('permute-me', source);
-
-    expect(deck).toHaveLength(source.length);
-    expect(new Set(deck)).toEqual(new Set(before));
-    expect(source.map((card) => card.id)).toEqual(before);
-    expect(createInitialState({ adversaryDeck: ['henry-ii'] }).adversaryDeck).toEqual(['henry-ii']);
-  });
-
-  it('drives adversary-play → adversary-turn → idle through the state machine', () => {
-    const state = createInitialState({ adversaryDeck: ['henry-ii', 'strongbow'] });
-    const played = transition(state, {
-      type: 'adversary-play',
-      placement: { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 },
-    });
-    expect(played.result.legal).toBe(true);
-    expect(played.state.phase).toBe('adversary-turn');
-    expect(played.state.adversaryDeck).toEqual(['strongbow']);
-    expect(played.state.adversaryTimeline).toEqual([
-      { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 },
-    ]);
-    expect(played.state.activeAdversaryId).toBe('henry-ii');
-    expect(played.state.activeSpiritId).toBeNull();
-
-    const ended = transition(played.state, { type: 'end-adversary-turn' });
-    expect(ended.result.legal).toBe(true);
-    expect(ended.state.phase).toBe('idle');
-    expect(ended.state.turn).toBe(1);
-    expect(ended.state.activeAdversaryId).toBeNull();
-    expect(ended.state.adversaryTimeline).toHaveLength(1);
-  });
-
-  it('rejects adversary events out of phase and an empty deck', () => {
-    const emptyDeck = createInitialState({ adversaryDeck: [] });
-    const noCards = transition(emptyDeck, {
-      type: 'adversary-play',
-      placement: { adversaryId: 'x', eraId: 'y', slotIndex: 0 },
-    });
-    expect(noCards.result.legal).toBe(false);
-    expect(noCards.state).toBe(emptyDeck);
-
-    const idle = createInitialState();
-    const endIdle = transition(idle, { type: 'end-adversary-turn' });
-    expect(endIdle.result.legal).toBe(false);
-    expect(endIdle.state).toBe(idle);
-
-    const played = transition(idle, {
-      type: 'adversary-play',
-      placement: { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 },
-    }).state;
-    const playAgain = transition(played, {
-      type: 'adversary-play',
-      placement: { adversaryId: 'strongbow', eraId: 'norman-lordship', slotIndex: 0 },
-    });
-    expect(playAgain.result.legal).toBe(false);
-    expect(playAgain.state).toBe(played);
-  });
-
-  it('round-trips a state carrying adversary placements', () => {
-    const played = transition(
-      createInitialState({ seed: 'round-trip', adversaryDeck: ['henry-ii'] }),
-      { type: 'adversary-play', placement: { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 } },
-    ).state;
-    const next: RisingState = { ...played, playerVp: 4, adversaryVp: 3 };
-
-    const restored = deserializeRisingState(serializeRisingState(next));
-    expect(restored).toEqual(next);
-    expect(isRisingState(restored)).toBe(true);
-  });
-
-  it('bounds timeline slots by the roster size (canonical slot count retired)', () => {
-    expect(isValidSlotIndex(0)).toBe(true);
-    expect(isValidSlotIndex(ROSTER.spirits.length - 1)).toBe(true);
-    expect(isValidSlotIndex(ROSTER.spirits.length)).toBe(false);
-    expect(isValidSlotIndex(-1)).toBe(false);
+  it('honours explicit adversary deck and hand overrides', () => {
+    const state = createInitialState({ adversaryDeck: ['a', 'b', 'c'], adversaryHand: ['a'] });
+    expect(state.adversaryHand).toEqual(['a']);
+    expect(state.adversaryDeck).toEqual(['b', 'c']);
   });
 });
 
-// ── Confirmed core loop: free draw (RISE-0MV9MDQG4003QXLV AC1) ─────────────
-//
-// The producer confirmed a **free draw** (no Memory, conversation or Insight)
-// with a **three-card starting hand** and a **cap of five**: a side at the cap
-// must place a card before it may draw again.
-
-describe('TheRisingState — confirmed free draw (AC1)', () => {
+describe('TheRisingState — v4 free draw (AC1/AC2)', () => {
   it('exposes the confirmed board width and hand cap as named constants', () => {
     expect(BOARD_SLOT_COUNT).toBe(5);
     expect(HAND_CAP).toBe(5);
@@ -459,8 +173,6 @@ describe('TheRisingState — confirmed free draw (AC1)', () => {
   });
 
   it('free-draw semantics: no resource fields are touched, only the deck and hand', () => {
-    // The confirmed loop's draw is a pure hand/deck function — there is no
-    // Memory, conversation or Insight involved anywhere in its contract.
     const result = drawCard(['a'], ['b']);
     expect(result).toMatchObject({
       hand: ['a', 'b'],
@@ -468,5 +180,344 @@ describe('TheRisingState — confirmed free draw (AC1)', () => {
       drawn: 'b',
     });
     expect(result.result).toEqual({ legal: true });
+  });
+});
+
+describe('TheRisingState — v4 phase state machine (AC3)', () => {
+  it('lists the confirmed phases: idle, draw, place, board-resolution, game-over', () => {
+    expect(RISING_PHASES).toEqual([
+      'idle',
+      'draw',
+      'place',
+      'board-resolution',
+      'game-over',
+    ]);
+    for (const phase of RISING_PHASES) {
+      expect(isRisingPhase(phase)).toBe(true);
+    }
+    expect(isRisingPhase('teleporting')).toBe(false);
+  });
+
+  it('runs the free draw chain idle → draw and moves the card into hand', () => {
+    const initial = drawDeckState([SPIRIT_ID]);
+    const drawn = transition(initial, { type: 'draw' });
+    expect(drawn.result.legal).toBe(true);
+    expect(drawn.state.phase).toBe('draw');
+    expect(drawn.state.hand).toContain(SPIRIT_ID);
+    expect(drawn.state.drawDeck).toEqual([]);
+  });
+
+  it('rejects a draw from an empty deck and an out-of-phase draw', () => {
+    const empty = drawDeckState([]);
+    const emptyDraw = transition(empty, { type: 'draw' });
+    expect(emptyDraw.result.legal).toBe(false);
+    expect(emptyDraw.state).toBe(empty);
+
+    const drawn = transition(drawDeckState([SPIRIT_ID, OTHER_SPIRIT_ID]), { type: 'draw' });
+    const second = transition(drawn.state, { type: 'draw' });
+    expect(second.result.legal).toBe(false);
+    expect(second.state).toBe(drawn.state);
+  });
+
+  it('places a hand card onto the board and moves to the place phase', () => {
+    const state = createInitialState({ startingHand: [SPIRIT_ID, OTHER_SPIRIT_ID] });
+    const placed = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 0,
+      placement: placement(SPIRIT_ID, 1110),
+    });
+    expect(placed.result.legal).toBe(true);
+    expect(placed.state.phase).toBe('place');
+    expect(placed.state.board[0].player?.spiritId).toBe(SPIRIT_ID);
+    expect(placed.state.hand).toEqual([OTHER_SPIRIT_ID]);
+    expect(placed.state.lastPlacedSpiritId).toBe(SPIRIT_ID);
+  });
+
+  it('enters board-resolution when the last slot fills both sides', () => {
+    const state = createInitialState({
+      startingHand: ['p0', 'p1', 'p2', 'p3', 'p4'],
+      adversaryHand: ['a0', 'a1', 'a2', 'a3', 'a4'],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    let next = state;
+    for (let slot = 0; slot < BOARD_SLOT_COUNT - 1; slot += 1) {
+      next = transition(next, {
+        type: 'place-spirit',
+        slotIndex: slot,
+        placement: placement(`p${slot}`, 1100 + slot),
+      }).state;
+      next = transition(next, {
+        type: 'adversary-play',
+        slotIndex: slot,
+        placement: { adversaryId: `a${slot}`, eraId: 'era' },
+      }).state;
+    }
+    const last = transition(next, {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    }).state;
+    expect(last.phase).toBe('place');
+    const full = transition(last, {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    }).state;
+    expect(full.phase).toBe('board-resolution');
+    expect(isBoardFull(full.board)).toBe(true);
+  });
+
+  it('settles the round back to idle after board resolution', () => {
+    const state = createInitialState({
+      startingHand: ['p0', 'p1', 'p2', 'p3', 'p4'],
+      adversaryHand: ['a0', 'a1', 'a2', 'a3', 'a4'],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    let next = state;
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      next = transition(next, {
+        type: 'place-spirit',
+        slotIndex: slot,
+        placement: placement(`p${slot}`, 1100 + slot),
+      }).state;
+      next = transition(next, {
+        type: 'adversary-play',
+        slotIndex: slot,
+        placement: { adversaryId: `a${slot}`, eraId: 'era' },
+      }).state;
+    }
+    expect(next.phase).toBe('board-resolution');
+    const resolved = transition(next, { type: 'resolve-board' });
+    expect(resolved.result.legal).toBe(true);
+    expect(resolved.state.phase).toBe('idle');
+    expect(resolved.state.gameOver).toBe(false);
+  });
+
+  it('rejects placements of cards not in hand and occupied slots', () => {
+    const state = createInitialState({ startingHand: [SPIRIT_ID] });
+    const notInHand = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 0,
+      placement: placement(OTHER_SPIRIT_ID, 1116),
+    });
+    expect(notInHand.result.legal).toBe(false);
+    expect(notInHand.state).toBe(state);
+
+    const occupied = playerAt(state, SPIRIT_ID, 0);
+    const clash = transition(occupied, {
+      type: 'place-spirit',
+      slotIndex: 0,
+      placement: placement(SPIRIT_ID, 1110),
+    });
+    expect(clash.result.legal).toBe(false);
+    expect(clash.state).toBe(occupied);
+  });
+
+  it('rejects an adversary play out of hand and an occupied adversary slot', () => {
+    const state = createInitialState({ adversaryHand: [ADVERSARY_ID] });
+    const notInHand = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 0,
+      placement: { adversaryId: 'strongbow', eraId: 'era' },
+    });
+    expect(notInHand.result.legal).toBe(false);
+    expect(notInHand.state).toBe(state);
+
+    const occupied: RisingState = {
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 0 ? { ...slot, adversary: { adversaryId: 'strongbow', eraId: 'era' } } : slot,
+      ),
+      adversaryHand: state.adversaryHand.filter((id) => id !== 'strongbow'),
+    };
+    const clash = transition(occupied, {
+      type: 'adversary-play',
+      slotIndex: 0,
+      placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
+    });
+    expect(clash.result.legal).toBe(false);
+    expect(clash.state).toBe(occupied);
+  });
+
+  it('rejects out-of-phase events with a structured LegalityResult', () => {
+    const idle = createInitialState();
+    const badCases: Array<Parameters<typeof transition>[1]> = [
+      { type: 'resolve-board' },
+      { type: 'end-game' },
+    ];
+    for (const event of badCases) {
+      const result = transition(idle, event);
+      expect(result.result.legal, (event as { type: string }).type).toBe(false);
+      expect(result.state).toBe(idle);
+    }
+  });
+
+  it('ends the game only after the board resolves', () => {
+    const idle = createInitialState();
+    expect(transition(idle, { type: 'end-game' }).result.legal).toBe(false);
+
+    const state = createInitialState({
+      startingHand: ['p0', 'p1', 'p2', 'p3', 'p4'],
+      adversaryHand: ['a0', 'a1', 'a2', 'a3', 'a4'],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    let next = state;
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      next = transition(next, {
+        type: 'place-spirit',
+        slotIndex: slot,
+        placement: placement(`p${slot}`, 1100 + slot),
+      }).state;
+      next = transition(next, {
+        type: 'adversary-play',
+        slotIndex: slot,
+        placement: { adversaryId: `a${slot}`, eraId: 'era' },
+      }).state;
+    }
+    expect(next.phase).toBe('board-resolution');
+
+    const over = transition(next, { type: 'end-game' });
+    expect(over.result.legal).toBe(true);
+    expect(over.state.phase).toBe('game-over');
+    expect(over.state.gameOver).toBe(true);
+
+    const again = transition(over.state, { type: 'end-game' });
+    expect(again.result.legal).toBe(false);
+
+    const drawAfter = transition(over.state, { type: 'draw' });
+    expect(drawAfter.result.legal).toBe(false);
+  });
+});
+
+describe('TheRisingState — shared-board helpers (AC1)', () => {
+  it('bounds slots to the five-slot board', () => {
+    expect(isValidSlotIndex(0)).toBe(true);
+    expect(isValidSlotIndex(BOARD_SLOT_COUNT - 1)).toBe(true);
+    expect(isValidSlotIndex(BOARD_SLOT_COUNT)).toBe(false);
+    expect(isValidSlotIndex(-1)).toBe(false);
+    expect(isValidSlotIndex(1.5)).toBe(false);
+  });
+
+  it('reports occupancy per side', () => {
+    const state = createInitialState();
+    expect(isSlotFree(state.board, 2)).toBe(true);
+    expect(isAdversarySlotFree(state.board, 2)).toBe(true);
+    expect(playerAtSlot(state.board, 2)).toBeNull();
+    expect(adversaryAtSlot(state.board, 2)).toBeNull();
+
+    const withPlayer = playerAt(state, SPIRIT_ID, 2);
+    expect(isSlotFree(withPlayer.board, 2)).toBe(false);
+    expect(isAdversarySlotFree(withPlayer.board, 2)).toBe(true);
+    expect(playerAtSlot(withPlayer.board, 2)?.spiritId).toBe(SPIRIT_ID);
+    expect(playerAtSlot(withPlayer.board, 9)).toBeNull();
+  });
+
+  it('is never full when a side is missing', () => {
+    expect(isBoardFull(createInitialState().board)).toBe(false);
+  });
+});
+
+describe('TheRisingState — v4 serialisation and legacy rejection (AC4)', () => {
+  it('bumps the state version to 4', () => {
+    expect(RISING_STATE_VERSION).toBe(4);
+    const state = createInitialState({ seed: 'v4-schema' });
+    expect(state.version).toBe(RISING_STATE_VERSION);
+  });
+
+  it('round-trips a mid-turn state', () => {
+    const drawn = transition(drawDeckState([SPIRIT_ID]), { type: 'draw' }).state;
+    const restored = deserializeRisingState(serializeRisingState(drawn));
+    expect(restored).toEqual(drawn);
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('round-trips a state carrying a placed card and a face-off record', () => {
+    const placed = transition(
+      createInitialState({ startingHand: [SPIRIT_ID] }),
+      { type: 'place-spirit', slotIndex: 4, placement: placement(SPIRIT_ID, 1110) },
+    ).state;
+    const withFaceOff: RisingState = {
+      ...placed,
+      lastFaceOff: {
+        slotIndex: 4,
+        spiritId: 'diarmait-mac-murchada',
+        adversaryId: 'henry-ii',
+        spiritStrength: 2,
+        placementBonus: 1,
+        playerTotal: 3,
+        adversaryTotal: 3,
+        playerWon: true,
+        loserRemoved: 'adversary',
+        playerVp: 3,
+        adversaryVp: 0,
+        direction: 'player-play',
+      },
+    };
+    const restored = deserializeRisingState(serializeRisingState(withFaceOff));
+    expect(restored).toEqual(withFaceOff);
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('rejects malformed payloads', () => {
+    expect(() => deserializeRisingState('not json')).toThrow(/not valid JSON/);
+    expect(() => deserializeRisingState('{"phase":"idle"}')).toThrow(/structure does not match/);
+    expect(isRisingState(null)).toBe(false);
+    expect(isRisingState({ ...createInitialState(), phase: 'teleporting' })).toBe(false);
+    expect(isRisingState({ ...createInitialState(), version: RISING_STATE_VERSION + 1 })).toBe(false);
+  });
+
+  it('rejects a legacy v3 payload carrying the retired fields', () => {
+    const legacy = {
+      ...createInitialState({ seed: 'legacy', drawDeck: [] }),
+      // v3 fields: per-side timelines, Memory/Insight economy.
+      timeline: [{ spiritId: 'a', eraId: 'era', year: 1100, slotIndex: 0 }],
+      placedSpiritIds: ['a'],
+      targetSpiritIds: ['a'],
+      adversaryTimeline: [{ adversaryId: 'x', eraId: 'era', slotIndex: 0 }],
+      memory: 10,
+      maxMemory: 10,
+      insight: 0,
+      insightTarget: 45,
+      activeSpiritId: null,
+      activeTestimonyIndex: null,
+      adversaryDeck: [],
+    };
+    expect(isRisingState(legacy)).toBe(false);
+    expect(() => deserializeRisingState(serializeRisingState(legacy as RisingState))).toThrow(
+      /structure does not match/,
+    );
+  });
+
+  it('rejects payloads missing the board, hands or decks', () => {
+    const state = createInitialState({ seed: 'guard' });
+    const { board: _board, ...noBoard } = state;
+    expect(isRisingState(noBoard)).toBe(false);
+
+    const { hand: _hand, ...noHand } = state;
+    expect(isRisingState(noHand)).toBe(false);
+
+    const { drawDeck: _drawDeck, ...noDeck } = state;
+    expect(isRisingState(noDeck)).toBe(false);
+  });
+
+  it('rejects payloads whose board is not exactly five slots', () => {
+    const state = createInitialState({ seed: 'short' });
+    expect(isRisingState({ ...state, board: state.board.slice(0, 4) })).toBe(false);
+  });
+
+  it('builds the decks as permutations without mutating the sources', () => {
+    const spiritDeck = createSpiritDrawDeck('permute-me');
+    expect(spiritDeck).toHaveLength(ROSTER.spirits.length);
+    expect(new Set(spiritDeck)).toEqual(new Set(ROSTER.spirits.map((spirit) => spirit.id)));
+
+    const adversary = ADVERSARIES;
+    const before = adversary.map((card) => card.id);
+    const adversaryDeck = createAdversaryDeck('permute-me', adversary);
+    expect(adversaryDeck).toHaveLength(adversary.length);
+    expect(new Set(adversaryDeck)).toEqual(new Set(before));
+    expect(adversary.map((card) => card.id)).toEqual(before);
   });
 });
