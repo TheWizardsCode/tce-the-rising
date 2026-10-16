@@ -540,6 +540,75 @@ export function boardSideAt(
 }
 
 /**
+ * Convert a {@link RisingState}'s per-slot board into the confirmed loop's
+ * flat {@link LoopBoard} shape, looking figures up in the canonical rosters.
+ *
+ * Unknown ids are skipped: a card outside the roster cannot contribute a
+ * strength or death date, so it is left out of face-off resolution. Pure — the
+ * input state is never mutated.
+ */
+export function stateBoardToLoopBoard(state: RisingState): LoopBoard {
+  const cards: BoardCard[] = [];
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const boardSlot = state.board[slot];
+    if (!boardSlot) continue;
+    if (boardSlot.player) {
+      const spirit = ROSTER.spirits.find(
+        (candidate) => candidate.id === boardSlot.player?.spiritId,
+      );
+      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot));
+    }
+    if (boardSlot.adversary) {
+      const adversary = ADVERSARIES.find(
+        (candidate) => candidate.id === boardSlot.adversary?.adversaryId,
+      );
+      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot));
+    }
+  }
+  return { cards };
+}
+
+/**
+ * Rebuild per-slot occupancy from a resolved/swept {@link LoopBoard}.
+ *
+ * Borrows the current board's length; every slot starts empty on both sides,
+ * then the surviving cards repopulate it (swept/losing cards never come back).
+ * Immutable: each slot is replaced, never mutated.
+ */
+export function loopBoardToStateBoard(
+  board: LoopBoard,
+  current: readonly BoardSlot[],
+): readonly BoardSlot[] {
+  const slots: BoardSlot[] = current.map(() => ({ player: null, adversary: null }));
+  for (const card of board.cards) {
+    const base = slots[card.slotIndex];
+    if (!base) continue;
+    if (card.side === 'player') {
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === card.cardId);
+      if (spirit) {
+        slots[card.slotIndex] = {
+          ...base,
+          player: {
+            spiritId: spirit.id,
+            eraId: spirit.eraId,
+            year: spirit.dateRange.from,
+          },
+        };
+      }
+    } else {
+      const adversary = ADVERSARIES.find((candidate) => candidate.id === card.cardId);
+      if (adversary) {
+        slots[card.slotIndex] = {
+          ...base,
+          adversary: { adversaryId: adversary.id, eraId: adversary.eraId },
+        };
+      }
+    }
+  }
+  return slots;
+}
+
+/**
  * Whether the shared board is **full**: every slot holds one card on each side
  * (both players have filled all five slots).
  */

@@ -17,6 +17,7 @@ import type { TranscriptStore } from '@core-engine/transcript';
 import {
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
+  BOARD_SLOT_COUNT,
   createInitialState,
   isRisingState,
   type RisingState,
@@ -26,11 +27,18 @@ import { drawCard } from '../../src/TheRisingEconomy';
 import {
   DEFAULT_CLOCK_BAND_YEARS,
   advanceClock,
+  advanceClockToLatestWinning,
   completeTurn,
+  isConfirmedGameOver,
+  sweepBoardByClock,
 } from '../../src/TheRisingClock';
 import {
   applyPlay,
   evaluateVpOutcome,
+  loopBoardToStateBoard,
+  resolveBoardFaceOffs,
+  stateBoardToLoopBoard,
+  type BoardFaceOffResolution,
 } from '../../src/TheRisingRules';
 import {
   playAdversaryRound,
@@ -56,6 +64,7 @@ import {
 import {
   AdvanceClockCommand,
   PlaceSpiritCommand,
+  ResolveBoardCommand,
 } from '../../src/scenes/TheRisingCommands';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
@@ -118,7 +127,7 @@ describe('The Rising — transcript recording (AC2)', () => {
     expect(transcript.version).toBe(THERISING_TRANSCRIPT_VERSION);
     expect(transcript.endedAt).toBe('');
     expect(transcript.results).toBeNull();
-    expect(transcript.initialState.startingHand).toEqual([]);
+    expect(transcript.initialState.playerHand).toEqual([]);
 
     const turn = playTurn(sessionState(), EARLIEST);
     recorder.recordDraw(turn.turn, EARLIEST, 'Diarmait Mac Murchada', 0, 0);
@@ -577,7 +586,7 @@ describe('The Rising — transcript vocabulary', () => {
     expect(recorder.getTranscript().version).toBe(4);
     expect(recorder.getTranscript().initialState).toMatchObject({
       drawDeck: [...TARGETS],
-      startingHand: [],
+      playerHand: [],
       adversaryDeck: state.adversaryDeck,
       playerVp: 0,
       adversaryVp: 0,
@@ -780,6 +789,249 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
     await vi.waitFor(() => {
       expect(store.remove).toHaveBeenCalled();
     });
+  });
+});
+
+// ── Persistence, transcript and undo/redo v4 (RISE-0MV9MDTK5004M0RK) ──
+
+describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK5004M0RK)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', undefined);
+    vi.stubGlobal('localStorage', createLocalStorageMock());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A spirit placement for a board-slot fixture. */
+  function spirit(id: string): { spiritId: string; eraId: string; year: number } {
+    return { spiritId: id, eraId: 'era', year: 0 };
+  }
+
+  /** An adversary placement for a board-slot fixture. */
+  function adversary(id: string): { adversaryId: string; eraId: string } {
+    return { adversaryId: id, eraId: 'era' };
+  }
+
+  /**
+   * A board one player play away from full (slots 0–3 hold both sides, slot 4
+   * holds only the adversary), with the final spirit in hand. The last play
+   * fills the board and triggers the compound resolution.
+   */
+  function boardAwaitingFinalPlay(): RisingState {
+    return {
+      ...createInitialState({
+        seed: 'v4-persistence',
+        drawDeck: [],
+        adversaryDeck: [],
+        startingHand: [],
+        adversaryHand: [],
+      }),
+      phase: 'idle',
+      turn: 3,
+      hand: ['grace-omalley'],
+      drawDeck: ['hugh-oneill'],
+      adversaryDeck: ['richard-ii'],
+      playerVp: 2,
+      adversaryVp: 1,
+      board: [
+        { player: spirit('wolfe-tone'), adversary: adversary('henry-ii') },
+        { player: spirit('daniel-oconnell'), adversary: adversary('strongbow') },
+        { player: spirit('thomas-davis'), adversary: adversary('charles-cornwallis') },
+        { player: spirit('lord-edward-fitzgerald'), adversary: adversary('robert-walpole') },
+        { player: null, adversary: adversary('william-marshal') },
+      ],
+    };
+  }
+
+  /**
+   * Resolve a full-board state through the public confirmed-loop primitives
+   * (the same composition the controller/undo commands use) and return the
+   * resolved state, the per-slot resolution and the death-swept ids.
+   */
+  function resolveFullBoard(state: RisingState): {
+    readonly after: RisingState;
+    readonly resolution: BoardFaceOffResolution;
+    readonly sweptCardIds: string[];
+  } {
+    const board = stateBoardToLoopBoard(state);
+    const resolution = resolveBoardFaceOffs(board);
+    const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
+    const swept = sweepBoardByClock(resolution.swept, clock);
+    const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
+    const survivingIds = new Set(swept.cards.map((card) => card.cardId));
+    const sweptCardIds = resolution.swept.cards
+      .filter((card) => !survivingIds.has(card.cardId))
+      .map((card) => card.cardId);
+    return {
+      after: {
+        ...state,
+        phase: gameOver ? 'game-over' : 'idle',
+        board: loopBoardToStateBoard(swept, state.board),
+        playerVp: state.playerVp + resolution.playerVpGained,
+        adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
+        clock,
+        gameOver,
+      },
+      resolution,
+      sweptCardIds,
+    };
+  }
+
+  it('AC1 — a finished (game-over) state with a populated board round-trips exactly', async () => {
+    const store = new SaveLoadStore({ localStoragePrefix: 'v4-save-game-over' });
+    const state: RisingState = {
+      ...boardAwaitingFinalPlay(),
+      phase: 'game-over',
+      gameOver: true,
+      clock: RISING_FINAL_YEAR,
+      playerVp: 9,
+      adversaryVp: 3,
+    };
+
+    await saveTurnCheckpoint(store, state);
+    const restored = await loadTurnCheckpoint(store);
+
+    expect(restored).toEqual(state);
+    expect(restored?.gameOver).toBe(true);
+    expect(restored?.board).toEqual(state.board);
+    expect(restored?.hand).toEqual(state.hand);
+    expect(restored?.adversaryHand).toEqual(state.adversaryHand);
+    expect(restored?.drawDeck).toEqual(state.drawDeck);
+    expect(restored?.adversaryDeck).toEqual(state.adversaryDeck);
+    expect(restored?.clock).toBe(RISING_FINAL_YEAR);
+  });
+
+  it('AC2 — the versioned seam rejects a legacy retired-shape payload', () => {
+    const legacyState = {
+      ...createInitialState({ seed: 'legacy-seam', drawDeck: [] }),
+      timeline: [],
+      memory: 10,
+      insightTarget: 45,
+      difficulty: 'normal',
+    } as unknown;
+    expect(() =>
+      deserializeRisingStateVersioned({
+        schemaVersion: THERISING_SAVE_SCHEMA_VERSION,
+        data: JSON.stringify(legacyState),
+      }),
+    ).toThrow(/Invalid Rising state/);
+  });
+
+  it('AC3 — records one face-off per slot and the board-swept death sweep for a resolution', () => {
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    const prePlay = boardAwaitingFinalPlay();
+    const played = applyPlay(prePlay, 'grace-omalley', BOARD_SLOT_COUNT - 1);
+    expect(played.result.legal).toBe(true);
+    expect(played.state.phase).toBe('board-resolution');
+
+    const { after, resolution, sweptCardIds } = resolveFullBoard(played.state);
+    recorder.recordBoardResolution(played.state.turn, resolution, after.clock, sweptCardIds, 'player-play');
+    recorder.recordClockAdvanced(
+      played.state.turn,
+      played.state.clock,
+      after.clock,
+      after.clock - played.state.clock,
+    );
+
+    const events = recorder.getTranscript().events;
+    expect(events.filter((event) => event.type === 'face-off')).toHaveLength(BOARD_SLOT_COUNT);
+    expect(events.map((event) => event.type)).toContain('board-swept');
+
+    // The tie slot: player win, no VP, the adversary card removed.
+    const slot1 = events.find(
+      (event) => event.type === 'face-off' && event.slotIndex === 1,
+    );
+    expect(slot1).toMatchObject({
+      type: 'face-off',
+      spiritId: 'daniel-oconnell',
+      adversaryId: 'strongbow',
+      playerWon: true,
+      loserRemoved: 'adversary',
+      playerVp: 0,
+    });
+
+    // The swept cards are exactly those dead before the clock (a non-empty
+    // death sweep on both sides).
+    const sweptEvent = events.find((event) => event.type === 'board-swept');
+    expect(sweptEvent).toMatchObject({ type: 'board-swept', clock: after.clock });
+    expect(sweptEvent?.sweptCardIds).toEqual(sweptCardIds);
+    expect(sweptEvent?.sweptCardIds.length).toBeGreaterThan(0);
+    expect(sweptEvent?.sweptCardIds).toContain('wolfe-tone'); // dead before the clock
+    expect(events.find((event) => event.type === 'clock-advanced')).toMatchObject({
+      type: 'clock-advanced',
+      newYear: after.clock,
+    });
+  });
+
+  it('AC3 — records a decisive game-end when a draw deck runs out before 1916', () => {
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    const state: RisingState = {
+      ...sessionState(),
+      phase: 'game-over',
+      gameOver: true,
+      clock: 1300,
+      playerVp: 7,
+      adversaryVp: 5,
+    };
+
+    recorder.recordGameEnd(state);
+    const transcript = recorder.finalize(recorder.buildResult(state));
+
+    expect(transcript.events[transcript.events.length - 1]).toMatchObject({
+      type: 'game-end',
+      outcome: 'won',
+      clock: 1300,
+      playerVp: 7,
+      adversaryVp: 5,
+    });
+    expect(transcript.results).toMatchObject({
+      outcome: 'won',
+      playerVp: 7,
+      adversaryVp: 5,
+      clock: 1300,
+    });
+  });
+
+  it('AC3 — a running match (no game-over) still reports in-progress', () => {
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    const state: RisingState = { ...sessionState(), gameOver: false, clock: 1300, playerVp: 7, adversaryVp: 5 };
+    const transcript = recorder.finalize(recorder.buildResult(state));
+    expect(transcript.results?.outcome).toBe('in-progress');
+  });
+
+  it('AC4 — one undo restores the board, VP and clock exactly across a compound board resolution', () => {
+    const prePlay = boardAwaitingFinalPlay();
+    const played = applyPlay(prePlay, 'grace-omalley', BOARD_SLOT_COUNT - 1);
+    expect(played.result.legal).toBe(true);
+    expect(played.state.phase).toBe('board-resolution');
+    const { after, resolution } = resolveFullBoard(played.state);
+
+    const applied: RisingState[] = [];
+    const host = {
+      applyState: (s: RisingState) => applied.push(s),
+      applyStateHudOnly: (s: RisingState) => applied.push(s),
+      animatePlacement: vi.fn(),
+      applyBoardResolution: (_before: RisingState, a: RisingState, _r: BoardFaceOffResolution) =>
+        applied.push(a),
+    } as unknown as ConstructorParameters<typeof ResolveBoardCommand>[0];
+
+    const command = new CompoundCommand([
+      new PlaceSpiritCommand(host, prePlay, played.state, 'grace-omalley', undefined),
+      new ResolveBoardCommand(host, played.state, after, resolution),
+    ]);
+
+    command.execute();
+    expect(applied[applied.length - 1]).toEqual(after);
+
+    command.undo();
+    const undone = applied[applied.length - 1];
+    expect(undone).toEqual(prePlay);
+    expect(undone.board).toEqual(prePlay.board);
+    expect(undone.playerVp).toBe(prePlay.playerVp);
+    expect(undone.adversaryVp).toBe(prePlay.adversaryVp);
+    expect(undone.clock).toBe(prePlay.clock);
   });
 });
 

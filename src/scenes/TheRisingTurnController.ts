@@ -33,14 +33,14 @@
  */
 
 import Phaser from 'phaser';
-import { UndoRedoManager } from '@core-engine';
+import { CompoundCommand, UndoRedoManager } from '@core-engine/UndoRedoManager';
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
-  figureToBoardCard,
+  loopBoardToStateBoard,
   resolveBoardFaceOffs,
-  type BoardCard,
+  stateBoardToLoopBoard,
   type BoardFaceOffResolution,
   type LoopBoard,
 } from '../TheRisingRules';
@@ -61,12 +61,12 @@ import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdver
 import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer } from './TheRisingRenderer';
 import type { TheRisingAnimator } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
-import { PlaceSpiritCommand } from './TheRisingCommands';
+import { PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { PlaceSpiritCommand, AdvanceClockCommand } from './TheRisingCommands';
+export { PlaceSpiritCommand, AdvanceClockCommand, ResolveBoardCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
@@ -438,22 +438,28 @@ export class TheRisingTurnController {
     this.selectedHandIndex = null;
     this.uiPhase = 'idle';
 
-    // The play is the single undo step; the resolution (when it fires) is
-    // folded into the same before→after transition so undo restores the
-    // pre-play board.
-    const after =
-      played.state.phase === 'board-resolution'
-        ? this.resolveEndOfBoard(played.state, 'player-play')
-        : played.state;
-    this.undoRedo.execute(new PlaceSpiritCommand(this, state, after, spirit.id, source));
-
-    this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
-
-    if (after.phase === 'board-resolution' || after.gameOver) {
-      // The board resolved or the match ended: no adversary action this turn.
+    // A play that fills the shared board is committed as one compound undo
+    // step: the placement plus the whole board resolution (face-offs, VP,
+    // clock and sweep), so undo restores the board/VP/clock exactly (AC4).
+    if (played.state.phase === 'board-resolution') {
+      const resolved = this.computeBoardResolution(played.state);
+      this.undoRedo.execute(new CompoundCommand([
+        new PlaceSpiritCommand(this, state, played.state, spirit.id, source),
+        new ResolveBoardCommand(this, played.state, resolved.next, resolved.resolution),
+      ]));
+      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+      this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
+      if (resolved.gameOver) {
+        return legalAction();
+      }
+      this.notifyTurnSettled(resolved.next, resolved.next.phase);
       return legalAction();
     }
-    this.notifyTurnSettled(after, after.phase);
+
+    this.undoRedo.execute(new PlaceSpiritCommand(this, state, played.state, spirit.id, source));
+
+    this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+    this.notifyTurnSettled(played.state, played.state.phase);
     return legalAction();
   }
 
@@ -471,31 +477,73 @@ export class TheRisingTurnController {
    */
   private resolveEndOfBoard(
     state: RisingState,
-    _direction: 'player-play' | 'adversary-play',
+    direction: 'player-play' | 'adversary-play',
   ): RisingState {
+    const resolved = this.computeBoardResolution(state);
+    this.applyBoardResolution(state, resolved.next, resolved.resolution);
+    this.recordResolutionTranscript(state.turn, state.clock, resolved, direction);
+    return resolved.next;
+  }
+
+  /**
+   * The pure part of a board resolution: one state in, the resolved state
+   * out, plus the inspectable per-slot resolution and the death-swept ids.
+   */
+  private computeBoardResolution(state: RisingState): {
+    readonly next: RisingState;
+    readonly resolution: BoardFaceOffResolution;
+    readonly deathSweptIds: readonly string[];
+    readonly gameOver: boolean;
+  } {
     const board = this.toLoopBoard(state);
     const resolution = resolveBoardFaceOffs(board);
     const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
     const swept = sweepBoardByClock(resolution.swept, clock);
     const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
+    // The cards the death sweep removed beyond the face-off losers: every card
+    // dead before the new clock (both sides). Kept for the transcript.
+    const survivingIds = new Set(swept.cards.map((card) => card.cardId));
+    const deathSweptIds = resolution.swept.cards
+      .filter((card) => !survivingIds.has(card.cardId))
+      .map((card) => card.cardId);
 
-    const next: RisingState = {
-      ...state,
-      phase: gameOver ? 'game-over' : 'idle',
-      board: this.fromLoopBoard(swept, state.board),
-      playerVp: state.playerVp + resolution.playerVpGained,
-      adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
-      clock,
+    return {
+      next: {
+        ...state,
+        phase: gameOver ? 'game-over' : 'idle',
+        board: this.fromLoopBoard(swept, state.board),
+        playerVp: state.playerVp + resolution.playerVpGained,
+        adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
+        clock,
+        gameOver,
+      },
+      resolution,
+      deathSweptIds,
       gameOver,
     };
+  }
+
+  /**
+   * Commit a resolved board state: sweep the removed cards, repaint, paint the
+   * per-slot face-off feedback and pop the clock/VP totals.
+   *
+   * Implemented on the controller (it plays the sweep animation through the
+   * renderer/animator) and driven by the undo/redo {@link ResolveBoardCommand}
+   * so a redo replays the same feedback.
+   */
+  applyBoardResolution(
+    before: RisingState,
+    after: RisingState,
+    resolution: BoardFaceOffResolution,
+  ): void {
     this.lastResolution = resolution;
 
     // Clean up the resolved board: sweep the removed cards, then repaint.
-    this.sweepAwayRemoved(state, next);
-    this.applyState(next);
+    this.sweepAwayRemoved(before, after);
+    this.applyState(after);
     this.paintResolutionFeedback(resolution);
 
-    this.animator.popClockAdvance(clock, {
+    this.animator.popClockAdvance(after.clock, {
       x: this.renderer.clockText.x,
       y: this.renderer.clockText.y + 18,
     });
@@ -512,16 +560,41 @@ export class TheRisingTurnController {
         y: this.renderer.adversaryVpText.y + 18,
       });
     }
+  }
 
-    this.transcript?.recordClockAdvanced(state.turn, state.clock, clock, clock - state.clock);
-    this.onRoundCompleted?.(next);
-    if (gameOver) {
+  /**
+   * Record a resolution's transcript (AC3): one face-off per slot, the death
+   * sweep, the clock advance — and, once the match ends, the game-end event
+   * and the finalized result.
+   */
+  private recordResolutionTranscript(
+    turn: number,
+    beforeClock: number,
+    resolved: { next: RisingState; resolution: BoardFaceOffResolution; deathSweptIds: readonly string[]; gameOver: boolean },
+    direction: 'player-play' | 'adversary-play',
+  ): void {
+    this.transcript?.recordBoardResolution(
+      turn,
+      resolved.resolution,
+      resolved.next.clock,
+      resolved.deathSweptIds,
+      direction,
+    );
+    this.transcript?.recordClockAdvanced(
+      turn,
+      beforeClock,
+      resolved.next.clock,
+      resolved.next.clock - beforeClock,
+    );
+    this.onRoundCompleted?.(resolved.next);
+    if (resolved.gameOver) {
+      this.transcript?.recordGameEnd(resolved.next);
+      this.transcript?.finalize(this.transcript.buildResult(resolved.next));
       this.animator.playGameResult(
-        next.playerVp >= next.adversaryVp ? 'won' : 'lost',
+        resolved.next.playerVp >= resolved.next.adversaryVp ? 'won' : 'lost',
       );
-      this.onGameEnd?.(next);
+      this.onGameEnd?.(resolved.next);
     }
-    return next;
   }
 
   /** Fade out every board card that was removed by the resolution/sweep. */
@@ -795,58 +868,23 @@ export class TheRisingTurnController {
 
   // ── Board conversion helpers ─────────────────────────────
 
-  /** The confirmed-loop board shape over the current per-slot state. */
+  /**
+   * The confirmed-loop board shape over the current per-slot state. Delegates
+   * to the pure {@link stateBoardToLoopBoard} (shared with the rules tests).
+   */
   private toLoopBoard(state: RisingState): LoopBoard {
-    const cards: BoardCard[] = [];
-    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      const boardSlot = state.board[slot];
-      if (!boardSlot) continue;
-      if (boardSlot.player) {
-        const spirit = this.rosterById.get(boardSlot.player.spiritId);
-        if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot));
-      }
-      if (boardSlot.adversary) {
-        const adversary = this.adversaryById.get(boardSlot.adversary.adversaryId);
-        if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot));
-      }
-    }
-    return { cards };
+    return stateBoardToLoopBoard(state);
   }
 
-  /** Rebuild per-slot occupancy from a resolved/swept confirmed board. */
+  /**
+   * Rebuild per-slot occupancy from a resolved/swept confirmed board.
+   * Delegates to the pure {@link loopBoardToStateBoard} (shared with the rules
+   * tests).
+   */
   private fromLoopBoard(
     board: LoopBoard,
     current: readonly BoardSlot[],
   ): readonly BoardSlot[] {
-    // Borrow the previous board's length; every slot starts empty on both
-    // sides, then the surviving cards repopulate it (swept/losing cards do
-    // not come back). Immutable: each slot is replaced, never mutated.
-    const slots: BoardSlot[] = current.map(() => ({ player: null, adversary: null }));
-    for (const card of board.cards) {
-      const base = slots[card.slotIndex];
-      if (!base) continue;
-      if (card.side === 'player') {
-        const spirit = this.rosterById.get(card.cardId);
-        if (spirit) {
-          slots[card.slotIndex] = {
-            ...base,
-            player: {
-              spiritId: spirit.id,
-              eraId: spirit.eraId,
-              year: spirit.dateRange.from,
-            },
-          };
-        }
-      } else {
-        const adversary = this.adversaryById.get(card.cardId);
-        if (adversary) {
-          slots[card.slotIndex] = {
-            ...base,
-            adversary: { adversaryId: adversary.id, eraId: adversary.eraId },
-          };
-        }
-      }
-    }
-    return slots;
+    return loopBoardToStateBoard(board, current);
   }
 }

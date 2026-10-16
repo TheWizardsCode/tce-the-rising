@@ -401,6 +401,34 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.risingState.gameOver).toBe(true);
     expect(scene.gameOverOverlay?.visible).toBe(true);
   });
+
+  it('AC4 — one undo reverses the compound board resolution, restoring board, VP and clock exactly', async () => {
+    const scene = await bootScene();
+    const before = setBoardState(scene);
+    // Snapshot the pre-play board and totals so the undo can be compared.
+    const boardBefore = structuredClone(before.board);
+    const playerVpBefore = before.playerVp;
+    const adversaryVpBefore = before.adversaryVp;
+    const clockBefore = before.clock;
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    // The resolution moved the state (the clock advanced, the board swept) and
+    // the auto adversary round then began the next board.
+    expect(scene.risingState.clock).toBe(1198);
+    expect(scene.risingState).not.toEqual(before);
+
+    // A single undo restores the pre-play board, VP and clock exactly.
+    const undone = scene.turnController.undo();
+    expect(undone).toBe(true);
+    expect(scene.risingState.board).toEqual(boardBefore);
+    expect(scene.risingState.playerVp).toBe(playerVpBefore);
+    expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore);
+    expect(scene.risingState.clock).toBe(clockBefore);
+    expect(scene.risingState.hand).toContain(LATEST);
+  });
 });
 
 // ── Retired mechanics (AC5) ───────────────────────────────
