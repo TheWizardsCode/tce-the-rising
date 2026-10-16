@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vitest';
+import { ADVERSARIES } from '../../src/TheRisingContent';
+import {
+  resolveBoardFaceOffs,
+} from '../../src/TheRisingRules';
+import {
+  BOARD_SLOT_COUNT,
+  HAND_CAP,
+  RISING_FINAL_YEAR,
+  STARTING_HAND_SIZE,
+  createInitialState,
+  isBoardFull,
+  transition,
+  type RisingState,
+} from '../../src/TheRisingState';
+import { evaluateConfirmedMatchOutcome, isConfirmedGameOver } from '../../src/TheRisingClock';
+import {
+  adversaryDecision,
+  adversaryDraw,
+  adversaryChoosePlacement,
+  playAdversaryRound,
+  type AdversaryRoundResult,
+} from '../../src/TheRisingAdversary';
+
+/**
+ * A controlled adventure-session fixture: a fixed adversary deck order and no
+ * player cards, so the adversary policy is the only moving part.
+ */
+function adversarySession(
+  adversaryDeck: readonly string[],
+  overrides: Partial<RisingState> & { adversaryHand?: readonly string[] } = {},
+): RisingState {
+  const { adversaryHand, ...stateOverrides } = overrides;
+  return {
+    ...createInitialState({
+      seed: 'adversary-policy',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck,
+      ...(adversaryHand !== undefined ? { adversaryHand } : {}),
+    }),
+    ...stateOverrides,
+  };
+}
+
+describe('The Rising — adversary hand and cap (F8 AC1)', () => {
+  it('deals a starting hand of three under the cap of five', () => {
+    const state = createInitialState({ seed: 'adversary-hand-deal' });
+    expect(state.adversaryHand).toHaveLength(STARTING_HAND_SIZE);
+    expect(state.adversaryHand.length).toBeLessThanOrEqual(HAND_CAP);
+    expect(state.adversaryDeck.length + state.adversaryHand.length).toBe(ADVERSARIES.length);
+  });
+
+  it('draws a card from its own seeded deck for free', () => {
+    const state = adversarySession(['henry-ii', 'strongbow', 'robert-fitzstephen'], {
+      adversaryHand: [],
+    });
+    const draw = adversaryDraw(state);
+    expect(draw.result.legal).toBe(true);
+    expect(draw.drawn).toBe('henry-ii');
+    expect(draw.state.adversaryHand).toEqual(['henry-ii']);
+    expect(draw.state.adversaryDeck).toEqual(['strongbow', 'robert-fitzstephen']);
+  });
+
+  it('refuses to draw at the cap of five even while the deck still holds cards', () => {
+    const state = adversarySession(['robert-fitzstephen', 'diarmait-mac-murchada'], {
+      adversaryHand: ['a0', 'a1', 'a2', 'a3', 'a4'],
+    });
+    const draw = adversaryDraw(state);
+    expect(draw.result.legal).toBe(false);
+    expect(draw.drawn).toBeNull();
+    expect(draw.state).toBe(state);
+    // The policy therefore chooses to place rather than draw.
+    expect(adversaryDecision(state)).toBe('place');
+  });
+
+  it('refuses to draw from an empty deck', () => {
+    const state = adversarySession([], { adversaryHand: ['henry-ii'] });
+    const draw = adversaryDraw(state);
+    expect(draw.result.legal).toBe(false);
+    expect(draw.drawn).toBeNull();
+  });
+});
+
+describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
+  it('draws while the hand cannot fill every unfilled adversary slot', () => {
+    // Five slots to fill, a hand of two and a deck of three: draw.
+    const state = adversarySession(
+      ['a-card', 'b-card', 'c-card', 'd-card', 'e-card'],
+      { adversaryHand: ['a-card', 'b-card'] },
+    );
+    expect(state.adversaryDeck).toEqual(['c-card', 'd-card', 'e-card']);
+    expect(adversaryDecision(state)).toBe('draw');
+
+    // A hand at the cap cannot draw any further: place.
+    const enough = adversarySession(
+      ['a-card', 'b-card', 'c-card', 'd-card', 'e-card'],
+      { adversaryHand: ['a-card', 'b-card', 'c-card', 'd-card', 'e-card'] },
+    );
+    expect(adversaryDecision(enough)).toBe('place');
+  });
+
+  it('places when the deck is empty even if the hand is short', () => {
+    const state = adversarySession([], { adversaryHand: ['henry-ii'] });
+    expect(adversaryDecision(state)).toBe('place');
+  });
+
+  it('places the strongest hand card into the lowest free slot', () => {
+    // henry-ii (3) beats strongbow (2); both are in hand, slot 0 is free.
+    const state = adversarySession([], {
+      adversaryHand: ['strongbow', 'henry-ii'],
+    });
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 0 });
+  });
+
+  it('skips occupied slots and fills the lowest free one', () => {
+    const base = adversarySession([], { adversaryHand: ['strongbow', 'henry-ii'] });
+    const occupied = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0 && slot.adversary === null
+          ? { ...slot, adversary: { adversaryId: 'robert-fitzstephen', eraId: 'era' } }
+          : slot,
+      ),
+    };
+    const choice = adversaryChoosePlacement(occupied);
+    expect(choice?.slotIndex).toBe(1);
+  });
+
+  it('is deterministic under the same seed across a whole match', () => {
+    const runMatch = (seed: string) => {
+      let state = createInitialState({ seed });
+      const actions: string[] = [];
+      while (!isConfirmedGameOver(state.clock, state.drawDeck.length, state.adversaryDeck.length)) {
+        const round: AdversaryRoundResult = playAdversaryRound(state);
+        if (!round.result.legal) break;
+        actions.push(
+          round.decision === 'draw'
+            ? `draw:${round.draw?.drawn}`
+            : `place:${round.play.adversaryId ?? ''}@${round.play.slotIndex ?? -1}`,
+        );
+        state = round.state;
+      }
+      return { actions, state };
+    };
+
+    const first = runMatch('adversary-policy-seed');
+    const second = runMatch('adversary-policy-seed');
+    expect(first.actions.length).toBeGreaterThan(0);
+    expect(first.actions).toEqual(second.actions);
+    expect(first.state).toEqual(second.state);
+  });
+});
+
+describe('The Rising — end-of-board face-offs and adversary win (F8 AC3)', () => {
+  it('fills the adversary side and resolves end-of-board face-offs in the adversary’s favour', () => {
+    const playerIds = ['p0', 'p1', 'p2', 'p3', 'p4'];
+    const adversaryIds = ['a0', 'a1', 'a2', 'a3', 'a4'];
+    let state = createInitialState({
+      seed: 'adversary-board',
+      drawDeck: [],
+      adversaryDeck: [],
+      startingHand: playerIds,
+      adversaryHand: adversaryIds,
+    });
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      state = transition(state, {
+        type: 'place-spirit',
+        slotIndex: slot,
+        placement: { spiritId: playerIds[slot], eraId: 'era', year: 1100 + slot },
+      }).state;
+      state = transition(state, {
+        type: 'adversary-play',
+        slotIndex: slot,
+        placement: { adversaryId: adversaryIds[slot], eraId: 'era' },
+      }).state;
+    }
+    expect(state.phase).toBe('board-resolution');
+    expect(isBoardFull(state.board)).toBe(true);
+
+    // Every adversary card (strength 3) beats the player card (strength 1):
+    // the pure end-of-board resolution awards the adversary every slot and
+    // scores the loser's strength, making an adversary match victory reachable.
+    const resolution = resolveBoardFaceOffs({
+      cards: state.board.flatMap((slot, index) => {
+        if (slot.player === null || slot.adversary === null) {
+          return [];
+        }
+        return [{
+          cardId: slot.player.spiritId,
+          side: 'player' as const,
+          slotIndex: index,
+          strength: 1,
+          deathYear: 1100 + index,
+        }, {
+          cardId: slot.adversary.adversaryId,
+          side: 'adversary' as const,
+          slotIndex: index,
+          strength: 3,
+          deathYear: 1200 + index,
+        }];
+      }),
+    });
+    expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
+    expect(resolution.faceOffs.every((battle) => battle.winner === 'adversary')).toBe(true);
+    // Each won slot scores the loser's strength (1), so the adversary accrues 5.
+    expect(resolution.adversaryVpGained).toBe(BOARD_SLOT_COUNT);
+    expect(evaluateConfirmedMatchOutcome(0, resolution.adversaryVpGained).winner).toBe('adversary');
+  });
+
+  it('makes an adversary match victory reachable (most VP wins, tie = player)', () => {
+    // Adversary leads 7–2 when the clock expires: the adversary wins.
+    const outcome = evaluateConfirmedMatchOutcome(2, 7);
+    expect(outcome.winner).toBe('adversary');
+    expect(outcome.tie).toBe(false);
+
+    // A tie is a player win.
+    expect(evaluateConfirmedMatchOutcome(3, 3).winner).toBe('player');
+
+    // The clock expiring at 1916 is a game-over condition.
+    expect(isConfirmedGameOver(RISING_FINAL_YEAR, 5, 5)).toBe(true);
+  });
+
+  it('never awards own-play VP (the ADVERSARY_TURN_VP_PER_STRENGTH rule is retired)', () => {
+    const state = adversarySession([], {
+      adversaryHand: ['henry-ii', 'strongbow', 'a2', 'a3', 'a4'],
+    });
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.result.legal).toBe(true);
+    expect(round.play.adversaryVpGained).toBe(0);
+    // VP comes only from won slots, never from merely playing.
+    expect(round.state.adversaryVp).toBe(0);
+  });
+});
+
+describe('The Rising — whole adversary rounds (F8 AC5)', () => {
+  it('draws a card on the turn instead of placing when the policy says so', () => {
+    // Hand of one, five slots to fill, deck of two: the first round draws.
+    const state = adversarySession(
+      ['a-card', 'c-card', 'd-card'],
+      { adversaryHand: ['a-card'] },
+    );
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('draw');
+    expect(round.draw?.drawn).toBe('c-card');
+    expect(round.state.adversaryHand).toEqual(['a-card', 'c-card']);
+    expect(round.play.adversaryId).toBeNull();
+    expect(round.close).toBeNull();
+  });
+
+  it('places and closes the round once the hand can fill the board', () => {
+    // Hand of five already fills the five slots: the round places immediately.
+    const state = adversarySession([], {
+      adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
+    });
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.play.adversaryId).toBe('henry-ii');
+    expect(round.play.slotIndex).toBe(0);
+    expect(round.close?.clock).not.toBeNull();
+  });
+
+  it('rejects a round when the adversary has no cards left at all', () => {
+    const state = adversarySession([], { adversaryHand: [] });
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(false);
+    expect(round.state).toBe(state);
+  });
+});
