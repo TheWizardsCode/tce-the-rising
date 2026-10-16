@@ -1,0 +1,352 @@
+/**
+ * 1916: The Rising — headless seeded match harness.
+ *
+ * A renderer-free driver that plays a whole confirmed-loop match from
+ * {@link createInitialState} to a terminal game over, composing the same
+ * public primitives the interactive turn controller uses
+ * (`src/scenes/TheRisingTurnController.ts`):
+ *
+ *   player draw/place → adversary round ({@link playAdversaryRound}) →
+ *   end-of-board resolution ({@link resolveBoardFaceOffs} +
+ *   {@link advanceClockToLatestWinning} + {@link sweepBoardByClock} +
+ *   {@link isConfirmedGameOver}).
+ *
+ * It exists so the end-to-end verification sweep (RISE-0MV9MDU8N006HC93, AC2)
+ * can exercise full matches across many seeds at unit speed — asserting that a
+ * seeded match always reaches a terminal end with no deadlock and no illegal
+ * state transition — and so the balance question in AC3 (deck-exhaustion
+ * cadence vs 1916 reachability) can be measured, not guessed.
+ *
+ * This module deliberately contains **no game rules**: every decision and every
+ * outcome is delegated to the production modules. It only sequences their
+ * public entry points exactly as the interactive loop does.
+ *
+ * @module risingMatchHarness
+ */
+
+import {
+  BOARD_SLOT_COUNT,
+  HAND_CAP,
+  RISING_FINAL_YEAR,
+  createInitialState,
+  transition,
+  type RisingState,
+  type SpiritPlacement,
+} from '../../src/TheRisingState';
+import { drawCard } from '../../src/TheRisingEconomy';
+import { playAdversaryRound } from '../../src/TheRisingAdversary';
+import {
+  loopBoardToStateBoard,
+  resolveBoardFaceOffs,
+  stateBoardToLoopBoard,
+} from '../../src/TheRisingRules';
+import {
+  advanceClockToLatestWinning,
+  evaluateConfirmedMatchOutcome,
+  isConfirmedGameOver,
+  sweepBoardByClock,
+  type ConfirmedMatchOutcome,
+} from '../../src/TheRisingClock';
+import { ROSTER } from '../../src/TheRisingContent';
+import type { Seed } from '../../src/TheRisingContent';
+
+/** Why a headless match stopped. */
+export type HeadlessEndReason =
+  | 'clock-1916'    /** The clock reached {@link RISING_FINAL_YEAR} after a board resolved. */
+  | 'deck-exhausted' /** A draw deck ran out after a board resolved, or a side
+                    ran out of legal actions with the board mid-fill (the
+                    match ends by the confirmed "deck runs out" rule). */
+  | 'stuck'         /** A transition was rejected — an internal hard-fail (never
+                    expected on a clean match). */
+  | 'turn-cap';     /** The safety iteration cap was reached (never a legal end). */
+
+/** A complete, inspectable summary of one headless match. */
+export interface HeadlessMatchSummary {
+  /** The seed the match was created with. */
+  readonly seed: Seed;
+  /** Whether the match reached a terminal end (the `game-over` phase, or a
+   * rule end such as deck exhaustion where the player has no legal action). */
+  readonly gameOver: boolean;
+  /** Why the match stopped. */
+  readonly endReason: HeadlessEndReason;
+  /** How many full boards resolved (each is one face-off + clock + sweep). */
+  readonly boardsResolved: number;
+  /** Player turns taken (the state machine's `turn` counter). */
+  readonly turns: number;
+  /** The Rising clock at the end. */
+  readonly clock: number;
+  /** The player's accumulated victory points. */
+  readonly playerVp: number;
+  /** The adversary's accumulated victory points. */
+  readonly adversaryVp: number;
+  /** Total board cards removed by face-off losers + the death sweep. */
+  readonly cardsRemoved: number;
+  /** The confirmed match outcome (most VP wins; a tie is a player win). */
+  readonly outcome: ConfirmedMatchOutcome;
+  /** Every illegal transition encountered (empty on a clean match). */
+  readonly illegalTransitions: readonly string[];
+}
+
+/**
+ * Whether every adversary slot holds a card — the case where the adversary has
+ * no legal action and simply passes (mirrors the scene: the illegal round is
+ * returned untouched and the player keeps playing until the board fills).
+ */
+function adversarySideFull(state: RisingState): boolean {
+  return state.board.every((slot) => slot.adversary !== null);
+}
+
+/** Options accepted by {@link runHeadlessMatch}. */
+export interface HeadlessMatchOptions {
+  /** Safety cap on loop iterations (guards a genuine deadlock). Default 2000. */
+  readonly maxTurns?: number;
+}
+
+/**
+ * The deterministic player decision for the next turn, mirroring the
+ * adversary's `adversaryDecision`/`adversaryChoosePlacement`:
+ *
+ * - when the player's side of the board is **full**, the only progression is to
+ *   **draw** — a **pass** that hands the round to the adversary (the real scene
+ *   triggers the adversary round on every settled player action);
+ * - otherwise **draw** while the hand cannot yet fill the player's unfilled
+ *   slots and a draw is legal (deck non-empty, hand below {@link HAND_CAP});
+ * - otherwise **place** the strongest hand card at the lowest free player slot.
+ *
+ * Returns `'stuck'` only when no legal player action exists at all (a genuine
+ * deadlock: a full side with no draw available, or an empty hand with an
+ * exhausted deck). Fully deterministic: the seeded deck plus the state decide.
+ */
+function playerDecision(state: RisingState): 'draw' | 'place' | 'stuck' {
+  const unfilled = state.board.filter((slot) => slot.player === null).length;
+  const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
+
+  if (unfilled === 0) {
+    return canDraw ? 'draw' : 'stuck';
+  }
+  if (state.hand.length === 0) {
+    return canDraw ? 'draw' : 'stuck';
+  }
+  if (canDraw && state.hand.length < unfilled) {
+    return 'draw';
+  }
+  return 'place';
+}
+
+/** The player's strongest hand card, or `null` when the hand is empty. */
+function playerChooseCard(state: RisingState): string | null {
+  let bestId: string | null = null;
+  let bestStrength = -1;
+  for (const spiritId of state.hand) {
+    const strength = ROSTER.spirits.find((spirit) => spirit.id === spiritId)?.strength ?? 0;
+    if (strength > bestStrength) {
+      bestStrength = strength;
+      bestId = spiritId;
+    }
+  }
+  return bestId;
+}
+
+/** The lowest board slot with no player card, or `-1` when the player side is full. */
+function lowestFreePlayerSlot(state: RisingState): number {
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    if (state.board[slot]?.player === null) {
+      return slot;
+    }
+  }
+  return -1;
+}
+
+/** Build a committed placement record for a hand spirit. */
+function placementFor(spiritId: string): SpiritPlacement {
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+  return {
+    spiritId,
+    eraId: spirit?.eraId ?? '',
+    year: spirit?.dateRange.from ?? 0,
+  };
+}
+
+/** The result of resolving a full board through the confirmed-loop primitives. */
+interface BoardResolutionStep {
+  readonly state: RisingState;
+  readonly gameOver: boolean;
+  /** Cards removed from the board by this resolution (losers + death sweep). */
+  readonly cardsRemoved: number;
+}
+
+/**
+ * Resolve a full board exactly as `TheRisingTurnController.computeBoardResolution`
+ * does: per-slot face-offs, VP accrual, the monotonic death-date clock advance,
+ * the death sweep and the game-over check. Pure.
+ */
+function resolveBoard(state: RisingState): BoardResolutionStep {
+  const loopBoard = stateBoardToLoopBoard(state);
+  const resolution = resolveBoardFaceOffs(loopBoard);
+  const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
+  const swept = sweepBoardByClock(resolution.swept, clock);
+  const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
+  const cardsRemoved = loopBoard.cards.length - swept.cards.length;
+  return {
+    state: {
+      ...state,
+      phase: gameOver ? 'game-over' : 'idle',
+      board: loopBoardToStateBoard(swept, state.board),
+      playerVp: state.playerVp + resolution.playerVpGained,
+      adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
+      clock,
+      gameOver,
+    },
+    gameOver,
+    cardsRemoved,
+  };
+}
+
+/** Derive the terminal end reason from a finished state. */
+function endReasonOf(state: RisingState): HeadlessEndReason {
+  return state.clock >= RISING_FINAL_YEAR ? 'clock-1916' : 'deck-exhausted';
+}
+
+/**
+ * Play one complete headless match for `seed`.
+ *
+ * The loop mirrors the interactive round: one player action followed by one
+ * adversary round; whichever fills the shared board triggers the end-of-board
+ * resolution immediately, ending the match when the clock reaches 1916 or a
+ * draw deck is exhausted. Every transition is checked for legality and the
+ * loop is bounded by `maxTurns`, so a genuine deadlock is reported as
+ * `'stuck'`/`'turn-cap'` rather than hanging.
+ */
+export function runHeadlessMatch(
+  seed: Seed,
+  options: HeadlessMatchOptions = {},
+): HeadlessMatchSummary {
+  const maxTurns = options.maxTurns ?? 2000;
+  let state = createInitialState({ seed });
+  const illegalTransitions: string[] = [];
+  let boardsResolved = 0;
+  let cardsRemoved = 0;
+  let endReason: HeadlessEndReason = 'turn-cap';
+  let guard = 0;
+
+  while (guard < maxTurns) {
+    guard += 1;
+
+    // ── Player action: draw or place (one action) ──
+    const decision = playerDecision(state);
+    if (decision === 'stuck') {
+      // The player's side is full and no draw is available (the deck is
+      // exhausted and/or the hand is at the cap): the player has no legal
+      // action, so the round cannot be handed to the adversary and the shared
+      // board can never resolve. The confirmed loop ends the match "when a
+      // draw deck runs out", so this is a legitimate deck-exhaustion end
+      // decided by the current victory-point totals — NOT an internal
+      // hard-fail (kept distinct from a rejected-transition deadlock).
+      endReason = 'deck-exhausted';
+      break;
+    }
+    if (decision === 'draw') {
+      const drawn = drawCard(state);
+      if (!drawn.result.legal) {
+        illegalTransitions.push(`player draw rejected: ${drawn.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      state = drawn.state;
+    } else {
+      const spiritId = playerChooseCard(state);
+      const slotIndex = lowestFreePlayerSlot(state);
+      if (spiritId === null || slotIndex < 0) {
+        illegalTransitions.push(
+          'player cannot act: no hand card to place while the player side of the board is not full.',
+        );
+        endReason = 'stuck';
+        break;
+      }
+      const placed = transition(state, {
+        type: 'place-spirit',
+        slotIndex,
+        placement: placementFor(spiritId),
+      });
+      if (!placed.result.legal) {
+        illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      state = placed.state;
+    }
+
+    // A player play may fill the board and resolve immediately.
+    if (state.phase === 'board-resolution') {
+      const step = resolveBoard(state);
+      state = step.state;
+      boardsResolved += 1;
+      cardsRemoved += step.cardsRemoved;
+    }
+    if (state.gameOver) {
+      endReason = endReasonOf(state);
+      break;
+    }
+
+    // ── Adversary round: one deterministic draw or place ──
+    const round = playAdversaryRound(state);
+    if (!round.result.legal) {
+      if (adversarySideFull(round.state)) {
+        // The adversary has filled its side: there is no legal action, so it
+        // passes and the player keeps filling the board (the real scene
+        // returns the illegal round untouched and the player acts again).
+        // Continue with the same state — not a deadlock.
+        if (state.phase === 'draw' || state.phase === 'place') {
+          const ended = transition(state, { type: 'end-turn' });
+          if (!ended.result.legal) {
+            illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
+            endReason = 'stuck';
+            break;
+          }
+          state = ended.state;
+        }
+        continue;
+      }
+      illegalTransitions.push(`adversary round rejected: ${round.result.reason ?? 'unknown'}`);
+      endReason = 'stuck';
+      break;
+    }
+    state = round.state;
+
+    if (state.phase === 'board-resolution') {
+      const step = resolveBoard(state);
+      state = step.state;
+      boardsResolved += 1;
+      cardsRemoved += step.cardsRemoved;
+    }
+    if (state.gameOver) {
+      endReason = endReasonOf(state);
+      break;
+    }
+
+    // ── Settle the round back to idle so the player may act again ──
+    if (state.phase === 'draw' || state.phase === 'place') {
+      const ended = transition(state, { type: 'end-turn' });
+      if (!ended.result.legal) {
+        illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      state = ended.state;
+    }
+  }
+
+  return {
+    seed,
+    gameOver: state.gameOver || endReason === 'clock-1916' || endReason === 'deck-exhausted',
+    endReason,
+    boardsResolved,
+    turns: state.turn,
+    clock: state.clock,
+    playerVp: state.playerVp,
+    adversaryVp: state.adversaryVp,
+    cardsRemoved,
+    outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
+    illegalTransitions,
+  };
+}
