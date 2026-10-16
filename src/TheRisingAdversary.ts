@@ -14,8 +14,12 @@
  * {@link ./TheRisingRules.resolveBoardFaceOffs}, which resolves every slot for
  * both sides and can award the adversary the match. The adversary never earns
  * own-play VP — the retired `ADVERSARY_TURN_VP_PER_STRENGTH` rule is gone; it
- * scores only via won slots (F8 AC4). A **place** turn closes the round and
- * advances the clock via {@link ./TheRisingClock}; a **draw** turn does not.
+ * scores only via won slots (F8 AC4). **Neither a draw nor a place turn
+ * advances the clock**: the confirmed death-date clock moves only when the
+ * shared board resolves ({@link ./TheRisingClock.advanceClockToLatestWinning}),
+ * and {@link playAdversaryRound} therefore always reports `close: null`. The
+ * legacy {@link endAdversaryRound} band-cadence helper remains for direct unit
+ * tests only.
  *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
@@ -283,12 +287,12 @@ export interface AdversaryRoundClose {
 }
 
 /**
- * Close the adversary turn and advance the clock.
+ * Close the adversary turn with the legacy band cadence.
  *
- * Under the confirmed loop the round's turn counter is handled by the board
- * transitions; this helper advances the Rising clock one decade-band exactly
- * once per completed round. Pure: returns the original state untouched when
- * the play was rejected.
+ * The confirmed loop advances the death-date clock only when the board
+ * resolves; {@link playAdversaryRound} never moves the clock. This helper
+ * remains a pure, reusable band-cadence step (one fixed band per completed
+ * round) for legacy callers and direct unit tests, not the live loop.
  */
 export function endAdversaryRound(
   state: RisingState,
@@ -303,8 +307,8 @@ export function endAdversaryRound(
  *
  * The turn takes exactly one deterministic action: it either **draws** a card
  * from the adversary's own seeded deck into its hand (free, capped) or
- * **places** the strongest hand card at the lowest free board slot (resolving
- * any face-off). Only a placed turn closes the round and advances the clock.
+ * **places** the strongest hand card at the lowest free board slot (face-offs
+ * stay reserved for the end-of-board resolution). The clock never moves here.
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */

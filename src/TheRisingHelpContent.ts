@@ -4,9 +4,10 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. Dynamic values
- * (Insight target, clock years, Memory draw cost and the face-off victory-point
- * constant) are interpolated from the live rules constants so the help never
- * drifts from the implementation.
+ * (the clock years and the face-off victory-point constant) are interpolated
+ * from the live rules constants so the help never drifts from the
+ * implementation — the retired Memory/Insight values are gone with the
+ * confirmed core loop (RISE-0MV75X0CS0059QL1).
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and
@@ -18,31 +19,19 @@
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from './TheRisingState';
-import {
-  BASE_PLACEMENT_INSIGHT,
-  ERA_COMPLETION_BONUS,
-  FACE_OFF_VP_PER_STRENGTH,
-} from './TheRisingRules';
+import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 
 /**
  * The dynamic values interpolated into the help copy.
  *
- * The Memory/Insight values are retired by the confirmed core loop (AC2) and
- * interpolate as `0` so legacy placeholders resolve without drift.
+ * The Memory/Insight economy is retired by the confirmed core loop (AC2), so
+ * the only live values are the clock years and the face-off VP constant.
  */
 export interface RisingHelpValues {
-  /** Insight required to win (retired — `0`). */
-  readonly insightTarget: number;
   /** The starting clock year. */
   readonly startYear: number;
-  /** The final clock year. */
+  /** The final clock year (1916). */
   readonly finalYear: number;
-  /** The Memory cost of drawing one card (retired — `0`). */
-  readonly meetCost: number;
-  /** Insight awarded for a correct placement (retired — `0`). */
-  readonly baseInsight: number;
-  /** Bonus Insight for completing an era (retired — `0`). */
-  readonly eraBonus: number;
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
 }
@@ -62,12 +51,8 @@ interface RawHelpContent {
 /** The default interpolation values. */
 export function defaultRisingHelpValues(): RisingHelpValues {
   return {
-    insightTarget: 0,
     startYear: RISING_START_YEAR,
     finalYear: RISING_FINAL_YEAR,
-    meetCost: 0,
-    baseInsight: BASE_PLACEMENT_INSIGHT,
-    eraBonus: ERA_COMPLETION_BONUS,
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
   };
 }

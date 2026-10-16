@@ -33,6 +33,7 @@ import {
   sweepBoardByClock,
 } from '../../src/TheRisingClock';
 import {
+  FACE_OFF_VP_PER_STRENGTH,
   applyPlay,
   evaluateVpOutcome,
   loopBoardToStateBoard,
@@ -429,11 +430,21 @@ describe('The Rising — help content (AC6)', () => {
     const allText = sections.map((section) => section.body ?? '').join('\n');
 
     expect(allText).not.toMatch(/\{\{\w+\}\}/);
-    expect(values.insightTarget).toBe(0); // Insight retired (AC2)
     expect(values.startYear).toBe(RISING_START_YEAR);
+    expect(values.finalYear).toBe(RISING_FINAL_YEAR);
     expect(allText).toContain(String(RISING_FINAL_YEAR));
     expect(allText.toLowerCase()).toContain('free'); // the free-draw copy
-    expect(String(values.meetCost)).toBe('0');
+    expect(values.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
+  });
+
+  it('documents the +1 chronological bonus and the death-date clock', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n');
+    expect(text).toMatch(/\+1 chronological bonus/i);
+    expect(text).toMatch(/death date/i);
+    expect(text).toMatch(/most victory points/i);
+    expect(text).toMatch(/shared board|five board slots|five-slot board/i);
   });
 
   it('documents the draw-or-play loop and face-offs', () => {
@@ -481,7 +492,7 @@ describe('The Rising — help content (AC6)', () => {
   });
 
   it('leaves unknown placeholders untouched', () => {
-    expect(interpolateHelpText('Value {{insightTarget}} and {{unknown}}', { insightTarget: 7 })).toBe(
+    expect(interpolateHelpText('Value {{finalYear}} and {{unknown}}', { finalYear: 7 })).toBe(
       'Value 7 and {{unknown}}',
     );
   });

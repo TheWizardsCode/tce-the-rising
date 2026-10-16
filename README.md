@@ -8,11 +8,13 @@ example game — **1916: The Rising** — alongside the core-owned **Gym** (alwa
 present in the engine's game selector).
 
 You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
-speak to someone who listens, but you do not walk the timeline alone. An active
-**adversary**, drawn from the same 1169–1916 history, contests you for the fate
-of the Rising. You begin with a starting **hand of three** spirit cards, and
-play to the timeline while the **Rising clock** counts towards 1916: the side
-with the most **victory points** when the clock strikes 1916 wins.
+speak to someone who listens, but you do not face the Rising alone. An active
+**adversary**, drawn from the same 1169–1916 history, contests a **shared
+five-slot board** with you. Both sides begin with a **hand of three** cards
+(cap five), take a single **draw-or-play** action each turn, and resolve every
+slot in a **face-off** once the board is full. The **Rising clock** advances to
+the latest winning card's death date; the side with the most **victory points**
+when the clock reaches 1916 (or a deck runs out) wins.
 
 ## The game
 
@@ -20,69 +22,52 @@ with the most **victory points** when the clock strikes 1916 wins.
 
 `src/data/adversaries.json` ships **22 adversaries** — one per spirit, grouped
 across the same seven era chapters (three per era, four in *Fenians, the Land
-War & Home Rule*) — each with a **strength** of 1–3, a documented date range
-inside 1169–1916 and a canonical **counter spirit**. Every adversary cites a
-resolvable source, and a pure `validateAdversaries` enforces the 1:1 bijection
-between adversaries and spirits.
+War & Home Rule*) — each with a **strength** of 1–3 and a documented date range
+inside 1169–1916. Every adversary cites a resolvable source, and a pure
+`validateAdversaries` enforces the 1:1 bijection between adversaries and
+spirits. In play the adversary holds a hand under the same five-card cap,
+draws for free from its own seeded deck, and places by a documented
+deterministic policy (strongest card into the lowest free slot).
 
-### The adversary
+### Core loop
 
-`src/data/adversaries.json` ships **22 adversaries** — one per spirit, grouped
-across the same seven era chapters (three per era, four in *Fenians, the Land
-War & Home Rule*) — each with a **strength** of 1–3, a documented date range
-inside 1169–1916 and a canonical **counter spirit**. Every adversary cites a
-resolvable source, and a pure `validateAdversaries` enforces the 1:1 bijection
-between adversaries and spirits. In play the adversary plays its card to the
-canonical **timeline position** of its paired spirit, so the player can plan
-around a deterministic threat and face it off by strength rather than answer
-it by a counter/decline response.
+Each turn is a single decision — **draw** or **play**:
 
-### Core loop (one round)
-
-Each round is a single decision — **draw** a card or **play** a card —
-followed by the adversary's own play:
-
-1. **Draw** — click the **draw deck** to spend **Memory** and draw the front
-   card. The **Conversation** overlay opens.
-2. **Converse** — choose one of two or three questions. Each answer yields a
-   **testimony** (a first-person period clue) and awards **Insight**; the card
-   then lands in your **hand**.
-3. **Play** — choose a hand card and click (or drag onto) any free canonical
-   slot on the timeline. Placement is **free** (the old chronological-order
-   constraint is retired) and the facts that matter are positional. Placing a
-   card in its exact canonical slot earns a **+2 placement bonus**, the right
-   era but a wrong position **+1**, and a wrong era none; the bonus tier is
-   shown on the placed card.
-4. **Face-off** — if your card sits at a position the adversary already
-   occupies (or the adversary later plays onto one of yours), the two battle
-   by total strength (your strength plus the placement bonus). The higher
-   total wins, the loser is removed from the timeline, and the winner's side
-   scores the loser's strength in **victory points**. A tie is a player win.
-5. **Adversary turn** — once your turn settles, the adversary automatically
-   plays its next card to its deterministic canonical position, gaining its
-   own-play victory points and resolving any face-off.
-6. **Clock** — the round closes and the **Rising clock** advances one
-   decade-band.
+1. **Draw** — click the **draw deck** to draw the front card into your hand for
+   free. Drawing is gated only by the deck holding a card and your hand being
+   below the cap of five (a hand at five must play before it can draw again).
+2. **Play** — select a hand card and click (or drag it onto) **any free slot on
+   your side of the shared board**. Placement is free: play onto any of the five
+   slots that does not already hold a player card.
+3. **Adversary turn** — after your action settles, the adversary draws or plays
+   by its deterministic policy, obeying the same hand cap.
+4. **Board resolution** — once every slot holds both a player and an adversary
+   card, all five face-offs resolve at once: each slot's two cards compare
+   **total strength** — base strength plus the **+1 chronological bonus** when a
+   card sits in date order beside its same-side neighbours — the higher total
+   wins (a tie is a player win), the winner's side **scores the loser's
+   strength** in victory points, and the losing card is removed.
+5. **Clock and sweep** — the **Rising clock** advances to the latest winning
+   card's death date (never backwards), and every board card whose death date is
+   before the clock is swept away. The next board then begins with the hands
+   kept as they are.
 
 ### Victory and defeat
 
-The session ends when the **Rising clock** reaches **1916**. Both sides bank
-victory points as they play:
+The session ends when the **Rising clock** reaches **1916** after a board
+resolves, or sooner when either draw deck runs out (there is no re-shuffle).
+Victory points come only from **won face-off slots**: the winner's side scores
+the loser's strength (1–3) in victory points. A tie in a slot awards nothing,
+and neither side scores merely for playing a card. The side with the most
+victory points wins; a **tie is a player win**. Both totals render in the HUD,
+and the HUD also shows the current clock year. The confirmed match outcome is
+the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and
+Insight-target solitaire helpers, the Memory/Insight economy and the
+conversation mechanic have all been removed.
 
-- **Face-off won** — the winner's side scores the loser's strength (1–3) in
-  victory points.
-- **Adversary turn** — the adversary scores its strength as each card is
-  played, whether or not a face-off follows.
-
-The side with the most victory points at 1916 wins; a **tie is a player win**.
-Both totals render in the HUD. The pure race evaluation lives in
-`evaluateVpOutcome`; it is the sole session-outcome evaluator — the earlier
-timeline-completion + Insight-target solitaire outcome helpers have been
-removed.
-
-The timeline spans seven chapters, from the Norman landing (1169) to the Road
-to the Rising (1913–1916), and the roster deliberately mixes Gaelic,
-Old English and Anglo-Irish figures across communities.
+The shared board's card faces span seven era chapters, from the Norman landing
+(1169) to the Road to the Rising (1913–1916), and the roster deliberately mixes
+Gaelic, Old English and Anglo-Irish figures across communities.
 
 ### Saving and resuming
 
@@ -95,7 +80,8 @@ When you next open the game and an **unfinished** session is stored, a
 **Resume Saved Game?** prompt offers two choices:
 
 - **Resume** restores the checkpointed session exactly — turn, phase, clock,
-  victory points, the remaining draw deck, your hand and both timelines.
+  victory points, the remaining draw and adversary decks, both hands and the
+  shared board.
 - **New Game** clears the checkpoint and starts a fresh session.
 
 A finished game (the clock reaching 1916) and choosing New Game both clear the
@@ -162,8 +148,8 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
-| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (canonical-slot play, face-offs, clock). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board, including the adversary row and both VP totals. |
+| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, strongest-first placement). |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board, including the shared five-slot board, both hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (22 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |

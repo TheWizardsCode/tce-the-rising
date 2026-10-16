@@ -142,7 +142,7 @@ export interface RisingBoardSweptEvent {
   readonly sweptCardIds: readonly string[];
 }
 
-/** The Rising clock advanced one decade-band. */
+/** The Rising clock advanced to the latest winning death date. */
 export interface RisingClockAdvancedEvent {
   readonly type: 'clock-advanced';
   readonly turn: number;
@@ -151,7 +151,7 @@ export interface RisingClockAdvancedEvent {
   readonly step: number;
 }
 
-/** The adversary played its next card to its own timeline. */
+/** The adversary played its next card to a shared-board slot. */
 export interface RisingAdversaryPlayedEvent {
   readonly type: 'adversary-played';
   readonly turn: number;
@@ -162,7 +162,7 @@ export interface RisingAdversaryPlayedEvent {
   readonly adversaryVpGained: number;
   /** The running adversary victory-point total after the play. */
   readonly adversaryVpTotal: number;
-  /** How many adversaries are on the adversary timeline after the play. */
+  /** How many adversary cards sit on the shared board after the play. */
   readonly adversaryTimelineSize: number;
   readonly clock: number;
 }
@@ -432,7 +432,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     }) as RisingClockAdvancedEvent;
   }
 
-  /** Record that the adversary played its next card to its timeline. */
+  /** Record that the adversary played its next card to a shared-board slot. */
   recordAdversaryPlayed(
     turn: number,
     adversaryId: string,

@@ -16,12 +16,14 @@
  * ({@link evaluateConfirmedMatchOutcome}). The board-facing helpers it
  * composes live in {@link ./TheRisingRules}.
  *
- * **Interim band cadence.** {@link advanceClock} and the fixed
- * {@link DEFAULT_CLOCK_BAND_YEARS} band remain as the round cadence used by
- * the interim adversary turn until that child wires the death-date clock into
- * the headless loop. The difficulty presets are removed
- * (RISE-0MV9MDUKS005BRMH): every session uses the same fixed band; callers may
- * override the band explicitly for tuning and tests.
+ * **Round cadence.** {@link advanceClock} and the fixed
+ * {@link DEFAULT_CLOCK_BAND_YEARS} band remain as a pure, reusable band
+ * cadence (the difficulty presets are removed — RISE-0MV9MDUKS005BRMH, so
+ * every session uses the same fixed band; callers may override the band
+ * explicitly for tuning and tests). The live interactive loop does **not**
+ * use this band: the turn controller advances the confirmed death-date clock
+ * ({@link advanceClockToLatestWinning}) when a board resolves, so the band
+ * helpers are retained for legacy callers and direct unit tests only.
  *
  * @module TheRisingClock
  */
