@@ -2,15 +2,13 @@
  * 1916: The Rising — undo/redo commands for a turn.
  *
  * Under the draw-or-play round model the controller commits a player play as a
- * single {@link PlaceSpiritCommand} — the play itself (hand → timeline,
- * placement Insight, any face-off resolution and the victory-point deltas),
- * which also replays the place animation. The clock is no longer part of the
- * placement: the pure adversary round close (`endAdversaryRound`) advances it
- * once when the round completes.
- *
- * {@link AdvanceClockCommand} remains a reusable, reversible HUD-only clock
- * step (applied through a HUD-only refresh so an in-flight placement animation
- * is not destroyed) and is still exercised directly by the command unit tests.
+ * single {@link PlaceSpiritCommand} — the play itself (hand → shared-board
+ * slot, any end-of-board resolution and the victory-point deltas), which also
+ * replays the place animation. The clock is advanced by the confirmed
+ * end-of-board resolution; {@link AdvanceClockCommand} remains a reusable,
+ * reversible HUD-only clock step (applied through a HUD-only refresh so an
+ * in-flight placement animation is not destroyed) and is still exercised by
+ * the command unit tests.
  *
  * This module is deliberately renderer-free: it depends only on the `Command`
  * contract and a minimal {@link RisingCommandHost}, so it can be unit-tested in
@@ -50,7 +48,7 @@ export class PlaceSpiritCommand implements Command {
     private readonly spiritId: string,
     private readonly source: { x: number; y: number } | undefined,
   ) {
-    this.description = `Place ${spiritId} on the timeline`;
+    this.description = `Place ${spiritId} on the board`;
   }
 
   execute(): void {

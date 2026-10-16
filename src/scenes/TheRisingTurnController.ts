@@ -5,26 +5,29 @@
  * from the draw-or-play redesign (RISE-0MV75X0CS0059QL1) and paints the result
  * through the renderer/animator:
  *
- *   - **Draw** — the draw deck is a pile; clicking it spends Memory, opens the
- *     conversation with the front card and awards Insight when a question is
- *     chosen, after which the card lands in hand.
+ *   - **Draw** — free draw: clicking the draw deck moves the front card into
+ *     the hand (no Memory, no conversation, no Insight — AC2).
  *   - **Hand → play** — clicking a hand card selects it, and clicking (or
- *     dragging onto) any free canonical timeline slot plays it there, earning
- *     the placement bonus and resolving any face-off.
- *   - **Face-offs** — when a played card meets an adversary card at the same
- *     position, the two battle by strength; the loser is removed, the winner's
- *     side scores the loser's strength in VP, and the outcome is animated.
- *   - **Adversary turn** — once the player's turn settles, the adversary plays
- *     its next card to its deterministic canonical slot (resolving any
- *     face-off), the round closes and the Rising clock advances.
- *   - **Undo/redo** — every committed play is a {@link PlaceSpiritCommand} on an
- *     {@link UndoRedoManager}, so undo returns the card to hand (and rewinds
- *     the placement Insight, face-off VP and loser removal) and redo
- *     reinstates it (re-entering the round loop).
+ *     dragging onto) any free slot of the player's side of the **shared
+ *     5-slot board** plays it there.
+ *   - **End-of-board resolution** — once both sides have filled every slot,
+ *     all five face-offs resolve (strength + chronological bonus; a tie is a
+ *     player win), the winner's side scores the loser's strength in VP, losing
+ *     cards are removed, the clock advances to the latest winning card's death
+ *     date, cards dead before the clock are swept, and the match ends when the
+ *     clock reaches 1916 or a draw deck runs out (AC3). The resolution is
+ *     exposed on {@link lastResolution}.
+ *   - **Adversary round** — once the player's action settles, the adversary
+ *     draws or places under the same cap (deterministic policy), and the round
+ *     continues until a board resolves.
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
  * test can drive it against the real scene while the pure rules stay testable.
+ *
+ * The conversation overlay, the Memory/Insight HUD and the old timeline/market
+ * renderers are retired (AC4): `conversation` is kept as a `null` sentinel so
+ * callers that probe for a retired overlay fail closed.
  *
  * @module src/scenes/TheRisingTurnController
  */
@@ -35,19 +38,26 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
-  evaluateVpOutcome,
-  type PlacementScore,
+  figureToBoardCard,
+  resolveBoardFaceOffs,
+  type BoardCard,
+  type BoardFaceOffResolution,
+  type LoopBoard,
 } from '../TheRisingRules';
-import { ROSTER, type Spirit } from '../TheRisingContent';
-import { BOARD_SLOT_COUNT, type RisingState } from '../TheRisingState';
 import {
-  playAdversaryRound,
-  type AdversaryRoundResult,
-} from '../TheRisingAdversary';
+  advanceClockToLatestWinning,
+  isConfirmedGameOver,
+  sweepBoardByClock,
+} from '../TheRisingClock';
+import { ROSTER, ADVERSARIES, type Spirit, type Adversary } from '../TheRisingContent';
 import {
-  drawCard,
-} from '../TheRisingEconomy';
-import { ADVERSARIES, type Adversary } from '../TheRisingContent';
+  BOARD_SLOT_COUNT,
+  transition,
+  type BoardSlot,
+  type RisingState,
+} from '../TheRisingState';
+import { drawCard } from '../TheRisingEconomy';
+import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
 import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer } from './TheRisingRenderer';
 import type { TheRisingAnimator } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
@@ -59,18 +69,10 @@ import { PlaceSpiritCommand } from './TheRisingCommands';
 export { PlaceSpiritCommand, AdvanceClockCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
-export type RisingUiPhase = 'idle' | 'conversing' | 'placing';
+export type RisingUiPhase = 'idle' | 'placing';
 
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
-
-// Re-export the overlay depth convention for callers that referenced it here
-// before the conversation UI was extracted into TheRisingOverlayContent (F6).
-export {
-  CONVERSATION_BACKDROP_DEPTH,
-  CONVERSATION_BOX_DEPTH,
-  CONVERSATION_CONTENT_DEPTH,
-} from './TheRisingOverlayContent';
 
 /** Data attached to a draggable hand card. */
 export interface HandDragData {
@@ -82,16 +84,16 @@ export interface HandDragData {
 /** Any draggable card in the scene. */
 export type RisingDragData = HandDragData;
 
-/** Drop-zone data attached to any registered drop target (a canonical slot). */
+/** Drop-zone data attached to a registered board-slot target. */
 export type RisingDropZoneData = number;
 
 /** Options accepted by {@link TheRisingTurnController}. */
 export interface RisingTurnControllerOptions {
   /** The Phaser scene that owns the board. */
   readonly scene: Phaser.Scene;
-  /** The board renderer (draw deck/hand/timeline views). */
+  /** The board renderer (draw deck/board/hand views). */
   readonly renderer: TheRisingRenderer;
-  /** The card animator (deal/place/reject). */
+  /** The card animator (deal/place/reject/sweep). */
   readonly animator: TheRisingAnimator;
   /** Read the current game state. */
   readonly getState: () => RisingState;
@@ -102,21 +104,21 @@ export interface RisingTurnControllerOptions {
   /** Called whenever the board reaches a settled state. */
   readonly onStateSettled?: (turn: number, phase: string) => void;
   /**
-   * Called after a player turn settles (a draw or play is complete and the
-   * phase returns to `idle`). The scene's round loop uses this to start the
+   * Called after a player action settles (a draw or a play that does not
+   * resolve the board). The scene's round loop uses this to start the
    * adversary turn.
    */
   readonly onSpiritTurnSettled?: (state: RisingState) => void;
   /**
-   * Called once a full round has completed — the adversary has played and the
-   * clock has advanced. The scene uses this to autosave the end-of-round
+   * Called once a full round has completed — the adversary has drawn or played
+   * and the turn has settled. The scene uses this to autosave the end-of-round
    * checkpoint.
    */
   readonly onRoundCompleted?: (state: RisingState) => void;
   /**
-   * Called once the victory-point race ends (the clock reaches 1916 and
-   * {@link evaluateVpOutcome} resolves a `won`/`lost` outcome). The scene uses
-   * this to clear the finished session's checkpoint (AC4).
+   * Called once the match ends — the clock reaches 1916 or a draw deck runs out
+   * after a board resolves. The scene uses this to show the game-over modal and
+   * clear the finished session's checkpoint (AC3).
    */
   readonly onGameEnd?: (state: RisingState) => void;
   /** Optional transcript recorder; every key action is recorded when present. */
@@ -141,8 +143,17 @@ export class TheRisingTurnController {
   /** The current UI interaction mode. */
   public uiPhase: RisingUiPhase = 'idle';
 
-  /** The open conversation overlay, or `null`. */
+  /**
+   * The retired conversation overlay handle. Always `null` — the confirmed
+   * loop has no conversation UI (AC4); kept so callers probe fail closed.
+   */
   public conversation: null = null;
+
+  /**
+   * The most recent end-of-board resolution, or `null` before the first
+   * (AC3). Written whenever the shared board resolves.
+   */
+  public lastResolution: BoardFaceOffResolution | null = null;
 
   private readonly scene: Phaser.Scene;
   private readonly renderer: TheRisingRenderer;
@@ -159,7 +170,7 @@ export class TheRisingTurnController {
 
   private dragManager: DragDropManager | null = null;
   private registeredDraggables: Phaser.GameObjects.Container[] = [];
-  private timelineSlots: Phaser.GameObjects.Zone[] = [];
+  private boardSlots: Phaser.GameObjects.Zone[] = [];
   private drawZone: Phaser.GameObjects.Zone | null = null;
   private gestureDragged = false;
   private attached = false;
@@ -183,9 +194,8 @@ export class TheRisingTurnController {
   // ── Lifecycle ───────────────────────────────────────────
 
   /**
-   * Install the input wiring: selection lift, drag-and-drop manager, card
-   * pointer handlers, the draw-deck hit zone and the timeline drop/click
-   * slots.
+   * Install the input wiring: selection lift, drag-and-drop manager, hand card
+   * pointer handlers, the draw-deck hit zone and the board drop/click slots.
    *
    * Idempotent — a second call is a no-op.
    */
@@ -201,12 +211,12 @@ export class TheRisingTurnController {
       onDragStart: (payload) => {
         this.gestureDragged = true;
         const data = payload.data as RisingDragData | undefined;
-        this.renderer.setTimelineSlotHighlights(
+        this.renderer.setBoardSlotHighlights(
           data ? this.getValidDropSlots(data) : [],
         );
       },
       onDragEnd: () => {
-        this.renderer.clearTimelineSlotHighlights();
+        this.renderer.clearBoardSlotHighlights();
       },
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
@@ -223,7 +233,7 @@ export class TheRisingTurnController {
   destroy(): void {
     this.clearDrawZone();
     this.unregisterDraggables();
-    this.clearTimelineSlots();
+    this.clearBoardSlotZones();
     this.dragManager?.destroy();
     this.dragManager = null;
     this.attached = false;
@@ -238,7 +248,7 @@ export class TheRisingTurnController {
     this.renderer.setState(this.getState());
     this.renderer.refreshAll();
     this.rebuildDrawZone();
-    this.rebuildTimelineSlots();
+    this.rebuildBoardSlotZones();
     this.wireCardInteractivity();
     this.reapplySelection();
   }
@@ -247,7 +257,7 @@ export class TheRisingTurnController {
    * Apply a new state to the board.
    *
    * The renderer rebuilds its sprites, so the drag/drop registrations and the
-   * timeline slot zones are re-installed around the repaint.
+   * board slot zones are re-installed around the repaint.
    */
   applyState(state: RisingState): void {
     this.setState(state);
@@ -267,16 +277,16 @@ export class TheRisingTurnController {
     this.onStateSettled?.(state.turn, state.phase);
   }
 
-  /** Animate a just-played spirit from `source` to its timeline resting spot. */
+  /** Animate a just-played spirit from `source` to its board resting spot. */
   animatePlacement(spiritId: string, source: { x: number; y: number } | undefined): void {
-    const sprite = this.renderer.findSpiritSprite('timeline', spiritId);
+    const sprite = this.renderer.findSpiritSprite('board', spiritId);
     if (!sprite) return;
     const destination = { x: sprite.x, y: sprite.y };
     if (source) {
       sprite.x = source.x;
       sprite.y = source.y;
     }
-    this.animator.placeOnTimeline({
+    this.animator.placeOnBoard({
       target: sprite as unknown as Phaser.GameObjects.Container,
       destination,
     });
@@ -298,18 +308,16 @@ export class TheRisingTurnController {
     });
   }
 
-  // ── Draw interaction ────────────────────────────────────
+  // ── Draw interaction (free draw, AC2) ────────────────────
 
   /**
-   * Handle a click on the draw deck: spend Memory, draw the front card, open
-   * the conversation.
-   *
-   * An unaffordable draw (wrong phase, empty deck, insufficient Memory) is
-   * rejected with container-safe illegal-move feedback and no state change.
+   * Handle a click on the draw deck: move the front card into the hand for
+   * free (no Memory, no conversation). An illegal draw (wrong phase, empty
+   * deck, hand at the cap) is rejected with container-safe feedback.
    */
-  handleDrawClick(): LegalityResult {
+  handleDrawCard(): LegalityResult {
     const state = this.getState();
-    if (this.uiPhase !== 'idle' || state.phase !== 'idle') {
+    if (this.uiPhase !== 'idle' || state.phase === 'game-over') {
       return illegalAction('A turn is already in progress.');
     }
     const drawn = drawCard(state);
@@ -321,8 +329,6 @@ export class TheRisingTurnController {
       return illegalAction('The draw deck is empty.');
     }
 
-    // The confirmed loop's draw is free: the card moves straight into hand
-    // (no Memory cost, no conversation — AC2).
     const layout = this.renderer.getLayout();
     const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
@@ -334,11 +340,10 @@ export class TheRisingTurnController {
       drawn.cost,
       0,
     );
-    void source;
+    this.animateDeal(drawn.spirit.id, source);
+    this.notifyTurnSettled(drawn.state, drawn.state.phase);
     return legalAction();
   }
-
-  // ── Conversation bridge ─────────────────────────────────
 
   // ── Hand interaction ────────────────────────────────────
 
@@ -347,6 +352,9 @@ export class TheRisingTurnController {
    */
   handleHandCardClick(handIndex: number): LegalityResult {
     const state = this.getState();
+    if (state.phase === 'game-over') {
+      return illegalAction('The game is over.');
+    }
     if (handIndex < 0 || handIndex >= state.hand.length) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
@@ -357,18 +365,18 @@ export class TheRisingTurnController {
     return legalAction();
   }
 
-  // ── Timeline play (free placement) ───────────────────────
+  // ── Shared-board play (free placement) ───────────────────
 
   /**
-   * Play the selected hand card at a timeline slot.
+   * Play the selected hand card at a board slot.
    *
-   * Free placement: any canonical slot is legal unless a player card already
-   * occupies it. A legal play animates the card, awards Insight, resolves any
-   * face-off and settles the player turn (the clock holds until the adversary
-   * round closes); an illegal one shakes the card and leaves the timeline
-   * untouched.
+   * Free placement: any board slot is legal unless a player card already
+   * occupies it. A legal play animates the card, resolves the board when it
+   * becomes full, and settles the player action (the clock holds until the
+   * adversary round closes or the board resolves); an illegal one shakes the
+   * card and leaves the board untouched.
    */
-  handleTimelineSlotClick(slotIndex: number): LegalityResult {
+  handleBoardSlotClick(slotIndex: number): LegalityResult {
     const state = this.getState();
     if (this.selectedHandIndex === null) {
       return illegalAction('Select a card in hand before playing.');
@@ -386,11 +394,9 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Place a dragged hand card at a timeline slot.
+   * Place a dragged hand card at a board slot.
    *
-   * The dragged card is a hand card, so only the play applies — the drag is
-   * the same play the click flow performs, and the same pricing (no extra
-   * Memory). The clock holds until the adversary round closes.
+   * The drag is the same play the click flow performs.
    */
   handleHandDrop(handIndex: number, slotIndex: number): LegalityResult {
     const state = this.getState();
@@ -408,11 +414,11 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Validate and commit a play, then end the player turn.
+   * Validate and commit a play, then settle the player action.
    *
-   * The play is wrapped in a {@link PlaceSpiritCommand} so it participates in
-   * the undo/redo history (the clock and the adversary round are not part of
-   * the command).
+   * When the play fills the shared board, the end-of-board resolution runs
+   * immediately; otherwise the adversary round is offered through
+   * {@link onSpiritTurnSettled}.
    */
   private commitPlay(
     spirit: Spirit,
@@ -428,95 +434,133 @@ export class TheRisingTurnController {
       this.rejectSpirit(spirit.id);
       return played.result;
     }
-    if (!played.score) {
-      this.rejectSpirit(spirit.id);
-      return played.result;
-    }
 
-    this.commitTurn(state, played.state, played.state, spirit.id, slotIndex, played.score, source, played.state.lastFaceOff);
-    return legalAction();
-  }
-
-  /**
-   * Commit a player turn: the play is the single undo step (a
-   * {@link PlaceSpiritCommand}). Records the transcript events (including any
-   * face-off), plays the Insight/VP feedback, then notifies the scene's round
-   * loop so the adversary turn can start. The clock does **not** move here —
-   * the adversary round advance happens once when the round closes.
-   */
-  private commitTurn(
-    before: RisingState,
-    played: RisingState,
-    after: RisingState,
-    spiritId: string,
-    slotIndex: number,
-    score: PlacementScore,
-    source: { x: number; y: number } | undefined,
-    faceOff: RisingState['lastFaceOff'],
-  ): void {
-    const turn = before.turn;
-
-    // Clear the hand selection before the command repaints the board.
     this.selectedHandIndex = null;
     this.uiPhase = 'idle';
 
-    this.undoRedo.execute(new PlaceSpiritCommand(this, before, after, spiritId, source));
+    // The play is the single undo step; the resolution (when it fires) is
+    // folded into the same before→after transition so undo restores the
+    // pre-play board.
+    const after =
+      played.state.phase === 'board-resolution'
+        ? this.resolveEndOfBoard(played.state, 'player-play')
+        : played.state;
+    this.undoRedo.execute(new PlaceSpiritCommand(this, state, after, spirit.id, source));
 
-    this.transcript?.recordPlacementAttempted(turn, spiritId, slotIndex, true);
-    this.transcript?.recordInsightAwarded(
-      turn,
-      spiritId,
-      score.base,
-      score.eraBonus,
-      score.total,
-      0,
-      score.completedEraId,
-    );
-    if (faceOff) {
-      this.transcript?.recordFaceOff(turn, faceOff);
-      if (faceOff.playerVp > 0) {
-        this.transcript?.recordVpAwarded(
-          turn, 'player', faceOff.playerVp, played.playerVp, played.adversaryVp,
-          'face-off', this.getState().clock,
-        );
-      } else if (faceOff.adversaryVp > 0) {
-        this.transcript?.recordVpAwarded(
-          turn, 'adversary', faceOff.adversaryVp, played.playerVp, played.adversaryVp,
-          'face-off', this.getState().clock,
-        );
-      }
+    this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+
+    if (after.phase === 'board-resolution' || after.gameOver) {
+      // The board resolved or the match ended: no adversary action this turn.
+      return legalAction();
     }
-
-    const sprite = this.renderer.findSpiritSprite('timeline', spiritId);
-    if (sprite) {
-      this.animator.popInsight(score.total, {
-        x: sprite.x,
-        y: sprite.y - RISING_CARD_H / 2 - 12,
-      });
-    }
-    this.popFaceOffFeedback(played.lastFaceOff ?? null);
-
-    this.onSpiritTurnSettled?.(after);
+    this.notifyTurnSettled(after, after.phase);
+    return legalAction();
   }
 
+  // ── End-of-board resolution (AC3) ─────────────────────────
+
   /**
-   * Pop the victory-point feedback for a resolved face-off (player win or
-   * adversary win), using the most recent face-off record from the state.
+   * Resolve a full shared board: per-slot face-offs, VP accrual, the death-
+   * date clock advance, the death sweep and the game-over check (AC3).
+   *
+   * The resolution is pure-first — {@link resolveBoardFaceOffs},
+   * {@link advanceClockToLatestWinning}, {@link sweepBoardByClock} and
+   * {@link isConfirmedGameOver} decide the next state — and the outcome is
+   * then painted: VP pops, the clock pop, per-slot face-off markers on the
+   * surviving cards and the game-over modal.
    */
-  private popFaceOffFeedback(
-    faceOff: RisingState['lastFaceOff'],
-  ): void {
-    if (!faceOff) return;
-    if (faceOff.playerVp > 0) {
-      this.animator.popVp(faceOff.playerVp, 'player', {
+  private resolveEndOfBoard(
+    state: RisingState,
+    _direction: 'player-play' | 'adversary-play',
+  ): RisingState {
+    const board = this.toLoopBoard(state);
+    const resolution = resolveBoardFaceOffs(board);
+    const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
+    const swept = sweepBoardByClock(resolution.swept, clock);
+    const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
+
+    const next: RisingState = {
+      ...state,
+      phase: gameOver ? 'game-over' : 'idle',
+      board: this.fromLoopBoard(swept, state.board),
+      playerVp: state.playerVp + resolution.playerVpGained,
+      adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
+      clock,
+      gameOver,
+    };
+    this.lastResolution = resolution;
+
+    // Clean up the resolved board: sweep the removed cards, then repaint.
+    this.sweepAwayRemoved(state, next);
+    this.applyState(next);
+    this.paintResolutionFeedback(resolution);
+
+    this.animator.popClockAdvance(clock, {
+      x: this.renderer.clockText.x,
+      y: this.renderer.clockText.y + 18,
+    });
+    // Total VP pops (player and adversary) fire exactly once per resolution.
+    if (resolution.playerVpGained > 0) {
+      this.animator.popVp(resolution.playerVpGained, 'player', {
         x: this.renderer.playerVpText.x,
         y: this.renderer.playerVpText.y + 18,
       });
     }
-    if (faceOff.adversaryVp > 0) {
-      this.animator.popVp(faceOff.adversaryVp, 'adversary', {
+    if (resolution.adversaryVpGained > 0) {
+      this.animator.popVp(resolution.adversaryVpGained, 'adversary', {
         x: this.renderer.adversaryVpText.x,
         y: this.renderer.adversaryVpText.y + 18,
+      });
+    }
+
+    this.transcript?.recordClockAdvanced(state.turn, state.clock, clock, clock - state.clock);
+    this.onRoundCompleted?.(next);
+    if (gameOver) {
+      this.animator.playGameResult(
+        next.playerVp >= next.adversaryVp ? 'won' : 'lost',
+      );
+      this.onGameEnd?.(next);
+    }
+    return next;
+  }
+
+  /** Fade out every board card that was removed by the resolution/sweep. */
+  private sweepAwayRemoved(before: RisingState, after: RisingState): void {
+    const survivors = new Set<string>();
+    for (const slot of after.board) {
+      if (slot.player) survivors.add(slot.player.spiritId);
+      if (slot.adversary) survivors.add(slot.adversary.adversaryId);
+    }
+    let slot = 0;
+    for (const boardSlot of before.board) {
+      if (boardSlot.player && !survivors.has(boardSlot.player.spiritId)) {
+        const sprite = this.renderer.findBoardCard('player', slot);
+        if (sprite) {
+          this.animator.sweepCard(sprite as unknown as Phaser.GameObjects.Container);
+        }
+      }
+      if (boardSlot.adversary && !survivors.has(boardSlot.adversary.adversaryId)) {
+        const sprite = this.renderer.findBoardCard('adversary', slot);
+        if (sprite) {
+          this.animator.sweepCard(sprite as unknown as Phaser.GameObjects.Container);
+        }
+      }
+      slot += 1;
+    }
+  }
+
+  /**
+   * Paint the per-slot face-off marker on every surviving (winning) board card
+   * so tests and tooling can read `getData('faceOff')` (AC3).
+   */
+  private paintResolutionFeedback(resolution: BoardFaceOffResolution): void {
+    for (const battle of resolution.faceOffs) {
+      const winnerSide: 'player' | 'adversary' = battle.winner;
+      const gainedVp = battle.winner === 'player' ? battle.playerVp : battle.adversaryVp;
+      this.renderer.setBoardFaceOffMarker(winnerSide, battle.slotIndex, {
+        won: true,
+        gainedVp,
+        slotIndex: battle.slotIndex,
       });
     }
   }
@@ -526,31 +570,34 @@ export class TheRisingTurnController {
   /**
    * Run the adversary's turn of the round.
    *
-   * The adversary plays its next card to its deterministic canonical slot
-   * (accruing `strength` victory points and resolving any face-off), the round
-   * closes and the Rising clock advances one decade-band. There is no
-   * player counter/decline response anymore — conflict happens only via
-   * face-offs.
-   *
-   * Reuses the pure {@link playAdversaryRound}; an illegal play (wrong phase,
-   * empty deck) leaves the state untouched and returns its structured result.
+   * The adversary draws or places under the same cap by a deterministic policy
+   * (`playAdversaryRound`). When its play fills the shared board, the
+   * end-of-board resolution runs immediately; otherwise the round settles back
+   * to the idle phase so the player can act again.
    */
   startAdversaryTurn(): AdversaryRoundResult {
     const result = playAdversaryRound(this.getState());
     if (!result.result.legal) {
       return result;
     }
-    this.applyState(result.state);
-    this.popAdversaryRoundFeedback(result);
+    if (result.state.phase === 'board-resolution') {
+      this.resolveEndOfBoard(result.state, 'adversary-play');
+      return result;
+    }
+    // Settle the round back to idle (the v4 state machine keeps `draw`/`place`
+    // until an `end-turn`), so the player's next action is legal.
+    let settled = result.state;
+    if (settled.phase === 'draw' || settled.phase === 'place') {
+      const ended = transition(settled, { type: 'end-turn' });
+      settled = ended.state;
+    }
+    this.applyState(settled);
     this.recordAdversaryRound(result);
-    // The round is complete: autosave the checkpoint and finalize the session
-    // when the clock has reached its final year.
-    this.onRoundCompleted?.(result.state);
-    this.maybeRecordGameEnd(result.state);
+    this.onRoundCompleted?.(settled);
     return result;
   }
 
-  /** Record the adversary's play, any face-off and the clock advance. */
+  /** Record the adversary's play, draw and clock events when present. */
   private recordAdversaryRound(result: AdversaryRoundResult): void {
     if (!this.transcript) return;
     const state = this.getState();
@@ -567,32 +614,6 @@ export class TheRisingTurnController {
         state.board.filter((slot) => slot.adversary !== null).length,
         state.clock,
       );
-      if (play.adversaryVpGained > 0) {
-        this.transcript.recordVpAwarded(
-          state.turn,
-          'adversary',
-          play.adversaryVpGained,
-          state.playerVp,
-          state.adversaryVp,
-          'adversary-play',
-          state.clock,
-        );
-      }
-    }
-    const faceOff = state.lastFaceOff;
-    if (faceOff && play.faceOff && faceOff.direction === 'adversary-play') {
-      this.transcript.recordFaceOff(state.turn, faceOff);
-      if (faceOff.adversaryVp > 0) {
-        this.transcript.recordVpAwarded(
-          state.turn,
-          'adversary',
-          faceOff.adversaryVp,
-          state.playerVp,
-          state.adversaryVp,
-          'face-off',
-          state.clock,
-        );
-      }
     }
     if (result.close?.clock) {
       this.transcript.recordClockAdvanced(
@@ -602,49 +623,6 @@ export class TheRisingTurnController {
         result.close.clock.step,
       );
     }
-  }
-
-  /** Pop the adversary round's victory-point and clock feedback. */
-  private popAdversaryRoundFeedback(result: AdversaryRoundResult): void {
-    const state = this.getState();
-    const play = result.play;
-    if (play.adversaryVpGained > 0) {
-      const sprite = play.adversaryId ? this.renderer.findAdversarySprite(play.adversaryId) : undefined;
-      const at = sprite
-        ? { x: sprite.x, y: sprite.y - RISING_CARD_H / 2 - 12 }
-        : { x: this.renderer.adversaryVpText.x, y: this.renderer.adversaryVpText.y + 18 };
-      this.animator.popVp(play.adversaryVpGained, 'adversary', at);
-    }
-    this.popFaceOffFeedback(state.lastFaceOff ?? null);
-    if (result.close?.clock) {
-      this.animator.popClockAdvance(result.close.clock.newYear, {
-        x: this.renderer.clockText.x,
-        y: this.renderer.clockText.y + 18,
-      });
-    }
-  }
-
-  /**
-   * Record and finalize the transcript when the victory-point race ends.
-   *
-   * The session ends only when the Rising clock reaches 1916: the race outcome
-   * is resolved through {@link evaluateVpOutcome}. A tie is a player win, so
-   * only an outright loss plays the loss sting.
-   */
-  private maybeRecordGameEnd(state: RisingState): void {
-    if (!this.transcript) return;
-    const evaluation = evaluateVpOutcome(
-      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
-      state.clock,
-    );
-    if (evaluation.outcome === 'in-progress') return;
-    this.transcript.recordGameEnd(state);
-    this.transcript.finalize(this.transcript.buildResult(state));
-    this.animator.playGameResult(evaluation.outcome === 'lost' ? 'lost' : 'won');
-    // The finished session's checkpoint is cleared last, after the
-    // end-of-round autosave that already ran from `applyState`, so a finished
-    // game is never re-saved after being cleared.
-    this.onGameEnd?.(state);
   }
 
   // ── Undo / redo ──────────────────────────────────────────
@@ -662,14 +640,15 @@ export class TheRisingTurnController {
   redo(): boolean {
     if (!this.undoRedo.canRedo()) return false;
     this.undoRedo.redo();
-    // A redone play ends the player turn, so re-enter the round loop.
-    if (this.getState().phase === 'idle') {
-      this.onSpiritTurnSettled?.(this.getState());
-    }
     return true;
   }
 
   // ── Internals ───────────────────────────────────────────
+
+  /** Notify the scene the player's action settled (draw or play). */
+  private notifyTurnSettled(state: RisingState, _phase: string): void {
+    this.onSpiritTurnSettled?.(state);
+  }
 
   /** Wire per-sprite pointer handlers for the hand. */
   private wireCardInteractivity(): void {
@@ -722,7 +701,7 @@ export class TheRisingTurnController {
     zone.setInteractive({ useHandCursor: true });
     zone.setName('draw-deck-zone');
     zone.on('pointerup', () => {
-      this.handleDrawClick();
+      this.handleDrawCard();
     });
     this.drawZone = zone;
   }
@@ -735,24 +714,17 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Rebuild the interactive canonical-slot zones.
-   *
-   * Free placement targets every canonical slot in the layout; each slot gets
-   * a card-sized zone whose name is `` `timeline-slot-${slot}` ``.
+   * Rebuild the interactive board-slot zones (one per shared slot).
    */
-  private rebuildTimelineSlots(): void {
-    this.clearTimelineSlots();
-    const count = ROSTER.spirits.length;
-    for (let slot = 0; slot < count; slot += 1) {
-      const rects = this.renderer.getTimelineSlots();
-      const rect = rects[slot] ?? null;
-      const position = rect
-        ? { x: rect.x, y: rect.y }
-        : { x: this.renderer.getLayout().timeline.center.x, y: this.renderer.getLayout().timeline.center.y };
+  private rebuildBoardSlotZones(): void {
+    this.clearBoardSlotZones();
+    const centres = this.renderer.boardSlots();
+    for (let slot = 0; slot < centres.length; slot += 1) {
+      const position = centres[slot];
       const zone = this.scene.add.zone(position.x, position.y, RISING_CARD_W, RISING_CARD_H);
       zone.setRectangleDropZone(RISING_CARD_W, RISING_CARD_H);
-      zone.setName(`timeline-slot-${slot}`);
-      zone.on('pointerdown', () => this.handleTimelineSlotClick(slot));
+      zone.setName(`board-slot-${slot}`);
+      zone.on('pointerdown', () => this.handleBoardSlotClick(slot));
 
       this.dragManager?.registerDropZone({
         zone,
@@ -763,39 +735,34 @@ export class TheRisingTurnController {
           return this.canAcceptHandDrop(dragged.spiritId, slot);
         },
       });
-      this.timelineSlots.push(zone);
+      this.boardSlots.push(zone);
     }
   }
 
-  /** Whether a dragged hand card may be dropped at a timeline slot. */
+  /** Whether a dragged hand card may be dropped at a board slot. */
   private canAcceptHandDrop(spiritId: string, slotIndex: number): boolean {
     const state = this.getState();
-    return state.hand.includes(spiritId) && canPlaceFree(state, spiritId, slotIndex).legal;
+    return state.hand.includes(spiritId) && applyPlay(state, spiritId, slotIndex).result.legal;
   }
 
   /**
-   * The timeline slots that would legally accept the dragged card.
-   *
-   * Shared by the drag-start highlight and by tests: it reuses the exact
-   * `canAccept` validations the drop zones use, so the highlighted set is
-   * always the set a release would accept.
+   * The board slots that would legally accept the dragged card.
    */
   getValidDropSlots(data: RisingDragData): number[] {
-    const count = ROSTER.spirits.length;
     const slots: number[] = [];
-    for (let slot = 0; slot < count; slot += 1) {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       if (this.canAcceptHandDrop(data.spiritId, slot)) slots.push(slot);
     }
     return slots;
   }
 
-  /** Destroy and unregister the current timeline slot zones. */
-  private clearTimelineSlots(): void {
-    for (const zone of this.timelineSlots) {
+  /** Destroy and unregister the current board-slot zones. */
+  private clearBoardSlotZones(): void {
+    for (const zone of this.boardSlots) {
       this.dragManager?.unregisterDropZone(zone);
       zone.destroy();
     }
-    this.timelineSlots = [];
+    this.boardSlots = [];
   }
 
   /** Unregister every draggable hand card (call before a renderer rebuild). */
@@ -822,21 +789,64 @@ export class TheRisingTurnController {
   private rejectSpirit(spiritId: string): void {
     const sprite =
       this.renderer.findSpiritSprite('hand', spiritId) ??
-      this.renderer.findSpiritSprite('timeline', spiritId);
+      this.renderer.findSpiritSprite('board', spiritId);
     this.animator.rejectPlacement(sprite as unknown as Phaser.GameObjects.Container);
   }
-}
 
-/** Local free-placement guard mirroring the rules layer (avoids a cyclic import). */
-function canPlaceFree(
-  state: RisingState,
-  spiritId: string,
-  slotIndex: number,
-): { readonly legal: boolean } {
-  // A hand card may be played to any free board slot (confirmed 5-slot board).
-  const inHand = state.hand.includes(spiritId);
-  const alreadyPlaced = state.board.some((slot) => slot.player?.spiritId === spiritId);
-  const occupied = (state.board[slotIndex]?.player ?? null) !== null;
-  const inRange = Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < BOARD_SLOT_COUNT;
-  return { legal: inHand && !alreadyPlaced && !occupied && inRange };
+  // ── Board conversion helpers ─────────────────────────────
+
+  /** The confirmed-loop board shape over the current per-slot state. */
+  private toLoopBoard(state: RisingState): LoopBoard {
+    const cards: BoardCard[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const boardSlot = state.board[slot];
+      if (!boardSlot) continue;
+      if (boardSlot.player) {
+        const spirit = this.rosterById.get(boardSlot.player.spiritId);
+        if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot));
+      }
+      if (boardSlot.adversary) {
+        const adversary = this.adversaryById.get(boardSlot.adversary.adversaryId);
+        if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot));
+      }
+    }
+    return { cards };
+  }
+
+  /** Rebuild per-slot occupancy from a resolved/swept confirmed board. */
+  private fromLoopBoard(
+    board: LoopBoard,
+    current: readonly BoardSlot[],
+  ): readonly BoardSlot[] {
+    // Borrow the previous board's length; every slot starts empty on both
+    // sides, then the surviving cards repopulate it (swept/losing cards do
+    // not come back). Immutable: each slot is replaced, never mutated.
+    const slots: BoardSlot[] = current.map(() => ({ player: null, adversary: null }));
+    for (const card of board.cards) {
+      const base = slots[card.slotIndex];
+      if (!base) continue;
+      if (card.side === 'player') {
+        const spirit = this.rosterById.get(card.cardId);
+        if (spirit) {
+          slots[card.slotIndex] = {
+            ...base,
+            player: {
+              spiritId: spirit.id,
+              eraId: spirit.eraId,
+              year: spirit.dateRange.from,
+            },
+          };
+        }
+      } else {
+        const adversary = this.adversaryById.get(card.cardId);
+        if (adversary) {
+          slots[card.slotIndex] = {
+            ...base,
+            adversary: { adversaryId: adversary.id, eraId: adversary.eraId },
+          };
+        }
+      }
+    }
+    return slots;
+  }
 }

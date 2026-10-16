@@ -1,20 +1,21 @@
 /**
- * TheRisingRenderer -- renders the The Rising board: the draw deck, the hand,
- * the canonical timeline track, the adversary timeline, the Clouded recovery
- * pile and the HUD.
+ * TheRisingRenderer -- renders the The Rising board under the confirmed core
+ * loop (RISE-0MV75X0CS0059QL1).
+ *
+ * The scene paints:
+ *
+ *   - the HUD — the Rising clock and both victory-point totals (the retired
+ *     Memory/Insight economy is gone, AC4);
+ *   - the **shared 5-slot board** — each slot holds at most one player card and
+ *     one adversary card, rendered offset above/below the slot centre;
+ *   - the player's draw deck as a pile and the player's hand through the shared
+ *     `HandView`;
+ *   - the adversary's hand through a second `HandView` (the confirmed loop has
+ *     no per-side timeline).
  *
  * Positioning comes entirely from {@link TheRisingLayout} (resolved from the
- * SLL document). Card rows are rendered through the core-engine `HandView`
- * component, and the draw deck and recovery pile through `PileView` — there is
- * no bespoke hand/pile rendering or hard-coded pixel positioning here (AC4).
- *
- * The Spirit Row market is retired (RISE-0MV75X0CS0059QL1): the top band
- * shows the spirit draw deck as a pile, and cards travel deck → hand →
- * timeline.
- *
- * Spirit and adversary cards do not use the standard rank/suit model, so each
- * `HandView` is given a `renderCard` callback that paints a face. `HandView`
- * still owns layout, spacing, compression and selection raise.
+ * SLL document) — no hard-coded pixel positions. The old timeline/market
+ * bands, the Clouded pile and the conversation overlay are retired (AC4).
  *
  * @module src/scenes/TheRisingRenderer
  */
@@ -24,6 +25,8 @@ import { FONT_FAMILY, HandView, PileView } from '@ui';
 import type { Card } from '@card-system/Card';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
+import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
+import type { BoardSide } from '../TheRisingRules';
 import type { TheRisingLayout } from './TheRisingLayoutAdapter';
 import {
   RISING_SLOT_DEPTH,
@@ -46,6 +49,9 @@ export const RISING_CARD_H = 130;
 
 /** Horizontal gap between spirit cards in a row, in logical pixels. */
 export const RISING_CARD_GAP = 10;
+
+/** Vertical offset of a card from its board slot centre. */
+export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * 0.55;
 
 /** Era accent colours, keyed by era id (falls back to a neutral slate). */
 export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
@@ -70,9 +76,21 @@ export const RISING_ADVERSARY_BG = 0x2a1b1b;
 export const RISING_ADVERSARY_BORDER = 0x5c3b3b;
 
 /**
+ * Per-slot face-off feedback painted on a surviving (winning) board card after
+ * an end-of-board resolution (AC3).
+ */
+export interface BoardFaceOffMarker {
+  /** Whether this side won its slot's battle. */
+  readonly won: boolean;
+  /** The victory points this side gained from the slot. */
+  readonly gainedVp: number;
+  /** The board slot the battle took place at. */
+  readonly slotIndex: number;
+}
+
+/**
  * A `CardPile`-shaped model over a deck of spirit ids, so the core `PileView`
- * can render the draw deck and the Clouded recovery area without bespoke
- * sprite handling.
+ * can render the draw deck without bespoke sprite handling.
  */
 class SpiritPileModel {
   private spirits: readonly string[] = [];
@@ -94,6 +112,14 @@ class SpiritPileModel {
   }
 }
 
+/** A rendered card on the shared board. */
+interface BoardCardSprite {
+  readonly side: BoardSide;
+  readonly slotIndex: number;
+  readonly cardId: string;
+  readonly sprite: Phaser.GameObjects.Container;
+}
+
 /**
  * Renders the The Rising board and HUD.
  *
@@ -102,32 +128,24 @@ class SpiritPileModel {
  * in {@link destroy}.
  */
 export class TheRisingRenderer {
-  /** The spirit draw deck (pile of remaining cards). */
+  /** The player's spirit draw deck (pile of remaining cards). */
   public readonly drawDeckPile: PileView;
-  /** Cards held in hand (the starting hand plus drawn cards). */
+  /** Cards held in the player's hand (starting hand plus draws). */
   public readonly handView: HandView;
-  /** Placed spirits on the timeline, in slot order. */
-  public readonly timelineView: HandView;
-  /** Adversaries played to the adversary's own timeline, in slot order. */
-  public readonly adversaryView: HandView;
-  /** Clouded recovery pile. */
-  public readonly cloudedPile: PileView;
+  /** Cards held in the adversary's hand (cap {@link HAND_CAP}). */
+  public readonly adversaryHandView: HandView;
 
-  /** HUD: remaining / maximum Memory. */
-  public readonly memoryText: Phaser.GameObjects.Text;
   /** HUD: the player's victory-point total. */
   public readonly playerVpText: Phaser.GameObjects.Text;
   /** HUD: the Rising clock year. */
   public readonly clockText: Phaser.GameObjects.Text;
   /** HUD: the adversary's victory-point total. */
   public readonly adversaryVpText: Phaser.GameObjects.Text;
-  /** HUD: accumulated Insight versus the win target. */
-  public readonly insightText: Phaser.GameObjects.Text;
 
   /** Section labels for each band. */
   public readonly drawLabel: Phaser.GameObjects.Text;
-  public readonly adversaryLabel: Phaser.GameObjects.Text;
-  public readonly timelineLabel: Phaser.GameObjects.Text;
+  public readonly adversaryHandLabel: Phaser.GameObjects.Text;
+  public readonly boardLabel: Phaser.GameObjects.Text;
   public readonly handLabel: Phaser.GameObjects.Text;
 
   private readonly scene: Phaser.Scene;
@@ -135,15 +153,15 @@ export class TheRisingRenderer {
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
   private readonly drawDeckModel = new SpiritPileModel();
-  private readonly cloudedModel = new SpiritPileModel();
   /**
-   * Visible slot placeholders (canonical layout retired), in slot-index order.
+   * Visible board-slot placeholders, in slot-index order.
    *
-   * One card-sized outlined rectangle per roster slot (`0..slotCount-1`),
-   * kept in lock-step with the roster bounds. They sit behind the placed
-   * cards and advertise the free-placement drop targets.
+   * One card-sized outlined rectangle per shared-board slot, painted behind the
+   * two cards of each slot to advertise the free-placement targets.
    */
-  private timelineSlotRects: Phaser.GameObjects.Rectangle[] = [];
+  private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
+  /** Every rendered board card, per side/slot. */
+  private boardSprites: BoardCardSprite[] = [];
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
@@ -154,15 +172,13 @@ export class TheRisingRenderer {
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
 
     this.drawLabel = this.createBandLabel(layout.drawDeck.label, 'Draw Deck');
-    this.adversaryLabel = this.createBandLabel(layout.adversaryRow.label, 'Adversary');
-    this.timelineLabel = this.createBandLabel(layout.timeline.label, 'Timeline');
-    this.handLabel = this.createBandLabel(layout.hand.label, 'Hand');
+    this.adversaryHandLabel = this.createBandLabel(layout.adversaryHand.label, 'Adversary Hand');
+    this.boardLabel = this.createBandLabel(layout.board.label, 'Shared Board');
+    this.handLabel = this.createBandLabel(layout.hand.label, 'Your Hand');
 
-    this.memoryText = this.createHudText(layout.hud.memory, 'rising-memory');
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.clockText = this.createHudText(layout.hud.clock, 'rising-clock', 0.5);
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
-    this.insightText = this.createHudText(layout.hud.insight, 'rising-insight');
 
     this.drawDeckPile = new PileView(scene, {
       x: layout.drawDeck.center.x,
@@ -173,18 +189,12 @@ export class TheRisingRenderer {
     });
     this.drawDeckPile.setPile(this.drawDeckModel);
 
-    this.adversaryView = this.createRow('adversary', layout.adversaryRow);
-    this.timelineView = this.createRow('timeline', layout.timeline);
-    this.handView = this.createRow('hand', layout.hand);
-
-    this.cloudedPile = new PileView(scene, {
-      x: layout.cloudedPile.center.x,
-      y: layout.cloudedPile.center.y,
-      label: 'Clouded',
-      countColor: '#8899aa',
-      cardTextureFn: () => 'card_back',
-    });
-    this.cloudedPile.setPile(this.cloudedModel);
+    this.handView = this.createRow(layout.hand, (card) =>
+      this.renderSpiritFace('hand', card as unknown as Spirit),
+    );
+    this.adversaryHandView = this.createRow(layout.adversaryHand, (card) =>
+      this.renderAdversaryFace(card as unknown as Adversary),
+    );
 
     this.refreshAll();
   }
@@ -200,37 +210,53 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Return the rendered display object for a spirit in a named band, or
-   * `undefined` when the spirit is not currently rendered there.
-   *
-   * The display object is a `Container` whose `name` is
-   * `` `${zone}-spirit-${spiritId}` ``.
+   * Return the rendered display object for a spirit card in the hand, or on the
+   * shared board, or `undefined` when the spirit is not currently rendered there.
    */
   findSpiritSprite(
-    zone: 'hand' | 'timeline',
+    zone: 'hand' | 'board',
     spiritId: string,
   ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
-    const view = zone === 'hand' ? this.handView : this.timelineView;
-    const name = `${zone}-spirit-${spiritId}`;
-    return (view.getSprites() as Array<Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform>).find(
-      (sprite) => sprite.name === name,
+    if (zone === 'hand') {
+      const name = `hand-spirit-${spiritId}`;
+      return (
+        this.handView.getSprites() as Array<
+          Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
+        >
+      ).find((sprite) => sprite.name === name);
+    }
+    const entry = this.boardSprites.find(
+      (candidate) => candidate.cardId === spiritId && candidate.side === 'player',
     );
+    return entry?.sprite;
   }
 
   /**
-   * Return the rendered display object for an adversary on the adversary
-   * timeline, or `undefined` when it is not currently rendered there.
-   *
-   * The display object is a `Container` whose `name` is
-   * `` `adversary-${adversaryId}` ``.
+   * Return the rendered card at a shared-board slot for one side, or `undefined`
+   * when the slot is empty on that side (the confirmed-loop contract).
    */
-  findAdversarySprite(
-    adversaryId: string,
+  findBoardCard(
+    side: BoardSide,
+    slotIndex: number,
   ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
-    const name = `adversary-${adversaryId}`;
-    return (this.adversaryView.getSprites() as Array<
-      Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
-    >).find((sprite) => sprite.name === name);
+    const entry = this.boardSprites.find(
+      (candidate) => candidate.side === side && candidate.slotIndex === slotIndex,
+    );
+    return entry?.sprite;
+  }
+
+  /**
+   * The centres of the five shared board slots, in slot order.
+   *
+   * Exposed for tests and as the drop-target anchors for the turn controller's
+   * drag wiring.
+   */
+  boardSlots(): readonly { x: number; y: number }[] {
+    const centres: { x: number; y: number }[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      centres.push(this.boardSlotPosition(slot));
+    }
+    return centres;
   }
 
   // ── Construction helpers ────────────────────────────────
@@ -263,8 +289,8 @@ export class TheRisingRenderer {
   }
 
   private createRow(
-    zone: 'adversary' | 'timeline' | 'hand',
-    band: TheRisingLayout['drawDeck'],
+    band: TheRisingLayout['hand'],
+    renderCard: (card: Card) => Phaser.GameObjects.Container,
   ): HandView {
     return new HandView(this.scene, {
       baseX: band.center.x,
@@ -277,27 +303,24 @@ export class TheRisingRenderer {
       showLabels: false,
       clickEnabled: false,
       selectionEnabled: false,
-      renderCard:
-        zone === 'adversary'
-          ? (card) => this.renderAdversaryFace(card as unknown as Adversary)
-          : (card) => this.renderSpiritFace(zone, card as unknown as Spirit),
+      renderCard,
     });
   }
 
   /**
    * Paint a spirit card face as a self-contained container.
    *
-   * The container is positioned by `HandView`; its children are laid out
-   * relative to the card centre so no absolute screen positions are used. A
-   * strength band replaces nothing: the spirit's strength is shown so the
+   * The container is positioned by `HandView` (hand) or by the board slot
+   * placement (board); its children are laid out relative to the card centre so
+   * no absolute screen positions are used. A strength band is shown so the
    * player can judge face-offs.
    */
   private renderSpiritFace(
-    zone: 'hand' | 'timeline',
+    zone: 'hand' | 'board',
     spirit: Spirit,
   ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
-    container.setName(`${zone}-spirit-${spirit.id}`);
+    container.setName(`${zone === 'hand' ? 'hand' : 'board'}-spirit-${spirit.id}`);
 
     container.setInteractive(
       new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
@@ -369,8 +392,7 @@ export class TheRisingRenderer {
    *
    * Adversary cards share the spirit card's geometry but use a hostile crimson
    * palette and a strength band, so the player can tell the growing threat
-   * apart from their own spirits at a glance. The container is named
-   * `` `adversary-${id}` `` so {@link findAdversarySprite} can locate it.
+   * apart from their own spirits at a glance.
    */
   private renderAdversaryFace(adversary: Adversary): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
@@ -448,49 +470,21 @@ export class TheRisingRenderer {
     this.drawDeckModel.setSpirits(this.state.drawDeck);
     this.drawDeckPile.update();
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
-    this.adversaryView.setCards(
-      this.toCards(
-        this.state.board
-          .map((slot) => slot.adversary)
-          .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-          .map((entry) => this.adversaryById.get(entry.adversaryId))
-          .filter((adversary): adversary is Adversary => adversary !== undefined),
-      ),
+    this.adversaryHandView.setCards(
+      this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
     );
-    this.timelineView.setCards(
-      this.toCards(
-        this.state.board
-          .map((slot) => slot.player)
-          .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-          .map((entry) => this.rosterById.get(entry.spiritId))
-          .filter((spirit): spirit is Spirit => spirit !== undefined),
-      ),
-    );
-    this.rebuildTimelineSlots();
-
-    this.cloudedModel.setSpirits(this.state.cloudedSpiritIds);
-    this.cloudedPile.update();
-
+    this.rebuildBoard();
     this.refreshHud();
   }
 
   /**
-   * Repaint only the HUD counters (Memory, both victory-point totals, the
-   * clock and Insight) from the current state, without rebuilding the card
-   * rows.
-   *
-   * Used when a state change affects only the HUD (e.g. a victory-point award
-   * or the end-of-round clock advance) so an in-flight card animation is not
-   * destroyed by a full row rebuild.
+   * Repaint only the HUD counters (both victory-point totals and the clock)
+   * without rebuilding the card rows.
    */
   refreshHud(): void {
-    // Memory and Insight are retired by the confirmed core loop (AC2); their
-    // HUD labels are reworked in F9 and show a neutral placeholder meanwhile.
-    this.memoryText.setText('Memory —');
     this.playerVpText.setText(`Player VP ${this.state.playerVp}`);
     this.clockText.setText(`Rising Clock ${this.state.clock}`);
     this.adversaryVpText.setText(`Adversary VP ${this.state.adversaryVp}`);
-    this.insightText.setText('Insight —');
   }
 
   private resolveSpirits(ids: readonly string[]): Spirit[] {
@@ -499,33 +493,90 @@ export class TheRisingRenderer {
       .filter((spirit): spirit is Spirit => spirit !== undefined);
   }
 
-  // ── Timeline slot placeholders (free placement) ─────────
+  private resolveAdversaries(ids: readonly string[]): Adversary[] {
+    return ids
+      .map((id) => this.adversaryById.get(id))
+      .filter((adversary): adversary is Adversary => adversary !== undefined);
+  }
+
+  // ── Shared board (confirmed loop) ────────────────────────
 
   /**
-   * The visible slot placeholders (canonical layout retired), in slot-index
-   * order.
-   *
-   * Exposed for tests and for the turn controller's drag-highlight state. The
-   * array holds one rectangle per roster slot (`0..ROSTER.spirits.length-1`).
+   * The on-screen centre of board slot `slot` (between the two stacked cards).
    */
-  getTimelineSlots(): readonly Phaser.GameObjects.Rectangle[] {
-    return [...this.timelineSlotRects];
+  private boardSlotPosition(slot: number): { x: number; y: number } {
+    const left = this.layout.board.left.x;
+    const right = this.layout.board.right.x;
+    const span = Math.max(1, right - left);
+    const position = BOARD_SLOT_COUNT <= 1 ? 0.5 : (slot + 0.5) / BOARD_SLOT_COUNT;
+    return {
+      x: left + span * position,
+      y: this.layout.board.center.y,
+    };
   }
 
   /**
-   * Rebuild the visible slot placeholders.
-   *
-   * Free placement (RISE-0MV75X0CS0059QL1 Q2) makes every slot a legal target;
-   * one card-sized outlined rectangle is drawn per roster slot (the canonical
-   * layout is retired), spaced evenly across the timeline band. The sliders
-   * sit behind the placed cards and are never made interactive, so they cannot
-   * swallow input intended for a placed card.
+   * (Re)build the shared board: the five slot placeholders and both sides'
+   * cards, from `state.board` per-slot occupancy.
    */
-  rebuildTimelineSlots(): void {
-    this.clearTimelineSlots();
-    const count = ROSTER.spirits.length;
-    for (let slot = 0; slot < count; slot += 1) {
-      const position = this.timelineSlotPosition(count, slot);
+  private rebuildBoard(): void {
+    this.clearBoard();
+    this.rebuildBoardSlotRects();
+
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const centre = this.boardSlotPosition(slot);
+      const boardSlot = this.state.board[slot] ?? null;
+
+      const playerPlacement = boardSlot?.player ?? null;
+      if (playerPlacement) {
+        const spirit = this.rosterById.get(playerPlacement.spiritId);
+        if (spirit) {
+          const sprite = this.renderSpiritFace('board', spirit);
+          sprite.setPosition(centre.x, centre.y + RISING_BOARD_CARD_OFFSET);
+          sprite.setData('boardSide', 'player');
+          sprite.setData('boardSlot', slot);
+          sprite.setData('cardId', spirit.id);
+          this.scene.add.existing(sprite);
+          this.boardSprites.push({
+            side: 'player',
+            slotIndex: slot,
+            cardId: spirit.id,
+            sprite,
+          });
+        }
+      }
+
+      const adversaryPlacement = boardSlot?.adversary ?? null;
+      if (adversaryPlacement) {
+        const adversary = this.adversaryById.get(adversaryPlacement.adversaryId);
+        if (adversary) {
+          const sprite = this.renderAdversaryFace(adversary);
+          sprite.setPosition(centre.x, centre.y - RISING_BOARD_CARD_OFFSET);
+          sprite.setData('boardSide', 'adversary');
+          sprite.setData('boardSlot', slot);
+          sprite.setData('cardId', adversary.id);
+          this.scene.add.existing(sprite);
+          this.boardSprites.push({
+            side: 'adversary',
+            slotIndex: slot,
+            cardId: adversary.id,
+            sprite,
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Rebuild the visible board-slot placeholders (one per shared slot).
+   *
+   * The placeholders sit behind the two cards of each slot and are never made
+   * interactive, so they cannot swallow input intended for a card or a drop.
+   */
+  rebuildBoardSlotRects(): void {
+    this.clearBoardSlotRects();
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const position = this.boardSlotPosition(slot);
       const rect = this.scene.add.rectangle(
         position.x,
         position.y,
@@ -540,51 +591,59 @@ export class TheRisingRenderer {
         rounded.setRounded(RISING_SLOT_RADIUS);
       }
       rect.setDepth(RISING_SLOT_DEPTH);
-      rect.setName(`timeline-slot-${slot}`);
+      rect.setName(`board-slot-${slot}`);
       rect.setData('slotIndex', slot);
       rect.setData('validDrop', false);
-      this.timelineSlotRects.push(rect);
+      this.boardSlotRects.push(rect);
     }
   }
 
-  /** The on-screen position of slot `slot` within a `total`-slot band. */
-  private timelineSlotPosition(total: number, slot: number): { x: number; y: number } {
-    const left = this.layout.timeline.left.x;
-    const right = this.layout.timeline.right.x;
-    const span = Math.max(1, right - left);
-    const position = total <= 1 ? 0.5 : (slot + 0.5) / total;
-    return {
-      x: left + span * position,
-      y: this.layout.timeline.center.y,
-    };
+  /** The visible board-slot placeholders, in slot-index order. */
+  getBoardSlotRects(): readonly Phaser.GameObjects.Rectangle[] {
+    return [...this.boardSlotRects];
   }
 
   /**
-   * Highlight the slots that can legally accept the card being dragged and
-   * clear every other highlight.
-   *
-   * The change is applied instantly (no tween), so it respects the
-   * reduced-motion setting by construction. An empty list clears all
-   * highlights; {@link clearTimelineSlotHighlights} is the explicit form.
+   * Highlight the board slots that can legally accept the card being dragged
+   * and clear every other highlight.
    */
-  setTimelineSlotHighlights(validSlots: readonly number[]): void {
+  setBoardSlotHighlights(validSlots: readonly number[]): void {
     const valid = new Set(validSlots);
-    this.timelineSlotRects.forEach((rect, index) => {
+    this.boardSlotRects.forEach((rect, index) => {
       this.applySlotHighlight(rect, valid.has(index));
     });
   }
 
-  /** Clear every timeline slot highlight. */
-  clearTimelineSlotHighlights(): void {
-    this.setTimelineSlotHighlights([]);
+  /** Clear every board-slot highlight. */
+  clearBoardSlotHighlights(): void {
+    this.setBoardSlotHighlights([]);
   }
 
-  /** Destroy every slot placeholder (called before a rebuild and on destroy). */
-  clearTimelineSlots(): void {
-    for (const rect of this.timelineSlotRects) {
+  /**
+   * Paint the per-slot face-off marker on a surviving (winning) board card.
+   *
+   * Called after an end-of-board resolution repaints the board; the marker is
+   * readable from the card sprite via `getData('faceOff')` (AC3).
+   */
+  setBoardFaceOffMarker(side: BoardSide, slotIndex: number, marker: BoardFaceOffMarker): void {
+    const sprite = this.findBoardCard(side, slotIndex);
+    if (!sprite) return;
+    (sprite as Phaser.GameObjects.GameObject).setData?.('faceOff', marker);
+  }
+
+  private clearBoard(): void {
+    this.clearBoardSlotRects();
+    for (const entry of this.boardSprites) {
+      entry.sprite.destroy();
+    }
+    this.boardSprites = [];
+  }
+
+  private clearBoardSlotRects(): void {
+    for (const rect of this.boardSlotRects) {
       rect.destroy();
     }
-    this.timelineSlotRects = [];
+    this.boardSlotRects = [];
   }
 
   /** Apply (or remove) the valid-drop styling and data flag on one slot. */
@@ -618,20 +677,16 @@ export class TheRisingRenderer {
 
   /** Destroy every display object owned by the renderer. */
   destroy(): void {
-    this.clearTimelineSlots();
+    this.clearBoard();
     this.drawDeckPile.destroy();
     this.handView.destroy();
-    this.timelineView.destroy();
-    this.adversaryView.destroy();
-    this.cloudedPile.destroy();
-    this.memoryText.destroy();
+    this.adversaryHandView.destroy();
     this.playerVpText.destroy();
     this.clockText.destroy();
     this.adversaryVpText.destroy();
-    this.insightText.destroy();
     this.drawLabel.destroy();
-    this.adversaryLabel.destroy();
-    this.timelineLabel.destroy();
+    this.adversaryHandLabel.destroy();
+    this.boardLabel.destroy();
     this.handLabel.destroy();
   }
 }

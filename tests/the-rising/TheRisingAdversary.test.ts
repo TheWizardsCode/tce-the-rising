@@ -250,7 +250,7 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     expect(round.close).toBeNull();
   });
 
-  it('places and closes the round once the hand can fill the board', () => {
+  it('places the strongest hand card when the hand can fill the board', () => {
     // Hand of five already fills the five slots: the round places immediately.
     const state = adversarySession([], {
       adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
@@ -259,7 +259,11 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     expect(round.decision).toBe('place');
     expect(round.play.adversaryId).toBe('henry-ii');
     expect(round.play.slotIndex).toBe(0);
-    expect(round.close?.clock).not.toBeNull();
+    // The placement never scores on its own; the clock stays put until the
+    // board resolves (confirmed loop: no on-play face-off, no band advance).
+    expect(round.play.faceOff).toBeNull();
+    expect(round.close).toBeNull();
+    expect(round.state.clock).toBe(state.clock);
   });
 
   it('rejects a round when the adversary has no cards left at all', () => {

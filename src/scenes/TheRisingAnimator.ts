@@ -7,6 +7,12 @@
  * helpers snap to their destination and the reject feedback skips the shake —
  * but the illegal-move SFX still plays so feedback is never lost.
  *
+ * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
+ * dealing a drawn card into hand, placing a card onto a shared-board slot,
+ * per-slot face-off VP pops, the Rising clock advance, the death sweep of
+ * swept/losing cards, and the final game-result sting. The retired Insight
+ * pop is gone (the Memory/Insight economy is removed, AC4).
+ *
  * @module src/scenes/TheRisingAnimator
  */
 
@@ -17,6 +23,9 @@ import { THERISING_SFX_KEYS } from './TheRisingConstants';
 
 /** Duration (ms) of the deal/place animations. */
 export const RISING_ANIM_DURATION = 380;
+
+/** Duration (ms) of the death-sweep fade animation (confirmed loop AC4). */
+export const RISING_SWEEP_DURATION = 420;
 
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
@@ -34,11 +43,11 @@ export interface DealFromMarketOptions {
   readonly onComplete?: () => void;
 }
 
-/** Options for placing a spirit on the timeline. */
-export interface PlaceOnTimelineOptions {
+/** Options for placing a spirit on a shared-board slot. */
+export interface PlaceOnBoardOptions {
   /** The card display object to animate. */
   readonly target: RisingCardTarget;
-  /** Destination position (the timeline slot). */
+  /** Destination position (the board slot). */
   readonly destination: { x: number; y: number };
   /** Called once the place animation completes. */
   readonly onComplete?: () => void;
@@ -80,11 +89,11 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Animate a spirit snapping onto the timeline.
+   * Animate a hand card snapping onto its shared-board slot.
    *
    * Plays `sfx-card-swap` at the start of the placement motion.
    */
-  placeOnTimeline(options: PlaceOnTimelineOptions): Phaser.Tweens.Tween {
+  placeOnBoard(options: PlaceOnBoardOptions): Phaser.Tweens.Tween {
     const tween = placeCard({
       scene: this.scene,
       target: options.target,
@@ -100,7 +109,38 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Play rejection feedback for an illegal placement / unaffordable meet.
+   * Fade and shrink a card away — the death sweep of swept/losing cards and
+   * the end-of-board resolution.
+   *
+   * Plays no SFX (the phase's VP/clock pops are the audio); under reduced
+   * motion the card is hidden instantly.
+   */
+  sweepCard(
+    target: RisingCardTarget,
+    onComplete?: () => void,
+  ): void {
+    if (this.reducedMotion) {
+      // Not every display object implements the Alpha component; cast narrows
+      // to the optional alpha API so sprites/containers hide instantly under
+      // reduced motion (non-alpha targets are no-ops).
+      (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
+      onComplete?.();
+      return;
+    }
+    this.scene.tweens.add({
+      targets: target as unknown as object,
+      alpha: 0,
+      scale: 0.4,
+      duration: RISING_SWEEP_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        onComplete?.();
+      },
+    });
+  }
+
+  /**
+   * Play rejection feedback for an illegal placement.
    *
    * Uses the shared `shakeIllegalMove` helper (which plays `sfx-illegal-move`
    * itself) for Image/Sprite targets. Spirit cards are custom-rendered
@@ -159,31 +199,10 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Pop a `+N Insight` notification and play the shared score-reveal SFX.
-   *
-   * The popup uses the shared `popTextOrIcon` helper; the SFX is played
-   * explicitly (and exactly once) because that helper has no audio of its own.
-   * Under reduced motion the popup is skipped by the helper but the SFX still
-   * plays, so the award is never silent.
-   */
-  popInsight(amount: number, at?: { x: number; y: number }): void {
-    this.playSfx(THERISING_SFX_KEYS.INSIGHT_REVEAL);
-    if (!at) return;
-    void popTextOrIcon({
-      scene: this.scene,
-      x: at.x,
-      y: at.y,
-      label: `+${amount} Insight`,
-      reducedMotion: this.reducedMotion,
-      style: { color: '#88ff88' },
-    });
-  }
-
-  /**
    * Pop the advanced Rising Clock year and play the shared turn-change SFX.
    *
-   * As with {@link popInsight}, the SFX plays once regardless of reduced motion
-   * so the turn transition is always audible.
+   * The SFX plays once regardless of reduced motion so the turn transition is
+   * always audible.
    */
   popClockAdvance(year: number, at?: { x: number; y: number }): void {
     this.playSfx(THERISING_SFX_KEYS.TURN_CHANGE);

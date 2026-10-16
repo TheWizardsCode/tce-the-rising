@@ -19,8 +19,10 @@
  *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
- * - {@link ./TheRisingRules} — the end-of-board face-off resolution;
- * - {@link ./TheRisingClock} — the clock advance.
+ * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the end-of-board face-off
+ *   resolution (the only place conflicts are scored);
+ * - {@link ./TheRisingClock} — the death-date clock, advanced only when a
+ *   board resolves.
  *
  * Every function is deterministic: the same state and seed yield the same
  * turns.
@@ -31,7 +33,6 @@
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
-  ROSTER,
   type AdversaryDeck,
   type Roster,
 } from './TheRisingContent';
@@ -50,11 +51,8 @@ import {
   type ClockOptions,
 } from './TheRisingClock';
 import {
-  applyFaceOffOutcome,
-  resolveFaceOff,
   type FaceOffResolution,
 } from './TheRisingRules';
-
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions extends ClockOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -209,11 +207,13 @@ export interface AdversaryPlayResult {
 /**
  * Begin an adversary turn: play the next adversary card to a free board slot.
  *
- * Draws the front card from `state.adversaryHand` (or the deck when empty),
- * places it at the deterministic lowest free slot, and — when a player card
- * occupies that slot — resolves the face-off (the loser is removed and its
- * strength scored in VP). The turn leaves the state in the shared-board phase,
- * closed by {@link endAdversaryRound}.
+ * Commits the strongest hand card ({@link adversaryChoosePlacement}) to the
+ * lowest free board slot via the shared-board `adversary-play` transition.
+ * **No face-off resolves here** — the confirmed loop awards conflicts only
+ * at the end of the board ({@link ./TheRisingRules.resolveBoardFaceOffs}), so
+ * `faceOff` is always `null` and a placement never scores on its own. The
+ * turn leaves the state in the shared-board phase, closed by the caller once
+ * the board resolves.
  *
  * Pure: a rejected play (wrong phase, no cards) returns the original state
  * untouched with a structured {@link LegalityResult}.
@@ -237,7 +237,6 @@ export function beginAdversaryTurn(
 
   const { adversaryId, slotIndex } = choice;
   const deck = options.deck ?? ADVERSARIES;
-  const roster = options.roster ?? ROSTER;
 
   const placement: AdversaryPlacement = {
     adversaryId,
@@ -256,28 +255,16 @@ export function beginAdversaryTurn(
     };
   }
 
-  // Face-off: when a player card sits at the adversary's slot, the two battle;
-  // the adversary's own-play VP rule is retired, so VP comes only from the
-  // face-off (F8 AC4).
-  let next = played.state;
-  let faceOff: FaceOffResolution | null = null;
-  const playerCard = played.state.board[slotIndex]?.player;
-  if (playerCard) {
-    const spirit = roster.spirits.find((candidate) => candidate.id === playerCard.spiritId);
-    if (spirit) {
-      faceOff = resolveFaceOff(spirit, adversaryId, slotIndex, { roster, deck });
-      next = applyFaceOffOutcome(next, faceOff, placement, 'adversary-play');
-    }
-  }
-
+  // The adversary's own-play VP rule is retired (F8 AC4), and face-offs are
+  // reserved for the end-of-board resolution — a placement never scores here.
   return {
-    state: next,
+    state: played.state,
     result: legalAction(),
     adversaryId,
     slotIndex,
     adversaryVpGained: 0,
-    faceOff,
-    faceOffVpGained: faceOff ? faceOff.adversaryVp : 0,
+    faceOff: null,
+    faceOffVpGained: 0,
   };
 }
 
@@ -351,11 +338,13 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * Run one whole headless adversary turn with the F8 draw-or-play policy.
  *
  * When {@link adversaryDecision} says **draw**, the turn draws the front card
- * of the adversary's seeded deck into its hand (no clock advance). When it
- * says **place**, the adversary commits its strongest hand card to the
- * lowest free board slot (resolving any face-off), the round closes and the
- * clock advances. Convenience wrapper around {@link adversaryDraw} and
- * {@link beginAdversaryTurn}.
+ * of the adversary's seeded deck into its hand. When it says **place**, the
+ * adversary commits its strongest hand card to the lowest free board slot via
+ * {@link beginAdversaryTurn} (face-offs stay reserved for the end-of-board
+ * resolution, so a placement never scores on its own). **The clock never
+ * moves here** — the confirmed death-date clock advances only when a board
+ * resolves ({@link ./TheRisingClock.advanceClockToLatestWinning}), so
+ * `close` is always `null`.
  */
 export function playAdversaryRound(
   state: RisingState,
@@ -376,6 +365,5 @@ export function playAdversaryRound(
   if (!play.result.legal) {
     return { state, result: play.result, decision: 'place', draw: null, play, close: null };
   }
-  const close = endAdversaryRound(play.state, options);
-  return { state: close.state, result: close.result, decision: 'place', draw: null, play, close };
+  return { state: play.state, result: play.result, decision: 'place', draw: null, play, close: null };
 }

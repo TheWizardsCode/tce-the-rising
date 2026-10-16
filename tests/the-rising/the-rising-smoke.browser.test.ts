@@ -1,21 +1,23 @@
 /**
- * 1916: The Rising — browser smoke test (F4, AC6).
+ * 1916: The Rising — browser smoke test (F4/F9, confirmed loop).
  *
  * Boots {@link TheRisingScene} in a headless Phaser browser environment and
  * asserts that:
  *   - the scene shell boots and becomes active;
  *   - the draw deck renders as a pile and the hand renders spirit cards through
  *     the shared `HandView`;
- *   - the adversary row/timeline renders adversary cards through `HandView`;
- *   - the HUD (Memory, both victory-point totals, Rising Clock, Insight) is
- *     created, visible and repaints from the live state.
+ *   - the shared board and both hands render through the renderer, and
+ *     adversary cards placed on the board resolve through `findBoardCard`;
+ *   - the HUD (both victory-point totals, Rising Clock) is created, visible
+ *     and repaints from the live state; the retired Memory/Insight bands are
+ *     gone.
  *
  * These are behavioural assertions on the rendered scene, not source greps.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
-import { createInitialState, type RisingState } from '../../src/TheRisingState';
+import { BOARD_SLOT_COUNT, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 
 describe('TheRisingScene smoke', () => {
@@ -52,7 +54,6 @@ describe('TheRisingScene smoke', () => {
   it('boots the scene shell and resolves the SLL layout', async () => {
     const scene = await bootScene();
 
-    // The scene shell extends CardGameScene and integrates the layout adapter.
     expect(scene.boardRenderer).toBeTruthy();
     expect(scene.animator).toBeTruthy();
     expect(scene.risingState).toBeTruthy();
@@ -74,59 +75,57 @@ describe('TheRisingScene smoke', () => {
     // is positioned on-screen (not left at the (0, 0) origin).
     const first = handSprites[0] as Phaser.GameObjects.Container;
     expect(first).toBeTruthy();
-    expect(typeof first.x).toBe('number');
     expect(Number.isFinite(first.x)).toBe(true);
     expect(Number.isFinite(first.y)).toBe(true);
   });
 
-  it('shows a visible HUD with Memory, Rising Clock and Insight', async () => {
+  it('shows a visible HUD with both victory-point totals and the Rising Clock — no Memory/Insight bands', async () => {
     const scene = await bootScene();
 
-    const { memoryText, clockText, insightText } = scene.boardRenderer;
+    expect(scene.boardRenderer.playerVpText.visible).toBe(true);
+    expect(scene.boardRenderer.adversaryVpText.visible).toBe(true);
+    expect(scene.boardRenderer.clockText.visible).toBe(true);
 
-    expect(memoryText.visible).toBe(true);
-    expect(clockText.visible).toBe(true);
-    expect(insightText.visible).toBe(true);
+    expect(scene.boardRenderer.playerVpText.text).toContain('Player VP');
+    expect(scene.boardRenderer.adversaryVpText.text).toContain('Adversary VP');
+    expect(scene.boardRenderer.clockText.text).toContain('Rising Clock');
 
-    expect(memoryText.text).toContain('Memory');
-    expect(clockText.text).toContain('Rising Clock');
-    expect(insightText.text).toContain('Insight');
+    const retired = scene.boardRenderer as unknown as {
+      memoryText?: unknown;
+      insightText?: unknown;
+    };
+    expect(retired.memoryText).toBeUndefined();
+    expect(retired.insightText).toBeUndefined();
   });
 
-  it('renders adversary placements on the adversary timeline through the shared HandView', async () => {
+  it('renders adversary board placements through the shared renderer', async () => {
     const scene = await bootScene();
 
+    const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
+      player: null,
+      adversary:
+        index === 0
+          ? { adversaryId: 'strongbow', eraId: 'norman-lordship' }
+          : index === 2
+            ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
+            : null,
+    }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-adversary' }),
-      adversaryTimeline: [
-        { adversaryId: 'strongbow', eraId: 'norman-lordship', slotIndex: 0 },
-        { adversaryId: 'henry-ii', eraId: 'norman-lordship', slotIndex: 2 },
-      ],
+      board,
     };
     scene.risingState = state;
     scene.boardRenderer.setState(state);
     scene.boardRenderer.refreshAll();
 
-    const sprites = scene.boardRenderer.adversaryView.getSprites();
-    expect(sprites).toHaveLength(2);
-
-    const first = sprites[0] as Phaser.GameObjects.Container;
-    expect(first.name).toBe('adversary-strongbow');
-    expect(Number.isFinite(first.x)).toBe(true);
-    expect(Number.isFinite(first.y)).toBe(true);
-    expect(scene.boardRenderer.findAdversarySprite('strongbow')).toBe(first);
-    expect(scene.boardRenderer.findAdversarySprite('not-present')).toBeUndefined();
-  });
-
-  it('shows both victory-point totals in the HUD', async () => {
-    const scene = await bootScene();
-
-    const { playerVpText, adversaryVpText } = scene.boardRenderer;
-
-    expect(playerVpText.visible).toBe(true);
-    expect(adversaryVpText.visible).toBe(true);
-    expect(playerVpText.text).toContain('Player VP');
-    expect(adversaryVpText.text).toContain('Adversary VP');
+    const first = scene.boardRenderer.findBoardCard('adversary', 0) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(first).toBeTruthy();
+    expect(first!.name).toBe('adversary-strongbow');
+    expect(Number.isFinite(first!.x)).toBe(true);
+    expect(Number.isFinite(first!.y)).toBe(true);
+    expect(scene.boardRenderer.findBoardCard('adversary', 1)).toBeUndefined();
   });
 
   it('repaints both victory-point HUD totals from the live state', async () => {

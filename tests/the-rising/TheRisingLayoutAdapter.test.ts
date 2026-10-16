@@ -1,11 +1,13 @@
 /**
- * Unit tests for the The Rising SLL layout adapter (F4, AC1/AC2).
+ * Unit tests for the The Rising SLL layout adapter (F4, AC1/AC2, confirmed loop).
  *
  * These are pure tests: the layout engine and schema modules are Phaser-free,
  * so the adapter can be exercised in Node. They assert observable behaviour of
  * the public API — resolution of the shipped layout, fail-fast parsing and
  * sensible viewport-relative fallbacks — rather than re-implementing the SLL
- * maths.
+ * maths. The confirmed core loop removes the Memory/Insight HUD, the old
+ * timeline/market bands and the conversation overlay (AC4): the layout carries
+ * the HUD (clock/VP), the shared board, both draw decks and both hands.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,11 +15,12 @@ import {
   THE_RISING_VIEWPORT,
   createTheRisingLayout,
   parseTheRisingLayout,
-  resolveAdversaryRowAnchor,
+  resolveAdversaryHandAnchor,
+  resolveBoardAnchor,
   resolveHudAnchor,
   resolveHandAnchor,
   resolveDrawDeckAnchor,
-  resolveTimelineAnchor,
+  resolveAdversaryDeckAnchor,
   resolveAnchor,
   resolveZoneBounds,
 } from '../../src/scenes/TheRisingLayoutAdapter';
@@ -27,12 +30,19 @@ const VIEWPORT = { width: 1280, height: 720 };
 describe('TheRisingLayoutAdapter', () => {
   it('parses the shipped layout document', () => {
     expect(THE_RISING_LAYOUT.id).toBe('the-rising');
-    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('hud');
-    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('drawDeck');
-    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('adversaryRow');
-    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('timeline');
-    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('hand');
-    expect(Object.keys(THE_RISING_LAYOUT.zones)).toContain('conversationOverlay');
+    const zoneNames = Object.keys(THE_RISING_LAYOUT.zones);
+    expect(zoneNames).toContain('hud');
+    expect(zoneNames).toContain('board');
+    expect(zoneNames).toContain('drawDeck');
+    expect(zoneNames).toContain('adversaryHand');
+    expect(zoneNames).toContain('adversaryDeck');
+    expect(zoneNames).toContain('hand');
+    // Retired zones never ship (AC4): no conversation overlay, no
+    // timeline/adversary-row bands, no separate memory/insight anchors.
+    expect(zoneNames).not.toContain('conversationOverlay');
+    expect(zoneNames).not.toContain('timeline');
+    expect(zoneNames).not.toContain('adversaryRow');
+    expect(zoneNames).not.toContain('cloudedPile');
   });
 
   it('throws at parse time for an invalid layout document', () => {
@@ -41,52 +51,51 @@ describe('TheRisingLayoutAdapter', () => {
     );
   });
 
-  it('resolves the HUD anchors in viewport pixels', () => {
-    const memory = resolveHudAnchor('memory', VIEWPORT);
-    const clock = resolveHudAnchor('clock', VIEWPORT);
-
-    // The layout places Memory at x=0.13 and the clock at the horizontal centre.
-    expect(memory.x).toBeCloseTo(0.13 * 1280, 5);
-    expect(clock.x).toBeCloseTo(0.5 * 1280, 5);
-    expect(clock.x).toBeGreaterThan(memory.x);
-  });
-
-  it('resolves both victory-point HUD anchors between Memory and Insight', () => {
-    const memory = resolveHudAnchor('memory', VIEWPORT);
+  it('resolves the HUD anchors in viewport pixels with the clock at the centre', () => {
     const playerVp = resolveHudAnchor('playerVp', VIEWPORT);
     const clock = resolveHudAnchor('clock', VIEWPORT);
     const adversaryVp = resolveHudAnchor('adversaryVp', VIEWPORT);
-    const insight = resolveHudAnchor('insight', VIEWPORT);
 
-    // The scoreboard reads left → right: Memory, Player VP, clock, Adversary VP, Insight.
-    expect(memory.x).toBeLessThan(playerVp.x);
+    // The clock sits at the horizontal centre; Player VP left, Adversary VP right.
+    expect(clock.x).toBeCloseTo(0.5 * 1280, 5);
+    expect(playerVp.x).toBeLessThan(clock.x);
+    expect(adversaryVp.x).toBeGreaterThan(clock.x);
+  });
+
+  it('resolves the HUD scoreboard left → right: Player VP, clock, Adversary VP', () => {
+    const playerVp = resolveHudAnchor('playerVp', VIEWPORT);
+    const clock = resolveHudAnchor('clock', VIEWPORT);
+    const adversaryVp = resolveHudAnchor('adversaryVp', VIEWPORT);
     expect(playerVp.x).toBeLessThan(clock.x);
     expect(clock.x).toBeLessThan(adversaryVp.x);
-    expect(adversaryVp.x).toBeLessThan(insight.x);
-    for (const anchor of [playerVp, adversaryVp]) {
+    for (const anchor of [playerVp, adversaryVp, clock]) {
       expect(anchor.y).toBeGreaterThan(0);
       expect(anchor.y).toBeLessThan(VIEWPORT.height);
     }
   });
 
-  it('resolves the adversary row anchors with left < center < right', () => {
-    const left = resolveAdversaryRowAnchor('left', VIEWPORT);
-    const center = resolveAdversaryRowAnchor('center', VIEWPORT);
-    const right = resolveAdversaryRowAnchor('right', VIEWPORT);
-    expect(left.x).toBeLessThan(center.x);
-    expect(center.x).toBeLessThan(right.x);
-    expect(center.y).toBeGreaterThan(0);
-    expect(center.y).toBeLessThan(VIEWPORT.height);
-  });
-
   it('resolves the band anchors with left < center < right', () => {
-    for (const resolve of [resolveDrawDeckAnchor, resolveTimelineAnchor, resolveHandAnchor]) {
+    for (const resolve of [
+      resolveDrawDeckAnchor,
+      resolveAdversaryHandAnchor,
+      resolveHandAnchor,
+      resolveBoardAnchor,
+    ]) {
       const left = resolve('left', VIEWPORT);
       const center = resolve('center', VIEWPORT);
       const right = resolve('right', VIEWPORT);
       expect(left.x).toBeLessThan(center.x);
       expect(center.x).toBeLessThan(right.x);
+      expect(center.y).toBeGreaterThan(0);
+      expect(center.y).toBeLessThan(VIEWPORT.height);
     }
+  });
+
+  it('resolves both draw-deck piles', () => {
+    const player = resolveDrawDeckAnchor('center', VIEWPORT);
+    const adversary = resolveAdversaryDeckAnchor('center', VIEWPORT);
+    expect(player.x).toBeGreaterThan(0);
+    expect(adversary.x).toBeGreaterThan(player.x);
   });
 
   it('falls back to a viewport-relative point for an unknown zone', () => {
@@ -107,18 +116,23 @@ describe('TheRisingLayoutAdapter', () => {
 
     expect(layout.viewport).toEqual({ width: 1280, height: 720 });
 
-    for (const band of [layout.drawDeck, layout.timeline, layout.hand]) {
+    for (const band of [
+      layout.drawDeck,
+      layout.board,
+      layout.adversaryHand,
+      layout.hand,
+    ]) {
       expect(band.left.x).toBeLessThan(band.center.x);
       expect(band.center.x).toBeLessThan(band.right.x);
       expect(band.maxWidth).toBeGreaterThan(0);
       expect(band.maxWidth).toBeLessThanOrEqual(VIEWPORT.width);
     }
 
-    // The draw deck sits above the adversary row, which sits above the
-    // timeline, which sits above the hand.
-    expect(layout.drawDeck.center.y).toBeLessThan(layout.adversaryRow.center.y);
-    expect(layout.adversaryRow.center.y).toBeLessThan(layout.timeline.center.y);
-    expect(layout.timeline.center.y).toBeLessThan(layout.hand.center.y);
+    // Vertical order: HUD, then the adversary hand, then the shared board, then
+    // the player hand (with the draw deck beside it at the bottom).
+    expect(layout.adversaryHand.center.y).toBeLessThan(layout.board.center.y);
+    expect(layout.board.center.y).toBeLessThan(layout.hand.center.y);
+    expect(layout.hand.center.y).toBeLessThan(VIEWPORT.height);
   });
 
   it('honours a custom viewport when resolving the composite layout', () => {
@@ -127,34 +141,9 @@ describe('TheRisingLayoutAdapter', () => {
     expect(layout.viewport).toEqual(wide);
     // The clock anchor tracks the viewport centre.
     expect(layout.hud.clock.x).toBeCloseTo(wide.width / 2, 5);
+    // The board band tracks the viewport width.
+    expect(layout.board.left.x).toBeLessThan(layout.board.right.x);
     // The shipped canonical viewport is exported unchanged for callers.
     expect(THE_RISING_VIEWPORT).toEqual({ width: 1280, height: 720 });
-  });
-
-  it('resolves the conversation overlay content anchors top-to-bottom at the centre', () => {
-    const overlay = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT).conversationOverlay;
-    const anchors = [
-      overlay.title,
-      overlay.intro,
-      overlay.question,
-      overlay.testimony,
-      overlay.options,
-      overlay.insight,
-      overlay.confirm,
-      overlay.cancel,
-    ];
-    for (const anchor of anchors) {
-      expect(anchor.x).toBeCloseTo(VIEWPORT.width / 2, 5);
-      expect(anchor.y).toBeGreaterThan(0);
-      expect(anchor.y).toBeLessThan(VIEWPORT.height);
-    }
-    // The question view reads title → intro → options → cancel.
-    expect(overlay.title.y).toBeLessThan(overlay.intro.y);
-    expect(overlay.intro.y).toBeLessThan(overlay.options.y);
-    expect(overlay.options.y).toBeLessThan(overlay.cancel.y);
-    // The reveal view reads question → testimony → insight → confirm.
-    expect(overlay.question.y).toBeLessThan(overlay.testimony.y);
-    expect(overlay.testimony.y).toBeLessThan(overlay.insight.y);
-    expect(overlay.insight.y).toBeLessThan(overlay.confirm.y);
   });
 });

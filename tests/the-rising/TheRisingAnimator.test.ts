@@ -1,10 +1,11 @@
 /**
- * Unit tests for TheRisingAnimator (F4, AC5).
+ * Unit tests for TheRisingAnimator (F4, AC5, confirmed loop).
  *
  * The core movement helpers and the audio helpers are mocked so the animator's
  * own contract can be asserted in Node: it forwards reduced-motion, wires the
  * shared SFX keys, and provides a graceful reduced-motion reject path. These
- * are behavioural assertions on the public API, not source greps.
+ * are behavioural assertions on the public API, not source greps. The confirmed
+ * loop replaces the retired Insight pop with the death-sweep animation (AC4).
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
@@ -88,7 +89,7 @@ describe('TheRisingAnimator', () => {
       source: { x: 0, y: 0 },
       destination: { x: 1, y: 1 },
     });
-    animator.placeOnTimeline({
+    animator.placeOnBoard({
       target: {} as never,
       destination: { x: 2, y: 2 },
     });
@@ -162,35 +163,36 @@ describe('TheRisingAnimator', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  // ── AC1: Insight / clock / result feedback ──────────────
+  // ── AC3: sweep / clock / result feedback ────────────────
 
-  it('pops the Insight award through popTextOrIcon and plays the score-reveal SFX once', () => {
+  it('sweeps a card away with a fade tween (the death sweep)', () => {
     const scene = makeScene();
-    const soundManager = makeSoundManager();
-    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const target = { x: 0, y: 0, setAlpha: vi.fn(), setScale: vi.fn() } as never;
 
-    animator.popInsight(7, { x: 100, y: 200 });
+    animator.sweepCard(target, onComplete);
 
-    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
-    const options = mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>;
-    expect(options.x).toBe(100);
-    expect(options.y).toBe(200);
-    expect(options.label).toBe('+7 Insight');
-    // Exactly one sound per action (no double-play).
-    expect(soundManager.play).toHaveBeenCalledTimes(1);
-    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.INSIGHT_REVEAL);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const options = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
+    expect(options).toMatchObject({ alpha: 0, scale: 0.4 });
+    const tweenOptions = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    tweenOptions.onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('still plays the Insight SFX under reduced motion (feedback is never lost)', () => {
+  it('hides the swept card instantly under reduced motion', () => {
     const scene = makeScene();
-    const soundManager = makeSoundManager();
-    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const animator = new TheRisingAnimator(scene as never, null);
     animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const target = { x: 0, y: 0, setAlpha: vi.fn(), setScale: vi.fn() };
 
-    animator.popInsight(3, { x: 1, y: 2 });
+    animator.sweepCard(target as never, onComplete);
 
-    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.INSIGHT_REVEAL);
-    expect((mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(true);
+    expect(target.setAlpha).toHaveBeenCalledWith(0);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
   it('pops the clock advance and plays the turn-change SFX once', () => {

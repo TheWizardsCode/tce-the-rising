@@ -3,11 +3,10 @@
  * game-specific anchor points and band bounds.
  *
  * The SLL document (`src/layouts/rising.layout.json`) is the single source of
- * truth for every UI position in the game: the HUD (Memory, both victory-point
- * totals, the Rising clock and Insight), the draw deck, the adversary
- * row/timeline, the player timeline track, the hand and the conversation
- * overlay placeholder. Nothing in the scene/renderer layer hard-codes pixel
- * positions.
+ * truth for every UI position in the game: the HUD (both victory-point totals
+ * and the Rising clock), the adversary draw deck and hand, the shared 5-slot
+ * board, the player draw deck and the player hand. Nothing in the scene/
+ * renderer layer hard-codes pixel positions.
  *
  * The document is parsed and validated **at module load**; an invalid layout
  * throws immediately (fail-fast), so a broken layout can never reach a scene.
@@ -66,50 +65,37 @@ export const THE_RISING_LAYOUT: ScreenLayoutDocument = parseTheRisingLayout(risi
 const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoint>>>> = {
   hud: {
     left: { x: 0.02, y: 0.05 },
-    memory: { x: 0.13, y: 0.05 },
     playerVp: { x: 0.28, y: 0.05 },
     clock: { x: 0.5, y: 0.05 },
-    adversaryVp: { x: 0.66, y: 0.05 },
-    insight: { x: 0.85, y: 0.05 },
+    adversaryVp: { x: 0.68, y: 0.05 },
     right: { x: 0.98, y: 0.05 },
   },
+  adversaryDeck: {
+    center: { x: 0.915, y: 0.18 },
+  },
+  adversaryHand: {
+    label: { x: 0.06, y: 0.115 },
+    left: { x: 0.12, y: 0.18 },
+    center: { x: 0.5, y: 0.18 },
+    right: { x: 0.88, y: 0.18 },
+  },
+  board: {
+    label: { x: 0.06, y: 0.315 },
+    left: { x: 0.1, y: 0.44 },
+    center: { x: 0.5, y: 0.44 },
+    right: { x: 0.9, y: 0.44 },
+  },
   drawDeck: {
-    label: { x: 0.06, y: 0.095 },
-    left: { x: 0.1, y: 0.2 },
-    center: { x: 0.5, y: 0.2 },
-    right: { x: 0.9, y: 0.2 },
-  },
-  adversaryRow: {
-    label: { x: 0.06, y: 0.295 },
-    left: { x: 0.1, y: 0.4 },
-    center: { x: 0.5, y: 0.4 },
-    right: { x: 0.9, y: 0.4 },
-  },
-  timeline: {
-    label: { x: 0.06, y: 0.495 },
-    left: { x: 0.1, y: 0.6 },
-    center: { x: 0.5, y: 0.6 },
-    right: { x: 0.9, y: 0.6 },
+    label: { x: 0.08, y: 0.635 },
+    left: { x: 0.03, y: 0.8 },
+    center: { x: 0.08, y: 0.8 },
+    right: { x: 0.13, y: 0.8 },
   },
   hand: {
-    label: { x: 0.06, y: 0.715 },
-    left: { x: 0.1, y: 0.82 },
-    center: { x: 0.5, y: 0.82 },
-    right: { x: 0.9, y: 0.82 },
-  },
-  cloudedPile: {
-    center: { x: 0.905, y: 0.8 },
-  },
-  conversationOverlay: {
-    center: { x: 0.5, y: 0.5 },
-    title: { x: 0.5, y: 0.31 },
-    intro: { x: 0.5, y: 0.37 },
-    options: { x: 0.5, y: 0.46 },
-    question: { x: 0.5, y: 0.36 },
-    testimony: { x: 0.5, y: 0.44 },
-    insight: { x: 0.5, y: 0.6 },
-    confirm: { x: 0.5, y: 0.66 },
-    cancel: { x: 0.5, y: 0.7 },
+    label: { x: 0.2, y: 0.635 },
+    left: { x: 0.2, y: 0.8 },
+    center: { x: 0.58, y: 0.8 },
+    right: { x: 0.96, y: 0.8 },
   },
 };
 
@@ -170,15 +156,15 @@ export function resolveZoneBounds(
 
 // ── Named anchor helpers (AC2) ──────────────────────────────
 
-/** Resolve an anchor in the HUD zone (default: `memory`). */
+/** Resolve an anchor in the HUD zone (default: `playerVp`). */
 export function resolveHudAnchor(
-  anchor: string = 'memory',
+  anchor: string = 'playerVp',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
   return resolveAnchor('hud', anchor, viewport);
 }
 
-/** Resolve an anchor in the draw deck zone (default: `center`). */
+/** Resolve an anchor in the player draw deck zone (default: `center`). */
 export function resolveDrawDeckAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
@@ -186,20 +172,28 @@ export function resolveDrawDeckAnchor(
   return resolveAnchor('drawDeck', anchor, viewport);
 }
 
-/** Resolve an anchor in the adversary row/timeline zone (default: `center`). */
-export function resolveAdversaryRowAnchor(
+/** Resolve an anchor in the adversary draw deck zone (default: `center`). */
+export function resolveAdversaryDeckAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
-  return resolveAnchor('adversaryRow', anchor, viewport);
+  return resolveAnchor('adversaryDeck', anchor, viewport);
 }
 
-/** Resolve an anchor in the timeline track zone (default: `center`). */
-export function resolveTimelineAnchor(
+/** Resolve an anchor in the adversary hand zone (default: `center`). */
+export function resolveAdversaryHandAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
-  return resolveAnchor('timeline', anchor, viewport);
+  return resolveAnchor('adversaryHand', anchor, viewport);
+}
+
+/** Resolve an anchor in the shared board zone (default: `center`). */
+export function resolveBoardAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('board', anchor, viewport);
 }
 
 /** Resolve an anchor in the hand zone (default: `center`). */
@@ -210,25 +204,9 @@ export function resolveHandAnchor(
   return resolveAnchor('hand', anchor, viewport);
 }
 
-/** Resolve an anchor in the Clouded recovery pile zone (default: `center`). */
-export function resolveCloudedPileAnchor(
-  anchor: string = 'center',
-  viewport: RisingViewport = THE_RISING_VIEWPORT,
-): PixelPoint {
-  return resolveAnchor('cloudedPile', anchor, viewport);
-}
-
-/** Resolve an anchor in the conversation overlay placeholder zone (default: `center`). */
-export function resolveConversationOverlayAnchor(
-  anchor: string = 'center',
-  viewport: RisingViewport = THE_RISING_VIEWPORT,
-): PixelPoint {
-  return resolveAnchor('conversationOverlay', anchor, viewport);
-}
-
 // ── Composite layout ────────────────────────────────────────
 
-/** A horizontal band (market row, timeline or hand) with its bounds. */
+/** A horizontal band (board, hand or adversary hand) with its bounds. */
 export interface RisingBandLayout {
   readonly center: PixelPoint;
   readonly left: PixelPoint;
@@ -244,32 +222,19 @@ export interface TheRisingLayout {
   readonly viewport: RisingViewport;
   readonly hud: {
     readonly left: PixelPoint;
-    readonly memory: PixelPoint;
     readonly playerVp: PixelPoint;
     readonly clock: PixelPoint;
     readonly adversaryVp: PixelPoint;
-    readonly insight: PixelPoint;
     readonly right: PixelPoint;
   };
-  readonly drawDeck: RisingBandLayout;
-  readonly adversaryRow: RisingBandLayout;
-  readonly timeline: RisingBandLayout;
-  readonly hand: RisingBandLayout;
-  readonly cloudedPile: {
+  readonly adversaryDeck: {
     readonly center: PixelPoint;
     readonly bounds: PixelRect;
   };
-  readonly conversationOverlay: {
-    readonly center: PixelPoint;
-    readonly title: PixelPoint;
-    readonly intro: PixelPoint;
-    readonly options: PixelPoint;
-    readonly question: PixelPoint;
-    readonly testimony: PixelPoint;
-    readonly insight: PixelPoint;
-    readonly confirm: PixelPoint;
-    readonly cancel: PixelPoint;
-  };
+  readonly adversaryHand: RisingBandLayout;
+  readonly board: RisingBandLayout;
+  readonly drawDeck: RisingBandLayout;
+  readonly hand: RisingBandLayout;
 }
 
 function bandMaxWidth(bounds: PixelRect, viewport: RisingViewport): number {
@@ -307,31 +272,18 @@ export function createTheRisingLayout(
     viewport: { width: viewport.width, height: viewport.height },
     hud: {
       left: resolveAnchor('hud', 'left', viewport, layout),
-      memory: resolveAnchor('hud', 'memory', viewport, layout),
       playerVp: resolveAnchor('hud', 'playerVp', viewport, layout),
       clock: resolveAnchor('hud', 'clock', viewport, layout),
       adversaryVp: resolveAnchor('hud', 'adversaryVp', viewport, layout),
-      insight: resolveAnchor('hud', 'insight', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
     },
+    adversaryDeck: {
+      center: resolveAnchor('adversaryDeck', 'center', viewport, layout),
+      bounds: resolveZoneBounds('adversaryDeck', viewport, layout),
+    },
+    adversaryHand: buildBand('adversaryHand', viewport, layout),
+    board: buildBand('board', viewport, layout),
     drawDeck: buildBand('drawDeck', viewport, layout),
-    adversaryRow: buildBand('adversaryRow', viewport, layout),
-    timeline: buildBand('timeline', viewport, layout),
     hand: buildBand('hand', viewport, layout),
-    cloudedPile: {
-      center: resolveAnchor('cloudedPile', 'center', viewport, layout),
-      bounds: resolveZoneBounds('cloudedPile', viewport, layout),
-    },
-    conversationOverlay: {
-      center: resolveAnchor('conversationOverlay', 'center', viewport, layout),
-      title: resolveAnchor('conversationOverlay', 'title', viewport, layout),
-      intro: resolveAnchor('conversationOverlay', 'intro', viewport, layout),
-      options: resolveAnchor('conversationOverlay', 'options', viewport, layout),
-      question: resolveAnchor('conversationOverlay', 'question', viewport, layout),
-      testimony: resolveAnchor('conversationOverlay', 'testimony', viewport, layout),
-      insight: resolveAnchor('conversationOverlay', 'insight', viewport, layout),
-      confirm: resolveAnchor('conversationOverlay', 'confirm', viewport, layout),
-      cancel: resolveAnchor('conversationOverlay', 'cancel', viewport, layout),
-    },
   };
 }

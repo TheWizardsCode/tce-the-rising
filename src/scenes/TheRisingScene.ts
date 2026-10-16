@@ -29,7 +29,7 @@ import {
 import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
-import { GAME_H, GAME_W } from '@ui/constants';
+import { FONT_FAMILY, GAME_H, GAME_W } from '@ui/constants';
 import {
   TheRisingRenderer,
 } from './TheRisingRenderer';
@@ -105,11 +105,10 @@ export class TheRisingScene extends CardGameScene {
   /** The shared save/load store backing end-of-turn checkpoints. */
   public saveStore!: SaveLoadStore;
   /**
-   * Live modal-overlay objects (conversation dialogue), following the shared
-   * AGENTS.md overlay convention. The overlay module pushes its objects here
-   * and resets the array on dismiss.
+   * The game-over modal, or `null` while the match is still in progress
+   * (AC3). Created and shown by {@link handleGameOver}.
    */
-  public overlayObjects: Phaser.GameObjects.GameObject[] = [];
+  public gameOverOverlay: Phaser.GameObjects.Container | null = null;
   /** Whether {@link startSession} has built the current session's objects. */
   private sessionStarted = false;
 
@@ -229,8 +228,8 @@ export class TheRisingScene extends CardGameScene {
     this.animator = new TheRisingAnimator(this, this.soundManager);
     this.animator.reducedMotion = this.resolveReducedMotion();
 
-    // Interactive layer: market/hand/timeline clicks, drag-and-drop and the
-    // placement undo/redo history (F5).
+    // Interactive layer: draw/board/hand clicks, drag-and-drop and the
+    // placement undo/redo history.
     this.turnController = new TheRisingTurnController({
       scene: this,
       renderer: this.boardRenderer,
@@ -243,8 +242,11 @@ export class TheRisingScene extends CardGameScene {
         this.autosaveSettledSession();
         this.emitStateSettled(turn, 'playing');
       },
-      onSpiritTurnSettled: () => this.autoStartAdversaryTurn(),
-      onGameEnd: () => this.clearFinishedCheckpoint(),
+      onSpiritTurnSettled: () => this.startAdversaryTurn(),
+      onRoundCompleted: () => this.autosaveSettledSession(),
+      onGameEnd: (state) => {
+        this.handleGameOver(state);
+      },
     });
     this.turnController.attach();
 
@@ -306,7 +308,7 @@ export class TheRisingScene extends CardGameScene {
     } catch {
       // The renderer may be partially constructed if a build failed.
     }
-    this.overlayObjects = [];
+    this.dismissGameOverOverlay();
     this.sessionStarted = false;
   }
 
@@ -326,7 +328,7 @@ export class TheRisingScene extends CardGameScene {
         // The renderer may be partially constructed if create() failed.
       }
     }
-    this.overlayObjects = [];
+    this.dismissGameOverOverlay();
     this.shutdownBase();
   }
 
@@ -342,18 +344,73 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * The round loop: after a spirit turn settles to `idle`, the adversary
-   * automatically plays its next card and awaits the player's response.
+   * The round loop: after a player action settles, the adversary draws or
+   * places under the same cap (deterministic policy) and the round continues
+   * until a board resolves.
    *
-   * Skipped in replay mode and when the adversary deck is exhausted. The
-   * auto-start is idempotent — `startAdversaryTurn` is only legal from the
-   * `idle` phase, so a repeated call leaves the active round untouched.
+   * Skipped in replay mode and when the adversary side is out of cards. The
+   * auto-start is idempotent — a resolution settles the board first.
    */
-  private autoStartAdversaryTurn(): void {
+  private startAdversaryTurn(): void {
     if (this.replayMode) return;
     const state = this.risingState;
-    if (state.phase !== 'idle' || state.adversaryDeck.length === 0) return;
+    if (state.gameOver) return;
+    if (state.adversaryDeck.length === 0 && state.adversaryHand.length === 0) return;
     this.turnController.startAdversaryTurn();
+  }
+
+  /**
+   * Show the game-over modal and clear the finished session's checkpoint
+   * (AC3/AC4).
+   *
+   * The modal is a HUD-parented container: a semi-transparent backdrop, the
+   * result (win/lose) and the final VP totals. Fired by the turn controller's
+   * game-end finalisation, after the end-of-round autosave, so a finished game
+   * is never re-saved after being cleared. Skipped in replay mode, which must
+   * neither load nor clear the player's checkpoint.
+   */
+  private handleGameOver(state: RisingState): void {
+    this.dismissGameOverOverlay();
+    const won = state.playerVp >= state.adversaryVp;
+    const container = this.add.container(0, 0).setDepth(2000);
+    const backdrop = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x0a0d14, 0.78).setOrigin(0.5, 0.5);
+    container.add(backdrop);
+    const title = this.add
+      .text(0, -60, won ? 'Victory' : 'Defeat', {
+        fontSize: '44px',
+        fontStyle: 'bold',
+        color: won ? '#88ff88' : '#ff8888',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0.5);
+    container.add(title);
+    const detail = this.add
+      .text(0, 20, `The Rising reaches ${state.clock}.`, {
+        fontSize: '18px',
+        color: '#e8e2d0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0.5);
+    container.add(detail);
+    const totals = this.add
+      .text(0, 70, `Player ${state.playerVp} VP — Adversary ${state.adversaryVp} VP`, {
+        fontSize: '18px',
+        fontStyle: 'bold',
+        color: '#b9a97f',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0.5);
+    container.add(totals);
+    this.gameOverOverlay = container;
+    this.gameOverOverlay.setVisible(true);
+    this.clearFinishedCheckpoint();
+  }
+
+  /** Destroy the game-over modal, if any (a new session or shutdown). */
+  private dismissGameOverOverlay(): void {
+    if (!this.gameOverOverlay) return;
+    this.gameOverOverlay.destroy();
+    this.gameOverOverlay = null;
   }
 
   /**

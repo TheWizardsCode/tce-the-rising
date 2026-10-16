@@ -83,14 +83,15 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
     expect(drawn.drawn).toBe(EARLIEST);
     expect(drawn.state.hand).toContain(EARLIEST);
 
-    // The adversary round plays onto the shared board and advances the clock.
+    // The adversary turn places onto the shared board without a face-off or
+    // a clock advance — conflicts and the clock resolve only at board end.
     const round = playAdversaryRound(drawn.state);
     expect(round.result.legal).toBe(true);
     expect(round.play.adversaryId).toBe('henry-ii');
     expect(round.play.slotIndex).not.toBeNull();
-    expect(round.close?.clock).not.toBeNull();
-    expect(round.state.clock).toBe(initial.clock + round.close!.clock!.step);
-    expect(round.state.clock).toBeGreaterThan(initial.clock);
+    expect(round.play.faceOff).toBeNull();
+    expect(round.close).toBeNull();
+    expect(round.state.clock).toBe(initial.clock);
   });
 
   it('plays a hand card onto a free board slot, then the round closes', () => {
@@ -110,7 +111,9 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
 
     const round = playAdversaryRound(placed.state);
     expect(round.result.legal).toBe(true);
-    expect(round.close?.clock?.advanced).toBe(true);
+    // No band clock advance: the death-date clock moves when a board resolves.
+    expect(round.close).toBeNull();
+    expect(round.state.clock).toBe(placed.state.clock);
   });
 
   it('fills the board and reaches board resolution (face-offs resolve there)', () => {

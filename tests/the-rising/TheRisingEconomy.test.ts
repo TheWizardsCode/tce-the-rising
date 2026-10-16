@@ -94,7 +94,7 @@ describe('TheRisingAdversary — one deterministic play per round (AC1/AC2)', ()
     expect(round.result.legal).toBe(true);
     expect(round.play.adversaryId).toBe('henry-ii');
     expect(round.play.slotIndex).not.toBeNull();
-    expect(round.close?.clock).not.toBeNull();
+    expect(round.close).toBeNull();
     // The adversary played onto the shared board.
     expect(round.state.board.some((slot) => slot.adversary?.adversaryId === 'henry-ii')).toBe(true);
   });

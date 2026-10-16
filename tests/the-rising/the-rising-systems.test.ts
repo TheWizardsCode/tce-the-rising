@@ -502,22 +502,23 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     };
   }
 
-  it('drives a full round: adversary plays to the lowest free slot and advances the clock once', () => {
+  it('drives a full turn: adversary places from hand; face-offs and the clock stay at board resolution', () => {
     const round = playAdversaryRound(adversarySession());
 
     expect(round.result.legal).toBe(true);
     expect(round.play.adversaryId).toBe(ADVERSARY.id);
     expect(round.play.slotIndex).toBe(0);
-    // The own-play VP rule is retired; adversary VP comes only from face-offs.
+    // The own-play VP rule is retired; adversary VP comes only from won slots.
     expect(round.play.adversaryVpGained).toBe(0);
     expect(round.state.adversaryVp).toBe(0);
     // The adversary card sits on the shared board.
     expect(round.state.board[0]?.adversary?.adversaryId).toBe(ADVERSARY.id);
-    // The round closes with a single clock advance.
+    // The turn opened once, but no face-off fired and the clock never moves
+    // here — both belong to the end-of-board resolution (confirmed loop).
     expect(round.state.turn).toBe(1);
-    expect(round.close?.clock).not.toBeNull();
-    expect(round.state.clock).toBe(RISING_START_YEAR + DEFAULT_CLOCK_BAND_YEARS);
-    expect(round.close?.clock?.advanced).toBe(true);
+    expect(round.play.faceOff).toBeNull();
+    expect(round.close).toBeNull();
+    expect(round.state.clock).toBe(RISING_START_YEAR);
   });
 
   it('plays to the next free slot when the lowest is occupied', () => {
@@ -619,7 +620,9 @@ describe('The Rising — transcript vocabulary', () => {
 
     const events = recorder.getTranscript().events.map((event) => event.type);
     expect(events).toContain('adversary-played');
-    expect(events).toContain('clock-advanced');
+    // The clock advances only when a board resolves — never on an adversary
+    // placement (confirmed death-date clock; F9 scene wires the resolution).
+    expect(events).not.toContain('clock-advanced');
   });
 
   it('records the victory-point race result when finalizing', () => {
