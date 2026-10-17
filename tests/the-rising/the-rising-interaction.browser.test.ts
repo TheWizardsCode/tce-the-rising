@@ -34,6 +34,8 @@ import {
 } from '../../src/TheRisingState';
 import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
+import { resolveBoardFaceOffs, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
 
 const EARLIEST = 'diarmait-mac-murchada';
@@ -452,6 +454,65 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     renderer.clearFaceOffIndications();
     expect(renderer.getFaceOffIndications().size).toBe(0);
     expect(view.container.active).toBe(false);
+  });
+
+  it('AC1 — the painted indication mirrors the pure resolveBoardFaceOffs data (totals incl. +1 bonus, winner, +N VP)', async () => {
+    const scene = await bootScene();
+    const state = setBoardState(scene);
+    // Drive the renderer from the pure rules output, exactly as the
+    // controller does — the renderer only presents the resolution data.
+    const resolution = resolveBoardFaceOffs(stateBoardToLoopBoard(state));
+    const renderer = scene.boardRenderer as unknown as {
+      showFaceOffIndication(battle: SlotFaceOff): {
+        slotIndex: number;
+        container: Phaser.GameObjects.Container;
+        playerStrength: Phaser.GameObjects.Text;
+        adversaryStrength: Phaser.GameObjects.Text;
+        vpBadge: Phaser.GameObjects.Text;
+      } | undefined;
+      clearFaceOffIndications(): void;
+    };
+
+    const battle = resolution.faceOffs.find((b) => b.slotIndex === 1);
+    expect(battle).toBeDefined();
+    if (!battle) return;
+    const view = renderer.showFaceOffIndication(battle);
+    expect(view).toBeDefined();
+    if (!view) return;
+
+    // The painted text is the pure per-slot total (base + chronological +1).
+    expect(view.playerStrength.text).toBe(`${battle.playerTotal}`);
+    expect(view.adversaryStrength.text).toBe(`${battle.adversaryTotal}`);
+    // The `+N VP` badge is the winning side's award from the resolution data.
+    const expectedVp = battle.winner === 'player' ? battle.playerVp : battle.adversaryVp;
+    expect(view.vpBadge.text).toBe(`+${expectedVp} VP`);
+    // The container exposes the compatible faceOff data marker (AC3).
+    const marker = view.container.getData('faceOff') as { won: boolean; gainedVp: number };
+    expect(marker.won).toBe(true);
+    expect(marker.gainedVp).toBe(expectedVp);
+    renderer.clearFaceOffIndications();
+  });
+
+  it('AC4 — the three SFX keys are reserved with the sfx- convention and route through SoundManager paths (animator unit-tested)', async () => {
+    // Reserved keys follow the shared convention (no game namespace).
+    expect(THERISING_SFX_KEYS.FACE_OFF_REVEAL).toBe('sfx-face-off-reveal');
+    expect(THERISING_SFX_KEYS.FLOAT_IN_WHOOSH).toBe('sfx-float-in-whoosh');
+    expect(THERISING_SFX_KEYS.LAND_TICK).toBe('sfx-land-tick');
+    for (const key of Object.values(THERISING_SFX_KEYS)) {
+      expect(key).toMatch(/^sfx-/);
+    }
+    // The animator unit suite asserts the three beats play through
+    // SoundManager/safePlaySound in order (reveal → whoosh → tick); here we
+    // assert the resolution actually invokes the sequenced SFX method on the
+    // live animator (which resolves through safePlaySound/Scene.sound).
+    const scene = await bootScene();
+    const playSpy = vi.spyOn(scene.animator, 'playFaceOffSfxSequence');
+    setBoardState(scene);
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    playSpy.mockRestore();
   });
 
   it('AC3 — resolving the board leaves no face-off indication sprites behind after the presentation (AC5)', async () => {
