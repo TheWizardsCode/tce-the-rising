@@ -47,6 +47,13 @@ import { illegalAction, legalAction } from '@rule-engine';
  * economy it tuned no longer exists. Legacy v3 payloads are a clean break —
  * there is no migration hook — and fail the structural guard rather than
  * loading silently.
+ *
+ * The `grace` phase added by the side-full end-of-round trigger
+ * (RISE-0MVCG55LR0095AJJ) is an **additive** union extension — no version
+ * bump (`4` stays): the structural guard accepts each phase member
+ * independently, so existing v4 payloads without `grace` still load
+ * unchanged. A v5 clean break is only a fallback if the guard could not
+ * express the additive extension.
  */
 export const RISING_STATE_VERSION = 4;
 

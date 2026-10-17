@@ -796,3 +796,78 @@ describe('TheRisingState — grace phase is placement-only (AC2)', () => {
     expect(triggered.state.hand).toEqual([]);
   });
 });
+
+// ── Grace purity + serialisation (AC5/AC7) ──
+//
+// Parent RISE-0MVCG55LR0095AJJ: grace transitions are pure and deterministic
+// (AC5) and round-trip through `serializeRisingState`/`deserializeRisingState`
+// with the structural guard accepting the phase and restoring every field
+// exactly (AC7). The phase value is an additive union extension: existing v4
+// payloads without `grace` still load unchanged (no version bump).
+
+describe('TheRisingState — grace purity and serialisation (AC5/AC7)', () => {
+  it('is pure and deterministic: a grace transition never mutates the input state (AC5)', () => {
+    const near = nearFullBoard();
+    // Snapshot the input independently of the state object so an in-place
+    // board mutation would be caught (reference equality would not).
+    const boardSnapshot = JSON.stringify(near.board);
+    const handSnapshot = [...near.hand];
+    const adversaryHandSnapshot = [...near.adversaryHand];
+    const vpSnapshot = { player: near.playerVp, adversary: near.adversaryVp };
+    const clockSnapshot = near.clock;
+
+    const event = {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    } as const;
+    const first = transition(near, event);
+    expect(first.result.legal).toBe(true);
+    expect(first.state.phase).toBe('grace');
+
+    // Deterministic: the same state and event always produce the same next state.
+    const second = transition(near, event);
+    expect(second.state).toEqual(first.state);
+
+    // Pure: the input is byte-for-byte unchanged after the grace transition.
+    expect(JSON.stringify(near.board)).toBe(boardSnapshot);
+    expect(near.hand).toEqual(handSnapshot);
+    expect(near.adversaryHand).toEqual(adversaryHandSnapshot);
+    expect(near.playerVp).toBe(vpSnapshot.player);
+    expect(near.adversaryVp).toBe(vpSnapshot.adversary);
+    expect(near.clock).toBe(clockSnapshot);
+  });
+
+  it('round-trips a grace-phase state and restores board, hands, decks, VP, clock and phase exactly (AC7)', () => {
+    const near = nearFullBoard();
+    const grace = transition(near, {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    }).state;
+    expect(grace.phase).toBe('grace');
+
+    const restored = deserializeRisingState(serializeRisingState(grace));
+    expect(isRisingState(restored)).toBe(true);
+    expect(restored).toEqual(grace);
+    // Field-by-field so a silently dropped field cannot slip past deep equality.
+    expect(restored.phase).toBe('grace');
+    expect(restored.board).toEqual(grace.board);
+    expect(restored.hand).toEqual(grace.hand);
+    expect(restored.adversaryHand).toEqual(grace.adversaryHand);
+    expect(restored.drawDeck).toEqual(grace.drawDeck);
+    expect(restored.adversaryDeck).toEqual(grace.adversaryDeck);
+    expect(restored.playerVp).toBe(grace.playerVp);
+    expect(restored.adversaryVp).toBe(grace.adversaryVp);
+    expect(restored.clock).toBe(grace.clock);
+  });
+
+  it('additive extension: existing v4 payloads without grace still load (no version bump)', () => {
+    const preGrace: RisingState = {
+      ...createInitialState({ seed: 'v4-pre-grace' }),
+      phase: 'place',
+    };
+    expect(isRisingState(preGrace)).toBe(true);
+    expect(deserializeRisingState(serializeRisingState(preGrace)).phase).toBe('place');
+  });
+});
