@@ -243,6 +243,40 @@ export class TheRisingAnimator {
     });
   }
 
+  /**
+   * Reveal the per-slot face-off indication with a brief scale-in pulse.
+   *
+   * The face-off indication is static information (strength totals, divider,
+   * winner highlight and `+N VP` badge), so under reduced motion it appears
+   * instantly at full scale — the outcome is never hidden, just unmoved
+   * (AC4). Under full motion the panel scales in so the reveal reads as the
+   * start of the resolved-slot presentation.
+   */
+  revealFaceOffIndication(
+    target: Phaser.GameObjects.Components.Transform & Phaser.GameObjects.GameObject,
+    onComplete?: () => void,
+  ): void {
+    if (this.reducedMotion) {
+      (target as unknown as { setScale?: (value: number) => void }).setScale?.(1);
+      onComplete?.();
+      return;
+    }
+    const panel = target as unknown as {
+      setScale?: (value: number) => void;
+      scale?: number;
+    };
+    panel.setScale?.(0.6);
+    this.scene.tweens.add({
+      targets: target as unknown as object,
+      scale: 1,
+      duration: 220,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        onComplete?.();
+      },
+    });
+  }
+
   /** Play the win or loss sting for a finished session. */
   playGameResult(outcome: 'won' | 'lost' | 'in-progress'): void {
     if (outcome === 'won') {

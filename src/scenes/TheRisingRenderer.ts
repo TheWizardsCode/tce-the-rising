@@ -26,7 +26,7 @@ import type { Card } from '@card-system/Card';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
 import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
-import type { BoardSide } from '../TheRisingRules';
+import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
 import type { TheRisingLayout } from './TheRisingLayoutAdapter';
 import {
   RISING_SLOT_DEPTH,
@@ -40,6 +40,18 @@ import {
   RISING_SLOT_STROKE_COLOR,
   RISING_SLOT_STROKE_WIDTH,
 } from './TheRisingConstants';
+
+/** Depth of the per-slot face-off indication overlay (above the board cards). */
+export const RISING_FACE_OFF_DEPTH = 20;
+
+/** Winner highlight colour for a face-off indication (a warm gold). */
+export const RISING_FACE_OFF_WINNER_COLOR = 0xf5c542;
+
+/** Divider colour for a face-off indication (the parchment slot stroke). */
+export const RISING_FACE_OFF_DIVIDER_COLOR = 0xb9a97f;
+
+/** Backdrop colour of a face-off indication panel. */
+export const RISING_FACE_OFF_BACKDROP_COLOR = 0x0e1320;
 
 /** Width of a rendered spirit card, in logical pixels. */
 export const RISING_CARD_W = 96;
@@ -121,6 +133,28 @@ interface BoardCardSprite {
 }
 
 /**
+ * The display objects of one painted per-slot face-off indication (AC1).
+ *
+ * Every part is named so tests can locate it via `getByName` (AC3).
+ */
+export interface FaceOffIndicationView {
+  /** The board slot this battle took place at. */
+  readonly slotIndex: number;
+  /** The container holding the whole indication (named `face-off-indicator-<slot>`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The player's total strength text (`face-off-player-strength-<slot>`). */
+  readonly playerStrength: Phaser.GameObjects.Text;
+  /** The adversary's total strength text (`face-off-adversary-strength-<slot>`). */
+  readonly adversaryStrength: Phaser.GameObjects.Text;
+  /** The contest divider (`face-off-divider-<slot>`). */
+  readonly divider: Phaser.GameObjects.Rectangle;
+  /** The highlight behind the winning side's strength (`face-off-winner-highlight-<slot>`). */
+  readonly winnerHighlight: Phaser.GameObjects.Rectangle;
+  /** The `+N VP` badge on the winning side (`face-off-vp-badge-<slot>`). */
+  readonly vpBadge: Phaser.GameObjects.Text;
+}
+
+/**
  * Renders the The Rising board and HUD.
  *
  * The renderer is a thin, state-driven view: call {@link setState} then
@@ -162,6 +196,8 @@ export class TheRisingRenderer {
   private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
   /** Every rendered board card, per side/slot. */
   private boardSprites: BoardCardSprite[] = [];
+  /** Painted per-slot face-off indications, keyed by board slot (AC1). */
+  private faceOffIndications = new Map<number, FaceOffIndicationView>();
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
@@ -631,7 +667,132 @@ export class TheRisingRenderer {
     (sprite as Phaser.GameObjects.GameObject).setData?.('faceOff', marker);
   }
 
+  /**
+   * Paint a visible per-slot face-off indication (AC1).
+   *
+   * For one resolved slot this paints both sides' **total strength** (base +
+   * chronological bonus), a divider marking the contest, a highlight behind
+   * the winning side's strength and a `+N VP` badge for the award. The
+   * layout mirrors the stacked cards: the adversary strength sits above the
+   * divider, the player strength below it. The indication is presentation
+   * only — it is driven by the pure {@link SlotFaceOff} resolution data and
+   * never mutates rules state (AC2).
+   *
+   * Every display object is named (`face-off-<slot>-<part>`) and the
+   * container carries the `faceOff` data marker, so unit and browser tests
+   * can inspect the painted comparison via `getByName`/`getData` (AC3). The
+   * container is added above the board cards and clears with
+   * {@link clearFaceOffIndications} once the presentation settles (AC5).
+   *
+   * @returns the view of the painted indication, or `undefined` when the
+   * slot could not be resolved (no slot centre available).
+   */
+  showFaceOffIndication(battle: SlotFaceOff): FaceOffIndicationView | undefined {
+    const centre = this.boardSlotPosition(battle.slotIndex);
+    const winner = battle.winner;
+    const gainedVp = winner === 'player' ? battle.playerVp : battle.adversaryVp;
+    const slot = battle.slotIndex;
+
+    const container = this.scene.add.container(centre.x, centre.y);
+    container.setName(`face-off-indicator-${slot}`);
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('faceOff', {
+      won: true,
+      gainedVp,
+      slotIndex: slot,
+    });
+
+    const backdrop = this.scene.add.rectangle(
+      0,
+      0,
+      RISING_CARD_W,
+      92,
+      RISING_FACE_OFF_BACKDROP_COLOR,
+      0.85,
+    );
+    backdrop.setName(`face-off-backdrop-${slot}`);
+    container.add(backdrop);
+
+    const adversaryStrength = this.scene.add
+      .text(0, -26, `${battle.adversaryTotal}`, {
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: '#ff8888',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    adversaryStrength.setName(`face-off-adversary-strength-${slot}`);
+    container.add(adversaryStrength);
+
+    const divider = this.scene.add.rectangle(0, 0, 48, 2, RISING_FACE_OFF_DIVIDER_COLOR);
+    divider.setName(`face-off-divider-${slot}`);
+    container.add(divider);
+
+    const playerStrength = this.scene.add
+      .text(0, 26, `${battle.playerTotal}`, {
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color: '#88ff88',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    playerStrength.setName(`face-off-player-strength-${slot}`);
+    container.add(playerStrength);
+
+    // Highlight behind the winning side's strength (AC1 winner highlight).
+    const winnerHighlight = this.scene.add.rectangle(
+      0,
+      winner === 'player' ? 26 : -26,
+      56,
+      24,
+      RISING_FACE_OFF_WINNER_COLOR,
+      0.35,
+    );
+    winnerHighlight.setName(`face-off-winner-highlight-${slot}`);
+    container.add(winnerHighlight);
+
+    const vpBadge = this.scene.add
+      .text(0, winner === 'player' ? 56 : -56, `+${gainedVp} VP`, {
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#f5c542',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    vpBadge.setName(`face-off-vp-badge-${slot}`);
+    container.add(vpBadge);
+
+    const view: FaceOffIndicationView = {
+      slotIndex: slot,
+      container,
+      playerStrength,
+      adversaryStrength,
+      divider,
+      winnerHighlight,
+      vpBadge,
+    };
+    this.faceOffIndications.set(slot, view);
+    return view;
+  }
+
+  /**
+   * Remove every painted face-off indication (AC5: no lingering sprites once
+   * the resolution presentation settles).
+   */
+  clearFaceOffIndications(): void {
+    for (const view of this.faceOffIndications.values()) {
+      view.container.destroy(true);
+    }
+    this.faceOffIndications.clear();
+  }
+
+  /** The painted face-off indications, keyed by board slot. */
+  getFaceOffIndications(): ReadonlyMap<number, FaceOffIndicationView> {
+    return this.faceOffIndications;
+  }
+
   private clearBoard(): void {
+    this.clearFaceOffIndications();
     this.clearBoardSlotRects();
     for (const entry of this.boardSprites) {
       entry.sprite.destroy();

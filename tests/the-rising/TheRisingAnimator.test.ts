@@ -195,6 +195,39 @@ describe('TheRisingAnimator', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+  it('reveals a face-off indication with a scale-in pulse (the reveal, AC1)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const target = { scale: 1, setScale: vi.fn() };
+
+    animator.revealFaceOffIndication(target as never, onComplete);
+
+    // The panel starts shrunk and tweens to full scale (the reveal pulse).
+    expect(target.setScale).toHaveBeenCalledWith(0.6);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const options = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
+    expect(options).toMatchObject({ scale: 1, duration: 220 });
+    (options as { onComplete?: () => void }).onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals a face-off indication instantly under reduced motion but still settles (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const target = { scale: 1, setScale: vi.fn() };
+
+    animator.revealFaceOffIndication(target as never, onComplete);
+
+    // The static indication appears at full scale (no movement) and the
+    // settlement callback fires immediately — the outcome is never lost.
+    expect(target.setScale).toHaveBeenCalledWith(1);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
   it('pops the clock advance and plays the turn-change SFX once', () => {
     const scene = makeScene();
     const soundManager = makeSoundManager();

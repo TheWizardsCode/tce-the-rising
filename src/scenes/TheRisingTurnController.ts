@@ -58,7 +58,7 @@ import {
 } from '../TheRisingState';
 import { drawCard } from '../TheRisingEconomy';
 import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
-import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer } from './TheRisingRenderer';
+import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type FaceOffIndicationView } from './TheRisingRenderer';
 import type { TheRisingAnimator } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
@@ -623,10 +623,18 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Paint the per-slot face-off marker on every surviving (winning) board card
-   * so tests and tooling can read `getData('faceOff')` (AC3).
+   * Paint the per-slot face-off comparison on every resolved slot (AC1).
+   *
+   * Each battling slot gets a visible indication — both sides' total
+   * strength, a divider, the winning side highlighted and a `+N VP` badge —
+   * driven purely by the resolution data (`SlotFaceOff`). The former
+   * data-only `faceOff` marker is retained on the winning card as a
+   * compatibility seam for tests/tooling (AC3); the visible indication is
+   * revealed through the animator (reduced-motion aware) and cleared once
+   * the presentation settles (AC5).
    */
   private paintResolutionFeedback(resolution: BoardFaceOffResolution): void {
+    const indications: FaceOffIndicationView[] = [];
     for (const battle of resolution.faceOffs) {
       const winnerSide: 'player' | 'adversary' = battle.winner;
       const gainedVp = battle.winner === 'player' ? battle.playerVp : battle.adversaryVp;
@@ -635,7 +643,23 @@ export class TheRisingTurnController {
         gainedVp,
         slotIndex: battle.slotIndex,
       });
+      const indication = this.renderer.showFaceOffIndication(battle);
+      if (indication) {
+        indications.push(indication);
+      }
     }
+    // Reveal every painted panel; once the final reveal settles, clear the
+    // whole overlay so no indication sprites linger on the resolved board
+    // (AC5). Reveals are fire-and-forget on the presentation path — they
+    // never touch rules state.
+    indications.forEach((indication, index) => {
+      this.animator.revealFaceOffIndication(
+        indication.container,
+        index === indications.length - 1
+          ? () => this.renderer.clearFaceOffIndications()
+          : undefined,
+      );
+    });
   }
 
   // ── Adversary turn (one round) ───────────────────────────

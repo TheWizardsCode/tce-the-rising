@@ -33,6 +33,7 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import { ROSTER } from '../../src/TheRisingContent';
+import type { SlotFaceOff } from '../../src/TheRisingRules';
 import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
 
 const EARLIEST = 'diarmait-mac-murchada';
@@ -387,6 +388,87 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // strength = 1).
     expect(scene.risingState.playerVp).toBe(playerVpBefore);
     expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore + 1);
+  });
+
+  it('AC3 — the renderer paints a visible per-slot face-off indication (strengths, divider, winner, +N VP badge) and clears it (AC1/AC3/AC5)', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer as unknown as {
+      showFaceOffIndication(battle: SlotFaceOff): {
+        slotIndex: number;
+        container: Phaser.GameObjects.Container;
+        playerStrength: Phaser.GameObjects.Text;
+        adversaryStrength: Phaser.GameObjects.Text;
+        divider: Phaser.GameObjects.Rectangle;
+        winnerHighlight: Phaser.GameObjects.Rectangle;
+        vpBadge: Phaser.GameObjects.Text;
+      } | undefined;
+      getFaceOffIndications(): ReadonlyMap<number, unknown>;
+      clearFaceOffIndications(): void;
+    };
+
+    // A battle the renderer must present: adversary power 3 vs player power 4
+    // with the +1 chronological bonus folded into the totals (AC2 — it only
+    // presents the resolution data, it never recomputes the rules).
+    const battle: SlotFaceOff = {
+      slotIndex: 2,
+      playerId: MIDDLE,
+      adversaryId: 'henry-ii',
+      playerStrength: 3,
+      adversaryStrength: 3,
+      playerBonus: 1,
+      adversaryBonus: 1,
+      playerTotal: 4,
+      adversaryTotal: 4,
+      tie: false,
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'henry-ii',
+      playerVp: 3,
+      adversaryVp: 0,
+    };
+
+    const view = renderer.showFaceOffIndication(battle);
+    expect(view).toBeDefined();
+    if (!view) return;
+
+    // Both sides' total strengths are painted (base + chronological bonus).
+    expect(view.playerStrength.text).toBe('4');
+    expect(view.adversaryStrength.text).toBe('4');
+    // The contest divider and the winner highlight are present.
+    expect(view.winnerHighlight).toBeDefined();
+    // The `+N VP` badge matches the winning side's award from the data.
+    expect(view.vpBadge.text).toBe('+3 VP');
+    // Named display objects make the comparison inspectable (AC3).
+    expect(view.container.name).toBe('face-off-indicator-2');
+    expect(view.playerStrength.name).toBe('face-off-player-strength-2');
+    expect(view.adversaryStrength.name).toBe('face-off-adversary-strength-2');
+    expect(view.divider.name).toBe('face-off-divider-2');
+    expect(view.winnerHighlight.name).toBe('face-off-winner-highlight-2');
+    expect(view.vpBadge.name).toBe('face-off-vp-badge-2');
+    // The container carries the compatible `faceOff` data marker.
+    expect((view.container.getData('faceOff') as { won: boolean } | null)?.won).toBe(true);
+
+    // AC5 — the overlay can be cleared wholesale: no lingering sprites.
+    renderer.clearFaceOffIndications();
+    expect(renderer.getFaceOffIndications().size).toBe(0);
+    expect(view.container.active).toBe(false);
+  });
+
+  it('AC3 — resolving the board leaves no face-off indication sprites behind after the presentation (AC5)', async () => {
+    const scene = await bootScene();
+    setBoardState(scene);
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    // Wait out the reveal/sweep presentation and the auto adversary round's
+    // repaint; when the board settles, no indication may linger.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const renderer = scene.boardRenderer as unknown as {
+      getFaceOffIndications(): ReadonlyMap<number, unknown>;
+    };
+    expect(renderer.getFaceOffIndications().size).toBe(0);
   });
 
   it('AC3 — decks running out ends the match with the game-over modal', async () => {
