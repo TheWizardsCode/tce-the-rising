@@ -36,7 +36,7 @@ import {
 import {
   BOARD_SLOT_COUNT,
   RISING_FINAL_YEAR,
-  isBoardFull as isStateBoardFull,
+  isSideFull as isStateSideFull,
   isValidSlotIndex,
   transition,
   type BoardSlot,
@@ -432,11 +432,19 @@ export function evaluateVpOutcome(
 // ── Board completion (the confirmed loop's win clock) ──────
 
 /**
- * Whether every slot of the shared board holds both a player and an adversary
- * card — the moment board resolution triggers (a confirmed-loop predicate).
+ * Whether the timeline is **complete** — the per-side fill concept
+ * (RISE-0MVCG55LR0095AJJ, AC5).
+ *
+ * The confirmed loop's completion predicate: the round stops normal play as
+ * soon as **one** side holds a card in every one of its five board slots (the
+ * side-full end-of-round trigger), not only once both sides are full. A fully
+ * full board is complete too. This mirrors {@link boardFillStatus}'s
+ * `side-full` and `full` states, expressed over a {@link RisingState}.
+ *
+ * Pure and deterministic: derived only from the state's board occupancy.
  */
 export function isTimelineComplete(state: RisingState): boolean {
-  return isStateBoardFull(state.board);
+  return isStateSideFull(state.board, 'player') || isStateSideFull(state.board, 'adversary');
 }
 
 // ── Confirmed core loop: shared 5-slot board (RISE-0MV75X0CS0059QL1) ──

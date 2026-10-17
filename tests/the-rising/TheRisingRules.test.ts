@@ -25,6 +25,7 @@ import {
   evaluateVpOutcome,
   figureToBoardCard,
   isBoardFull,
+  isTimelineComplete,
   resolveBoardFaceOffs,
   resolveFaceOff,
   resolveFillTriggeredBoard,
@@ -898,5 +899,70 @@ describe('TheRisingRules — fill-triggered resolution: deterministic (AC5)', ()
     // adversary side partial.
     expect(boardFillStatus(fixture)).toBe('side-full');
     expect(boardFillStatus(bonuslessFullBoard())).toBe('full');
+  });
+});
+
+// ── AC5: isTimelineComplete as the per-side fill predicate ──
+//
+// The confirmed-loop completion predicate is re-expanded to the per-side fill
+// concept (RISE-0MVCG55LR0095AJJ, AC5): the timeline is complete as soon as
+// **one** side fills all five of its own slots — the moment the round leaves
+// normal play. A fully full board (both sides) is still complete.
+
+describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (AC5)', () => {
+  it('is false while neither side fills all five slots', () => {
+    const base = createInitialState({ roster: ROSTER, drawDeck: [] });
+    expect(isTimelineComplete(base)).toBe(false);
+
+    // A single placement on each side is not enough to complete the timeline.
+    const partial = {
+      ...base,
+      board: [
+        { player: entry(A), adversary: { adversaryId: 'adv-a', eraId: 'era-1' } },
+        ...base.board.slice(1),
+      ],
+    };
+    expect(isTimelineComplete(partial)).toBe(false);
+  });
+
+  it('is true as soon as the player side fills all five slots', () => {
+    const spirits = [A, B, C, D, E];
+    const base = createInitialState({ roster: ROSTER, drawDeck: [] });
+    const board = base.board.map((slot, index) => ({
+      ...slot,
+      player: entry(spirits[index] ?? A),
+    }));
+    expect(isTimelineComplete({ ...base, board })).toBe(true);
+  });
+
+  it('is true as soon as the adversary side fills all five slots (symmetric)', () => {
+    const base = createInitialState({ roster: ROSTER, drawDeck: [] });
+    const board = base.board.map((slot) => ({
+      ...slot,
+      adversary: { adversaryId: 'adv-a', eraId: 'era-1' },
+    }));
+    expect(isTimelineComplete({ ...base, board })).toBe(true);
+  });
+
+  it('is true when both sides have filled (a fully full board)', () => {
+    const spirits = [A, B, C, D, E];
+    const base = createInitialState({ roster: ROSTER, drawDeck: [] });
+    const board = base.board.map((slot, index) => ({
+      ...slot,
+      player: entry(spirits[index] ?? A),
+      adversary: { adversaryId: 'adv-a', eraId: 'era-1' },
+    }));
+    expect(isTimelineComplete({ ...base, board })).toBe(true);
+  });
+
+  it('is deterministic: the same board always yields the same verdict', () => {
+    const spirits = [A, B, C, D, E];
+    const base = createInitialState({ roster: ROSTER, drawDeck: [] });
+    const board = base.board.map((slot, index) => ({
+      ...slot,
+      player: entry(spirits[index] ?? A),
+    }));
+    const state = { ...base, board };
+    expect(isTimelineComplete(state)).toBe(isTimelineComplete(state));
   });
 });
