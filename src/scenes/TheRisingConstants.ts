@@ -36,6 +36,12 @@ export const THERISING_SFX_KEYS = {
   GAME_WIN: 'sfx-game-win',
   /** The session was lost. */
   GAME_LOST: 'sfx-game-lost',
+  /** The winner of a face-off is revealed (board resolution). */
+  FACE_OFF_REVEAL: 'sfx-face-off-reveal',
+  /** The winning card flies toward the VP counter. */
+  FLOAT_IN_WHOOSH: 'sfx-float-in-whoosh',
+  /** The flying card lands on the VP counter. */
+  LAND_TICK: 'sfx-land-tick',
 } as const;
 
 // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──────
@@ -86,4 +92,7 @@ export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_K
   TURN_CHANGE: 'turn-change.wav',
   GAME_WIN: 'game-win.wav',
   GAME_LOST: 'game-lost.wav',
+  FACE_OFF_REVEAL: 'face-off-reveal.wav',
+  FLOAT_IN_WHOOSH: 'float-in-whoosh.wav',
+  LAND_TICK: 'land-tick.wav',
 };

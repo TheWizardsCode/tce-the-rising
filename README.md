@@ -163,8 +163,35 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 - **Card art** — spirit cards render over the project's canonical card back
   plus procedurally drawn text labels; the game ships no bespoke card
   illustrations and no third-party artwork.
-- **Audio** — the nine SFX under `public/assets/audio/the-rising/` are copies of
-  the shared procedurally generated default set.
+- **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
+  `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
+  SFX are copies of the shared default set; the three face-off resolution SFX
+  (`sfx-face-off-reveal`, `sfx-float-in-whoosh`, `sfx-land-tick`) are
+  ToneForge-generated and committed as WAV assets.
+
+### Regenerating the face-off SFX
+
+The three face-off resolution sounds are generated deterministically with the
+ToneForge CLI (`tf generate`, pinned recipes and seeds) so the committed WAVs
+are reproducible:
+
+```bash
+# Face-off reveal/impact — played at the start of board resolution
+tf generate --recipe card-treasure-reveal --seed 42 \
+  --output public/assets/audio/the-rising/face-off-reveal.wav
+
+# Fly-in whoosh — played as the winning card travels to the VP counter
+tf generate --recipe whoosh-air-swish --seed 43 \
+  --output public/assets/audio/the-rising/float-in-whoosh.wav
+
+# Landing tick — played as the winning card lands on the VP counter
+tf generate --recipe card-timer-tick --seed 44 \
+  --output public/assets/audio/the-rising/land-tick.wav
+```
+
+The keys live in `THERISING_SFX_KEYS` (`src/scenes/TheRisingConstants.ts`),
+load through the scene's `preload()` via `audioPathWithFallback`, and are
+played only through `SoundManager`/`safePlaySound`.
 - **Thumbnail** — `public/assets/games/the-rising/thumbnail.png` is an in-house
   placeholder.
 - **Historical sources** — every spirit card cites at least one published
