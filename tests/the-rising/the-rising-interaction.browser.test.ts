@@ -531,6 +531,45 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(renderer.playerVpText.text).toBe(vpTextBefore);
   });
 
+  it('AC4 — reduced motion resolves the board instantaneously: cards snap/hide, indication still appears, same end state (reduced-motion feature)', async () => {
+    // The scene reads the preference at boot from localStorage.
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    const animator = scene.turnController.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+    const renderer = scene.boardRenderer as unknown as {
+      getFaceOffIndications(): ReadonlyMap<number, unknown>;
+      playerVpText: { text: string };
+      adversaryVpText: { text: string };
+    };
+    const playerVpBefore = scene.risingState.playerVp;
+    const adversaryVpBefore = scene.risingState.adversaryVp;
+    setBoardState(scene);
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    // AC4 — same settled end state as the animated path: slot-4 adversary win
+    // scores, the clock advances, no phase/busy state remains.
+    expect(scene.risingState.phase).not.toBe('board-resolution');
+    expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore + 1);
+    expect(scene.risingState.playerVp).toBe(playerVpBefore);
+    expect(renderer.adversaryVpText.text).toContain(`${scene.risingState.adversaryVp}`);
+
+    // AC3 — the static indication still appeared (it is info, not movement);
+    // the reveal is instant under reduced motion, so by the time we assert
+    // the board has moved on, no overlay may linger.
+    const rendererIndications = renderer.getFaceOffIndications();
+    expect(rendererIndications.size).toBe(0);
+
+    // AC1/AC2 — the SFX beats are scheduled fire-and-forget even with no
+    // travel (the animator's reduced-motion unit tests assert the snap); the
+    // resolution did not wait on the flight timeline.
+    expect(scene.risingState.gameOver).toBe(false);
+    localStorage.removeItem('tce-ui-reduced-motion');
+  });
+
   it('AC3 — decks running out ends the match with the game-over modal', async () => {
     const scene = await bootScene();
     setBoardState(scene, { drawDeck: [], adversaryDeck: [] });

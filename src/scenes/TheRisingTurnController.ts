@@ -633,7 +633,11 @@ export class TheRisingTurnController {
           : this.renderer.adversaryVpText;
       flights.push({ sprite, counter: { x: counter.x, y: counter.y } });
     }
-    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP, () => {
+    // Present the flight: under reduced motion snap/hide immediately (AC1,
+    // the reduced-motion feature) — no travel, no tween, no reveal gap; under
+    // full motion wait for the reveal, then fly each captured sprite to its
+    // VP counter (AC2 full-motion path).
+    const fly = (): void => {
       for (const flight of flights) {
         const sprite = flight.sprite;
         if (!sprite) continue;
@@ -645,7 +649,12 @@ export class TheRisingTurnController {
           },
         );
       }
-    });
+    };
+    if (this.animator.reducedMotion) {
+      fly();
+      return;
+    }
+    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP, fly);
   }
 
   /** Fade out every board card that was removed by the resolution/sweep. */
