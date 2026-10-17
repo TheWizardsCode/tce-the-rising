@@ -33,6 +33,56 @@ export const RISING_FLY_IN_DURATION = 460;
 /** Pause (ms) between the face-off reveal and the VP fly-in (AC5). */
 export const RISING_REVEAL_LANDING_GAP = 260;
 
+// ── End-of-round pacing (F1, RISE-0MVCRFJ34004EHKC) ─────────────────────────
+//
+// The gated end-of-round presentation plays beat-by-beat: the final placement
+// that fills the shared board → death sweep → per-slot face-off reveal →
+// winning-card VP fly-in → clock/VP pops. The inter-beat pauses below are the
+// step gaps; they sum with the existing per-step durations (RISING_ANIM_DURATION,
+// RISING_SWEEP_DURATION, RISING_REVEAL_LANDING_GAP, RISING_FLY_IN_DURATION and
+// RISING_END_ROUND_REVEAL_DURATION) to the full-motion total, which browser and
+// unit tests await by constant instead of a hardcoded window.
+
+/** Pause (ms) between the death-sweep landing and the face-off reveal. */
+export const RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL = 880;
+
+/** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
+export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 880;
+
+/**
+ * Duration (ms) of the per-slot face-off reveal pulse (the reveal beat).
+ *
+ * The reveal panel scales in over this fixed window so the resolved slot reads
+ * as the start of the end-of-round presentation (F1).
+ */
+export const RISING_END_ROUND_REVEAL_DURATION = 220;
+
+/**
+ * Full-motion end-of-round sequence total (ms) — the single awaitable constant.
+ *
+ * The placement lead-in that triggers the resolution plus every beat and step
+ * gap of the sequence sums to this fixed total, which lands in the 3–4 s
+ * legibility window (parent AC1). Deterministic and wall-clock free: tests
+ * await the gated sequence by this constant, never a hardcoded window (F1 AC3).
+ */
+export const RISING_END_ROUND_TOTAL_MS =
+  RISING_ANIM_DURATION + // placement that fills the board and triggers resolution
+  RISING_SWEEP_DURATION + // beat 1: dead-card death sweep
+  RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL + // sweep → reveal pause
+  RISING_END_ROUND_REVEAL_DURATION + // beat 2: per-slot face-off reveal pulse
+  RISING_REVEAL_LANDING_GAP + // reveal → fly-in pause
+  RISING_FLY_IN_DURATION + // beat 3: winning-card VP fly-in
+  RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS; // fly-in → clock/VP pops pause
+
+/**
+ * Reduced-motion end-of-round sequence total (ms).
+ *
+ * Under reduced motion every step snaps instantly — no travel and no
+ * inter-beat pause — so the visual total collapses to zero (F1 AC2). The SFX
+ * beats still play in order (see {@link playFaceOffSfxSequence}).
+ */
+export const RISING_END_ROUND_REDUCED_MS = 0;
+
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
@@ -275,7 +325,7 @@ export class TheRisingAnimator {
     this.scene.tweens.add({
       targets: target as unknown as object,
       scale: 1,
-      duration: 220,
+      duration: RISING_END_ROUND_REVEAL_DURATION,
       ease: 'Back.easeOut',
       onComplete: () => {
         onComplete?.();

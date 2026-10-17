@@ -30,6 +30,11 @@ vi.mock('@core-engine', () => ({
 
 import {
   RISING_ANIM_DURATION,
+  RISING_END_ROUND_REDUCED_MS,
+  RISING_END_ROUND_REVEAL_DURATION,
+  RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS,
+  RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL,
+  RISING_END_ROUND_TOTAL_MS,
   RISING_FLY_IN_DURATION,
   RISING_REVEAL_LANDING_GAP,
   TheRisingAnimator,
@@ -209,7 +214,10 @@ describe('TheRisingAnimator', () => {
     expect(target.setScale).toHaveBeenCalledWith(0.6);
     expect(scene.tweens.add).toHaveBeenCalledTimes(1);
     const options = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
-    expect(options).toMatchObject({ scale: 1, duration: 220 });
+    expect(options).toMatchObject({
+      scale: 1,
+      duration: RISING_END_ROUND_REVEAL_DURATION,
+    });
     (options as { onComplete?: () => void }).onComplete?.();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
@@ -334,5 +342,38 @@ describe('TheRisingAnimator', () => {
     // The full three-beat sequence is scheduled even with no travel.
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
     expect(scene.time.delayedCall).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC) ──────────
+
+describe('end-of-round pacing constants', () => {
+  it('lands the full-motion total in the 3–4 s legibility window (AC1)', () => {
+    // The whole beat sequence — placement → sweep → reveal → fly-in → pops —
+    // fits the window so a player can read the outcome before the next
+    // round repaints over it.
+    expect(RISING_END_ROUND_TOTAL_MS).toBeGreaterThanOrEqual(3000);
+    expect(RISING_END_ROUND_TOTAL_MS).toBeLessThanOrEqual(4000);
+  });
+
+  it('collapses the reduced-motion total to near zero (AC2)', () => {
+    // Reduced motion snaps every step: no travel and no inter-beat pause,
+    // so the visual total is (near) zero while the SFX beats stay ordered.
+    expect(RISING_END_ROUND_REDUCED_MS).toBeGreaterThanOrEqual(0);
+    expect(RISING_END_ROUND_REDUCED_MS).toBeLessThanOrEqual(100);
+  });
+
+  it('keeps every inter-beat pause a visible, fixed delay (AC1/AC4)', () => {
+    // The pauses are deterministic constants (no wall-clock dependency) and
+    // each is long enough to read a resolved slot before the next beat.
+    expect(RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL).toBeGreaterThanOrEqual(200);
+    expect(RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS).toBeGreaterThanOrEqual(200);
+    expect(RISING_REVEAL_LANDING_GAP).toBeGreaterThanOrEqual(200);
+  });
+
+  it('exports a single awaitable full-motion total for browser tests (AC3)', () => {
+    // AC3: browser tests await this one exported constant instead of
+    // hardcoding a fixed window.
+    expect(RISING_END_ROUND_TOTAL_MS).toBeGreaterThan(0);
   });
 });
