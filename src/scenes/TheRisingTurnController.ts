@@ -541,8 +541,12 @@ export class TheRisingTurnController {
     // Clean up the resolved board: sweep the removed cards, then repaint.
     this.sweepAwayRemoved(before, after);
     this.applyState(after);
+    // Presentation sequence: reveal → flight → landing (AC1). Each step is
+    // fire-and-forget on the presentation path and plays its SFX beat
+    // through SoundManager/safePlaySound (AC3/AC5).
     this.paintResolutionFeedback(resolution);
     this.flyWinningCardsToVpCounters(resolution);
+    this.animator.playFaceOffSfxSequence();
 
     this.animator.popClockAdvance(after.clock, {
       x: this.renderer.clockText.x,

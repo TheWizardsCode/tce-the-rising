@@ -318,6 +318,26 @@ export class TheRisingAnimator {
     });
   }
 
+  /**
+   * Play the face-off resolution SFX in presentation order (AC5).
+   *
+   * The reveal/impact sting fires immediately, the fly-in whoosh at the
+   * reveal→flight gap, and the landing tick once the flight would land. All
+   * three beats fire through {@link playSfx} (`SoundManager`/`safePlaySound`)
+   * and play **regardless of reduced motion** — the outcome is always
+   * audible, only the travel is skipped (AC6). Deterministic fixed offsets
+   * keep the sequence syncable by tests (AC5/AC2).
+   */
+  playFaceOffSfxSequence(): void {
+    this.playSfx(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
+    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP, () => {
+      this.playSfx(THERISING_SFX_KEYS.FLOAT_IN_WHOOSH);
+    });
+    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP + RISING_FLY_IN_DURATION, () => {
+      this.playSfx(THERISING_SFX_KEYS.LAND_TICK);
+    });
+  }
+
   /** Play the win or loss sting for a finished session. */
   playGameResult(outcome: 'won' | 'lost' | 'in-progress'): void {
     if (outcome === 'won') {

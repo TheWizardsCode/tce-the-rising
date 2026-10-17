@@ -31,6 +31,7 @@ vi.mock('@core-engine', () => ({
 import {
   RISING_ANIM_DURATION,
   RISING_FLY_IN_DURATION,
+  RISING_REVEAL_LANDING_GAP,
   TheRisingAnimator,
 } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
@@ -294,5 +295,44 @@ describe('TheRisingAnimator', () => {
     // In-progress plays nothing, so the last sound is still the loss sting.
     expect(soundManager.play).toHaveBeenLastCalledWith(THERISING_SFX_KEYS.GAME_LOST);
     expect(soundManager.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('plays the face-off SFX in sequence: reveal → whoosh → tick (AC5)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+
+    animator.playFaceOffSfxSequence();
+
+    // Reveal fires immediately; whoosh at the gap; tick after gap + flight.
+    expect(soundManager.play).toHaveBeenNthCalledWith(
+      1, THERISING_SFX_KEYS.FACE_OFF_REVEAL,
+    );
+    expect(scene.time.delayedCall).toHaveBeenNthCalledWith(
+      1, RISING_REVEAL_LANDING_GAP, expect.any(Function),
+    );
+    expect(scene.time.delayedCall).toHaveBeenNthCalledWith(
+      2, RISING_REVEAL_LANDING_GAP + RISING_FLY_IN_DURATION, expect.any(Function),
+    );
+    // The scheduled beats still play through SoundManager when they fire.
+    const whoosh = scene.time.delayedCall.mock.calls[0][1] as () => void;
+    const tick = scene.time.delayedCall.mock.calls[1][1] as () => void;
+    whoosh();
+    expect(soundManager.play).toHaveBeenLastCalledWith(THERISING_SFX_KEYS.FLOAT_IN_WHOOSH);
+    tick();
+    expect(soundManager.play).toHaveBeenLastCalledWith(THERISING_SFX_KEYS.LAND_TICK);
+  });
+
+  it('plays every face-off SFX beat under reduced motion too (AC6)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+
+    animator.playFaceOffSfxSequence();
+
+    // The full three-beat sequence is scheduled even with no travel.
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
+    expect(scene.time.delayedCall).toHaveBeenCalledTimes(2);
   });
 });

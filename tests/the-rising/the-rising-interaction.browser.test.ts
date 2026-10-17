@@ -500,6 +500,37 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.risingState.adversaryVp).toBeGreaterThan(0);
   });
 
+  it('AC1 — the resolution presentation runs reveal → flight → settle with VP counters reflecting the award (sequenced controller)', async () => {
+    const scene = await bootScene();
+    setBoardState(scene);
+    const renderer = scene.boardRenderer as unknown as {
+      playerVpText: { text: string };
+      adversaryVpText: { text: string };
+      getFaceOffIndications(): ReadonlyMap<number, unknown>;
+    };
+    const vpTextBefore = renderer.playerVpText.text;
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    // The VP counter (score) reflects the award once the resolution settles —
+    // the presentation never gates the state (AC3: fire-and-forget).
+    expect(scene.risingState.phase).not.toBe('board-resolution');
+    expect(scene.risingState.gameOver).toBe(false);
+    // Ties score nothing for the player; the adversarial slot-4 win scores 1.
+    expect(scene.risingState.adversaryVp).toBeGreaterThan(0);
+    expect(renderer.adversaryVpText.text).toContain(`${scene.risingState.adversaryVp}`);
+
+    // The whole reveal→flight→landing window elapses: the indication is gone
+    // and the board has no lingering resolved-slot sprites.
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(renderer.getFaceOffIndications().size).toBe(0);
+    // The VP total remained correct after the presentation settled.
+    expect(renderer.adversaryVpText.text).toContain(`${scene.risingState.adversaryVp}`);
+    expect(renderer.playerVpText.text).toBe(vpTextBefore);
+  });
+
   it('AC3 — decks running out ends the match with the game-over modal', async () => {
     const scene = await bootScene();
     setBoardState(scene, { drawDeck: [], adversaryDeck: [] });
