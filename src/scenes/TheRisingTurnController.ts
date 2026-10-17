@@ -59,7 +59,7 @@ import {
 import { drawCard } from '../TheRisingEconomy';
 import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
 import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type FaceOffIndicationView } from './TheRisingRenderer';
-import type { TheRisingAnimator } from './TheRisingAnimator';
+import { RISING_REVEAL_LANDING_GAP, type RisingCardTarget, type TheRisingAnimator } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
 
@@ -542,6 +542,7 @@ export class TheRisingTurnController {
     this.sweepAwayRemoved(before, after);
     this.applyState(after);
     this.paintResolutionFeedback(resolution);
+    this.flyWinningCardsToVpCounters(resolution);
 
     this.animator.popClockAdvance(after.clock, {
       x: this.renderer.clockText.x,
@@ -595,6 +596,52 @@ export class TheRisingTurnController {
       );
       this.onGameEnd?.(resolved.next);
     }
+  }
+
+  /**
+   * Fly each slot's winning card into its side's VP counter (AC2).
+   *
+   * Scheduled after the reveal so the sequence reads reveal → flight →
+   * landing. The flight itself is presentation only: the rules state and the
+   * VP totals were settled by {@link applyBoardResolution} before this runs,
+   * so the losing cards' in-place shrink (`sweepAwayRemoved`) and the VP
+   * counter reflecting the award (AC3) are independent of the animation. The
+   * winning sprite is destroyed on landing so no board-card sprites linger
+   * once the sequence completes (AC4).
+   *
+   * Reduced motion snaps the card invisible immediately (`flyToVpCounter`);
+   * both the reveal and the flight use fixed durations so tests can await
+   * the sequence deterministically (AC5).
+   */
+  private flyWinningCardsToVpCounters(resolution: BoardFaceOffResolution): void {
+    // Capture the winning card sprites synchronously: the board repaints
+    // (auto adversary round) before the reveal gap elapses, so a late sprite
+    // lookup would target the *new* board's cards. Animating the captured
+    // objects is safe either way — Phaser tweens on destroyed targets are
+    // no-ops, while a board that persists (e.g. game over) flies correctly.
+    const flights: { sprite: ReturnType<TheRisingRenderer['findBoardCard']>; counter: { x: number; y: number } }[] = [];
+    for (const battle of resolution.faceOffs) {
+      const sprite = this.renderer.findBoardCard(battle.winner, battle.slotIndex);
+      if (!sprite) continue;
+      const counter =
+        battle.winner === 'player'
+          ? this.renderer.playerVpText
+          : this.renderer.adversaryVpText;
+      flights.push({ sprite, counter: { x: counter.x, y: counter.y } });
+    }
+    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP, () => {
+      for (const flight of flights) {
+        const sprite = flight.sprite;
+        if (!sprite) continue;
+        this.animator.flyToVpCounter(
+          sprite as unknown as RisingCardTarget,
+          flight.counter,
+          () => {
+            sprite.destroy();
+          },
+        );
+      }
+    });
   }
 
   /** Fade out every board card that was removed by the resolution/sweep. */

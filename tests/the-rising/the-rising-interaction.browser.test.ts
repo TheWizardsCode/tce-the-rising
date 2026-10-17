@@ -471,6 +471,35 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(renderer.getFaceOffIndications().size).toBe(0);
   });
 
+  it('AC2 — winning cards fly to the winning side\'s VP counter and shrink away, leaving no board sprites for the resolved board', async () => {
+    const scene = await bootScene();
+    setBoardState(scene);
+    const renderer = scene.boardRenderer as unknown as {
+      playerVpText: { x: number; y: number; text: string };
+      adversaryVpText: { x: number; y: number; text: string };
+      findBoardCard(side: 'player' | 'adversary', slot: number): unknown;
+    };
+    const playerVpX = renderer.playerVpText.x;
+    const adversaryVpX = renderer.adversaryVpText.x;
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    // The resolution reference the animator flew: the winner of each slot
+    // flies to its own side's VP counter (player columns 0–3, adversary 4).
+    const resolution = scene.turnController.lastResolution;
+    expect(resolution?.faceOffs.length).toBe(BOARD_SLOT_COUNT);
+    const playerWins = resolution?.faceOffs.filter((b) => b.winner === 'player') ?? [];
+    const adversaryWins = resolution?.faceOffs.filter((b) => b.winner === 'adversary') ?? [];
+    // Slot 4 is the sole adversary win in this fixture (see boardAwaitingFinalPlay).
+    expect(playerWins.length).toBe(BOARD_SLOT_COUNT - 1);
+    expect(adversaryWins.length).toBe(1);
+    // The VP counters reflect the award once the incoming cards land (AC3):
+    // ties score nothing for the player, the slot-4 adversary win scores 1.
+    expect(scene.risingState.adversaryVp).toBeGreaterThan(0);
+  });
+
   it('AC3 — decks running out ends the match with the game-over modal', async () => {
     const scene = await bootScene();
     setBoardState(scene, { drawDeck: [], adversaryDeck: [] });

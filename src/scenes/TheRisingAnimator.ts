@@ -27,6 +27,12 @@ export const RISING_ANIM_DURATION = 380;
 /** Duration (ms) of the death-sweep fade animation (confirmed loop AC4). */
 export const RISING_SWEEP_DURATION = 420;
 
+/** Duration (ms) of the winning-card fly-in to its VP counter (AC2). */
+export const RISING_FLY_IN_DURATION = 460;
+
+/** Pause (ms) between the face-off reveal and the VP fly-in (AC5). */
+export const RISING_REVEAL_LANDING_GAP = 260;
+
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
@@ -271,6 +277,41 @@ export class TheRisingAnimator {
       scale: 1,
       duration: 220,
       ease: 'Back.easeOut',
+      onComplete: () => {
+        onComplete?.();
+      },
+    });
+  }
+
+  /**
+   * Fly a winning card from its board slot into the winning side's VP
+   * counter, shrinking to nothing as it arrives (AC2).
+   *
+   * The card tweens to the counter coordinates and scales to zero, so the
+   * spatial link between the resolved slot and its victory points reads
+   * clearly. Under reduced motion there is no travel — the card snaps
+   * invisible immediately (AC6, the reduced-motion feature).
+   *
+   * Presentation only: the rules state was already settled by the caller,
+   * and the onComplete callback only tidies display objects.
+   */
+  flyToVpCounter(
+    target: RisingCardTarget,
+    destination: { x: number; y: number },
+    onComplete?: () => void,
+  ): void {
+    if (this.reducedMotion) {
+      (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
+      onComplete?.();
+      return;
+    }
+    this.scene.tweens.add({
+      targets: target as unknown as object,
+      x: destination.x,
+      y: destination.y,
+      scale: 0,
+      duration: RISING_FLY_IN_DURATION,
+      ease: 'Sine.in',
       onComplete: () => {
         onComplete?.();
       },

@@ -30,6 +30,7 @@ vi.mock('@core-engine', () => ({
 
 import {
   RISING_ANIM_DURATION,
+  RISING_FLY_IN_DURATION,
   TheRisingAnimator,
 } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
@@ -224,6 +225,42 @@ describe('TheRisingAnimator', () => {
     // The static indication appears at full scale (no movement) and the
     // settlement callback fires immediately — the outcome is never lost.
     expect(target.setScale).toHaveBeenCalledWith(1);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('flies a winning card to the VP counter, shrinking to nothing as it arrives (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const target = { x: 10, y: 20, scale: 1 };
+
+    animator.flyToVpCounter(target as never, { x: 640, y: 60 }, onComplete);
+
+    // The card travels to the counter and scales to zero (no lingering sprite).
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const options = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
+    expect(options).toMatchObject({
+      x: 640,
+      y: 60,
+      scale: 0,
+      duration: RISING_FLY_IN_DURATION,
+    });
+    (options as { onComplete?: () => void }).onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps a winning card invisible under reduced motion instead of flying it (AC6)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const target = { x: 10, y: 20, setAlpha: vi.fn() };
+
+    animator.flyToVpCounter(target as never, { x: 640, y: 60 }, onComplete);
+
+    // No travel under reduced motion: snap hidden and settle immediately.
+    expect(target.setAlpha).toHaveBeenCalledWith(0);
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
