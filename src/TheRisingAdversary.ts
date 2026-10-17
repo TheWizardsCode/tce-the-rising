@@ -5,10 +5,13 @@
  * under the confirmed core loop (RISE-0MV75X0CS0059QL1). The adversary holds a
  * hand (start three, cap five), draws for free from its own seeded deck, and
  * each turn takes **one** action chosen by a fully deterministic policy
- * ({@link adversaryDecision}): **draw** while its hand cannot yet fill the
- * adversary side of the shared board, otherwise **place** its strongest hand
- * card at the lowest free slot ({@link adversaryChoosePlacement}). The
- * confirmed model has no per-side adversary timeline and no canonical slot.
+ * ({@link adversaryDecision}): **place a winning placement immediately when
+ * one exists** (its face-off, with the +1 chronological bonus applied on both
+ * sides, would be won), otherwise **draw** while a draw is legal, otherwise
+ * **place** into the least-bad free slot — a losing slot only when every free
+ * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
+ * The confirmed model has no per-side adversary timeline and no canonical
+ * slot.
  *
  * Placement is scored by the **end-of-board** resolution in
  * {@link ./TheRisingRules.resolveBoardFaceOffs}, which resolves every slot for
@@ -37,6 +40,7 @@
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
+  ROSTER,
   type AdversaryDeck,
   type Roster,
 } from './TheRisingContent';
@@ -45,6 +49,7 @@ import {
   HAND_CAP,
   canDraw,
   drawCard,
+  isValidSlotIndex,
   transition,
   type AdversaryPlacement,
   type RisingState,
@@ -55,7 +60,12 @@ import {
   type ClockOptions,
 } from './TheRisingClock';
 import {
+  boardCardAt,
+  evaluateChronologicalBonus,
+  figureToBoardCard,
   type FaceOffResolution,
+  type BoardCard,
+  type LoopBoard,
 } from './TheRisingRules';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions extends ClockOptions {
@@ -69,7 +79,8 @@ export interface AdversaryTurnOptions extends ClockOptions {
  * The deterministic slot the adversary plays to this round.
  *
  * The confirmed loop has no canonical layout; the adversary plays to the
- * lowest-index board slot it does not yet occupy (`0`…{@link BOARD_SLOT_COUNT}−1).
+ * lowest-index free slot for fallback placements (face-off-aware choices by
+ * {@link adversaryChoosePlacement} may target higher slots that win).
  */
 export function adversarySlot(
   state: RisingState,
@@ -83,32 +94,185 @@ export function adversarySlot(
 }
 
 /**
- * The deterministic action the adversary takes on its turn (F8).
+ * The deterministic action the adversary takes on its turn (F8, RISE-0MVBEJ3S8006YFHK).
  *
- * The policy is "draw while it cannot yet fill the board": whenever the
- * hand holds fewer cards than the unfilled adversary slots — and the deck
- * still has a card and the hand is below {@link HAND_CAP} — the adversary
- * draws; otherwise it places. This forces the capped draw-or-play cadence
- * described by the confirmed loop without any randomness: the same state
- * always yields the same decision, and the seeded deck (F4) drives the hand
- * the draw produces.
+ * The policy is win-aware: whenever a placement in a free slot would win its
+ * face-off (the adversary's resolved total, with the confirmed +1
+ * chronological bonus applied on both sides, is strictly greater than the
+ * player's), the adversary **places** — it never draws past a winning play.
+ * Otherwise it draws while a draw is legal (deck non-empty, hand below
+ * {@link HAND_CAP}), and only when it cannot draw does it place (into the
+ * least-bad free slot). Losing placements happen only as a last resort when
+ * every free slot loses. This forces the capped draw-or-play cadence without
+ * any randomness: the same state always yields the same decision, and the
+ * seeded deck (F4) drives the hand the draw produces.
  */
 export type AdversaryDecision = 'draw' | 'place';
+
+/** What would happen if the adversary placed `adversaryId` at `slotIndex` now. */
+export interface AdversaryPlacementEvaluation {
+  /** The board slot evaluated. */
+  readonly slotIndex: number;
+  /** The adversary card hypothetically placed. */
+  readonly adversaryId: string;
+  /** The player's resolved total at the slot (`null` when no player card sits
+   * there yet — no face-off exists to win or lose). */
+  readonly playerTotal: number | null;
+  /** The adversary's resolved total (strength + the +1 chronological bonus). */
+  readonly adversaryTotal: number;
+  /** Whether the adversary would win the slot's face-off (strictly greater;
+   * a tie is a player win). False when no player card sits at the slot. */
+  readonly winning: boolean;
+  /** Whether the adversary would lose the slot's face-off (tie included, since
+   * a tie is a player win). False when no player card sits at the slot. */
+  readonly losing: boolean;
+}
+
+/**
+ * Evaluate a hypothetical adversary placement at a free slot, exactly as the
+ * confirmed end-of-board resolution would: the +1 chronological bonus is
+ * applied on both sides, and a tie is a player win. Evaluated against the
+ * board **as it stands** with the candidate card inserted — the player's card
+ * is the one currently sitting at the slot, so a slot with no player card has
+ * no face-off (`playerTotal: null`, neither `winning` nor `losing`).
+ *
+ * Pure and deterministic: the same state and placement always yield the same
+ * evaluation. Returns `null` when the slot is not a free adversary slot or the
+ * card is unknown to the deck.
+ */
+export function evaluateAdversaryPlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+  options: AdversaryTurnOptions = {},
+): AdversaryPlacementEvaluation | null {
+  if (!isValidSlotIndex(slotIndex)) {
+    return null;
+  }
+  if ((state.board[slotIndex]?.adversary ?? null) !== null) {
+    return null;
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const adversary = deck.find((candidate) => candidate.id === adversaryId);
+  if (!adversary) {
+    return null;
+  }
+
+  const board = loopBoardWithPlacement(state, slotIndex, adversaryId, deck, roster);
+  const playerCard = boardCardAt(board, 'player', slotIndex);
+  const playerTotal = playerCard
+    ? playerCard.strength + evaluateChronologicalBonus(board, 'player', slotIndex)
+    : null;
+  const adversaryTotal =
+    adversary.strength + evaluateChronologicalBonus(board, 'adversary', slotIndex);
+  const winning = playerTotal !== null && adversaryTotal > playerTotal;
+  const losing = playerTotal !== null && adversaryTotal <= playerTotal;
+  return { slotIndex, adversaryId, playerTotal, adversaryTotal, winning, losing };
+}
+
+/**
+ * The board as it would be with `adversaryId` placed at `slotIndex` — the
+ * current cards plus the hypothetical placement (the candidate replaces any
+ * card that would sit in the slot).
+ */
+function loopBoardWithPlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+  deck: AdversaryDeck,
+  roster: Roster,
+): LoopBoard {
+  const cards: BoardCard[] = [];
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const boardSlot = state.board[slot];
+    if (!boardSlot) {
+      continue;
+    }
+    if (boardSlot.player) {
+      const spirit = roster.spirits.find(
+        (candidate) => candidate.id === boardSlot.player?.spiritId,
+      );
+      if (spirit) {
+        cards.push(figureToBoardCard(spirit, 'player', slot));
+      }
+    }
+    if (boardSlot.adversary && slot !== slotIndex) {
+      const adversary = deck.find(
+        (candidate) => candidate.id === boardSlot.adversary?.adversaryId,
+      );
+      if (adversary) {
+        cards.push(figureToBoardCard(adversary, 'adversary', slot));
+      }
+    }
+  }
+  const candidate = deck.find((candidate) => candidate.id === adversaryId);
+  if (candidate) {
+    cards.push(figureToBoardCard(candidate, 'adversary', slotIndex));
+  }
+  return { cards };
+}
 
 /**
  * The deterministic draw-or-play decision for the adversary's next turn.
  *
  * Pure: decides from the state alone (the seeded deck order is what makes
- * the resulting hand deterministic). Draws only when the hand is below the
- * cap, the deck still holds a card and the hand cannot fill the adversary's
- * unfilled slots (F8 AC2).
+ * the resulting hand deterministic).
+ *
+ * - **Place** when a placement in a free slot would win its face-off
+ *   (AC2) — a winning play is never passed over for a draw.
+ * - **Draw** when no placement can win and a draw is legal (AC3) — a draw
+ *   only ever happens while there is no winning play and no likely winning
+ *   play, hunting for a card that can.
+ * - **Place** when it cannot draw (deck empty or hand at the cap): the
+ *   fallback below still avoids Losing slots whenever a non-losing one
+ *   exists (AC4).
  */
-export function adversaryDecision(state: RisingState): AdversaryDecision {
-  const unfilled = state.board.filter((slot) => slot.adversary === null).length;
-  if (unfilled <= 0 || state.adversaryHand.length >= HAND_CAP || state.adversaryDeck.length === 0) {
+export function adversaryDecision(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): AdversaryDecision {
+  if (freeAdversarySlots(state).length === 0) {
     return 'place';
   }
-  return state.adversaryHand.length < unfilled ? 'draw' : 'place';
+  if (winningPlacements(state, options).length > 0) {
+    return 'place';
+  }
+  if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
+    return 'draw';
+  }
+  return 'place';
+}
+
+/** The slots the adversary could still play into (no adversary card yet). */
+function freeAdversarySlots(state: RisingState): readonly number[] {
+  return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).filter(
+    (slot) => (state.board[slot]?.adversary ?? null) === null,
+  );
+}
+
+/**
+ * Every (free slot, hand card) placement that would win its face-off, in
+ * deterministic order (slot ascending, then hand order).
+ *
+ * Only cards actually held in the hand are considered — a placement must be
+ * played from the hand, and an empty hand can never produce a winning play
+ * (drawing is preferred then, matching the pre-policy cadence).
+ */
+function winningPlacements(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): AdversaryPlacementEvaluation[] {
+  const winners: AdversaryPlacementEvaluation[] = [];
+  for (const slotIndex of freeAdversarySlots(state)) {
+    for (const adversaryId of state.adversaryHand) {
+      const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
+      if (evaluation?.winning) {
+        winners.push(evaluation);
+      }
+    }
+  }
+  return winners;
 }
 
 /** The outcome of the adversary drawing a card (F8 AC1). */
@@ -154,30 +318,69 @@ export function adversaryDraw(state: RisingState): AdversaryDrawResult {
 export interface AdversaryChoice {
   /** The adversary id to play from hand. */
   readonly adversaryId: string;
-  /** The lowest board slot not yet occupied by an adversary card. */
+  /** The board slot to play (a winning slot when one exists, otherwise the
+   * least-bad free slot). */
   readonly slotIndex: number;
 }
 
 /**
- * The deterministic placement policy (F8 AC2): **strongest-card-first into
- * the lowest free slot**.
+ * The deterministic placement policy (RISE-0MVBEJ3S8006YFHK AC1/AC2/AC4).
  *
- * The adversary commits its highest-strength hand card to the lowest-index
- * board slot it does not yet occupy; equal strengths resolve by hand order,
- * so the choice is fully deterministic for a given state (and therefore for
- * a given seed). Returns `null` when the adversary side is already full or
- * no hand card can be matched to the deck.
+ * The adversary plays the **most decisive winning placement** — among every
+ * (card, free slot) pair whose face-off it would win, it commits the one with
+ * the greatest resolved margin (`adversaryTotal − playerTotal`); ties resolve
+ * to the lowest slot index, then hand order, so the choice is fully
+ * deterministic for a given state (and therefore for a given seed). A winning
+ * placement is preferred over the old strongest-card convention: strength only
+ * breaks ties between winning candidates.
+ *
+ * When **no placement can win**, the adversary avoids Losing slots: it plays
+ * its strongest hand card into the lowest free slot with no player card yet
+ * (no face-off to lose); only when **every** free slot holds a player card it
+ * cannot beat does it commit into a losing slot — the AC4 "no other option"
+ * escape hatch. Returns `null` when the adversary side is already full or no
+ * hand card can be matched to the deck.
  */
 export function adversaryChoosePlacement(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryChoice | null {
-  const slotIndex = adversarySlot(state);
-  if (slotIndex === null) {
+  const freeSlots = freeAdversarySlots(state);
+  if (freeSlots.length === 0) {
     return null;
   }
   const deck = options.deck ?? ADVERSARIES;
   const hand = state.adversaryHand.length > 0 ? state.adversaryHand : state.adversaryDeck;
+
+  // AC2: a placement wins somewhere — play the most decisive one.
+  const winners = winningPlacements(state, options);
+  let bestWin: AdversaryPlacementEvaluation | null = null;
+  for (const candidate of winners) {
+    if (bestWin === null) {
+      bestWin = candidate;
+      continue;
+    }
+    const candidateMargin = candidate.adversaryTotal - (candidate.playerTotal ?? 0);
+    const bestMargin = bestWin.adversaryTotal - (bestWin.playerTotal ?? 0);
+    const moreDecisive =
+      candidateMargin > bestMargin ||
+      (candidateMargin === bestMargin && candidate.slotIndex < bestWin.slotIndex);
+    if (moreDecisive) {
+      bestWin = candidate;
+    }
+  }
+  if (bestWin !== null) {
+    return { adversaryId: bestWin.adversaryId, slotIndex: bestWin.slotIndex };
+  }
+
+  // AC1/AC4: no winning placement. Prefer a free slot with no player card
+  // (nothing to lose there); only when every free slot faces a player card it
+  // cannot beat does the old strongest-card-into-lowest-free-slot escape apply.
+  const safeSlots = freeSlots.filter(
+    (slot) => (state.board[slot]?.player ?? null) === null,
+  );
+  const pool = safeSlots.length > 0 ? safeSlots : freeSlots;
+  const slotIndex = pool[0]!;
   let bestId: string | null = null;
   let bestStrength = -1;
   for (const adversaryId of hand) {
@@ -339,11 +542,12 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
 }
 
 /**
- * Run one whole headless adversary turn with the F8 draw-or-play policy.
+ * Run one whole headless adversary turn with the win-aware draw-or-play
+ * policy (RISE-0MVBEJ3S8006YFHK).
  *
  * When {@link adversaryDecision} says **draw**, the turn draws the front card
  * of the adversary's seeded deck into its hand. When it says **place**, the
- * adversary commits its strongest hand card to the lowest free board slot via
+ * adversary commits its winning (or least-bad) placement via
  * {@link beginAdversaryTurn} (face-offs stay reserved for the end-of-board
  * resolution, so a placement never scores on its own). **The clock never
  * moves here** — the confirmed death-date clock advances only when a board
@@ -354,7 +558,7 @@ export function playAdversaryRound(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryRoundResult {
-  if (adversaryDecision(state) === 'draw') {
+  if (adversaryDecision(state, options) === 'draw') {
     const draw = adversaryDraw(state);
     return {
       state: draw.state,

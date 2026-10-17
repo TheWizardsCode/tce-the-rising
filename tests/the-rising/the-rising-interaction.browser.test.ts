@@ -380,11 +380,15 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       expect(scene.risingState.board[slot]?.adversary).toBeNull();
     }
     expect(scene.risingState.board[0]?.player?.spiritId).toBe(MIDDLE);
-    expect(scene.risingState.board[0]?.adversary?.adversaryId).toBe('henry-ii');
-    // The final slot was won by the adversary (2 beats 1): aoife is removed,
-    // and the auto round has not yet repopulated slot 4.
+    // The win-aware auto round refuses the losing slots 0–3 (ruaidri 3 + the
+    // +1 chronological bonus beats henry-ii 3) and plays the only slot with
+    // no player card yet (4).
+    expect(scene.risingState.board[0]?.adversary).toBeNull();
+    // The final slot was won by the adversary (strongbow 2 beats aoife 1) and
+    // then swept by the clock; the auto round repopulates it with its
+    // strongest hand card.
     expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.player).toBeNull();
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary).toBeNull();
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary?.adversaryId).toBe('henry-ii');
 
     // Ties score nothing; only the adversary's slot-4 win scores (loser base
     // strength = 1).
