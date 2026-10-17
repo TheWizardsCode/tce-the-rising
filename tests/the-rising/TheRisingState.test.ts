@@ -18,6 +18,7 @@ import {
   isBoardFull,
   isRisingPhase,
   isRisingState,
+  isSideFull,
   isSlotFree,
   isValidSlotIndex,
   playerAtSlot,
@@ -185,11 +186,12 @@ describe('TheRisingState — v4 free draw (AC1/AC2)', () => {
 });
 
 describe('TheRisingState — v4 phase state machine (AC3)', () => {
-  it('lists the confirmed phases: idle, draw, place, board-resolution, game-over', () => {
+  it('lists the confirmed phases: idle, draw, place, grace, board-resolution, game-over', () => {
     expect(RISING_PHASES).toEqual([
       'idle',
       'draw',
       'place',
+      'grace',
       'board-resolution',
       'game-over',
     ]);
@@ -259,7 +261,10 @@ describe('TheRisingState — v4 phase state machine (AC3)', () => {
       slotIndex: BOARD_SLOT_COUNT - 1,
       placement: placement('p4', 1300),
     }).state;
-    expect(last.phase).toBe('place');
+    // p4 fills the player's fifth slot while the adversary side is still
+    // open: the round enters the placement-only grace phase (side-full
+    // end-of-round trigger), not a plain place phase.
+    expect(last.phase).toBe('grace');
     const full = transition(last, {
       type: 'adversary-play',
       slotIndex: BOARD_SLOT_COUNT - 1,
@@ -533,5 +538,261 @@ describe('TheRisingState — v4 serialisation and legacy rejection (AC4)', () =>
     expect(adversaryDeck).toHaveLength(adversary.length);
     expect(new Set(adversaryDeck)).toEqual(new Set(before));
     expect(adversary.map((card) => card.id)).toEqual(before);
+  });
+});
+
+// ── Side-full end-of-round trigger + placement-only grace phase ──
+//
+// Parent RISE-0MVCG55LR0095AJJ (AC1/AC2): as soon as one side fills all five
+// of its own board slots, the opponent takes one final placement-only turn
+// (`grace`), then the round resolves; a placement that fills both sides keeps
+// the existing end-of-board resolution with no grace; an empty-handed
+// opponent resolves immediately with no grace action.
+
+describe('TheRisingState — per-side fullness predicate (AC1)', () => {
+  it('is false until one side holds a card in all five slots', () => {
+    const empty = createInitialState();
+    expect(isSideFull(empty.board, 'player')).toBe(false);
+    expect(isSideFull(empty.board, 'adversary')).toBe(false);
+  });
+
+  it('reports a side full only when every one of its five slots is occupied', () => {
+    let state = createInitialState({
+      startingHand: ['p0', 'p1', 'p2', 'p3', 'p4'],
+      drawDeck: [],
+    });
+    for (let slot = 0; slot < BOARD_SLOT_COUNT - 1; slot += 1) {
+      state = playerAt(state, `p${slot}`, slot);
+    }
+    expect(isSideFull(state.board, 'player')).toBe(false);
+    const full = playerAt(state, 'p4', BOARD_SLOT_COUNT - 1);
+    expect(isSideFull(full.board, 'player')).toBe(true);
+    // The other side is untouched: it is not full.
+    expect(isSideFull(full.board, 'adversary')).toBe(false);
+  });
+
+  it('is symmetric: the adversary side fills independently of the player side', () => {
+    const base = createInitialState({ adversaryHand: ['a0', 'a1', 'a2', 'a3', 'a4'] });
+    const partial = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index < BOARD_SLOT_COUNT - 1
+          ? { ...slot, adversary: { adversaryId: `a${index}`, eraId: 'era' } }
+          : slot,
+      ),
+    } as RisingState;
+    expect(isSideFull(partial.board, 'adversary')).toBe(false);
+    const full = {
+      ...partial,
+      board: partial.board.map((slot, index) =>
+        index === BOARD_SLOT_COUNT - 1
+          ? { ...slot, adversary: { adversaryId: 'a4', eraId: 'era' } }
+          : slot,
+      ),
+    } as RisingState;
+    expect(isSideFull(full.board, 'adversary')).toBe(true);
+    expect(isSideFull(full.board, 'player')).toBe(false);
+  });
+});
+
+/** A state with both sides one slot short of full (player and adversary both hold 4). */
+function nearFullBoard(): RisingState {
+  let state = createInitialState({
+    startingHand: ['p0', 'p1', 'p2', 'p3', 'p4'],
+    adversaryHand: ['a0', 'a1', 'a2', 'a3', 'a4'],
+    drawDeck: [],
+    adversaryDeck: [],
+  });
+  for (let slot = 0; slot < BOARD_SLOT_COUNT - 1; slot += 1) {
+    state = transition(state, {
+      type: 'place-spirit',
+      slotIndex: slot,
+      placement: placement(`p${slot}`, 1100 + slot),
+    }).state;
+    state = transition(state, {
+      type: 'adversary-play',
+      slotIndex: slot,
+      placement: { adversaryId: `a${slot}`, eraId: 'era' },
+    }).state;
+  }
+  return state;
+}
+
+describe('TheRisingState — side-full trigger enters the grace phase (AC1)', () => {
+  it('enters grace when the player fills its side while the adversary still has a free slot', () => {
+    const near = nearFullBoard();
+    expect(isSideFull(near.board, 'player')).toBe(false);
+    const triggered = transition(near, {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    });
+    expect(triggered.result.legal).toBe(true);
+    expect(triggered.state.phase).toBe('grace');
+    expect(isSideFull(triggered.state.board, 'player')).toBe(true);
+    expect(isSideFull(triggered.state.board, 'adversary')).toBe(false);
+  });
+
+  it('enters grace symmetrically when the adversary fills its side first', () => {
+    const near = nearFullBoard();
+    const triggered = transition(near, {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    });
+    expect(triggered.result.legal).toBe(true);
+    expect(triggered.state.phase).toBe('grace');
+    expect(isSideFull(triggered.state.board, 'adversary')).toBe(true);
+    expect(isSideFull(triggered.state.board, 'player')).toBe(false);
+  });
+
+  it('runs the existing end-of-board resolution directly when the placement fills both sides (no grace)', () => {
+    // Fixture: the adversary side is already full; the player's placement
+    // completes the player's fifth slot — both sides full at once.
+    const base = createInitialState({ startingHand: ['p4'], drawDeck: [] });
+    const state: RisingState = {
+      ...base,
+      phase: 'place',
+      board: base.board.map((_, index) => ({
+        player: index === BOARD_SLOT_COUNT - 1 ? null : placement(`p${index}`, 1100 + index),
+        adversary: { adversaryId: `a${index}`, eraId: 'era' },
+      })),
+    };
+    const placed = transition(state, {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    });
+    expect(placed.result.legal).toBe(true);
+    expect(placed.state.phase).toBe('board-resolution');
+    expect(isBoardFull(placed.state.board)).toBe(true);
+  });
+});
+
+describe('TheRisingState — grace phase is placement-only (AC2)', () => {
+  it('rejects a draw at the rules level during the grace turn', () => {
+    const near = nearFullBoard(); // adversary filled its side → player's grace turn
+    const grace = transition(near, {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    }).state;
+    expect(grace.phase).toBe('grace');
+
+    const draw = transition(grace, { type: 'draw' });
+    expect(draw.result.legal).toBe(false);
+    if (!draw.result.legal) {
+      expect(draw.result.reason).toMatch(/placement/);
+    }
+    expect(draw.state).toBe(grace);
+  });
+
+  it('rejects ending the turn during grace (only placements are legal)', () => {
+    const near = nearFullBoard();
+    const grace = transition(near, {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    }).state;
+    const ended = transition(grace, { type: 'end-turn' });
+    expect(ended.result.legal).toBe(false);
+    expect(ended.state).toBe(grace);
+  });
+
+  it('gives the opponent exactly one final placement and then resolves the round', () => {
+    // Player filled its side first → the adversary's single final placement.
+    const near = nearFullBoard();
+    const grace = transition(near, {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    }).state;
+    expect(grace.phase).toBe('grace');
+
+    const final = transition(grace, {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    });
+    expect(final.result.legal).toBe(true);
+    // The round resolves after that one placement.
+    expect(final.state.phase).toBe('board-resolution');
+    expect(isBoardFull(final.state.board)).toBe(true);
+
+    // Exactly one final placement: no further placement is accepted in grace.
+    const again = transition(final.state, { type: 'adversary-play', slotIndex: 0, placement: { adversaryId: 'a0', eraId: 'era' } });
+    expect(again.result.legal).toBe(false);
+    expect(again.state).toBe(final.state);
+  });
+
+  it('accepts the opponent placement when the adversary filled first (player grace turn)', () => {
+    const near = nearFullBoard();
+    const grace = transition(near, {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    }).state;
+    expect(grace.phase).toBe('grace');
+
+    const final = transition(grace, {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    });
+    expect(final.result.legal).toBe(true);
+    expect(final.state.phase).toBe('board-resolution');
+    expect(isBoardFull(final.state.board)).toBe(true);
+  });
+
+  it('resolves immediately with no grace action when the opponent has an empty hand', () => {
+    // The player fills its side while the adversary has nothing to place.
+    let state = createInitialState({
+      startingHand: ['p0', 'p1', 'p2', 'p3', 'p4'],
+      adversaryHand: [],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    for (let slot = 0; slot < BOARD_SLOT_COUNT - 1; slot += 1) {
+      state = transition(state, {
+        type: 'place-spirit',
+        slotIndex: slot,
+        placement: placement(`p${slot}`, 1100 + slot),
+      }).state;
+    }
+    const triggered = transition(state, {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    });
+    expect(triggered.result.legal).toBe(true);
+    expect(triggered.state.phase).toBe('board-resolution');
+    expect(triggered.state.board.every((slot) => slot.player !== null)).toBe(true);
+    expect(isSideFull(triggered.state.board, 'player')).toBe(true);
+    expect(isSideFull(triggered.state.board, 'adversary')).toBe(false);
+  });
+
+  it('resolves immediately when the adversary fills its side over an empty player hand', () => {
+    let state = createInitialState({
+      startingHand: [],
+      adversaryHand: ['a0', 'a1', 'a2', 'a3', 'a4'],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    for (let slot = 0; slot < BOARD_SLOT_COUNT - 1; slot += 1) {
+      state = transition(state, {
+        type: 'adversary-play',
+        slotIndex: slot,
+        placement: { adversaryId: `a${slot}`, eraId: 'era' },
+      }).state;
+    }
+    const triggered = transition(state, {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    });
+    expect(triggered.result.legal).toBe(true);
+    expect(triggered.state.phase).toBe('board-resolution');
+    expect(triggered.state.board.every((slot) => slot.adversary !== null)).toBe(true);
+    expect(triggered.state.hand).toEqual([]);
   });
 });

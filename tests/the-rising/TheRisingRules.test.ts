@@ -19,6 +19,7 @@ import {
   FACE_OFF_VP_PER_STRENGTH,
   applyPlay,
   boardCardAt,
+  boardFillStatus,
   canPlaceFromHand,
   evaluateChronologicalBonus,
   evaluateVpOutcome,
@@ -26,10 +27,14 @@ import {
   isBoardFull,
   resolveBoardFaceOffs,
   resolveFaceOff,
+  resolveFillTriggeredBoard,
   type BoardCard,
   type BoardSide,
   type LoopBoard,
 } from '../../src/TheRisingRules';
+import {
+  advanceClockToLatestWinning,
+} from '../../src/TheRisingClock';
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -645,3 +650,253 @@ function bonuslessBoardFillers(side: BoardSide, fromSlot: number): BoardCard[] {
   }
   return cards;
 }
+
+// ── Side-full end-of-round trigger + fill-triggered resolution ──
+//
+// Parent RISE-0MVCG55LR0095AJJ (AC1/AC3/AC4): when one side fills all five
+// slots the round resolves with unopposed slots auto-winning. The pure rules
+// layer exposes the per-side fill status ({@link boardFillStatus}) and the
+// fill-triggered resolution ({@link resolveFillTriggeredBoard}) in which
+// unopposed slots score the winning card's own strength in VP and count as
+// winning cards for the death-date clock, while contested slots reuse the
+// existing end-of-board face-off pipeline unchanged.
+
+// ── AC1: per-side fill status (which end-of-round path applies) ──
+
+describe('TheRisingRules — board fill status (side-full trigger, AC1)', () => {
+  it('is open while neither side fills all five slots', () => {
+    const partial = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('a0', 'adversary', 0, 3, 1200),
+      boardCard('p1', 'player', 1, 2, 1300),
+    ]);
+    expect(boardFillStatus(partial)).toBe('open');
+  });
+
+  it('is side-full when exactly one side fills all five slots (both directions)', () => {
+    const playerFull = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('p1', 'player', 1, 2, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('p3', 'player', 3, 2, 1400),
+      boardCard('p4', 'player', 4, 2, 1500),
+      boardCard('a0', 'adversary', 0, 3, 1200), // adversary side still partial
+    ]);
+    expect(boardFillStatus(playerFull)).toBe('side-full');
+
+    const adversaryFull = board([
+      boardCard('a0', 'adversary', 0, 3, 1200),
+      boardCard('a1', 'adversary', 1, 3, 1300),
+      boardCard('a2', 'adversary', 2, 3, 1400),
+      boardCard('a3', 'adversary', 3, 3, 1500),
+      boardCard('a4', 'adversary', 4, 3, 1600),
+      boardCard('p0', 'player', 0, 2, 1100), // player side still partial
+    ]);
+    expect(boardFillStatus(adversaryFull)).toBe('side-full');
+  });
+
+  it('is full only when both sides fill all five slots', () => {
+    expect(boardFillStatus(bonuslessFullBoard())).toBe('full');
+  });
+});
+
+// ── AC3: unopposed-slot auto-win ───────────────────────────
+
+/** The player side fills all five slots; the adversary holds no cards. */
+function playerSideFullBoard(): LoopBoard {
+  return board([
+    boardCard('p0', 'player', 0, 1, 1100),
+    boardCard('p1', 'player', 1, 2, 1200),
+    boardCard('p2', 'player', 2, 3, 1300),
+    boardCard('p3', 'player', 3, 2, 1400),
+    boardCard('p4', 'player', 4, 1, 1500),
+  ]);
+}
+
+/** The adversary side fills all five slots; the player holds no cards. */
+function adversarySideFullBoard(): LoopBoard {
+  return board([
+    boardCard('a0', 'adversary', 0, 3, 1300),
+    boardCard('a1', 'adversary', 1, 2, 1400),
+    boardCard('a2', 'adversary', 2, 3, 1500),
+    boardCard('a3', 'adversary', 3, 3, 1600),
+    boardCard('a4', 'adversary', 4, 3, 1700),
+  ]);
+}
+
+/**
+ * A side-full board mixing contested, player-unopposed and empty slots:
+ * player fills all five slots; adversary cards sit at 1 and 3 (contested).
+ */
+function mixedSideFullBoard(): LoopBoard {
+  return board([
+    boardCard('p0', 'player', 0, 2, 1100),
+    boardCard('p1', 'player', 1, 3, 1300),
+    boardCard('p2', 'player', 2, 2, 1400),
+    boardCard('p3', 'player', 3, 3, 1500),
+    boardCard('p4', 'player', 4, 1, 1200),
+    boardCard('a1', 'adversary', 1, 2, 1600),
+    boardCard('a3', 'adversary', 3, 3, 1700),
+  ]);
+}
+
+describe('TheRisingRules — fill-triggered resolution: unopposed auto-win (AC3)', () => {
+  it('auto-wins each unopposed player slot and scores the card own strength', () => {
+    const resolution = resolveFillTriggeredBoard(playerSideFullBoard());
+    expect(resolution.slots).toHaveLength(BOARD_SLOT_COUNT);
+    // Every player slot is an unopposed automatic win for the player.
+    expect(resolution.slots.every((outcome) => !outcome.contested && outcome.winner === 'player')).toBe(true);
+    expect(resolution.slots.map((outcome) => outcome.playerVp)).toEqual([1, 2, 3, 2, 1]);
+    // The auto-win scores the winning card's own strength at
+    // FACE_OFF_VP_PER_STRENGTH (strength × 1).
+    expect(resolution.slots[2].playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.slots[0].playerVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.slots.map((outcome) => outcome.winningDeathYear)).toEqual([1100, 1200, 1300, 1400, 1500]);
+    expect(resolution.playerVpGained).toBe(9);
+    expect(resolution.adversaryVpGained).toBe(0);
+    // Removing contested losers removes nothing here; unopposed winners stay.
+    expect(resolution.removedCardIds).toEqual([]);
+    expect(resolution.swept.cards).toHaveLength(BOARD_SLOT_COUNT);
+    // The unopposed cards count as winning cards: the death-date clock
+    // advances to their latest (monotonic) death year.
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1500);
+    expect(advanceClockToLatestWinning(1600, resolution.winningDeathYears)).toBe(1600);
+  });
+
+  it('auto-wins each unopposed adversary slot symmetrically', () => {
+    const resolution = resolveFillTriggeredBoard(adversarySideFullBoard());
+    expect(resolution.slots.every((outcome) => !outcome.contested && outcome.winner === 'adversary')).toBe(true);
+    expect(resolution.slots.map((outcome) => outcome.adversaryVp)).toEqual([3, 2, 3, 3, 3]);
+    expect(resolution.slots[0].adversaryVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.adversaryVpGained).toBe(14);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.winningDeathYears).toEqual([1300, 1400, 1500, 1600, 1700]);
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1700);
+  });
+
+  it('composes contested wins with unopposed auto-wins on a mixed board', () => {
+    const resolution = resolveFillTriggeredBoard(mixedSideFullBoard());
+    // Contested slot 1: p1 (3, +1 chronological bonus) beats a1 (2) → the
+    // player scores the loser's strength (2). Contested slot 3: p3 (3) ties
+    // a3 (3) → a tie is a player win with no VP.
+    const outcome = resolution.slots;
+    expect(outcome[1]).toMatchObject({
+      contested: true, winner: 'player', loser: 'adversary', playerVp: 2,
+    });
+    expect(outcome[3]).toMatchObject({ contested: true, winner: 'player', tie: true, playerVp: 0 });
+    // Unopposed player slots auto-win for their own strength.
+    expect(outcome[0].playerVp).toBe(2);
+    expect(outcome[2].playerVp).toBe(2);
+    expect(outcome[4].playerVp).toBe(1);
+    expect(resolution.playerVpGained).toBe(2 + 2 + 2 + 0 + 1);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.removedCardIds).toEqual(['a1', 'a3']);
+  });
+});
+
+// ── AC4: contested slots are unchanged ─────────────────────
+
+describe('TheRisingRules — fill-triggered resolution: contested slots unchanged (AC4)', () => {
+  it('resolves every contested slot exactly like the end-of-board pipeline', () => {
+    const fixture = mixedSideFullBoard();
+    const resolution = resolveFillTriggeredBoard(fixture);
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    for (const faceOff of endOfBoard.faceOffs) {
+      const outcome = resolution.slots[faceOff.slotIndex]!;
+      const winningCard =
+        faceOff.winner === 'player'
+          ? boardCardAt(fixture, 'player', faceOff.slotIndex)
+          : boardCardAt(fixture, 'adversary', faceOff.slotIndex);
+      expect(outcome.contested).toBe(true);
+      expect(outcome.playerTotal).toBe(faceOff.playerTotal);
+      expect(outcome.adversaryTotal).toBe(faceOff.adversaryTotal);
+      expect(outcome.winner).toBe(faceOff.winner);
+      expect(outcome.loser).toBe(faceOff.loser);
+      expect(outcome.tie).toBe(faceOff.tie);
+      expect(outcome.loserCardId).toBe(faceOff.loserCardId);
+      expect(outcome.playerVp).toBe(faceOff.playerVp);
+      expect(outcome.adversaryVp).toBe(faceOff.adversaryVp);
+      expect(outcome.winningDeathYear).toBe(winningCard?.deathYear ?? null);
+    }
+    // Removal and the swept board are those of the pipeline too.
+    expect(resolution.removedCardIds).toEqual(endOfBoard.removedCardIds);
+    expect(resolution.swept).toEqual(endOfBoard.swept);
+  });
+
+  it('applies the +1 chronological bonus to contested totals (base + bonus)', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('p1', 'player', 1, 3, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('p3', 'player', 3, 2, 1400),
+      boardCard('p4', 'player', 4, 2, 1500),
+      boardCard('a1', 'adversary', 1, 3, 1400),
+    ]);
+    const slot1 = resolveFillTriggeredBoard(fixture).slots[1]!;
+    expect(slot1.contested).toBe(true);
+    expect(slot1.playerTotal).toBe(3 + 1); // base strength + chronological +1
+    expect(slot1.adversaryTotal).toBe(3);
+    expect(slot1.winner).toBe('player'); // 4 > 3
+    expect(slot1.loser).toBe('adversary');
+    expect(slot1.playerVp).toBe(3); // the loser's strength
+    expect(slot1.loserCardId).toBe('a1');
+    expect(slot1.winningDeathYear).toBe(1200);
+  });
+
+  it('counts a contested tie as a player win with no VP (both totals tied)', () => {
+    // Deaths decrease across the player side so neither side earns +1: raw 2 v 2.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1300),
+      boardCard('p1', 'player', 1, 2, 1200),
+      boardCard('p2', 'player', 2, 2, 1100),
+      boardCard('a0', 'adversary', 0, 2, 1400),
+    ]);
+    const slot0 = resolveFillTriggeredBoard(fixture).slots[0]!;
+    expect(slot0.tie).toBe(true);
+    expect(slot0.winner).toBe('player');
+    expect(slot0.loser).toBe('adversary');
+    expect(slot0.playerVp).toBe(0);
+    expect(slot0.adversaryVp).toBe(0);
+    expect(slot0.loserCardId).toBe('a0');
+    expect(slot0.winningDeathYear).toBe(1300);
+  });
+
+  it('gives the contested slot to the higher adversary total and auto-wins the rest', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 1, 1300),
+      boardCard('a0', 'adversary', 0, 3, 1800),
+      boardCard('a1', 'adversary', 1, 2, 1500),
+      boardCard('a2', 'adversary', 2, 2, 1600),
+      boardCard('a3', 'adversary', 3, 2, 1700),
+      boardCard('a4', 'adversary', 4, 2, 1900),
+    ]);
+    const resolution = resolveFillTriggeredBoard(fixture);
+    const slot0 = resolution.slots[0]!;
+    // p0 (1) vs a0 (3): the adversary wins; deaths 1800 → 1500 decrease so no
+    // +1 bonus inflates either side's total.
+    expect(slot0.contested).toBe(true);
+    expect(slot0.playerTotal).toBe(1);
+    expect(slot0.adversaryTotal).toBe(3);
+    expect(slot0.winner).toBe('adversary');
+    expect(slot0.loser).toBe('player');
+    expect(slot0.adversaryVp).toBe(1); // the loser's strength
+    expect(slot0.loserCardId).toBe('p0');
+    expect(resolution.removedCardIds).toEqual(['p0']);
+    // Unopposed adversary slots 1–4 auto-win for their own strength.
+    expect(resolution.slots.slice(1).map((outcome) => outcome.adversaryVp)).toEqual([2, 2, 2, 2]);
+    expect(resolution.adversaryVpGained).toBe(1 + 8);
+  });
+});
+
+// ── AC5: determinism ───────────────────────────────────────
+
+describe('TheRisingRules — fill-triggered resolution: deterministic (AC5)', () => {
+  it('produces the identical resolution for a given board', () => {
+    const fixture = mixedSideFullBoard();
+    expect(resolveFillTriggeredBoard(fixture)).toEqual(resolveFillTriggeredBoard(fixture));
+    // The fixture itself is side-full: the player side complete, the
+    // adversary side partial.
+    expect(boardFillStatus(fixture)).toBe('side-full');
+    expect(boardFillStatus(bonuslessFullBoard())).toBe('full');
+  });
+});

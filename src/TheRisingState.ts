@@ -55,6 +55,7 @@ export type RisingPhase =
   | 'idle'            /** Session start / between rounds. */
   | 'draw'            /** A card was drawn from the deck into a hand. */
   | 'place'           /** A card was placed on the shared board. */
+  | 'grace'           /** One side filled all five slots; the opponent takes a single final placement before the round resolves (side-full end-of-round trigger, RISE-0MVCG55LR0095AJJ). */
   | 'board-resolution' /** Board is full; face-offs resolve before the next round. */
   | 'game-over';      /** Clock reached 1916 or a draw deck was exhausted. */
 
@@ -63,6 +64,7 @@ export const RISING_PHASES: readonly RisingPhase[] = [
   'idle',
   'draw',
   'place',
+  'grace',
   'board-resolution',
   'game-over',
 ];
@@ -435,6 +437,19 @@ export function isBoardFull(board: readonly BoardSlot[]): boolean {
 }
 
 /**
+ * Whether **one side** holds a card in all five shared-board slots.
+ *
+ * The pure per-side fullness predicate behind the side-full end-of-round
+ * trigger (RISE-0MVCG55LR0095AJJ, AC1): when a placement fills the
+ * placement side's last slot while the other side still has a free slot, the
+ * round stops normal draw-or-play and enters the placement-only `grace`
+ * phase. A side is full independently of the other side's occupancy.
+ */
+export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'adversary'): boolean {
+  return board.every((slot) => (side === 'player' ? slot.player : slot.adversary) !== null);
+}
+
+/**
  * Apply a game event to the state machine.
  *
  * Pure: never mutates `state`; returns the next state and a structured
@@ -446,12 +461,23 @@ export function isBoardFull(board: readonly BoardSlot[]): boolean {
  * the phase back to `idle`. When the last slot fills, the state enters
  * `board-resolution`; `resolve-board` settles the round back to `idle`.
  * `end-game` transitions to the terminal `game-over` phase.
+ *
+ * Side-full end-of-round trigger (RISE-0MVCG55LR0095AJJ): when a placement
+ * fills all five slots of one side while the other side still has a free
+ * slot, the state enters the placement-only `grace` phase — the opponent
+ * takes one final placement, then the round resolves. A placement that fills
+ * both sides keeps the existing `board-resolution` path with no grace turn;
+ * when the opponent has nothing to place (empty hand) the round resolves
+ * immediately with no grace action.
  */
 export function transition(state: RisingState, event: RisingEvent): TransitionResult {
   switch (event.type) {
     case 'draw': {
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
+      }
+      if (state.phase === 'grace') {
+        return reject(state, 'The grace turn is placement-only: drawing is not allowed during it.');
       }
       if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot draw while in phase "${state.phase}".`);
@@ -479,7 +505,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
         return reject(state, `Cannot place while in phase "${state.phase}".`);
       }
       if (!isValidSlotIndex(event.slotIndex)) {
@@ -498,9 +524,27 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       const board = state.board.map((slot, index) =>
         index === event.slotIndex ? { ...slot, player: placement } : slot,
       );
+      const playerSideFull = isSideFull(board, 'player');
+      const adversarySideFull = isSideFull(board, 'adversary');
+      let phase: RisingPhase;
+      if (state.phase === 'grace') {
+        // The grace turn's single final placement always ends the round.
+        phase = 'board-resolution';
+      } else if (playerSideFull && adversarySideFull) {
+        // A placement that fills both sides runs the existing end-of-board
+        // resolution directly — no grace turn.
+        phase = 'board-resolution';
+      } else if (playerSideFull) {
+        // The player filled its own side first: the adversary takes one
+        // final placement — unless it has nothing to place, in which case
+        // the round resolves immediately with no grace action.
+        phase = state.adversaryHand.length === 0 ? 'board-resolution' : 'grace';
+      } else {
+        phase = 'place';
+      }
       const next: RisingState = {
         ...state,
-        phase: isBoardFull(board) ? 'board-resolution' : 'place',
+        phase,
         board,
         hand: state.hand.filter((id) => id !== placement.spiritId),
         lastPlacedSpiritId: placement.spiritId,
@@ -515,7 +559,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'board-resolution') {
         return reject(state, `Cannot place while in phase "${state.phase}".`);
       }
-      if (state.phase !== 'idle' && state.phase !== 'draw' && state.phase !== 'place') {
+      if (state.phase !== 'idle' && state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'grace') {
         return reject(state, `Cannot play an adversary while in phase "${state.phase}".`);
       }
       if (!isValidSlotIndex(event.slotIndex)) {
@@ -534,9 +578,27 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       const board = state.board.map((slot, index) =>
         index === event.slotIndex ? { ...slot, adversary: placement } : slot,
       );
+      const playerSideFull = isSideFull(board, 'player');
+      const adversarySideFull = isSideFull(board, 'adversary');
+      let phase: RisingPhase;
+      if (state.phase === 'grace') {
+        // The grace turn's single final placement always ends the round.
+        phase = 'board-resolution';
+      } else if (playerSideFull && adversarySideFull) {
+        // A placement that fills both sides runs the existing end-of-board
+        // resolution directly — no grace turn.
+        phase = 'board-resolution';
+      } else if (adversarySideFull) {
+        // The adversary filled its own side first: the player takes one
+        // final placement — unless it has nothing to place, in which case
+        // the round resolves immediately with no grace action.
+        phase = state.hand.length === 0 ? 'board-resolution' : 'grace';
+      } else {
+        phase = 'place';
+      }
       const next: RisingState = {
         ...state,
-        phase: isBoardFull(board) ? 'board-resolution' : 'place',
+        phase,
         board,
         adversaryHand: state.adversaryHand.filter((id) => id !== placement.adversaryId),
         activeAdversaryId: placement.adversaryId,

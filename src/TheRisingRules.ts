@@ -70,12 +70,12 @@ export const FACE_OFF_VP_PER_STRENGTH = 1;
  * Whether `spirit` may be played from hand to board `slotIndex`.
  *
  * Free placement on the confirmed shared board: a play is legal only while
- * the state is in a place-legal phase (`idle` or `place` — one action per
- * turn, mirroring the v4 state machine), the slot must be one of the five
- * board slots, the player must hold the spirit, the spirit must not already
- * sit on the board, and no player card may already occupy the slot. An
- * adversary card never blocks a player placement — battles resolve once the
- * board is full.
+ * the state is in a place-legal phase (`idle`, `place` or the placement-only
+ * `grace` phase — one action per turn, mirroring the v4 state machine), the
+ * slot must be one of the five board slots, the player must hold the spirit,
+ * the spirit must not already sit on the board, and no player card may
+ * already occupy the slot. An adversary card never blocks a player placement
+ * — battles resolve once the board is full.
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -83,7 +83,7 @@ export function canPlaceFromHand(
   slotIndex: number,
   roster: Roster = ROSTER,
 ): LegalityResult {
-  if (state.phase !== 'idle' && state.phase !== 'place') {
+  if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
     return illegalAction(`Cannot place a spirit while in phase "${state.phase}".`);
   }
   const spirit =
@@ -809,3 +809,234 @@ export {
   sweepBoardByClock,
   type ConfirmedMatchOutcome,
 } from './TheRisingClock';
+
+// ── Side-full end-of-round trigger + fill-triggered resolution ──
+//
+// Side-full end-of-round change (RISE-0MVCG55LR0095AJJ, AC1/AC3/AC4): once a
+// placement fills all five slots of one side while the other side still has a
+// free slot, the round enters a placement-only grace turn and then resolves —
+// even though the other side is not full. This pure section provides the
+// per-side fill trigger ({@link boardFillStatus}) and the fill-triggered
+// resolution ({@link resolveFillTriggeredBoard}) in which unopposed slots
+// auto-win: they score the winning card's own strength in VP and count as
+// winning cards for the death-date clock; contested slots reuse the existing
+// end-of-board face-off pipeline exactly (RISE-0MV9MDS6J0039JNH).
+
+/**
+ * The shared board's fill state — which end-of-round path applies.
+ *
+ * - `open` — neither side fills all five slots; play continues normally.
+ * - `side-full` — exactly one side holds a card in every slot; the round
+ *   enters the placement-only grace phase (the opponent takes one final
+ *   placement), then resolves via {@link resolveFillTriggeredBoard}.
+ * - `full` — both sides hold a card in every slot; the existing end-of-board
+ *   resolution runs directly, with no grace turn.
+ */
+export type BoardFillStatus = 'open' | 'side-full' | 'full';
+
+/**
+ * The shared board's fill state (see {@link BoardFillStatus}).
+ *
+ * Pure and deterministic: the same board always yields the same status.
+ */
+export function boardFillStatus(board: LoopBoard): BoardFillStatus {
+  const sideFull = (side: BoardSide): boolean =>
+    Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).every((slot) =>
+      boardSideAt(board, side, slot),
+    );
+  const playerFull = sideFull('player');
+  const adversaryFull = sideFull('adversary');
+  if (playerFull && adversaryFull) {
+    return 'full';
+  }
+  if (playerFull || adversaryFull) {
+    return 'side-full';
+  }
+  return 'open';
+}
+
+/**
+ * The outcome of one slot under a fill-triggered resolution.
+ *
+ * A slot is either **contested** (both sides hold a card — resolved exactly
+ * as the end-of-board pipeline today), **unopposed** (a card on only one side
+ * — an automatic win for that side), or **empty** (`winner: null`).
+ */
+export interface FillTriggeredSlotOutcome {
+  /** The board slot. */
+  readonly slotIndex: number;
+  /** Whether both sides occupied the slot (a real battle). */
+  readonly contested: boolean;
+  /** The winning side, or `null` when the slot is empty on both sides. */
+  readonly winner: BoardSide | null;
+  /** The losing side, or `null` when the slot was unopposed or empty. */
+  readonly loser: BoardSide | null;
+  /** The removed (losing) card id, or `null` when nothing was removed. */
+  readonly loserCardId: string | null;
+  /** The player's total strength (base + chronological +1) in a contested
+   * battle, or `null` when the slot was unopposed. */
+  readonly playerTotal: number | null;
+  /** The adversary's total strength in a contested battle, or `null` when the
+   * slot was unopposed. */
+  readonly adversaryTotal: number | null;
+  /** Whether the contested battle was a tie (a tie is a player win). Always
+   * `false` for unopposed slots. */
+  readonly tie: boolean;
+  /** Victory points the player gains from this slot (the loser's strength on
+   * a contested win, the winning card's own strength on a player auto-win). */
+  readonly playerVp: number;
+  /** Victory points the adversary gains from this slot. */
+  readonly adversaryVp: number;
+  /** The winning card's death year (drives the death-date clock), or `null`
+   * when the slot is empty. */
+  readonly winningDeathYear: number | null;
+}
+
+/**
+ * The fill-triggered resolution of a side-full board.
+ *
+ * Contested slots reuse {@link resolveBoardFaceOffs} unchanged; each
+ * unopposed slot auto-wins for its occupying side. The winning death years
+ * feed {@link advanceClockToLatestWinning} and the swept board feeds
+ * {@link sweepBoardByClock} — the normal death sweep applies afterwards.
+ */
+export interface FillTriggeredResolution {
+  /** Every slot's outcome, in slot order. */
+  readonly slots: readonly FillTriggeredSlotOutcome[];
+  /** The player's total VP delta (contested wins + player auto-wins). */
+  readonly playerVpGained: number;
+  /** The adversary's total VP delta (contested wins + adversary auto-wins). */
+  readonly adversaryVpGained: number;
+  /** Every winning card's death year, in slot order — the winning cards whose
+   * latest (monotonic) death year the death-date clock advances to. */
+  readonly winningDeathYears: readonly number[];
+  /** The ids of every removed card (contested losers only — auto-wins stay). */
+  readonly removedCardIds: readonly string[];
+  /** The board after contested losers are removed (unopposed winners stay). */
+  readonly swept: LoopBoard;
+}
+
+/**
+ * Resolve the board at the end of the round — the **fill-triggered
+ * resolution** (RISE-0MVCG55LR0095AJJ, AC3/AC4).
+ *
+ * Called when one side has filled all five slots (see {@link boardFillStatus}
+ * `side-full`). Per slot:
+ *
+ * - **Contested** (both sides hold a card): resolved exactly as today via the
+ *   existing end-of-board pipeline — total strength (base + the +1
+ *   chronological bonus), the higher total wins, a tie is a player win, the
+ *   loser is removed, and the winner's side scores the loser's strength in VP
+ *   ({@link resolveBoardFaceOffs}).
+ * - **Unopposed** (a card on only one side): an automatic win for that side —
+ *   it scores the winning card's **own** strength in VP at
+ *   {@link FACE_OFF_VP_PER_STRENGTH}, and the card counts as a winning card so
+ *   the death-date clock can advance to its death year.
+ * - **Empty**: no outcome.
+ *
+ * Pure and deterministic; composes {@link resolveBoardFaceOffs} for the
+ * contested slots rather than forking it.
+ */
+export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolution {
+  // Contested slots resolve via the existing end-of-board pipeline; unopposed
+  // and empty slots are skipped there (the caller is responsible for calling
+  // this route only when a side has filled — a fill-triggered resolution).
+  const contested = resolveBoardFaceOffs(board);
+  const faceOffsBySlot = new Map(
+    contested.faceOffs.map((faceOff) => [faceOff.slotIndex, faceOff] as const),
+  );
+  const slots: FillTriggeredSlotOutcome[] = [];
+  const winningDeathYears: number[] = [];
+  let playerVpGained = contested.playerVpGained;
+  let adversaryVpGained = contested.adversaryVpGained;
+
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const player = boardCardAt(board, 'player', slot);
+    const adversary = boardCardAt(board, 'adversary', slot);
+    const faceOff = faceOffsBySlot.get(slot);
+    if (faceOff) {
+      // Contested — the existing face-off pipeline resolved this slot.
+      const winningDeathYear =
+        faceOff.winner === 'player' ? player?.deathYear : adversary?.deathYear;
+      slots.push({
+        slotIndex: slot,
+        contested: true,
+        winner: faceOff.winner,
+        loser: faceOff.loser,
+        loserCardId: faceOff.loserCardId,
+        playerTotal: faceOff.playerTotal,
+        adversaryTotal: faceOff.adversaryTotal,
+        tie: faceOff.tie,
+        playerVp: faceOff.playerVp,
+        adversaryVp: faceOff.adversaryVp,
+        winningDeathYear: winningDeathYear ?? null,
+      });
+      if (winningDeathYear !== undefined) {
+        winningDeathYears.push(winningDeathYear);
+      }
+      continue;
+    }
+    if (player) {
+      // Player unopposed: an automatic win for the player scoring the card's
+      // own strength.
+      const vp = player.strength * FACE_OFF_VP_PER_STRENGTH;
+      playerVpGained += vp;
+      winningDeathYears.push(player.deathYear);
+      slots.push({
+        slotIndex: slot,
+        contested: false,
+        winner: 'player',
+        loser: null,
+        loserCardId: null,
+        playerTotal: null,
+        adversaryTotal: null,
+        tie: false,
+        playerVp: vp,
+        adversaryVp: 0,
+        winningDeathYear: player.deathYear,
+      });
+    } else if (adversary) {
+      // Adversary unopposed: an automatic win for the adversary scoring the
+      // card's own strength.
+      const vp = adversary.strength * FACE_OFF_VP_PER_STRENGTH;
+      adversaryVpGained += vp;
+      winningDeathYears.push(adversary.deathYear);
+      slots.push({
+        slotIndex: slot,
+        contested: false,
+        winner: 'adversary',
+        loser: null,
+        loserCardId: null,
+        playerTotal: null,
+        adversaryTotal: null,
+        tie: false,
+        playerVp: 0,
+        adversaryVp: vp,
+        winningDeathYear: adversary.deathYear,
+      });
+    } else {
+      slots.push({
+        slotIndex: slot,
+        contested: false,
+        winner: null,
+        loser: null,
+        loserCardId: null,
+        playerTotal: null,
+        adversaryTotal: null,
+        tie: false,
+        playerVp: 0,
+        adversaryVp: 0,
+        winningDeathYear: null,
+      });
+    }
+  }
+
+  return {
+    slots,
+    playerVpGained,
+    adversaryVpGained,
+    winningDeathYears,
+    removedCardIds: [...contested.removedCardIds],
+    swept: contested.swept,
+  };
+}

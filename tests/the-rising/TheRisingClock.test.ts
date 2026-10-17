@@ -28,6 +28,7 @@ import type {
   BoardSide,
   LoopBoard,
 } from '../../src/TheRisingRules';
+import { resolveFillTriggeredBoard } from '../../src/TheRisingRules';
 import { drawCard } from '../../src/TheRisingEconomy';
 
 /** A state whose board is full and ready to resolve. */
@@ -296,5 +297,54 @@ describe('TheRisingClock — match outcome (AC4)', () => {
       playerVp: 7,
       adversaryVp: 3,
     });
+  });
+});
+
+// ── Side-full fill-triggered clock advance & sweep ──
+//
+// Parent RISE-0MVCG55LR0095AJJ (AC3): at a fill-triggered resolution the
+// unopposed card counts as a winning card, so the death-date clock advances
+// to its (latest, monotonic) death year and the normal death sweep then
+// applies — one clock step, one sweep, exactly as after a full-board
+// resolution.
+
+describe('TheRisingClock — fill-triggered clock advance & sweep (parent AC3)', () => {
+  it('advances to the latest unopposed winning death year and applies the normal sweep', () => {
+    const playerFull = board([
+      boardCard('p0', 'player', 0, 2, 1212),
+      boardCard('p1', 'player', 1, 2, 1345),
+      boardCard('p2', 'player', 2, 2, 1457),
+      boardCard('p3', 'player', 3, 3, 1500),
+      boardCard('p4', 'player', 4, 2, 1550),
+    ]);
+    const resolution = resolveFillTriggeredBoard(playerFull);
+    // The unopposed cards count as winning cards: the clock advances to the
+    // latest (monotonic) death year among the winning cards.
+    const clock = advanceClockToLatestWinning(1169, resolution.winningDeathYears);
+    expect(clock).toBe(1550);
+    // …and never backwards from an older clock (monotonic).
+    expect(advanceClockToLatestWinning(1600, resolution.winningDeathYears)).toBe(1600);
+    // The normal death sweep then applies to every card dead before the clock.
+    const swept = sweepBoardByClock(resolution.swept, clock);
+    expect(swept.cards.map((card) => card.cardId)).toEqual(['p4']);
+  });
+
+  it('takes the latest winning death year across contested and unopposed winners', () => {
+    // Contested slot 0 (p0 beats a0) contributes its winning death year 1300
+    // alongside the unopposed p1–p4: the clock takes the latest of them all.
+    const mixed = board([
+      boardCard('p0', 'player', 0, 3, 1300),
+      boardCard('p1', 'player', 1, 2, 1400),
+      boardCard('p2', 'player', 2, 2, 1500),
+      boardCard('p3', 'player', 3, 2, 1550),
+      boardCard('p4', 'player', 4, 2, 1600),
+      boardCard('a0', 'adversary', 0, 2, 1350),
+    ]);
+    const resolution = resolveFillTriggeredBoard(mixed);
+    expect(resolution.winningDeathYears).toEqual([1300, 1400, 1500, 1550, 1600]);
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1600);
+    const swept = sweepBoardByClock(resolution.swept, 1600);
+    // Every card except the death-1600 winner is dead before the clock.
+    expect(swept.cards.map((card) => card.cardId)).toEqual(['p4']);
   });
 });
