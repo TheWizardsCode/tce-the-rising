@@ -192,6 +192,29 @@ tf generate --recipe card-timer-tick --seed 44 \
 The keys live in `THERISING_SFX_KEYS` (`src/scenes/TheRisingConstants.ts`),
 load through the scene's `preload()` via `audioPathWithFallback`, and are
 played only through `SoundManager`/`safePlaySound`.
+
+### Face-off resolution feedback
+
+When the shared board fills, every slot's face-off is presented as an ordered
+sequence of **reveal → flight → settle**:
+
+- **Reveal** — each battling slot paints a visible comparison: both sides'
+  total strength (base + the +1 chronological bonus), a divider, the winning
+  side highlighted, and a `+N VP` badge on the winner. This replaces the old
+  invisible data-only `faceOff` marker, so the outcome is legible at a glance.
+  The reveal/impact SFX fires here.
+- **Flight** — the winning card flies from its slot to its side's VP counter
+  and shrinks to nothing as it arrives (whoosh); the losing card shrinks in
+  place and disappears.
+- **Settle** — the landing tick plays, the VP counter reflects the award, the
+  death-date clock advances, and the board is swept (any later sweep). No
+  board-card sprites for the resolved board remain.
+
+With **reduced motion** enabled the resolution is instantaneous — cards snap
+or hide without travel — but every SFX beat (reveal, whoosh, tick) still
+plays, so the outcome is never lost. All presentation is fire-and-forget on
+`SoundManager`/`safePlaySound` paths and never mutates rules state, so
+undo/redo (`ResolveBoardCommand`) replays deterministically.
 - **Thumbnail** — `public/assets/games/the-rising/thumbnail.png` is an in-house
   placeholder.
 - **Historical sources** — every spirit card cites at least one published
