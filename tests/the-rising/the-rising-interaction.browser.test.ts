@@ -11,7 +11,11 @@
  *   - AC2 — free **draw** (click the draw deck; gated at the hand cap) and
  *     **play** (click or drag a hand card onto any free player slot);
  *   - AC3 — the end-of-board resolution: per-slot face-offs, VP accrual, the
- *     monotonic death-date clock, the sweep, and the game-over modal;
+ *     monotonic death-date clock, the sweep, and the game-over modal. The
+ *     outcome plays as a **gated** beat sequence (sweep → face-off reveal →
+ *     winning-card VP fly-in → clock/VP pops, RISE-0MVCRIASQ000KZ3Y): the
+ *     rules state settles immediately, while player input, the auto adversary
+ *     turn and the game-over modal are held until the final beat;
  *   - AC5 — the retired models (conversation, Memory/Insight, timeline,
  *     Spirit Row) are gone from the state and the renderer.
  *
@@ -35,6 +39,7 @@ import {
 import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
 import { resolveBoardFaceOffs, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { RISING_END_ROUND_TOTAL_MS } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
 
@@ -355,6 +360,14 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     return state;
   }
 
+  /**
+   * Wait out the whole gated end-of-round sequence (F1 pacing): the browser
+   * tests await this single fixed total instead of a hardcoded window (AC1).
+   */
+  async function waitForRoundSequence(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_TOTAL_MS));
+  }
+
   it('AC3 — filling the board resolves every slot: ties are player wins, VP = loser strength, clock is monotonic', async () => {
     const scene = await bootScene();
     const before = setBoardState(scene);
@@ -372,23 +385,35 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // The clock advanced monotonically to the latest winning death year.
     expect(scene.risingState.clock).toBe(1198);
 
-    // Slot 0–3 ties are player wins: the henry-ii cards lose and are swept.
-    // The next board then begins: the auto adversary round places its
-    // strongest hand card (henry-ii) at the lowest free slot (0) again.
+    // Slot 0–3 ties are player wins: the henry-ii cards lose and are swept —
+    // the resolved board settles immediately (AC2).
     for (let slot = 1; slot < BOARD_SLOT_COUNT - 1; slot += 1) {
       expect(scene.risingState.board[slot]?.player?.spiritId).toBe(MIDDLE);
       expect(scene.risingState.board[slot]?.adversary).toBeNull();
     }
     expect(scene.risingState.board[0]?.player?.spiritId).toBe(MIDDLE);
-    // The win-aware auto round refuses the losing slots 0–3 (ruaidri 3 + the
+    expect(scene.risingState.board[0]?.adversary).toBeNull();
+    // The final slot-4 battle was won by the adversary (strongbow 2 beats the
+    // player's LATEST card) and then swept by the clock; the resolved board
+    // holds no adversary card there yet.
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.player).toBeNull();
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary).toBeNull();
+
+    // AC3 — the gated presentation holds the next round back: no auto
+    // adversary turn, no draw and no undo while the sequence plays.
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+    expect(scene.turnController.startAdversaryTurn().result.legal).toBe(false);
+    expect(scene.turnController.undo()).toBe(false);
+    expect(scene.turnController.handleDrawCard().legal).toBe(false);
+
+    // …and only after the sequence completes (AC2) does the win-aware auto
+    // adversary round run: it refuses the losing slots 0–3 (ruaidri 3 + the
     // +1 chronological bonus beats henry-ii 3) and plays the only slot with
     // no player card yet (4).
-    expect(scene.risingState.board[0]?.adversary).toBeNull();
-    // The final slot was won by the adversary (strongbow 2 beats aoife 1) and
-    // then swept by the clock; the auto round repopulates it with its
-    // strongest hand card.
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.player).toBeNull();
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
     expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(scene.risingState.board[0]?.adversary).toBeNull();
 
     // Ties score nothing; only the adversary's slot-4 win scores (loser base
     // strength = 1).
@@ -515,6 +540,10 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     scene.turnController.handleHandCardClick(0);
     const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
     expect(placed.legal).toBe(true);
+    // Gated pacing (AC1): the SFX sequence launches on the reveal beat, not
+    // synchronously with the resolution commit.
+    expect(playSpy).not.toHaveBeenCalled();
+    await waitForRoundSequence();
     expect(playSpy).toHaveBeenCalledTimes(1);
     playSpy.mockRestore();
   });
@@ -527,9 +556,9 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
     expect(placed.legal).toBe(true);
 
-    // Wait out the reveal/sweep presentation and the auto adversary round's
-    // repaint; when the board settles, no indication may linger.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    // Wait out the gated reveal/sweep presentation and the auto adversary
+    // round's repaint; when the board settles, no indication may linger.
+    await waitForRoundSequence();
     const renderer = scene.boardRenderer as unknown as {
       getFaceOffIndications(): ReadonlyMap<number, unknown>;
     };
@@ -587,9 +616,10 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.risingState.adversaryVp).toBeGreaterThan(0);
     expect(renderer.adversaryVpText.text).toContain(`${scene.risingState.adversaryVp}`);
 
-    // The whole reveal→flight→landing window elapses: the indication is gone
-    // and the board has no lingering resolved-slot sprites.
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    // The whole gated reveal→flight→landing window elapses: the indication
+    // is gone and the board has no lingering resolved-slot sprites.
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+    await waitForRoundSequence();
     expect(renderer.getFaceOffIndications().size).toBe(0);
     // The VP total remained correct after the presentation settled.
     expect(renderer.adversaryVpText.text).toContain(`${scene.risingState.adversaryVp}`);
@@ -643,8 +673,16 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
     expect(placed.legal).toBe(true);
 
+    // The rules state settles immediately (AC2): the match is decided…
     expect(scene.risingState.phase).toBe('game-over');
     expect(scene.risingState.gameOver).toBe(true);
+    // …but the game-over modal waits for the final beat of the gated
+    // presentation, so the deciding face-offs stay readable first (AC3).
+    expect(scene.gameOverOverlay).toBeNull();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
     expect(scene.gameOverOverlay?.visible).toBe(true);
   });
 
@@ -661,10 +699,18 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
     expect(placed.legal).toBe(true);
 
-    // The resolution moved the state (the clock advanced, the board swept) and
-    // the auto adversary round then began the next board.
+    // The resolution moved the state (the clock advanced, the board swept)
+    // immediately — the rules settle is never gated (AC2).
     expect(scene.risingState.clock).toBe(1198);
     expect(scene.risingState).not.toEqual(before);
+
+    // AC3 — undo is refused while the end-of-round presentation plays; it
+    // re-enables once the final beat releases the round (the auto adversary
+    // turn then begins the next board).
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+    expect(scene.turnController.undo()).toBe(false);
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
 
     // A single undo restores the pre-play board, VP and clock exactly.
     const undone = scene.turnController.undo();
@@ -674,6 +720,31 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore);
     expect(scene.risingState.clock).toBe(clockBefore);
     expect(scene.risingState.hand).toContain(LATEST);
+  });
+
+  it('AC4 — redo replays the gated resolution sequence deterministically', async () => {
+    const scene = await bootScene();
+    setBoardState(scene);
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    // Let the first gated sequence complete, then undo to the pre-play state.
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+    expect(scene.turnController.undo()).toBe(true);
+
+    // The redo re-runs the same gated sequence: the presentation gate re-arms
+    // synchronously with the resolution commit, then releases on the final
+    // beat again, returning the identical resolved state (AC4).
+    expect(scene.turnController.redo()).toBe(true);
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+    expect(scene.risingState.clock).toBe(1198);
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+    expect(scene.risingState.clock).toBe(1198);
+    expect(scene.risingState.adversaryVp).toBeGreaterThan(0);
   });
 });
 

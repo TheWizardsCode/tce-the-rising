@@ -31,6 +31,7 @@ vi.mock('@core-engine', () => ({
 import {
   RISING_ANIM_DURATION,
   RISING_END_ROUND_REDUCED_MS,
+  RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_DURATION,
   RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS,
   RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL,
@@ -375,5 +376,14 @@ describe('end-of-round pacing constants', () => {
     // AC3: browser tests await this one exported constant instead of
     // hardcoding a fixed window.
     expect(RISING_END_ROUND_TOTAL_MS).toBeGreaterThan(0);
+  });
+
+  it('releases the gated continuations on the final beat, after the placement lead-in (AC2)', () => {
+    // The gated timeline starts when the resolution is committed — the
+    // placement lead-in (RISING_ANIM_DURATION) already elapses inside the
+    // total — so the continuation release offsets by exactly that remainder
+    // and stays a positive, deterministic delay under full motion.
+    expect(RISING_END_ROUND_RELEASE_OFFSET).toBe(RISING_END_ROUND_TOTAL_MS - RISING_ANIM_DURATION);
+    expect(RISING_END_ROUND_RELEASE_OFFSET).toBeGreaterThan(0);
   });
 });

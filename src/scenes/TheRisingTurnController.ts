@@ -59,7 +59,15 @@ import {
 import { drawCard } from '../TheRisingEconomy';
 import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
 import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type FaceOffIndicationView } from './TheRisingRenderer';
-import { RISING_REVEAL_LANDING_GAP, type RisingCardTarget, type TheRisingAnimator } from './TheRisingAnimator';
+import {
+  RISING_END_ROUND_RELEASE_OFFSET,
+  RISING_END_ROUND_REVEAL_DURATION,
+  RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL,
+  RISING_REVEAL_LANDING_GAP,
+  RISING_SWEEP_DURATION,
+  type RisingCardTarget,
+  type TheRisingAnimator,
+} from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
 
@@ -73,6 +81,30 @@ export type RisingUiPhase = 'idle' | 'placing';
 
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
+
+// ── Gated end-of-round timeline beats (F1, RISE-0MVCRFJ34004EHKC) ──────────
+//
+// The gated end-of-round presentation (RISE-0MVCRIASQ000KZ3Y) plays
+// beat-by-beat from the resolution trigger: death sweep → per-slot face-off
+// reveal → winning-card VP fly-in → clock/VP pops, then the queued
+// continuation callbacks release (AC1/AC2). Each beat offset is composed
+// from the F1 step-gap constants in TheRisingAnimator; the totals beat — and
+// the continuation release — lands at RISING_END_ROUND_RELEASE_OFFSET, the
+// full-motion total minus the placement lead-in that triggers the resolution.
+
+/** Offset (ms) from the resolution trigger to the per-slot face-off reveal beat. */
+const RESOLUTION_REVEAL_BEAT_OFFSET =
+  RISING_SWEEP_DURATION + RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL;
+
+/**
+ * Offset (ms) from the resolution trigger to the winning-card VP fly-in.
+ *
+ * The flight helper itself waits its reveal→flight gap
+ * ({@link RISING_REVEAL_LANDING_GAP}) before moving the cards, so it is
+ * launched at the end of the reveal pulse and lands inside the totals window.
+ */
+const RESOLUTION_FLY_IN_LAUNCH_OFFSET =
+  RESOLUTION_REVEAL_BEAT_OFFSET + RISING_END_ROUND_REVEAL_DURATION;
 
 /** Data attached to a draggable hand card. */
 export interface HandDragData {
@@ -154,6 +186,20 @@ export class TheRisingTurnController {
    * (AC3). Written whenever the shared board resolves.
    */
   public lastResolution: BoardFaceOffResolution | null = null;
+
+  /**
+   * Whether the gated end-of-round presentation is currently playing (AC3).
+   *
+   * Set when a board resolution is committed and cleared only on the final
+   * beat of the gated timeline; while true, player input (draw, select, play,
+   * undo/redo) is refused and the auto adversary turn is held back.
+   */
+  public get isResolutionSequencePlaying(): boolean {
+    return this.resolutionSequenceActive;
+  }
+
+  private resolutionSequenceActive = false;
+  private pendingResolutionContinuation: (() => void) | null = null;
 
   private readonly scene: Phaser.Scene;
   private readonly renderer: TheRisingRenderer;
@@ -317,6 +363,9 @@ export class TheRisingTurnController {
    */
   handleDrawCard(): LegalityResult {
     const state = this.getState();
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
     if (this.uiPhase !== 'idle' || state.phase === 'game-over') {
       return illegalAction('A turn is already in progress.');
     }
@@ -352,6 +401,9 @@ export class TheRisingTurnController {
    */
   handleHandCardClick(handIndex: number): LegalityResult {
     const state = this.getState();
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
     if (state.phase === 'game-over') {
       return illegalAction('The game is over.');
     }
@@ -378,6 +430,9 @@ export class TheRisingTurnController {
    */
   handleBoardSlotClick(slotIndex: number): LegalityResult {
     const state = this.getState();
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
     if (this.selectedHandIndex === null) {
       return illegalAction('Select a card in hand before playing.');
     }
@@ -400,6 +455,9 @@ export class TheRisingTurnController {
    */
   handleHandDrop(handIndex: number, slotIndex: number): LegalityResult {
     const state = this.getState();
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
     const spiritId = state.hand[handIndex];
     if (!spiritId) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
@@ -443,16 +501,22 @@ export class TheRisingTurnController {
     // clock and sweep), so undo restores the board/VP/clock exactly (AC4).
     if (played.state.phase === 'board-resolution') {
       const resolved = this.computeBoardResolution(played.state);
+      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+      // Queue the end-of-round continuation before the compound runs: the
+      // resolution commits immediately, but the callbacks (`onRoundCompleted`,
+      // `onSpiritTurnSettled`, `onGameEnd`) stay queued until the final beat
+      // of the gated presentation, so the next round cannot begin — or repaint
+      // over — the sequence mid-play (AC2/AC3). The rules state settled
+      // inside the compound resolution below.
+      this.deferResolutionContinuation(() => {
+        this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
+        if (resolved.gameOver) return;
+        this.notifyTurnSettled(resolved.next, resolved.next.phase);
+      });
       this.undoRedo.execute(new CompoundCommand([
         new PlaceSpiritCommand(this, state, played.state, spirit.id, source),
         new ResolveBoardCommand(this, played.state, resolved.next, resolved.resolution),
       ]));
-      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
-      this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
-      if (resolved.gameOver) {
-        return legalAction();
-      }
-      this.notifyTurnSettled(resolved.next, resolved.next.phase);
       return legalAction();
     }
 
@@ -480,8 +544,14 @@ export class TheRisingTurnController {
     direction: 'player-play' | 'adversary-play',
   ): RisingState {
     const resolved = this.computeBoardResolution(state);
+    // Queue the end-of-round transcript/continuation callbacks until the
+    // final beat of the gated presentation (AC2) — the adversary's resolution
+    // is presented like the player's, then `onRoundCompleted`/`onGameEnd`
+    // fire when the sequence completes.
+    this.deferResolutionContinuation(() => {
+      this.recordResolutionTranscript(state.turn, state.clock, resolved, direction);
+    });
     this.applyBoardResolution(state, resolved.next, resolved.resolution);
-    this.recordResolutionTranscript(state.turn, state.clock, resolved, direction);
     return resolved.next;
   }
 
@@ -524,12 +594,22 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Commit a resolved board state: sweep the removed cards, repaint, paint the
-   * per-slot face-off feedback and pop the clock/VP totals.
+   * Commit a resolved board state and play the gated end-of-round presentation.
+   *
+   * The rules state settles immediately (death sweep, repaint, VP/clock — AC2),
+   * then the presentation plays beat-by-beat on a timeline composed from the
+   * F1 step-gap constants: death sweep → per-slot face-off reveal →
+   * winning-card VP fly-in → clock/VP pops (AC1). The queued continuation
+   * callbacks (`onRoundCompleted` / `onSpiritTurnSettled` / `onGameEnd`) and
+   * player input release only on the final beat (AC2/AC3); under reduced
+   * motion every beat collapses to the same tick (AC5).
    *
    * Implemented on the controller (it plays the sweep animation through the
    * renderer/animator) and driven by the undo/redo {@link ResolveBoardCommand}
-   * so a redo replays the same feedback.
+   * so a redo replays the same gated sequence deterministically (AC4). The
+   * superseded fire-and-forget launch — every step scheduled back-to-back in
+   * well under a second with the continuation callbacks released immediately —
+   * is replaced by this gated timeline.
    */
   applyBoardResolution(
     before: RisingState,
@@ -538,16 +618,80 @@ export class TheRisingTurnController {
   ): void {
     this.lastResolution = resolution;
 
-    // Clean up the resolved board: sweep the removed cards, then repaint.
+    // A second resolution mid-sequence (e.g. an out-of-band redo) must not
+    // start a parallel timeline: settle the visual state only — the running
+    // sequence owns the gate and releases exactly once (AC4).
+    if (this.resolutionSequenceActive) {
+      this.sweepAwayRemoved(before, after);
+      this.applyState(after);
+      return;
+    }
+    this.resolutionSequenceActive = true;
+
+    // Rules state settles immediately (AC2): sweep the removed cards (beat 1),
+    // then repaint — the outcome is never gated by the presentation.
     this.sweepAwayRemoved(before, after);
     this.applyState(after);
-    // Presentation sequence: reveal → flight → landing (AC1). Each step is
-    // fire-and-forget on the presentation path and plays its SFX beat
-    // through SoundManager/safePlaySound (AC3/AC5).
-    this.paintResolutionFeedback(resolution);
-    this.flyWinningCardsToVpCounters(resolution);
-    this.animator.playFaceOffSfxSequence();
 
+    // Gated presentation timeline (AC1): each beat is scheduled at its fixed
+    // offset composed from the F1 step-gap constants above; under reduced
+    // motion every beat collapses to the same tick (AC5). The reveal beat
+    // also launches the face-off SFX sequence (reveal → whoosh → landing-tick),
+    // which stays ordered through SoundManager/safePlaySound regardless of
+    // motion (AC5).
+    this.scheduleResolutionBeat(RESOLUTION_REVEAL_BEAT_OFFSET, () => {
+      this.paintResolutionFeedback(resolution);
+      this.animator.playFaceOffSfxSequence();
+    });
+    this.scheduleResolutionBeat(RESOLUTION_FLY_IN_LAUNCH_OFFSET, () => {
+      this.flyWinningCardsToVpCounters(resolution);
+    });
+    this.scheduleResolutionBeat(RISING_END_ROUND_RELEASE_OFFSET, () => {
+      this.popResolutionTotals(after, resolution);
+      // Release on the final beat (AC2/AC3): the rules state settled long
+      // ago, so this only fires the queued end-of-round continuations and
+      // re-enables player input / the auto adversary turn.
+      this.resolutionSequenceActive = false;
+      const continuation = this.pendingResolutionContinuation;
+      this.pendingResolutionContinuation = null;
+      continuation?.();
+    });
+  }
+
+  /**
+   * Run a beat of the gated end-of-round timeline, or immediately under
+   * reduced motion (AC5). Presentation only — never mutates rules state.
+   */
+  private scheduleResolutionBeat(offset: number, fn: () => void): void {
+    if (this.animator.reducedMotion) {
+      fn();
+      return;
+    }
+    this.scene.time.delayedCall(offset, fn);
+  }
+
+  /**
+   * Queue the end-of-round continuation — the transcript recording and the
+   * `onRoundCompleted` / `onSpiritTurnSettled` / `onGameEnd` callbacks — until
+   * the gated presentation completes (AC2). The resolution callers set it
+   * before the resolution is committed; the final beat of
+   * {@link applyBoardResolution} consumes it exactly once.
+   */
+  private deferResolutionContinuation(continuation: () => void): void {
+    this.pendingResolutionContinuation = continuation;
+  }
+
+  /**
+   * Beat 4 of the gated presentation: the clock advance and the VP pops.
+   *
+   * Fires exactly once per resolution at the totals beat (AC1). Every pop
+   * plays its SFX through SoundManager/safePlaySound — audible even under
+   * reduced motion (AC5).
+   */
+  private popResolutionTotals(
+    after: RisingState,
+    resolution: BoardFaceOffResolution,
+  ): void {
     this.animator.popClockAdvance(after.clock, {
       x: this.renderer.clockText.x,
       y: this.renderer.clockText.y + 18,
@@ -605,24 +749,28 @@ export class TheRisingTurnController {
   /**
    * Fly each slot's winning card into its side's VP counter (AC2).
    *
-   * Scheduled after the reveal so the sequence reads reveal → flight →
-   * landing. The flight itself is presentation only: the rules state and the
-   * VP totals were settled by {@link applyBoardResolution} before this runs,
-   * so the losing cards' in-place shrink (`sweepAwayRemoved`) and the VP
-   * counter reflecting the award (AC3) are independent of the animation. The
-   * winning sprite is destroyed on landing so no board-card sprites linger
-   * once the sequence completes (AC4).
+   * Launched by the gated end-of-round timeline at the end of the reveal
+   * pulse; the flight's own reveal→flight gap then starts the travel on the
+   * fly-in beat, so the sequence reads reveal → flight → landing (AC1). The
+   * flight itself is presentation only: the rules state and the VP totals
+   * were settled by {@link applyBoardResolution} before this runs, so the
+   * losing cards' in-place shrink (`sweepAwayRemoved`) and the VP counter
+   * reflecting the award (AC3) are independent of the animation. The winning
+   * sprite is destroyed on landing so no board-card sprites linger once the
+   * sequence completes (AC4).
    *
    * Reduced motion snaps the card invisible immediately (`flyToVpCounter`);
    * both the reveal and the flight use fixed durations so tests can await
    * the sequence deterministically (AC5).
    */
   private flyWinningCardsToVpCounters(resolution: BoardFaceOffResolution): void {
-    // Capture the winning card sprites synchronously: the board repaints
-    // (auto adversary round) before the reveal gap elapses, so a late sprite
-    // lookup would target the *new* board's cards. Animating the captured
-    // objects is safe either way — Phaser tweens on destroyed targets are
-    // no-ops, while a board that persists (e.g. game over) flies correctly.
+    // Capture the winning card sprites synchronously: the resolved board was
+    // repainted when the resolution committed, and the gated timeline holds
+    // the auto adversary round back until the final beat, so a late sprite
+    // lookup would still target the resolved board's cards. Animating the
+    // captured objects is safe either way — Phaser tweens on destroyed
+    // targets are no-ops, while a board that persists (e.g. game over) flies
+    // correctly.
     const flights: { sprite: ReturnType<TheRisingRenderer['findBoardCard']>; counter: { x: number; y: number } }[] = [];
     for (const battle of resolution.faceOffs) {
       const sprite = this.renderer.findBoardCard(battle.winner, battle.slotIndex);
@@ -731,8 +879,32 @@ export class TheRisingTurnController {
    * (`playAdversaryRound`). When its play fills the shared board, the
    * end-of-board resolution runs immediately; otherwise the round settles back
    * to the idle phase so the player can act again.
+   *
+   * The auto adversary continuation is held back by the controller gate while
+   * an end-of-round presentation plays (AC3): the scene's `onSpiritTurnSettled`
+   * only fires at the final beat, so this branch is defensive — a direct call
+   * during the sequence is refused rather than repainting over the beats.
    */
   startAdversaryTurn(): AdversaryRoundResult {
+    if (this.resolutionSequenceActive) {
+      const state = this.getState();
+      return {
+        state,
+        result: illegalAction('The end-of-round resolution is still playing.'),
+        decision: 'place',
+        draw: null,
+        play: {
+          state,
+          result: illegalAction('The end-of-round resolution is still playing.'),
+          adversaryId: null,
+          slotIndex: null,
+          adversaryVpGained: 0,
+          faceOff: null,
+          faceOffVpGained: 0,
+        },
+        close: null,
+      };
+    }
     const result = playAdversaryRound(this.getState());
     if (!result.result.legal) {
       return result;
@@ -786,6 +958,7 @@ export class TheRisingTurnController {
 
   /** Undo the most recent play. Returns false when nothing to undo. */
   undo(): boolean {
+    if (this.resolutionSequenceActive) return false;
     if (!this.undoRedo.canUndo()) return false;
     this.undoRedo.undo();
     this.selectedHandIndex = null;
@@ -795,6 +968,7 @@ export class TheRisingTurnController {
 
   /** Redo the most recently undone play. Returns false when empty. */
   redo(): boolean {
+    if (this.resolutionSequenceActive) return false;
     if (!this.undoRedo.canRedo()) return false;
     this.undoRedo.redo();
     return true;
@@ -898,6 +1072,7 @@ export class TheRisingTurnController {
 
   /** Whether a dragged hand card may be dropped at a board slot. */
   private canAcceptHandDrop(spiritId: string, slotIndex: number): boolean {
+    if (this.resolutionSequenceActive) return false;
     const state = this.getState();
     return state.hand.includes(spiritId) && applyPlay(state, spiritId, slotIndex).result.legal;
   }

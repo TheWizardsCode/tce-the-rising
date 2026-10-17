@@ -75,6 +75,21 @@ export const RISING_END_ROUND_TOTAL_MS =
   RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS; // fly-in → clock/VP pops pause
 
 /**
+ * Time (ms) from the resolution trigger to the release of the gated
+ * end-of-round continuation callbacks (AC2).
+ *
+ * The full-motion total counts the placement lead-in that triggers the
+ * resolution ({@link RISING_ANIM_DURATION}); the gated timeline in the turn
+ * controller starts when the resolution is committed, so its final beat —
+ * and the queued `onRoundCompleted` / `onSpiritTurnSettled` / `onGameEnd`
+ * release — lands this many ms later. Browser tests await
+ * {@link RISING_END_ROUND_TOTAL_MS} from the triggering play; this offset is
+ * the presentation-only remainder.
+ */
+export const RISING_END_ROUND_RELEASE_OFFSET =
+  RISING_END_ROUND_TOTAL_MS - RISING_ANIM_DURATION;
+
+/**
  * Reduced-motion end-of-round sequence total (ms).
  *
  * Under reduced motion every step snaps instantly — no travel and no
