@@ -437,6 +437,21 @@ describe('The Rising — help content (AC6)', () => {
     expect(values.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
   });
 
+  it('documents the side-full end-of-round rule, the placement-only grace turn and the unopposed auto-win (RISE-0MVCG55LR0095AJJ, AC9)', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n')
+      .toLowerCase();
+    // The side-full trigger: one side filling all five slots ends the round.
+    expect(text).toMatch(/fills? all five|all five of its (board )?slots/);
+    // The placement-only grace turn: the opponent's final placement, drawing rejected.
+    expect(text).toMatch(/grace turn|placement-only/);
+    expect(text).toMatch(/drawing is not allowed|draw.*rejected/);
+    // The unopposed auto-win: the winning card scores its own strength in VP.
+    expect(text).toMatch(/auto.?win|unopposed/);
+    expect(text).toMatch(/own strength/);
+  });
+
   it('documents the +1 chronological bonus and the death-date clock', () => {
     const text = buildRisingHelpSections()
       .map((section) => section.body ?? '')

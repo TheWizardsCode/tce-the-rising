@@ -11,10 +11,13 @@ You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
-(cap five), take a single **draw-or-play** action each turn, and resolve every
-slot in a **face-off** once the board is full. The **Rising clock** advances to
-the latest winning card's death date; the side with the most **victory points**
-when the clock reaches 1916 (or a deck runs out) wins.
+(cap five), take a single **draw-or-play** action each turn, and a round ends
+as soon as one side fills all five of its timeline slots — the other side
+takes one final **placement-only grace turn**, then every slot resolves:
+contested slots in a **face-off**, a slot holding a single card as an
+automatic win for its side. The **Rising clock** advances to the latest
+winning card's death date; the side with the most **victory points** when the
+clock reaches 1916 (or a deck runs out) wins.
 
 ## The game
 
@@ -41,13 +44,20 @@ Each turn is a single decision — **draw** or **play**:
    slots that does not already hold a player card.
 3. **Adversary turn** — after your action settles, the adversary draws or plays
    by its deterministic policy, obeying the same hand cap.
-4. **Board resolution** — once every slot holds both a player and an adversary
-   card, all five face-offs resolve at once: each slot's two cards compare
-   **total strength** — base strength plus the **+1 chronological bonus** when a
-   card sits in date order beside its same-side neighbours — the higher total
-   wins (a tie is a player win), the winner's side **scores the loser's
-   strength** in victory points, and the losing card is removed.
-5. **Clock and sweep** — the **Rising clock** advances to the latest winning
+4. **Side full** — a round ends as soon as **one side fills all five of its
+   timeline slots** while the other side still has a free slot. The opponent
+   takes one final **placement-only grace turn** — drawing is rejected during
+   it — and the board then resolves even though that side is not full. When the
+   same placement fills both sides, the round resolves directly with no grace
+   turn.
+5. **Board resolution** — each slot resolves: a **contested** slot's two cards
+   compare **total strength** — base strength plus the **+1 chronological
+   bonus** when a card sits in date order beside its same-side neighbours — the
+   higher total wins (a tie is a player win), the winner's side **scores the
+   loser's strength** in victory points, and the losing card is removed; a slot
+   holding a card on **only one side** is an **automatic win** for that side,
+   scoring the winning card's **own strength** in victory points.
+6. **Clock and sweep** — the **Rising clock** advances to the latest winning
    card's death date (never backwards), and every board card whose death date is
    before the clock is swept away. The next board then begins with the hands
    kept as they are.
@@ -56,11 +66,12 @@ Each turn is a single decision — **draw** or **play**:
 
 The session ends when the **Rising clock** reaches **1916** after a board
 resolves, or sooner when either draw deck runs out (there is no re-shuffle).
-Victory points come only from **won face-off slots**: the winner's side scores
-the loser's strength (1–3) in victory points. A tie in a slot awards nothing,
-and neither side scores merely for playing a card. The side with the most
-victory points wins; a **tie is a player win**. Both totals render in the HUD,
-and the HUD also shows the current clock year. The confirmed match outcome is
+Victory points come from **won slots**: a won face-off scores the loser's
+strength (1–3), and an unopposed card that auto-wins its slot scores its **own**
+strength (1–3). A tie in a slot awards nothing, and neither side scores merely
+for playing a card. The side with the most victory points wins; a **tie is a
+player win**. Both totals render in the HUD, and the HUD also shows the current
+clock year. The confirmed match outcome is
 the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and
 Insight-target solitaire helpers, the Memory/Insight economy and the
 conversation mechanic have all been removed.
@@ -72,9 +83,10 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 ### Saving and resuming
 
 The game saves automatically after **every state-changing card action** —
-drawing, playing, an adversary play or a face-off, and undo/redo — to a single
-local save slot. Saves are fire-and-forget: a storage failure never interrupts
-play, so closing the tab never loses your progress.
+drawing, playing, an adversary play, a grace placement or a board resolution
+(face-offs and auto-wins), and undo/redo — to a single local save slot. Saves
+are fire-and-forget: a storage failure never interrupts play, so closing the
+tab never loses your progress.
 
 When you next open the game and an **unfinished** session is stored, a
 **Resume Saved Game?** prompt offers two choices:
@@ -195,14 +207,16 @@ played only through `SoundManager`/`safePlaySound`.
 
 ### Face-off resolution feedback
 
-When the shared board fills, every slot's face-off is presented as an ordered
-sequence of **reveal → flight → settle**:
+When the shared board resolves — whether both sides filled every slot or one
+side filled first (the fill-triggered end-of-round) — each slot's outcome is
+presented as an ordered sequence of **reveal → flight → settle**:
 
 - **Reveal** — each battling slot paints a visible comparison: both sides'
   total strength (base + the +1 chronological bonus), a divider, the winning
-  side highlighted, and a `+N VP` badge on the winner. This replaces the old
-  invisible data-only `faceOff` marker, so the outcome is legible at a glance.
-  The reveal/impact SFX fires here.
+  side highlighted, and a `+N VP` badge on the winner. An unopposed slot that
+  auto-wins paints a compact `AUTO WIN` badge with its `+N VP` award instead.
+  This replaces the old invisible data-only `faceOff` marker, so the outcome is
+  legible at a glance. The reveal/impact SFX fires here.
 - **Flight** — the winning card flies from its slot to its side's VP counter
   and shrinks to nothing as it arrives (whoosh); the losing card shrinks in
   place and disappears.

@@ -11,8 +11,11 @@
  *    constraint, the per-side timelines and the Memory/Insight/conversation
  *    economy are all retired by the confirmed core loop
  *    (RISE-0MV75X0CS0059QL1, AC2).
- * 2. **Face-offs** — battles are resolved at **board resolution** on a full
- *    board via {@link resolveBoardFaceOffs}; this module keeps the pure
+ * 2. **Face-offs** — battles are resolved at the **end of a round** via
+ *    {@link resolveBoardFaceOffs} (a fully full board) or, when one side
+ *    filled all five slots first, the fill-triggered
+ *    {@link resolveFillTriggeredBoard} (contested slots face off, unopposed
+ *    cards auto-win their own strength); this module keeps the pure
  *    single-slot {@link resolveFaceOff} for legacy callers.
  * 3. **Outcome** — at the end of the match the side with the most VP wins
  *    ({@link evaluateConfirmedMatchOutcome}; tie = player).
@@ -75,7 +78,8 @@ export const FACE_OFF_VP_PER_STRENGTH = 1;
  * slot must be one of the five board slots, the player must hold the spirit,
  * the spirit must not already sit on the board, and no player card may
  * already occupy the slot. An adversary card never blocks a player placement
- * — battles resolve once the board is full.
+ * — battles resolve at the end of the round (when a side fills its five
+ * slots or the board is fully full).
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -263,8 +267,9 @@ export function applyPlay(
     return { state, result: placed.result, placementBonus: null, placement: null, faceOff: null, score: null };
   }
 
-  // Face-offs are resolved at board resolution (resolveBoardFaceOffs) once the
-  // shared board is full — not on placement. The Insight economy is retired.
+  // Face-offs are resolved at the end of the round (resolveBoardFaceOffs on a
+  // full board, resolveFillTriggeredBoard when a side fills first) — not on
+  // placement. The Insight economy is retired.
   const score = { base: 0, eraBonus: 0, total: 0, completedEraId: null };
   const next = placed.state;
   return {

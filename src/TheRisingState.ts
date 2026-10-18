@@ -5,17 +5,21 @@
  * {@link RisingState} record, the deterministic {@link RisingPhase} state
  * machine, and the pure helpers the rules layer composes.
  *
- * Core loop (confirmed, RISE-0MV75X0CS0059QL1):
+ * Core loop (confirmed, RISE-0MV75X0CS0059QL1; side-full end-of-round
+ * trigger RISE-0MVCG55LR0095AJJ):
  *
  *   A **shared board of 5 slots** — at most one card per side per slot.
  *   Each side starts with a 3-card hand (cap 5). Each turn a side either
  *   **draws** (free, no resources) or **places** a card onto the board.
- *   When all 5 slots are filled by both sides, the board resolves:
- *   face-offs pair the cards in each slot (higher strength wins, tie = player),
- *   the loser's strength becomes the winner's VP, and losing cards are removed.
- *   The clock advances to the latest winning death date; cards whose death
- *   date precedes the clock are swept away. The game ends when the clock
- *   reaches 1916 or a draw deck is exhausted; most VP wins.
+ *   A round ends as soon as **one side fills all five of its slots**: the
+ *   opponent takes one final placement-only `grace` turn, then the board
+ *   resolves (contested slots face off, unopposed cards auto-win); when a
+ *   placement fills **both** sides the board resolves directly with no grace
+ *   turn. Face-offs pair the cards in each slot (higher strength wins,
+ *   tie = player), the loser's strength becomes the winner's VP, and losing
+ *   cards are removed. The clock advances to the latest winning death date;
+ *   cards whose death date precedes the clock are swept away. The game ends
+ *   when the clock reaches 1916 or a draw deck is exhausted; most VP wins.
  *
  * Transitions are driven by {@link RisingEvent}s through the pure
  * {@link transition} reducer. Invalid transitions are rejected with a

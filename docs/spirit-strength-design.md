@@ -17,6 +17,12 @@ can still be beaten by a stronger adversary or a strong rival, and the
 confirmed +1 chronological bonus can reward a well-ordered run next to raw
 strength.
 
+Under the side-full end-of-round rule (RISE-0MVCG55LR0095AJJ) strength also
+drives the **unopposed auto-win**: when a round resolves with one side not
+full, a card left alone in its slot auto-wins it and scores its **own**
+strength in victory points — so a strong card that never meets an opponent
+still pays off at the resolution.
+
 | Era | Spirit | Strength | Rationale |
 |-----|--------|----------|-----------|
 | norman-lordship | Diarmait Mac Murchada | 2 | The appeal that began the invasion; a king, not a warrior |
