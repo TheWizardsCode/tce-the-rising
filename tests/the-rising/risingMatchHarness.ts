@@ -233,8 +233,17 @@ export function runHeadlessMatch(
     guard += 1;
 
     // ── Player action: draw or place (one action) ──
+    if ((process.env.TRACE_FULL)) {
+      const unfilled = state.board.filter((slot) => slot.player === null).length;
+      const advUnfilled = state.board.filter((slot) => slot.adversary === null).length;
+      console.error(`TOP guard=${guard} turn=${state.turn} phase=${state.phase} plUnfilled=${unfilled} advUnfilled=${advUnfilled} hand=${state.hand.length} deck=${state.drawDeck.length} advHand=${state.adversaryHand.length} advDeck=${state.adversaryDeck.length} clock=${state.clock}`);
+    }
     const decision = playerDecision(state);
     if (decision === 'stuck') {
+      if ((process.env.TRACE_STUCK)) {
+        const unfilled = state.board.filter((slot) => slot.player === null).length;
+        console.error(`STUCK seed=${seed} phase=${state.phase} turn=${state.turn} unfilled=${unfilled} hand=${state.hand.length} deck=${state.drawDeck.length} adversaryHand=${state.adversaryHand.length} adversaryDeck=${state.adversaryDeck.length} clock=${state.clock} pvp=${state.playerVp} avp=${state.adversaryVp}`);
+      }
       // The player's side is full and no draw is available (the deck is
       // exhausted and/or the hand is at the cap): the player has no legal
       // action, so the round cannot be handed to the adversary and the shared
