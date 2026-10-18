@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
 import {
   evaluateVpOutcome,
@@ -11,10 +11,29 @@ import {
   createInitialState,
   isBoardFull,
   transition,
+  type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { playAdversaryRound } from '../../src/TheRisingAdversary';
+
+// The scene-side gating contract (RISE-0MVCRIAP3004RQF8) is asserted at the
+// turn-controller seam in Node: Phaser and the @ui drag-drop factory are
+// mocked so the controller (and the renderer/animator modules it imports as
+// values) load without a browser, while the pure rules stay real.
+vi.mock('phaser', () => ({ default: {} }));
+vi.mock('@ui', () => ({
+  createDragDropManager: vi.fn(() => ({
+    registerDraggable: vi.fn(),
+    registerDropZone: vi.fn(),
+    unregisterDraggable: vi.fn(),
+    unregisterDropZone: vi.fn(),
+    destroy: vi.fn(),
+  })),
+}));
+
+import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
+import { RISING_END_ROUND_RELEASE_OFFSET } from '../../src/scenes/TheRisingAnimator';
 
 // Three real spirits, all in the Norman-Lordship chapter, in canonical deck
 // order so draws are deterministic.
@@ -193,5 +212,240 @@ describe('The Rising — confirmed board resolution honest check (AC3)', () => {
     expect(slot1.winner).toBe('adversary');
     expect(slot1.loser).toBe('player');
     expect(slot1.adversaryVp).toBe(1);
+  });
+});
+
+// ── Scene-level gating (RISE-0MVCRIAP3004RQF8) ─────────────
+
+/**
+ * A deterministic turn-controller harness proving the scene's gating wiring
+ * contract (AC1–AC4) without a browser: a fake scene captures every scheduled
+ * end-of-round beat, the fake renderer/animator no-op the presentation, and
+ * the state accessors thread a real `RisingState`. The controller is driven
+ * through its public handlers exactly as the scene's `startSession` does, and
+ * the assertions target the callback seams the scene wires to
+ * (`onStateSettled`, `onSpiritTurnSettled`, `onRoundCompleted`, `onGameEnd`)
+ * plus the gate surface (`isResolutionSequencePlaying`, undo/redo).
+ */
+describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
+  /** A board one play away from full: slots 0–3 hold both sides, slot 4 stands open for the player. */
+  function boardAwaitingFinalPlay(): BoardSlot[] {
+    const slots: BoardSlot[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      slots.push({
+        player:
+          slot < BOARD_SLOT_COUNT - 1
+            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
+            : null,
+        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+      });
+    }
+    return slots;
+  }
+
+  interface Harness {
+    controller: TheRisingTurnController;
+    /** The scene-readable current state (what `setState` writes). */
+    current: RisingState;
+    /** The captured gated beats, in registration order. */
+    beats: Array<() => void>;
+    releaseBeat: () => void;
+    onStateSettled: ReturnType<typeof vi.fn>;
+    onSpiritTurnSettled: ReturnType<typeof vi.fn>;
+    onRoundCompleted: ReturnType<typeof vi.fn>;
+    onGameEnd: ReturnType<typeof vi.fn>;
+    onResolutionSequenceReleased: ReturnType<typeof vi.fn>;
+  }
+
+  function makeHarness(state: RisingState): Harness {
+    const beats: Array<() => void> = [];
+    const callbacks = {
+      onStateSettled: vi.fn(),
+      onSpiritTurnSettled: vi.fn(),
+      onRoundCompleted: vi.fn(),
+      onGameEnd: vi.fn(),
+      onResolutionSequenceReleased: vi.fn(),
+    };
+    let current = state;
+
+    // The scene shell's interactive surface (see TheRisingScene.startSession).
+    const controller = new TheRisingTurnController({
+      scene: {
+        time: {
+          delayedCall: (_offset: number, fn: () => void) => {
+            beats.push(fn);
+            return { remove: vi.fn() };
+          },
+        },
+        add: {
+          zone: () => ({
+            setInteractive: vi.fn().mockReturnThis(),
+            setRectangleDropZone: vi.fn().mockReturnThis(),
+            setName: vi.fn().mockReturnThis(),
+            on: vi.fn().mockReturnThis(),
+            destroy: vi.fn(),
+          }),
+        },
+      } as never,
+      renderer: {
+        setState: vi.fn(),
+        refreshAll: vi.fn(),
+        refreshHud: vi.fn(),
+        getLayout: () => ({ drawDeck: { center: { x: 0, y: 0 } }, hand: { center: { x: 0, y: 0 } } }),
+        boardSlots: () => boardAwaitingFinalPlay().map(() => ({ x: 0, y: 0 })),
+        handView: {
+          setSelectionLift: vi.fn(),
+          setSelected: vi.fn(),
+          getBasePosition: () => ({ x: 0, y: 0 }),
+          getSprites: () => [],
+        },
+        findSpiritSprite: () => undefined,
+        findBoardCard: () => undefined,
+        setBoardFaceOffMarker: vi.fn(),
+        showFaceOffIndication: () => undefined,
+        clearFaceOffIndications: vi.fn(),
+        clockText: { x: 0, y: 0, text: '' },
+        playerVpText: { x: 0, y: 0, text: '' },
+        adversaryVpText: { x: 0, y: 0, text: '' },
+        setBoardSlotHighlights: vi.fn(),
+        clearBoardSlotHighlights: vi.fn(),
+      } as never,
+      animator: {
+        reducedMotion: false,
+        dealFromMarket: vi.fn(),
+        placeOnBoard: vi.fn(),
+        sweepCard: vi.fn(),
+        rejectPlacement: vi.fn(),
+        playFaceOffSfxSequence: vi.fn(),
+        revealFaceOffIndication: vi.fn(),
+        flyToVpCounter: vi.fn(),
+        popClockAdvance: vi.fn(),
+        popVp: vi.fn(),
+        playGameResult: vi.fn(),
+      } as never,
+      getState: () => current,
+      setState: (next) => { current = next; },
+      onStateSettled: callbacks.onStateSettled,
+      onSpiritTurnSettled: callbacks.onSpiritTurnSettled,
+      onRoundCompleted: callbacks.onRoundCompleted,
+      onGameEnd: callbacks.onGameEnd,
+      onResolutionSequenceReleased: callbacks.onResolutionSequenceReleased,
+    });
+
+    return {
+      controller,
+      get current(): RisingState { return current; },
+      beats,
+      releaseBeat: () => {
+        // Fire every captured beat in registration order (reveal → fly-in →
+        // release); the release beat is the last one scheduled.
+        for (const beat of beats.splice(0)) beat();
+      },
+      ...callbacks,
+    };
+  }
+
+  /** Fill the board and let the player's final play trigger the resolution. */
+  function playFinalCard(harness: Harness): void {
+    const selected = harness.controller.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    const placed = harness.controller.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+  }
+
+  it('AC1/AC4 — the final play holds the adversary turn, input and undo/redo until the release beat', () => {
+    const harness = makeHarness(sessionState({
+      hand: [LATEST],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingFinalPlay(),
+    }));
+    playFinalCard(harness);
+
+    // The gated sequence is playing: the rules state settled immediately, but
+    // the deferred continuation (and the auto adversary round) is held.
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+    expect(RISING_END_ROUND_RELEASE_OFFSET).toBeGreaterThan(0);
+    expect(harness.beats.length).toBeGreaterThan(0);
+
+    // AC1 — the auto adversary turn is not started before the release.
+    const held = harness.controller.startAdversaryTurn();
+    expect(held.result.legal).toBe(false);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    // Input and undo/redo are gated while the sequence plays (AC4/Q1A).
+    expect(harness.controller.undo()).toBe(false);
+    expect(harness.controller.redo()).toBe(false);
+    expect(harness.controller.handleDrawCard().legal).toBe(false);
+
+    // The deferred continuation is queued, not released: only the settle
+    // event has fired (the scene wires autosave to it — AC3/Q2A).
+    expect(harness.onStateSettled).toHaveBeenCalled();
+    expect(harness.onRoundCompleted).not.toHaveBeenCalled();
+    expect(harness.onSpiritTurnSettled).not.toHaveBeenCalled();
+    expect(harness.onGameEnd).not.toHaveBeenCalled();
+
+    // Release on the final beat: continuation fires, gate clears, the scene's
+    // release hooks run and undo/redo re-enable.
+    harness.releaseBeat();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+    expect(harness.onGameEnd).not.toHaveBeenCalled();
+    expect(harness.controller.undo()).toBe(true);
+  });
+
+  it('AC2 — a match-ending resolution defers the game-over modal until the final beat', () => {
+    const harness = makeHarness(sessionState({
+      hand: [LATEST],
+      // Both decks out: the resolution is match-ending (`isConfirmedGameOver`).
+      drawDeck: [],
+      adversaryDeck: [],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingFinalPlay(),
+    }));
+    playFinalCard(harness);
+
+    // The match is decided immediately (rules settle instantly)…
+    expect(harness.current.phase).toBe('game-over');
+    expect(harness.current.gameOver).toBe(true);
+    // …but the modal (the scene's onGameEnd → handleGameOver) is deferred.
+    expect(harness.onGameEnd).not.toHaveBeenCalled();
+
+    harness.releaseBeat();
+    expect(harness.onGameEnd).toHaveBeenCalledTimes(1);
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+    expect(harness.onSpiritTurnSettled).not.toHaveBeenCalled();
+  });
+
+  it('AC4 — a redo of the compound resolution re-arms the gate and replays deterministically', () => {
+    const harness = makeHarness(sessionState({
+      hand: [LATEST],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingFinalPlay(),
+    }));
+    playFinalCard(harness);
+    harness.releaseBeat();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+
+    // Undo the compound (placement + resolution) once the gate is clear.
+    expect(harness.controller.undo()).toBe(true);
+    expect(harness.current.board).toEqual(boardAwaitingFinalPlay());
+
+    // Redo replays the same gated resolution: the gate re-arms synchronously
+    // with the commit and only releases on the final beat again.
+    expect(harness.controller.redo()).toBe(true);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+    harness.releaseBeat();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    // The continuation was consumed on the first release; the redo replays the
+    // gated presentation (gate re-arm + release), not the round-completed
+    // callbacks again. The dedicated release hook still fires, so the scene's
+    // undo/redo re-enable works on a redo too (AC4/Q1A).
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+    expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(2);
   });
 });

@@ -133,20 +133,32 @@ export interface RisingTurnControllerOptions {
   readonly setState: (state: RisingState) => void;
   /** HUD container used to parent overlay objects (optional). */
   readonly panel?: Phaser.GameObjects.Container | null;
-  /** Called whenever the board reaches a settled state. */
+  /** Called whenever the board reaches a settled state (the rules publisher). */
   readonly onStateSettled?: (turn: number, phase: string) => void;
   /**
    * Called after a player action settles (a draw or a play that does not
-   * resolve the board). The scene's round loop uses this to start the
-   * adversary turn.
+   * resolve the board). Held back for the board-resolution path: the scene's
+   * round loop uses this release callback to start the adversary turn only
+   * after the gated end-of-round presentation completes (AC1).
    */
   readonly onSpiritTurnSettled?: (state: RisingState) => void;
   /**
    * Called once a full round has completed — the adversary has drawn or played
-   * and the turn has settled. The scene uses this to autosave the end-of-round
-   * checkpoint.
+   * and the turn has settled. For a board resolution this fires at the delayed
+   * release beat (after the gated presentation); the scene never autosaves
+   * here — it autosaves on settle (`onStateSettled`), so a quit during the
+   * ~3-4s window keeps the resolved state (AC3).
    */
   readonly onRoundCompleted?: (state: RisingState) => void;
+  /**
+   * Called once the gated end-of-round presentation releases its gate — the
+   * final beat landed and player input, the auto adversary turn and undo/redo
+   * re-enable (AC4/Q1A). Unlike {@link onRoundCompleted}, this fires on every
+   * gate release, **including a `ResolveBoardCommand` redo** that replays the
+   * sequence without a queued continuation, so the scene can always re-enable
+   * its undo/redo buttons at release.
+   */
+  readonly onResolutionSequenceReleased?: () => void;
   /**
    * Called once the match ends — the clock reaches 1916 or a draw deck runs out
    * after a board resolves. The scene uses this to show the game-over modal and
@@ -208,7 +220,10 @@ export class TheRisingTurnController {
   private readonly setState: (state: RisingState) => void;
   private readonly onStateSettled?: (turn: number, phase: string) => void;
   private readonly onSpiritTurnSettled?: (state: RisingState) => void;
+  /** Called once a full round has completed (see {@link RisingTurnControllerOptions.onRoundCompleted}). */
   private readonly onRoundCompleted?: (state: RisingState) => void;
+  /** The gate-release hook (see {@link RisingTurnControllerOptions.onResolutionSequenceReleased}). */
+  private readonly onResolutionSequenceReleased?: () => void;
   private readonly onGameEnd?: (state: RisingState) => void;
   private readonly transcript: TheRisingTranscriptRecorder | null;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
@@ -230,6 +245,7 @@ export class TheRisingTurnController {
     this.onStateSettled = options.onStateSettled;
     this.onSpiritTurnSettled = options.onSpiritTurnSettled;
     this.onRoundCompleted = options.onRoundCompleted;
+    this.onResolutionSequenceReleased = options.onResolutionSequenceReleased;
     this.onGameEnd = options.onGameEnd;
     this.transcript = options.transcript ?? null;
     this.undoRedo = options.undoRedo ?? new UndoRedoManager();
@@ -655,6 +671,10 @@ export class TheRisingTurnController {
       const continuation = this.pendingResolutionContinuation;
       this.pendingResolutionContinuation = null;
       continuation?.();
+      // AC4/Q1A: signal the release on every gate-clear, including a redo
+      // whose continuation was already consumed, so the scene can re-enable
+      // its undo/redo buttons deterministically.
+      this.onResolutionSequenceReleased?.();
     });
   }
 

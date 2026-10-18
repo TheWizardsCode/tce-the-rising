@@ -239,12 +239,35 @@ export class TheRisingScene extends CardGameScene {
       panel: this.hudContainer,
       transcript: this.transcriptRecorder,
       onStateSettled: (turn) => {
+        // AC3 (Q2A): the end-of-round checkpoint autosave fires on settle
+        // (immediately), never on the delayed `onRoundCompleted`, so a quit
+        // during the gated ~3-4s window never loses the resolved state. The
+        // refresh also makes the undo/redo buttons reflect the resolution
+        // gate: while `isResolutionSequencePlaying` is true the buttons show
+        // disabled (AC4/Q1A).
         this.autosaveSettledSession();
+        this.refreshUndoRedoButtonState();
         this.emitStateSettled(turn, 'playing');
       },
+      // AC1: the auto adversary turn starts only after the gated end-of-round
+      // presentation releases — the controller defers `onSpiritTurnSettled`
+      // to its final beat, so this callback is the scene's sequence-end
+      // release gate.
       onSpiritTurnSettled: () => this.startAdversaryTurn(),
-      onRoundCompleted: () => this.autosaveSettledSession(),
+      onRoundCompleted: () => {
+        // AC3 (Q2A): no autosave here — this fires at the *delayed* release,
+        // after the settle event already persisted the resolved state.
+      },
+      onResolutionSequenceReleased: () => {
+        // AC4 (Q1A): re-enable the undo/redo buttons once the gate releases.
+        // Wired to the dedicated release hook (not `onRoundCompleted`) so a
+        // `ResolveBoardCommand` redo — which replays the gate without a queued
+        // continuation — also re-enables the buttons.
+        this.refreshUndoRedoButtonState();
+      },
       onGameEnd: (state) => {
+        // AC2: `onGameEnd` fires from the release beat of a match-ending
+        // resolution, so the modal appears only after the final beat.
         this.handleGameOver(state);
       },
     });
@@ -346,13 +369,17 @@ export class TheRisingScene extends CardGameScene {
   /**
    * The round loop: after a player action settles, the adversary draws or
    * places under the same cap (deterministic policy) and the round continues
-   * until a board resolves.
+   * until a board resolves (AC1).
    *
-   * Skipped in replay mode and when the adversary side is out of cards. The
-   * auto-start is idempotent — a resolution settles the board first.
+   * Only ever invoked from the controller's sequence-end release callback
+   * (`onSpiritTurnSettled`), so the adversary round never begins before the
+   * gated end-of-round presentation completes. Skipped in replay mode, when
+   * the adversary side is out of cards, or when the gate is still holding
+   * (belt-and-braces — the controller itself refuses mid-sequence calls).
    */
   private startAdversaryTurn(): void {
     if (this.replayMode) return;
+    if (this.turnController.isResolutionSequencePlaying) return;
     const state = this.risingState;
     if (state.gameOver) return;
     if (state.adversaryDeck.length === 0 && state.adversaryHand.length === 0) return;
@@ -419,8 +446,12 @@ export class TheRisingScene extends CardGameScene {
    * Fired by the turn controller's `onStateSettled` for the player's spirit
    * placement, the adversary's card play, the player's counter and decline,
    * plus undo/redo — so the single `turn-start` run slot
-   * (`THERISING_RUN_SLOT`) always reflects the latest settled state. Fire-and-forget, so a
-   * failed or unavailable save never blocks play; skipped in replay mode.
+   * (`THERISING_RUN_SLOT`) always reflects the latest settled state. The
+   * end-of-round checkpoint is therefore persisted **on settle** (immediate,
+   * Q2A/AC3) — never on the delayed, gated `onRoundCompleted` — so a quit
+   * during the ~3-4s resolution window never loses the resolved state.
+   * Fire-and-forget, so a failed or unavailable save never blocks play;
+   * skipped in replay mode.
    */
   private autosaveSettledSession(): void {
     if (this.replayMode) return;
@@ -450,13 +481,21 @@ export class TheRisingScene extends CardGameScene {
     }
   }
 
-  /** Sync the undo/redo button enabled state with the placement history. */
+  /**
+   * Sync the undo/redo button enabled state with the placement history and
+   * the resolution gate (AC4/Q1A).
+   *
+   * While the gated end-of-round sequence plays the buttons show disabled
+   * regardless of history; the release beat (`onRoundCompleted`) re-enables
+   * them. Safe to call before {@link initUndoRedoButtons} (does nothing).
+   */
   private refreshUndoRedoButtonState(): void {
     if (!this.turnController) return;
     try {
+      const gated = this.turnController.isResolutionSequencePlaying;
       this.refreshUndoRedoButtons(
-        this.turnController.undoRedo.canUndo(),
-        this.turnController.undoRedo.canRedo(),
+        !gated && this.turnController.undoRedo.canUndo(),
+        !gated && this.turnController.undoRedo.canRedo(),
       );
     } catch {
       // Ignore — buttons may not exist in replay mode.
