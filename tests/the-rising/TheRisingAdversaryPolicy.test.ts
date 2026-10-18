@@ -21,6 +21,7 @@ import {
   HAND_CAP,
   canDraw,
   createInitialState,
+  transition,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -430,5 +431,135 @@ describe('The Rising — confirmed invariants under the face-off policy', () => 
     expect(round.state.clock).toBe(state.clock);
     // The roster is imported so the fixture's strength assumptions stay honest.
     expect(ROSTER.spirits.length).toBeGreaterThan(0);
+  });
+});
+
+// ── AC2/AC5: the adversary's placement-only grace turn ─────
+
+describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', () => {
+  it('forces a placement on the grace turn even though a draw would be legal', () => {
+    // The player filled its side first (five strength-3 spirits); the
+    // adversary still holds a free slot. A draw is legal — the hand is below
+    // the cap and the deck holds a card — but grace is placement-only: the
+    // policy never chooses `draw`, and the single final placement resolves
+    // the round.
+    const state: RisingState = {
+      ...policyState({
+        board: boardWith([
+          [0, { player: 'patrick-pearse' }],
+          [1, { player: 'grace-omalley' }],
+          [2, { player: 'hugh-oneill' }],
+          [3, { player: 'owen-roe-oneill' }],
+          [4, { player: 'wolfe-tone' }],
+        ]),
+        hand: ['henry-ii'],
+        deck: ['strongbow'],
+      }),
+      phase: 'grace',
+    };
+
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
+    expect(adversaryDecision(state)).toBe('place');
+
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.draw).toBeNull();
+    expect(round.result.legal).toBe(true);
+    // The grace turn's single final placement ends the round.
+    expect(round.state.phase).toBe('board-resolution');
+  });
+
+  it('places the strongest hand card into the lowest free slot when nothing can win', () => {
+    // The player side is full and the adversary has no cards on the board, so
+    // no hypothetical placement earns the +1 bonus: every free slot is a
+    // losing face-off. The existing placement rule — strongest hand card into
+    // the lowest free slot (AC4 escape, kept intact for grace) — applies.
+    const state: RisingState = {
+      ...policyState({
+        board: boardWith([
+          [0, { player: 'patrick-pearse' }],
+          [1, { player: 'grace-omalley' }],
+          [2, { player: 'hugh-oneill' }],
+          [3, { player: 'owen-roe-oneill' }],
+          [4, { player: 'wolfe-tone' }],
+        ]),
+        hand: ['charles-trevelyan', 'henry-ii', 'john-redmond'],
+      }),
+      phase: 'grace',
+    };
+
+    expect(hasWinningPlacement(state)).toBe(false);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 0,
+    });
+  });
+
+  it('keeps the deterministic winning placement during grace (AC5)', () => {
+    // Asenath (strength 1, d. 1855) sits at slot 2 between two strength-3
+    // spirits (d. 1198), so the player's +1 bonus does not apply there;
+    // Henry II (strength 3, no adversary neighbour → no +1 bonus) wins slot 2
+    // outright. The same win-aware choice the policy makes everywhere is kept
+    // under grace, and the same state yields the same decision and placement.
+    const state: RisingState = {
+      ...policyState({
+        board: boardWith([
+          [0, { player: 'ruaidri-ua-conchobair' }],
+          [1, { player: 'ruaidri-ua-conchobair' }],
+          [2, { player: 'asenath-nicholson' }],
+          [3, { player: 'ruaidri-ua-conchobair' }],
+          [4, { player: 'ruaidri-ua-conchobair' }],
+        ]),
+        hand: ['henry-ii', 'robert-walpole'],
+      }),
+      phase: 'grace',
+    };
+
+    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')).toMatchObject({
+      adversaryTotal: 3,
+      playerTotal: 1,
+      winning: true,
+    });
+    expect(adversaryDecision(state)).toBe(adversaryDecision(state));
+    expect(adversaryChoosePlacement(state)).toEqual(adversaryChoosePlacement(state));
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 2,
+    });
+
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.play.adversaryId).toBe('henry-ii');
+    expect(round.play.slotIndex).toBe(2);
+    expect(round.state.phase).toBe('board-resolution');
+  });
+
+  it('resolves immediately with no grace action when the adversary hand is empty (AC2)', () => {
+    // The player's fill-triggering placement finds the adversary with nothing
+    // to place: the state machine skips the grace phase entirely and goes
+    // straight to the fill-triggered resolution — no grace turn is taken.
+    let state = policyState({
+      board: boardWith([
+        [0, { player: 'patrick-pearse' }],
+        [1, { player: 'grace-omalley' }],
+        [2, { player: 'hugh-oneill' }],
+        [3, { player: 'owen-roe-oneill' }],
+      ]),
+    });
+    state = {
+      ...state,
+      hand: ['wolfe-tone'],
+      adversaryHand: [],
+      adversaryDeck: [],
+      phase: 'place',
+    };
+    const triggered = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 4,
+      placement: { spiritId: 'wolfe-tone', eraId: 'test-era', year: 0 },
+    });
+    expect(triggered.result.legal).toBe(true);
+    expect(triggered.state.phase).toBe('board-resolution');
+    expect(triggered.state.phase).not.toBe('grace');
   });
 });

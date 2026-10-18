@@ -10,6 +10,10 @@
  * sides, would be won), otherwise **draw** while a draw is legal, otherwise
  * **place** into the least-bad free slot — a losing slot only when every free
  * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
+ * When the shared board enters the placement-only `grace` phase
+ * (RISE-0MVCG55LR0095AJJ), the policy never draws: the single final grace
+ * turn is forced to place ({@link adversaryDecision} gates `draw` away) and
+ * the round resolves after that placement.
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
  *
@@ -227,11 +231,22 @@ function loopBoardWithPlacement(
  * - **Place** when it cannot draw (deck empty or hand at the cap): the
  *   fallback below still avoids Losing slots whenever a non-losing one
  *   exists (AC4).
+ * - **Place** during the `grace` phase (RISE-0MVCG55LR0095AJJ AC2): the
+ *   single final grace turn is placement-only, so `draw` is never chosen
+ *   there even when a draw would otherwise be legal.
  */
 export function adversaryDecision(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryDecision {
+  // The grace turn is placement-only (RISE-0MVCG55LR0095AJJ AC2): the single
+  // final grace placement is forced, so `draw` is never chosen during the
+  // `grace` phase — even when the hand is below the cap and the deck holds a
+  // card. An empty hand never reaches grace (the state machine resolves the
+  // round immediately instead), so a grace state always has a placement.
+  if (state.phase === 'grace') {
+    return 'place';
+  }
   if (freeAdversarySlots(state).length === 0) {
     return 'place';
   }
@@ -549,9 +564,11 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * of the adversary's seeded deck into its hand. When it says **place**, the
  * adversary commits its winning (or least-bad) placement via
  * {@link beginAdversaryTurn} (face-offs stay reserved for the end-of-board
- * resolution, so a placement never scores on its own). **The clock never
- * moves here** — the confirmed death-date clock advances only when a board
- * resolves ({@link ./TheRisingClock.advanceClockToLatestWinning}), so
+ * resolution, so a placement never scores on its own). During the `grace`
+ * phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2), so the forced
+ * placement resolves the round. **The clock never moves here** — the
+ * confirmed death-date clock advances only when a board resolves
+ * ({@link ./TheRisingClock.advanceClockToLatestWinning}), so
  * `close` is always `null`.
  */
 export function playAdversaryRound(

@@ -70,8 +70,13 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
     }
 
     // Deck exhaustion is the rarer, balance-sensitive end. Widen the sweep so
-    // the path is provably reachable rather than asserted by chance.
-    const wider = Array.from({ length: 500 }, (_, index) => runHeadlessMatch(`rising-wide-${index}`));
+    // the path is provably reachable rather than asserted by chance. The
+    // placement-only grace turn (RISE-0MVCG55LR0095AJJ) made it rarer still:
+    // an adversary grace turn now places and resolves the round instead of
+    // drawing into the stall that previously drove deck exhaustion, so the
+    // deterministic search needs a wider range to include a deck-exhausting
+    // seed (e.g. `rising-wide-880`).
+    const wider = Array.from({ length: 1500 }, (_, index) => runHeadlessMatch(`rising-wide-${index}`));
     const deckEnds = wider.filter((summary) => summary.endReason === 'deck-exhausted');
     expect(deckEnds.length, 'no match reached the deck-exhaustion end').toBeGreaterThan(0);
     for (const summary of deckEnds) {
