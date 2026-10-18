@@ -26,7 +26,7 @@
 
 import type { Command } from '@core-engine';
 import type { RisingState } from '../TheRisingState';
-import type { BoardFaceOffResolution } from '../TheRisingRules';
+import type { BoardFaceOffResolution, FillTriggeredResolution } from '../TheRisingRules';
 
 /** The controller surface the turn commands drive. */
 export interface RisingCommandHost {
@@ -38,12 +38,12 @@ export interface RisingCommandHost {
   animatePlacement(spiritId: string, source: { x: number; y: number } | undefined): void;
   /**
    * Commit a resolved board: sweep the removed cards, repaint, paint the
-   * per-slot face-off feedback and pop the clock/VP totals.
+   * per-slot feedback and pop the clock/VP totals.
    */
   applyBoardResolution(
     before: RisingState,
     after: RisingState,
-    resolution: BoardFaceOffResolution,
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
   ): void;
 }
 
@@ -109,12 +109,12 @@ export class AdvanceClockCommand implements Command {
 
 /**
  * A reversible board-resolution command (the second half of a turn that fills
- * the board).
+ * the board — or resolves through the grace turn's fill trigger).
  *
  * Swaps the whole {@link RisingState} before/after the compound resolution
- * (five face-offs, VP deltas, the monotonic clock and the death sweep), and
- * repaints the resolution feedback on execute (the sweep animation, the
- * per-slot face-off markers and the clock/VP pops) so a redo replays it
+ * (per-slot battles/auto-wins, VP deltas, the monotonic clock and the death
+ * sweep), and repaints the resolution feedback on execute (the sweep
+ * animation, the per-slot markers and the clock/VP pops) so a redo replays it
  * identically. Grouped with the placement inside a `CompoundCommand` it makes
  * one undo step restore the board, VP and clock exactly (AC4).
  */
@@ -125,7 +125,7 @@ export class ResolveBoardCommand implements Command {
     private readonly host: RisingCommandHost,
     private readonly before: RisingState,
     private readonly after: RisingState,
-    private readonly resolution: BoardFaceOffResolution,
+    private readonly resolution: BoardFaceOffResolution | FillTriggeredResolution,
   ) {
     this.description = 'Resolve the board';
   }

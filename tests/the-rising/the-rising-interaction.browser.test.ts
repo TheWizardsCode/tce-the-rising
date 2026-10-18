@@ -38,7 +38,8 @@ import {
 } from '../../src/TheRisingState';
 import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
-import { resolveBoardFaceOffs, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { resolveBoardFaceOffs, resolveFillTriggeredBoard, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { advanceClockToLatestWinning } from '../../src/TheRisingClock';
 import { RISING_END_ROUND_TOTAL_MS } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
@@ -802,5 +803,265 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
     expect(renderer.insightText).toBeUndefined();
     expect(renderer.marketView).toBeUndefined();
     expect(renderer.timelineView).toBeUndefined();
+  });
+});
+
+// ── Grace turn: side-full trigger (RISE-0MVCUDRE005G9B6, AC6/AC8) ──
+
+describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  async function waitForRoundSequence(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_TOTAL_MS));
+  }
+
+  async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
+  /**
+   * A board one player grace placement away from a **fill-triggered**
+   * resolution: the adversary side is fully full (henry-ii 3/1189 in every
+   * slot), the player side holds three cards (MIDDLE 3/1198 in slots 0-2) and
+   * one hand card. The player's grace placement at slot 3 leaves slot 4
+   * **adversary-unopposed**, so the fill-triggered resolution auto-wins it.
+   */
+  function graceBoard(): BoardSlot[] {
+    const slots: BoardSlot[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      slots.push({
+        player:
+          slot < 3
+            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
+            : null,
+        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+      });
+    }
+    return slots;
+  }
+
+  function setGraceState(
+    scene: TheRisingScene,
+    overrides: Partial<RisingState> = {},
+  ): RisingState {
+    const state = sessionState({
+      phase: 'grace',
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: graceBoard(),
+      ...overrides,
+    });
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  it('AC6/AC8 — the player grace turn rejects the draw and accepts one placement that triggers the fill-triggered resolution (auto-win, VP, clock)', async () => {
+    const scene = await bootScene();
+    const before = setGraceState(scene);
+    const layout = scene.boardRenderer.getLayout();
+
+    // The grace turn is placement-only: a draw is rejected with clear
+    // feedback and leaves the hand/deck untouched — both via the handler and
+    // a real pointer click on the draw deck (AC6/AC8).
+    const rejected = scene.turnController.handleDrawCard();
+    expect(rejected.legal).toBe(false);
+    expect(rejected.reason ?? '').toContain('placement-only');
+    expect(scene.risingState.hand).toEqual([LATEST]);
+    expect(scene.risingState.drawDeck).toEqual(['art-macmurrough-kavanagh']);
+
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+    expect(scene.risingState.hand).toEqual([LATEST]);
+    expect(scene.risingState.drawDeck).toEqual(['art-macmurrough-kavanagh']);
+
+    // A placement is accepted: select the hand card and place it at slot 3.
+    const selected = scene.turnController.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    const placed = scene.turnController.handleBoardSlotClick(3);
+    expect(placed.legal).toBe(true);
+    // The placement committed (the hand card left the hand and the state
+    // records the placed spirit); the board itself then resolves immediately,
+    // and the death sweep may remove cards that died before the new clock.
+    expect(scene.risingState.hand).not.toContain(LATEST);
+    expect(scene.risingState.lastPlacedSpiritId).toBe(LATEST);
+
+    // The resolution is **fill-triggered** (the board resolved side-full, not
+    // fully-full): the controller ran the fill-triggered pipeline and the
+    // rules state settled immediately.
+    expect(scene.turnController.lastFillResolution).not.toBeNull();
+    expect(scene.turnController.lastResolution).toBeNull();
+    expect(scene.risingState.phase).not.toBe('board-resolution');
+    expect(scene.risingState.gameOver).toBe(false);
+
+    // The settled totals mirror the pure fill-triggered resolution computed
+    // on the post-placement board: an unopposed adversary auto-win at slot 4
+    // (scoring henry-ii's own strength) plus the contested partnerships. The
+    // controller's resolution data is exactly the pure pipeline's output.
+    const postPlacementBoard = before.board.map((slot, index) =>
+      index === 3
+        ? { ...slot, player: { spiritId: LATEST, eraId: 'norman-lordship', year: 1145 } }
+        : slot,
+    );
+    const expected = resolveFillTriggeredBoard(
+      stateBoardToLoopBoard({ ...before, board: postPlacementBoard } as RisingState),
+    );
+    expect(scene.turnController.lastFillResolution).toEqual(expected);
+    expect(scene.risingState.playerVp - before.playerVp).toBe(expected.playerVpGained);
+    expect(scene.risingState.adversaryVp - before.adversaryVp).toBe(expected.adversaryVpGained);
+    expect(scene.risingState.clock).toBe(
+      advanceClockToLatestWinning(before.clock, expected.winningDeathYears),
+    );
+
+    // The presentation paints the auto-win (the renderer's AUTO WIN badge for
+    // the unopposed adversary slot) and the VP/clock effects land exactly as
+    // the pure resolution dictates.
+    const autoWinSlot = expected.slots.find((outcome) => !outcome.contested && outcome.winner !== null);
+    expect(autoWinSlot).toBeTruthy();
+    const renderer = scene.boardRenderer as unknown as {
+      getFaceOffIndications(): ReadonlyMap<number, unknown>;
+    };
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+    expect(renderer.getFaceOffIndications().size).toBe(0);
+
+    // The auto-win indicator is painted through the documented renderer
+    // feedback (AUTO WIN +N VP badge) — spying records the observable
+    // presentation callback without coupling to internal reveal timing.
+    const paintSpy = vi.spyOn(scene.boardRenderer, 'showAutoWinIndication');
+    setGraceState(scene);
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleBoardSlotClick(3);
+    await waitForRoundSequence();
+    expect(paintSpy).toHaveBeenCalledWith(
+      autoWinSlot?.slotIndex,
+      'adversary',
+      autoWinSlot?.adversaryVp,
+    );
+  });
+
+  /**
+   * A board where the **player** filled its side first (5 player cards, slots
+   * 0-4) while the adversary side is partial (henry-ii 3/1189 in slots 0-2),
+   * phase `grace`: the adversary now takes one final placement. The pure
+   * adversary policy's grace gate is absent from dev at this commit (sibling
+   * RISE-0MVCQU9JJ0078ANX), so the controller forces the placement — the
+   * round must resolve instead of drawing during grace.
+   */
+  function adversaryGraceBoard(): BoardSlot[] {
+    const slots: BoardSlot[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      slots.push({
+        player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 },
+        adversary:
+          slot < 3
+            ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
+            : null,
+      });
+    }
+    return slots;
+  }
+
+  it('AC6 — the adversary grace turn is placement-only: the controller forces a placement that resolves the side-full board', async () => {
+    const scene = await bootScene();
+    // One weak hand card below the cap and a non-empty deck: the **pure**
+    // win-aware policy would draw here (no winning placement exists and a
+    // draw is legal), but grace is placement-only — the controller guard must
+    // force the final placement so the round resolves instead of stalling.
+    const state = sessionState({
+      phase: 'grace',
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryHand: ['strongbow'],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: adversaryGraceBoard(),
+    });
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+
+    const result = scene.turnController.startAdversaryTurn();
+    expect(result.result.legal).toBe(true);
+    // Placement-only grace: the adversary placed (never drew), so the round
+    // reached the fill-triggered resolution instead of settling a draw.
+    expect(result.decision).toBe('place');
+    expect(result.draw).toBeNull();
+    expect(result.play.adversaryId).toBe('strongbow');
+    expect(scene.risingState.gameOver).toBe(false);
+    expect(scene.turnController.lastFillResolution).not.toBeNull();
+    // The board resolved away from grace (side-full trigger ended the round).
+    expect(scene.risingState.phase).toBe('idle');
+
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('AC6 — game-over still applies after the grace-turn fill-triggered resolution (deck exhaustion)', async () => {
+    const scene = await bootScene();
+    setGraceState(scene, { drawDeck: [], adversaryDeck: [] });
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(3);
+    expect(placed.legal).toBe(true);
+
+    // Both decks exhausted (and the board resolved): the rules state settles
+    // immediately to game-over, while the modal waits for the gated
+    // presentation's final beat.
+    expect(scene.risingState.phase).toBe('game-over');
+    expect(scene.risingState.gameOver).toBe(true);
+    expect(scene.gameOverOverlay).toBeNull();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+    expect(scene.gameOverOverlay?.visible).toBe(true);
   });
 });

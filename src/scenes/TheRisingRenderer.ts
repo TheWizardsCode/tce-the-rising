@@ -133,6 +133,29 @@ interface BoardCardSprite {
 }
 
 /**
+ * The painted objects of one unopposed auto-win indication (grace turn,
+ * RISE-0MVCQUDRE005G9B6 AC6).
+ *
+ * A slot that auto-wins paints a compact `AUTO WIN` badge with its `+N VP`
+ * award on the winning side. Reuses the face-off panel constants and depth,
+ * and lives in the same indications map so it clears with
+ * {@link clearFaceOffIndications} once the previewed end-of-round settles
+ * (AC6: "the previewed end-of-round shows the auto-wins").
+ */
+export interface AutoWinIndicationView {
+  /** The board slot that auto-won. */
+  readonly slotIndex: number;
+  /** The winning side (the only side that held a card at the slot). */
+  readonly side: BoardSide;
+  /** The container holding the whole indication (named `auto-win-indicator-<slot>`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The `AUTO WIN` label (`auto-win-label-<slot>`). */
+  readonly label: Phaser.GameObjects.Text;
+  /** The `+N VP` award badge (`auto-win-vp-badge-<slot>`). */
+  readonly vpBadge: Phaser.GameObjects.Text;
+}
+
+/**
  * The display objects of one painted per-slot face-off indication (AC1).
  *
  * Every part is named so tests can locate it via `getByName` (AC3).
@@ -196,8 +219,8 @@ export class TheRisingRenderer {
   private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
   /** Every rendered board card, per side/slot. */
   private boardSprites: BoardCardSprite[] = [];
-  /** Painted per-slot face-off indications, keyed by board slot (AC1). */
-  private faceOffIndications = new Map<number, FaceOffIndicationView>();
+  /** Painted per-slot resolution indications, keyed by board slot (AC1). */
+  private faceOffIndications = new Map<number, FaceOffIndicationView | AutoWinIndicationView>();
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
@@ -776,7 +799,81 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Remove every painted face-off indication (AC5: no lingering sprites once
+   * Paint a compact `AUTO WIN +N VP` badge on an unopposed slot (grace turn,
+   * RISE-0MVCQUDRE005G9B6 AC6).
+   *
+   * A fill-triggered resolution auto-wins each slot the winning side holds
+   * alone; this paints that win as a side-coloured `AUTO WIN` label with the
+   * winning card's own strength as the `+N VP` badge. The badge is tracked in
+   * the same indications map as the face-off panels, so it clears with
+   * {@link clearFaceOffIndications} when the previewed end-of-round settles
+   * (no lingering sprites). Presentation only — the rules state was settled
+   * by the controller before this runs.
+   *
+   * @returns the painted view, or `undefined` when the slot centre is missing.
+   */
+  showAutoWinIndication(
+    slotIndex: number,
+    side: BoardSide,
+    gainedVp: number,
+  ): AutoWinIndicationView | undefined {
+    const centre = this.boardSlotPosition(slotIndex);
+    const container = this.scene.add.container(centre.x, centre.y);
+    container.setName(`auto-win-indicator-${slotIndex}`);
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('autoWin', {
+      won: true,
+      gainedVp,
+      slotIndex,
+      side,
+    });
+
+    const backdrop = this.scene.add.rectangle(
+      0,
+      0,
+      92,
+      44,
+      RISING_FACE_OFF_BACKDROP_COLOR,
+      0.85,
+    );
+    backdrop.setName(`auto-win-backdrop-${slotIndex}`);
+    container.add(backdrop);
+
+    const label = this.scene.add
+      .text(0, -10, 'AUTO WIN', {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: side === 'player' ? '#88ff88' : '#ff8888',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    label.setName(`auto-win-label-${slotIndex}`);
+    container.add(label);
+
+    const vpBadge = this.scene.add
+      .text(0, 12, `+${gainedVp} VP`, {
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#f5c542',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    vpBadge.setName(`auto-win-vp-badge-${slotIndex}`);
+    container.add(vpBadge);
+
+    const view: AutoWinIndicationView = {
+      slotIndex,
+      side,
+      container,
+      label,
+      vpBadge,
+    };
+    this.faceOffIndications.set(slotIndex, view);
+    return view;
+  }
+
+  /**
+   * Remove every painted resolution indication (AC5: no lingering sprites once
    * the resolution presentation settles).
    */
   clearFaceOffIndications(): void {
@@ -786,8 +883,8 @@ export class TheRisingRenderer {
     this.faceOffIndications.clear();
   }
 
-  /** The painted face-off indications, keyed by board slot. */
-  getFaceOffIndications(): ReadonlyMap<number, FaceOffIndicationView> {
+  /** The painted resolution indications, keyed by board slot. */
+  getFaceOffIndications(): ReadonlyMap<number, FaceOffIndicationView | AutoWinIndicationView> {
     return this.faceOffIndications;
   }
 

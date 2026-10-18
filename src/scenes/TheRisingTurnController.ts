@@ -17,9 +17,18 @@
  *     date, cards dead before the clock are swept, and the match ends when the
  *     clock reaches 1916 or a draw deck runs out (AC3). The resolution is
  *     exposed on {@link lastResolution}.
+ *   - **Grace turn (side-full trigger)** — when one side fills all five slots
+ *     first, the round enters a placement-only `grace` turn for the opponent:
+ *     drawing is rejected with clear feedback, only a placement is accepted,
+ *     and the board resolves through the **fill-triggered** pipeline, which
+ *     auto-wins every unopposed slot (RISE-0MVCG55LR0095AJJ). Auto-win slots
+ *     are exposed on {@link lastFillResolution} and painted with an `AUTO WIN`
+ *     badge.
  *   - **Adversary round** — once the player's action settles, the adversary
  *     draws or places under the same cap (deterministic policy), and the round
- *     continues until a board resolves.
+ *     continues until a board resolves. During its own grace turn the
+ *     adversary is forced to place, mirroring the player's placement-only
+ *     rule.
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -38,10 +47,14 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
+  boardFillStatus,
   loopBoardToStateBoard,
   resolveBoardFaceOffs,
+  resolveFillTriggeredBoard,
   stateBoardToLoopBoard,
   type BoardFaceOffResolution,
+  type BoardSide,
+  type FillTriggeredResolution,
   type LoopBoard,
 } from '../TheRisingRules';
 import {
@@ -57,8 +70,8 @@ import {
   type RisingState,
 } from '../TheRisingState';
 import { drawCard } from '../TheRisingEconomy';
-import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
-import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type FaceOffIndicationView } from './TheRisingRenderer';
+import { beginAdversaryTurn, playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
+import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type AutoWinIndicationView, type FaceOffIndicationView } from './TheRisingRenderer';
 import {
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_DURATION,
@@ -195,9 +208,18 @@ export class TheRisingTurnController {
 
   /**
    * The most recent end-of-board resolution, or `null` before the first
-   * (AC3). Written whenever the shared board resolves.
+   * (AC3). Written whenever the shared board resolves through the standard
+   * fully-full pipeline (a **side-full** grace resolution is exposed on
+   * {@link lastFillResolution} instead).
    */
   public lastResolution: BoardFaceOffResolution | null = null;
+
+  /**
+   * The most recent **fill-triggered** (side-full grace) resolution, or `null`
+   * before the first (RISE-0MVCG55LR0095AJJ AC3/AC4). Written when a side-full
+   * board resolves with unopposed auto-wins.
+   */
+  public lastFillResolution: FillTriggeredResolution | null = null;
 
   /**
    * Whether the gated end-of-round presentation is currently playing (AC3).
@@ -385,6 +407,13 @@ export class TheRisingTurnController {
     if (this.uiPhase !== 'idle' || state.phase === 'game-over') {
       return illegalAction('A turn is already in progress.');
     }
+    // AC6 (RISE-0MVCUDRE005G9B6): the player's grace turn is placement-only —
+    // drawing is rejected with clear feedback (the state machine's grace rule
+    // surfaced through the interactive layer).
+    if (state.phase === 'grace') {
+      this.animator.rejectPlacement(null);
+      return illegalAction('The grace turn is placement-only: drawing is not allowed during it.');
+    }
     const drawn = drawCard(state);
     if (!drawn.result.legal) {
       this.animator.rejectPlacement(null);
@@ -512,9 +541,11 @@ export class TheRisingTurnController {
     this.selectedHandIndex = null;
     this.uiPhase = 'idle';
 
-    // A play that fills the shared board is committed as one compound undo
-    // step: the placement plus the whole board resolution (face-offs, VP,
-    // clock and sweep), so undo restores the board/VP/clock exactly (AC4).
+    // A play that fills the shared board — or resolves through the grace
+    // turn's fill trigger (one side full, RISE-0MVCG55LR0095AJJ) — is
+    // committed as one compound undo step: the placement plus the whole board
+    // resolution (face-offs/auto-wins, VP, clock and sweep), so undo restores
+    // the board/VP/clock exactly (AC4).
     if (played.state.phase === 'board-resolution') {
       const resolved = this.computeBoardResolution(played.state);
       this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
@@ -545,6 +576,26 @@ export class TheRisingTurnController {
 
   // ── End-of-board resolution (AC3) ─────────────────────────
 
+  /** Whether a resolution object carries per-slot face-off battles. */
+  private static isFullResolution(
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
+  ): resolution is BoardFaceOffResolution {
+    return 'faceOffs' in resolution;
+  }
+
+  /**
+   * Whether the board resolves through the **fill-triggered** pipeline: one
+   * side filled all five slots (the grace turn; RISE-0MVCG55LR0095AJJ AC3/AC4).
+   *
+   * A side-full board auto-wins each unopposed slot ({@link resolveFillTriggeredBoard})
+   * instead of resolving only the contested face-offs, so the controller picks
+   * the fill-triggered resolution for the grace turn and the standard
+   * end-of-board resolution for a fully full board.
+   */
+  private hasSideFilledBoard(state: RisingState): boolean {
+    return boardFillStatus(this.toLoopBoard(state)) === 'side-full';
+  }
+
   /**
    * Resolve a full shared board: per-slot face-offs, VP accrual, the death-
    * date clock advance, the death sweep and the game-over check (AC3).
@@ -574,15 +625,25 @@ export class TheRisingTurnController {
   /**
    * The pure part of a board resolution: one state in, the resolved state
    * out, plus the inspectable per-slot resolution and the death-swept ids.
+   *
+   * A **side-full** board (one side filled, the grace turn) resolves through
+   * {@link resolveFillTriggeredBoard}, so unopposed slots auto-win (scoring
+   * the winning card's own strength and advancing the death-date clock); a
+   * fully full board keeps the existing end-of-board pipeline unchanged.
    */
   private computeBoardResolution(state: RisingState): {
     readonly next: RisingState;
-    readonly resolution: BoardFaceOffResolution;
+    readonly resolution: BoardFaceOffResolution | FillTriggeredResolution;
+    /** The contested battles only (a {@link BoardFaceOffResolution} view of a
+     * side-full board's face-offs, used for the transcript and presentation). */
+    readonly contested: BoardFaceOffResolution | null;
     readonly deathSweptIds: readonly string[];
     readonly gameOver: boolean;
   } {
     const board = this.toLoopBoard(state);
-    const resolution = resolveBoardFaceOffs(board);
+    const resolution = this.hasSideFilledBoard(state)
+      ? resolveFillTriggeredBoard(board)
+      : resolveBoardFaceOffs(board);
     const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
     const swept = sweepBoardByClock(resolution.swept, clock);
     const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
@@ -604,6 +665,12 @@ export class TheRisingTurnController {
         gameOver,
       },
       resolution,
+      // The contested battles of a side-full board (the fill-triggered
+      // resolution leaves unopposed slots out); on a fully full board the
+      // resolution already is the battle list.
+      contested: this.hasSideFilledBoard(state)
+        ? resolveBoardFaceOffs(board)
+        : null,
       deathSweptIds,
       gameOver,
     };
@@ -630,9 +697,13 @@ export class TheRisingTurnController {
   applyBoardResolution(
     before: RisingState,
     after: RisingState,
-    resolution: BoardFaceOffResolution,
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
   ): void {
-    this.lastResolution = resolution;
+    if (TheRisingTurnController.isFullResolution(resolution)) {
+      this.lastResolution = resolution;
+    } else {
+      this.lastFillResolution = resolution;
+    }
 
     // A second resolution mid-sequence (e.g. an out-of-band redo) must not
     // start a parallel timeline: settle the visual state only — the running
@@ -656,7 +727,7 @@ export class TheRisingTurnController {
     // which stays ordered through SoundManager/safePlaySound regardless of
     // motion (AC5).
     this.scheduleResolutionBeat(RESOLUTION_REVEAL_BEAT_OFFSET, () => {
-      this.paintResolutionFeedback(resolution);
+      this.paintResolutionFeedback(before, resolution);
       this.animator.playFaceOffSfxSequence();
     });
     this.scheduleResolutionBeat(RESOLUTION_FLY_IN_LAUNCH_OFFSET, () => {
@@ -710,7 +781,7 @@ export class TheRisingTurnController {
    */
   private popResolutionTotals(
     after: RisingState,
-    resolution: BoardFaceOffResolution,
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
   ): void {
     this.animator.popClockAdvance(after.clock, {
       x: this.renderer.clockText.x,
@@ -739,16 +810,28 @@ export class TheRisingTurnController {
   private recordResolutionTranscript(
     turn: number,
     beforeClock: number,
-    resolved: { next: RisingState; resolution: BoardFaceOffResolution; deathSweptIds: readonly string[]; gameOver: boolean },
+    resolved: { next: RisingState; resolution: BoardFaceOffResolution | FillTriggeredResolution; contested: BoardFaceOffResolution | null; deathSweptIds: readonly string[]; gameOver: boolean },
     direction: 'player-play' | 'adversary-play',
   ): void {
-    this.transcript?.recordBoardResolution(
-      turn,
-      resolved.resolution,
-      resolved.next.clock,
-      resolved.deathSweptIds,
-      direction,
-    );
+    // A fill-triggered (side-full grace) resolution exposes only the contested
+    // battles as face-offs today; recording each unopposed auto-win event is
+    // owned by the persistence/transcript child (RISE-0MVCQUE3U003KEAA, AC7).
+    // Until then the surviving contested record plus the board-swept/clock
+    // events keep the transcript closure correct for the grace path.
+    const battleResolution =
+      resolved.contested ??
+      (TheRisingTurnController.isFullResolution(resolved.resolution)
+        ? resolved.resolution
+        : null);
+    if (battleResolution) {
+      this.transcript?.recordBoardResolution(
+        turn,
+        battleResolution,
+        resolved.next.clock,
+        resolved.deathSweptIds,
+        direction,
+      );
+    }
     this.transcript?.recordClockAdvanced(
       turn,
       beforeClock,
@@ -783,7 +866,9 @@ export class TheRisingTurnController {
    * both the reveal and the flight use fixed durations so tests can await
    * the sequence deterministically (AC5).
    */
-  private flyWinningCardsToVpCounters(resolution: BoardFaceOffResolution): void {
+  private flyWinningCardsToVpCounters(
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
+  ): void {
     // Capture the winning card sprites synchronously: the resolved board was
     // repainted when the resolution committed, and the gated timeline holds
     // the auto adversary round back until the final beat, so a late sprite
@@ -791,12 +876,26 @@ export class TheRisingTurnController {
     // captured objects is safe either way — Phaser tweens on destroyed
     // targets are no-ops, while a board that persists (e.g. game over) flies
     // correctly.
+    const winners: { winner: BoardSide; slotIndex: number }[] = [];
+    if (TheRisingTurnController.isFullResolution(resolution)) {
+      for (const battle of resolution.faceOffs) {
+        winners.push({ winner: battle.winner, slotIndex: battle.slotIndex });
+      }
+    } else {
+      // Fill-triggered (grace): every slot with a winner — contested battles
+      // and unopposed auto-wins alike — flies to its side's VP counter.
+      for (const outcome of resolution.slots) {
+        if (outcome.winner) {
+          winners.push({ winner: outcome.winner, slotIndex: outcome.slotIndex });
+        }
+      }
+    }
     const flights: { sprite: ReturnType<TheRisingRenderer['findBoardCard']>; counter: { x: number; y: number } }[] = [];
-    for (const battle of resolution.faceOffs) {
-      const sprite = this.renderer.findBoardCard(battle.winner, battle.slotIndex);
+    for (const entry of winners) {
+      const sprite = this.renderer.findBoardCard(entry.winner, entry.slotIndex);
       if (!sprite) continue;
       const counter =
-        battle.winner === 'player'
+        entry.winner === 'player'
           ? this.renderer.playerVpText
           : this.renderer.adversaryVpText;
       flights.push({ sprite, counter: { x: counter.x, y: counter.y } });
@@ -851,29 +950,72 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Paint the per-slot face-off comparison on every resolved slot (AC1).
+   * Paint the per-slot resolution feedback on every resolved slot (AC1).
    *
-   * Each battling slot gets a visible indication — both sides' total
+   * Each battling slot gets a visible face-off indication — both sides' total
    * strength, a divider, the winning side highlighted and a `+N VP` badge —
-   * driven purely by the resolution data (`SlotFaceOff`). The former
-   * data-only `faceOff` marker is retained on the winning card as a
+   * driven purely by the resolution data. On a **fill-triggered** (side-full
+   * grace) resolution every unopposed auto-win slot additionally gets an
+   * `AUTO WIN +N VP` badge (RISE-0MVCG55LR0095AJJ AC3). The former
+   * data-only `faceOff` marker is retained on each winning card as a
    * compatibility seam for tests/tooling (AC3); the visible indication is
    * revealed through the animator (reduced-motion aware) and cleared once
    * the presentation settles (AC5).
    */
-  private paintResolutionFeedback(resolution: BoardFaceOffResolution): void {
-    const indications: FaceOffIndicationView[] = [];
-    for (const battle of resolution.faceOffs) {
-      const winnerSide: 'player' | 'adversary' = battle.winner;
-      const gainedVp = battle.winner === 'player' ? battle.playerVp : battle.adversaryVp;
-      this.renderer.setBoardFaceOffMarker(winnerSide, battle.slotIndex, {
-        won: true,
-        gainedVp,
-        slotIndex: battle.slotIndex,
-      });
-      const indication = this.renderer.showFaceOffIndication(battle);
-      if (indication) {
-        indications.push(indication);
+  private paintResolutionFeedback(
+    before: RisingState,
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
+  ): void {
+    const indications: Array<FaceOffIndicationView | AutoWinIndicationView> = [];
+    if (TheRisingTurnController.isFullResolution(resolution)) {
+      for (const battle of resolution.faceOffs) {
+        const winnerSide: 'player' | 'adversary' = battle.winner;
+        const gainedVp = battle.winner === 'player' ? battle.playerVp : battle.adversaryVp;
+        this.renderer.setBoardFaceOffMarker(winnerSide, battle.slotIndex, {
+          won: true,
+          gainedVp,
+          slotIndex: battle.slotIndex,
+        });
+        const indication = this.renderer.showFaceOffIndication(battle);
+        if (indication) {
+          indications.push(indication);
+        }
+      }
+    } else {
+      // Fill-triggered: derive the contested battle view from the same pure
+      // end-of-board pipeline (it only ever contains the contested slots), so
+      // contested slots reuse the face-off indication and auto-win slots get
+      // the compact AUTO WIN badge.
+      const contestedBySlot = new Map(
+        resolveBoardFaceOffs(this.toLoopBoard(before)).faceOffs.map((battle) => [battle.slotIndex, battle] as const),
+      );
+      for (const outcome of resolution.slots) {
+        if (!outcome.winner) continue;
+        const winnerSide: 'player' | 'adversary' = outcome.winner;
+        const gainedVp =
+          winnerSide === 'player' ? outcome.playerVp : outcome.adversaryVp;
+        this.renderer.setBoardFaceOffMarker(winnerSide, outcome.slotIndex, {
+          won: true,
+          gainedVp,
+          slotIndex: outcome.slotIndex,
+        });
+        if (outcome.contested) {
+          const battle = contestedBySlot.get(outcome.slotIndex);
+          if (!battle) continue;
+          const indication = this.renderer.showFaceOffIndication(battle);
+          if (indication) {
+            indications.push(indication);
+          }
+        } else {
+          const indication = this.renderer.showAutoWinIndication(
+            outcome.slotIndex,
+            winnerSide,
+            gainedVp,
+          );
+          if (indication) {
+            indications.push(indication);
+          }
+        }
       }
     }
     // Reveal every painted panel; once the final reveal settles, clear the
@@ -925,7 +1067,37 @@ export class TheRisingTurnController {
         close: null,
       };
     }
-    const result = playAdversaryRound(this.getState());
+    const state = this.getState();
+    // Grace is placement-only for **both** sides (RISE-0MVCG55LR0095AJJ AC2):
+    // when the player fills its side first the adversary takes one final
+    // placement before the round resolves. The pure adversary policy's grace
+    // gate (sibling RISE-0MVCQU9JJ0078ANX) is absent from dev at this commit,
+    // so the controller enforces it here — drawing during the adversary's
+    // grace turn is refused, mirroring the player's placement-only rule (AC6).
+    if (state.phase === 'grace') {
+      const forced = beginAdversaryTurn(state);
+      const result: AdversaryRoundResult = {
+        state: forced.state,
+        result: forced.result,
+        decision: 'place',
+        draw: null,
+        play: forced,
+        close: null,
+      };
+      if (!forced.result.legal) {
+        return result;
+      }
+      if (forced.state.phase === 'board-resolution') {
+        this.resolveEndOfBoard(forced.state, 'adversary-play');
+        return result;
+      }
+      // Grace always ends the round (the final placement resolves the board);
+      // a grace-phase placement that somehow settled stays as-is.
+      this.applyState(forced.state);
+      this.onRoundCompleted?.(forced.state);
+      return result;
+    }
+    const result = playAdversaryRound(state);
     if (!result.result.legal) {
       return result;
     }
