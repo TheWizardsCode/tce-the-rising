@@ -1071,9 +1071,10 @@ export class TheRisingTurnController {
     // Grace is placement-only for **both** sides (RISE-0MVCG55LR0095AJJ AC2):
     // when the player fills its side first the adversary takes one final
     // placement before the round resolves. The pure adversary policy's grace
-    // gate (sibling RISE-0MVCQU9JJ0078ANX) is absent from dev at this commit,
-    // so the controller enforces it here — drawing during the adversary's
-    // grace turn is refused, mirroring the player's placement-only rule (AC6).
+    // gate (sibling RISE-0MVCQU9JJ0078ANX) enforces this too, and the
+    // controller enforces it here as well (defensive, so the interactive loop
+    // never asks for a draw during the adversary's grace turn), mirroring the
+    // player's placement-only rule (AC6).
     if (state.phase === 'grace') {
       const forced = beginAdversaryTurn(state);
       const result: AdversaryRoundResult = {

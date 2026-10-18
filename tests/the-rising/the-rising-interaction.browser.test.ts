@@ -991,9 +991,9 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
    * A board where the **player** filled its side first (5 player cards, slots
    * 0-4) while the adversary side is partial (henry-ii 3/1189 in slots 0-2),
    * phase `grace`: the adversary now takes one final placement. The pure
-   * adversary policy's grace gate is absent from dev at this commit (sibling
-   * RISE-0MVCQU9JJ0078ANX), so the controller forces the placement — the
-   * round must resolve instead of drawing during grace.
+   * adversary policy's grace gate (sibling RISE-0MVCQU9JJ0078ANX) and the
+   * controller both force a placement — the round must resolve instead of
+   * drawing during grace.
    */
   function adversaryGraceBoard(): BoardSlot[] {
     const slots: BoardSlot[] = [];
