@@ -49,6 +49,18 @@ const MIDDLE = 'ruaidri-ua-conchobair';
 const LATEST = 'aoife-mac-murrough';
 const TARGETS = [EARLIEST, MIDDLE, LATEST] as const;
 
+/**
+ * Extra window (ms) the browser tests poll for the end-of-round gate to clear
+ * after the fixed {@link RISING_END_ROUND_TOTAL_MS} wait.
+ *
+ * The controller releases `isResolutionSequencePlaying` on its own timer at
+ * the same nominal duration the test waits, leaving only the placement
+ * lead-in (~380ms) of margin; under host load that margin can be exceeded
+ * (RISE-0MVDZIAIC001619J). Polling after the fixed wait keeps the assertion
+ * deterministic without adding dead time in the normal case.
+ */
+const END_ROUND_GATE_SETTLE_POLL_MS = 10000;
+
 /** A battle-ready state: a 3-card draw deck and a controlled starting hand. */
 function sessionState(overrides: Partial<RisingState> = {}): RisingState {
   return {
@@ -366,7 +378,20 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
    * tests await this single fixed total instead of a hardcoded window (AC1).
    */
   async function waitForRoundSequence(): Promise<void> {
+    // Wait out the full-motion gated sequence, then poll for the gate to
+    // clear: the controller releases `isResolutionSequencePlaying` on its
+    // own timer at the same nominal duration, so a fixed wait alone races
+    // under host load (RISE-0MVDZIAIC001619J). Polling adds no dead time in
+    // the normal case.
     await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_TOTAL_MS));
+    const deadline = Date.now() + END_ROUND_GATE_SETTLE_POLL_MS;
+    while (
+      Date.now() < deadline &&
+      (game?.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene | undefined)
+        ?.turnController.isResolutionSequencePlaying
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
   }
 
   it('AC3 — filling the board resolves every slot: ties are player wins, VP = loser strength, clock is monotonic', async () => {
@@ -842,7 +867,19 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
   }
 
   async function waitForRoundSequence(): Promise<void> {
+    // Wait out the full-motion gated sequence, then poll for the gate to
+    // clear (see the AC3 site above): the controller's release timer and the
+    // fixed wait share the same nominal duration, so polling removes the
+    // race under host load (RISE-0MVDZIAIC001619J).
     await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_TOTAL_MS));
+    const deadline = Date.now() + END_ROUND_GATE_SETTLE_POLL_MS;
+    while (
+      Date.now() < deadline &&
+      (game?.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene | undefined)
+        ?.turnController.isResolutionSequencePlaying
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
   }
 
   async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
