@@ -27,7 +27,10 @@ import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingCo
 import type { RisingState } from '../TheRisingState';
 import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
-import type { TheRisingLayout } from './TheRisingLayoutAdapter';
+import {
+  boardSlotCentres,
+  type TheRisingLayout,
+} from './TheRisingLayoutAdapter';
 import {
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
@@ -217,6 +220,13 @@ export class TheRisingRenderer {
    * two cards of each slot to advertise the free-placement targets.
    */
   private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
+  /**
+   * On-screen centres of the shared board slots, derived once from the layout.
+   *
+   * The board band's `left`/`right` anchors mark the row envelope; see
+   * {@link boardSlotCentres} for the spacing contract.
+   */
+  private readonly boardSlotPositions: readonly { x: number; y: number }[];
   /** Every rendered board card, per side/slot. */
   private boardSprites: BoardCardSprite[] = [];
   /** Painted per-slot resolution indications, keyed by board slot (AC1). */
@@ -227,6 +237,7 @@ export class TheRisingRenderer {
     this.scene = scene;
     this.state = state;
     this.layout = layout;
+    this.boardSlotPositions = boardSlotCentres(layout.board, BOARD_SLOT_COUNT);
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
 
@@ -316,11 +327,7 @@ export class TheRisingRenderer {
    * drag wiring.
    */
   boardSlots(): readonly { x: number; y: number }[] {
-    const centres: { x: number; y: number }[] = [];
-    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      centres.push(this.boardSlotPosition(slot));
-    }
-    return centres;
+    return this.boardSlotPositions;
   }
 
   // ── Construction helpers ────────────────────────────────
@@ -567,16 +574,16 @@ export class TheRisingRenderer {
 
   /**
    * The on-screen centre of board slot `slot` (between the two stacked cards).
+   *
+   * Falls back to the last computed position for out-of-range indices so the
+   * legacy `BOARD_SLOT_COUNT === 1` edge case still resolves sensibly.
    */
   private boardSlotPosition(slot: number): { x: number; y: number } {
-    const left = this.layout.board.left.x;
-    const right = this.layout.board.right.x;
-    const span = Math.max(1, right - left);
-    const position = BOARD_SLOT_COUNT <= 1 ? 0.5 : (slot + 0.5) / BOARD_SLOT_COUNT;
-    return {
-      x: left + span * position,
-      y: this.layout.board.center.y,
-    };
+    return (
+      this.boardSlotPositions[slot] ??
+      this.boardSlotPositions[this.boardSlotPositions.length - 1] ??
+      { x: this.layout.board.center.x, y: this.layout.board.center.y }
+    );
   }
 
   /**

@@ -173,7 +173,7 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, strongest-first placement). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board, including the shared five-slot board, both hands and both VP totals. |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row with the player draw deck as its leftmost item, both full-width centred hands, both VP totals and the clock. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (22 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |

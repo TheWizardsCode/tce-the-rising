@@ -75,26 +75,26 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
   },
   adversaryHand: {
     label: { x: 0.06, y: 0.115 },
-    left: { x: 0.12, y: 0.18 },
+    left: { x: 0.04, y: 0.18 },
     center: { x: 0.5, y: 0.18 },
-    right: { x: 0.88, y: 0.18 },
+    right: { x: 0.96, y: 0.18 },
   },
   board: {
-    label: { x: 0.06, y: 0.315 },
-    left: { x: 0.1, y: 0.44 },
-    center: { x: 0.5, y: 0.44 },
-    right: { x: 0.9, y: 0.44 },
+    label: { x: 0.39, y: 0.315 },
+    left: { x: 0.33125, y: 0.44 },
+    center: { x: 0.5421875, y: 0.44 },
+    right: { x: 0.753125, y: 0.44 },
   },
   drawDeck: {
-    label: { x: 0.08, y: 0.635 },
-    left: { x: 0.03, y: 0.8 },
-    center: { x: 0.08, y: 0.8 },
-    right: { x: 0.13, y: 0.8 },
+    label: { x: 0.255, y: 0.315 },
+    left: { x: 0.27, y: 0.44 },
+    center: { x: 0.2890625, y: 0.44 },
+    right: { x: 0.31, y: 0.44 },
   },
   hand: {
-    label: { x: 0.2, y: 0.635 },
-    left: { x: 0.2, y: 0.8 },
-    center: { x: 0.58, y: 0.8 },
+    label: { x: 0.04, y: 0.635 },
+    left: { x: 0.04, y: 0.8 },
+    center: { x: 0.5, y: 0.8 },
     right: { x: 0.96, y: 0.8 },
   },
 };
@@ -256,6 +256,32 @@ function buildBand(
     bounds,
     maxWidth: bandMaxWidth(bounds, viewport),
   };
+}
+
+/**
+ * Compute the on-screen centres of an evenly spaced card row inside a band.
+ *
+ * A band's `left`/`right` anchors mark the row envelope: `slotCount` slots
+ * share the span equally, so slot 0 sits half a cell in from `left` and the
+ * last slot sits half a cell in from `right`. This is the single geometry
+ * contract for the shared board slots, reused by the renderer and exercised
+ * directly by tests.
+ *
+ * @param band      A resolved band anchor row (e.g. `board`).
+ * @param slotCount Number of evenly spaced slots (clamped to at least one).
+ */
+export function boardSlotCentres(
+  band: RisingBandLayout,
+  slotCount: number,
+): PixelPoint[] {
+  const count = Math.max(1, Math.floor(slotCount));
+  const span = Math.max(1, band.right.x - band.left.x);
+  const centres: PixelPoint[] = [];
+  for (let slot = 0; slot < count; slot += 1) {
+    const position = count === 1 ? 0.5 : (slot + 0.5) / count;
+    centres.push({ x: band.left.x + span * position, y: band.center.y });
+  }
+  return centres;
 }
 
 /**

@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
   THE_RISING_LAYOUT,
   THE_RISING_VIEWPORT,
+  boardSlotCentres,
   createTheRisingLayout,
   parseTheRisingLayout,
   resolveAdversaryHandAnchor,
@@ -26,6 +27,13 @@ import {
 } from '../../src/scenes/TheRisingLayoutAdapter';
 
 const VIEWPORT = { width: 1280, height: 720 };
+
+/** The rendered spirit-card width (`RISING_CARD_W`); layout relationships are
+ *  stated relative to a card edge rather than raw anchor pixels. */
+const CARD_WIDTH = 96;
+/** Hand-row card spacing (`RISING_CARD_W + RISING_CARD_GAP`). */
+const HAND_STEP = 106;
+const SLOT_COUNT = 5;
 
 describe('TheRisingLayoutAdapter', () => {
   it('parses the shipped layout document', () => {
@@ -96,6 +104,78 @@ describe('TheRisingLayoutAdapter', () => {
     const adversary = resolveAdversaryDeckAnchor('center', VIEWPORT);
     expect(player.x).toBeGreaterThan(0);
     expect(adversary.x).toBeGreaterThan(player.x);
+  });
+
+  it('places the player draw deck immediately left of, and level with, the shared board row', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+    expect(slots).toHaveLength(SLOT_COUNT);
+
+    const slot0LeftEdge = slots[0].x - CARD_WIDTH / 2;
+    // The deck pile centre and its label sit left of the leftmost slot edge.
+    expect(layout.drawDeck.center.x).toBeLessThan(slot0LeftEdge);
+    expect(layout.drawDeck.label.x).toBeLessThan(slot0LeftEdge);
+    // The board row begins entirely to the right of the deck zone.
+    expect(slot0LeftEdge).toBeGreaterThanOrEqual(
+      layout.drawDeck.bounds.x + (layout.drawDeck.bounds.width ?? 0),
+    );
+    // The deck is vertically aligned with the board row centre line (±20 px).
+    expect(Math.abs(layout.drawDeck.center.y - slots[0].y)).toBeLessThanOrEqual(20);
+  });
+
+  it('tightens the timeline row to 12 px gaps and keeps every slot inside the board band', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+
+    for (let slot = 1; slot < slots.length; slot += 1) {
+      expect(slots[slot].x).toBeGreaterThan(slots[slot - 1].x);
+      const edgeGap = slots[slot].x - slots[slot - 1].x - CARD_WIDTH;
+      expect(Math.abs(edgeGap - 12)).toBeLessThanOrEqual(2);
+      // No overlap between adjacent slot rectangles.
+      expect(slots[slot].x - CARD_WIDTH / 2).toBeGreaterThan(slots[slot - 1].x + CARD_WIDTH / 2);
+    }
+
+    const rowLeft = slots[0].x - CARD_WIDTH / 2;
+    const rowRight = slots[slots.length - 1].x + CARD_WIDTH / 2;
+    const boardRight = layout.board.bounds.x + (layout.board.bounds.width ?? 0);
+    expect(rowLeft).toBeGreaterThanOrEqual(layout.board.bounds.x);
+    expect(rowRight).toBeLessThanOrEqual(boardRight);
+  });
+
+  it('gives both hand rows the full band width and centres them on the viewport', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const idealCapRow = (SLOT_COUNT - 1) * HAND_STEP + CARD_WIDTH;
+
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      expect(band.bounds.x).toBe(0);
+      expect(band.bounds.width).toBeCloseTo(VIEWPORT.width, 5);
+      expect(Math.abs(band.center.x - VIEWPORT.width / 2)).toBeLessThanOrEqual(2);
+      // A full five-card hand never compresses against the wider band.
+      expect(band.maxWidth).toBeGreaterThanOrEqual(idealCapRow);
+    }
+  });
+
+  it('collapses an empty slot count to a single centre-half position', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const [only] = boardSlotCentres(layout.board, 0);
+    expect(only.x).toBeCloseTo((layout.board.left.x + layout.board.right.x) / 2, 5);
+    expect(only.y).toBe(layout.board.center.y);
+  });
+
+  it('keeps the same relative arrangement on a custom viewport', () => {
+    const wide = { width: 1920, height: 1080 };
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
+    const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+
+    expect(layout.drawDeck.center.x).toBeLessThan(slots[0].x - CARD_WIDTH / 2);
+    expect(Math.abs(layout.drawDeck.center.y - slots[0].y)).toBeLessThanOrEqual(20);
+    expect(slots[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(layout.board.bounds.x);
+    expect(slots[slots.length - 1].x + CARD_WIDTH / 2).toBeLessThanOrEqual(
+      layout.board.bounds.x + (layout.board.bounds.width ?? 0),
+    );
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      expect(Math.abs(band.center.x - wide.width / 2)).toBeLessThanOrEqual(2);
+    }
   });
 
   it('falls back to a viewport-relative point for an unknown zone', () => {
