@@ -1,0 +1,35 @@
+# Changelog
+
+## v0.1.21 (2026-10-19)
+> **Release focus:** This release introduces a complete card-battle loop for The Rising, with a smarter AI adversary that plays cards in historical order, competes for timeline slots, and races the player to victory points before 1916. It also adds persistent saves with resume support, clearer face-off feedback and rules, and a dedicated project space for the game.
+### Features
+- The Rising now has its own dedicated project space, keeping the game's files organised and up to date. (RISE-0MV29RDA40044697)
+- Face a real adversary each round and race for victory points before 1916. (RISE-0MV2W57MP0064IML)
+- The adversary now takes its turn each round, and you can counter or decline it in-game. (RISE-0MV5BTTSW003WV9B)
+- You can now hold a spirit in hand instead of placing it, so you can finally counter the adversary. (RISE-0MV5N4A5E006PIXI)
+- A faster, simpler card battle: draw or play onto a shared board, win face-offs, and race the clock to 1916. (RISE-0MV75X0CS0059QL1)
+- Face-offs now clearly show who wins each slot, with cards flying into your VP total and new sound effects. (RISE-0MVBEM888006IZWG)
+- The adversary now plays cards in historical order and blocks your early cards more cleverly. (RISE-0MVEWCLVV006WN8L)
+- The AI opponent now plays smarter, only committing cards to matchups it can win. (RISE-0MVBEJ3S8006YFHK)
+- Rounds now end once one side fills its timeline, so you no longer draw dead turns. (RISE-0MVCG55LR0095AJJ)
+- Your progress now saves after every card, and you can resume unfinished games. (RISE-0MV5M10G30060NU1)
+- Spirit placement and face-offs now follow clear, consistent rules. (RISE-0MV7AA3E1004G377)
+- In-game help and rules now clearly explain drawing, playing, bonuses and face-offs. (RISE-0MV7AA69D005DVUJ)
+- Your progress, undo history and game log now fully track every draw, play and face-off. (RISE-0MV7AA5Z30072W9S)
+- Draw or play cards and instantly see bonus tiers and face-off results on the board. (RISE-0MV7AA5OY008WHCD)
+- Drawing cards now costs Memory and earns Insight, with clearer round timing and deck-exhaustion rules. (RISE-0MV7AA5ES006YIL5)
+- The adversary now directly challenges your cards on the timeline, making each round feel more tense. (RISE-0MV7AA54F004ZX3T)
+- Cards sharing a timeline slot now battle by strength, with the stronger card winning VP. (RISE-0MV7AA4U3003FNBV)
+- Place spirits in any timeline slot and earn bonus points for getting the position right. (RISE-0MV7AA4JV009OLSO)
+- Start each game with three cards in hand and choose to draw or play once per turn. (RISE-0MV7AA49I0093QRJ)
+- Spirits now have strength ratings, making face-offs and placement bonuses work properly. (RISE-0MV7AA3Z70013QN6)
+- Draw or play cards from your hand and watch face-offs animate with clear winner and VP feedback. (RISE-0MV7AA3OV003HT6E)
+### Bug Fixes
+- Empty Timeline slots are now visible, so you can see exactly where cards will go. (RISE-0MV2T1G9P004DOYF)
+- The game now loads reliably in the browser during development instead of showing a blank page. (RISE-0MV5SE6SZ00794RO)
+- You can now click a selected card again to deselect it and draw instead. (RISE-0MVE8EHGP008T1YS)
+- Prevents the dev server from crashing when files change during development. (RISE-0MV5T3LG1004XGMQ)
+### Other
+- Keeps the game's development tools secure and up to date, so releases stay safe and on schedule. (RISE-0MV29TB9T005FYJ1)
+- The full game flow is verified end to end, so saves and resumes work reliably. (RISE-0MV7AA6JL000OPA4)
+
