@@ -727,37 +727,69 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(renderer.playerVpText.text).toBe(vpTextBefore);
   });
 
-  it('AC1 — the face-off results reveal one slot at a time so each is readable (re-paced)', async () => {
+  it('AC1 — the face-off results reveal one slot at a time, not all at once (re-paced)', async () => {
     const scene = await bootScene();
     setBoardState(scene);
     const renderer = scene.boardRenderer as unknown as {
       getFaceOffIndications(): ReadonlyMap<number, unknown>;
     };
 
-    scene.turnController.handleHandCardClick(0);
-    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
-    expect(placed.legal).toBe(true);
+    // Capture the gated timeline's beats instead of letting them run, so the
+    // sequential pacing can be asserted deterministically (no wall-clock race
+    // with the scene timer). The real click still commits the resolution
+    // synchronously and schedules every beat through `scene.time.delayedCall`.
+    const beats: Array<{ offset: number; run: () => void }> = [];
+    const time = scene.time as unknown as {
+      delayedCall(offset: number, fn: () => void): unknown;
+    };
+    const originalDelayedCall = time.delayedCall;
+    time.delayedCall = ((offset: number, fn: () => void) => {
+      beats.push({ offset, run: fn });
+      return {} as unknown;
+    }) as typeof time.delayedCall;
+    try {
+      scene.turnController.handleHandCardClick(0);
+      expect(
+        scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1).legal,
+      ).toBe(true);
+    } finally {
+      time.delayedCall = originalDelayedCall;
+    }
 
-    // Re-paced (RISE-0MVCFXSLO003GV6K): the panels are gated, not painted at
-    // the resolution commit, so the board starts clear.
+    // Nothing is painted at the resolution commit: the reveal is gated
+    // (RISE-0MVCFXSLO003GV6K).
     expect(renderer.getFaceOffIndications().size).toBe(0);
 
-    // Just after the first reveal beat exactly one battle is on screen — the
-    // player can read it while the next slot waits its turn.
-    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_REVEAL_OFFSET + 100));
-    const afterFirstReveal = renderer.getFaceOffIndications().size;
-    expect(afterFirstReveal).toBeGreaterThanOrEqual(1);
-    expect(afterFirstReveal).toBeLessThan(BOARD_SLOT_COUNT);
+    // Walk the beats in chronological order: each slot's reveal beat adds
+    // exactly one more readable battle, so the five results play out across
+    // the reveal window instead of flashing up together.
+    const revealOffsets = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      (_, index) =>
+        RISING_END_ROUND_REVEAL_OFFSET +
+        index * RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+    );
+    const countsAfterReveal: number[] = [];
+    const sortedBeats = beats.sort((a, b) => a.offset - b.offset);
+    let beatIndex = 0;
+    while (beatIndex < sortedBeats.length) {
+      const offset = sortedBeats[beatIndex].offset;
+      // Fire every beat scheduled at this offset (the SFX beat shares the
+      // first reveal offset), then record the painted battles once.
+      while (
+        beatIndex < sortedBeats.length &&
+        sortedBeats[beatIndex].offset === offset
+      ) {
+        sortedBeats[beatIndex].run();
+        beatIndex += 1;
+      }
+      if (revealOffsets.includes(offset)) {
+        countsAfterReveal.push(renderer.getFaceOffIndications().size);
+      }
+    }
+    expect(countsAfterReveal).toEqual([1, 2, 3, 4, 5]);
 
-    // One cadence later a further slot has joined the reveal; the results are
-    // still playing out rather than flashing up together.
-    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_SLOT_REVEAL_INTERVAL));
-    const afterSecondReveal = renderer.getFaceOffIndications().size;
-    expect(afterSecondReveal).toBeGreaterThan(afterFirstReveal);
-    expect(afterSecondReveal).toBeLessThanOrEqual(BOARD_SLOT_COUNT);
-
-    // After the whole sequence the overlay is cleared and input/round resume.
-    await waitForRoundSequence();
+    // After the fly-in beat the overlay is cleared and the round released.
     expect(renderer.getFaceOffIndications().size).toBe(0);
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
   });
