@@ -40,7 +40,7 @@ import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
 import { resolveBoardFaceOffs, resolveFillTriggeredBoard, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import { advanceClockToLatestWinning } from '../../src/TheRisingClock';
-import { RISING_END_ROUND_TOTAL_MS } from '../../src/scenes/TheRisingAnimator';
+import { RISING_END_ROUND_REVEAL_OFFSET, RISING_END_ROUND_SLOT_REVEAL_INTERVAL, RISING_END_ROUND_TOTAL_MS } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
 
@@ -725,6 +725,41 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // The VP total remained correct after the presentation settled.
     expect(renderer.adversaryVpText.text).toContain(`${scene.risingState.adversaryVp}`);
     expect(renderer.playerVpText.text).toBe(vpTextBefore);
+  });
+
+  it('AC1 — the face-off results reveal one slot at a time so each is readable (re-paced)', async () => {
+    const scene = await bootScene();
+    setBoardState(scene);
+    const renderer = scene.boardRenderer as unknown as {
+      getFaceOffIndications(): ReadonlyMap<number, unknown>;
+    };
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    // Re-paced (RISE-0MVCFXSLO003GV6K): the panels are gated, not painted at
+    // the resolution commit, so the board starts clear.
+    expect(renderer.getFaceOffIndications().size).toBe(0);
+
+    // Just after the first reveal beat exactly one battle is on screen — the
+    // player can read it while the next slot waits its turn.
+    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_REVEAL_OFFSET + 100));
+    const afterFirstReveal = renderer.getFaceOffIndications().size;
+    expect(afterFirstReveal).toBeGreaterThanOrEqual(1);
+    expect(afterFirstReveal).toBeLessThan(BOARD_SLOT_COUNT);
+
+    // One cadence later a further slot has joined the reveal; the results are
+    // still playing out rather than flashing up together.
+    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_SLOT_REVEAL_INTERVAL));
+    const afterSecondReveal = renderer.getFaceOffIndications().size;
+    expect(afterSecondReveal).toBeGreaterThan(afterFirstReveal);
+    expect(afterSecondReveal).toBeLessThanOrEqual(BOARD_SLOT_COUNT);
+
+    // After the whole sequence the overlay is cleared and input/round resume.
+    await waitForRoundSequence();
+    expect(renderer.getFaceOffIndications().size).toBe(0);
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
   });
 
   it('AC4 — reduced motion resolves the board instantaneously: cards snap/hide, indication still appears, same end state (reduced-motion feature)', async () => {

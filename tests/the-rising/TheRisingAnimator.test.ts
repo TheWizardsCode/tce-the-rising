@@ -30,14 +30,22 @@ vi.mock('@core-engine', () => ({
 
 import {
   RISING_ANIM_DURATION,
+  RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_REDUCED_MS,
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_DURATION,
+  RISING_END_ROUND_REVEAL_HOLD,
+  RISING_END_ROUND_REVEAL_OFFSET,
+  RISING_END_ROUND_REVEAL_WINDOW,
+  RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
   RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS,
   RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL,
   RISING_END_ROUND_TOTAL_MS,
+  RISING_END_ROUND_TOTALS_HOLD,
+  RISING_END_ROUND_TOTALS_OFFSET,
   RISING_FLY_IN_DURATION,
   RISING_REVEAL_LANDING_GAP,
+  RISING_SWEEP_DURATION,
   TheRisingAnimator,
 } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
@@ -346,15 +354,25 @@ describe('TheRisingAnimator', () => {
   });
 });
 
-// ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC) ──────────
+// ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC, re-paced RISE-0MVCFXSLO003GV6K)
 
 describe('end-of-round pacing constants', () => {
-  it('lands the full-motion total in the 3–4 s legibility window (AC1)', () => {
-    // The whole beat sequence — placement → sweep → reveal → fly-in → pops —
-    // fits the window so a player can read the outcome before the next
-    // round repaints over it.
-    expect(RISING_END_ROUND_TOTAL_MS).toBeGreaterThanOrEqual(3000);
-    expect(RISING_END_ROUND_TOTAL_MS).toBeLessThanOrEqual(4000);
+  it('lands the full-motion total in the >8 s legibility window (AC1, re-paced)', () => {
+    // The whole beat sequence — placement → sweep → one reveal per slot →
+    // fly-in → pops → release hold — reads slowly enough that a player can
+    // follow each resolved face-off before the next round repaints (the
+    // review found the earlier ~3.5 s cadence "still way too fast").
+    expect(RISING_END_ROUND_TOTAL_MS).toBeGreaterThanOrEqual(7500);
+    expect(RISING_END_ROUND_TOTAL_MS).toBeLessThanOrEqual(9000);
+  });
+
+  it('paces each per-slot reveal as a readable, fixed delay (AC1)', () => {
+    // The sequential reveal cadence is what makes the results legible: the
+    // per-slot interval, the final reveal hold and the totals hold are all
+    // long enough to read, and deterministic (no wall-clock dependency).
+    expect(RISING_END_ROUND_SLOT_REVEAL_INTERVAL).toBeGreaterThanOrEqual(600);
+    expect(RISING_END_ROUND_REVEAL_HOLD).toBeGreaterThanOrEqual(300);
+    expect(RISING_END_ROUND_TOTALS_HOLD).toBeGreaterThanOrEqual(300);
   });
 
   it('collapses the reduced-motion total to near zero (AC2)', () => {
@@ -370,6 +388,36 @@ describe('end-of-round pacing constants', () => {
     expect(RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL).toBeGreaterThanOrEqual(200);
     expect(RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS).toBeGreaterThanOrEqual(200);
     expect(RISING_REVEAL_LANDING_GAP).toBeGreaterThanOrEqual(200);
+  });
+
+  it('composes the reveal window from the per-slot cadence (AC1)', () => {
+    // A full board reveals five slots: four intervals plus the final pulse.
+    expect(RISING_END_ROUND_REVEAL_WINDOW).toBe(
+      4 * RISING_END_ROUND_SLOT_REVEAL_INTERVAL + RISING_END_ROUND_REVEAL_DURATION,
+    );
+  });
+
+  it('composes the beat offsets from the pacing constants (AC1)', () => {
+    // The first reveal starts after the sweep plus its gap; the flight waits
+    // for the whole reveal window and the read hold; the totals wait for the
+    // flight and its gap; the total is the totals beat plus the final hold.
+    expect(RISING_END_ROUND_REVEAL_OFFSET).toBe(
+      RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL + RISING_SWEEP_DURATION,
+    );
+    expect(RISING_END_ROUND_FLY_IN_OFFSET).toBe(
+      RISING_END_ROUND_REVEAL_OFFSET +
+      RISING_END_ROUND_REVEAL_WINDOW +
+      RISING_END_ROUND_REVEAL_HOLD,
+    );
+    expect(RISING_END_ROUND_TOTALS_OFFSET).toBe(
+      RISING_END_ROUND_FLY_IN_OFFSET +
+      RISING_REVEAL_LANDING_GAP +
+      RISING_FLY_IN_DURATION +
+      RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS,
+    );
+    expect(RISING_END_ROUND_TOTAL_MS).toBe(
+      RISING_ANIM_DURATION + RISING_END_ROUND_TOTALS_OFFSET + RISING_END_ROUND_TOTALS_HOLD,
+    );
   });
 
   it('exports a single awaitable full-motion total for browser tests (AC3)', () => {

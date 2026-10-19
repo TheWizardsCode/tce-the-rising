@@ -33,46 +33,101 @@ export const RISING_FLY_IN_DURATION = 460;
 /** Pause (ms) between the face-off reveal and the VP fly-in (AC5). */
 export const RISING_REVEAL_LANDING_GAP = 260;
 
-// ── End-of-round pacing (F1, RISE-0MVCRFJ34004EHKC) ─────────────────────────
+// ── End-of-round pacing (F1, RISE-0MVCRFJ34004EHKC; re-paced RISE-0MVCFXSLO003GV6K)
 //
 // The gated end-of-round presentation plays beat-by-beat: the final placement
-// that fills the shared board → death sweep → per-slot face-off reveal →
-// winning-card VP fly-in → clock/VP pops. The inter-beat pauses below are the
-// step gaps; they sum with the existing per-step durations (RISING_ANIM_DURATION,
-// RISING_SWEEP_DURATION, RISING_REVEAL_LANDING_GAP, RISING_FLY_IN_DURATION and
-// RISING_END_ROUND_REVEAL_DURATION) to the full-motion total, which browser and
-// unit tests await by constant instead of a hardcoded window.
+// that fills the shared board → death sweep → one face-off reveal per slot
+// (each held long enough to read) → winning-card VP fly-in → clock/VP pops,
+// then the queued continuation callbacks release. The inter-beat pauses below
+// are the step gaps; they sum with the existing per-step durations
+// (RISING_ANIM_DURATION, RISING_SWEEP_DURATION, RISING_REVEAL_LANDING_GAP,
+// RISING_FLY_IN_DURATION and RISING_END_ROUND_REVEAL_DURATION) to the
+// full-motion total, which browser and unit tests await by constant instead of
+// a hardcoded window.
+//
+// Provenance: the original ~3.5 s cadence was rejected on review as "still way
+// too fast" — the five face-off panels appeared together in the space of a
+// blink. The re-paced timeline reveals each slot in turn (0.8 s apart) and
+// holds the final reveal before the VP flight, landing a little above 8 s
+// under full motion.
 
-/** Pause (ms) between the death-sweep landing and the face-off reveal. */
-export const RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL = 880;
-
-/** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
-export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 880;
+/** Pause (ms) between the death-sweep landing and the first face-off reveal. */
+export const RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL = 800;
 
 /**
- * Duration (ms) of the per-slot face-off reveal pulse (the reveal beat).
+ * Pause (ms) between successive per-slot face-off reveals — the read time for
+ * each resolved battle before the next slot lights up.
+ */
+export const RISING_END_ROUND_SLOT_REVEAL_INTERVAL = 800;
+
+/**
+ * Duration (ms) of each slot's face-off reveal pulse (the reveal beat).
  *
  * The reveal panel scales in over this fixed window so the resolved slot reads
- * as the start of the end-of-round presentation (F1).
+ * as it joins the end-of-round presentation (F1).
  */
-export const RISING_END_ROUND_REVEAL_DURATION = 220;
+export const RISING_END_ROUND_REVEAL_DURATION = 300;
+
+/**
+ * Hold (ms) after the final slot's reveal pulse before the VP flight launches.
+ *
+ * Gives the player a beat to read the last face-off before the winning cards
+ * leave the board.
+ */
+export const RISING_END_ROUND_REVEAL_HOLD = 700;
+
+/** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
+export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 800;
+
+/** Hold (ms) after the clock/VP pops before the gated continuations release. */
+export const RISING_END_ROUND_TOTALS_HOLD = 800;
+
+/** Number of board slots the reveal timeline is paced for (a full board). */
+const RISING_END_ROUND_REVEAL_SLOTS = 5;
+
+/**
+ * Span (ms) of the per-slot reveal beat for a full board: the inter-slot
+ * intervals plus the final slot's reveal pulse.
+ */
+export const RISING_END_ROUND_REVEAL_WINDOW =
+  (RISING_END_ROUND_REVEAL_SLOTS - 1) * RISING_END_ROUND_SLOT_REVEAL_INTERVAL +
+  RISING_END_ROUND_REVEAL_DURATION;
+
+/** Offset (ms) from the resolution trigger to the first face-off reveal. */
+export const RISING_END_ROUND_REVEAL_OFFSET =
+  RISING_SWEEP_DURATION + RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL;
+
+/**
+ * Offset (ms) from the resolution trigger to the winning-card VP fly-in.
+ *
+ * The flight helper itself waits its reveal→flight gap
+ * ({@link RISING_REVEAL_LANDING_GAP}) before moving the cards, so it launches
+ * once every slot reveal has landed and held.
+ */
+export const RISING_END_ROUND_FLY_IN_OFFSET =
+  RISING_END_ROUND_REVEAL_OFFSET + RISING_END_ROUND_REVEAL_WINDOW +
+  RISING_END_ROUND_REVEAL_HOLD;
+
+/** Offset (ms) from the resolution trigger to the clock/VP pops. */
+export const RISING_END_ROUND_TOTALS_OFFSET =
+  RISING_END_ROUND_FLY_IN_OFFSET +
+  RISING_REVEAL_LANDING_GAP +
+  RISING_FLY_IN_DURATION +
+  RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS;
 
 /**
  * Full-motion end-of-round sequence total (ms) — the single awaitable constant.
  *
  * The placement lead-in that triggers the resolution plus every beat and step
- * gap of the sequence sums to this fixed total, which lands in the 3–4 s
- * legibility window (parent AC1). Deterministic and wall-clock free: tests
- * await the gated sequence by this constant, never a hardcoded window (F1 AC3).
+ * gap of the sequence sums to this fixed total. Deterministic and wall-clock
+ * free: tests await the gated sequence by this constant, never a hardcoded
+ * window (F1 AC3). Browser tests await this constant instead of a hardcoded
+ * window, so re-pacing the sequence is a one-constant change.
  */
 export const RISING_END_ROUND_TOTAL_MS =
   RISING_ANIM_DURATION + // placement that fills the board and triggers resolution
-  RISING_SWEEP_DURATION + // beat 1: dead-card death sweep
-  RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL + // sweep → reveal pause
-  RISING_END_ROUND_REVEAL_DURATION + // beat 2: per-slot face-off reveal pulse
-  RISING_REVEAL_LANDING_GAP + // reveal → fly-in pause
-  RISING_FLY_IN_DURATION + // beat 3: winning-card VP fly-in
-  RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS; // fly-in → clock/VP pops pause
+  RISING_END_ROUND_TOTALS_OFFSET + // sweep → per-slot reveals → fly-in → totals
+  RISING_END_ROUND_TOTALS_HOLD; // final hold on the settled totals
 
 /**
  * Time (ms) from the resolution trigger to the release of the gated

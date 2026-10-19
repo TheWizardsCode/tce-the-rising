@@ -73,11 +73,12 @@ import { drawCard } from '../TheRisingEconomy';
 import { beginAdversaryTurn, playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
 import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type AutoWinIndicationView, type FaceOffIndicationView } from './TheRisingRenderer';
 import {
+  RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_RELEASE_OFFSET,
-  RISING_END_ROUND_REVEAL_DURATION,
-  RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL,
+  RISING_END_ROUND_REVEAL_OFFSET,
+  RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+  RISING_END_ROUND_TOTALS_OFFSET,
   RISING_REVEAL_LANDING_GAP,
-  RISING_SWEEP_DURATION,
   type RisingCardTarget,
   type TheRisingAnimator,
 } from './TheRisingAnimator';
@@ -97,27 +98,24 @@ export const HAND_SELECTION_LIFT = 20;
 
 // ── Gated end-of-round timeline beats (F1, RISE-0MVCRFJ34004EHKC) ──────────
 //
-// The gated end-of-round presentation (RISE-0MVCRIASQ000KZ3Y) plays
-// beat-by-beat from the resolution trigger: death sweep → per-slot face-off
-// reveal → winning-card VP fly-in → clock/VP pops, then the queued
-// continuation callbacks release (AC1/AC2). Each beat offset is composed
-// from the F1 step-gap constants in TheRisingAnimator; the totals beat — and
-// the continuation release — lands at RISING_END_ROUND_RELEASE_OFFSET, the
-// full-motion total minus the placement lead-in that triggers the resolution.
-
-/** Offset (ms) from the resolution trigger to the per-slot face-off reveal beat. */
-const RESOLUTION_REVEAL_BEAT_OFFSET =
-  RISING_SWEEP_DURATION + RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL;
+// The gated end-of-round presentation (RISE-0MVCRIASQ000KZ3Y, re-paced by
+// RISE-0MVCFXSLO003GV6K) plays beat-by-beat from the resolution trigger:
+// death sweep → one face-off reveal per slot → winning-card VP fly-in →
+// clock/VP pops, then the queued continuation callbacks release (AC1/AC2).
+// The beat offsets are composed from the F1 pacing constants in
+// TheRisingAnimator; the last reveal, the flight and the totals each get a
+// readable pause, and the continuation release still lands at
+// RISING_END_ROUND_RELEASE_OFFSET (the full-motion total minus the placement
+// lead-in that triggers the resolution).
 
 /**
- * Offset (ms) from the resolution trigger to the winning-card VP fly-in.
+ * Offset (ms) between successive per-slot face-off reveals.
  *
- * The flight helper itself waits its reveal→flight gap
- * ({@link RISING_REVEAL_LANDING_GAP}) before moving the cards, so it is
- * launched at the end of the reveal pulse and lands inside the totals window.
+ * The first reveal lands at {@link RISING_END_ROUND_REVEAL_OFFSET}; slot `i`
+ * follows at `REVEAL_OFFSET + i * SLOT_REVEAL_INTERVAL`, so the resolved
+ * battles play out one at a time instead of flashing up together.
  */
-const RESOLUTION_FLY_IN_LAUNCH_OFFSET =
-  RESOLUTION_REVEAL_BEAT_OFFSET + RISING_END_ROUND_REVEAL_DURATION;
+const RESOLUTION_SLOT_REVEAL_INTERVAL = RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
 
 /** Data attached to a draggable hand card. */
 export interface HandDragData {
@@ -738,23 +736,31 @@ export class TheRisingTurnController {
     this.applyState(after);
 
     // Gated presentation timeline (AC1): each beat is scheduled at its fixed
-    // offset composed from the F1 step-gap constants above; under reduced
+    // offset composed from the F1 pacing constants above; under reduced
     // motion every beat collapses to the same tick (AC5). The reveal beat
     // also launches the face-off SFX sequence (reveal → whoosh → landing-tick),
     // which stays ordered through SoundManager/safePlaySound regardless of
-    // motion (AC5).
-    this.scheduleResolutionBeat(RESOLUTION_REVEAL_BEAT_OFFSET, () => {
-      this.paintResolutionFeedback(before, resolution);
+    // motion (AC5). The per-slot reveals themselves are scheduled by
+    // {@link paintResolutionFeedback}, one per resolved slot.
+    this.scheduleResolutionBeat(RISING_END_ROUND_REVEAL_OFFSET, () => {
       this.animator.playFaceOffSfxSequence();
     });
-    this.scheduleResolutionBeat(RESOLUTION_FLY_IN_LAUNCH_OFFSET, () => {
+    this.paintResolutionFeedback(before, resolution);
+    // The VP flight starts once every slot reveal has been read; the
+    // indication overlay clears the moment the winning cards leave, so the
+    // resolved board stays readable up to the flight (AC5).
+    this.scheduleResolutionBeat(RISING_END_ROUND_FLY_IN_OFFSET, () => {
+      this.renderer.clearFaceOffIndications();
       this.flyWinningCardsToVpCounters(resolution);
     });
-    this.scheduleResolutionBeat(RISING_END_ROUND_RELEASE_OFFSET, () => {
+    this.scheduleResolutionBeat(RISING_END_ROUND_TOTALS_OFFSET, () => {
       this.popResolutionTotals(after, resolution);
+    });
+    this.scheduleResolutionBeat(RISING_END_ROUND_RELEASE_OFFSET, () => {
       // Release on the final beat (AC2/AC3): the rules state settled long
-      // ago, so this only fires the queued end-of-round continuations and
-      // re-enables player input / the auto adversary turn.
+      // ago and the clock/VP pops have landed, so this only fires the queued
+      // end-of-round continuations and re-enables player input / the auto
+      // adversary turn.
       this.resolutionSequenceActive = false;
       const continuation = this.pendingResolutionContinuation;
       this.pendingResolutionContinuation = null;
@@ -869,9 +875,10 @@ export class TheRisingTurnController {
   /**
    * Fly each slot's winning card into its side's VP counter (AC2).
    *
-   * Launched by the gated end-of-round timeline at the end of the reveal
-   * pulse; the flight's own reveal→flight gap then starts the travel on the
-   * fly-in beat, so the sequence reads reveal → flight → landing (AC1). The
+   * Launched by the gated end-of-round timeline once every slot reveal has
+   * landed and held; the flight's own reveal→flight gap then starts the travel
+   * on the fly-in beat, so the sequence reads per-slot reveals → flight →
+   * landing (AC1). The
    * flight itself is presentation only: the rules state and the VP totals
    * were settled by {@link applyBoardResolution} before this runs, so the
    * losing cards' in-place shrink (`sweepAwayRemoved`) and the VP counter
@@ -978,25 +985,35 @@ export class TheRisingTurnController {
    * compatibility seam for tests/tooling (AC3); the visible indication is
    * revealed through the animator (reduced-motion aware) and cleared once
    * the presentation settles (AC5).
+   *
+   * The panels are **not** painted together: each resolved slot is scheduled
+   * on its own reveal beat (`REVEAL_OFFSET + slot × interval`), so the
+   * battle results play out one at a time and stay on screen long enough to
+   * read (re-paced RISE-0MVCFXSLO003GV6K).
    */
   private paintResolutionFeedback(
     before: RisingState,
     resolution: BoardFaceOffResolution | FillTriggeredResolution,
   ): void {
-    const indications: Array<FaceOffIndicationView | AutoWinIndicationView> = [];
+    // A painter per resolved slot: it creates the indicator (and the
+    // compatibility marker) exactly when its beat lands. Building the paint
+    // closures up front keeps the ordering deterministic; the renderer work
+    // is deferred to the reveal beat so each slot appears as it is read.
+    const painters: Array<
+      () => FaceOffIndicationView | AutoWinIndicationView | undefined
+    > = [];
     if (TheRisingTurnController.isFullResolution(resolution)) {
       for (const battle of resolution.faceOffs) {
         const winnerSide: 'player' | 'adversary' = battle.winner;
         const gainedVp = battle.winner === 'player' ? battle.playerVp : battle.adversaryVp;
-        this.renderer.setBoardFaceOffMarker(winnerSide, battle.slotIndex, {
-          won: true,
-          gainedVp,
-          slotIndex: battle.slotIndex,
+        painters.push(() => {
+          this.renderer.setBoardFaceOffMarker(winnerSide, battle.slotIndex, {
+            won: true,
+            gainedVp,
+            slotIndex: battle.slotIndex,
+          });
+          return this.renderer.showFaceOffIndication(battle);
         });
-        const indication = this.renderer.showFaceOffIndication(battle);
-        if (indication) {
-          indications.push(indication);
-        }
       }
     } else {
       // Fill-triggered: derive the contested battle view from the same pure
@@ -1011,40 +1028,45 @@ export class TheRisingTurnController {
         const winnerSide: 'player' | 'adversary' = outcome.winner;
         const gainedVp =
           winnerSide === 'player' ? outcome.playerVp : outcome.adversaryVp;
-        this.renderer.setBoardFaceOffMarker(winnerSide, outcome.slotIndex, {
-          won: true,
-          gainedVp,
-          slotIndex: outcome.slotIndex,
-        });
         if (outcome.contested) {
           const battle = contestedBySlot.get(outcome.slotIndex);
           if (!battle) continue;
-          const indication = this.renderer.showFaceOffIndication(battle);
-          if (indication) {
-            indications.push(indication);
-          }
+          painters.push(() => {
+            this.renderer.setBoardFaceOffMarker(winnerSide, outcome.slotIndex, {
+              won: true,
+              gainedVp,
+              slotIndex: outcome.slotIndex,
+            });
+            return this.renderer.showFaceOffIndication(battle);
+          });
         } else {
-          const indication = this.renderer.showAutoWinIndication(
-            outcome.slotIndex,
-            winnerSide,
-            gainedVp,
-          );
-          if (indication) {
-            indications.push(indication);
-          }
+          painters.push(() => {
+            this.renderer.setBoardFaceOffMarker(winnerSide, outcome.slotIndex, {
+              won: true,
+              gainedVp,
+              slotIndex: outcome.slotIndex,
+            });
+            return this.renderer.showAutoWinIndication(
+              outcome.slotIndex,
+              winnerSide,
+              gainedVp,
+            );
+          });
         }
       }
     }
-    // Reveal every painted panel; once the final reveal settles, clear the
-    // whole overlay so no indication sprites linger on the resolved board
-    // (AC5). Reveals are fire-and-forget on the presentation path — they
-    // never touch rules state.
-    indications.forEach((indication, index) => {
-      this.animator.revealFaceOffIndication(
-        indication.container,
-        index === indications.length - 1
-          ? () => this.renderer.clearFaceOffIndications()
-          : undefined,
+    // Reveal each painted panel on its own beat, one resolved slot at a
+    // time; the overlay is cleared by the fly-in beat (AC5). Reveals are
+    // fire-and-forget on the presentation path — they never touch rules state.
+    painters.forEach((paint, index) => {
+      this.scheduleResolutionBeat(
+        RISING_END_ROUND_REVEAL_OFFSET + index * RESOLUTION_SLOT_REVEAL_INTERVAL,
+        () => {
+          const indication = paint();
+          if (indication) {
+            this.animator.revealFaceOffIndication(indication.container);
+          }
+        },
       );
     });
   }
