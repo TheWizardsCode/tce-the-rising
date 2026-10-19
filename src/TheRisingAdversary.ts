@@ -28,6 +28,36 @@
  * legacy {@link endAdversaryRound} band-cadence helper remains for direct unit
  * tests only.
  *
+ * **Timeline-aware placement (RISE-0MVEWCLVV006WN8L).** Slot index is a
+ * timeline axis: the +1 chronological bonus already rewards an adversary row
+ * whose death years do not decrease from slot 0 to slot 4. The policy therefore
+ * maps the **remaining** timeline (`state.clock` → {@link RISING_FINAL_YEAR})
+ * onto the five slots as five equal, half-open bands
+ * ({@link timelineBandIndex} / {@link slotTimelineBand}) and combines three
+ * objectives into one exported score ({@link scoreTimelinePlacement}):
+ *
+ * 1. **Date fit** — the signed distance between a card's death-year band and
+ *    the candidate slot's band ({@link dateFitDistance}), 0 for an exact band
+ *    match. Each band of misfit costs {@link DATE_FIT_WEIGHT}.
+ * 2. **Order fit** — each adjacent pair of the adversary's own cards that would
+ *    decrease in death year after the insertion costs
+ *    {@link ORDER_VIOLATION_PENALTY}, so a date-consistent alternative is
+ *    preferred and a reachable +1 chronological bonus is not thrown away.
+ * 3. **Block value** — a winning placement whose death year would advance the
+ *    clock past a player card in another slot (so the death sweep removes it)
+ *    earns {@link BLOCK_SWEEP_WEIGHT}; a winning placement that beats an
+ *    earlier-dated player card in the contested slot earns
+ *    {@link BLOCK_FACEOFF_WEIGHT}. The sweep outranks the per-slot denial.
+ *
+ * The score only **ranks inside** the win-first decision: the adversary still
+ * plays a winning placement immediately, still draws only when no placement can
+ * win and a draw is legal, and still never draws during the placement-only
+ * `grace` turn ({@link adversaryDecision}). Ties resolve deterministically by
+ * score, then face-off margin (winning set) or strength (fallback), then the
+ * lowest slot, then the earliest death year, then hand order. All four weights
+ * are exported and overridable through {@link AdversaryTurnOptions} so balance
+ * tooling and tests can retune the trade-off without touching policy code.
+ *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
  * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the end-of-board face-off
@@ -45,12 +75,15 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
   ROSTER,
+  deathYear,
   type AdversaryDeck,
   type Roster,
 } from './TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
+  RISING_FINAL_YEAR,
+  RISING_START_YEAR,
   canDraw,
   drawCard,
   isValidSlotIndex,
@@ -77,6 +110,201 @@ export interface AdversaryTurnOptions extends ClockOptions {
   readonly deck?: AdversaryDeck;
   /** Roster to resolve the paired-spirit strength from (defaults to {@link ROSTER}). */
   readonly roster?: Roster;
+  /** Cost of one band of date misfit (defaults to {@link DATE_FIT_WEIGHT}). */
+  readonly dateFitWeight?: number;
+  /** Cost of one adjacent own-order violation (defaults to {@link ORDER_VIOLATION_PENALTY}). */
+  readonly orderViolationPenalty?: number;
+  /** Value of a clock-sweep block (defaults to {@link BLOCK_SWEEP_WEIGHT}). */
+  readonly blockSweepWeight?: number;
+  /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
+  readonly blockFaceoffWeight?: number;
+}
+
+/** The number of timeline bands (one per board slot). */
+export const TIMELINE_BAND_COUNT = BOARD_SLOT_COUNT;
+
+/**
+ * Default cost of **one band of date misfit** in the timeline score.
+ *
+ * Documented defaults for {@link scoreTimelinePlacement}:
+ * - {@link DATE_FIT_WEIGHT} = 1
+ * - {@link ORDER_VIOLATION_PENALTY} = 2 (an own-order violation costs more than
+ *   one band)
+ * - {@link BLOCK_FACEOFF_WEIGHT} = 2 (a denial outweighs one band)
+ * - {@link BLOCK_SWEEP_WEIGHT} = 4 (a sweep outranks a denial)
+ */
+export const DATE_FIT_WEIGHT = 1;
+
+/** Default cost of one adjacent own-order violation (see {@link DATE_FIT_WEIGHT}). */
+export const ORDER_VIOLATION_PENALTY = 2;
+
+/** Default value of a winning placement whose death year sweeps a player card (see {@link DATE_FIT_WEIGHT}). */
+export const BLOCK_SWEEP_WEIGHT = 4;
+
+/** Default value of a winning placement that denies an earlier-dated player card (see {@link DATE_FIT_WEIGHT}). */
+export const BLOCK_FACEOFF_WEIGHT = 2;
+
+/** One of the five half-open timeline bands a slot stands for. */
+export interface TimelineBand {
+  /** The band (and slot) index, 0 = earliest. */
+  readonly index: number;
+  /** The band's inclusive start year. */
+  readonly startYear: number;
+  /** The band's exclusive end year (the last band ends at {@link RISING_FINAL_YEAR}). */
+  readonly endYear: number;
+}
+
+/** Clamp a year to the Rising clock's span. */
+function clampClockYear(year: number): number {
+  if (!Number.isFinite(year)) {
+    return RISING_START_YEAR;
+  }
+  return Math.max(RISING_START_YEAR, Math.min(RISING_FINAL_YEAR, Math.trunc(year)));
+}
+
+/**
+ * The boundary year that starts band `bandIndex` (`0`…{@link TIMELINE_BAND_COUNT}).
+ *
+ * Integer-safe: the remaining span is divided with integer flooring, so
+ * consecutive bands meet exactly (`endYear` of one band equals the `startYear`
+ * of the next) with no floating-point drift when the span does not divide
+ * evenly by five. Clamped when the clock has reached {@link RISING_FINAL_YEAR}.
+ */
+export function timelineBandBoundary(clock: number, bandIndex: number): number {
+  const start = clampClockYear(clock);
+  const span = RISING_FINAL_YEAR - start;
+  const index = Math.max(0, Math.min(TIMELINE_BAND_COUNT, Math.trunc(bandIndex)));
+  return start + Math.floor((span * index) / TIMELINE_BAND_COUNT);
+}
+
+/**
+ * The band a board slot stands for: five equal, half-open bands over the
+ * **remaining** timeline `[clock, RISING_FINAL_YEAR]`, monotonic in slot index
+ * (slot 0 earliest).
+ */
+export function slotTimelineBand(clock: number, slotIndex: number): TimelineBand {
+  const index = Math.max(0, Math.min(TIMELINE_BAND_COUNT - 1, Math.trunc(slotIndex)));
+  return {
+    index,
+    startYear: timelineBandBoundary(clock, index),
+    endYear: timelineBandBoundary(clock, index + 1),
+  };
+}
+
+/**
+ * The band a death year falls into: `0` (earliest slot) to
+ * `{@link TIMELINE_BAND_COUNT}`−1 (latest slot).
+ *
+ * Death years older than the clock clamp to the first band and years past 1916
+ * clamp to the last; once the clock has reached 1916 every year reports band 0
+ * (the remaining timeline is empty, so no placement can improve its date fit).
+ */
+export function timelineBandIndex(clock: number, deathYear: number): number {
+  const start = clampClockYear(clock);
+  if (RISING_FINAL_YEAR - start <= 0) {
+    // The remaining timeline is empty once the clock has reached 1916: there is
+    // no band left to improve, so every year reports the first band.
+    return 0;
+  }
+  const year = clampClockYear(deathYear);
+  for (let band = TIMELINE_BAND_COUNT - 1; band >= 1; band -= 1) {
+    if (year >= timelineBandBoundary(clock, band)) {
+      return band;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The **signed** distance between a card's death-year band and a slot's band:
+ * 0 for an exact band match, positive when the slot is later than the card's
+ * band (an early card in a late slot) and negative when the slot is earlier
+ * (a late card parked early — the denial lever).
+ */
+export function dateFitDistance(clock: number, deathYear: number, slotIndex: number): number {
+  return slotTimelineBand(clock, slotIndex).index - timelineBandIndex(clock, deathYear);
+}
+
+/** The components of the timeline score for one hypothetical placement. */
+export interface TimelinePlacementScore {
+  /** Signed band distance (0 for an exact band match). */
+  readonly dateFit: number;
+  /** How many adjacent own pairs would decrease in death year after insertion. */
+  readonly orderViolations: number;
+  /** The strongest block the placement earns. */
+  readonly block: 'sweep' | 'faceoff' | 'none';
+  /** The weighted block value added to the score. */
+  readonly blockValue: number;
+  /** The combined weighted score; higher is better. */
+  readonly score: number;
+}
+
+/** An option value when it is a finite number, else the documented default. */
+function weightOption(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+/** Count the adversary's adjacent slot pairs whose death years decrease. */
+function ownOrderViolations(board: LoopBoard): number {
+  let violations = 0;
+  for (let slot = 0; slot + 1 < BOARD_SLOT_COUNT; slot += 1) {
+    const left = boardCardAt(board, 'adversary', slot);
+    const right = boardCardAt(board, 'adversary', slot + 1);
+    if (left && right && left.deathYear > right.deathYear) {
+      violations += 1;
+    }
+  }
+  return violations;
+}
+
+/**
+ * Score one hypothetical placement on the adversary's timeline objectives.
+ *
+ * `score = block value − DATE_FIT_WEIGHT × |date fit| −
+ * ORDER_VIOLATION_PENALTY × order violations`, with every weight overridable
+ * through {@link AdversaryTurnOptions}. Block value is only earned by a
+ * **winning** placement: a lost slot removes nothing and cannot move the clock.
+ * Returns `null` for an illegal placement (occupied slot, unknown card).
+ */
+export function scoreTimelinePlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+  options: AdversaryTurnOptions = {},
+): TimelinePlacementScore | null {
+  const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
+  if (!evaluation) {
+    return null;
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const board = loopBoardWithPlacement(state, slotIndex, adversaryId, deck, roster);
+  const candidate = boardCardAt(board, 'adversary', slotIndex);
+  if (!candidate) {
+    return null;
+  }
+
+  const dateFit = dateFitDistance(state.clock, candidate.deathYear, slotIndex);
+  const orderViolations = ownOrderViolations(board);
+  const playerCards = board.cards.filter((card) => card.side === 'player');
+  const contested = boardCardAt(board, 'player', slotIndex);
+  const sweep =
+    evaluation.winning &&
+    playerCards.some(
+      (card) => card.slotIndex !== slotIndex && card.deathYear < candidate.deathYear,
+    );
+  const denial =
+    evaluation.winning && contested !== undefined && contested.deathYear < candidate.deathYear;
+  const block: TimelinePlacementScore['block'] = sweep ? 'sweep' : denial ? 'faceoff' : 'none';
+  const blockValue =
+    (sweep ? weightOption(options.blockSweepWeight, BLOCK_SWEEP_WEIGHT) : 0) +
+    (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0);
+  const score =
+    blockValue -
+    weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
+    weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations;
+
+  return { dateFit, orderViolations, block, blockValue, score };
 }
 
 /**
@@ -339,22 +567,20 @@ export interface AdversaryChoice {
 }
 
 /**
- * The deterministic placement policy (RISE-0MVBEJ3S8006YFHK AC1/AC2/AC4).
+ * The deterministic placement policy (RISE-0MVBEJ3S8006YFHK AC1/AC2/AC4,
+ * refined by RISE-0MVEWCLVV006WN8L AC2/AC3/AC4/AC5).
  *
- * The adversary plays the **most decisive winning placement** — among every
- * (card, free slot) pair whose face-off it would win, it commits the one with
- * the greatest resolved margin (`adversaryTotal − playerTotal`); ties resolve
- * to the lowest slot index, then hand order, so the choice is fully
- * deterministic for a given state (and therefore for a given seed). A winning
- * placement is preferred over the old strongest-card convention: strength only
- * breaks ties between winning candidates.
+ * The win-first rule is unchanged: whenever a placement in a free slot would
+ * win its face-off, the adversary plays the **winning set** — and only when no
+ * placement can win does it fall back to the no-win set (avoiding Losing slots
+ * unless every free slot loses). Inside each set the candidates are ranked by
+ * the weighted timeline score {@link scoreTimelinePlacement} first, then the
+ * existing face-off margin (winning set) or strength (fallback), then the
+ * lowest slot index, then the earliest death year, then hand order — fully
+ * deterministic for a given state (and therefore for a given seed).
  *
- * When **no placement can win**, the adversary avoids Losing slots: it plays
- * its strongest hand card into the lowest free slot with no player card yet
- * (no face-off to lose); only when **every** free slot holds a player card it
- * cannot beat does it commit into a losing slot — the AC4 "no other option"
- * escape hatch. Returns `null` when the adversary side is already full or no
- * hand card can be matched to the deck.
+ * Returns `null` when the adversary side is already full or no hand card can
+ * be matched to the deck.
  */
 export function adversaryChoosePlacement(
   state: RisingState,
@@ -366,35 +592,58 @@ export function adversaryChoosePlacement(
   }
   const deck = options.deck ?? ADVERSARIES;
   const hand = state.adversaryHand.length > 0 ? state.adversaryHand : state.adversaryDeck;
+  const handOrder = new Map(hand.map((adversaryId, index) => [adversaryId, index]));
 
-  // AC2: a placement wins somewhere — play the most decisive one.
+  // AC2: a placement wins somewhere — rank the winning set by the timeline
+  // score first, then the resolved margin.
   const winners = winningPlacements(state, options);
-  let bestWin: AdversaryPlacementEvaluation | null = null;
-  for (const candidate of winners) {
-    if (bestWin === null) {
-      bestWin = candidate;
+  let bestWin: RankedPlacement | null = null;
+  for (const evaluation of winners) {
+    const ranked = rankPlacement(state, evaluation, handOrder, options);
+    if (ranked === null) {
       continue;
     }
-    const candidateMargin = candidate.adversaryTotal - (candidate.playerTotal ?? 0);
-    const bestMargin = bestWin.adversaryTotal - (bestWin.playerTotal ?? 0);
-    const moreDecisive =
-      candidateMargin > bestMargin ||
-      (candidateMargin === bestMargin && candidate.slotIndex < bestWin.slotIndex);
-    if (moreDecisive) {
-      bestWin = candidate;
+    if (bestWin === null || isMoreValuable(ranked, bestWin, 'winning')) {
+      bestWin = ranked;
     }
   }
   if (bestWin !== null) {
-    return { adversaryId: bestWin.adversaryId, slotIndex: bestWin.slotIndex };
+    return { adversaryId: bestWin.evaluation.adversaryId, slotIndex: bestWin.evaluation.slotIndex };
   }
 
   // AC1/AC4: no winning placement. Prefer a free slot with no player card
   // (nothing to lose there); only when every free slot faces a player card it
   // cannot beat does the old strongest-card-into-lowest-free-slot escape apply.
+  // Candidates are ranked by the same timeline score, then strength.
   const safeSlots = freeSlots.filter(
     (slot) => (state.board[slot]?.player ?? null) === null,
   );
   const pool = safeSlots.length > 0 ? safeSlots : freeSlots;
+  let bestFallback: RankedPlacement | null = null;
+  for (const slotIndex of pool) {
+    for (const adversaryId of hand) {
+      const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
+      if (!evaluation) {
+        continue;
+      }
+      const ranked = rankPlacement(state, evaluation, handOrder, options);
+      if (ranked === null) {
+        continue;
+      }
+      if (bestFallback === null || isMoreValuable(ranked, bestFallback, 'fallback')) {
+        bestFallback = ranked;
+      }
+    }
+  }
+  if (bestFallback !== null) {
+    return {
+      adversaryId: bestFallback.evaluation.adversaryId,
+      slotIndex: bestFallback.evaluation.slotIndex,
+    };
+  }
+
+  // Legacy escape: hand cards outside the deck cannot be scored (their date
+  // fit is unknown) — keep the strongest-into-lowest-free-slot selection.
   const slotIndex = pool[0]!;
   let bestId: string | null = null;
   let bestStrength = -1;
@@ -406,6 +655,75 @@ export function adversaryChoosePlacement(
     }
   }
   return bestId === null ? null : { adversaryId: bestId, slotIndex };
+}
+
+/** A placement ranked by the timeline score plus its documented tie-breaks. */
+interface RankedPlacement {
+  readonly evaluation: AdversaryPlacementEvaluation;
+  readonly timeline: TimelinePlacementScore;
+  readonly strength: number;
+  readonly deathYear: number;
+  readonly handIndex: number;
+}
+
+/** Rank one candidate placement (or `null` when its card is unknown to the deck). */
+function rankPlacement(
+  state: RisingState,
+  evaluation: AdversaryPlacementEvaluation,
+  handOrder: ReadonlyMap<string, number>,
+  options: AdversaryTurnOptions,
+): RankedPlacement | null {
+  const timeline = scoreTimelinePlacement(state, evaluation.slotIndex, evaluation.adversaryId, options);
+  if (timeline === null) {
+    return null;
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const card = deck.find((adversary) => adversary.id === evaluation.adversaryId);
+  if (!card) {
+    return null;
+  }
+  return {
+    evaluation,
+    timeline,
+    strength: card.strength,
+    deathYear: deathYear(card),
+    handIndex: handOrder.get(evaluation.adversaryId) ?? 0,
+  };
+}
+
+/**
+ * Whether `candidate` outranks `current` within one candidate set.
+ *
+ * Winning set: score, then face-off margin, then lowest slot, then earliest
+ * death year, then hand order. Fallback set: score, then strength, then lowest
+ * slot, then earliest death year, then hand order.
+ */
+function isMoreValuable(
+  candidate: RankedPlacement,
+  current: RankedPlacement,
+  set: 'winning' | 'fallback',
+): boolean {
+  if (candidate.timeline.score !== current.timeline.score) {
+    return candidate.timeline.score > current.timeline.score;
+  }
+  if (set === 'winning') {
+    const candidateMargin =
+      candidate.evaluation.adversaryTotal - (candidate.evaluation.playerTotal ?? 0);
+    const currentMargin =
+      current.evaluation.adversaryTotal - (current.evaluation.playerTotal ?? 0);
+    if (candidateMargin !== currentMargin) {
+      return candidateMargin > currentMargin;
+    }
+  } else if (candidate.strength !== current.strength) {
+    return candidate.strength > current.strength;
+  }
+  if (candidate.evaluation.slotIndex !== current.evaluation.slotIndex) {
+    return candidate.evaluation.slotIndex < current.evaluation.slotIndex;
+  }
+  if (candidate.deathYear !== current.deathYear) {
+    return candidate.deathYear < current.deathYear;
+  }
+  return candidate.handIndex < current.handIndex;
 }
 
 /** The outcome of the adversary playing its next card. */

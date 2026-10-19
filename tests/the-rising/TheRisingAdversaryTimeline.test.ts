@@ -1,0 +1,497 @@
+/**
+ * 1916: The Rising — the adversary's timeline-aware placement policy
+ * (RISE-0MVEWCLVV006WN8L).
+ *
+ * The adversary lays its cards out as a plausible timeline: it maps the
+ * remaining clock (`state.clock` → 1916) onto the five board slots as five
+ * equal bands, prefers a slot whose band matches a card's death year, keeps its
+ * own adjacent death years non-decreasing (so it does not forfeit the +1
+ * chronological bonus), and treats blocking — a clock sweep first, then
+ * face-off denial — as a weighted objective. The win-first policy of
+ * RISE-0MVBEJ3S8006YFHK is unchanged: timeline scoring only ranks *within* the
+ * winning set and *within* the no-win fallback set.
+ *
+ * Every behavioural assertion goes through the public API
+ * (`timelineBandIndex`, `slotTimelineBand`, `scoreTimelinePlacement`,
+ * `adversaryChoosePlacement`, `adversaryDecision`, `playAdversaryRound`), never
+ * an internal ranking helper.
+ */
+import { describe, expect, it } from 'vitest';
+import { ADVERSARIES } from '../../src/TheRisingContent';
+import {
+  BOARD_SLOT_COUNT,
+  RISING_FINAL_YEAR,
+  RISING_START_YEAR,
+  createInitialState,
+  type BoardSlot,
+  type RisingState,
+} from '../../src/TheRisingState';
+import {
+  BLOCK_FACEOFF_WEIGHT,
+  BLOCK_SWEEP_WEIGHT,
+  DATE_FIT_WEIGHT,
+  ORDER_VIOLATION_PENALTY,
+  adversaryChoosePlacement,
+  adversaryDecision,
+  scoreTimelinePlacement,
+  slotTimelineBand,
+  timelineBandBoundary,
+  timelineBandIndex,
+} from '../../src/TheRisingAdversary';
+import {
+  evaluateChronologicalBonus,
+  stateBoardToLoopBoard,
+} from '../../src/TheRisingRules';
+import { advanceClockToLatestWinning, sweepBoardByClock } from '../../src/TheRisingClock';
+import { runHeadlessMatch } from './risingMatchHarness';
+
+// ── Fixtures ────────────────────────────────────────────────
+
+interface SlotSpec {
+  readonly player?: string;
+  readonly adversary?: string;
+}
+
+/** A five-slot board from a sparse `slotIndex → { player, adversary }` spec. */
+function boardWith(
+  spec: ReadonlyArray<readonly [number, SlotSpec]>,
+): readonly BoardSlot[] {
+  const slots: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
+    player: null,
+    adversary: null,
+  }));
+  for (const [slotIndex, entry] of spec) {
+    slots[slotIndex] = {
+      player: entry.player
+        ? { spiritId: entry.player, eraId: 'test-era', year: 0 }
+        : null,
+      adversary: entry.adversary
+        ? { adversaryId: entry.adversary, eraId: 'test-era' }
+        : null,
+    };
+  }
+  return slots;
+}
+
+/** A policy fixture with an explicit clock, hand and board. */
+function timelineState(options: {
+  readonly clock?: number;
+  readonly board?: readonly BoardSlot[];
+  readonly hand?: readonly string[];
+  readonly deck?: readonly string[];
+}): RisingState {
+  const hand = options.hand ?? [];
+  const deck = options.deck ?? [];
+  return {
+    ...createInitialState({
+      seed: 'adversary-timeline-policy',
+      clock: options.clock,
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [...hand, ...deck],
+      adversaryHand: [...hand],
+    }),
+    ...(options.board ? { board: options.board } : {}),
+  };
+}
+
+/** The death year of an adversary card, read from the shipped deck. */
+function adversaryDeathYear(adversaryId: string): number {
+  const card = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!card) {
+    throw new Error(`Unknown adversary: ${adversaryId}`);
+  }
+  return card.dateRange.to;
+}
+
+// ── AC1 — slot date bands ───────────────────────────────────
+
+describe('The Rising — timeline bands map the remaining clock onto five slots (AC1)', () => {
+  it('splits the remaining timeline from the starting clock into five contiguous, monotonic bands', () => {
+    const clock = RISING_START_YEAR;
+    const bands = Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) =>
+      slotTimelineBand(clock, slot),
+    );
+
+    // Slot index is the timeline axis: band 0 is the earliest slot.
+    expect(bands.map((band) => band.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(bands[0].startYear).toBe(RISING_START_YEAR);
+    expect(bands[bands.length - 1].endYear).toBe(RISING_FINAL_YEAR);
+
+    for (let slot = 0; slot < bands.length; slot += 1) {
+      const band = bands[slot];
+      expect(Number.isInteger(band.startYear)).toBe(true);
+      expect(Number.isInteger(band.endYear)).toBe(true);
+      expect(band.startYear).toBeLessThan(band.endYear);
+      // Half-open and contiguous: no gap and no overlap between bands.
+      if (slot > 0) {
+        expect(band.startYear).toBe(bands[slot - 1].endYear);
+      }
+      // As equal as whole years allow: no band is more than a year wider.
+      expect(band.endYear - band.startYear).toBeGreaterThanOrEqual(
+        Math.floor((RISING_FINAL_YEAR - clock) / BOARD_SLOT_COUNT),
+      );
+    }
+  });
+
+  it('assigns every internal boundary year to the later band', () => {
+    for (const clock of [1169, 1234, 1600, 1700, 1899, 1910]) {
+      for (let band = 1; band < BOARD_SLOT_COUNT; band += 1) {
+        const boundary = timelineBandBoundary(clock, band);
+        expect(timelineBandIndex(clock, boundary), `clock ${clock} band ${band}`).toBe(band);
+        expect(timelineBandIndex(clock, boundary - 1), `clock ${clock} band ${band}`).toBe(
+          band - 1,
+        );
+      }
+    }
+  });
+
+  it('uses the live clock for mid-game and near-1916 bands', () => {
+    // A mid-game clock compresses the bands onto the remaining years.
+    expect(slotTimelineBand(1700, 0)).toEqual({
+      index: 0,
+      startYear: 1700,
+      endYear: timelineBandBoundary(1700, 1),
+    });
+    expect(slotTimelineBand(1700, 4).endYear).toBe(RISING_FINAL_YEAR);
+    expect(timelineBandIndex(1700, 1700)).toBe(0);
+    expect(timelineBandIndex(1700, 1600)).toBe(0); // older than the clock clamps to band 0
+    expect(timelineBandIndex(1700, 1916)).toBe(4); // the final year is the last band
+
+    // Near 1916 the bands are one or two years wide, still monotonic.
+    const near = Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) =>
+      slotTimelineBand(1910, slot).startYear,
+    );
+    expect(near).toEqual([...near].sort((a, b) => a - b));
+    expect(new Set(near).size).toBe(BOARD_SLOT_COUNT);
+    expect(near[0]).toBe(1910);
+  });
+
+  it('clamps when the clock has reached 1916', () => {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const band = slotTimelineBand(RISING_FINAL_YEAR, slot);
+      expect(band.startYear).toBe(RISING_FINAL_YEAR);
+      expect(band.endYear).toBe(RISING_FINAL_YEAR);
+      expect(band.index).toBe(slot);
+    }
+    expect(timelineBandIndex(RISING_FINAL_YEAR, 1100)).toBe(0);
+    expect(timelineBandIndex(RISING_FINAL_YEAR, RISING_FINAL_YEAR)).toBe(0);
+    expect(timelineBandIndex(RISING_FINAL_YEAR, 2000)).toBe(0);
+    expect(timelineBandIndex(1700, 2000)).toBe(BOARD_SLOT_COUNT - 1);
+  });
+
+  it('stays integer-safe when the span does not divide evenly between five bands', () => {
+    // 1916 − 1170 = 746, which is not divisible by five.
+    const clock = 1170;
+    for (let band = 0; band <= BOARD_SLOT_COUNT; band += 1) {
+      const boundary = timelineBandBoundary(clock, band);
+      expect(Number.isInteger(boundary)).toBe(true);
+    }
+    for (let band = 1; band < BOARD_SLOT_COUNT; band += 1) {
+      const boundary = timelineBandBoundary(clock, band);
+      expect(timelineBandIndex(clock, boundary)).toBe(band);
+      expect(timelineBandIndex(clock, boundary - 1)).toBe(band - 1);
+      // No drift: the next band starts exactly where this one ends.
+      expect(slotTimelineBand(clock, band).startYear).toBe(
+        slotTimelineBand(clock, band - 1).endYear,
+      );
+    }
+  });
+});
+
+// ── AC2 — later cards go later ───────────────────────────────
+
+describe('The Rising — later-dated cards go into later slots (AC2)', () => {
+  it('plays a card whose death year falls in slot n’s band into slot n when it is free', () => {
+    // Clock 1700: Gerard Lake (d. 1808) falls in slot 2's band, and slot 2 is
+    // free, so the exact-band slot is chosen.
+    const state = timelineState({ clock: 1700, hand: ['gerard-lake'] });
+    expect(timelineBandIndex(1700, 1808)).toBe(2);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'gerard-lake',
+      slotIndex: 2,
+    });
+  });
+
+  it('never puts a later-dated card in a lower slot than an earlier-dated one', () => {
+    // Two same-strength cards in different bands, every slot free. The earlier
+    // card (Gerard Lake, d. 1808, band 2) claims its earlier slot before the
+    // later card (Charles Trevelyan, d. 1886, band 4) — regardless of hand
+    // order, so the later card never lands lower.
+    for (const hand of [
+      ['gerard-lake', 'charles-trevelyan'],
+      ['charles-trevelyan', 'gerard-lake'],
+    ]) {
+      const clock = 1700;
+      const first = timelineState({ clock, hand });
+      const firstChoice = adversaryChoosePlacement(first);
+      expect(firstChoice).toEqual({ adversaryId: 'gerard-lake', slotIndex: 2 });
+
+      // Place it, then place the remaining card on the next turn.
+      const afterFirst: RisingState = {
+        ...first,
+        adversaryHand: first.adversaryHand.filter((id) => id !== firstChoice!.adversaryId),
+        board: boardWith([[2, { adversary: 'gerard-lake' }]]),
+      };
+      const secondChoice = adversaryChoosePlacement(afterFirst);
+      expect(secondChoice).toEqual({ adversaryId: 'charles-trevelyan', slotIndex: 4 });
+      expect(secondChoice!.slotIndex).toBeGreaterThan(firstChoice!.slotIndex);
+    }
+  });
+
+  it('orders cards in the same band by death year so the earlier one takes the lower slot', () => {
+    // Strongbow (d. 1176) and William Marshal (d. 1219) are both in band 0 at
+    // the starting clock and both have strength 2: the earlier card is placed
+    // first even when the hand lists the later card first.
+    const state = timelineState({
+      clock: RISING_START_YEAR,
+      hand: ['william-marshal', 'strongbow'],
+    });
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'strongbow',
+      slotIndex: 0,
+    });
+  });
+
+  it('avoids an exact-band slot when inserting there would reverse its own death years', () => {
+    // The adversary holds William III (d. 1702, band 0 at clock 1700) at slot 3.
+    // Gerard Lake (d. 1808, band 2) is exact in slot 2 — but inserting there
+    // would make the pair (1808, 1702) decrease. Slot 1 is one band off and
+    // keeps the row non-decreasing (no adjacent pair), so it is chosen.
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([[3, { adversary: 'william-iii' }]]),
+      hand: ['gerard-lake'],
+    });
+    expect(scoreTimelinePlacement(state, 2, 'gerard-lake')?.orderViolations).toBe(1);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'gerard-lake',
+      slotIndex: 1,
+    });
+  });
+});
+
+// ── AC3 — own-order preservation ────────────────────────────
+
+describe('The Rising — the adversary keeps its own timeline non-decreasing (AC3)', () => {
+  it('prefers the placement that preserves its adjacent death-year order', () => {
+    // William III (d. 1702) at slot 2. Gerard Lake (d. 1808, band 2) is equally
+    // one band away from slots 1 and 3: slot 1 violates the order (1808 then
+    // 1702) while slot 3 keeps it non-decreasing, so the order-preserving slot
+    // is chosen when the two are otherwise equivalent.
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([[2, { adversary: 'william-iii' }]]),
+      hand: ['gerard-lake'],
+    });
+    const violating = scoreTimelinePlacement(state, 1, 'gerard-lake');
+    const preserving = scoreTimelinePlacement(state, 3, 'gerard-lake');
+    expect(violating?.orderViolations).toBe(1);
+    expect(preserving?.orderViolations).toBe(0);
+    expect(preserving!.score).toBeGreaterThan(violating!.score);
+    expect(adversaryChoosePlacement(state)?.slotIndex).toBe(3);
+  });
+
+  it('does not sacrifice a reachable +1 chronological bonus for a zero-block gain', () => {
+    // Placing Gerard Lake (d. 1808) at slot 3 between William III (d. 1702) and
+    // General Maxwell (d. 1916) completes a non-decreasing adversary row: the
+    // card earns the +1 chronological bonus at face-off. The alternative
+    // (slot 1, beside William III alone) both reverses the order and forfeits
+    // the bonus, so the timeline-consistent slot is chosen.
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([
+        [2, { adversary: 'william-iii' }],
+        [4, { adversary: 'general-john-maxwell' }],
+      ]),
+      hand: ['gerard-lake'],
+    });
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).toEqual({ adversaryId: 'gerard-lake', slotIndex: 3 });
+
+    // The chosen placement really does earn the bonus on the resulting board.
+    const board = stateBoardToLoopBoard({
+      ...state,
+      board: boardWith([
+        [2, { adversary: 'william-iii' }],
+        [3, { adversary: 'gerard-lake' }],
+        [4, { adversary: 'general-john-maxwell' }],
+      ]),
+    });
+    expect(evaluateChronologicalBonus(board, 'adversary', 3)).toBe(1);
+  });
+});
+
+// ── AC4 — blocking is an objective, sweep first ─────────────
+
+describe('The Rising — blocking is a placement objective, sweep first (AC4)', () => {
+  it('prefers a clock-sweep win over a comparable face-off denial', () => {
+    // Two winning placements of equal margin (3 vs 2) and equal date fit:
+    // - General Maxwell (d. 1916) at slot 4 wins and its death year advances
+    //   the clock past Diarmait (d. 1171) in slot 0, so the sweep removes him.
+    // - William III (d. 1702) at slot 0 wins and denies Diarmait directly, but
+    //   sweeps nothing (Maud Gonne, d. 1953, outlives it).
+    // The sweep is ranked first, so Maxwell goes to slot 4.
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([
+        [0, { player: 'diarmait-mac-murchada' }],
+        [4, { player: 'maud-gonne' }],
+      ]),
+      hand: ['william-iii', 'general-john-maxwell'],
+    });
+
+    expect(adversaryDecision(state)).toBe('place');
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).toEqual({ adversaryId: 'general-john-maxwell', slotIndex: 4 });
+
+    // The block objective is real: the chosen winning death year advances the
+    // clock past Diarmait, and the death sweep removes his card.
+    const playerDeathYear = stateBoardToLoopBoard(state).cards.find(
+      (card) => card.cardId === 'diarmait-mac-murchada',
+    )!.deathYear;
+    const winningDeathYear = adversaryDeathYear(choice!.adversaryId);
+    expect(winningDeathYear).toBeGreaterThan(playerDeathYear);
+    const clock = advanceClockToLatestWinning(state.clock, [winningDeathYear]);
+    const swept = sweepBoardByClock(stateBoardToLoopBoard(state), clock);
+    expect(swept.cards.some((card) => card.cardId === 'diarmait-mac-murchada')).toBe(false);
+  });
+
+  it('prefers a face-off denial over a no-block win of the same margin', () => {
+    // Asenath Nicholson (strength 1, d. 1855) is the only player card, in
+    // slot 2. Both hand cards (strength 3) win there with the same margin and
+    // the same two-band date misfit: Maxwell (d. 1916) beats an earlier-dated
+    // player card (denial), while William III (d. 1702) beats a later-dated one
+    // (no block). The denial must win the tie.
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([[2, { player: 'asenath-nicholson' }]]),
+      hand: ['william-iii', 'general-john-maxwell'],
+    });
+
+    const noBlock = scoreTimelinePlacement(state, 2, 'william-iii');
+    const denial = scoreTimelinePlacement(state, 2, 'general-john-maxwell');
+    expect(noBlock?.block).toBe('none');
+    expect(denial?.block).toBe('faceoff');
+    expect(denial!.score).toBeGreaterThan(noBlock!.score);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'general-john-maxwell',
+      slotIndex: 2,
+    });
+  });
+});
+
+// ── AC5 — weighted trade-off at documented defaults ─────────
+
+describe('The Rising — documented weighted trade-off (AC5)', () => {
+  it('exports named constants whose defaults encode the documented relationships', () => {
+    // A block payoff outweighs one band of date misfit...
+    expect(BLOCK_FACEOFF_WEIGHT).toBeGreaterThan(DATE_FIT_WEIGHT);
+    // ...the board-wide sweep outranks the per-slot face-off denial...
+    expect(BLOCK_SWEEP_WEIGHT).toBeGreaterThan(BLOCK_FACEOFF_WEIGHT);
+    // ...and an own-order violation costs more than one band of date misfit.
+    expect(ORDER_VIOLATION_PENALTY).toBeGreaterThan(DATE_FIT_WEIGHT);
+  });
+
+  it('an exact-band placement with no block beats a date-misfitting one with no block', () => {
+    // Clock 1600: Gerard Lake (d. 1808) is exact in slot 3 and one band off in
+    // slot 2, with no opposing card anywhere, so both placements score on date
+    // fit alone.
+    const state = timelineState({ clock: 1600, hand: ['gerard-lake'] });
+    const exact = scoreTimelinePlacement(state, 3, 'gerard-lake');
+    const misfit = scoreTimelinePlacement(state, 2, 'gerard-lake');
+    expect(exact?.block).toBe('none');
+    expect(exact?.dateFit).toBe(0);
+    // A signed distance: slot 2 is one band earlier than the card's band.
+    expect(misfit?.dateFit).toBe(-1);
+    expect(exact!.score).toBeGreaterThan(misfit!.score);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'gerard-lake',
+      slotIndex: 3,
+    });
+  });
+
+  it('parks a late card early for a denial when the block payoff outweighs one band of misfit', () => {
+    // Rory O'Donnell (strength 1, d. 1608) sits at slot 0 (band 0 at clock
+    // 1600). Mountjoy (d. 1606) is an exact-band, no-block win (0 points);
+    // William III (d. 1702) is one band early but denies an earlier-dated
+    // card, worth more than the single band of misfit, so it is chosen.
+    const state = timelineState({
+      clock: 1600,
+      board: boardWith([[0, { player: 'rory-odonnell' }]]),
+      hand: ['charles-blount-mountjoy', 'william-iii'],
+    });
+
+    const exact = scoreTimelinePlacement(state, 0, 'charles-blount-mountjoy');
+    const blocking = scoreTimelinePlacement(state, 0, 'william-iii');
+    expect(exact?.block).toBe('none');
+    expect(exact?.dateFit).toBe(0);
+    expect(blocking?.block).toBe('faceoff');
+    expect(blocking?.dateFit).toBe(-1);
+    expect(blocking!.score).toBeGreaterThan(exact!.score);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'william-iii',
+      slotIndex: 0,
+    });
+
+    // Overriding the date-fit weight through the option surface flips the
+    // documented trade-off deterministically: the exact-band card now wins.
+    expect(adversaryChoosePlacement(state, { dateFitWeight: 5 })).toEqual({
+      adversaryId: 'charles-blount-mountjoy',
+      slotIndex: 0,
+    });
+  });
+});
+
+// ── AC6 — the win-first policy is unchanged ─────────────────
+
+describe('The Rising — the win-first policy is unchanged (AC6)', () => {
+  it('still takes a winning placement instead of drawing', () => {
+    // A winning placement exists (Henry II, 3 vs 1 in slot 2) while a draw is
+    // legal: the policy places, never draws past a win.
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([[2, { player: 'asenath-nicholson' }]]),
+      hand: ['henry-ii'],
+      deck: ['strongbow'],
+    });
+    expect(adversaryDecision(state)).toBe('place');
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 2 });
+  });
+
+  it('still never draws during the placement-only grace turn', () => {
+    const state: RisingState = {
+      ...timelineState({
+        clock: 1700,
+        board: boardWith([
+          [0, { player: 'patrick-pearse' }],
+          [1, { player: 'grace-omalley' }],
+          [2, { player: 'hugh-oneill' }],
+          [3, { player: 'owen-roe-oneill' }],
+          [4, { player: 'wolfe-tone' }],
+        ]),
+        hand: ['henry-ii'],
+        deck: ['strongbow'],
+      }),
+      phase: 'grace',
+    };
+    expect(adversaryDecision(state)).toBe('place');
+  });
+});
+
+// ── AC7 — seeded end-to-end coverage ───────────────────────
+
+describe('The Rising — a seeded match with the timeline policy stays reproducible (AC7)', () => {
+  it('reaches a terminal game-over without deadlock and reproduces for a given seed', () => {
+    const seed = 'timeline-policy-match';
+    const first = runHeadlessMatch(seed);
+    const second = runHeadlessMatch(seed);
+
+    expect(first.illegalTransitions).toEqual([]);
+    expect(first.endReason).not.toBe('stuck');
+    expect(first.endReason).not.toBe('turn-cap');
+    expect(first.gameOver).toBe(true);
+    expect(first).toEqual(second);
+  });
+});

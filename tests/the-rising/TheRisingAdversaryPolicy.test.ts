@@ -253,7 +253,13 @@ describe('The Rising — adversary draws only when no placement can win', () => 
     expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
     expect(adversaryDecision(state)).toBe('place');
     // No win is available, but slots 1–4 have no opposing card: play there.
-    expect(adversaryChoosePlacement(state)?.slotIndex).toBe(1);
+    // The timeline-aware policy (RISE-0MVEWCLVV006WN8L) sends the late-dated
+    // cards to the late slot whose date band contains them (slot 4), and the
+    // earliest death year wins the tie: Charles Cornwallis (d. 1805).
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'charles-cornwallis',
+      slotIndex: 4,
+    });
   });
 });
 

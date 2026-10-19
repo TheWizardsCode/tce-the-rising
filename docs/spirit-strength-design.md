@@ -65,3 +65,25 @@ position per spirit: placement is free, and at face-off a card compares its
 base strength (the chronological +1 is evaluated per board against the board
 cards' death dates). An era restructure therefore no longer changes any rules
 behaviour — the era chapters remain an authored content grouping only.
+
+## Adversary placement: timeline bands and blocking (RISE-0MVEWCLVV006WN8L)
+
+The adversary places by a timeline-aware policy in `src/TheRisingAdversary.ts`,
+built on the authored death dates above:
+
+- **Bands** — the remaining clock (`state.clock` → 1916) is mapped onto the
+  five slots as five equal, half-open bands (`timelineBandIndex` /
+  `slotTimelineBand`), so slot index already implies a date range.
+- **Date fit** — a card is preferred in the slot whose band contains its death
+  year; each band of misfit costs `DATE_FIT_WEIGHT`.
+- **Order fit** — an insertion that makes an adjacent pair of the adversary's
+  own death years decrease costs `ORDER_VIOLATION_PENALTY` per pair, preserving
+  the +1 chronological bonus of `evaluateChronologicalBonus`.
+- **Blocking** — a winning placement whose death year advances the clock past a
+  player card in another slot earns `BLOCK_SWEEP_WEIGHT`; a winning placement
+  that beats an earlier-dated player card earns `BLOCK_FACEOFF_WEIGHT`. The
+  sweep outranks the per-slot denial, and both outrank one band of date misfit
+  at the documented defaults.
+
+The score only ranks inside the unchanged win-first decision; all four weights
+are exported constants overridable through `AdversaryTurnOptions`.

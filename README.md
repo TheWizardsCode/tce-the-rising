@@ -30,7 +30,16 @@ inside 1169–1916. Every adversary cites a resolvable source, and a pure
 `validateAdversaries` enforces the 1:1 bijection between adversaries and
 spirits. In play the adversary holds a hand under the same five-card cap,
 draws for free from its own seeded deck, and places by a documented
-deterministic policy (strongest card into the lowest free slot).
+deterministic policy. It keeps the win-first rule (it never passes over a
+winning placement, and draws only while no placement can win and a draw is
+legal), and inside that rule it reads the five slots as a timeline running
+from the current Rising Clock year to 1916: a card whose death year falls in a
+slot's date band goes there, its own adjacent death years stay non-decreasing
+(so its +1 chronological bonus is not thrown away), and it treats blocking as a
+weighted objective — a winning card whose death date would sweep your placed
+cards away outranks a win that merely denies one of them, which in turn
+outranks an unblocking placement. The four weights are exported, documented
+constants that balance tooling can override without touching policy code.
 
 ### Core loop
 
