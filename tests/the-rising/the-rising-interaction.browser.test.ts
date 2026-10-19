@@ -285,6 +285,81 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(scene.risingState.board[0]?.player).toBeNull();
     expect(scene.risingState.hand).toContain(EARLIEST);
   });
+
+  it('AC1 — clicking the already-selected hand card again deselects it and frees the draw action', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE] }));
+
+    const selected = scene.turnController.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    expect(scene.turnController.uiPhase).toBe('placing');
+    expect(scene.boardRenderer.handView.getSelected()).toBe(0);
+
+    // The same-card click is a legal no-op: the selection clears and the
+    // renderer returns the card to its resting row position.
+    const deselected = scene.turnController.handleHandCardClick(0);
+    expect(deselected.legal).toBe(true);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(scene.turnController.uiPhase).toBe('idle');
+    expect(scene.boardRenderer.handView.getSelected()).toBeNull();
+
+    // After deselecting, the draw action is accepted again — a free draw (no
+    // "A turn is already in progress." rejection).
+    const handBefore = scene.risingState.hand.length;
+    const layout = scene.boardRenderer.getLayout();
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+    expect(scene.risingState.hand).toHaveLength(handBefore + 1);
+  });
+
+  it('AC3 — deselect/re-select toggling is idempotent, leaves hand/clock/VP/board unchanged', async () => {
+    const scene = await bootScene();
+    const state = sessionState({ hand: [EARLIEST, MIDDLE] });
+    setState(scene, state);
+    const snapshot = {
+      hand: [...state.hand],
+      clock: state.clock,
+      playerVp: state.playerVp,
+      adversaryVp: state.adversaryVp,
+      board: state.board,
+    };
+
+    // select → deselect → select → deselect. Clicking the same card again
+    // deselects; switching to another card re-selects without mutating state.
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    scene.turnController.handleHandCardClick(1);
+
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(scene.turnController.uiPhase).toBe('idle');
+    expect(scene.boardRenderer.handView.getSelected()).toBeNull();
+    expect(scene.risingState.hand).toEqual(snapshot.hand);
+    expect(scene.risingState.clock).toEqual(snapshot.clock);
+    expect(scene.risingState.playerVp).toBe(snapshot.playerVp);
+    expect(scene.risingState.adversaryVp).toBe(snapshot.adversaryVp);
+    expect(scene.risingState.board).toEqual(snapshot.board);
+  });
+
+  it('AC4 — selecting a different hand card still switches the selection, and deselect stays available', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE] }));
+
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    expect(scene.boardRenderer.handView.getSelected()).toBe(0);
+
+    // A different card switches the selection (existing behaviour preserved).
+    scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndex).toBe(1);
+    expect(scene.boardRenderer.handView.getSelected()).toBe(1);
+
+    // The deselect path remains available from the switched state.
+    scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(scene.turnController.uiPhase).toBe('idle');
+    expect(scene.boardRenderer.handView.getSelected()).toBeNull();
+  });
 });
 
 // ── End-of-board resolution (AC3) ─────────────────────────

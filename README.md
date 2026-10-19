@@ -41,7 +41,10 @@ Each turn is a single decision — **draw** or **play**:
    below the cap of five (a hand at five must play before it can draw again).
 2. **Play** — select a hand card and click (or drag it onto) **any free slot on
    your side of the shared board**. Placement is free: play onto any of the five
-   slots that does not already hold a player card.
+   slots that does not already hold a player card. Clicking the selected card
+   again **deselects** it (a legal no-op) and returns you to the draw action,
+   so you can change your mind mid-turn and draw instead of being forced to
+   play.
 3. **Adversary turn** — after your action settles, the adversary draws or plays
    by its deterministic policy, obeying the same hand cap.
 4. **Side full** — a round ends as soon as **one side fills all five of its

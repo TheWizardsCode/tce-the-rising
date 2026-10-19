@@ -419,6 +419,89 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
     expect(harness.onSpiritTurnSettled).not.toHaveBeenCalled();
   });
 
+  // ── Deselect gesture (RISE-0MVE8EHGP008T1YS) ─────────────
+
+  describe('The Rising — deselect gesture (RISE-0MVE8EHGP008T1YS)', () => {
+    it('AC1/AC2 — clicking the already-selected card again deselects it and frees the draw action', () => {
+      const harness = makeHarness(sessionState({ hand: [EARLIEST, MIDDLE], drawDeck: [LATEST] }));
+
+      const selected = harness.controller.handleHandCardClick(0);
+      expect(selected.legal).toBe(true);
+      expect(harness.controller.selectedHandIndex).toBe(0);
+      expect(harness.controller.uiPhase).toBe('placing');
+
+      // The same-card click is a legal no-op: it clears the selection and
+      // returns to the idle draw-or-play state.
+      const deselected = harness.controller.handleHandCardClick(0);
+      expect(deselected.legal).toBe(true);
+      expect(harness.controller.selectedHandIndex).toBeNull();
+      expect(harness.controller.uiPhase).toBe('idle');
+
+      // The draw action is accepted again (no "A turn is already in progress.").
+      const drawn = harness.controller.handleDrawCard();
+      expect(drawn.legal).toBe(true);
+      expect(harness.current.hand).toContain(LATEST);
+    });
+
+    it('AC3 — select/deselect toggling is idempotent and non-destructive', () => {
+      const initial = sessionState({ hand: [EARLIEST, MIDDLE], drawDeck: [LATEST] });
+      const harness = makeHarness(initial);
+      const snapshot = {
+        hand: [...initial.hand],
+        clock: initial.clock,
+        playerVp: initial.playerVp,
+        adversaryVp: initial.adversaryVp,
+        board: initial.board,
+      };
+
+      // select → deselect → select → deselect: the rules state never changes,
+      // because selection is a UI/intent layer over the pure rules state.
+      harness.controller.handleHandCardClick(0);
+      harness.controller.handleHandCardClick(0);
+      harness.controller.handleHandCardClick(1);
+      harness.controller.handleHandCardClick(1);
+
+      expect(harness.controller.selectedHandIndex).toBeNull();
+      expect(harness.controller.uiPhase).toBe('idle');
+      expect(harness.current.hand).toEqual(snapshot.hand);
+      expect(harness.current.clock).toEqual(snapshot.clock);
+      expect(harness.current.playerVp).toBe(snapshot.playerVp);
+      expect(harness.current.adversaryVp).toBe(snapshot.adversaryVp);
+      expect(harness.current.board).toEqual(snapshot.board);
+    });
+
+    it('AC4 — selecting a different card still switches the selection and the deselect path remains available', () => {
+      const harness = makeHarness(sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+
+      harness.controller.handleHandCardClick(0);
+      expect(harness.controller.selectedHandIndex).toBe(0);
+
+      // Selecting another card switches the selection (existing behaviour).
+      harness.controller.handleHandCardClick(1);
+      expect(harness.controller.selectedHandIndex).toBe(1);
+      expect(harness.controller.uiPhase).toBe('placing');
+
+      // The deselect path is available from the switched state.
+      harness.controller.handleHandCardClick(1);
+      expect(harness.controller.selectedHandIndex).toBeNull();
+      expect(harness.controller.uiPhase).toBe('idle');
+    });
+
+    it('AC1/rebuild — a renderer rebuild does not resurrect a deselected card (reapplySelection)', () => {
+      const harness = makeHarness(sessionState({ hand: [EARLIEST, MIDDLE] }));
+
+      harness.controller.handleHandCardClick(0);
+      harness.controller.handleHandCardClick(0);
+      expect(harness.controller.selectedHandIndex).toBeNull();
+
+      // refresh() rebuilds the sprites and re-runs reapplySelection: the
+      // selection must stay cleared — a rebuild must not resurrect it.
+      harness.controller.refresh();
+      expect(harness.controller.selectedHandIndex).toBeNull();
+      expect(harness.controller.uiPhase).toBe('idle');
+    });
+  });
+
   it('AC4 — a redo of the compound resolution re-arms the gate and replays deterministically', () => {
     const harness = makeHarness(sessionState({
       hand: [LATEST],

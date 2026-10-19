@@ -442,7 +442,16 @@ export class TheRisingTurnController {
   // ── Hand interaction ────────────────────────────────────
 
   /**
-   * Select a hand card for play and switch the UI into placing mode.
+   * Select a hand card for play and switch the UI into placing mode, or
+   * deselect it when the already-selected card is clicked again.
+   *
+   * The deselect gesture (RISE-0MVE8EHGP008T1YS) is a toggle: clicking the
+   * currently selected card again cancels the pending play — `selectedHandIndex`
+   * returns to `null`, `uiPhase` returns to `'idle'` and the renderer clears the
+   * visual selection (`handView.setSelected(null)` drops the card back to its
+   * resting row position), so the free-draw action is available again. A
+   * deselect is a legal no-op over the pure rules state: no hand/clock/VP/board
+   * mutation happens on select/deselect cycles.
    */
   handleHandCardClick(handIndex: number): LegalityResult {
     const state = this.getState();
@@ -454,6 +463,14 @@ export class TheRisingTurnController {
     }
     if (handIndex < 0 || handIndex >= state.hand.length) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
+    }
+    // Deselect gesture: clicking the already-selected card again cancels the
+    // pending play and returns to the idle draw-or-play state (legal no-op).
+    if (handIndex === this.selectedHandIndex) {
+      this.selectedHandIndex = null;
+      this.uiPhase = 'idle';
+      this.renderer.handView.setSelected(null);
+      return legalAction();
     }
     this.selectedHandIndex = handIndex;
     this.uiPhase = 'placing';
