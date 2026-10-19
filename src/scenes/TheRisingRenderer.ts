@@ -239,6 +239,11 @@ export class TheRisingRenderer {
     this.clockText = this.createHudText(layout.hud.clock, 'rising-clock', 0.5);
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
 
+    // The pile paints the shared card back (`card_back`), which the scene
+    // registers during `preload()` via the core `preloadCardAssets` helper (with
+    // the core fallback covering asset-less/headless runs). Keep this key in
+    // step with that shared helper — a bespoke texture here would drift from
+    // the shared card design.
     this.drawDeckPile = new PileView(scene, {
       x: layout.drawDeck.center.x,
       y: layout.drawDeck.center.y,

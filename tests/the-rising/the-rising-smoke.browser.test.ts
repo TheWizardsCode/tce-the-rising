@@ -6,6 +6,9 @@
  *   - the scene shell boots and becomes active;
  *   - the draw deck renders as a pile and the hand renders spirit cards through
  *     the shared `HandView`;
+ *   - the draw deck paints the shared card back (`card_back`) rather than
+ *     Phaser's `__MISSING` placeholder, and its count label tracks the live
+ *     `drawDeck` state in both the non-empty and empty pile states;
  *   - the shared board and both hands render through the renderer, and
  *     adversary cards placed on the board resolve through `findBoardCard`;
  *   - the HUD (both victory-point totals, Rising Clock) is created, visible
@@ -17,6 +20,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
+import {
+  RISING_CARD_H,
+  RISING_CARD_W,
+} from '../../src/scenes/TheRisingRenderer';
 import { BOARD_SLOT_COUNT, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 
@@ -77,6 +84,54 @@ describe('TheRisingScene smoke', () => {
     expect(first).toBeTruthy();
     expect(Number.isFinite(first.x)).toBe(true);
     expect(Number.isFinite(first.y)).toBe(true);
+  });
+
+  it('paints the draw deck with the shared card back, not the missing-art placeholder', async () => {
+    // End-to-end: boot the real scene so the preload/create lifecycle runs.
+    const scene = await bootScene();
+
+    // The shared card assets are registered during preload (or the core's
+    // fallback generates them), at the rising card size the piles expect.
+    expect(scene.textures.exists('card_back')).toBe(true);
+    const backFrame = scene.textures.get('card_back').get();
+    expect(backFrame.width).toBe(RISING_CARD_W);
+    expect(backFrame.height).toBe(RISING_CARD_H);
+
+    const sprite = scene.boardRenderer.drawDeckPile.getSprite();
+    expect(sprite.texture.key).toBe('card_back');
+    expect(sprite.texture.key).not.toBe('__MISSING');
+  });
+
+  it('tracks the live drawDeck in the count label and keeps the ghosted back when empty', async () => {
+    const scene = await bootScene();
+    const pile = scene.boardRenderer.drawDeckPile;
+
+    // The fresh session's pile count matches the live state.
+    expect(pile.getCountText().text).toBe(
+      `Draw Deck: ${scene.risingState.drawDeck.length}`,
+    );
+
+    // A non-empty pile shows the card back at full opacity.
+    const fullState: RisingState = createInitialState({ seed: 'smoke-draw-deck' });
+    scene.risingState = fullState;
+    scene.boardRenderer.setState(fullState);
+    scene.boardRenderer.refreshAll();
+
+    expect(fullState.drawDeck.length).toBeGreaterThan(0);
+    expect(pile.getCountText().text).toBe(`Draw Deck: ${fullState.drawDeck.length}`);
+    expect(pile.getSprite().texture.key).toBe('card_back');
+    expect(pile.getSprite().alpha).toBe(1);
+
+    // An empty pile keeps the same back, ghosted, so it stays interactive.
+    const emptyState: RisingState = { ...fullState, drawDeck: [] };
+    scene.risingState = emptyState;
+    scene.boardRenderer.setState(emptyState);
+    scene.boardRenderer.refreshAll();
+
+    expect(pile.getCountText().text).toBe('Draw Deck: 0');
+    expect(pile.getSprite().texture.key).toBe('card_back');
+    expect(pile.getSprite().alpha).toBe(0.3);
+    expect(pile.getSprite().visible).toBe(true);
   });
 
   it('shows a visible HUD with both victory-point totals and the Rising Clock — no Memory/Insight bands', async () => {

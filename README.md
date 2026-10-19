@@ -186,7 +186,12 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 
 - **Card art** — spirit cards render over the project's canonical card back
   plus procedurally drawn text labels; the game ships no bespoke card
-  illustrations and no third-party artwork.
+  illustrations and no third-party artwork. The card back is preloaded during
+  the scene's `preload()` through the core library's shared card-asset helper
+  (`preloadCardAssets`, at the rising card size), so the draw-deck `PileView`
+  paints the shared card back rather than Phaser's `__MISSING` placeholder; the
+  core `ensureCardTextureFallbacks` helper covers runs where the shared SVGs
+  cannot be fetched.
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
   `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
   SFX are copies of the shared default set; the three face-off resolution SFX

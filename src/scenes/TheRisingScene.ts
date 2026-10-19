@@ -7,10 +7,15 @@
  *
  *   - the SLL layout adapter ({@link createTheRisingLayout}) resolves every UI
  *     position from `src/layouts/rising.layout.json` — no hardcoded pixels;
- *   - the renderer ({@link TheRisingRenderer}) paints the draw deck, the
- *     timeline, the hand, the Clouded recovery pile and the HUD;
+ *   - the renderer ({@link TheRisingRenderer}) paints the draw deck, the shared
+ *     board, the hand and the HUD;
  *   - the animator ({@link TheRisingAnimator}) animates card movement with
  *     shared SFX and reduced-motion support.
+ *
+ * The shared card art (the canonical `card_back` used by the draw-deck
+ * `PileView`) is registered during {@link TheRisingScene.preload} through the
+ * core library's card-asset helper, so no pile ever falls back to Phaser's
+ * `__MISSING` placeholder.
  *
  * The scene is intentionally a *shell*: interaction (placement, drag-and-drop,
  * conversation) is layered on by later phases. It starts a session from a fresh
@@ -26,12 +31,18 @@ import {
   CardGameScene,
   audioPathWithFallback,
 } from '@ui/CardGameScene';
+import {
+  ensureCardTextureFallbacks,
+  preloadCardAssets,
+} from '@ui/CardTextureHelpers';
 import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
 import { FONT_FAMILY, GAME_H, GAME_W } from '@ui/constants';
 import {
   TheRisingRenderer,
+  RISING_CARD_H,
+  RISING_CARD_W,
 } from './TheRisingRenderer';
 import { TheRisingAnimator } from './TheRisingAnimator';
 import {
@@ -117,14 +128,22 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * Load the game's SFX assets.
+   * Load the game's shared card art and SFX assets.
    *
-   * Each key is registered against the game-specific audio path with the
+   * The draw deck is painted by the core `PileView`, which resolves its texture
+   * through the canonical `card_back` key. Registering the shared card SVGs here
+   * (via the core helper, at the rising card size) means the pile paints the
+   * shared card back instead of falling back to Phaser's `__MISSING` green
+   * placeholder. The player's selected card design is honoured by the helper.
+   *
+   * Each SFX key is registered against the game-specific audio path with the
    * shared default alongside, so a distribution that omits an optional SFX
    * still resolves the shared fallback. A key that loads nowhere is skipped
    * by `SoundManager` rather than throwing.
    */
   preload(): void {
+    preloadCardAssets(this, RISING_CARD_W, RISING_CARD_H);
+
     for (const [name, key] of Object.entries(THERISING_SFX_KEYS)) {
       const file = THERISING_AUDIO_FILES[name as keyof typeof THERISING_SFX_KEYS];
       if (!file) continue;
@@ -147,6 +166,13 @@ export class TheRisingScene extends CardGameScene {
   create(): void {
     // Shared engine setup: event system, HUD container, menu button.
     super.create();
+
+    // Headless/asset-less guard: when the shared card SVGs could not be
+    // fetched (a test harness, or a distribution without the shared assets),
+    // generate lightweight `card_back`/face textures so the draw deck still
+    // paints a card back rather than Phaser's `__MISSING` placeholder. This is
+    // a no-op once `preload()` loaded the real SVG art.
+    ensureCardTextureFallbacks(this, RISING_CARD_W, RISING_CARD_H);
 
     // Sound system (skipped in replay mode, which renders silently).
     if (!this.replayMode) {
