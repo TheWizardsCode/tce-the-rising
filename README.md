@@ -23,9 +23,9 @@ clock reaches 1916 (or a deck runs out) wins.
 
 ### The adversary
 
-`src/data/adversaries.json` ships **22 adversaries** — one per spirit, grouped
-across the same seven era chapters (three per era, four in *Fenians, the Land
-War & Home Rule*) — each with a **strength** of 1–3 and a documented date range
+`src/data/adversaries.json` ships **66 adversaries** — one per spirit, grouped
+across the same seven era chapters in chronological order — each with a
+**strength** of 1–3 and a documented date range
 inside 1169–1916. Every adversary cites a resolvable source, and a pure
 `validateAdversaries` enforces the 1:1 bijection between adversaries and
 spirits. In play the adversary holds a hand under the same five-card cap,
@@ -175,7 +175,7 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, strongest-first placement). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row with the player draw deck as its leftmost item, both full-width centred hands, both VP totals and the clock. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
-| `src/data/adversaries.json` | Machine-readable adversary deck (22 cards, 1:1 with the spirits). |
+| `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
 | `tests/` | Vitest unit and browser suites. |
 | `public/assets/` | Audio and thumbnail assets bundled into the build. |

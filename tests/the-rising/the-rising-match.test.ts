@@ -61,31 +61,30 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
     }
   });
 
-  it('reaches the 1916 clock end and the deck-exhaustion end within a broad sweep', () => {
+  it('reaches the 1916 clock end within a broad sweep', () => {
     const summaries = runSweep();
     const clockEnds = summaries.filter((summary) => summary.endReason === 'clock-1916');
     expect(clockEnds.length, 'no match reached the 1916 clock end').toBeGreaterThan(0);
     for (const summary of clockEnds) {
       expect(summary.clock).toBeGreaterThanOrEqual(RISING_FINAL_YEAR);
     }
+  });
 
-    // Deck exhaustion is the rarer, balance-sensitive end. Widen the sweep so
-    // the path is provably reachable rather than asserted by chance. The
-    // placement-only grace turn (RISE-0MVCG55LR0095AJJ) made it rarer still:
-    // an adversary grace turn now places and resolves the round instead of
-    // drawing into the stall that previously drove deck exhaustion, and the
-    // timeline-aware placement policy (RISE-0MVEWCLVV006WN8L) resolves boards
-    // more decisively, advancing the clock to 1916 in almost every match. The
-    // deterministic search therefore spans two ranges to include a
-    // deck-exhausting seed (e.g. `timeline-deck-680`).
-    const wider = [
-      ...Array.from({ length: 1500 }, (_, index) => runHeadlessMatch(`rising-wide-${index}`)),
-      ...Array.from({ length: 1000 }, (_, index) => runHeadlessMatch(`timeline-deck-${index}`)),
-    ];
-    const deckEnds = wider.filter((summary) => summary.endReason === 'deck-exhausted');
-    expect(deckEnds.length, 'no match reached the deck-exhaustion end').toBeGreaterThan(0);
-    for (const summary of deckEnds) {
-      expect(summary.clock).toBeLessThan(RISING_FINAL_YEAR);
-    }
+  it('ends by deck exhaustion when a draw deck runs out before 1916', () => {
+    // The shipped roster has grown from 22 to 66 spirits (epic
+    // RISE-0MVEX1Y9I0008QSK), so a full-roster draw deck no longer runs out
+    // before the clock reaches 1916 — deck exhaustion became a balance
+    // question (RISE-0MVB9KHH5008WFVX), not a sweep-reachable path. Prove the
+    // rule stays enforced with an explicit short deck: the match must end by
+    // deck exhaustion, before the clock can reach 1916, without deadlocking.
+    const shortDeck = ['diarmait-mac-murchada', 'ruaidri-ua-conchobair', 'aoife-mac-murrough', 'art-macmurrough-kavanagh'];
+    const summary = runHeadlessMatch('short-deck', {
+      drawDeck: shortDeck,
+      startingHand: shortDeck.slice(0, 2),
+    });
+    expect(summary.illegalTransitions).toEqual([]);
+    expect(summary.endReason).toBe('deck-exhausted');
+    expect(summary.gameOver).toBe(true);
+    expect(summary.clock).toBeLessThan(RISING_FINAL_YEAR);
   });
 });

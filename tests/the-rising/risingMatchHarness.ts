@@ -100,6 +100,14 @@ function adversarySideFull(state: RisingState): boolean {
 export interface HeadlessMatchOptions {
   /** Safety cap on loop iterations (guards a genuine deadlock). Default 2000. */
   readonly maxTurns?: number;
+  /** Explicit spirit draw deck order (defaults to the seeded roster shuffle). */
+  readonly drawDeck?: readonly string[];
+  /** Explicit starting hand (defaults to the first hand of the deck). */
+  readonly startingHand?: readonly string[];
+  /** Explicit adversary gameplay order (defaults to the seeded shuffle). */
+  readonly adversaryDeck?: readonly string[];
+  /** Explicit adversary starting hand (defaults to the first hand of the deck). */
+  readonly adversaryHand?: readonly string[];
 }
 
 /**
@@ -222,7 +230,13 @@ export function runHeadlessMatch(
   options: HeadlessMatchOptions = {},
 ): HeadlessMatchSummary {
   const maxTurns = options.maxTurns ?? 2000;
-  let state = createInitialState({ seed });
+  let state = createInitialState({
+    seed,
+    ...(options.drawDeck !== undefined ? { drawDeck: options.drawDeck } : {}),
+    ...(options.startingHand !== undefined ? { startingHand: options.startingHand } : {}),
+    ...(options.adversaryDeck !== undefined ? { adversaryDeck: options.adversaryDeck } : {}),
+    ...(options.adversaryHand !== undefined ? { adversaryHand: options.adversaryHand } : {}),
+  });
   const illegalTransitions: string[] = [];
   let boardsResolved = 0;
   let cardsRemoved = 0;
