@@ -49,13 +49,20 @@ const SPIRIT_IDS = SPIRITS.map((spirit) => spirit.id);
 const ADVERSARY_IDS = ADVERSARIES.map((adversary) => adversary.id);
 const ALL_CARD_IDS = [...SPIRIT_IDS, ...ADVERSARY_IDS];
 
-/** Display name + era for a card id, from the roster. */
-function cardMeta(cardId: string): { name: string; eraId: string } {
-  const spirit = SPIRITS.find((candidate) => candidate.id === cardId);
-  if (spirit) return { name: spirit.name, eraId: spirit.eraId };
-  const adversary = ADVERSARIES.find((candidate) => candidate.id === cardId);
-  if (adversary) return { name: adversary.name, eraId: adversary.eraId };
-  throw new Error(`unknown card id ${cardId}`);
+/** Display name + era for a (side, card id), from the roster. */
+function cardMeta(
+  cardId: string,
+  side: 'spirit' | 'adversary',
+): { name: string; eraId: string } {
+  const source = side === 'spirit' ? SPIRITS : ADVERSARIES;
+  const card = source.find((candidate) => candidate.id === cardId);
+  if (!card) throw new Error(`unknown ${side} id ${cardId}`);
+  return { name: card.name, eraId: card.eraId };
+}
+
+/** The composite (side, id) key the manifest uses. */
+function entryKey(entry: { side: string; cardId: string }): string {
+  return `${entry.side}:${entry.cardId}`;
 }
 
 /** Read an SVG's width/height from its opening tag. */
@@ -71,33 +78,47 @@ function svgSize(svg: string): { width: number; height: number } {
 
 /** Every manifest entry, once, for reuse across the suites. */
 const ENTRIES: readonly PortraitManifestEntry[] = PORTRAIT_MANIFEST.entries;
-const ENTRY_IDS = ENTRIES.map((entry) => entry.cardId);
+const ENTRY_KEYS = ENTRIES.map((entry) => entryKey(entry));
+/** The composite keys the roster requires, one per (side, id). */
+const ROSTER_KEYS = [
+  ...SPIRIT_IDS.map((id) => `spirit:${id}`),
+  ...ADVERSARY_IDS.map((id) => `adversary:${id}`),
+];
 
 describe('Portrait manifest — completeness (AC1, AC5)', () => {
-  it('maps every one of the 22 spirits and 22 adversaries to exactly one entry', () => {
-    expect(SPIRIT_IDS).toHaveLength(22);
-    expect(ADVERSARY_IDS).toHaveLength(22);
-    expect(ALL_CARD_IDS).toHaveLength(44);
-    expect(ENTRIES).toHaveLength(44);
+  it('maps every spirit and adversity id in the roster to exactly one entry', () => {
+    // The roster is authoritative: the manifest must cover exactly the cards
+    // the game ships today (22→66 per side over the epic, so this is derived
+    // rather than hard-coded).
+    expect(SPIRIT_IDS.length).toBeGreaterThanOrEqual(22);
+    expect(ADVERSARY_IDS.length).toBeGreaterThanOrEqual(22);
+    expect(ALL_CARD_IDS).toHaveLength(SPIRIT_IDS.length + ADVERSARY_IDS.length);
+    expect(ENTRIES).toHaveLength(ROSTER_KEYS.length);
 
-    for (const cardId of ALL_CARD_IDS) {
-      const matches = ENTRIES.filter((entry) => entry.cardId === cardId);
-      expect(matches, `expected exactly one manifest entry for "${cardId}"`).toHaveLength(1);
+    for (const key of ROSTER_KEYS) {
+      const matches = ENTRIES.filter((entry) => entryKey(entry) === key);
+      expect(matches, `expected exactly one manifest entry for "${key}"`).toHaveLength(1);
     }
   });
 
-  it('has no duplicate or unknown card ids', () => {
-    expect(new Set(ENTRY_IDS).size).toBe(ENTRIES.length);
-    const roster = new Set(ALL_CARD_IDS);
+  it('has no duplicate or unknown (side, id) keys', () => {
+    expect(new Set(ENTRY_KEYS).size).toBe(ENTRIES.length);
+    const roster = new Set(ROSTER_KEYS);
     for (const entry of ENTRIES) {
-      expect(roster.has(entry.cardId), `unknown card id "${entry.cardId}"`).toBe(true);
+      expect(roster.has(entryKey(entry)), `unknown card "${entryKey(entry)}"`).toBe(true);
     }
   });
 
-  it('declares the roster side for each entry', () => {
-    for (const entry of ENTRIES) {
-      const isSpirit = SPIRIT_IDS.includes(entry.cardId);
-      expect(entry.side, `side for "${entry.cardId}"`).toBe(isSpirit ? 'spirit' : 'adversary');
+  it('disambiguates a figure that appears on both sides under the same id', () => {
+    const both = SPIRIT_IDS.filter((id) => ADVERSARY_IDS.includes(id));
+    for (const id of both) {
+      const spirit = portraitEntry(id, 'spirit');
+      const adversary = portraitEntry(id, 'adversary');
+      expect(spirit, `missing spirit portrait for "${id}"`).toBeDefined();
+      expect(adversary, `missing adversary portrait for "${id}"`).toBeDefined();
+      expect(spirit!.asset).not.toBe(adversary!.asset);
+      expect(spirit!.side).toBe('spirit');
+      expect(adversary!.side).toBe('adversary');
     }
   });
 });
@@ -242,7 +263,7 @@ describe('Emblem generator — determinism and fallback artwork (AC3, AC6)', () 
   it('matches the committed emblem files, so regeneration produces no churn', () => {
     const emblems = ENTRIES.filter((entry) => entry.kind === 'emblem');
     for (const entry of emblems) {
-      const { name, eraId } = cardMeta(entry.cardId);
+      const { name, eraId } = cardMeta(entry.cardId, entry.side);
       const generated = generateEmblemSvg({ cardId: entry.cardId, name, eraId });
       const committed = fs.readFileSync(publicFile(entry.asset), 'utf-8');
       expect(committed, `committed emblem ${entry.asset} is stale`).toBe(generated);
@@ -251,23 +272,29 @@ describe('Emblem generator — determinism and fallback artwork (AC3, AC6)', () 
 });
 
 describe('Portrait lookup helpers (AC4 loading contract)', () => {
-  it('resolves a card id to its manifest entry', () => {
-    const entry = portraitEntry('patrick-pearse');
+  it('resolves a (side, card id) to its manifest entry', () => {
+    const entry = portraitEntry('patrick-pearse', 'spirit');
     expect(entry?.cardId).toBe('patrick-pearse');
     expect(entry?.side).toBe('spirit');
-    expect(portraitEntry('not-a-card')).toBeUndefined();
+    expect(portraitEntry('patrick-pearse', 'adversary')).toBeUndefined();
+    expect(portraitEntry('not-a-card', 'spirit')).toBeUndefined();
   });
 
   it('resolves a public-relative asset path for the scene preload', () => {
-    const entry = portraitEntry('patrick-pearse');
+    const entry = portraitEntry('patrick-pearse', 'spirit');
     expect(entry).toBeDefined();
-    expect(portraitAssetPath('patrick-pearse')).toBe(entry!.asset);
-    expect(portraitAssetPath('patrick-pearse')?.startsWith('/')).toBe(false);
-    expect(portraitAssetPath('not-a-card')).toBeUndefined();
+    expect(portraitAssetPath('patrick-pearse', 'spirit')).toBe(entry!.asset);
+    expect(portraitAssetPath('patrick-pearse', 'spirit')?.startsWith('/')).toBe(false);
+    expect(portraitAssetPath('not-a-card', 'spirit')).toBeUndefined();
   });
 
-  it('derives a stable per-card texture key', () => {
-    expect(portraitTextureKey('patrick-pearse')).toBe('portrait-patrick-pearse');
-    expect(portraitTextureKey('helga')).toBe(PORTRAIT_TEXTURE_PREFIX + 'helga');
+  it('derives a stable, side-qualified per-card texture key', () => {
+    expect(portraitTextureKey('patrick-pearse', 'spirit')).toBe(
+      'portrait-spirit-patrick-pearse',
+    );
+    expect(portraitTextureKey('patrick-pearse', 'adversary')).toBe(
+      'portrait-adversary-patrick-pearse',
+    );
+    expect(portraitTextureKey('helga', 'spirit')).toBe(PORTRAIT_TEXTURE_PREFIX + 'spirit-helga');
   });
 });

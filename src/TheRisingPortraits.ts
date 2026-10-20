@@ -89,19 +89,35 @@ export const PORTRAIT_STANDARD = { width: 140, height: 190 } as const;
 /** The committed manifest, parsed from `src/data/portraits.json`. */
 export const PORTRAIT_MANIFEST: PortraitManifest = manifest as PortraitManifest;
 
-/** Fast lookup from card id to manifest entry. */
-const ENTRY_BY_ID: ReadonlyMap<string, PortraitManifestEntry> = new Map(
-  PORTRAIT_MANIFEST.entries.map((entry) => [entry.cardId, entry]),
+/**
+ * The composite key identifying a portrait entry.
+ *
+ * Card ids are unique within a deck, but a spirit and an adversary may describe
+ * the same figure under the same id (the roster has one such pair), so the
+ * portrait manifest — a single global map — keys entries by **side + id**, not
+ * id alone.
+ */
+export function portraitEntryKey(side: PortraitSide, cardId: string): string {
+  return `${side}:${cardId}`;
+}
+
+/** Fast lookup from (side, card id) to manifest entry. */
+const ENTRY_BY_KEY: ReadonlyMap<string, PortraitManifestEntry> = new Map(
+  PORTRAIT_MANIFEST.entries.map((entry) => [portraitEntryKey(entry.side, entry.cardId), entry]),
 );
 
 /**
- * Resolve the manifest entry for a card id.
+ * Resolve the manifest entry for a card.
  *
  * @param cardId A spirit or adversary id.
+ * @param side Which deck the card belongs to.
  * @returns The entry, or `undefined` when the manifest has no artwork for it.
  */
-export function portraitEntry(cardId: string): PortraitManifestEntry | undefined {
-  return ENTRY_BY_ID.get(cardId);
+export function portraitEntry(
+  cardId: string,
+  side: PortraitSide,
+): PortraitManifestEntry | undefined {
+  return ENTRY_BY_KEY.get(portraitEntryKey(side, cardId));
 }
 
 /**
@@ -110,27 +126,33 @@ export function portraitEntry(cardId: string): PortraitManifestEntry | undefined
  * The path is relative to Vite's public root (it has no leading slash), so the
  * scene preload can prepend the correct base for every target — the dev
  * server, the production Pages sub-path, or Electron's relative base — with
- * `import.meta.env.BASE_URL + portraitAssetPath(cardId)`.
+ * `import.meta.env.BASE_URL + portraitAssetPath(cardId, side)`.
  *
  * @param cardId A spirit or adversary id.
+ * @param side Which deck the card belongs to.
  * @returns The public-relative asset path, or `undefined` when unmapped.
  */
-export function portraitAssetPath(cardId: string): string | undefined {
-  return portraitEntry(cardId)?.asset;
+export function portraitAssetPath(
+  cardId: string,
+  side: PortraitSide,
+): string | undefined {
+  return portraitEntry(cardId, side)?.asset;
 }
 
 /** Prefix identifying a per-card portrait texture in Phaser's texture cache. */
 export const PORTRAIT_TEXTURE_PREFIX = 'portrait-';
 
 /**
- * The deterministic Phaser texture key for a card's portrait.
+ * The deterministic, side-qualified Phaser texture key for a card's portrait.
  *
  * The scene preload loads each card under this key and the card-face renderer
  * reads it back, so a missing source asset can be detected by its key rather
- * than by scraping the canvas.
+ * than by scraping the canvas. The side prefix keeps a spirit and an adversary
+ * with the same figure id from colliding in the global texture cache.
  *
  * @param cardId A spirit or adversary id.
+ * @param side Which deck the card belongs to.
  */
-export function portraitTextureKey(cardId: string): string {
-  return PORTRAIT_TEXTURE_PREFIX + cardId;
+export function portraitTextureKey(cardId: string, side: PortraitSide): string {
+  return `${PORTRAIT_TEXTURE_PREFIX}${side}-${cardId}`;
 }

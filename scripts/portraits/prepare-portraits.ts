@@ -36,6 +36,7 @@ import { ADVERSARIES, SPIRITS } from '../../src/TheRisingContent';
 import {
   PORTRAIT_MANIFEST,
   PORTRAIT_STANDARD,
+  type PortraitManifest,
   type PortraitManifestEntry,
 } from '../../src/TheRisingPortraits';
 import { generateEmblemSvg } from '../../src/TheRisingEmblem';
@@ -131,8 +132,63 @@ function svgDimensions(svg: string): { width: number; height: number } | undefin
   return { width, height };
 }
 
+/** The committed portrait manifest document, relative to the repo root. */
+const MANIFEST_FILE = 'src/data/portraits.json';
+
 /**
- * Generate every emblem entry's SVG from its deterministic generator.
+ * Reconcile the committed manifest with the live roster.
+ *
+ * The roster can grow between releases (for example the 22→66 spirit/adversary
+ * expansion): rather than fail on every new id, the prepare script appends a
+ * deterministic in-house emblem entry for any roster card with no artwork yet.
+ * Sourced portrait entries are never rewritten, and re-running adds nothing, so
+ * reconciliation is idempotent (AC6). A `--check` run is read-only and reports
+ * the drift instead.
+ *
+ * @param entries The committed manifest entries.
+ * @param cards The live roster cards.
+ * @returns The reconciled entries and the ids that were added.
+ */
+function reconcileManifest(
+  entries: readonly PortraitManifestEntry[],
+  cards: readonly RosterCard[],
+): { entries: PortraitManifestEntry[]; added: string[] } {
+  const known = new Set(entries.map((entry) => `${entry.side}:${entry.cardId}`));
+  const added: PortraitManifestEntry[] = [];
+  for (const card of cards) {
+    if (known.has(`${card.side}:${card.cardId}`)) continue;
+    added.push({
+      cardId: card.cardId,
+      side: card.side,
+      kind: 'emblem',
+      asset: `assets/games/the-rising/portraits/${card.side}-${card.cardId}.svg`,
+      source: 'In-house (CC0 emblem)',
+      author: 'Tableau Card Engine',
+      licence: 'CC0-1.0',
+      sourceUrl: 'https://github.com/rgardler/tce-the-rising',
+    });
+    known.add(`${card.side}:${card.cardId}`);
+  }
+  return {
+    entries: added.length > 0 ? [...entries, ...added] : [...entries],
+    added: added.map((entry) => entry.cardId),
+  };
+}
+
+/** Persist the reconciled manifest, preserving the committed 2-space format. */
+function writeManifest(entries: readonly PortraitManifestEntry[]): void {
+  const document: PortraitManifest = {
+    standard: PORTRAIT_MANIFEST.standard,
+    entries,
+  };
+  fs.writeFileSync(
+    path.join(REPO_ROOT, MANIFEST_FILE),
+    JSON.stringify(document, null, 2) + '\n',
+    'utf-8',
+  );
+}
+
+/**
  *
  * Writes only when the generated content differs from the file on disk, which
  * keeps `prepare:portraits` idempotent (AC6). Returns the card ids it wrote.
@@ -144,7 +200,7 @@ function generateEmblems(
   const written: string[] = [];
   for (const entry of entries) {
     if (entry.kind !== 'emblem') continue;
-    const card = cards.get(entry.cardId);
+    const card = cards.get(`${entry.side}:${entry.cardId}`);
     if (!card) continue; // unreported here; completeness validation catches it.
     const svg = generateEmblemSvg({
       cardId: entry.cardId,
@@ -168,28 +224,26 @@ async function validate(
   cards: readonly RosterCard[],
 ): Promise<{ errors: ValidationError[]; missing: string[]; unknown: string[] }> {
   const errors: ValidationError[] = [];
-  const cardById = new Map(cards.map((card) => [card.cardId, card]));
-  const entryById = new Map(entries.map((entry) => [entry.cardId, entry]));
+  const cardByKey = new Map(cards.map((card) => [`${card.side}:${card.cardId}`, card]));
+  const entryByKey = new Map(entries.map((entry) => [`${entry.side}:${entry.cardId}`, entry]));
 
   const missing = cards
-    .filter((card) => !entryById.has(card.cardId))
-    .map((card) => card.cardId);
-  for (const cardId of missing) {
+    .filter((card) => !entryByKey.has(`${card.side}:${card.cardId}`))
+    .map((card) => `${card.side}:${card.cardId}`);
+  for (const key of missing) {
     errors.push({
       code: 'missing-entry',
-      message: `No portrait manifest entry for "${cardId}"; add one to src/data/portraits.json.`,
-      cardId,
+      message: `No portrait manifest entry for "${key}"; run "npm run prepare:portraits" to reconcile it.`,
     });
   }
 
   const unknown = entries
-    .filter((entry) => !cardById.has(entry.cardId))
-    .map((entry) => entry.cardId);
-  for (const cardId of unknown) {
+    .filter((entry) => !cardByKey.has(`${entry.side}:${entry.cardId}`))
+    .map((entry) => `${entry.side}:${entry.cardId}`);
+  for (const key of unknown) {
     errors.push({
       code: 'unknown-entry',
-      message: `Manifest entry "${cardId}" does not match any spirit or adversary id.`,
-      cardId,
+      message: `Manifest entry "${key}" does not match any spirit or adversary id.`,
     });
   }
 
@@ -230,13 +284,11 @@ async function validate(
       }
     }
 
-    const card = cardById.get(entry.cardId);
-    if (card && entry.side !== card.side) {
-      errors.push({
-        code: 'side-mismatch',
-        message: `Entry ${label} says side "${entry.side}" but the roster says "${card.side}".`,
-        cardId: entry.cardId,
-      });
+    const card = cardByKey.get(`${entry.side}:${entry.cardId}`);
+    if (!card) {
+      // Already reported as an unknown entry above; skip further per-entry
+      // checks that need the roster card metadata.
+      continue;
     }
 
     const file = assetFile(entry);
@@ -286,10 +338,18 @@ async function main(argv: readonly string[]): Promise<number> {
   const json = argv.includes('--json');
 
   const cards = rosterCards();
-  const cardById = new Map(cards.map((card) => [card.cardId, card]));
-  const entries = PORTRAIT_MANIFEST.entries;
+  const cardByKey = new Map(cards.map((card) => [`${card.side}:${card.cardId}`, card]));
+  const reconciled = reconcileManifest(PORTRAIT_MANIFEST.entries, cards);
+  // Default mode keeps the committed manifest in step with the roster; a
+  // `--check` run is read-only, so it validates the *committed* manifest and
+  // reports any drift as a missing-entry validation error.
+  const entries = checkOnly ? PORTRAIT_MANIFEST.entries : reconciled.entries;
 
-  const generated = checkOnly ? [] : generateEmblems(entries, cardById);
+  if (!checkOnly && reconciled.added.length > 0) {
+    writeManifest(entries);
+  }
+
+  const generated = checkOnly ? [] : generateEmblems(entries, cardByKey);
   const { errors, missing, unknown } = await validate(entries, cards);
 
   const report: PrepareReport = {

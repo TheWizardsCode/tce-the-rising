@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="190"
+ viewBox="0 0 140 190" role="img"
+ aria-label="Roger Casement emblem">
+<defs>
+<linearGradient id="emblem-bg-roger-casement" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#4fa8b0" />
+<stop offset="1" stop-color="#254f53" />
+</linearGradient>
+</defs>
+<rect width="140" height="190" fill="url(#emblem-bg-roger-casement)" />
+<g opacity="0.16"><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(11 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(41 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(71 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(101 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(131 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(161 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(191 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(221 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(251 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(281 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(311 70 95)" /><rect x="68" y="20" width="4" height="60" fill="#f2ecd9" transform="rotate(341 70 95)" /></g>
+<rect x="5" y="5" width="130" height="180" rx="7"
+ fill="none" stroke="#d9c07a" stroke-width="2" />
+<path d="M70 40 L104 56 L104 108 Q104 138 70 152 Q36 138 36 108 L36 56 Z"
+ fill="#254f53" stroke="#d9c07a" stroke-width="2" />
+<text x="70" y="118" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif"
+ font-size="34" font-weight="bold" fill="#f2ecd9">RC</text>
+<path d="M44 158 L70 150 L96 158" fill="none" stroke="#d9c07a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M44 167 L70 159 L96 167" fill="none" stroke="#d9c07a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M44 176 L70 168 L96 176" fill="none" stroke="#d9c07a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

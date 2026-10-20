@@ -443,6 +443,886 @@
       "author": "Russell and Sons",
       "licence": "Public domain",
       "sourceUrl": "https://commons.wikimedia.org/wiki/File:John_Redmond,_circa_1909.jpg"
+    },
+    {
+      "cardId": "richard-de-clare-strongbow",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-richard-de-clare-strongbow.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-de-courcy",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-john-de-courcy.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "cathal-crobhdearg",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-cathal-crobhdearg.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "hugh-de-lacy",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-hugh-de-lacy.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "finghin-mac-carthaigh",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-finghin-mac-carthaigh.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "richard-de-burgh",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-richard-de-burgh.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "edward-bruce",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-edward-bruce.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "james-butler-ormond",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-james-butler-ormond.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "gearaid-mor-fitzgerald",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-gearaid-mor-fitzgerald.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "silken-thomas",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-silken-thomas.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sorley-boy-macdonnell",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-sorley-boy-macdonnell.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "shane-oneill",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-shane-oneill.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "fiach-mchugh-obyrne",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-fiach-mchugh-obyrne.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "hugh-roe-odonnell",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-hugh-roe-odonnell.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "geoffrey-keating",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-geoffrey-keating.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "felim-oneill-kinard",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-felim-oneill-kinard.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "maire-rua-obrien",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-maire-rua-obrien.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "dubhaltach-mac-fhirbhisigh",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-dubhaltach-mac-fhirbhisigh.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "richard-talbot-tyrconnell",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-richard-talbot-tyrconnell.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "daibhidh-o-bruadair",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-daibhidh-o-bruadair.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "turlough-ocarolan",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-turlough-ocarolan.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "aogan-o-rahaille",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-aogan-o-rahaille.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "art-o-laoghaire",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-art-o-laoghaire.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "eibhlin-dubh-ni-chonaill",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-eibhlin-dubh-ni-chonaill.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "brian-merriman",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-brian-merriman.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "father-john-murphy",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-father-john-murphy.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "michael-dwyer",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-michael-dwyer.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "robert-emmet",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-robert-emmet.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "anne-devlin",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-anne-devlin.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "william-smith-obrien",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-william-smith-obrien.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "james-fintan-lalor",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-james-fintan-lalor.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-mitchel",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-john-mitchel.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "margaret-aylward",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-margaret-aylward.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-omahony",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-john-omahony.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "thomas-francis-meagher",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-thomas-francis-meagher.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "jeremiah-odonovan-rossa",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-jeremiah-odonovan-rossa.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-devoy",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-john-devoy.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "fanny-parnell",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-fanny-parnell.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "anna-parnell",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-anna-parnell.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "lady-augusta-gregory",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-lady-augusta-gregory.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "wb-yeats",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-wb-yeats.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "eva-gore-booth",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-eva-gore-booth.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "roger-casement",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-roger-casement.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "james-larkin",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-james-larkin.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "william-de-burgh",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-william-de-burgh.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "king-john",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-king-john.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "maurice-fitzgerald-offaly",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-maurice-fitzgerald-offaly.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-fitzgerald-desmond",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-john-fitzgerald-desmond.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "thomas-de-clare",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-thomas-de-clare.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "raymond-fitzgerald",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-raymond-fitzgerald.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-de-bermingham",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-john-de-bermingham.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "gerald-fitzgerald-desmond",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-gerald-fitzgerald-desmond.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "thomas-butler-7th-ormond",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-thomas-butler-7th-ormond.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "thomas-cromwell",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-thomas-cromwell.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-john-perrot",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-john-perrot.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-henry-sidney",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-henry-sidney.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "robert-devereux-essex",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-robert-devereux-essex.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-henry-docwra",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-henry-docwra.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "james-ussher",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-james-ussher.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "murrough-obrien-inchiquin",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-murrough-obrien-inchiquin.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-james-ware",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-james-ware.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "frederick-schomberg",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-frederick-schomberg.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-william-petty",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-william-petty.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "hugh-boulter",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-hugh-boulter.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "william-king-dublin",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-william-king-dublin.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-beresford",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-john-beresford.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "john-hely-hutchinson",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-john-hely-hutchinson.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "frederick-hervey-bristol",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-frederick-hervey-bristol.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-john-moore",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-john-moore.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "thomas-judkin-fitzgerald",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-thomas-judkin-fitzgerald.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "william-wickham",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-william-wickham.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "henry-charles-sirr",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-henry-charles-sirr.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "earl-clarendon-4th",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-earl-clarendon-4th.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-robert-peel",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-robert-peel.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-george-grey",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-george-grey.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "william-monsell-emly",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-william-monsell-emly.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "william-ewart-gladstone",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-william-ewart-gladstone.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "earl-carlisle-7th",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-earl-carlisle-7th.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "lord-salisbury",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-lord-salisbury.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-william-harcourt",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-william-harcourt.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "duke-devonshire-8th",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-duke-devonshire-8th.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "arthur-balfour",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-arthur-balfour.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "george-wyndham",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-george-wyndham.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "lord-dunraven",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-lord-dunraven.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "augustine-birrell",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-augustine-birrell.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-basil-thomson",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-basil-thomson.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "sir-george-askwith",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-george-askwith.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "james-butler-ormond",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-james-butler-ormond.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
     }
   ]
 }
