@@ -28,7 +28,11 @@ across the same seven era chapters in chronological order — each with a
 **strength** of 1–3 and a documented date range
 inside 1169–1916. Every adversary cites a resolvable source, and a pure
 `validateAdversaries` enforces the 1:1 bijection between adversaries and
-spirits. In play the adversary holds a hand under the same five-card cap,
+spirits. Each adversary is drawn from the occupation's side — Norman and
+English invaders, lords deputy, Cromwellian and Williamite commanders, and the
+Hanoverian and Victorian administrators, churchmen and informers who upheld
+the conquest — so every countered spirit faces the power that opposed it
+rather than a figure who fought alongside it. In play the adversary holds a hand under the same five-card cap,
 draws for free from its own seeded deck, and places by a documented
 deterministic policy. It keeps the win-first rule (it never passes over a
 winning placement, and draws only while no placement can win and a draw is

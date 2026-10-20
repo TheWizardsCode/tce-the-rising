@@ -434,6 +434,21 @@ describe('TheRisingContent — adversary bijection and sources (AC3, AC4)', () =
     }
   });
 
+  it('pairs every adversary with a distinct figure from its counter spirit', () => {
+    const byId = new Map(SPIRITS.map((spirit) => [spirit.id, spirit]));
+    for (const adversary of ADVERSARIES) {
+      const spirit = byId.get(adversary.counterSpiritId)!;
+      expect(spirit, `counter spirit for "${adversary.id}"`).toBeDefined();
+      expect(adversary.id, `"${adversary.id}" must not reuse its spirit's id`).not.toBe(
+        spirit.id,
+      );
+      expect(
+        adversary.name.trim().toLowerCase(),
+        `"${adversary.id}" must not be the same figure as its counter spirit`,
+      ).not.toBe(spirit.name.trim().toLowerCase());
+    }
+  });
+
   it('overlaps each adversary with its canonical counter spirit', () => {
     const byId = new Map(SPIRITS.map((spirit) => [spirit.id, spirit]));
     for (const adversary of ADVERSARIES) {
