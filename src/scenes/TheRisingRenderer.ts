@@ -32,6 +32,28 @@ import {
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
+  BADGE_CENTRE,
+  BADGE_COLOURS,
+  BADGE_NUMERAL_COLOURS,
+  BADGE_NUMERAL_FONT_SIZE,
+  BADGE_RADIUS,
+  CARD_ACCENT_REGION,
+  CARD_ART_REGION,
+  CARD_DATES_FONT_SIZE,
+  CARD_DATES_REGION,
+  CARD_FACE_HEIGHT,
+  CARD_FACE_WIDTH,
+  CARD_NAME_FONT_SIZE,
+  CARD_NAME_REGION,
+  CARD_SUMMARY_FONT_SIZE,
+  CARD_SUMMARY_REGION,
+  artFitScale,
+  regionCentre,
+  toCardRelative,
+  type StrengthValue,
+} from './TheRisingCardFace';
+import { portraitTextureKey } from '../TheRisingPortraits';
+import {
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
   RISING_SLOT_FILL_COLOR,
@@ -57,10 +79,10 @@ export const RISING_FACE_OFF_DIVIDER_COLOR = 0xb9a97f;
 export const RISING_FACE_OFF_BACKDROP_COLOR = 0x0e1320;
 
 /** Width of a rendered spirit card, in logical pixels. */
-export const RISING_CARD_W = 96;
+export const RISING_CARD_W = CARD_FACE_WIDTH;
 
 /** Height of a rendered spirit card, in logical pixels. */
-export const RISING_CARD_H = 130;
+export const RISING_CARD_H = CARD_FACE_HEIGHT;
 
 /** Horizontal gap between spirit cards in a row, in logical pixels. */
 export const RISING_CARD_GAP = 10;
@@ -381,10 +403,13 @@ export class TheRisingRenderer {
   /**
    * Paint a spirit card face as a self-contained container.
    *
-   * The container is positioned by `HandView` (hand) or by the board slot
-   * placement (board); its children are laid out relative to the card centre so
-   * no absolute screen positions are used. A strength band is shown so the
-   * player can judge face-offs.
+   * The face is built from the shared {@link CARD_*_REGION} metrics, in order:
+   * the era accent band, the dedicated portrait art region, the name, the
+   * dates and the summary, with the strength badge stamped in the top-right
+   * corner. The `Strength N` text line is gone — strength now lives in the
+   * badge. The container is positioned by `HandView` (hand) or by the board
+   * slot placement (board), so its children use card-centre-relative
+   * coordinates and no absolute screen positions are used.
    */
   private renderSpiritFace(
     zone: 'hand' | 'board',
@@ -398,62 +423,49 @@ export class TheRisingRenderer {
       Phaser.Geom.Rectangle.Contains,
     );
 
-    const halfH = RISING_CARD_H / 2;
-
     const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, 0x1b2130);
     bg.setStrokeStyle(2, 0x3b455c);
+    bg.setName(`card-face-bg-${spirit.id}`);
     container.add(bg);
 
-    const accent = this.scene.add.rectangle(
-      0,
-      -halfH + 10,
-      RISING_CARD_W - 10,
-      12,
-      RISING_ERA_COLORS[spirit.eraId] ?? FALLBACK_ERA_COLOR,
+    container.add(
+      this.createAccentBand(
+        spirit.id,
+        RISING_ERA_COLORS[spirit.eraId] ?? FALLBACK_ERA_COLOR,
+      ),
     );
-    container.add(accent);
-
-    const name = this.scene.add
-      .text(0, -halfH + 30, spirit.name, {
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#f2ecd9',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(name);
-
-    const strength = this.scene.add
-      .text(0, -halfH + 50, `Strength ${spirit.strength}`, {
-        fontSize: '9px',
-        fontStyle: 'bold',
-        color: '#cfa3f2',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(strength);
-
-    const dates = this.scene.add
-      .text(0, -halfH + 64, spirit.dateRange.label, {
-        fontSize: '9px',
-        color: '#9fb0c8',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(dates);
-
-    const summary = this.scene.add
-      .text(0, halfH - 44, spirit.summary, {
-        fontSize: '8px',
-        color: '#c7cdd8',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(summary);
+    container.add(this.createPortrait(spirit.id, 'spirit'));
+    container.add(
+      this.createFaceText(
+        `card-name-${spirit.id}`,
+        CARD_NAME_REGION,
+        spirit.name,
+        CARD_NAME_FONT_SIZE,
+        '#f2ecd9',
+        true,
+      ),
+    );
+    container.add(
+      this.createFaceText(
+        `card-dates-${spirit.id}`,
+        CARD_DATES_REGION,
+        spirit.dateRange.label,
+        CARD_DATES_FONT_SIZE,
+        '#9fb0c8',
+        false,
+      ),
+    );
+    container.add(
+      this.createFaceText(
+        `card-summary-${spirit.id}`,
+        CARD_SUMMARY_REGION,
+        spirit.summary,
+        CARD_SUMMARY_FONT_SIZE,
+        '#c7cdd8',
+        false,
+      ),
+    );
+    container.add(this.createStrengthBadge(spirit.strength, spirit.id));
 
     return container;
   }
@@ -461,9 +473,10 @@ export class TheRisingRenderer {
   /**
    * Paint an adversary card face as a self-contained container.
    *
-   * Adversary cards share the spirit card's geometry but use a hostile crimson
-   * palette and a strength band, so the player can tell the growing threat
-   * apart from their own spirits at a glance.
+   * The adversary face shares the spirit face's exact layout metrics and the
+   * same strength-badge geometry and colour mapping, but uses the hostile
+   * crimson palette so the player can tell the growing threat apart from their
+   * own spirits at a glance. The `Strength N` text line is gone.
    */
   private renderAdversaryFace(adversary: Adversary): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
@@ -474,64 +487,168 @@ export class TheRisingRenderer {
       Phaser.Geom.Rectangle.Contains,
     );
 
-    const halfH = RISING_CARD_H / 2;
-
     const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, RISING_ADVERSARY_BG);
     bg.setStrokeStyle(2, RISING_ADVERSARY_BORDER);
+    bg.setName(`card-face-bg-${adversary.id}`);
     container.add(bg);
 
-    const accent = this.scene.add.rectangle(
-      0,
-      -halfH + 10,
-      RISING_CARD_W - 10,
-      12,
-      RISING_ADVERSARY_ACCENT,
+    container.add(this.createAccentBand(adversary.id, RISING_ADVERSARY_ACCENT));
+    container.add(this.createPortrait(adversary.id, 'adversary'));
+    container.add(
+      this.createFaceText(
+        `card-name-${adversary.id}`,
+        CARD_NAME_REGION,
+        adversary.name,
+        CARD_NAME_FONT_SIZE,
+        '#f2d9d9',
+        true,
+      ),
     );
-    container.add(accent);
-
-    const name = this.scene.add
-      .text(0, -halfH + 26, adversary.name, {
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#f2d9d9',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(name);
-
-    const strength = this.scene.add
-      .text(0, -halfH + 58, `Strength ${adversary.strength}`, {
-        fontSize: '9px',
-        fontStyle: 'bold',
-        color: '#e0a0a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(strength);
-
-    const dates = this.scene.add
-      .text(0, -halfH + 74, adversary.dateRange.label, {
-        fontSize: '9px',
-        color: '#c8a0a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(dates);
-
-    const summary = this.scene.add
-      .text(0, halfH - 40, adversary.summary, {
-        fontSize: '8px',
-        color: '#d8c7c7',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(summary);
+    container.add(
+      this.createFaceText(
+        `card-dates-${adversary.id}`,
+        CARD_DATES_REGION,
+        adversary.dateRange.label,
+        CARD_DATES_FONT_SIZE,
+        '#c8a0a0',
+        false,
+      ),
+    );
+    container.add(
+      this.createFaceText(
+        `card-summary-${adversary.id}`,
+        CARD_SUMMARY_REGION,
+        adversary.summary,
+        CARD_SUMMARY_FONT_SIZE,
+        '#d8c7c7',
+        false,
+      ),
+    );
+    container.add(this.createStrengthBadge(adversary.strength, adversary.id));
 
     return container;
+  }
+
+  /**
+   * Paint the era/accent band from the shared accent region.
+   *
+   * Named `card-accent-<id>` so tests can locate it, and positioned from
+   * {@link CARD_ACCENT_REGION} so every face shares the band geometry.
+   */
+  private createAccentBand(cardId: string, colour: number): Phaser.GameObjects.Rectangle {
+    const centre = toCardRelative(regionCentre(CARD_ACCENT_REGION));
+    const band = this.scene.add.rectangle(
+      centre.x,
+      centre.y,
+      CARD_ACCENT_REGION.width,
+      CARD_ACCENT_REGION.height,
+      colour,
+    );
+    band.setName(`card-accent-${cardId}`);
+    return band;
+  }
+
+  /**
+   * Paint the card's portrait in the shared art region.
+   *
+   * When the per-card portrait texture has been preloaded (`portrait-<id>`) the
+   * image is scaled fit-inside the 56×76 region, preserving its 140:190
+   * portrait aspect ratio without cropping or stretching. Before the loading
+   * slice preloads the textures (or in an asset-less run) a neutral placeholder
+   * fills the same region, so a face never paints Phaser's `__MISSING` texture.
+   */
+  private createPortrait(
+    cardId: string,
+    side: 'spirit' | 'adversary',
+  ): Phaser.GameObjects.GameObject {
+    const centre = toCardRelative(regionCentre(CARD_ART_REGION));
+    const textureKey = portraitTextureKey(cardId, side);
+
+    if (this.scene.textures.exists(textureKey)) {
+      const image = this.scene.add.image(centre.x, centre.y, textureKey);
+      const frame = this.scene.textures.get(textureKey).get();
+      image.setScale(artFitScale(frame.width, frame.height));
+      image.setName(`card-portrait-${cardId}`);
+      return image;
+    }
+
+    const placeholder = this.scene.add.rectangle(
+      centre.x,
+      centre.y,
+      CARD_ART_REGION.width,
+      CARD_ART_REGION.height,
+      0x2a3242,
+    );
+    placeholder.setStrokeStyle(1, 0x4a5570);
+    placeholder.setName(`card-portrait-${cardId}`);
+    return placeholder;
+  }
+
+  /**
+   * Paint a reflowed text band from a shared region.
+   *
+   * The text is top-centre anchored inside its region and wraps to the region
+   * width, so the name, dates and summary never spill into the art region or
+   * off the card.
+   */
+  private createFaceText(
+    name: string,
+    region: { x: number; y: number; width: number },
+    text: string,
+    fontSize: number,
+    colour: string,
+    bold: boolean,
+  ): Phaser.GameObjects.Text {
+    const label = this.scene.add
+      .text(0, region.y - RISING_CARD_H / 2, text, {
+        fontSize: `${fontSize}px`,
+        fontStyle: bold ? 'bold' : 'normal',
+        color: colour,
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: region.width },
+      })
+      .setOrigin(0.5, 0);
+    label.setName(name);
+    return label;
+  }
+
+  /**
+   * Paint the circular strength badge from the shared badge metrics.
+   *
+   * The badge contains only the numeral (1–3) on a value-specific background
+   * colour shared by both faces. The badge circle and its numeral are named
+   * (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit and browser
+   * tests can locate them.
+   */
+  private createStrengthBadge(
+    strength: StrengthValue,
+    cardId: string,
+  ): Phaser.GameObjects.Container {
+    const centre = toCardRelative(BADGE_CENTRE);
+
+    const badge = this.scene.add.circle(
+      centre.x,
+      centre.y,
+      BADGE_RADIUS,
+      BADGE_COLOURS[strength],
+    );
+    badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    badge.setName(`strength-badge-${cardId}`);
+
+    const numeral = this.scene.add
+      .text(centre.x, centre.y, String(strength), {
+        fontSize: `${BADGE_NUMERAL_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: BADGE_NUMERAL_COLOURS[strength],
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    numeral.setName(`strength-badge-numeral-${cardId}`);
+
+    const group = this.scene.add.container(0, 0, [badge, numeral]);
+    group.setName(`strength-badge-group-${cardId}`);
+    return group;
   }
 
   // ── Refresh ─────────────────────────────────────────────

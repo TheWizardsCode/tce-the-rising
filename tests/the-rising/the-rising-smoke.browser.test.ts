@@ -198,4 +198,102 @@ describe('TheRisingScene smoke', () => {
     expect(scene.boardRenderer.playerVpText.text).toBe('Player VP 7');
     expect(scene.boardRenderer.adversaryVpText.text).toBe('Adversary VP 4');
   });
+
+  /**
+   * RISE-0MVFWZ2E60074QJ6 — the shared card face carries a portrait region and
+   * a named strength badge, and no `Strength N` text line remains.
+   */
+  it('renders the portrait region and the top-right strength badge on a spirit face — no Strength text line', async () => {
+    const scene = await bootScene();
+
+    const spiritId = scene.risingState.hand[0];
+    expect(spiritId).toBeTruthy();
+    const face = scene.boardRenderer.handView
+      .getSprites()
+      .find((sprite) => sprite.name === `hand-spirit-${spiritId}`) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(face).toBeTruthy();
+
+    // Portrait region is present and shows artwork (or its asset-less
+    // placeholder) rather than Phaser's missing-texture marker.
+    const portrait = face!.getByName(`card-portrait-${spiritId}`) as
+      | (Phaser.GameObjects.GameObject & { texture?: Phaser.Textures.Texture })
+      | null;
+    expect(portrait).toBeTruthy();
+    expect(portrait!.visible).toBe(true);
+    if (portrait!.texture) {
+      expect(portrait!.texture.key).not.toBe('__MISSING');
+    }
+
+    // Strength is a named circular badge with a numeral, not a text line.
+    const badgeGroup = face!.getByName(`strength-badge-group-${spiritId}`) as
+      | Phaser.GameObjects.Container
+      | null;
+    expect(badgeGroup).toBeTruthy();
+    const badge = badgeGroup!.getByName(`strength-badge-${spiritId}`) as
+      | Phaser.GameObjects.Arc
+      | null;
+    const numeral = badgeGroup!.getByName(`strength-badge-numeral-${spiritId}`) as
+      | Phaser.GameObjects.Text
+      | null;
+    expect(badge).toBeTruthy();
+    expect(numeral).toBeTruthy();
+    expect(numeral!.text).toMatch(/^[123]$/);
+
+    // Every text object on the face — no lingering `Strength N` line.
+    const texts = face!.list.filter(
+      (child): child is Phaser.GameObjects.Text => child instanceof Phaser.GameObjects.Text,
+    );
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) {
+      expect(text.text).not.toMatch(/^Strength\s+[123]$/);
+    }
+  });
+
+  it('renders the same badge geometry and no Strength text line on an adversary face', async () => {
+    const scene = await bootScene();
+
+    const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
+      player: null,
+      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+    }));
+    const state: RisingState = {
+      ...createInitialState({ seed: 'smoke-badge-adversary' }),
+      board,
+    };
+    scene.risingState = state;
+    scene.boardRenderer.setState(state);
+    scene.boardRenderer.refreshAll();
+
+    const face = scene.boardRenderer.findBoardCard('adversary', 0) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(face).toBeTruthy();
+
+    const portrait = face!.getByName('card-portrait-strongbow') as
+      | (Phaser.GameObjects.GameObject & { texture?: Phaser.Textures.Texture })
+      | null;
+    expect(portrait).toBeTruthy();
+    if (portrait!.texture) {
+      expect(portrait!.texture.key).not.toBe('__MISSING');
+    }
+
+    const badgeGroup = face!.getByName('strength-badge-group-strongbow') as
+      | Phaser.GameObjects.Container
+      | null;
+    expect(badgeGroup).toBeTruthy();
+    const numeral = badgeGroup!.getByName('strength-badge-numeral-strongbow') as
+      | Phaser.GameObjects.Text
+      | null;
+    // Strongbow's authored strength is 2 (src/data/adversaries.json).
+    expect(numeral?.text).toBe('2');
+
+    const texts = face!.list.filter(
+      (child): child is Phaser.GameObjects.Text => child instanceof Phaser.GameObjects.Text,
+    );
+    for (const text of texts) {
+      expect(text.text).not.toMatch(/^Strength\s+[123]$/);
+    }
+  });
 });

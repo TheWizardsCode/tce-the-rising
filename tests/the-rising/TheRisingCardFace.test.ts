@@ -1,0 +1,263 @@
+/**
+ * 1916: The Rising — card-face layout and strength-badge metrics
+ * (RISE-0MVFWZ2E60074QJ6).
+ *
+ * These are behavioural assertions on the pure {@link TheRisingCardFace}
+ * module: the geometry the renderer consumes and the badge colours it paints.
+ * They prove that:
+ *
+ *   - every region lies inside the 96×130 card (AC1);
+ *   - the art region preserves the canonical 140:190 portrait ratio, is the
+ *     dominant element, and never overlaps the accent band or text bands
+ *     (AC1);
+ *   - the strength badge sits in the top-right corner with a shared geometry
+ *     and a distinct, legible (≥4.5:1) colour for each of 1/2/3 (AC2);
+ *   - the fit-inside scaling helper never distorts or crops a portrait (AC1);
+ *   - the text bands are ordered and non-overlapping.
+ *
+ * The rendered `Strength N` text-line removal is a scene behaviour asserted by
+ * `the-rising-smoke.browser.test.ts` (AC6), since it requires a live Phaser
+ * scene rather than a pure-metric assertion.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  BADGE_CENTRE,
+  BADGE_COLOURS,
+  BADGE_NUMERAL_COLOURS,
+  BADGE_RADIUS,
+  CARD_ACCENT_REGION,
+  CARD_ART_REGION,
+  CARD_DATES_REGION,
+  CARD_FACE_HEIGHT,
+  CARD_FACE_WIDTH,
+  CARD_NAME_REGION,
+  CARD_SUMMARY_REGION,
+  PORTRAIT_ASPECT_RATIO,
+  artDisplaySize,
+  artFitScale,
+  preservesPortraitAspect,
+  regionCentre,
+  regionWithinCard,
+  regionsOverlap,
+  toCardRelative,
+  type CardFaceRegion,
+  type StrengthValue,
+} from '../../src/scenes/TheRisingCardFace';
+
+/** The text bands that must never be overlapped by the art region. */
+const TEXT_BANDS: ReadonlyArray<{ name: string; region: CardFaceRegion }> = [
+  { name: 'accent band', region: CARD_ACCENT_REGION },
+  { name: 'name', region: CARD_NAME_REGION },
+  { name: 'dates', region: CARD_DATES_REGION },
+  { name: 'summary', region: CARD_SUMMARY_REGION },
+];
+
+/** Parse a Phaser numeric colour (0xRRGGBB) into an `#rrggbb` string. */
+function hex(colour: number): string {
+  return '#' + colour.toString(16).padStart(6, '0');
+}
+
+/** Relative luminance of a CSS hex colour, per WCAG 2.x. */
+function relativeLuminance(colour: string): number {
+  const value = colour.replace('#', '');
+  const channels = [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16) / 255);
+  const linear = channels.map((channel) =>
+    channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+/** WCAG contrast ratio between two CSS hex colours. */
+function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const lighter = Math.max(la, lb);
+  const darker = Math.min(la, lb);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+describe('Card-face metrics — card and region geometry (AC1)', () => {
+  it('keeps the card size unchanged at 96×130', () => {
+    expect({ width: CARD_FACE_WIDTH, height: CARD_FACE_HEIGHT }).toEqual({
+      width: 96,
+      height: 130,
+    });
+  });
+
+  it('keeps every region fully inside the card bounds', () => {
+    for (const { name, region } of TEXT_BANDS) {
+      expect(regionWithinCard(region), `${name} must stay inside the card`).toBe(true);
+    }
+    expect(regionWithinCard(CARD_ART_REGION)).toBe(true);
+  });
+
+  it('preserves the canonical 140:190 portrait aspect ratio in the art region', () => {
+    expect(CARD_ART_REGION.width / CARD_ART_REGION.height).toBeCloseTo(
+      PORTRAIT_ASPECT_RATIO,
+      9,
+    );
+    expect(preservesPortraitAspect(CARD_ART_REGION.width, CARD_ART_REGION.height)).toBe(true);
+  });
+
+  it('orders the face as accent band, art region, name, dates, summary top to bottom', () => {
+    expect(CARD_ACCENT_REGION.y + CARD_ACCENT_REGION.height).toBeLessThanOrEqual(
+      CARD_ART_REGION.y,
+    );
+    expect(CARD_ART_REGION.y + CARD_ART_REGION.height).toBeLessThanOrEqual(CARD_NAME_REGION.y);
+    expect(CARD_NAME_REGION.y + CARD_NAME_REGION.height).toBeLessThanOrEqual(
+      CARD_DATES_REGION.y,
+    );
+    expect(CARD_DATES_REGION.y + CARD_DATES_REGION.height).toBeLessThanOrEqual(
+      CARD_SUMMARY_REGION.y,
+    );
+  });
+
+  it('never overlaps the art region with the accent band, name, dates or summary', () => {
+    for (const { name, region } of TEXT_BANDS) {
+      expect(regionsOverlap(CARD_ART_REGION, region), `art must not overlap ${name}`).toBe(
+        false,
+      );
+    }
+  });
+
+  it('keeps the text bands mutually non-overlapping', () => {
+    for (let i = 0; i < TEXT_BANDS.length; i += 1) {
+      for (let j = i + 1; j < TEXT_BANDS.length; j += 1) {
+        expect(
+          regionsOverlap(TEXT_BANDS[i].region, TEXT_BANDS[j].region),
+          `${TEXT_BANDS[i].name} must not overlap ${TEXT_BANDS[j].name}`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it('makes the art region the dominant single element of the face', () => {
+    const area = (region: CardFaceRegion) => region.width * region.height;
+    const artArea = area(CARD_ART_REGION);
+    for (const { region } of TEXT_BANDS) {
+      expect(artArea, 'art region must be larger than every text band').toBeGreaterThan(
+        area(region),
+      );
+    }
+    // It occupies at least a third of the card, dominated by the portrait.
+    expect(artArea / (CARD_FACE_WIDTH * CARD_FACE_HEIGHT)).toBeGreaterThanOrEqual(0.3);
+  });
+});
+
+describe('Card-face metrics — strength badge (AC2)', () => {
+  it('places the badge in the top-right corner of the card', () => {
+    expect(BADGE_RADIUS).toBeGreaterThan(0);
+    expect(BADGE_CENTRE.x).toBeGreaterThan(CARD_FACE_WIDTH / 2);
+    expect(BADGE_CENTRE.y).toBeLessThan(CARD_FACE_HEIGHT / 2);
+  });
+
+  it('keeps the whole badge circle inside the card bounds', () => {
+    expect(BADGE_CENTRE.x - BADGE_RADIUS).toBeGreaterThanOrEqual(0);
+    expect(BADGE_CENTRE.y - BADGE_RADIUS).toBeGreaterThanOrEqual(0);
+    expect(BADGE_CENTRE.x + BADGE_RADIUS).toBeLessThanOrEqual(CARD_FACE_WIDTH);
+    expect(BADGE_CENTRE.y + BADGE_RADIUS).toBeLessThanOrEqual(CARD_FACE_HEIGHT);
+  });
+
+  it('keeps the badge clear of the art region so the portrait is never covered', () => {
+    const badgeRegion: CardFaceRegion = {
+      x: BADGE_CENTRE.x - BADGE_RADIUS,
+      y: BADGE_CENTRE.y - BADGE_RADIUS,
+      width: BADGE_RADIUS * 2,
+      height: BADGE_RADIUS * 2,
+    };
+    expect(regionsOverlap(badgeRegion, CARD_ART_REGION)).toBe(false);
+  });
+
+  it('defines a colour mapping for all three strength values, shared by both faces', () => {
+    // One shared module-level mapping: the spirit and adversary renderers both
+    // index BADGE_COLOURS / BADGE_NUMERAL_COLOURS with the same value.
+    for (const strength of [1, 2, 3] as StrengthValue[]) {
+      expect(BADGE_COLOURS[strength]).toBeTypeOf('number');
+      expect(BADGE_NUMERAL_COLOURS[strength]).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
+
+  it('uses a distinct background colour for each strength value', () => {
+    const colours = ([1, 2, 3] as StrengthValue[]).map((strength) => BADGE_COLOURS[strength]);
+    expect(new Set(colours).size).toBe(3);
+  });
+
+  it('keeps the numeral legible with at least a 4.5:1 contrast ratio for every value', () => {
+    for (const strength of [1, 2, 3] as StrengthValue[]) {
+      const ratio = contrastRatio(hex(BADGE_COLOURS[strength]), BADGE_NUMERAL_COLOURS[strength]);
+      expect(ratio, `strength ${strength} numeral contrast`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe('Card-face metrics — coordinate helpers (AC1)', () => {
+  it('converts card-local points to centre-relative coordinates', () => {
+    expect(toCardRelative({ x: 0, y: 0 })).toEqual({
+      x: -CARD_FACE_WIDTH / 2,
+      y: -CARD_FACE_HEIGHT / 2,
+    });
+    expect(toCardRelative({ x: CARD_FACE_WIDTH, y: CARD_FACE_HEIGHT })).toEqual({
+      x: CARD_FACE_WIDTH / 2,
+      y: CARD_FACE_HEIGHT / 2,
+    });
+  });
+
+  it('returns the centre of a region', () => {
+    expect(regionCentre(CARD_ART_REGION)).toEqual({
+      x: CARD_ART_REGION.x + CARD_ART_REGION.width / 2,
+      y: CARD_ART_REGION.y + CARD_ART_REGION.height / 2,
+    });
+  });
+
+  it('centres the art region horizontally on the card', () => {
+    expect(CARD_ART_REGION.x + CARD_ART_REGION.width / 2).toBeCloseTo(CARD_FACE_WIDTH / 2, 9);
+  });
+});
+
+describe('Card-face metrics — fit-inside portrait scaling (AC1)', () => {
+  it('fills the art region for a source matching the 140:190 standard', () => {
+    const displayed = artDisplaySize(140, 190);
+    expect(displayed.width).toBeCloseTo(CARD_ART_REGION.width, 6);
+    expect(displayed.height).toBeCloseTo(CARD_ART_REGION.height, 6);
+  });
+
+  it('scales a larger portrait down without distortion', () => {
+    const scale = artFitScale(280, 380);
+    const displayed = artDisplaySize(280, 380);
+    expect(displayed.width).toBeCloseTo(CARD_ART_REGION.width, 6);
+    expect(displayed.height).toBeCloseTo(CARD_ART_REGION.height, 6);
+    expect(displayed.width / displayed.height).toBeCloseTo(140 / 190, 6);
+    expect(scale).toBeLessThan(1);
+  });
+
+  it('fits a landscape source by width, preserving its own aspect ratio', () => {
+    const displayed = artDisplaySize(200, 100);
+    expect(displayed.width).toBeCloseTo(CARD_ART_REGION.width, 6);
+    expect(displayed.height).toBeLessThan(CARD_ART_REGION.height);
+    expect(displayed.width / displayed.height).toBeCloseTo(2, 6);
+  });
+
+  it('fits a tall source by height, preserving its own aspect ratio', () => {
+    const displayed = artDisplaySize(100, 300);
+    expect(displayed.height).toBeCloseTo(CARD_ART_REGION.height, 6);
+    expect(displayed.width).toBeLessThan(CARD_ART_REGION.width);
+    expect(displayed.width / displayed.height).toBeCloseTo(1 / 3, 6);
+  });
+
+  it('never displays an image larger than the art region in either axis', () => {
+    for (const [w, h] of [
+      [140, 190],
+      [1000, 500],
+      [100, 700],
+      [1, 1],
+    ]) {
+      const displayed = artDisplaySize(w, h);
+      expect(displayed.width).toBeLessThanOrEqual(CARD_ART_REGION.width + 1e-9);
+      expect(displayed.height).toBeLessThanOrEqual(CARD_ART_REGION.height + 1e-9);
+    }
+  });
+
+  it('leaves a zero-sized source untouched rather than dividing by zero', () => {
+    expect(artFitScale(0, 0)).toBe(1);
+  });
+});
