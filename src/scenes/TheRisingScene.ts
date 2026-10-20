@@ -56,6 +56,10 @@ import {
   THERISING_SFX_KEYS,
 } from './TheRisingConstants';
 import {
+  ensurePortraitTextureFallbacks,
+  preloadPortraitAssets,
+} from './TheRisingPortraitAssets';
+import {
   createInitialState,
   type RisingState,
 } from '../TheRisingState';
@@ -144,6 +148,11 @@ export class TheRisingScene extends CardGameScene {
   preload(): void {
     preloadCardAssets(this, RISING_CARD_W, RISING_CARD_H);
 
+    // Load every spirit/adversary portrait from the manifest under its
+    // side-qualified texture key (`portrait-<side>-<cardId>`). The guard in
+    // `create()` covers an asset-less/headless run.
+    preloadPortraitAssets(this, import.meta.env.BASE_URL);
+
     for (const [name, key] of Object.entries(THERISING_SFX_KEYS)) {
       const file = THERISING_AUDIO_FILES[name as keyof typeof THERISING_SFX_KEYS];
       if (!file) continue;
@@ -173,6 +182,11 @@ export class TheRisingScene extends CardGameScene {
     // paints a card back rather than Phaser's `__MISSING` placeholder. This is
     // a no-op once `preload()` loaded the real SVG art.
     ensureCardTextureFallbacks(this, RISING_CARD_W, RISING_CARD_H);
+
+    // Portrait guard: generate a placeholder texture for any portrait key that
+    // did not load (headless/test harness, or a distribution without the
+    // artwork) so no card face paints Phaser's `__MISSING` placeholder.
+    ensurePortraitTextureFallbacks(this);
 
     // Sound system (skipped in replay mode, which renders silently).
     if (!this.replayMode) {

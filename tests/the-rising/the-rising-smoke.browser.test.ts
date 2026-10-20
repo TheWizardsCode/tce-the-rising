@@ -25,6 +25,8 @@ import {
   RISING_CARD_W,
 } from '../../src/scenes/TheRisingRenderer';
 import { BOARD_SLOT_COUNT, createInitialState, type RisingState } from '../../src/TheRisingState';
+import { portraitTextureKey } from '../../src/TheRisingPortraits';
+import { ensurePortraitTextureFallbacks } from '../../src/scenes/TheRisingPortraitAssets';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 
 describe('TheRisingScene smoke', () => {
@@ -51,7 +53,9 @@ describe('TheRisingScene smoke', () => {
       scene: [TheRisingScene],
     });
 
-    await waitForScene(game, THERISING_SCENE_KEY);
+    // The scene preloads the shared deck plus all 132 portrait assets, so
+    // allow generous headroom under headless CI load.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
     expect(scene).toBeTruthy();
     expect(scene.sys.isActive()).toBe(true);
@@ -215,16 +219,17 @@ describe('TheRisingScene smoke', () => {
       | undefined;
     expect(face).toBeTruthy();
 
-    // Portrait region is present and shows artwork (or its asset-less
-    // placeholder) rather than Phaser's missing-texture marker.
+    // Portrait region shows this card's own preloaded texture (or its
+    // asset-less fallback), never Phaser's missing-texture marker.
     const portrait = face!.getByName(`card-portrait-${spiritId}`) as
       | (Phaser.GameObjects.GameObject & { texture?: Phaser.Textures.Texture })
       | null;
     expect(portrait).toBeTruthy();
     expect(portrait!.visible).toBe(true);
-    if (portrait!.texture) {
-      expect(portrait!.texture.key).not.toBe('__MISSING');
-    }
+    const spiritKey = portraitTextureKey(spiritId, 'spirit');
+    expect(scene.textures.exists(spiritKey)).toBe(true);
+    expect(portrait!.texture?.key).toBe(spiritKey);
+    expect(portrait!.texture?.key).not.toBe('__MISSING');
 
     // Strength is a named circular badge with a numeral, not a text line.
     const badgeGroup = face!.getByName(`strength-badge-group-${spiritId}`) as
@@ -275,9 +280,10 @@ describe('TheRisingScene smoke', () => {
       | (Phaser.GameObjects.GameObject & { texture?: Phaser.Textures.Texture })
       | null;
     expect(portrait).toBeTruthy();
-    if (portrait!.texture) {
-      expect(portrait!.texture.key).not.toBe('__MISSING');
-    }
+    const adversaryKey = portraitTextureKey('strongbow', 'adversary');
+    expect(scene.textures.exists(adversaryKey)).toBe(true);
+    expect(portrait!.texture?.key).toBe(adversaryKey);
+    expect(portrait!.texture?.key).not.toBe('__MISSING');
 
     const badgeGroup = face!.getByName('strength-badge-group-strongbow') as
       | Phaser.GameObjects.Container
@@ -295,5 +301,23 @@ describe('TheRisingScene smoke', () => {
     for (const text of texts) {
       expect(text.text).not.toMatch(/^Strength\s+[123]$/);
     }
+  });
+
+  it('guards an asset-less run by generating a placeholder for any missing portrait texture', async () => {
+    const scene = await bootScene();
+
+    // All manifest portrait textures are loaded by the real preload.
+    expect(ensurePortraitTextureFallbacks(scene)).toEqual([]);
+
+    // Simulate a distribution that omitted one portrait: remove its texture
+    // and re-run the guard. It must recreate a real texture (never `__MISSING`).
+    const key = portraitTextureKey('oliver-cromwell', 'adversary');
+    scene.textures.remove(key);
+    expect(scene.textures.exists(key)).toBe(false);
+
+    const created = ensurePortraitTextureFallbacks(scene);
+    expect(created).toContain(key);
+    expect(scene.textures.exists(key)).toBe(true);
+    expect(scene.textures.get(key).key).not.toBe('__MISSING');
   });
 });

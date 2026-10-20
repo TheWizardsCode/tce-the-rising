@@ -104,7 +104,8 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
       scene: [TheRisingScene],
     });
 
-    await waitForScene(game, THERISING_SCENE_KEY);
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
     expect(scene).toBeTruthy();
     return scene;
@@ -393,7 +394,8 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY);
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -947,7 +949,8 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY);
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -1004,7 +1007,8 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY);
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
