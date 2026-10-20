@@ -188,14 +188,25 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 
 ## Assets and attribution
 
-- **Card art** — spirit cards render over the project's canonical card back
-  plus procedurally drawn text labels; the game ships no bespoke card
-  illustrations and no third-party artwork. The card back is preloaded during
-  the scene's `preload()` through the core library's shared card-asset helper
-  (`preloadCardAssets`, at the rising card size), so the draw-deck `PileView`
-  paints the shared card back rather than Phaser's `__MISSING` placeholder; the
-  core `ensureCardTextureFallbacks` helper covers runs where the shared SVGs
-  cannot be fetched.
+- **Card art** — every spirit and adversary card face carries a dedicated
+  140×190 portrait resolved from `src/data/portraits.json`: a sourced
+  public-domain historical likeness, or an original in-house CC0 emblem where
+  no suitable public-domain likeness exists. The artwork is displayed
+  fit-inside the portrait region without cropping or distortion, and each
+  asset's source, author and licence is recorded in
+  [`public/assets/CREDITS.md`](public/assets/CREDITS.md). The card back is
+  preloaded during the scene's `preload()` through the core library's shared
+  card-asset helper (`preloadCardAssets`, at the rising card size), so the
+  draw-deck `PileView` paints the shared card back rather than Phaser's
+  `__MISSING` placeholder; the core `ensureCardTextureFallbacks` and the
+  game's own `ensurePortraitTextureFallbacks` helpers cover runs where the
+  artwork cannot be fetched (headless tests, asset-less distributions).
+- **Card faces and strength badge** — spirit and adversary faces share one
+  layout, top to bottom: an era accent band, the portrait region, the name,
+  the dates and the summary. Strength is shown as a circular badge in the
+  top-right corner containing only the numeral: **1** on green, **2** on
+  amber and **3** on crimson, with a numeral/background contrast of at least
+  4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
   `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
   SFX are copies of the shared default set; the three face-off resolution SFX

@@ -43,8 +43,11 @@ import {
   CARD_DATES_REGION,
   CARD_FACE_HEIGHT,
   CARD_FACE_WIDTH,
+  CARD_DATES_MAX_LINES,
   CARD_NAME_FONT_SIZE,
+  CARD_NAME_MAX_LINES,
   CARD_NAME_REGION,
+  CARD_SUMMARY_MAX_LINES,
   CARD_SUMMARY_FONT_SIZE,
   CARD_SUMMARY_REGION,
   artFitScale,
@@ -103,7 +106,7 @@ export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
 
 const FALLBACK_ERA_COLOR = 0x8899aa;
 
-/** Accent colour of an adversary card's strength band (a hostile crimson). */
+/** Accent colour of an adversary card's era/accent band (a hostile crimson). */
 export const RISING_ADVERSARY_ACCENT = 0x8f3b3b;
 
 /** Background colour of an adversary card face. */
@@ -443,6 +446,7 @@ export class TheRisingRenderer {
         CARD_NAME_FONT_SIZE,
         '#f2ecd9',
         true,
+        CARD_NAME_MAX_LINES,
       ),
     );
     container.add(
@@ -453,6 +457,7 @@ export class TheRisingRenderer {
         CARD_DATES_FONT_SIZE,
         '#9fb0c8',
         false,
+        CARD_DATES_MAX_LINES,
       ),
     );
     container.add(
@@ -463,6 +468,7 @@ export class TheRisingRenderer {
         CARD_SUMMARY_FONT_SIZE,
         '#c7cdd8',
         false,
+        CARD_SUMMARY_MAX_LINES,
       ),
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id));
@@ -502,6 +508,7 @@ export class TheRisingRenderer {
         CARD_NAME_FONT_SIZE,
         '#f2d9d9',
         true,
+        CARD_NAME_MAX_LINES,
       ),
     );
     container.add(
@@ -512,6 +519,7 @@ export class TheRisingRenderer {
         CARD_DATES_FONT_SIZE,
         '#c8a0a0',
         false,
+        CARD_DATES_MAX_LINES,
       ),
     );
     container.add(
@@ -522,6 +530,7 @@ export class TheRisingRenderer {
         CARD_SUMMARY_FONT_SIZE,
         '#d8c7c7',
         false,
+        CARD_SUMMARY_MAX_LINES,
       ),
     );
     container.add(this.createStrengthBadge(adversary.strength, adversary.id));
@@ -598,6 +607,7 @@ export class TheRisingRenderer {
     fontSize: number,
     colour: string,
     bold: boolean,
+    maxLines: number,
   ): Phaser.GameObjects.Text {
     const label = this.scene.add
       .text(0, region.y - RISING_CARD_H / 2, text, {
@@ -607,6 +617,7 @@ export class TheRisingRenderer {
         fontFamily: FONT_FAMILY,
         align: 'center',
         wordWrap: { width: region.width },
+        maxLines,
       })
       .setOrigin(0.5, 0);
     label.setName(name);

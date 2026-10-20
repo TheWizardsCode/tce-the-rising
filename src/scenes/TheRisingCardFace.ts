@@ -60,19 +60,21 @@ export const CARD_ACCENT_REGION: CardFaceRegion = { x: 5, y: 4, width: 86, heigh
 /**
  * The dedicated portrait region — the dominant element of the face.
  *
- * 56 × 76 is exactly 140:190 (14:19 at 4×), and the region sits fully inside
- * the card, clear of the accent band above and the text bands below.
+ * 42 × 57 is exactly 140:190 (14:19 at 3×), and the region sits fully inside
+ * the card, clear of the accent band above and the text bands below. It is
+ * sized so the reflowed name, dates and summary still fit inside the card
+ * without clipping at the smallest supported card size.
  */
-export const CARD_ART_REGION: CardFaceRegion = { x: 20, y: 20, width: 56, height: 76 };
+export const CARD_ART_REGION: CardFaceRegion = { x: 27, y: 16, width: 42, height: 57 };
 
 /** The figure-name band, immediately below the art region. */
-export const CARD_NAME_REGION: CardFaceRegion = { x: 4, y: 97, width: 88, height: 11 };
+export const CARD_NAME_REGION: CardFaceRegion = { x: 4, y: 74, width: 88, height: 21 };
 
 /** The dates band, immediately below the name. */
-export const CARD_DATES_REGION: CardFaceRegion = { x: 4, y: 108, width: 88, height: 7 };
+export const CARD_DATES_REGION: CardFaceRegion = { x: 4, y: 96, width: 88, height: 8 };
 
 /** The summary band, filling the remaining space to the bottom inset. */
-export const CARD_SUMMARY_REGION: CardFaceRegion = { x: 4, y: 115, width: 88, height: 13 };
+export const CARD_SUMMARY_REGION: CardFaceRegion = { x: 4, y: 104, width: 88, height: 19 };
 
 /** Radius of the circular strength badge, in card-local pixels. */
 export const BADGE_RADIUS = 9;
@@ -117,11 +119,20 @@ export const BADGE_NUMERAL_COLOURS: Readonly<Record<StrengthValue, string>> = {
 /** Font size (px) of the figure name on the face. */
 export const CARD_NAME_FONT_SIZE = 9;
 
+/** Maximum rendered lines for the figure name (long names wrap, then clamp). */
+export const CARD_NAME_MAX_LINES = 2;
+
 /** Font size (px) of the dates on the face. */
 export const CARD_DATES_FONT_SIZE = 7;
 
+/** Maximum rendered lines for the dates (a single dated range). */
+export const CARD_DATES_MAX_LINES = 1;
+
 /** Font size (px) of the summary on the face. */
-export const CARD_SUMMARY_FONT_SIZE = 7;
+export const CARD_SUMMARY_FONT_SIZE = 8;
+
+/** Maximum rendered lines for the summary (keeps it inside the card). */
+export const CARD_SUMMARY_MAX_LINES = 2;
 
 /** Font size (px) of the badge numeral. */
 export const BADGE_NUMERAL_FONT_SIZE = 11;

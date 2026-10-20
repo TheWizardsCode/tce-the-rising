@@ -320,4 +320,106 @@ describe('TheRisingScene smoke', () => {
     expect(scene.textures.exists(key)).toBe(true);
     expect(scene.textures.get(key).key).not.toBe('__MISSING');
   });
+
+  /**
+   * RISE-0MVFXTLVA0085W9Q AC6 — visual verification at card size.
+   *
+   * The face's rendered content must stay entirely inside the 96×130 card
+   * (no clipped pixels) and the portrait must be displayed at the canonical
+   * 140:190 ratio (within 1%), i.e. never distorted.
+   */
+  it('keeps every rendered face element inside the 96×130 card with an undistorted portrait', async () => {
+    const scene = await bootScene();
+
+    // A spirit face from the opening hand.
+    const spiritId = scene.risingState.hand[0];
+    const spiritFace = scene.boardRenderer.handView
+      .getSprites()
+      .find((sprite) => sprite.name === `hand-spirit-${spiritId}`) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(spiritFace).toBeTruthy();
+    assertFaceWithinCard(spiritFace!);
+    assertPortraitAspect(spiritFace!, spiritId, 'spirit');
+
+    // An adversary face on the board.
+    const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
+      player: null,
+      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+    }));
+    const state: RisingState = {
+      ...createInitialState({ seed: 'smoke-legibility' }),
+      board,
+    };
+    scene.risingState = state;
+    scene.boardRenderer.setState(state);
+    scene.boardRenderer.refreshAll();
+
+    const adversaryFace = scene.boardRenderer.findBoardCard('adversary', 0) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(adversaryFace).toBeTruthy();
+    assertFaceWithinCard(adversaryFace!);
+    assertPortraitAspect(adversaryFace!, 'strongbow', 'adversary');
+  });
 });
+
+/** Collect the leaf display objects of a card-face container (recursing into groups). */
+function leafObjects(
+  container: Phaser.GameObjects.Container,
+): Phaser.GameObjects.GameObject[] {
+  const out: Phaser.GameObjects.GameObject[] = [];
+  for (const child of container.list) {
+    if (child instanceof Phaser.GameObjects.Container) {
+      out.push(...leafObjects(child));
+    } else {
+      out.push(child);
+    }
+  }
+  return out;
+}
+
+/** Assert every rendered leaf of a face stays inside its 96×130 card bounds. */
+function assertFaceWithinCard(face: Phaser.GameObjects.Container): void {
+  const card = new Phaser.Geom.Rectangle(
+    face.x - RISING_CARD_W / 2,
+    face.y - RISING_CARD_H / 2,
+    RISING_CARD_W,
+    RISING_CARD_H,
+  );
+  // Allow a 1.5 px tolerance for anti-aliased glyph edges on the border.
+  const tolerance = 1.5;
+  for (const leaf of leafObjects(face)) {
+    const bounds = (
+      leaf as Phaser.GameObjects.GameObject & { getBounds?: () => Phaser.Geom.Rectangle }
+    ).getBounds?.();
+    if (!bounds) continue;
+    const label = `${leaf.type}:${leaf.name}`;
+    expect(bounds.left, `${label} clipped left`).toBeGreaterThanOrEqual(card.left - tolerance);
+    expect(bounds.top, `${label} clipped top`).toBeGreaterThanOrEqual(card.top - tolerance);
+    expect(bounds.right, `${label} clipped right`).toBeLessThanOrEqual(card.right + tolerance);
+    expect(bounds.bottom, `${label} clipped bottom`).toBeLessThanOrEqual(card.bottom + tolerance);
+  }
+}
+
+/** Assert a face's portrait is displayed at the canonical 140:190 ratio (1% tolerance). */
+function assertPortraitAspect(
+  face: Phaser.GameObjects.Container,
+  cardId: string,
+  side: 'spirit' | 'adversary',
+): void {
+  const portrait = face.getByName(`card-portrait-${cardId}`) as
+    | (Phaser.GameObjects.GameObject & {
+        displayWidth?: number;
+        displayHeight?: number;
+        texture?: Phaser.Textures.Texture;
+      })
+    | null;
+  expect(portrait).toBeTruthy();
+  expect(portrait!.displayWidth).toBeGreaterThan(0);
+  expect(portrait!.displayHeight).toBeGreaterThan(0);
+  const ratio = portrait!.displayWidth! / portrait!.displayHeight!;
+  expect(Math.abs(ratio - 140 / 190) / (140 / 190)).toBeLessThanOrEqual(0.01);
+  // The face really is the expected side's art (guard against a shared key).
+  expect(portrait!.texture?.key).toBe(portraitTextureKey(cardId, side));
+}
