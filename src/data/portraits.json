@@ -1,0 +1,448 @@
+{
+  "standard": {
+    "width": 140,
+    "height": 190
+  },
+  "entries": [
+    {
+      "cardId": "diarmait-mac-murchada",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-diarmait-mac-murchada.png",
+      "source": "Wikimedia Commons (after Richard Caton Woodville Jr.)",
+      "author": "Richard Caton Woodville Jr.",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Richard_Caton_Woodville_junior_-_King_Dermot_carries_of_Devorgil.jpg"
+    },
+    {
+      "cardId": "ruaidri-ua-conchobair",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-ruaidri-ua-conchobair.png",
+      "source": "Wikimedia Commons (photograph of a stone carving)",
+      "author": "ClintMalpaso",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Rory_O%27Connor_Stone_Carving.jpg"
+    },
+    {
+      "cardId": "aoife-mac-murrough",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-aoife-mac-murrough.png",
+      "source": "Wikimedia Commons (after Daniel Maclise)",
+      "author": "Daniel Maclise",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Marriage_of_strongbow_and_aoife_(cropped).png"
+    },
+    {
+      "cardId": "art-macmurrough-kavanagh",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-art-macmurrough-kavanagh.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "grace-omalley",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-grace-omalley.png",
+      "source": "Anthologia Hibernica via Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Grace_O%27Malley_-_Anthologia_Hibernica_-_crop.jpg"
+    },
+    {
+      "cardId": "hugh-oneill",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-hugh-oneill.png",
+      "source": "Wikimedia Commons",
+      "author": "Anonymous",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Hugh_O%27Neill,_1608.jpg"
+    },
+    {
+      "cardId": "rory-odonnell",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-rory-odonnell.png",
+      "source": "Wikimedia Commons (attributed to Giovanni Battista Ricci)",
+      "author": "Giovanni Battista Ricci",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Rory_O%27Donnell,_Earl_of_Tyrconnell.png"
+    },
+    {
+      "cardId": "owen-roe-oneill",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-owen-roe-oneill.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown (Van Brugens)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Owen_Roe_O%27Neill.JPG"
+    },
+    {
+      "cardId": "patrick-sarsfield",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-patrick-sarsfield.png",
+      "source": "Wikimedia Commons",
+      "author": "Unidentified painter",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Patrick_Sarsfield,_Earl_of_Lucan.jpg"
+    },
+    {
+      "cardId": "jonathan-swift",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-jonathan-swift.png",
+      "source": "Wikimedia Commons",
+      "author": "Charles Jervas",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Jonathan_Swift_by_Charles_Jervas.jpg"
+    },
+    {
+      "cardId": "lord-edward-fitzgerald",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-lord-edward-fitzgerald.png",
+      "source": "Wikimedia Commons",
+      "author": "Hugh Douglas Hamilton",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Edward-Fitzgerlad-portrait.jpg"
+    },
+    {
+      "cardId": "wolfe-tone",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-wolfe-tone.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Wolfe_Tone.jpg"
+    },
+    {
+      "cardId": "daniel-oconnell",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-daniel-oconnell.png",
+      "source": "Wikimedia Commons (after Bernard Mulrenin)",
+      "author": "Bernard Mulrenin",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Daniel_O%27Connell.png"
+    },
+    {
+      "cardId": "asenath-nicholson",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-asenath-nicholson.png",
+      "source": "Wikimedia Commons",
+      "author": "Anna Maria Howitt",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Asenath_Nicholson_(cropped).jpg"
+    },
+    {
+      "cardId": "thomas-davis",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-thomas-davis.png",
+      "source": "Wikimedia Commons",
+      "author": "Not identified",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Thomas_Davis_Young_Irelander.JPG"
+    },
+    {
+      "cardId": "james-stephens",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-james-stephens.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:James_Stephens_Fenian.jpg"
+    },
+    {
+      "cardId": "michael-davitt",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-michael-davitt.png",
+      "source": "Wikimedia Commons (Charlie Farr, restored)",
+      "author": "Charlie Farr",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Michael_Davitt_(Charlie_Farr)_restored.png"
+    },
+    {
+      "cardId": "charles-stewart-parnell",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-charles-stewart-parnell.png",
+      "source": "Brady-Handy Collection via Wikimedia Commons",
+      "author": "Mathew Brady / Levin Corbin Handy",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Charles_Stewart_Parnell_-_Brady-Handy.jpg"
+    },
+    {
+      "cardId": "maud-gonne",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-maud-gonne.png",
+      "source": "Library of Congress via Wikimedia Commons",
+      "author": "Library of Congress, Prints and Photographs Division",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Maud_Gonne,_1901_(cropped).jpg"
+    },
+    {
+      "cardId": "james-connolly",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-james-connolly.png",
+      "source": "Wikimedia Commons",
+      "author": "David Granville",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:James_Connolly2.jpg"
+    },
+    {
+      "cardId": "constance-markievicz",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-constance-markievicz.png",
+      "source": "Wikimedia Commons (Keogh Brothers Ltd.)",
+      "author": "Keogh Brothers Ltd.",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Countess_Constance_Markiewicz-1.1.2_(cropped).jpg"
+    },
+    {
+      "cardId": "patrick-pearse",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-patrick-pearse.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Patrick_Pearse_cph.3b15294.jpg"
+    },
+    {
+      "cardId": "henry-ii",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-henry-ii.png",
+      "source": "British Library (Royal MS 13 B VIII) via Wikimedia Commons",
+      "author": "Gerald of Wales",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Henry_II_Illumination.jpg"
+    },
+    {
+      "cardId": "strongbow",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-strongbow.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "william-marshal",
+      "side": "adversary",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/adversary-william-marshal.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/rgardler/tce-the-rising"
+    },
+    {
+      "cardId": "richard-ii",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-richard-ii.png",
+      "source": "Westminster Abbey via Wikimedia Commons",
+      "author": "Anonymous (possibly André Beauneveu)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:The_Westminster_Portrait_of_Richard_II_of_England_(1390s).jpg"
+    },
+    {
+      "cardId": "sir-richard-bingham",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-richard-bingham.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:SirRichardBingham.jpg"
+    },
+    {
+      "cardId": "charles-blount-mountjoy",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-charles-blount-mountjoy.png",
+      "source": "Wikimedia Commons (after Paul van Somer I)",
+      "author": "Valentine Green (after Paul van Somer I)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Print_of_Charles_Blount,_8th_Baron_Mountjoy.jpg"
+    },
+    {
+      "cardId": "arthur-chichester",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-arthur-chichester.png",
+      "source": "Belfast Harbour Commissioners via Wikimedia Commons",
+      "author": "Anglo/Irish School",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:ArthurChichester_BaronChichesterOfBelfast_Belfast_Harbour_Commissioners.jpg"
+    },
+    {
+      "cardId": "oliver-cromwell",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-oliver-cromwell.png",
+      "source": "Wikimedia Commons (after Samuel Cooper)",
+      "author": "After Samuel Cooper",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Oliver_Cromwell_by_Samuel_Cooper.jpg"
+    },
+    {
+      "cardId": "william-iii",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-william-iii.png",
+      "source": "Wikimedia Commons",
+      "author": "Godfrey Kneller",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:King_William_III_of_England,_(1650-1702).jpg"
+    },
+    {
+      "cardId": "robert-walpole",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-robert-walpole.png",
+      "source": "Wikimedia Commons (studio of Jean-Baptiste van Loo)",
+      "author": "Studio of Jean-Baptiste van Loo",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Robert-Walpole-1st-Earl-of-Orford.jpg"
+    },
+    {
+      "cardId": "charles-cornwallis",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-charles-cornwallis.png",
+      "source": "Wikimedia Commons",
+      "author": "Thomas Gainsborough",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Charles_Cornwallis,_1st_Marquess_Cornwallis.png"
+    },
+    {
+      "cardId": "gerard-lake",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-gerard-lake.png",
+      "source": "Wikimedia Commons",
+      "author": "Attributed to George Place",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gerard_Lake.jpg"
+    },
+    {
+      "cardId": "duke-of-wellington",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-duke-of-wellington.png",
+      "source": "Wikimedia Commons",
+      "author": "Thomas Lawrence",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_Arthur_Wellesley,_1st_Duke_of_Wellington.jpg"
+    },
+    {
+      "cardId": "charles-trevelyan",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-charles-trevelyan.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Charles_Edward_Trevelyan.jpg"
+    },
+    {
+      "cardId": "lord-john-russell",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-lord-john-russell.png",
+      "source": "Wikimedia Commons (Elliott & Fry)",
+      "author": "Elliott & Fry",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:John_Russell,_1st_Earl_Russell_circa_1867.jpg"
+    },
+    {
+      "cardId": "archbishop-cullen",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-archbishop-cullen.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown 19th-century British portrait painter",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cardinal_Paul_Cullen_archbishop_of_Dublin.jpg"
+    },
+    {
+      "cardId": "lord-clanricarde",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-lord-clanricarde.png",
+      "source": "Vanity Fair via Wikimedia Commons",
+      "author": "Leslie Ward",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Marquess_of_Clanricarde_24_May_1900.JPG"
+    },
+    {
+      "cardId": "timothy-healy",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-timothy-healy.png",
+      "source": "Bain News Service via Wikimedia Commons",
+      "author": "Bain News Service",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Tim_Healy_circa_1915.png"
+    },
+    {
+      "cardId": "edward-carson",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-edward-carson.png",
+      "source": "Wikimedia Commons (J. Beagles & Co.)",
+      "author": "J. Beagles & Co., Ltd.",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_Edward_Carson,_bw_photo_portrait_seated_(cropped)(2).jpg"
+    },
+    {
+      "cardId": "william-martin-murphy",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-william-martin-murphy.png",
+      "source": "Wikimedia Commons",
+      "author": "William Orpen",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:William_Martin_Murphy_Oil_Painting_by_William_Orpen.jpg"
+    },
+    {
+      "cardId": "general-john-maxwell",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-general-john-maxwell.png",
+      "source": "National Library of Ireland via Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:General_Sir_John_Maxwell_1916.jpg"
+    },
+    {
+      "cardId": "john-redmond",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-john-redmond.png",
+      "source": "Wikimedia Commons (Russell and Sons)",
+      "author": "Russell and Sons",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:John_Redmond,_circa_1909.jpg"
+    }
+  ]
+}
