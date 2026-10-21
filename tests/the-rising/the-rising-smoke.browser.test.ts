@@ -21,9 +21,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import {
+  TheRisingRenderer,
   RISING_CARD_H,
   RISING_CARD_W,
 } from '../../src/scenes/TheRisingRenderer';
+import { resetRevealAdversaryHandToolState } from '../../src/scenes/debug/revealAdversaryTool';
 import { BOARD_SLOT_COUNT, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { portraitTextureKey } from '../../src/TheRisingPortraits';
 import { ensurePortraitTextureFallbacks } from '../../src/scenes/TheRisingPortraitAssets';
@@ -185,6 +187,116 @@ describe('TheRisingScene smoke', () => {
     expect(Number.isFinite(first!.x)).toBe(true);
     expect(Number.isFinite(first!.y)).toBe(true);
     expect(scene.boardRenderer.findBoardCard('adversary', 1)).toBeUndefined();
+  });
+
+  /**
+   * RISE-0MVCFSM9B0019M8L AC1 — the adversary's hand is hidden information:
+   * by default every slot renders the shared `card_back` texture and no face
+   * text (name / strength / dates / summary) is painted.
+   */
+  it('renders the adversary hand face-down by default — card backs, no face text', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const hand = scene.risingState.adversaryHand;
+    expect(hand.length).toBeGreaterThan(0);
+
+    expect(renderer.adversaryFacesHidden).toBe(true);
+    const cards = renderer.adversaryHandView.getCards() as unknown as { id: string }[];
+    const sprites = renderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(sprites).toHaveLength(cards.length);
+
+    cards.forEach((card, index) => {
+      const sprite = sprites[index];
+      expect(sprite.name).toBe(`adversary-${card.id}`);
+      const back = sprite.getByName(`adversary-card-back-${card.id}`) as
+        | Phaser.GameObjects.Image
+        | null;
+      expect(back).toBeTruthy();
+      expect(back!.texture.key).toBe('card_back');
+      expect(back!.texture.key).not.toBe('__MISSING');
+      // No adversary face text may leak onto the back.
+      const texts = sprite.list.filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text,
+      );
+      expect(texts).toEqual([]);
+    });
+  });
+
+  /**
+   * RISE-0MVCFSM9B0019M8L AC2 — board placements keep their full face even
+   * while the hand is hidden, and the dev toggle flips the hand to face-up and
+   * back instantly without touching board or HUD presentation.
+   */
+  it('reveals the adversary hand via the renderer and never hides board placements', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
+      player: null,
+      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+    }));
+    const state: RisingState = {
+      ...createInitialState({ seed: 'smoke-reveal-hand' }),
+      board,
+    };
+    scene.risingState = state;
+    renderer.setState(state);
+    renderer.refreshAll();
+
+    const adversaryId = (renderer.adversaryHandView.getCards() as unknown as { id: string }[])[0]
+      .id;
+    expect(adversaryId).toBeTruthy();
+    const hiddenSprites = renderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(hiddenSprites[0].getByName(`adversary-card-back-${adversaryId}`)).toBeTruthy();
+
+    // Board placements stay revealed even while the hand is face-down.
+    const boardFace = renderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
+    expect(boardFace.getByName('card-name-strongbow')).toBeTruthy();
+
+    // Flip to face-up: the hand shows the full face, the board stays revealed.
+    renderer.setAdversaryFacesHidden(false);
+    expect(renderer.adversaryFacesHidden).toBe(false);
+    const revealedSprites = renderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    const revealed = revealedSprites[0];
+    expect(revealed.getByName(`adversary-card-back-${adversaryId}`)).toBeNull();
+    expect(revealed.getByName(`card-name-${adversaryId}`)).toBeTruthy();
+    expect(revealed.getByName(`card-dates-${adversaryId}`)).toBeTruthy();
+    expect(revealed.getByName(`card-summary-${adversaryId}`)).toBeTruthy();
+    expect(revealed.getByName(`strength-badge-group-${adversaryId}`)).toBeTruthy();
+
+    const boardAfter = renderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
+    expect(boardAfter.getByName('card-name-strongbow')).toBeTruthy();
+
+    // Flip back to face-down; the hand returns to card backs instantly.
+    renderer.setAdversaryFacesHidden(true);
+    expect(renderer.adversaryFacesHidden).toBe(true);
+    const hiddenAgain = renderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(hiddenAgain[0].getByName(`adversary-card-back-${adversaryId}`)).toBeTruthy();
+  });
+
+  /**
+   * RISE-0MVCFSM9B0019M8L AC4 — the reveal state is session-only: a fresh
+   * renderer (a fresh session) always starts face-down and the session-scoped
+   * tool state resets to hidden.
+   */
+  it('starts every fresh session face-down and resets the session-scoped reveal state', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    renderer.setAdversaryFacesHidden(false);
+    expect(renderer.adversaryFacesHidden).toBe(false);
+    expect(resetRevealAdversaryHandToolState).toBeTypeOf('function');
+
+    // A fresh session rebuilds the renderer: it must default to face-down.
+    resetRevealAdversaryHandToolState();
+    const fresh = new TheRisingRenderer(scene, scene.risingState, scene.risingLayout);
+    expect(fresh.adversaryFacesHidden).toBe(true);
+    const freshCards = fresh.adversaryHandView.getCards() as unknown as { id: string }[];
+    const freshSprites = fresh.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(freshCards.length).toBeGreaterThan(0);
+    expect(freshSprites[0].getByName(`adversary-card-back-${freshCards[0].id}`)).toBeTruthy();
+    fresh.destroy();
   });
 
   it('repaints both victory-point HUD totals from the live state', async () => {

@@ -1247,4 +1247,116 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
     expect(scene.gameOverOverlay?.visible).toBe(true);
   });
+
+  /**
+   * RISE-0MVCFSM9B0019M8L AC3/AC4 — the dev-only "Reveal AI Cards" Debug
+   * Tools entry flips the adversary hand face-up and back live, the custom
+   * list keeps the four engine defaults, and the reveal state is never
+   * persisted.
+   */
+  it('Debug Tools — Reveal AI Cards flips the hidden adversary hand end-to-end and is never persisted', async () => {
+    const scene = await bootScene();
+    const panel = (scene as unknown as {
+      settingsPanel: {
+        open: () => void;
+        close: () => void;
+        container: Phaser.GameObjects.Container;
+      };
+    }).settingsPanel;
+    expect(panel).toBeTruthy();
+
+    // Watch storage from here on: the reveal toggle must never persist state.
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+
+    panel.open();
+    const panelTexts = () => findPanelTextObjects(panel.container);
+
+    // The custom dev list re-includes the four engine defaults plus the toggle
+    // (supplying a list replaces the engine defaults).
+    for (const label of [
+      'Export Session',
+      'State Inspector',
+      'Game Events',
+      'AI Decisions',
+      'Reveal AI Cards',
+    ]) {
+      expect(panelTexts().some((text) => text.text === label), label).toBe(true);
+    }
+
+    const description = () =>
+      panelTexts().find((text) => text.text.startsWith('AI cards:'))?.text;
+    const waitForDescription = async (expected: string): Promise<void> => {
+      // The live description poll runs on the Phaser clock, so poll up to a
+      // generous headroom instead of a fixed sleep (host-load sensitive).
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        if (description() === expected) return;
+        await waitMs(100);
+      }
+      expect(description(), `description to become '${expected}'`).toBe(expected);
+    };
+    expect(description()).toBe('AI cards: hidden');
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(true);
+
+    // Activate the entry through the real panel label handler.
+    const title = panelTexts().find((text) => text.text === 'Reveal AI Cards')!;
+    title.emit('pointerdown');
+
+    // The flip is immediate (no restart, no scene reload).
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(false);
+    const handCards = scene.boardRenderer.adversaryHandView.getCards() as unknown as {
+      id: string;
+    }[];
+    const revealed = scene.boardRenderer.adversaryHandView.getSprites()[0] as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(revealed).toBeTruthy();
+    expect(revealed!.getByName(`card-name-${handCards[0].id}`)).toBeTruthy();
+    expect(revealed!.getByName(`adversary-card-back-${handCards[0].id}`)).toBeNull();
+    await waitForDescription('AI cards: revealed');
+
+    // A second activation hides the hand again, immediately and live.
+    title.emit('pointerdown');
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(true);
+    await waitForDescription('AI cards: hidden');
+
+    // A fresh session (the Resume/rebuild path) returns to face-down even
+    // after the hand was revealed.
+    title.emit('pointerdown');
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(false);
+    (scene as unknown as { startSession: (state: RisingState) => void }).startSession(
+      scene.risingState,
+    );
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(true);
+    // The live description follows the session-scoped reset within the poll.
+    await waitForDescription('AI cards: hidden');
+
+    // No reveal state was ever written to browser storage.
+    const revealWrites = setItemSpy.mock.calls.filter(([key]) =>
+      /reveal|adversary/i.test(String(key)),
+    );
+    expect(revealWrites).toEqual([]);
+    setItemSpy.mockRestore();
+    panel.close();
+  });
 });
+
+/** Sleep helper (browser-suite local; `sleep` is scoped to an earlier describe). */
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Recursively collect every text object inside a Settings panel container. */
+function findPanelTextObjects(
+  container: Phaser.GameObjects.Container,
+): Phaser.GameObjects.Text[] {
+  const out: Phaser.GameObjects.Text[] = [];
+  const visit = (node: Phaser.GameObjects.Container): void => {
+    for (const child of node.list) {
+      if (child instanceof Phaser.GameObjects.Text) out.push(child);
+      else if (child instanceof Phaser.GameObjects.Container) visit(child);
+    }
+  };
+  visit(container);
+  return out;
+}

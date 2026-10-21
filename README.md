@@ -32,11 +32,15 @@ spirits. Each adversary is drawn from the occupation's side — Norman and
 English invaders, lords deputy, Cromwellian and Williamite commanders, and the
 Hanoverian and Victorian administrators, churchmen and informers who upheld
 the conquest — so every countered spirit faces the power that opposed it
-rather than a figure who fought alongside it. In play the adversary holds a hand under the same five-card cap,
-draws for free from its own seeded deck, and places by a documented
-deterministic policy. It keeps the win-first rule (it never passes over a
-winning placement, and draws only while no placement can win and a draw is
-legal), and inside that rule it reads the five slots as a timeline running
+rather than a figure who fought alongside it. In play the adversary holds a
+hand under the same five-card cap, draws for free from its own seeded deck,
+and places by a documented deterministic policy. Its hand is **hidden
+information**: held cards render face-down (the shared card back) and are
+revealed only once played to the shared board. Dev builds add a session-only
+"Reveal AI Cards" entry to the Settings panel's Debug Tools section so the
+hand can be inspected while debugging; production builds omit it. It keeps
+the win-first rule (it never passes over a winning placement, and draws only
+while no placement can win and a draw is legal), and inside that rule it reads the five slots as a timeline running
 from the current Rising Clock year to 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
 (so its +1 chronological bonus is not thrown away), and it treats blocking as a

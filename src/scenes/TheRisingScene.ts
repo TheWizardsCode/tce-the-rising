@@ -71,6 +71,10 @@ import {
   requestRisingClear,
 } from '../TheRisingSaveLoad';
 import { buildRisingHelpSections } from '../TheRisingHelpContent';
+import {
+  buildTheRisingDebugTools,
+  resetRevealAdversaryHandToolState,
+} from './debug/revealAdversaryTool';
 
 /** The scene key used to register and start {@link TheRisingScene}. */
 export const THERISING_SCENE_KEY = 'TheRisingScene';
@@ -227,7 +231,13 @@ export class TheRisingScene extends CardGameScene {
     // never drifts from the rules constants (AC6).
     if (!this.replayMode) {
       this.initHelpPanel(buildRisingHelpSections());
-      this.initSettingsPanel(undefined, undefined, false);
+      // Dev-only Debug Tools (RISE-0MVCFSM9B0019M8L): supplying a custom list
+      // replaces the engine defaults, so the list re-includes the four engine
+      // creators plus the game-side "Reveal AI Cards" toggle. Gated on
+      // `import.meta.env.DEV` so the whole list — and this branch — is
+      // tree-shaken from production bundles.
+      const debugTools = import.meta.env.DEV ? buildTheRisingDebugTools() : [];
+      this.initSettingsPanel(undefined, undefined, false, undefined, debugTools);
     }
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
@@ -262,6 +272,10 @@ export class TheRisingScene extends CardGameScene {
       this.transcriptRecorder.attachAutoSave(this.transcriptStore);
     }
 
+    // A new session always starts with the adversary hand hidden: reset the
+    // session-scoped reveal toggle so a fresh/resumed session cannot inherit a
+    // revealed hand from a previous one (RISE-0MVCFSM9B0019M8L AC4).
+    resetRevealAdversaryHandToolState();
     this.boardRenderer = new TheRisingRenderer(this, state, this.risingLayout);
     this.boardRenderer.refreshAll();
 

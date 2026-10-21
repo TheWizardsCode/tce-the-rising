@@ -10,8 +10,9 @@
  *     one adversary card, rendered offset above/below the slot centre;
  *   - the player's draw deck as a pile and the player's hand through the shared
  *     `HandView`;
- *   - the adversary's hand through a second `HandView` (the confirmed loop has
- *     no per-side timeline).
+ *   - the adversary's hand through a second `HandView` (face-down by default;
+ *     the dev-only "Reveal AI Cards" debug tool flips it for inspection);
+ *     the confirmed loop has no per-side timeline.
  *
  * Positioning comes entirely from {@link TheRisingLayout} (resolved from the
  * SLL document) — no hard-coded pixel positions. The old timeline/market
@@ -239,6 +240,40 @@ export class TheRisingRenderer {
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
   private readonly drawDeckModel = new SpiritPileModel();
   /**
+   * Whether the adversary's hand renders face-down (shared card back).
+   *
+   * Defaults to `true`: the adversary's hand is hidden information, so the
+   * shared board is the only public face (RISE-0MVCFSM9B0019M8L AC1). The
+   * dev-only "Reveal AI Cards" debug tool flips this at runtime; the flag is
+   * never persisted and resets to `true` with every fresh renderer.
+   */
+  private _adversaryFacesHidden = true;
+
+  /**
+   * Whether the adversary's hand is currently rendered face-down (true) or
+   * face-up (false). Read by the debug tool's live description and tests.
+   */
+  get adversaryFacesHidden(): boolean {
+    return this._adversaryFacesHidden;
+  }
+
+  /**
+   * Set the adversary-hand rendering mode and repaint the row in place.
+   *
+   * Only the adversary-hand row is rebuilt; the draw deck, player hand, board
+   * and HUD are untouched (RISE-0MVCFSM9B0019M8L: presentation-only change).
+   *
+   * @param hidden `true` renders face-down (default), `false` reveals the faces.
+   */
+  setAdversaryFacesHidden(hidden: boolean): void {
+    if (hidden === this._adversaryFacesHidden) return;
+    this._adversaryFacesHidden = hidden;
+    this.adversaryHandView.setCards(
+      this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
+    );
+  }
+
+  /**
    * Visible board-slot placeholders, in slot-index order.
    *
    * One card-sized outlined rectangle per shared-board slot, painted behind the
@@ -293,7 +328,9 @@ export class TheRisingRenderer {
       this.renderSpiritFace('hand', card as unknown as Spirit),
     );
     this.adversaryHandView = this.createRow(layout.adversaryHand, (card) =>
-      this.renderAdversaryFace(card as unknown as Adversary),
+      this._adversaryFacesHidden
+        ? this.renderAdversaryCardBack(card as unknown as Adversary)
+        : this.renderAdversaryFace(card as unknown as Adversary),
     );
 
     this.refreshAll();
@@ -472,6 +509,36 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id));
+
+    return container;
+  }
+
+  /**
+   * Paint an adversary card back as a self-contained container.
+   *
+   * Reuses the shared `card_back` texture (already registered by
+   * `preloadCardAssets` — the draw-deck `PileView` paints it), fitted to the
+   * exact card size so every adversary-hand slot shows the same card back.
+   * No face text (name / dates / summary / strength) is painted, so a player
+   * cannot read the adversary's hand. The container keeps the
+   * `adversary-<id>` name and the same interactive rectangle as the face, so
+   * the draw-animation item's planned `findAdversarySprite` lookup
+   * (RISE-0MVCFRD8I007Z1W3) keeps working.
+   */
+  private renderAdversaryCardBack(adversary: Adversary): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(`adversary-${adversary.id}`);
+
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+
+    const back = this.scene.add.image(0, 0, 'card_back');
+    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    back.setOrigin(0.5);
+    back.setName(`adversary-card-back-${adversary.id}`);
+    container.add(back);
 
     return container;
   }
