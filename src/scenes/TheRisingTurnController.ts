@@ -233,6 +233,17 @@ export class TheRisingTurnController {
 
   private resolutionSequenceActive = false;
   private pendingResolutionContinuation: (() => void) | null = null;
+  /**
+   * True while the drawn-card flight/reveal presentation is playing.
+   *
+   * The player's draw now defers the settle until the whole presentation
+   * completes (so the adversary's repaint cannot destroy the in-flight card),
+   * which opens a short window while the rules phase is still `draw`. This
+   * gate keeps a second draw out of that window, preserving the round order
+   * (draw → adversary round) that the rules state machine and the existing
+   * interaction tests rely on. Presentation-only: no rules state is touched.
+   */
+  private drawPresentationActive = false;
 
   private readonly scene: Phaser.Scene;
   private readonly renderer: TheRisingRenderer;
@@ -375,18 +386,65 @@ export class TheRisingTurnController {
     });
   }
 
-  /** Animate a drawn card being dealt from the draw deck into the hand. */
-  animateDeal(spiritId: string, source: { x: number; y: number } | undefined): void {
+  /**
+   * Animate a drawn card being dealt from the draw deck into the hand.
+   *
+   * The drawn spirit is presented face-down for the flight (a shared card-back
+   * overlay) and flips face-up in place once it lands, with the reveal beat
+   * playing at the flip's start (RISE-0MVCFRD8I007Z1W3 AC1). Under reduced
+   * motion the card snaps — no flight and no flip — and the animator plays the
+   * deal + reveal beats itself. `onComplete` fires once the whole draw
+   * presentation (deal + flip, or the reduced snap) settles.
+   */
+  animateDeal(
+    spiritId: string,
+    source: { x: number; y: number } | undefined,
+    onComplete?: () => void,
+  ): void {
     const sprite = this.renderer.findSpiritSprite('hand', spiritId);
-    if (!sprite) return;
+    if (!sprite) {
+      onComplete?.();
+      return;
+    }
     const destination = { x: sprite.x, y: sprite.y };
     if (source) {
       sprite.x = source.x;
       sprite.y = source.y;
     }
+    const card = sprite as unknown as Phaser.GameObjects.Container;
+    // Face-down presentation for the flight only (the flip midpoint restores
+    // the face). Reduced motion keeps the card face-up and never overlays it.
+    if (!this.animator.reducedMotion) {
+      this.renderer.showSpiritCardBack(card, spiritId);
+    }
     this.animator.dealFromMarket({
-      target: sprite as unknown as Phaser.GameObjects.Container,
+      target: card,
       source: source ?? destination,
+      destination,
+      reveal: true,
+      onReveal: () => this.renderer.showSpiritFace(card, spiritId),
+      onComplete,
+    });
+  }
+
+  /**
+   * Animate a drawn adversary card flying from the adversary deck centre into
+   * its hand — a flight with no flip (RISE-0MVCFRD8I007Z1W3 AC3).
+   *
+   * The card lands in whatever mode the renderer currently paints that hand
+   * (face-down by default), never forcing faces; the handle/name lookups are
+   * mode-agnostic so a mid-flight Debug Tools reveal rebuild simply ends the
+   * tween (missing sprite = no-op).
+   */
+  animateAdversaryDeal(adversaryId: string, source: { x: number; y: number }): void {
+    const sprite = this.renderer.findAdversarySprite(adversaryId);
+    if (!sprite) return;
+    const destination = { x: sprite.x, y: sprite.y };
+    sprite.x = source.x;
+    sprite.y = source.y;
+    this.animator.dealAdversaryCard({
+      target: sprite as unknown as Phaser.GameObjects.Container,
+      source,
       destination,
     });
   }
@@ -402,6 +460,9 @@ export class TheRisingTurnController {
     const state = this.getState();
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
+    }
+    if (this.drawPresentationActive) {
+      return illegalAction('The drawn card is still settling.');
     }
     if (this.uiPhase !== 'idle' || state.phase === 'game-over') {
       return illegalAction('A turn is already in progress.');
@@ -433,8 +494,15 @@ export class TheRisingTurnController {
       drawn.cost,
       0,
     );
-    this.animateDeal(drawn.spirit.id, source);
-    this.notifyTurnSettled(drawn.state, drawn.state.phase);
+    // Present the drawn card (face-down flight + in-place reveal), then hand
+    // the turn to the adversary round. Deferring the settle until the whole
+    // draw presentation completes keeps the round from repainting over the
+    // in-flight card (RISE-0MVCFRD8I007Z1W3 AC1/AC3).
+    this.drawPresentationActive = true;
+    this.animateDeal(drawn.spirit.id, source, () => {
+      this.drawPresentationActive = false;
+      this.notifyTurnSettled(drawn.state, drawn.state.phase);
+    });
     return legalAction();
   }
 
@@ -1225,8 +1293,27 @@ export class TheRisingTurnController {
     }
     this.applyState(settled);
     this.recordAdversaryRound(result);
+    // A draw turn animates the drawn card flying from the adversary deck
+    // centre into its hand (face-down, no flip — AC3). Place turns are
+    // unchanged.
+    this.animateAdversaryDraw(result);
     this.onRoundCompleted?.(settled);
     return result;
+  }
+
+  /**
+   * Animate the adversary's drawn card, when this round was a draw turn
+   * (RISE-0MVCFRD8I007Z1W3 AC3). No-op for place turns and missing ids.
+   */
+  private animateAdversaryDraw(result: AdversaryRoundResult): void {
+    if (result.decision !== 'draw') return;
+    const drawnId = result.draw?.drawn ?? null;
+    if (drawnId === null) return;
+    const layout = this.renderer.getLayout();
+    this.animateAdversaryDeal(drawnId, {
+      x: layout.adversaryDeck.center.x,
+      y: layout.adversaryDeck.center.y,
+    });
   }
 
   /** Record the adversary's play, draw and clock events when present. */

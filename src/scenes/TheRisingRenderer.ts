@@ -401,6 +401,54 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Present a spirit hand card face-down by lazily adding a shared `card_back`
+   * overlay over its painted face (RISE-0MVCFRD8I007Z1W3).
+   *
+   * Spirit faces are painted directly on the container (no face-down state),
+   * so the drawn card is shown face-down during its flight by adding a
+   * card-sized `card_back` image on top. The overlay is named
+   * `card-back-overlay-<spiritId>` so unit/browser tests can locate it, and it
+   * is removed by {@link showSpiritFace} at the reveal flip's midpoint. A
+   * repaint (`refreshAll`) rebuilds the whole container, so a stale overlay
+   * can never outlive its card.
+   */
+  showSpiritCardBack(container: Phaser.GameObjects.Container, spiritId: string): void {
+    if (container.getByName(`card-back-overlay-${spiritId}`)) return;
+    const back = this.scene.add.image(0, 0, 'card_back');
+    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    back.setName(`card-back-overlay-${spiritId}`);
+    container.add(back);
+  }
+
+  /**
+   * Present a spirit card face-up again, removing the face-down overlay (the
+   * reveal flip's midpoint swap).
+   */
+  showSpiritFace(container: Phaser.GameObjects.Container, spiritId: string): void {
+    const overlay = container.getByName(`card-back-overlay-${spiritId}`);
+    if (overlay) overlay.destroy();
+  }
+
+  /**
+   * Return the rendered display object for an adversary card in its hand, or
+   * `undefined` when the adversary is not currently rendered there.
+   *
+   * Adversary-hand containers keep the `adversary-<id>` name in both modes
+   * (face-down card back and revealed face), so the lookup works regardless
+   * of the `adversaryFacesHidden` flag (RISE-0MVCFRD8I007Z1W3 AC3).
+   */
+  findAdversarySprite(
+    adversaryId: string,
+  ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
+    const name = `adversary-${adversaryId}`;
+    return (
+      this.adversaryHandView.getSprites() as Array<
+        Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
+      >
+    ).find((sprite) => sprite.name === name);
+  }
+
+  /**
    * The centres of the five shared board slots, in slot order.
    *
    * Exposed for tests and as the drop-target anchors for the turn controller's

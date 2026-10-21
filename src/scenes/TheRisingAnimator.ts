@@ -24,6 +24,25 @@ import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH
 /** Duration (ms) of the deal/place animations. */
 export const RISING_ANIM_DURATION = 380;
 
+/**
+ * Duration (ms) of the in-place reveal flip after a drawn card lands.
+ *
+ * The player's drawn card flies face-down from the deck and flips face-up in
+ * place once the flight lands (RISE-0MVCFRD8I007Z1W3 AC1). The flip is a
+ * container-safe `scaleX` close/open tween ({@link TheRisingAnimator.flipCard})
+ * that takes this long end-to-end (two half-duration tweens).
+ */
+export const RISING_FLIP_DURATION = 260;
+
+/**
+ * Total (ms) of the animated player draw: the deal flight plus the in-place
+ * reveal flip (AC4).
+ *
+ * Browser and unit tests await this one derived constant instead of a
+ * hardcoded window, so re-pacing the draw is a one-constant change.
+ */
+export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
+
 /** Duration (ms) of the death-sweep fade animation (confirmed loop AC4). */
 export const RISING_SWEEP_DURATION = 420;
 
@@ -283,6 +302,18 @@ export interface DealFromMarketOptions {
   readonly source: { x: number; y: number };
   /** Destination position (usually the hand). */
   readonly destination: { x: number; y: number };
+  /**
+   * When true, the drawn card flips face-up in place after the flight lands
+   * (the player's draw). When false/absent the card lands in whatever mode
+   * the renderer already paints it (the adversary's face-down draw).
+   */
+  readonly reveal?: boolean;
+  /**
+   * Called at the reveal flip's midpoint (edge-on) so the caller can swap the
+   * visible face from face-down to face-up. Ignored when {@link reveal} is
+   * false/absent.
+   */
+  readonly onReveal?: () => void;
   /** Called once the deal animation completes. */
   readonly onComplete?: () => void;
 }
@@ -325,12 +356,72 @@ export class TheRisingAnimator {
   ) {}
 
   /**
+   * Flip a container card in place with a container-safe `scaleX` close/open
+   * tween (RISE-0MVCFRD8I007Z1W3 AC2).
+   *
+   * Spirit/adversary cards are custom `Container`s with no `setTexture()`
+   * component, so the shared Image/Sprite-only `flipCard` helper cannot be
+   * used. The card closes to edge-on (scaleX → 0), runs the `onMidpoint`
+   * callback so the visible face can be swapped, then opens back to its
+   * captured resting `scaleX` (HandView can compress rows, so the resting
+   * value is restored, never forced to 1). Under reduced motion the card snaps
+   * face-swapped instantly with no tween.
+   *
+   * @param target the card container to flip.
+   * @param onMidpoint called at the edge-on moment (scaleX reaches 0), so the
+   *        caller can swap the visible face.
+   * @param onComplete called once the open tween restores the resting scaleX.
+   */
+  flipCard(
+    target: RisingCardTarget,
+    onMidpoint?: () => void,
+    onComplete?: () => void,
+  ): void {
+    if (this.reducedMotion) {
+      onMidpoint?.();
+      onComplete?.();
+      return;
+    }
+    const restingScaleX = (target as unknown as { scaleX?: number }).scaleX ?? 1;
+    const half = RISING_FLIP_DURATION / 2;
+    this.scene.tweens.add({
+      targets: target as unknown as object,
+      scaleX: 0,
+      duration: half,
+      ease: 'Sine.in',
+      onComplete: () => {
+        onMidpoint?.();
+        this.scene.tweens.add({
+          targets: target as unknown as object,
+          scaleX: restingScaleX,
+          duration: half,
+          ease: 'Sine.out',
+          onComplete: () => {
+            onComplete?.();
+          },
+        });
+      },
+    });
+  }
+
+  /**
    * Animate a drawn spirit being dealt from the draw deck into the hand.
    *
-   * Plays `sfx-card-draw` at the start; the reveal sound plays at the end so a
-   * card entering the hand is both seen and heard.
+   * Plays `sfx-card-draw` at the start; when {@link DealFromMarketOptions.reveal}
+   * is set the card flies face-down and then flips face-up in place, with the
+   * reveal sound (`sfx-card-flip`) played once at the flip's start — moved off
+   * `dealCard`'s `end` so it is never doubled. Under reduced motion the card
+   * snaps to its destination and the animator plays the deal + reveal beats
+   * itself (the core helper plays no sfx in its reduced-motion branch).
    */
   dealFromMarket(options: DealFromMarketOptions): Phaser.Tweens.Tween {
+    const reveal = options.reveal ?? false;
+    // When revealing, the reveal sound moves to the flip; otherwise it stays
+    // on the deal's `end` (the existing non-reveal contract).
+    const sfx = reveal
+      ? { start: THERISING_SFX_KEYS.SPIRIT_DEAL }
+      : { start: THERISING_SFX_KEYS.SPIRIT_DEAL, end: THERISING_SFX_KEYS.SPIRIT_REVEAL };
+
     const tween = dealCard({
       scene: this.scene,
       target: options.target,
@@ -341,8 +432,60 @@ export class TheRisingAnimator {
       duration: RISING_ANIM_DURATION,
       reducedMotion: this.reducedMotion,
       soundManager: this.soundManager,
-      sfx: { start: THERISING_SFX_KEYS.SPIRIT_DEAL, end: THERISING_SFX_KEYS.SPIRIT_REVEAL },
+      sfx,
     });
+
+    if (reveal && this.reducedMotion) {
+      // dealCard snaps with no sfx in its reduced-motion branch, so the
+      // animator plays both beats itself (the `rejectPlacement` pattern).
+      this.playSfx(THERISING_SFX_KEYS.SPIRIT_DEAL);
+      options.onReveal?.();
+      this.playSfx(THERISING_SFX_KEYS.SPIRIT_REVEAL);
+      this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
+      return tween;
+    }
+
+    if (reveal) {
+      // Flight then flip: the flip (and its reveal beat) starts only after
+      // the deal duration has elapsed.
+      this.scheduleCompletion(() => {
+        this.playSfx(THERISING_SFX_KEYS.SPIRIT_REVEAL);
+        this.flipCard(options.target, options.onReveal, options.onComplete);
+      }, RISING_ANIM_DURATION);
+      return tween;
+    }
+
+    this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
+    return tween;
+  }
+
+  /**
+   * Animate a drawn adversary card being dealt from the adversary deck into
+   * its hand (RISE-0MVCFRD8I007Z1W3 AC3).
+   *
+   * The card flies from the adversary deck centre to its hand slot and lands
+   * **without** a flip — the adversary hand keeps whatever mode the renderer
+   * currently paints (face-down by default), never forcing faces. Plays the
+   * draw SFX at the start; no reveal beat (the reveal is player-only). Under
+   * reduced motion the card snaps and the animator plays the draw beat
+   * itself (the core helper plays no sfx in its reduced-motion branch).
+   */
+  dealAdversaryCard(options: DealFromMarketOptions): Phaser.Tweens.Tween {
+    const tween = dealCard({
+      scene: this.scene,
+      target: options.target,
+      sourceX: options.source.x,
+      sourceY: options.source.y,
+      destX: options.destination.x,
+      destY: options.destination.y,
+      duration: RISING_ANIM_DURATION,
+      reducedMotion: this.reducedMotion,
+      soundManager: this.soundManager,
+      sfx: { start: THERISING_SFX_KEYS.SPIRIT_DEAL },
+    });
+    if (this.reducedMotion) {
+      this.playSfx(THERISING_SFX_KEYS.SPIRIT_DEAL);
+    }
     this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
     return tween;
   }

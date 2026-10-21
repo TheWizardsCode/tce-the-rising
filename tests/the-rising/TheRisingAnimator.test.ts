@@ -52,6 +52,8 @@ import {
   RISING_FLY_IN_DURATION,
   RISING_REVEAL_LANDING_GAP,
   RISING_SWEEP_DURATION,
+  RISING_FLIP_DURATION,
+  RISING_DEAL_FLIP_MS,
   TheRisingAnimator,
   attackBeatOffset,
   pairBeatFits,
@@ -535,6 +537,152 @@ describe('attack beat offset (AC1)', () => {
     );
   });
 });
+
+// ── Draw animation: face-down flight then in-place reveal (RISE-0MVCFRD8I007Z1W3)
+//
+// A drawn card is *seen* being drawn: it flies face-down from the deck to its
+// hand slot and — for the player only — flips face-up in place once the flight
+// lands. The adversary's draw flies without a reveal. The flip is a
+// container-safe `scaleX` close/open tween (spirit/adversary cards are custom
+// `Container`s with no `setTexture()` component), so the shared Image/Sprite
+// `flipCard` helper cannot be used.
+
+describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
+  beforeEach(() => {
+    mocks.dealCard.mockClear();
+    mocks.placeCard.mockClear();
+    mocks.shakeIllegalMove.mockClear();
+    mocks.popTextOrIcon.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('exports a flip duration and a derived deal+flip total (AC4)', () => {
+    // The pacing lives in named constants: no test or caller waits on a
+    // hardcoded millisecond window, and the total is derived, so re-pacing is
+    // a one-constant change.
+    expect(RISING_FLIP_DURATION).toBeGreaterThan(0);
+    expect(RISING_DEAL_FLIP_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+  });
+
+  it('flips a container card with a scaleX close/open tween, swapping the face at the midpoint (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onMidpoint = vi.fn();
+    const onComplete = vi.fn();
+    // A custom Container exposes no `setTexture()`; the flip must not need it.
+    const target: Record<string, unknown> = { x: 0, y: 0, scaleX: 0.9 };
+
+    animator.flipCard(target as never, onMidpoint, onComplete);
+
+    // The first tween closes the card to edge-on (scaleX → 0).
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const close = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
+    expect(close).toMatchObject({ scaleX: 0 });
+    expect(close.duration).toBe(RISING_FLIP_DURATION / 2);
+
+    // The midpoint callback swaps the visible face, then the second tween
+    // opens the card back to its captured resting scaleX (0.9, not 1 —
+    // HandView compression must be preserved).
+    (close as { onComplete?: () => void }).onComplete?.();
+    expect(onMidpoint).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const open = scene.tweens.add.mock.calls[1][0] as Record<string, unknown>;
+    expect(open).toMatchObject({ scaleX: 0.9 });
+    (open as { onComplete?: () => void }).onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('deals then flips when reveal is requested, starting the flip only after the deal duration (AC1)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const onReveal = vi.fn();
+    const target = { x: 0, y: 0, scaleX: 1 };
+
+    animator.dealFromMarket({
+      target: target as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 },
+      reveal: true,
+      onReveal,
+    });
+
+    // The flight still uses the shared deal helper from source to destination.
+    expect(mocks.dealCard).toHaveBeenCalledTimes(1);
+    const opts = mocks.dealCard.mock.calls[0][0];
+    expect(opts.sourceX).toBe(10);
+    expect(opts.sourceY).toBe(20);
+    expect(opts.destX).toBe(100);
+    expect(opts.destY).toBe(200);
+    // The reveal sound is moved off dealCard's `end` (the flip plays it once).
+    expect((opts.sfx as Record<string, string>).start).toBe(THERISING_SFX_KEYS.SPIRIT_DEAL);
+    expect((opts.sfx as Record<string, string>).end).toBeUndefined();
+
+    // No flip tween is created until the deal duration has elapsed.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+    const startFlip = scene.time.delayedCall.mock.calls[0][1] as () => void;
+    startFlip();
+
+    // The reveal beat plays once, at the flip's start (not doubled).
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.SPIRIT_REVEAL);
+    // The flip's close tween then runs; its midpoint swaps the face.
+    const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    close.onComplete?.();
+    expect(onReveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps the reveal instantly under reduced motion but still plays deal + reveal SFX in order (AC5)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+    const onReveal = vi.fn();
+
+    animator.dealFromMarket({
+      target: { x: 0, y: 0, scaleX: 1 } as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 100, y: 200 },
+      reveal: true,
+      onReveal,
+    });
+
+    // No flight or flip tweens are created by the animator; dealCard snaps.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The face is installed instantly and both beats still play in order
+    // (dealCard plays no sfx in its reduced-motion branch).
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenNthCalledWith(1, THERISING_SFX_KEYS.SPIRIT_DEAL);
+    expect(soundManager.play).toHaveBeenNthCalledWith(2, THERISING_SFX_KEYS.SPIRIT_REVEAL);
+    expect(mocks.dealCard.mock.calls[0][0].reducedMotion).toBe(true);
+  });
+
+  it('deals the adversary card without a flip (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+
+    animator.dealAdversaryCard({
+      target: { x: 0, y: 0, scaleX: 1 } as never,
+      source: { x: 5, y: 6 },
+      destination: { x: 50, y: 60 },
+    });
+
+    // The flight uses the shared deal helper from the adversary deck centre.
+    expect(mocks.dealCard).toHaveBeenCalledTimes(1);
+    const opts = mocks.dealCard.mock.calls[0][0];
+    expect(opts.sourceX).toBe(5);
+    expect(opts.sourceY).toBe(6);
+    expect(opts.destX).toBe(50);
+    expect(opts.destY).toBe(60);
+    // No flip: no scaleX tween and no delayed flip callback.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+  });
+});
+
 
 // ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC, re-paced RISE-0MVCFXSLO003GV6K)
 

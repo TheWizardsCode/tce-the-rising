@@ -190,6 +190,26 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 | `configs/game.json` | The single-game preset (Gym + 1916: The Rising). |
 | `core/` | Git submodule pointing at the Tableau Card Engine. |
 
+## Card animations
+
+The scene's animator (`src/scenes/TheRisingAnimator.ts`) drives every
+player-facing card action with the shared engine movement helpers
+(`dealCard`, `placeCard`) so movement is both visible and audible. Two
+game-specific notes:
+
+- **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
+  its hand slot and then flips **face-up in place** (the reveal), while the
+  adversary's drawn card flies face-down with no reveal. The flip is a
+  container-safe `scaleX` close/open tween (spirit/adversary cards are custom
+  `Container`s with no `setTexture()` component, so the Image/Sprite-only
+  shared `flipCard` helper cannot be used); its midpoint callback swaps the
+  visible face. Durations are exported as `RISING_FLIP_DURATION` and the
+  derived `RISING_DEAL_FLIP_MS`.
+- **Reduced motion** — the draw and reveal settle instantly (the card lands
+  face-up with no overlay and no tweens) while the deal/reveal SFX still play
+  in order; the animator plays them itself because the core helper's
+  reduced-motion branch is silent.
+
 ## Assets and attribution
 
 - **Card art** — every spirit and adversary card face carries a dedicated

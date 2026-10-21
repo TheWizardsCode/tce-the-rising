@@ -40,7 +40,7 @@ import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
 import { resolveBoardFaceOffs, resolveFillTriggeredBoard, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import { advanceClockToLatestWinning } from '../../src/TheRisingClock';
-import { RISING_END_ROUND_REVEAL_OFFSET, RISING_END_ROUND_SLOT_REVEAL_INTERVAL, RISING_END_ROUND_TOTAL_MS } from '../../src/scenes/TheRisingAnimator';
+import { RISING_END_ROUND_REVEAL_OFFSET, RISING_END_ROUND_SLOT_REVEAL_INTERVAL, RISING_END_ROUND_TOTAL_MS, RISING_DEAL_FLIP_MS, RISING_ANIM_DURATION } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
 
@@ -1338,6 +1338,178 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     expect(revealWrites).toEqual([]);
     setItemSpy.mockRestore();
     panel.close();
+  });
+});
+
+// ── Animated draw: face-down flight then in-place reveal (RISE-0MVCFRD8I007Z1W3) ──
+
+/**
+ * The drawn-card animation (RISE-0MVCFRD8I007Z1W3): the player's drawn spirit
+ * flies face-down from the draw deck to its hand slot and flips face-up in
+ * place; the adversary's drawn card flies face-down with no flip. These tests
+ * assert the observable presentation through the live renderer — the overlay
+ * on the in-flight card and its removal after the flip — never the shape of
+ * the implementation.
+ */
+describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
+  /** The rendered player hand sprite for a spirit, if present. */
+  function handSpriteOf(
+    scene: TheRisingScene,
+    spiritId: string,
+  ): (Phaser.GameObjects.GameObject & { getByName?(name: string): Phaser.GameObjects.GameObject | null }) | undefined {
+    return scene.boardRenderer.findSpiritSprite('hand', spiritId) as never;
+  }
+
+  it('AC1 — the player draw flies the card face-down and flips it face-up in place after landing', async () => {
+    const scene = await bootScene();
+    // A distinct drawn card (no duplicate ids in the hand) so the lookup
+    // unambiguously targets the card that was just drawn.
+    setState(scene, sessionState({ startingHand: [MIDDLE], drawDeck: [EARLIEST, LATEST] }));
+    const layout = scene.boardRenderer.getLayout();
+
+    // Click the draw deck: the front card (EARLIEST) is drawn and animated.
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+
+    // While the flight is still running the card is face-down: the shared
+    // card-back overlay sits on the hand sprite.
+    const midFlight = handSpriteOf(scene, EARLIEST);
+    expect(midFlight).toBeTruthy();
+    const overlayDuringFlight = midFlight!.getByName?.(`card-back-overlay-${EARLIEST}`);
+    expect(overlayDuringFlight).toBeTruthy();
+
+    // After the deal + flip total elapses the overlay is gone — the card has
+    // flipped face-up in place (the sprite is still the drawn hand card).
+    const deadline = Date.now() + RISING_DEAL_FLIP_MS + 8000;
+    let finalSprite = handSpriteOf(scene, EARLIEST);
+    while (Date.now() < deadline) {
+      finalSprite = handSpriteOf(scene, EARLIEST);
+      if (
+        finalSprite &&
+        !finalSprite.getByName?.(`card-back-overlay-${EARLIEST}`)
+      ) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(finalSprite).toBeTruthy();
+    expect(finalSprite!.getByName?.(`card-back-overlay-${EARLIEST}`)).toBeFalsy();
+  });
+
+  it('AC3 — the adversary draw flies its drawn card with no flip', async () => {
+    const scene = await bootScene();
+    // An adversary draw decision: empty hand, seeded deck, no winning play.
+    const state = sessionState({
+      adversaryHand: [],
+      adversaryDeck: ['henry-ii'],
+    });
+    setState(scene, state);
+    const layout = scene.boardRenderer.getLayout();
+    const dealSpy = vi.spyOn(scene.animator, 'dealAdversaryCard');
+
+    const result = scene.turnController.startAdversaryTurn();
+    expect(result.result.legal).toBe(true);
+    expect(result.decision).toBe('draw');
+    expect(result.draw?.drawn).toBe('henry-ii');
+
+    // The drawn adversary card is animated from the adversary deck centre to
+    // its hand slot; no flip is requested for the adversary's card.
+    expect(dealSpy).toHaveBeenCalledTimes(1);
+    const options = dealSpy.mock.calls[0][0];
+    expect(options.source.x).toBe(layout.adversaryDeck.center.x);
+    expect(options.source.y).toBe(layout.adversaryDeck.center.y);
+    expect(options.reveal).not.toBe(true);
+
+    // After the flight, the card rests in the adversary hand and the hand
+    // still renders through the renderer's face-down default (no forced
+    // faces, no overlay toggling).
+    const deadline = Date.now() + RISING_ANIM_DURATION + 5000;
+    while (Date.now() < deadline) {
+      const sprites = scene.boardRenderer.adversaryHandView.getSprites();
+      const drawn = sprites.find((sprite) => sprite.name === 'adversary-henry-ii');
+      if (drawn) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const sprites = scene.boardRenderer.adversaryHandView.getSprites();
+    const drawn = sprites.find((sprite) => sprite.name === 'adversary-henry-ii');
+    expect(drawn).toBeTruthy();
+    const container = drawn as unknown as Phaser.GameObjects.Container;
+    expect(container.getByName('card-back-overlay-henry-ii')).toBeNull();
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(true);
+  });
+
+  it('AC5 — reduced motion settles both draws instantly: face-up player card, no flight overlay, draw still animates through the animator', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, sessionState({ startingHand: [MIDDLE], drawDeck: [EARLIEST, LATEST] }));
+    const layout = scene.boardRenderer.getLayout();
+    const animator = scene.turnController.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+
+    // The draw settled instantly: the drawn card is face-up at its resting
+    // hand position (no face-down overlay, no in-flight state) the moment the
+    // handler settles.
+    const sprite = handSpriteOf(scene, EARLIEST);
+    expect(sprite).toBeTruthy();
+    expect(sprite!.getByName?.(`card-back-overlay-${EARLIEST}`)).toBeFalsy();
   });
 });
 

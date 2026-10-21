@@ -299,7 +299,12 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         setState: vi.fn(),
         refreshAll: vi.fn(),
         refreshHud: vi.fn(),
-        getLayout: () => ({ drawDeck: { center: { x: 0, y: 0 } }, hand: { center: { x: 0, y: 0 } } }),
+        getLayout: () => ({
+          drawDeck: { center: { x: 0, y: 0 } },
+          adversaryDeck: { center: { x: 0, y: 0 } },
+          hand: { center: { x: 0, y: 0 } },
+          adversaryHand: { center: { x: 0, y: 0 } },
+        }),
         boardSlots: () => boardAwaitingFinalPlay().map(() => ({ x: 0, y: 0 })),
         handView: {
           setSelectionLift: vi.fn(),
@@ -308,6 +313,9 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
           getSprites: () => [],
         },
         findSpiritSprite: () => undefined,
+        findAdversarySprite: () => undefined,
+        showSpiritCardBack: vi.fn(),
+        showSpiritFace: vi.fn(),
         findBoardCard: () => undefined,
         setBoardFaceOffMarker: vi.fn(),
         showFaceOffIndication: () => undefined,
@@ -321,6 +329,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
       animator: {
         reducedMotion: false,
         dealFromMarket: vi.fn(),
+        dealAdversaryCard: vi.fn(),
         placeOnBoard: vi.fn(),
         sweepCard: vi.fn(),
         rejectPlacement: vi.fn(),
