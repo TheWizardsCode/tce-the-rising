@@ -181,7 +181,7 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, strongest-first placement). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row with the player draw deck as its leftmost item, both full-width centred hands, both VP totals and the clock. |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands, both VP totals and the clock. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
@@ -218,13 +218,18 @@ game-specific notes:
   no suitable public-domain likeness exists. The artwork is displayed
   fit-inside the portrait region without cropping or distortion, and each
   asset's source, author and licence is recorded in
-  [`public/assets/CREDITS.md`](public/assets/CREDITS.md). The card back is
-  preloaded during the scene's `preload()` through the core library's shared
-  card-asset helper (`preloadCardAssets`, at the rising card size), so the
-  draw-deck `PileView` paints the shared card back rather than Phaser's
-  `__MISSING` placeholder; the core `ensureCardTextureFallbacks` and the
-  game's own `ensurePortraitTextureFallbacks` helpers cover runs where the
-  artwork cannot be fetched (headless tests, asset-less distributions).
+  [`public/assets/CREDITS.md`](public/assets/CREDITS.md). The shared card back
+  is preloaded during the scene's `preload()` through the core library's shared
+  card-asset helper (`preloadCardAssets`, at the rising card size) and still
+  governs the animated draw overlay and the face-down adversary hand; the
+  player's selected card design is honoured there, while the two visible draw
+  piles use game-specific CC0 backs (green player
+  `assets/games/the-rising/card-back-player.svg`, orange adversary
+  `assets/games/the-rising/card-back-adversary.svg`) loaded by the scene. The
+  core `ensureCardTextureFallbacks`, the game's `ensureDeckBackFallbacks` and
+  the game's own `ensurePortraitTextureFallbacks` helpers cover runs where the
+  artwork cannot be fetched (headless tests, asset-less distributions). The
+  deck counts are shown as bare numerals — there are no band captions.
 - **Card faces and strength badge** — spirit and adversary faces share one
   114×154 px layout (the largest size that keeps the 96:130 aspect ratio and
   still fits the three card rows on a 1280×720 screen), top to bottom: an era

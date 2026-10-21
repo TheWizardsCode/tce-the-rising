@@ -8,15 +8,18 @@
  *     Memory/Insight economy is gone, AC4);
  *   - the **shared 5-slot board** — each slot holds at most one player card and
  *     one adversary card, rendered offset above/below the slot centre;
- *   - the player's draw deck as a pile and the player's hand through the shared
- *     `HandView`;
+ *   - the player's draw deck as a pile in the bottom-left corner and the
+ *     player's hand through the shared `HandView`;
+ *   - the adversary's draw deck as a second pile (orange back) at the left
+ *     edge level with its hand;
  *   - the adversary's hand through a second `HandView` (face-down by default;
  *     the dev-only "Reveal AI Cards" debug tool flips it for inspection);
  *     the confirmed loop has no per-side timeline.
  *
  * Positioning comes entirely from {@link TheRisingLayout} (resolved from the
  * SLL document) — no hard-coded pixel positions. The old timeline/market
- * bands, the Clouded pile and the conversation overlay are retired (AC4).
+ * bands, the four band captions, the Clouded pile and the conversation
+ * overlay are retired (AC4): deck counts render as bare numerals.
  *
  * @module src/scenes/TheRisingRenderer
  */
@@ -24,6 +27,10 @@
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
 import type { Card } from '@card-system/Card';
+import {
+  RISING_ADVERSARY_BACK_KEY,
+  RISING_PLAYER_BACK_KEY,
+} from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
 import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
@@ -232,8 +239,10 @@ export interface FaceOffIndicationView {
  * in {@link destroy}.
  */
 export class TheRisingRenderer {
-  /** The player's spirit draw deck (pile of remaining cards). */
+  /** The player's spirit draw deck (pile of remaining cards, green back). */
   public readonly drawDeckPile: PileView;
+  /** The adversary's draw deck (pile of remaining cards, orange back). */
+  public readonly adversaryDeckPile: PileView;
   /** Cards held in the player's hand (starting hand plus draws). */
   public readonly handView: HandView;
   /** Cards held in the adversary's hand (cap {@link HAND_CAP}). */
@@ -246,17 +255,12 @@ export class TheRisingRenderer {
   /** HUD: the adversary's victory-point total. */
   public readonly adversaryVpText: Phaser.GameObjects.Text;
 
-  /** Section labels for each band. */
-  public readonly drawLabel: Phaser.GameObjects.Text;
-  public readonly adversaryHandLabel: Phaser.GameObjects.Text;
-  public readonly boardLabel: Phaser.GameObjects.Text;
-  public readonly handLabel: Phaser.GameObjects.Text;
-
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
   private readonly drawDeckModel = new SpiritPileModel();
+  private readonly adversaryDeckModel = new SpiritPileModel();
   /**
    * Whether the adversary's hand renders face-down (shared card back).
    *
@@ -319,28 +323,34 @@ export class TheRisingRenderer {
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
 
-    this.drawLabel = this.createBandLabel(layout.drawDeck.label, 'Draw Deck');
-    this.adversaryHandLabel = this.createBandLabel(layout.adversaryHand.label, 'Adversary Hand');
-    this.boardLabel = this.createBandLabel(layout.board.label, 'Shared Board');
-    this.handLabel = this.createBandLabel(layout.hand.label, 'Your Hand');
-
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.clockText = this.createHudText(layout.hud.clock, 'rising-clock', 0.5);
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
 
-    // The pile paints the shared card back (`card_back`), which the scene
-    // registers during `preload()` via the core `preloadCardAssets` helper (with
-    // the core fallback covering asset-less/headless runs). Keep this key in
-    // step with that shared helper — a bespoke texture here would drift from
-    // the shared card design.
+    // The player pile paints the game's green back and a bare-numeral count
+    // (the "Draw Deck" caption is gone, AC4). The texture is registered during
+    // the scene's `preload()`; the scene's create-guard covers asset-less
+    // runs.
     this.drawDeckPile = new PileView(scene, {
       x: layout.drawDeck.center.x,
       y: layout.drawDeck.center.y,
-      label: 'Draw Deck',
       countColor: '#b9a97f',
-      cardTextureFn: () => 'card_back',
+      emptyTexture: RISING_PLAYER_BACK_KEY,
+      cardTextureFn: () => RISING_PLAYER_BACK_KEY,
     });
     this.drawDeckPile.setPile(this.drawDeckModel);
+
+    // A second visible pile for the adversary deck, at the same column as the
+    // player deck and level with the adversary hand, with the orange back and
+    // its own live bare-numeral count (AC2/AC3).
+    this.adversaryDeckPile = new PileView(scene, {
+      x: layout.adversaryDeck.center.x,
+      y: layout.adversaryDeck.center.y,
+      countColor: '#b9a97f',
+      emptyTexture: RISING_ADVERSARY_BACK_KEY,
+      cardTextureFn: () => RISING_ADVERSARY_BACK_KEY,
+    });
+    this.adversaryDeckPile.setPile(this.adversaryDeckModel);
 
     this.handView = this.createRow(layout.hand, (card) =>
       this.renderSpiritFace('hand', card as unknown as Spirit),
@@ -459,17 +469,6 @@ export class TheRisingRenderer {
   }
 
   // ── Construction helpers ────────────────────────────────
-
-  private createBandLabel(point: { x: number; y: number }, text: string): Phaser.GameObjects.Text {
-    return this.scene.add
-      .text(point.x, point.y, text, {
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#b9a97f',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0, 0.5);
-  }
 
   private createHudText(
     point: { x: number; y: number },
@@ -801,6 +800,8 @@ export class TheRisingRenderer {
   refreshAll(): void {
     this.drawDeckModel.setSpirits(this.state.drawDeck);
     this.drawDeckPile.update();
+    this.adversaryDeckModel.setSpirits(this.state.adversaryDeck);
+    this.adversaryDeckPile.update();
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
     this.adversaryHandView.setCards(
       this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
@@ -1210,14 +1211,11 @@ export class TheRisingRenderer {
   destroy(): void {
     this.clearBoard();
     this.drawDeckPile.destroy();
+    this.adversaryDeckPile.destroy();
     this.handView.destroy();
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();
     this.clockText.destroy();
     this.adversaryVpText.destroy();
-    this.drawLabel.destroy();
-    this.adversaryHandLabel.destroy();
-    this.boardLabel.destroy();
-    this.handLabel.destroy();
   }
 }

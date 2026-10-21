@@ -375,8 +375,13 @@ framing is commemorative rather than partisan.
 
 - **Card art** — the spirit cards render over the project's canonical card back
   (`cards/card_back.svg`; see **Canonical card art (project standard)** above)
-  plus procedurally drawn text labels. The game ships no bespoke card
-  illustrations and no third-party artwork.
+  plus procedurally drawn text labels. The two visible draw piles use
+  game-specific backs — `games/the-rising/card-back-player.svg` (green) and
+  `games/the-rising/card-back-adversary.svg` (orange) — which are colour
+  derivatives of the same CC0 `cards/card_back.svg` (only the blue field is
+  recoloured), so they remain **CC0-1.0** and are in-house modifications owned
+  by the project. The game ships no bespoke card illustrations and no
+  third-party artwork.
 - **Audio** — the nine SFX in `audio/the-rising/` (`card-draw`, `card-flip`,
   `card-swap`, `illegal-move`, `score-reveal`, `turn-change`, `ui-click`,
   `game-win`, `game-lost`) are copies of the shared procedurally generated

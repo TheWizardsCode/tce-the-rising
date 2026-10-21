@@ -12,10 +12,12 @@
  *   - the animator ({@link TheRisingAnimator}) animates card movement with
  *     shared SFX and reduced-motion support.
  *
- * The shared card art (the canonical `card_back` used by the draw-deck
- * `PileView`) is registered during {@link TheRisingScene.preload} through the
- * core library's card-asset helper, so no pile ever falls back to Phaser's
- * `__MISSING` placeholder.
+ * The shared card art (`card_back`, used by the animated draw overlay and the
+ * adversary hand) is registered during {@link TheRisingScene.preload} through
+ * the core library's card-asset helper; the two visible draw piles paint
+ * game-specific green (player) / orange (adversary) backs loaded from
+ * `assets/games/the-rising/`. No pile ever falls back to Phaser's `__MISSING`
+ * placeholder.
  *
  * The scene is intentionally a *shell*: interaction (placement, drag-and-drop,
  * conversation) is layered on by later phases. It starts a session from a fresh
@@ -59,6 +61,10 @@ import {
   ensurePortraitTextureFallbacks,
   preloadPortraitAssets,
 } from './TheRisingPortraitAssets';
+import {
+  ensureDeckBackFallbacks,
+  preloadDeckBackAssets,
+} from './TheRisingDeckAssets';
 import {
   createInitialState,
   type RisingState,
@@ -136,13 +142,14 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * Load the game's shared card art and SFX assets.
+   * Load the game's shared card art, deck-back and SFX assets.
    *
-   * The draw deck is painted by the core `PileView`, which resolves its texture
-   * through the canonical `card_back` key. Registering the shared card SVGs here
-   * (via the core helper, at the rising card size) means the pile paints the
-   * shared card back instead of falling back to Phaser's `__MISSING` green
-   * placeholder. The player's selected card design is honoured by the helper.
+   * The shared card SVGs are registered via the core helper, at the rising
+   * card size, so `card_back` (the animated draw overlay and the adversary
+   * hand) is never Phaser's `__MISSING` green placeholder; the player's
+   * selected card design is honoured by the helper. The two visible draw
+   * piles paint game-specific backs (green player / orange adversary) loaded
+   * here from the game's own asset root.
    *
    * Each SFX key is registered against the game-specific audio path with the
    * shared default alongside, so a distribution that omits an optional SFX
@@ -151,6 +158,11 @@ export class TheRisingScene extends CardGameScene {
    */
   preload(): void {
     preloadCardAssets(this, RISING_CARD_W, RISING_CARD_H);
+
+    // Load the two game-specific deck backs (green player / orange adversary)
+    // under their own texture keys. The shared, design-selectable `card_back`
+    // stays untouched, so only the two draw piles use the side colours.
+    preloadDeckBackAssets(this, import.meta.env.BASE_URL);
 
     // Load every spirit/adversary portrait from the manifest under its
     // side-qualified texture key (`portrait-<side>-<cardId>`). The guard in
@@ -186,6 +198,11 @@ export class TheRisingScene extends CardGameScene {
     // paints a card back rather than Phaser's `__MISSING` placeholder. This is
     // a no-op once `preload()` loaded the real SVG art.
     ensureCardTextureFallbacks(this, RISING_CARD_W, RISING_CARD_H);
+
+    // Deck-back guard: generate a colour-matched placeholder for either
+    // game-specific pile back that did not load, so a pile never paints
+    // Phaser's `__MISSING` texture. A no-op once the real SVGs are loaded.
+    ensureDeckBackFallbacks(this);
 
     // Portrait guard: generate a placeholder texture for any portrait key that
     // did not load (headless/test harness, or a distribution without the

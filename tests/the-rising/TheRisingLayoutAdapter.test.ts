@@ -119,28 +119,69 @@ describe('TheRisingLayoutAdapter', () => {
     }
   });
 
-  it('resolves both draw-deck piles', () => {
+  it('resolves both draw-deck piles into one left-hand column, player below adversary', () => {
     const player = resolveDrawDeckAnchor('center', VIEWPORT);
     const adversary = resolveAdversaryDeckAnchor('center', VIEWPORT);
     expect(player.x).toBeGreaterThan(0);
-    expect(adversary.x).toBeGreaterThan(player.x);
+    // The two piles share the deck column ...
+    expect(Math.abs(adversary.x - player.x)).toBeLessThanOrEqual(2);
+    // ... with the adversary pile at the top and the player pile at the bottom.
+    expect(player.y).toBeGreaterThan(adversary.y);
   });
 
-  it('places the player draw deck immediately left of, and level with, the shared board row', () => {
+  it('places the player draw deck in the bottom-left corner, level with the lowered player hand', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+
+    // The deck has left the timeline row and sits in the bottom-left corner.
+    expect(layout.drawDeck.center.x).toBeLessThan(0.15 * VIEWPORT.width);
+    expect(layout.drawDeck.center.x).toBeGreaterThan(0);
+    expect(layout.drawDeck.center.y).toBeGreaterThan(0.75 * VIEWPORT.height);
+    expect(layout.drawDeck.center.y).toBeLessThan(VIEWPORT.height);
+
+    // The player hand sits at the deck's height; its horizontal centre is
+    // unchanged.
+    expect(Math.abs(layout.hand.center.y - layout.drawDeck.center.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(layout.hand.center.x - VIEWPORT.width / 2)).toBeLessThanOrEqual(2);
+  });
+
+  it('adds a second adversary deck in the player deck column, level with the adversary hand', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+
+    // Same column as the player deck (a shared left-hand deck column).
+    expect(Math.abs(layout.adversaryDeck.center.x - layout.drawDeck.center.x)).toBeLessThanOrEqual(2);
+    // Vertically level with the adversary hand's centre line.
+    expect(Math.abs(layout.adversaryDeck.center.y - layout.adversaryHand.center.y)).toBeLessThanOrEqual(2);
+    // ... which stays at the top of the board, clear of the HUD band.
+    expect(layout.adversaryDeck.center.y).toBeLessThan(layout.board.center.y);
+  });
+
+  it('centres the timeline row equidistant between the two hand centre lines', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const midpoint = (layout.adversaryHand.center.y + layout.hand.center.y) / 2;
+
+    expect(Math.abs(layout.board.center.y - midpoint)).toBeLessThanOrEqual(1);
+    // The shared board really is between the hands.
+    expect(layout.board.center.y).toBeGreaterThan(layout.adversaryHand.center.y);
+    expect(layout.board.center.y).toBeLessThan(layout.hand.center.y);
+  });
+
+  it('keeps the deck column clear of the timeline row', () => {
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
     const slots = boardSlotCentres(layout.board, SLOT_COUNT);
     expect(slots).toHaveLength(SLOT_COUNT);
 
     const slot0LeftEdge = slots[0].x - CARD_WIDTH / 2;
-    // The deck pile centre and its label sit left of the leftmost slot edge.
-    expect(layout.drawDeck.center.x).toBeLessThan(slot0LeftEdge);
-    expect(layout.drawDeck.label.x).toBeLessThan(slot0LeftEdge);
-    // The board row begins entirely to the right of the deck zone.
-    expect(slot0LeftEdge).toBeGreaterThanOrEqual(
-      layout.drawDeck.bounds.x + (layout.drawDeck.bounds.width ?? 0),
-    );
-    // The deck is vertically aligned with the board row centre line (±20 px).
-    expect(Math.abs(layout.drawDeck.center.y - slots[0].y)).toBeLessThanOrEqual(20);
+    expect(layout.drawDeck.center.x + CARD_WIDTH / 2 + 8).toBeLessThan(slot0LeftEdge);
+    // The board row stays inside its own band, right of the deck column.
+    expect(slot0LeftEdge).toBeGreaterThanOrEqual(layout.board.bounds.x ?? 0);
+  });
+
+  it('removes the four band-caption anchor entries from the layout document', () => {
+    // AC4: the "Draw Deck", "Adversary Hand", "Shared Board" and "Your Hand"
+    // captions are gone, so their layout anchors go with them.
+    for (const zone of ['adversaryHand', 'board', 'drawDeck', 'hand']) {
+      expect(THE_RISING_LAYOUT.zones[zone]?.anchors?.label).toBeUndefined();
+    }
   });
 
   it('seats five enlarged slots with an even gap inside the board band', () => {
@@ -193,8 +234,13 @@ describe('TheRisingLayoutAdapter', () => {
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
     const slots = boardSlotCentres(layout.board, SLOT_COUNT);
 
-    expect(layout.drawDeck.center.x).toBeLessThan(slots[0].x - CARD_WIDTH / 2);
-    expect(Math.abs(layout.drawDeck.center.y - slots[0].y)).toBeLessThanOrEqual(20);
+    // The deck/hand/adversary-deck arrangement is viewport-relative, not
+    // fixed pixels: the deck stays in the bottom-left corner and the two
+    // hands keep their relative vertical order at any size.
+    expect(layout.drawDeck.center.x).toBeLessThan(0.15 * wide.width);
+    expect(layout.drawDeck.center.y).toBeGreaterThan(0.75 * wide.height);
+    expect(Math.abs(layout.hand.center.y - layout.drawDeck.center.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(layout.adversaryDeck.center.x - layout.drawDeck.center.x)).toBeLessThanOrEqual(2);
     expect(slots[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(layout.board.bounds.x);
     expect(slots[slots.length - 1].x + CARD_WIDTH / 2).toBeLessThanOrEqual(
       rectRight(layout.board.bounds),
@@ -235,7 +281,7 @@ describe('TheRisingLayoutAdapter', () => {
     }
 
     // Vertical order: HUD, then the adversary hand, then the shared board, then
-    // the player hand (with the draw deck beside it at the bottom).
+    // the player hand (with the player deck in the bottom-left corner).
     expect(layout.adversaryHand.center.y).toBeLessThan(layout.board.center.y);
     expect(layout.board.center.y).toBeLessThan(layout.hand.center.y);
     expect(layout.hand.center.y).toBeLessThan(VIEWPORT.height);

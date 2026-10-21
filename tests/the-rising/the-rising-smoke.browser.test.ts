@@ -4,11 +4,11 @@
  * Boots {@link TheRisingScene} in a headless Phaser browser environment and
  * asserts that:
  *   - the scene shell boots and becomes active;
- *   - the draw deck renders as a pile and the hand renders spirit cards through
- *     the shared `HandView`;
- *   - the draw deck paints the shared card back (`card_back`) rather than
- *     Phaser's `__MISSING` placeholder, and its count label tracks the live
- *     `drawDeck` state in both the non-empty and empty pile states;
+ *   - the draw decks render as piles — the player's in the bottom-left corner
+ *     with the green game back, the adversary's at the left edge level with its
+ *     hand with the orange back — and both counts are bare numerals;
+ *   - the four band captions ("Draw Deck", "Adversary Hand", "Shared Board",
+ *     "Your Hand") are gone;
  *   - the shared board and both hands render through the renderer, and
  *     adversary cards placed on the board resolve through `findBoardCard`;
  *   - the HUD (both victory-point totals, Rising Clock) is created, visible
@@ -25,6 +25,10 @@ import {
   RISING_CARD_H,
   RISING_CARD_W,
 } from '../../src/scenes/TheRisingRenderer';
+import {
+  RISING_ADVERSARY_BACK_KEY,
+  RISING_PLAYER_BACK_KEY,
+} from '../../src/scenes/TheRisingDeckAssets';
 import { resetRevealAdversaryHandToolState } from '../../src/scenes/debug/revealAdversaryTool';
 import { BOARD_SLOT_COUNT, HAND_CAP, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { resolveZoneBounds } from '../../src/scenes/TheRisingLayoutAdapter';
@@ -94,30 +98,32 @@ describe('TheRisingScene smoke', () => {
     expect(Number.isFinite(first.y)).toBe(true);
   });
 
-  it('paints the draw deck with the shared card back, not the missing-art placeholder', async () => {
+  it('paints the player draw deck with the green game back, not the missing-art placeholder', async () => {
     // End-to-end: boot the real scene so the preload/create lifecycle runs.
     const scene = await bootScene();
 
-    // The shared card assets are registered during preload (or the core's
-    // fallback generates them), at the rising card size the piles expect.
-    expect(scene.textures.exists('card_back')).toBe(true);
-    const backFrame = scene.textures.get('card_back').get();
+    // The game-specific back textures are registered during preload (or the
+    // scene's fallback generates them), at the rising card size the piles
+    // expect.
+    expect(scene.textures.exists(RISING_PLAYER_BACK_KEY)).toBe(true);
+    expect(scene.textures.exists(RISING_ADVERSARY_BACK_KEY)).toBe(true);
+    const backFrame = scene.textures.get(RISING_PLAYER_BACK_KEY).get();
     expect(backFrame.width).toBe(RISING_CARD_W);
     expect(backFrame.height).toBe(RISING_CARD_H);
 
     const sprite = scene.boardRenderer.drawDeckPile.getSprite();
-    expect(sprite.texture.key).toBe('card_back');
+    expect(sprite.texture.key).toBe(RISING_PLAYER_BACK_KEY);
+    expect(sprite.texture.key).not.toBe('card_back');
     expect(sprite.texture.key).not.toBe('__MISSING');
   });
 
-  it('tracks the live drawDeck in the count label and keeps the ghosted back when empty', async () => {
+  it('tracks the live drawDeck in a bare-numeral count label and keeps the ghosted back when empty', async () => {
     const scene = await bootScene();
     const pile = scene.boardRenderer.drawDeckPile;
 
-    // The fresh session's pile count matches the live state.
-    expect(pile.getCountText().text).toBe(
-      `Draw Deck: ${scene.risingState.drawDeck.length}`,
-    );
+    // The fresh session's pile count matches the live state, as a bare
+    // numeral (the "Draw Deck" prefix is gone, AC4).
+    expect(pile.getCountText().text).toBe(String(scene.risingState.drawDeck.length));
 
     // A non-empty pile shows the card back at full opacity.
     const fullState: RisingState = createInitialState({ seed: 'smoke-draw-deck' });
@@ -126,8 +132,8 @@ describe('TheRisingScene smoke', () => {
     scene.boardRenderer.refreshAll();
 
     expect(fullState.drawDeck.length).toBeGreaterThan(0);
-    expect(pile.getCountText().text).toBe(`Draw Deck: ${fullState.drawDeck.length}`);
-    expect(pile.getSprite().texture.key).toBe('card_back');
+    expect(pile.getCountText().text).toBe(String(fullState.drawDeck.length));
+    expect(pile.getSprite().texture.key).toBe(RISING_PLAYER_BACK_KEY);
     expect(pile.getSprite().alpha).toBe(1);
 
     // An empty pile keeps the same back, ghosted, so it stays interactive.
@@ -136,10 +142,83 @@ describe('TheRisingScene smoke', () => {
     scene.boardRenderer.setState(emptyState);
     scene.boardRenderer.refreshAll();
 
-    expect(pile.getCountText().text).toBe('Draw Deck: 0');
-    expect(pile.getSprite().texture.key).toBe('card_back');
+    expect(pile.getCountText().text).toBe('0');
+    expect(pile.getSprite().texture.key).toBe(RISING_PLAYER_BACK_KEY);
     expect(pile.getSprite().alpha).toBe(0.3);
     expect(pile.getSprite().visible).toBe(true);
+  });
+
+  /**
+   * RISE-0MVHAMUKD004NWQY AC2 — a second visible adversary pile renders at
+   * the left edge, level with the adversary hand, in the same column as the
+   * player deck, with its own orange back and live bare-numeral count.
+   */
+  it('renders a visible adversary deck pile with the orange back and its live bare-numeral count', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const pile = renderer.adversaryDeckPile;
+
+    expect(pile).toBeTruthy();
+    expect(pile.getSprite().texture.key).toBe(RISING_ADVERSARY_BACK_KEY);
+    expect(pile.getCountText().text).toBe(String(scene.risingState.adversaryDeck.length));
+
+    // Geometry: same column as the player deck, level with the adversary hand.
+    const layout = renderer.getLayout();
+    expect(Math.abs(layout.adversaryDeck.center.x - layout.drawDeck.center.x)).toBeLessThanOrEqual(2);
+    expect(
+      Math.abs(layout.adversaryDeck.center.y - layout.adversaryHand.center.y),
+    ).toBeLessThanOrEqual(2);
+    // Each pile paints at its resolved deck anchor.
+    expect(pile.getSprite().x).toBeCloseTo(layout.adversaryDeck.center.x, 5);
+    expect(pile.getSprite().y).toBeCloseTo(layout.adversaryDeck.center.y, 5);
+    expect(renderer.drawDeckPile.getSprite().x).toBeCloseTo(layout.drawDeck.center.x, 5);
+    expect(renderer.drawDeckPile.getSprite().y).toBeCloseTo(layout.drawDeck.center.y, 5);
+
+    // Gone-empty would keep the orange back, ghosted (deck-out is a visible
+    // auto-loss condition).
+    const emptyState: RisingState = { ...scene.risingState, adversaryDeck: [] };
+    scene.risingState = emptyState;
+    renderer.setState(emptyState);
+    renderer.refreshAll();
+    expect(pile.getCountText().text).toBe('0');
+    expect(pile.getSprite().texture.key).toBe(RISING_ADVERSARY_BACK_KEY);
+    expect(pile.getSprite().alpha).toBe(0.3);
+  });
+
+  /**
+   * RISE-0MVHAMUKD004NWQY AC4 — the four band captions ("Draw Deck",
+   * "Adversary Hand", "Shared Board", "Your Hand") are removed entirely;
+   * deck counts remain as bare numerals.
+   */
+  it('removes the four band captions entirely — no caption text on screen', async () => {
+    const scene = await bootScene();
+
+    const captionTexts = new Set(['Draw Deck', 'Adversary Hand', 'Shared Board', 'Your Hand']);
+    const seen: string[] = [];
+    scene.children.list.forEach((child) => {
+      if (child instanceof Phaser.GameObjects.Text) seen.push(child.text);
+    });
+
+    for (const text of seen) {
+      expect(captionTexts.has(text), `unexpected caption text: ${text}`).toBe(false);
+    }
+    // Neither pile keeps a prefixed count label.
+    expect(scene.boardRenderer.drawDeckPile.getCountText().text).not.toMatch(/^Draw Deck/);
+    expect(
+      scene.boardRenderer.adversaryDeckPile.getCountText().text,
+    ).not.toMatch(/^Adversary Deck/);
+
+    // The four band-label display objects are gone from the renderer surface.
+    const renderer = scene.boardRenderer as unknown as {
+      drawLabel?: unknown;
+      adversaryHandLabel?: unknown;
+      boardLabel?: unknown;
+      handLabel?: unknown;
+    };
+    expect(renderer.drawLabel).toBeUndefined();
+    expect(renderer.adversaryHandLabel).toBeUndefined();
+    expect(renderer.boardLabel).toBeUndefined();
+    expect(renderer.handLabel).toBeUndefined();
   });
 
   it('shows a visible HUD with both victory-point totals and the Rising Clock — no Memory/Insight bands', async () => {

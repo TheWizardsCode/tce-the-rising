@@ -19,6 +19,13 @@
  * of the 1280×720 viewport, while the board row uses its 858 px band (an
  * envelope of 620 px) to seat five slots with a 10 px gap.
  *
+ * The two draw decks share a single left-hand deck column
+ * (RISE-0MVHAMUKD004NWQY): the player deck sits in the bottom-left corner,
+ * level with the player hand, and the adversary deck sits at the left edge,
+ * level with the adversary hand. The timeline row is centred equidistant
+ * between the two hand centre lines, and the four band captions are gone
+ * (their `label` anchors were removed with them).
+ *
  * @module src/scenes/TheRisingLayoutAdapter
  */
 
@@ -77,31 +84,27 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.98, y: 0.05 },
   },
   adversaryDeck: {
-    center: { x: 0.915, y: 0.2 },
+    center: { x: 0.06, y: 0.2 },
   },
   adversaryHand: {
-    label: { x: 0.06, y: 0.115 },
     left: { x: 0.04, y: 0.2 },
     center: { x: 0.5, y: 0.2 },
     right: { x: 0.96, y: 0.2 },
   },
   board: {
-    label: { x: 0.39, y: 0.31 },
-    left: { x: 0.34765625, y: 0.5454166666666667 },
-    center: { x: 0.58984375, y: 0.5454166666666667 },
-    right: { x: 0.83203125, y: 0.5454166666666667 },
+    left: { x: 0.34765625, y: 0.54 },
+    center: { x: 0.58984375, y: 0.54 },
+    right: { x: 0.83203125, y: 0.54 },
   },
   drawDeck: {
-    label: { x: 0.255, y: 0.31 },
-    left: { x: 0.27, y: 0.5454166666666667 },
-    center: { x: 0.2890625, y: 0.5454166666666667 },
-    right: { x: 0.31, y: 0.5454166666666667 },
+    left: { x: 0.02, y: 0.88 },
+    center: { x: 0.06, y: 0.88 },
+    right: { x: 0.1, y: 0.88 },
   },
   hand: {
-    label: { x: 0.04, y: 0.635 },
-    left: { x: 0.04, y: 0.8908333333333333 },
-    center: { x: 0.5, y: 0.8908333333333333 },
-    right: { x: 0.96, y: 0.8908333333333333 },
+    left: { x: 0.04, y: 0.88 },
+    center: { x: 0.5, y: 0.88 },
+    right: { x: 0.96, y: 0.88 },
   },
 };
 
@@ -217,7 +220,6 @@ export interface RisingBandLayout {
   readonly center: PixelPoint;
   readonly left: PixelPoint;
   readonly right: PixelPoint;
-  readonly label: PixelPoint;
   readonly bounds: PixelRect;
   /** Usable maximum row width for card compression. */
   readonly maxWidth: number;
@@ -258,7 +260,6 @@ function buildBand(
     center: resolveAnchor(zone, 'center', viewport, layout),
     left: resolveAnchor(zone, 'left', viewport, layout),
     right: resolveAnchor(zone, 'right', viewport, layout),
-    label: resolveAnchor(zone, 'label', viewport, layout),
     bounds,
     maxWidth: bandMaxWidth(bounds, viewport),
   };
