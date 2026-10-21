@@ -30,7 +30,9 @@ vi.mock('@core-engine', () => ({
 
 import {
   RISING_ANIM_DURATION,
+  RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_FLY_IN_OFFSET,
+  RISING_END_ROUND_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_REDUCED_MS,
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_DURATION,
@@ -47,6 +49,7 @@ import {
   RISING_REVEAL_LANDING_GAP,
   RISING_SWEEP_DURATION,
   TheRisingAnimator,
+  pairBeatFits,
 } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
@@ -420,6 +423,18 @@ describe('end-of-round pacing constants', () => {
     );
   });
 
+  it('pins the shipped sequence total and every derived offset (AC5)', () => {
+    // Regression guard: the end-of-round sequence must not silently grow.
+    // These are the shipped full-motion values, so a re-tune that changes a
+    // beat constant fails here loudly — the fight beats are composed *inside*
+    // the existing timeline, never appended to it.
+    expect(RISING_END_ROUND_TOTAL_MS).toBe(8120);
+    expect(RISING_END_ROUND_REVEAL_OFFSET).toBe(1220);
+    expect(RISING_END_ROUND_FLY_IN_OFFSET).toBe(5420);
+    expect(RISING_END_ROUND_TOTALS_OFFSET).toBe(6940);
+    expect(RISING_END_ROUND_RELEASE_OFFSET).toBe(7740);
+  });
+
   it('exports a single awaitable full-motion total for browser tests (AC3)', () => {
     // AC3: browser tests await this one exported constant instead of
     // hardcoding a fixed window.
@@ -433,5 +448,69 @@ describe('end-of-round pacing constants', () => {
     // and stays a positive, deterministic delay under full motion.
     expect(RISING_END_ROUND_RELEASE_OFFSET).toBe(RISING_END_ROUND_TOTAL_MS - RISING_ANIM_DURATION);
     expect(RISING_END_ROUND_RELEASE_OFFSET).toBeGreaterThan(0);
+  });
+});
+
+// ── AC5: per-pair beat budget (RISE-0MVFSANQJ0037EW4)
+//
+// The card-pair fight beats (attack + split/dissolve) share the existing
+// per-slot reveal interval with that slot's indication panel, so the sequence
+// total must not grow. The budget helper is the contract later slices assert
+// against: a pair's summed beat durations are measured against the interval
+// (or, for the final pair, the interval plus the trailing read hold).
+
+describe('end-of-round pair beat budget (AC5)', () => {
+  it('shares the non-final pair budget with the per-slot reveal interval', () => {
+    // The fight must fit inside the same 800 ms slot the reveal already owns.
+    expect(RISING_END_ROUND_PAIR_BEAT_BUDGET).toBe(RISING_END_ROUND_SLOT_REVEAL_INTERVAL);
+  });
+
+  it('lets only the final pair borrow the trailing reveal hold', () => {
+    // The final pair may use the read hold that precedes the VP flight.
+    expect(RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET).toBe(
+      RISING_END_ROUND_SLOT_REVEAL_INTERVAL + RISING_END_ROUND_REVEAL_HOLD,
+    );
+    expect(RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET).toBeGreaterThan(
+      RISING_END_ROUND_PAIR_BEAT_BUDGET,
+    );
+  });
+
+  it('accepts a pair whose attack and split/dissolve fit the per-slot budget', () => {
+    // A short lunge-plus-slash followed by a split/dissolve is comfortably
+    // inside the interval; the predicate sums every beat it is given.
+    expect(pairBeatFits([300, 400])).toBe(true);
+    expect(pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET / 4, 250])).toBe(true);
+  });
+
+  it('accepts a pair landing exactly on the budget boundary (inclusive)', () => {
+    // The budget is a maximum, not a strict inequality: the exact boundary
+    // fits, and a pair with no beats trivially fits.
+    expect(pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET])).toBe(true);
+    expect(
+      pairBeatFits([
+        RISING_END_ROUND_PAIR_BEAT_BUDGET / 2,
+        RISING_END_ROUND_PAIR_BEAT_BUDGET / 2,
+      ]),
+    ).toBe(true);
+    expect(pairBeatFits([])).toBe(true);
+  });
+
+  it('rejects a pair whose combined beats exceed the per-slot budget', () => {
+    // Over-budget is a loud failure: a future re-tune cannot stretch the
+    // gated sequence unnoticed.
+    expect(pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET + 1])).toBe(false);
+    expect(
+      pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET - 100, 101]),
+    ).toBe(false);
+    expect(pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET / 2, 500])).toBe(false);
+  });
+
+  it('applies the larger final-pair budget only when the pair is final', () => {
+    // The same beats are rejected as a normal pair but accepted as the final
+    // pair — the extra headroom is the trailing read hold, nothing more.
+    const finalBeats = [RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET];
+    expect(pairBeatFits(finalBeats, false)).toBe(false);
+    expect(pairBeatFits(finalBeats, true)).toBe(true);
+    expect(pairBeatFits([RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET + 1], true)).toBe(false);
   });
 });

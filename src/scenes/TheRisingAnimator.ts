@@ -76,6 +76,54 @@ export const RISING_END_ROUND_REVEAL_DURATION = 300;
  */
 export const RISING_END_ROUND_REVEAL_HOLD = 700;
 
+/**
+ * Beat budget (ms) for one contested pair's fight on a non-final slot.
+ *
+ * The winning card's attack and the losing card's split/dissolve share this
+ * slot's reveal interval with the face-off indication, so their combined
+ * duration must not exceed it (AC5). This is the value later slices assert
+ * against through {@link pairBeatFits}; growing a beat past it fails loudly
+ * instead of silently lengthening the gated sequence.
+ */
+export const RISING_END_ROUND_PAIR_BEAT_BUDGET = RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
+
+/**
+ * Beat budget (ms) for the final contested pair's fight.
+ *
+ * The final pair may also borrow the trailing read hold before the VP flight
+ * launches, so its budget is the per-slot interval plus
+ * {@link RISING_END_ROUND_REVEAL_HOLD} (AC5).
+ */
+export const RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET =
+  RISING_END_ROUND_SLOT_REVEAL_INTERVAL + RISING_END_ROUND_REVEAL_HOLD;
+
+/**
+ * Whether a pair's fight beats fit inside that pair's beat budget (AC5).
+ *
+ * `durations` is the ordered list of beat durations (ms) composing one
+ * contested pair's attack + split/dissolve. The sum must not exceed
+ * {@link RISING_END_ROUND_PAIR_BEAT_BUDGET}, or — for the final pair —
+ * {@link RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET}, which also allows the
+ * trailing read hold. Exact-boundary sums fit (the budget is inclusive); an
+ * over-budget sum is rejected so a future re-tune cannot stretch the gated
+ * sequence unnoticed.
+ *
+ * Presentation only: this predicate reads constants and performs no tweening.
+ */
+export function pairBeatFits(
+  durations: readonly number[],
+  isFinalPair = false,
+): boolean {
+  const budget = isFinalPair
+    ? RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET
+    : RISING_END_ROUND_PAIR_BEAT_BUDGET;
+  let total = 0;
+  for (const duration of durations) {
+    total += duration;
+  }
+  return total <= budget;
+}
+
 /** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
 export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 800;
 
