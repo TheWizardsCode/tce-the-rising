@@ -206,9 +206,12 @@ The `./core` submodule is pinned to a specific engine commit; update it with
   game's own `ensurePortraitTextureFallbacks` helpers cover runs where the
   artwork cannot be fetched (headless tests, asset-less distributions).
 - **Card faces and strength badge** — spirit and adversary faces share one
-  layout, top to bottom: an era accent band, the portrait region, the name,
-  the dates and the summary. Strength is shown as a circular badge in the
-  top-right corner containing only the numeral: **1** on green, **2** on
+  114×154 px layout (the largest size that keeps the 96:130 aspect ratio and
+  still fits the three card rows on a 1280×720 screen), top to bottom: an era
+  accent band, the portrait region, the name, the dates and the summary. Every
+  inner region and font scales proportionally with the card (see
+  `src/scenes/TheRisingCardFace.ts`). Strength is shown as a circular badge in
+  the top-right corner containing only the numeral: **1** on green, **2** on
   amber and **3** on crimson, with a numeral/background contrast of at least
   4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared

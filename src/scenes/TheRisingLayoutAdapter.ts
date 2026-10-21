@@ -13,6 +13,12 @@
  * Anchor accessors fall back to sensible viewport-relative defaults when a zone
  * or anchor is missing, so a partially-customised layout still renders.
  *
+ * The shipped anchors are derived for the enlarged 114×154 card face
+ * (RISE-0MVHAIMRX009TANS): the adversary hand, the shared board row and the
+ * player hand stack inside the 655 px between the 9% HUD band and the bottom
+ * of the 1280×720 viewport, while the board row uses its 858 px band (an
+ * envelope of 620 px) to seat five slots with a 10 px gap.
+ *
  * @module src/scenes/TheRisingLayoutAdapter
  */
 
@@ -71,31 +77,31 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.98, y: 0.05 },
   },
   adversaryDeck: {
-    center: { x: 0.915, y: 0.18 },
+    center: { x: 0.915, y: 0.2 },
   },
   adversaryHand: {
     label: { x: 0.06, y: 0.115 },
-    left: { x: 0.04, y: 0.18 },
-    center: { x: 0.5, y: 0.18 },
-    right: { x: 0.96, y: 0.18 },
+    left: { x: 0.04, y: 0.2 },
+    center: { x: 0.5, y: 0.2 },
+    right: { x: 0.96, y: 0.2 },
   },
   board: {
-    label: { x: 0.39, y: 0.315 },
-    left: { x: 0.33125, y: 0.44 },
-    center: { x: 0.5421875, y: 0.44 },
-    right: { x: 0.753125, y: 0.44 },
+    label: { x: 0.39, y: 0.31 },
+    left: { x: 0.34765625, y: 0.5454166666666667 },
+    center: { x: 0.58984375, y: 0.5454166666666667 },
+    right: { x: 0.83203125, y: 0.5454166666666667 },
   },
   drawDeck: {
-    label: { x: 0.255, y: 0.315 },
-    left: { x: 0.27, y: 0.44 },
-    center: { x: 0.2890625, y: 0.44 },
-    right: { x: 0.31, y: 0.44 },
+    label: { x: 0.255, y: 0.31 },
+    left: { x: 0.27, y: 0.5454166666666667 },
+    center: { x: 0.2890625, y: 0.5454166666666667 },
+    right: { x: 0.31, y: 0.5454166666666667 },
   },
   hand: {
     label: { x: 0.04, y: 0.635 },
-    left: { x: 0.04, y: 0.8 },
-    center: { x: 0.5, y: 0.8 },
-    right: { x: 0.96, y: 0.8 },
+    left: { x: 0.04, y: 0.8908333333333333 },
+    center: { x: 0.5, y: 0.8908333333333333 },
+    right: { x: 0.96, y: 0.8908333333333333 },
   },
 };
 

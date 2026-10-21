@@ -25,15 +25,35 @@ import {
   resolveAnchor,
   resolveZoneBounds,
 } from '../../src/scenes/TheRisingLayoutAdapter';
+import {
+  CARD_BOARD_STACK_OFFSET_RATIO,
+  CARD_FACE_HEIGHT,
+  CARD_FACE_WIDTH,
+} from '../../src/scenes/TheRisingCardFace';
 
 const VIEWPORT = { width: 1280, height: 720 };
 
-/** The rendered spirit-card width (`RISING_CARD_W`); layout relationships are
- *  stated relative to a card edge rather than raw anchor pixels. */
-const CARD_WIDTH = 96;
+/** The rendered card width (`CARD_FACE_WIDTH` / `RISING_CARD_W`). */
+const CARD_WIDTH = CARD_FACE_WIDTH;
+/** The rendered card height (`CARD_FACE_HEIGHT` / `RISING_CARD_H`). */
+const CARD_HEIGHT = CARD_FACE_HEIGHT;
+/** Horizontal gap between cards (`RISING_CARD_GAP` in the renderer). */
+const CARD_GAP = 10;
 /** Hand-row card spacing (`RISING_CARD_W + RISING_CARD_GAP`). */
-const HAND_STEP = 106;
+const HAND_STEP = CARD_WIDTH + CARD_GAP;
+/** Half the vertical span of a board slot's two stacked cards. */
+const BOARD_STACK_HALF = CARD_HEIGHT / 2 + CARD_HEIGHT * CARD_BOARD_STACK_OFFSET_RATIO;
 const SLOT_COUNT = 5;
+
+/** The right edge of an optional-field rectangle. */
+function rectRight(rect: { x?: number; width?: number }): number {
+  return (rect.x ?? 0) + (rect.width ?? 0);
+}
+
+/** The bottom edge of an optional-field rectangle. */
+function rectBottom(rect: { y?: number; height?: number }): number {
+  return (rect.y ?? 0) + (rect.height ?? 0);
+}
 
 describe('TheRisingLayoutAdapter', () => {
   it('parses the shipped layout document', () => {
@@ -123,23 +143,29 @@ describe('TheRisingLayoutAdapter', () => {
     expect(Math.abs(layout.drawDeck.center.y - slots[0].y)).toBeLessThanOrEqual(20);
   });
 
-  it('tightens the timeline row to 12 px gaps and keeps every slot inside the board band', () => {
+  it('seats five enlarged slots with an even gap inside the board band', () => {
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
     const slots = boardSlotCentres(layout.board, SLOT_COUNT);
 
     for (let slot = 1; slot < slots.length; slot += 1) {
       expect(slots[slot].x).toBeGreaterThan(slots[slot - 1].x);
       const edgeGap = slots[slot].x - slots[slot - 1].x - CARD_WIDTH;
-      expect(Math.abs(edgeGap - 12)).toBeLessThanOrEqual(2);
+      expect(edgeGap).toBeGreaterThanOrEqual(CARD_GAP - 2);
+      expect(edgeGap).toBeLessThanOrEqual(CARD_GAP + 4);
       // No overlap between adjacent slot rectangles.
       expect(slots[slot].x - CARD_WIDTH / 2).toBeGreaterThan(slots[slot - 1].x + CARD_WIDTH / 2);
     }
 
     const rowLeft = slots[0].x - CARD_WIDTH / 2;
     const rowRight = slots[slots.length - 1].x + CARD_WIDTH / 2;
-    const boardRight = layout.board.bounds.x + (layout.board.bounds.width ?? 0);
-    expect(rowLeft).toBeGreaterThanOrEqual(layout.board.bounds.x);
-    expect(rowRight).toBeLessThanOrEqual(boardRight);
+    expect(rowLeft).toBeGreaterThanOrEqual(layout.board.bounds.x ?? 0);
+    expect(rowRight).toBeLessThanOrEqual(rectRight(layout.board.bounds));
+
+    // The row really uses the wide board band: five enlarged slots span more
+    // than the retired 540 px envelope (AC4).
+    expect(rowRight - rowLeft).toBeGreaterThanOrEqual(600);
+    // ... and starts clear of the player's draw-deck pile.
+    expect(rowLeft).toBeGreaterThanOrEqual(layout.drawDeck.center.x + CARD_WIDTH / 2 + 8);
   });
 
   it('gives both hand rows the full band width and centres them on the viewport', () => {
@@ -171,7 +197,7 @@ describe('TheRisingLayoutAdapter', () => {
     expect(Math.abs(layout.drawDeck.center.y - slots[0].y)).toBeLessThanOrEqual(20);
     expect(slots[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(layout.board.bounds.x);
     expect(slots[slots.length - 1].x + CARD_WIDTH / 2).toBeLessThanOrEqual(
-      layout.board.bounds.x + (layout.board.bounds.width ?? 0),
+      rectRight(layout.board.bounds),
     );
     for (const band of [layout.hand, layout.adversaryHand]) {
       expect(Math.abs(band.center.x - wide.width / 2)).toBeLessThanOrEqual(2);
@@ -225,5 +251,78 @@ describe('TheRisingLayoutAdapter', () => {
     expect(layout.board.left.x).toBeLessThan(layout.board.right.x);
     // The shipped canonical viewport is exported unchanged for callers.
     expect(THE_RISING_VIEWPORT).toEqual({ width: 1280, height: 720 });
+  });
+});
+
+describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+  const hudBottom = rectBottom(resolveZoneBounds('hud', VIEWPORT));
+
+  /** The vertical extent of each card row, from the resolved anchors. */
+  function cardRows(): ReadonlyArray<{ name: string; top: number; bottom: number }> {
+    return [
+      {
+        name: 'adversary hand',
+        top: layout.adversaryHand.center.y - CARD_HEIGHT / 2,
+        bottom: layout.adversaryHand.center.y + CARD_HEIGHT / 2,
+      },
+      {
+        name: 'shared board',
+        top: layout.board.center.y - BOARD_STACK_HALF,
+        bottom: layout.board.center.y + BOARD_STACK_HALF,
+      },
+      {
+        name: 'player hand',
+        top: layout.hand.center.y - CARD_HEIGHT / 2,
+        bottom: layout.hand.center.y + CARD_HEIGHT / 2,
+      },
+    ];
+  }
+
+  it('seats all three card rows between the HUD band and the viewport bottom', () => {
+    for (const row of cardRows()) {
+      expect(row.top, `${row.name} top clears the HUD`).toBeGreaterThanOrEqual(hudBottom);
+      expect(row.bottom, `${row.name} bottom stays on screen`).toBeLessThanOrEqual(
+        VIEWPORT.height,
+      );
+    }
+  });
+
+  it('leaves a clear vertical gap between adjacent card rows', () => {
+    const rows = cardRows();
+    for (let index = 1; index < rows.length; index += 1) {
+      const gap = rows[index].top - rows[index - 1].bottom;
+      expect(gap, `${rows[index - 1].name} → ${rows[index].name} gap`).toBeGreaterThanOrEqual(4);
+      expect(gap, `${rows[index - 1].name} → ${rows[index].name} gap`).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it('keeps the draw-deck pile clear of the HUD and inside its band', () => {
+    expect(layout.drawDeck.center.y - CARD_HEIGHT / 2).toBeGreaterThanOrEqual(hudBottom);
+    expect(layout.drawDeck.center.y + CARD_HEIGHT / 2).toBeLessThanOrEqual(VIEWPORT.height);
+    expect(layout.drawDeck.center.x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(
+      layout.drawDeck.bounds.x,
+    );
+    expect(layout.drawDeck.center.x + CARD_WIDTH / 2).toBeLessThanOrEqual(
+      rectRight(layout.drawDeck.bounds),
+    );
+  });
+
+  it('keeps the adversary-deck band large enough for an enlarged card clear of the HUD', () => {
+    const { center, bounds } = layout.adversaryDeck;
+    expect(center.y - CARD_HEIGHT / 2).toBeGreaterThanOrEqual(hudBottom);
+    expect(center.y + CARD_HEIGHT / 2).toBeLessThanOrEqual(VIEWPORT.height);
+    expect(center.x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(bounds.x);
+    expect(center.x + CARD_WIDTH / 2).toBeLessThanOrEqual(rectRight(bounds));
+    expect(center.y - CARD_HEIGHT / 2).toBeGreaterThanOrEqual(bounds.y);
+    expect(center.y + CARD_HEIGHT / 2).toBeLessThanOrEqual(rectBottom(bounds));
+  });
+
+  it('keeps a full five-card hand row inside the viewport', () => {
+    const rowWidth = (SLOT_COUNT - 1) * HAND_STEP + CARD_WIDTH;
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      expect(band.center.x - rowWidth / 2).toBeGreaterThanOrEqual(0);
+      expect(band.center.x + rowWidth / 2).toBeLessThanOrEqual(VIEWPORT.width);
+    }
   });
 });

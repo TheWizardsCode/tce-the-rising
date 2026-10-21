@@ -5,9 +5,9 @@
  * adversary card face. It is deliberately free of Phaser and of any scene
  * import so the layout can be asserted by fast unit tests: the renderer
  * consumes these constants, and the tests assert the properties that matter
- * (the art region's 140:190 portrait aspect ratio, its containment inside the
- * 96×130 card, its non-overlap with the text bands, and the strength badge's
- * geometry and legible colour mapping).
+ * (the enlarged 114×154 face, the art region's 140:190 portrait aspect ratio,
+ * its containment inside the card, its non-overlap with the text bands, and
+ * the strength badge's geometry and legible colour mapping).
  *
  * Regions use a **card-local, top-left origin** coordinate system
  * (`0…CARD_FACE_WIDTH` × `0…CARD_FACE_HEIGHT`). The renderer converts them to
@@ -20,14 +20,45 @@
  *
  * with the strength badge overlaid in the top-right corner.
  *
+ * **Enlarged card size (RISE-0MVHAIMRX009TANS).** The face is rendered at
+ * **114×154** logical pixels — the largest integer pair that keeps the original
+ * 96:130 ratio within 1% and still fits the three stacked card rows (adversary
+ * hand, the 2.1 × height shared-board stack and player hand) in the 655 px
+ * between the 9% HUD band and the bottom of the canonical 1280×720 viewport.
+ * The original design was 96×130; every metric below is declared at that base
+ * size and scaled proportionally, so a future resize is a one-line change:
+ *
+ *   - horizontal metrics scale by `114 / 96` (1.1875);
+ *   - vertical metrics scale by `154 / 130` (≈1.1846);
+ *   - the portrait art region scales uniformly by the horizontal ratio so it
+ *     keeps the canonical 140:190 portrait ratio *exactly* (49.875 × 67.6875)
+ *     and stays centred on the card;
+ *   - the four font sizes round to whole pixels: name **11**, dates **8**,
+ *     summary **10**, badge numeral **13**.
+ *
  * @module src/scenes/TheRisingCardFace
  */
 
-/** Width of a rendered card face, in logical pixels (unchanged from the deck). */
-export const CARD_FACE_WIDTH = 96;
+/** Width of a rendered card face, in logical pixels (114 = 96 × 1.1875). */
+export const CARD_FACE_WIDTH = 114;
 
-/** Height of a rendered card face, in logical pixels (unchanged from the deck). */
-export const CARD_FACE_HEIGHT = 130;
+/** Height of a rendered card face, in logical pixels (154 ≈ 130 × 1.1846). */
+export const CARD_FACE_HEIGHT = 154;
+
+/**
+ * The original card-face design size every inner metric is derived from.
+ *
+ * Declaring the composition at this base and scaling it keeps every proportion
+ * intact when {@link CARD_FACE_WIDTH}/{@link CARD_FACE_HEIGHT} change.
+ */
+const BASE_CARD_FACE_WIDTH = 96;
+const BASE_CARD_FACE_HEIGHT = 130;
+
+/** Horizontal scale applied to every inner card-face metric (1.1875). */
+export const CARD_FACE_SCALE_X = CARD_FACE_WIDTH / BASE_CARD_FACE_WIDTH;
+
+/** Vertical scale applied to every inner card-face metric (≈1.1846). */
+export const CARD_FACE_SCALE_Y = CARD_FACE_HEIGHT / BASE_CARD_FACE_HEIGHT;
 
 /** A rectangle in card-local, top-left-origin coordinates. */
 export interface CardFaceRegion {
@@ -49,43 +80,103 @@ export interface CardFaceRegion {
  */
 export const PORTRAIT_ASPECT_RATIO = 140 / 190;
 
+/** Scale a base-size region proportionally to the rendered card. */
+function scaleRegion(
+  base: CardFaceRegion,
+  scaleX: number = CARD_FACE_SCALE_X,
+  scaleY: number = CARD_FACE_SCALE_Y,
+): CardFaceRegion {
+  return {
+    x: base.x * scaleX,
+    y: base.y * scaleY,
+    width: base.width * scaleX,
+    height: base.height * scaleY,
+  };
+}
+
 /**
- * The era accent band across the top of the face.
+ * The era accent band across the top of the face (at 96×130: `{5, 4, 86, 10}`).
  *
- * Sits below the card's 2 px border inset and leaves room for the top-right
+ * Sits below the card's border inset and leaves room for the top-right
  * strength badge to overlap it without clipping.
  */
-export const CARD_ACCENT_REGION: CardFaceRegion = { x: 5, y: 4, width: 86, height: 10 };
+export const CARD_ACCENT_REGION: CardFaceRegion = scaleRegion({
+  x: 5,
+  y: 4,
+  width: 86,
+  height: 10,
+});
 
 /**
  * The dedicated portrait region — the dominant element of the face.
  *
- * 42 × 57 is exactly 140:190 (14:19 at 3×), and the region sits fully inside
- * the card, clear of the accent band above and the text bands below. It is
- * sized so the reflowed name, dates and summary still fit inside the card
- * without clipping at the smallest supported card size.
+ * At the 96×130 base it is 42 × 57 (exactly 140:190, i.e. 14:19 at 3×). It is
+ * scaled uniformly by the horizontal ratio so the canonical portrait ratio is
+ * preserved exactly, while its vertical position follows the card height. The
+ * region sits fully inside the card, clear of the accent band above and the
+ * text bands below.
  */
-export const CARD_ART_REGION: CardFaceRegion = { x: 27, y: 16, width: 42, height: 57 };
+const BASE_ART_WIDTH = 42;
+const BASE_ART_HEIGHT = 57;
+const SCALED_ART_WIDTH = BASE_ART_WIDTH * CARD_FACE_SCALE_X;
+const SCALED_ART_HEIGHT = BASE_ART_HEIGHT * CARD_FACE_SCALE_X;
 
-/** The figure-name band, immediately below the art region. */
-export const CARD_NAME_REGION: CardFaceRegion = { x: 4, y: 74, width: 88, height: 21 };
+export const CARD_ART_REGION: CardFaceRegion = {
+  x: (CARD_FACE_WIDTH - SCALED_ART_WIDTH) / 2,
+  y: 16 * CARD_FACE_SCALE_Y,
+  width: SCALED_ART_WIDTH,
+  height: SCALED_ART_HEIGHT,
+};
 
-/** The dates band, immediately below the name. */
-export const CARD_DATES_REGION: CardFaceRegion = { x: 4, y: 96, width: 88, height: 8 };
+/** The figure-name band, immediately below the art region (base: `{4, 74, 88, 21}`). */
+export const CARD_NAME_REGION: CardFaceRegion = scaleRegion({
+  x: 4,
+  y: 74,
+  width: 88,
+  height: 21,
+});
 
-/** The summary band, filling the remaining space to the bottom inset. */
-export const CARD_SUMMARY_REGION: CardFaceRegion = { x: 4, y: 104, width: 88, height: 19 };
+/** The dates band, immediately below the name (base: `{4, 96, 88, 8}`). */
+export const CARD_DATES_REGION: CardFaceRegion = scaleRegion({
+  x: 4,
+  y: 96,
+  width: 88,
+  height: 8,
+});
 
-/** Radius of the circular strength badge, in card-local pixels. */
-export const BADGE_RADIUS = 9;
+/** The summary band, filling the remaining space to the bottom inset (base: `{4, 104, 88, 19}`). */
+export const CARD_SUMMARY_REGION: CardFaceRegion = scaleRegion({
+  x: 4,
+  y: 104,
+  width: 88,
+  height: 19,
+});
+
+/** Radius of the circular strength badge, in card-local pixels (base: 9). */
+export const BADGE_RADIUS = 9 * CARD_FACE_SCALE_X;
 
 /**
- * Centre of the strength badge in card-local coordinates: the top-right corner.
+ * Centre of the strength badge in card-local coordinates: the top-right corner
+ * (base: `{84, 10}`).
  *
- * The badge's 1…19 vertical span clears the art region (which begins at y=20)
- * while overlapping the accent band, so it reads as a corner stamp.
+ * The badge clears the art region while overlapping the accent band, so it
+ * reads as a corner stamp.
  */
-export const BADGE_CENTRE = { x: 84, y: 10 } as const;
+export const BADGE_CENTRE = {
+  x: 84 * CARD_FACE_SCALE_X,
+  y: 10 * CARD_FACE_SCALE_Y,
+} as const;
+
+/**
+ * Vertical offset of each board card from its slot centre, as a fraction of
+ * the card height.
+ *
+ * The player's card sits `+offset` and the adversary's `-offset`, so a slot's
+ * two cards span `2 × (0.5 + 0.55) = 2.1 × card height` about the slot centre.
+ * The layout tests use this to prove the shared board row fits between the two
+ * hands (RISE-0MVHAIMRX009TANS AC2).
+ */
+export const CARD_BOARD_STACK_OFFSET_RATIO = 0.55;
 
 /** A legal strength value shown on a card face. */
 export type StrengthValue = 1 | 2 | 3;
@@ -116,26 +207,26 @@ export const BADGE_NUMERAL_COLOURS: Readonly<Record<StrengthValue, string>> = {
   3: '#ffffff',
 };
 
-/** Font size (px) of the figure name on the face. */
-export const CARD_NAME_FONT_SIZE = 9;
+/** Font size (px) of the figure name on the face (9 px at the base size). */
+export const CARD_NAME_FONT_SIZE = Math.round(9 * CARD_FACE_SCALE_X);
 
 /** Maximum rendered lines for the figure name (long names wrap, then clamp). */
 export const CARD_NAME_MAX_LINES = 2;
 
-/** Font size (px) of the dates on the face. */
-export const CARD_DATES_FONT_SIZE = 7;
+/** Font size (px) of the dates on the face (7 px at the base size). */
+export const CARD_DATES_FONT_SIZE = Math.round(7 * CARD_FACE_SCALE_X);
 
 /** Maximum rendered lines for the dates (a single dated range). */
 export const CARD_DATES_MAX_LINES = 1;
 
-/** Font size (px) of the summary on the face. */
-export const CARD_SUMMARY_FONT_SIZE = 8;
+/** Font size (px) of the summary on the face (8 px at the base size). */
+export const CARD_SUMMARY_FONT_SIZE = Math.round(8 * CARD_FACE_SCALE_X);
 
 /** Maximum rendered lines for the summary (keeps it inside the card). */
 export const CARD_SUMMARY_MAX_LINES = 2;
 
-/** Font size (px) of the badge numeral. */
-export const BADGE_NUMERAL_FONT_SIZE = 11;
+/** Font size (px) of the badge numeral (11 px at the base size). */
+export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);
 
 /**
  * The card-local centre of a region.

@@ -6,7 +6,8 @@
  * module: the geometry the renderer consumes and the badge colours it paints.
  * They prove that:
  *
- *   - every region lies inside the 96×130 card (AC1);
+ *   - the card is rendered at the enlarged derived size (AC1) and every
+ *     region lies inside it (AC1/AC3);
  *   - the art region preserves the canonical 140:190 portrait ratio, is the
  *     dominant element, and never overlaps the accent band or text bands
  *     (AC1);
@@ -24,13 +25,17 @@ import {
   BADGE_CENTRE,
   BADGE_COLOURS,
   BADGE_NUMERAL_COLOURS,
+  BADGE_NUMERAL_FONT_SIZE,
   BADGE_RADIUS,
   CARD_ACCENT_REGION,
   CARD_ART_REGION,
+  CARD_DATES_FONT_SIZE,
   CARD_DATES_REGION,
   CARD_FACE_HEIGHT,
   CARD_FACE_WIDTH,
+  CARD_NAME_FONT_SIZE,
   CARD_NAME_REGION,
+  CARD_SUMMARY_FONT_SIZE,
   CARD_SUMMARY_REGION,
   PORTRAIT_ASPECT_RATIO,
   artDisplaySize,
@@ -76,13 +81,116 @@ function contrastRatio(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-describe('Card-face metrics — card and region geometry (AC1)', () => {
-  it('keeps the card size unchanged at 96×130', () => {
+/** The original 96×130 face the module's proportions are derived from. */
+const BASE_CARD_WIDTH = 96;
+const BASE_CARD_HEIGHT = 130;
+
+describe('Card-face metrics — enlarged card geometry (AC1)', () => {
+  it('renders the face at the derived 114×154 optimum', () => {
     expect({ width: CARD_FACE_WIDTH, height: CARD_FACE_HEIGHT }).toEqual({
-      width: 96,
-      height: 130,
+      width: 114,
+      height: 154,
     });
   });
+
+  it('grows both dimensions by at least 15% from the original 96×130 face', () => {
+    expect(CARD_FACE_WIDTH / BASE_CARD_WIDTH).toBeGreaterThanOrEqual(1.15);
+    expect(CARD_FACE_HEIGHT / BASE_CARD_HEIGHT).toBeGreaterThanOrEqual(1.15);
+  });
+
+  it('keeps the width:height ratio within 1% of 96:130 and the 140:190 portrait standard', () => {
+    const ratio = CARD_FACE_WIDTH / CARD_FACE_HEIGHT;
+    expect(Math.abs(ratio - BASE_CARD_WIDTH / BASE_CARD_HEIGHT)).toBeLessThanOrEqual(
+      0.01 * (BASE_CARD_WIDTH / BASE_CARD_HEIGHT),
+    );
+    expect(Math.abs(ratio - PORTRAIT_ASPECT_RATIO)).toBeLessThanOrEqual(
+      0.01 * PORTRAIT_ASPECT_RATIO,
+    );
+  });
+});
+
+describe('Card-face metrics — proportional inner geometry (AC3)', () => {
+  it('keeps every region at the same fraction of the card width it held at 96×130', () => {
+    const baseWidths: Readonly<Record<string, number>> = {
+      'accent band': 86 / BASE_CARD_WIDTH,
+      art: 42 / BASE_CARD_WIDTH,
+      name: 88 / BASE_CARD_WIDTH,
+      dates: 88 / BASE_CARD_WIDTH,
+      summary: 88 / BASE_CARD_WIDTH,
+    };
+    const baseOffsets: Readonly<Record<string, number>> = {
+      'accent band': 5 / BASE_CARD_WIDTH,
+      art: 27 / BASE_CARD_WIDTH,
+      name: 4 / BASE_CARD_WIDTH,
+      dates: 4 / BASE_CARD_WIDTH,
+      summary: 4 / BASE_CARD_WIDTH,
+    };
+    const regions = [...TEXT_BANDS, { name: 'art', region: CARD_ART_REGION }];
+
+    for (const { name, region } of regions) {
+      expect(region.width / CARD_FACE_WIDTH, `${name} width fraction`).toBeCloseTo(
+        baseWidths[name],
+        9,
+      );
+      expect(region.x / CARD_FACE_WIDTH, `${name} left fraction`).toBeCloseTo(
+        baseOffsets[name],
+        9,
+      );
+    }
+  });
+
+  it('keeps every region at the same fraction of the card height within 1%', () => {
+    const baseRegions: Readonly<Record<string, { y: number; height: number }>> = {
+      'accent band': { y: 4, height: 10 },
+      art: { y: 16, height: 57 },
+      name: { y: 74, height: 21 },
+      dates: { y: 96, height: 8 },
+      summary: { y: 104, height: 19 },
+    };
+    const regions = [...TEXT_BANDS, { name: 'art', region: CARD_ART_REGION }];
+
+    for (const { name, region } of regions) {
+      const base = baseRegions[name];
+      expect(region.y / CARD_FACE_HEIGHT, `${name} top fraction`).toBeCloseTo(
+        base.y / BASE_CARD_HEIGHT,
+        2,
+      );
+      expect(region.height / CARD_FACE_HEIGHT, `${name} height fraction`).toBeCloseTo(
+        base.height / BASE_CARD_HEIGHT,
+        2,
+      );
+    }
+  });
+
+  it('scales the four face fonts proportionally, rounding to whole pixels', () => {
+    expect({
+      name: CARD_NAME_FONT_SIZE,
+      dates: CARD_DATES_FONT_SIZE,
+      summary: CARD_SUMMARY_FONT_SIZE,
+      badge: BADGE_NUMERAL_FONT_SIZE,
+    }).toEqual({ name: 11, dates: 8, summary: 10, badge: 13 });
+
+    const scale = CARD_FACE_WIDTH / BASE_CARD_WIDTH;
+    for (const [actual, base] of [
+      [CARD_NAME_FONT_SIZE, 9],
+      [CARD_DATES_FONT_SIZE, 7],
+      [CARD_SUMMARY_FONT_SIZE, 8],
+      [BADGE_NUMERAL_FONT_SIZE, 11],
+    ] as const) {
+      // A whole-pixel font never drifts more than half a pixel from the
+      // proportional value.
+      expect(Math.abs(actual - base * scale)).toBeLessThanOrEqual(0.5 + 1e-9);
+    }
+  });
+
+  it('keeps the strength badge proportional to the enlarged card', () => {
+    expect(BADGE_RADIUS / CARD_FACE_WIDTH).toBeCloseTo(9 / BASE_CARD_WIDTH, 9);
+    expect(BADGE_CENTRE.x / CARD_FACE_WIDTH).toBeCloseTo(84 / BASE_CARD_WIDTH, 9);
+    expect(BADGE_CENTRE.y / CARD_FACE_HEIGHT).toBeCloseTo(10 / BASE_CARD_HEIGHT, 9);
+  });
+});
+
+describe('Card-face metrics — card and region geometry (AC1)', () => {
 
   it('keeps every region fully inside the card bounds', () => {
     for (const { name, region } of TEXT_BANDS) {
@@ -131,7 +239,7 @@ describe('Card-face metrics — card and region geometry (AC1)', () => {
     }
   });
 
-  it('makes the art region the dominant single element of the face', () => {
+  it('keeps the art region the dominant single element of the face', () => {
     const area = (region: CardFaceRegion) => region.width * region.height;
     const artArea = area(CARD_ART_REGION);
     for (const { region } of TEXT_BANDS) {

@@ -26,7 +26,9 @@ import {
   RISING_CARD_W,
 } from '../../src/scenes/TheRisingRenderer';
 import { resetRevealAdversaryHandToolState } from '../../src/scenes/debug/revealAdversaryTool';
-import { BOARD_SLOT_COUNT, createInitialState, type RisingState } from '../../src/TheRisingState';
+import { BOARD_SLOT_COUNT, HAND_CAP, createInitialState, type RisingState } from '../../src/TheRisingState';
+import { resolveZoneBounds } from '../../src/scenes/TheRisingLayoutAdapter';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { portraitTextureKey } from '../../src/TheRisingPortraits';
 import { ensurePortraitTextureFallbacks } from '../../src/scenes/TheRisingPortraitAssets';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
@@ -436,11 +438,11 @@ describe('TheRisingScene smoke', () => {
   /**
    * RISE-0MVFXTLVA0085W9Q AC6 — visual verification at card size.
    *
-   * The face's rendered content must stay entirely inside the 96×130 card
-   * (no clipped pixels) and the portrait must be displayed at the canonical
-   * 140:190 ratio (within 1%), i.e. never distorted.
+   * The face's rendered content must stay entirely inside the enlarged card
+   * bounds (no clipped pixels) and the portrait must be displayed at the
+   * canonical 140:190 ratio (within 1%), i.e. never distorted.
    */
-  it('keeps every rendered face element inside the 96×130 card with an undistorted portrait', async () => {
+  it('keeps every rendered face element inside the enlarged card with an undistorted portrait', async () => {
     const scene = await bootScene();
 
     // A spirit face from the opening hand.
@@ -474,6 +476,93 @@ describe('TheRisingScene smoke', () => {
     assertFaceWithinCard(adversaryFace!);
     assertPortraitAspect(adversaryFace!, 'strongbow', 'adversary');
   });
+
+  /**
+   * RISE-0MVHAIMRX009TANS AC2 — the enlarged cards still fit the canonical
+   * 1280×720 screen. A full board (both sides in all five slots) and a
+   * full-capacity hand on each side are rendered, then every card is measured:
+   * it stays inside the viewport, clears the HUD band, and the three card rows
+   * never overlap one another.
+   */
+  it('keeps every enlarged card row inside the viewport, clear of the HUD and of one another', async () => {
+    const scene = await bootScene();
+    const spirits = ROSTER.spirits.slice(0, BOARD_SLOT_COUNT + HAND_CAP);
+    const adversaries = ADVERSARIES.slice(0, BOARD_SLOT_COUNT + HAND_CAP);
+    const board = spirits.slice(0, BOARD_SLOT_COUNT).map((spirit, index) => ({
+      player: { spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from },
+      adversary: { adversaryId: adversaries[index].id, eraId: adversaries[index].eraId },
+    }));
+    const state: RisingState = {
+      ...createInitialState({ seed: 'smoke-row-fit' }),
+      board,
+      hand: spirits.slice(BOARD_SLOT_COUNT).map((spirit) => spirit.id),
+      adversaryHand: adversaries.slice(BOARD_SLOT_COUNT).map((adversary) => adversary.id),
+    };
+    scene.risingState = state;
+    scene.boardRenderer.setState(state);
+    scene.boardRenderer.refreshAll();
+
+    const viewportSize = { width: scene.scale.width, height: scene.scale.height };
+    const viewport = new Phaser.Geom.Rectangle(0, 0, viewportSize.width, viewportSize.height);
+    const hud = resolveZoneBounds('hud', viewportSize);
+    const hudBottom = (hud.y ?? 0) + (hud.height ?? 0);
+
+    const rows: ReadonlyArray<{
+      name: string;
+      sprites: Phaser.GameObjects.Container[];
+    }> = [
+      {
+        name: 'adversary hand',
+        sprites: scene.boardRenderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[],
+      },
+      {
+        name: 'shared board',
+        sprites: [
+          ...Array.from({ length: BOARD_SLOT_COUNT }, (_, index) =>
+            scene.boardRenderer.findBoardCard('player', index),
+          ),
+          ...Array.from({ length: BOARD_SLOT_COUNT }, (_, index) =>
+            scene.boardRenderer.findBoardCard('adversary', index),
+          ),
+        ].filter((sprite): sprite is Phaser.GameObjects.Container => sprite !== undefined),
+      },
+      {
+        name: 'player hand',
+        sprites: scene.boardRenderer.handView.getSprites() as Phaser.GameObjects.Container[],
+      },
+    ];
+
+    const extents: Array<{ name: string; top: number; bottom: number }> = [];
+    for (const row of rows) {
+      expect(row.sprites.length, `${row.name} cards`).toBeGreaterThan(0);
+      let top = Number.POSITIVE_INFINITY;
+      let bottom = Number.NEGATIVE_INFINITY;
+      for (const sprite of row.sprites) {
+        const bounds = sprite.getBounds();
+        // The card really is the enlarged face, not a stale 96×130 sprite.
+        expect(bounds.width, `${row.name} card width`).toBeGreaterThanOrEqual(111);
+        expect(bounds.height, `${row.name} card height`).toBeGreaterThanOrEqual(150);
+        expect(bounds.left, `${row.name} card clipped left`).toBeGreaterThanOrEqual(viewport.left);
+        expect(bounds.right, `${row.name} card clipped right`).toBeLessThanOrEqual(
+          viewport.right,
+        );
+        expect(bounds.top, `${row.name} card overlaps the HUD`).toBeGreaterThanOrEqual(hudBottom);
+        expect(bounds.bottom, `${row.name} card clipped bottom`).toBeLessThanOrEqual(
+          viewport.bottom,
+        );
+        top = Math.min(top, bounds.top);
+        bottom = Math.max(bottom, bounds.bottom);
+      }
+      extents.push({ name: row.name, top, bottom });
+    }
+
+    for (let index = 1; index < extents.length; index += 1) {
+      expect(
+        extents[index].top,
+        `${extents[index - 1].name} must not overlap ${extents[index].name}`,
+      ).toBeGreaterThanOrEqual(extents[index - 1].bottom);
+    }
+  });
 });
 
 /** Collect the leaf display objects of a card-face container (recursing into groups). */
@@ -491,7 +580,7 @@ function leafObjects(
   return out;
 }
 
-/** Assert every rendered leaf of a face stays inside its 96×130 card bounds. */
+/** Assert every rendered leaf of a face stays inside its card-sized bounds. */
 function assertFaceWithinCard(face: Phaser.GameObjects.Container): void {
   const card = new Phaser.Geom.Rectangle(
     face.x - RISING_CARD_W / 2,

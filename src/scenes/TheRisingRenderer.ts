@@ -40,6 +40,7 @@ import {
   BADGE_RADIUS,
   CARD_ACCENT_REGION,
   CARD_ART_REGION,
+  CARD_BOARD_STACK_OFFSET_RATIO,
   CARD_DATES_FONT_SIZE,
   CARD_DATES_REGION,
   CARD_FACE_HEIGHT,
@@ -92,7 +93,7 @@ export const RISING_CARD_H = CARD_FACE_HEIGHT;
 export const RISING_CARD_GAP = 10;
 
 /** Vertical offset of a card from its board slot centre. */
-export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * 0.55;
+export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * CARD_BOARD_STACK_OFFSET_RATIO;
 
 /** Era accent colours, keyed by era id (falls back to a neutral slate). */
 export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
@@ -628,7 +629,7 @@ export class TheRisingRenderer {
    * Paint the card's portrait in the shared art region.
    *
    * When the per-card portrait texture has been preloaded (`portrait-<id>`) the
-   * image is scaled fit-inside the 56×76 region, preserving its 140:190
+   * image is scaled fit-inside the shared art region, preserving its 140:190
    * portrait aspect ratio without cropping or stretching. Before the loading
    * slice preloads the textures (or in an asset-less run) a neutral placeholder
    * fills the same region, so a face never paints Phaser's `__MISSING` texture.
