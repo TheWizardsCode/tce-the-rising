@@ -18,6 +18,7 @@
 
 import Phaser from 'phaser';
 import { dealCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
+import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
 import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH } from './TheRisingConstants';
 
@@ -71,6 +72,36 @@ export const RISING_ATTACK_SLASH_DURATION = 220;
 
 /** Duration (ms) of the winning card's withdrawal back to its rest position. */
 export const RISING_ATTACK_RETURN_DURATION = 220;
+
+// ── Split / dissolve (RISE-0MVFSAUCT004YMMO) ──────────────
+//
+// After the slash lands the losing card splits into two halves along the slash
+// line, they separate, both fade out and are destroyed. The split runs in
+// parallel with the winner's withdrawal, inside the same pair beat, so the
+// gated timeline does not grow (AC3/AC5).
+
+/** Duration (ms) of the split travel (the two halves separate apart). */
+export const RISING_SPLIT_SEPARATE_DURATION = 80;
+
+/** Duration (ms) of the dissolve fade after the halves separate. */
+export const RISING_DISSOLVE_DURATION = 100;
+
+/**
+ * Total (ms) of the split-and-dissolve animation: separate, then fade.
+ *
+ * Runs after the pair's slash stroke (see {@link splitBeatOffset}) inside the
+ * same 800 ms pair budget the attack beat already owns, so
+ * `pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION])`
+ * holds and the gated timeline never grows (AC5).
+ */
+export const RISING_SPLIT_AND_DISSOLVE_DURATION =
+  RISING_SPLIT_SEPARATE_DURATION + RISING_DISSOLVE_DURATION;
+
+/** Fraction of the card height each half drifts apart during the split. */
+export const RISING_SPLIT_DRIFT_FRACTION = 0.18;
+
+/** Fraction of the card width each half drifts apart during the split. */
+export const RISING_SPLIT_DRIFT_FRACTION_W = 0.15;
 
 /**
  * Width (px) of the slash stroke drawn across the losing card.
@@ -213,6 +244,20 @@ export function attackBeatOffset(slotIndex: number): number {
   );
 }
 
+/**
+ * Offset (ms) from the resolution trigger to `slotIndex`'s split/dissolve.
+ *
+ * The losing card only splits once its pair's slash stroke has landed — that
+ * is, after the attack beat's lunge ({@link RISING_ATTACK_LUNGE_DURATION}) —
+ * so the split reads as the consequence of the cut, not a parallel animation.
+ * The split then completes inside the same pair beat, before that slot's
+ * face-off panel reveals (AC3/AC5): the whole pair (attack + split/dissolve)
+ * stays within the per-slot budget.
+ */
+export function splitBeatOffset(slotIndex: number): number {
+  return attackBeatOffset(slotIndex) + RISING_ATTACK_LUNGE_DURATION;
+}
+
 /** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
 export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 800;
 
@@ -293,6 +338,32 @@ export const RISING_END_ROUND_REDUCED_MS = 0;
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
+
+/** Options for splitting and dissolving a losing card. */
+export interface SplitAndDissolveOptions {
+  /** The losing card container that is being destroyed. */
+  readonly target: RisingCardTarget;
+  /**
+   * The point on the board where the loser sits — its card centre in board
+   * coordinates. Used as the origin for the two half-card rectangles.
+   */
+  readonly centre: { x: number; y: number };
+  /**
+   * The loser's display label (its card name), painted onto each half so the
+   * split card still reads as that spirit/adversary (AC3).
+   */
+  readonly label: string;
+  /**
+   * Fill colour of the two half-card rectangles, derived from the loser's
+   * card face by the caller (shared spirit/adversary palette).
+   */
+  readonly halfColour: number;
+  /**
+   * Called once both halves have faded and the original target has been
+   * destroyed.
+   */
+  readonly onComplete?: () => void;
+}
 
 /** Options for dealing a drawn spirit into the hand. */
 export interface DealFromMarketOptions {
@@ -826,6 +897,141 @@ export class TheRisingAnimator {
     } else if (outcome === 'lost') {
       this.playSfx(THERISING_SFX_KEYS.GAME_LOST);
     }
+  }
+
+  /**
+   * Split a losing card into two halves, separate them along the slash line,
+   * fade both and destroy everything (RISE-0MVFSAUCT004YMMO AC3).
+   *
+   * Two half-height card-coloured rectangles are created at the loser's
+   * centre, one for each side of the slash, each carrying the loser's label.
+   * The original container is hidden immediately so the halves read as the
+   * cut card, then the halves drift apart along the slash's diagonal over
+   * {@link RISING_SPLIT_SEPARATE_DURATION}, both fade over
+   * {@link RISING_DISSOLVE_DURATION} and are destroyed, and finally the
+   * original container is destroyed — no display object lingers past the
+   * beat (AC5).
+   *
+   * Under reduced motion everything snaps invisible instantly — no split
+   * travel, no dissolve tween (AC8).
+   *
+   * Presentation only: the rules state is untouched.
+   */
+  splitAndDissolveCard(options: SplitAndDissolveOptions): void {
+    const { target, centre, label, halfColour, onComplete } = options;
+    if (this.reducedMotion) {
+      // No split travel and no dissolve tween: the loser is simply gone, and
+      // the original container is destroyed (AC8).
+      (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
+      target.destroy();
+      onComplete?.();
+      return;
+    }
+    // Hide the original card so only the two halves are visible while they
+    // separate; it is destroyed once both halves are gone.
+    (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
+
+    const halfHeight = RISING_CARD_H / 2;
+    // The slash runs lower-left to upper-right. Two half-height rectangles
+    // tile the card (upper half above the centre line, lower half below),
+    // each carrying the loser's label, then drift apart along the slash's
+    // perpendicular so the card reads as split rather than merely faded.
+    const driftX = RISING_CARD_W * RISING_SPLIT_DRIFT_FRACTION_W;
+    const driftY = RISING_CARD_H * RISING_SPLIT_DRIFT_FRACTION;
+    const upperHalf = this.createSplitHalf(
+      centre.x,
+      centre.y - halfHeight / 2,
+      halfHeight,
+      halfColour,
+      label,
+    );
+    const lowerHalf = this.createSplitHalf(
+      centre.x,
+      centre.y + halfHeight / 2,
+      halfHeight,
+      halfColour,
+      label,
+    );
+
+    // Two halves, two destinations along the split diagonal: the upper half
+    // drifts up-left, the lower half down-right — a clean separation around
+    // the slash line.
+    this.separateAndDissolve(upperHalf, { x: -driftX, y: -driftY });
+    let remaining = 1;
+    const settle = (): void => {
+      remaining -= 1;
+      if (remaining > 0) return;
+      target.destroy();
+      onComplete?.();
+    };
+    this.separateAndDissolve(lowerHalf, { x: driftX, y: driftY }, settle);
+  }
+
+  /**
+   * Create one half of a split card: a half-height rectangle carrying the
+   * loser's label, centred on its own half of the card face.
+   */
+  private createSplitHalf(
+    x: number,
+    y: number,
+    height: number,
+    colour: number,
+    label: string,
+  ): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(x, y);
+    container.setDepth(RISING_FACE_OFF_DEPTH - 1);
+
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, height, colour);
+    bg.setStrokeStyle(2, 0x3b455c);
+    container.add(bg);
+
+    const text = this.scene.add
+      .text(0, 0, label, {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#f2ecd9',
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: RISING_CARD_W - 12 },
+        maxLines: 1,
+      })
+      .setOrigin(0.5);
+    container.add(text);
+
+    return container;
+  }
+
+  /**
+   * Drift one split half to its offset, then fade it out and destroy it.
+   *
+   * Called once per half; the second (lower) half's fade completion runs the
+   * supplied `settle` callback so the original card is destroyed only after
+   * both halves are gone.
+   */
+  private separateAndDissolve(
+    half: Phaser.GameObjects.Container,
+    offset: { x: number; y: number },
+    onDissolved?: () => void,
+  ): void {
+    this.scene.tweens.add({
+      targets: half as unknown as object,
+      x: half.x + offset.x,
+      y: half.y + offset.y,
+      duration: RISING_SPLIT_SEPARATE_DURATION,
+      ease: 'Sine.inOut',
+      onComplete: () => {
+        this.scene.tweens.add({
+          targets: half as unknown as object,
+          alpha: 0,
+          duration: RISING_DISSOLVE_DURATION,
+          ease: 'Sine.in',
+          onComplete: () => {
+            half.destroy();
+            onDissolved?.();
+          },
+        });
+      },
+    });
   }
 
   /**

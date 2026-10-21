@@ -135,6 +135,9 @@ const FALLBACK_ERA_COLOR = 0x8899aa;
 /** Accent colour of an adversary card's era/accent band (a hostile crimson). */
 export const RISING_ADVERSARY_ACCENT = 0x8f3b3b;
 
+/** Background colour of a spirit card face. */
+export const RISING_SPIRIT_BG = 0x1b2130;
+
 /** Background colour of an adversary card face. */
 export const RISING_ADVERSARY_BG = 0x2a1b1b;
 
@@ -459,6 +462,31 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Detach a board card from the tracked sprite set without destroying it
+   * (RISE-0MVFSAUCT004YMMO AC4).
+   *
+   * Removes the card from {@link boardSprites} so a subsequent repaint
+   * (`clearBoard` inside {@link rebuildBoard}) does **not** destroy it, and
+   * returns the container for the caller (the turn controller) to keep
+   * animating. A card detached this way is, once its animation is done,
+   * destroyed by the caller — the renderer never re-tracks it.
+   *
+   * @returns the detached container, or `undefined` when the slot is empty on
+   * that side.
+   */
+  detachBoardCard(
+    side: BoardSide,
+    slotIndex: number,
+  ): Phaser.GameObjects.Container | undefined {
+    const index = this.boardSprites.findIndex(
+      (candidate) => candidate.side === side && candidate.slotIndex === slotIndex,
+    );
+    if (index < 0) return undefined;
+    const [entry] = this.boardSprites.splice(index, 1);
+    return entry.sprite;
+  }
+
+  /**
    * The centres of the five shared board slots, in slot order.
    *
    * Exposed for tests and as the drop-target anchors for the turn controller's
@@ -528,7 +556,7 @@ export class TheRisingRenderer {
       Phaser.Geom.Rectangle.Contains,
     );
 
-    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, 0x1b2130);
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, RISING_SPIRIT_BG);
     bg.setStrokeStyle(2, 0x3b455c);
     bg.setName(`card-face-bg-${spirit.id}`);
     container.add(bg);

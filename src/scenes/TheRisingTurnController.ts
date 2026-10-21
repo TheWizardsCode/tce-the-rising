@@ -71,9 +71,13 @@ import {
 } from '../TheRisingState';
 import { drawCard } from '../TheRisingEconomy';
 import { beginAdversaryTurn, playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
-import { RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type AutoWinIndicationView, type FaceOffIndicationView } from './TheRisingRenderer';
+import {
+  RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W, RISING_SPIRIT_BG, RISING_ADVERSARY_BG,
+  TheRisingRenderer, type AutoWinIndicationView, type FaceOffIndicationView
+} from './TheRisingRenderer';
 import {
   attackBeatOffset,
+  splitBeatOffset,
   RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_OFFSET,
@@ -130,6 +134,27 @@ export type RisingDragData = HandDragData;
 
 /** Drop-zone data attached to a registered board-slot target. */
 export type RisingDropZoneData = number;
+
+/**
+ * A contested losing card held alive across a resolution repaint
+ * (RISE-0MVFSAUCT004YMMO AC4).
+ *
+ * The card's container is detached from the renderer's tracked board sprite
+ * set before the repaint so `clearBoard()` does not destroy it; it stays on
+ * screen until its own pair's split/dissolve beat, which destroys it.
+ */
+export interface DeferredLoser {
+  /** The board slot the losing card occupied. */
+  readonly slotIndex: number;
+  /** The losing side. */
+  readonly side: BoardSide;
+  /** The detached card container (still a live display object). */
+  readonly sprite: Phaser.GameObjects.Container;
+  /** The card's display label, painted onto the two split halves. */
+  readonly label: string;
+  /** The half-card fill colour (the loser's own palette). */
+  readonly halfColour: number;
+}
 
 /** Options accepted by {@link TheRisingTurnController}. */
 export interface RisingTurnControllerOptions {
@@ -791,7 +816,10 @@ export class TheRisingTurnController {
 
     // A second resolution mid-sequence (e.g. an out-of-band redo) must not
     // start a parallel timeline: settle the visual state only — the running
-    // sequence owns the gate and releases exactly once (AC4).
+    // sequence owns the gate and releases exactly once (AC4). The deferred
+    // loser stays live (it was detached from the sprite set on the first
+    // commit and its split beat is already scheduled), so it is neither
+    // double-swept here nor leaked (RISE-0MVFSAUCT004YMMO).
     if (this.resolutionSequenceActive) {
       this.sweepAwayRemoved(before, after);
       this.applyState(after);
@@ -799,8 +827,13 @@ export class TheRisingTurnController {
     }
     this.resolutionSequenceActive = true;
 
-    // Rules state settles immediately (AC2): sweep the removed cards (beat 1),
-    // then repaint — the outcome is never gated by the presentation.
+    // Rules state settles immediately (AC2). First, the contested losers are
+    // detached from the board sprite set, so the imminent repaint (beat 1)
+    // does NOT destroy them — each survives to its own pair's beat and is
+    // destroyed by its split/dissolve there (RISE-0MVFSAUCT004YMMO AC4).
+    // Clock-swept removals (no pair) are left tracked and keep today's
+    // immediate sweep (AC10).
+    const deferredLosers = this.captureContestedLosers(resolution);
     this.sweepAwayRemoved(before, after);
     this.applyState(after);
 
@@ -816,7 +849,11 @@ export class TheRisingTurnController {
     // motion (all beats on the same tick), the slash/impact still plays before
     // the face-off reveal sequence (AC11). Each beat ends exactly when its
     // slot's panel reveals, so the slash lands first and the panel last (Q2-A).
+    // Each deferred loser's split/dissolve then starts just after its pair's
+    // slash (see {@link splitBeatOffset}) and completes before the panel
+    // reveals — inside the same pair beat (AC3/AC5).
     this.scheduleAttackBeats(resolution);
+    this.scheduleLoserSplits(deferredLosers);
     this.scheduleResolutionBeat(RISING_END_ROUND_REVEAL_OFFSET, () => {
       this.animator.playFaceOffSfxSequence();
     });
@@ -906,6 +943,97 @@ export class TheRisingTurnController {
         this.animator.attackCard({
           attacker: attacker as unknown as RisingCardTarget,
           target: aim,
+        });
+      });
+    }
+  }
+
+  /**
+   * Detach each contested losing card so it survives the resolution repaint
+   * (RISE-0MVFSAUCT004YMMO AC4).
+   *
+   * Reads the contested pairs from the resolution exactly like
+   * {@link scheduleAttackBeats}: a full board's face-offs, or a fill-triggered
+   * resolution's **contested** slots only (an unopposed auto-win has no loser
+   * to split). For each, the loser's sprite is detached from the renderer's
+   * board sprite set via {@link TheRisingRenderer.detachBoardCard} — so the
+   * imminent `applyState(after)` repaint ({@link TheRisingRenderer.clearBoard})
+   * does not destroy it — and returned as a {@link DeferredLoser}, still
+   * carrying its display label and half-card palette for the split. A
+   * missing sprite (graceful degradation) is skipped: that pair keeps today's
+   * panel-only presentation and never throws.
+   *
+   * Presentation only: rules state is never touched.
+   */
+  private captureContestedLosers(
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
+  ): DeferredLoser[] {
+    const losers: DeferredLoser[] = [];
+    const battles: { slotIndex: number; side: BoardSide; cardId: string }[] = [];
+    if (TheRisingTurnController.isFullResolution(resolution)) {
+      for (const battle of resolution.faceOffs) {
+        battles.push({
+          slotIndex: battle.slotIndex,
+          side: battle.loser,
+          cardId: battle.loserCardId ?? '',
+        });
+      }
+    } else {
+      for (const outcome of resolution.slots) {
+        if (!outcome.contested || !outcome.loser) continue;
+        battles.push({
+          slotIndex: outcome.slotIndex,
+          side: outcome.loser,
+          cardId: outcome.loserCardId ?? '',
+        });
+      }
+    }
+    const slots = this.renderer.boardSlots();
+    for (const battle of battles) {
+      const slot = slots[battle.slotIndex] ?? slots[slots.length - 1];
+      const sprite = this.renderer.detachBoardCard(battle.side, battle.slotIndex);
+      if (!sprite || !slot) continue;
+      const spirit =
+        battle.side === 'player'
+          ? this.rosterById.get(battle.cardId)
+          : this.adversaryById.get(battle.cardId);
+      losers.push({
+        slotIndex: battle.slotIndex,
+        side: battle.side,
+        sprite,
+        label: spirit?.name ?? battle.cardId,
+        halfColour: battle.side === 'player' ? RISING_SPIRIT_BG : RISING_ADVERSARY_BG,
+      });
+    }
+    return losers;
+  }
+
+  /**
+   * Schedule each deferred loser's split/dissolve at its own pair's beat
+   * (RISE-0MVFSAUCT004YMMO AC3/AC5).
+   *
+   * The beat starts just after the pair's slash (see {@link splitBeatOffset})
+   * and completes before that slot's panel reveals, so the whole pair
+   * (attack + split/dissolve) fits the per-slot budget. The split uses the
+   * loser's own card centre (the slot centre offset by the shared board-card
+   * offset, player cards below, adversary above — no hardcoded positions).
+   * Error-free degradation: a missing sprite was already skipped at capture.
+   */
+  private scheduleLoserSplits(losers: readonly DeferredLoser[]): void {
+    const slots = this.renderer.boardSlots();
+    for (const loser of losers) {
+      const slot = slots[loser.slotIndex] ?? slots[slots.length - 1];
+      if (!slot) continue;
+      const centre = {
+        x: slot.x,
+        y: slot.y + (loser.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+      };
+      this.scheduleResolutionBeat(splitBeatOffset(loser.slotIndex), () => {
+        this.animator.splitAndDissolveCard({
+          target: loser.sprite as unknown as RisingCardTarget,
+          centre,
+          label: loser.label,
+          halfColour: loser.halfColour,
         });
       });
     }

@@ -34,6 +34,9 @@ import {
   RISING_ATTACK_LUNGE_DURATION,
   RISING_ATTACK_RETURN_DURATION,
   RISING_ATTACK_SLASH_DURATION,
+  RISING_DISSOLVE_DURATION,
+  RISING_SPLIT_AND_DISSOLVE_DURATION,
+  RISING_SPLIT_SEPARATE_DURATION,
   RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_PAIR_BEAT_BUDGET,
@@ -57,6 +60,7 @@ import {
   TheRisingAnimator,
   attackBeatOffset,
   pairBeatFits,
+  splitBeatOffset,
 } from '../../src/scenes/TheRisingAnimator';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
@@ -64,7 +68,12 @@ import type { SoundManager } from '@core-engine/SoundManager';
 interface FakeScene {
   time: { delayedCall: ReturnType<typeof vi.fn> };
   tweens: { add: ReturnType<typeof vi.fn> };
-  add: { graphics: ReturnType<typeof vi.fn> };
+  add: {
+    graphics: ReturnType<typeof vi.fn>;
+    container: ReturnType<typeof vi.fn>;
+    rectangle: ReturnType<typeof vi.fn>;
+    text: ReturnType<typeof vi.fn>;
+  };
 }
 
 /** A fake Phaser `Graphics` recording the slash stroke it was asked to paint. */
@@ -88,11 +97,35 @@ function makeGraphics(): {
   };
 }
 
+/** A fake Phaser `Container` recording the half-card it was asked to hold. */
+function makeContainer(x = 0, y = 0): {
+  x: number;
+  y: number;
+  alpha: number;
+  setDepth: ReturnType<typeof vi.fn>;
+  add: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+} {
+  return {
+    x,
+    y,
+    alpha: 1,
+    setDepth: vi.fn(),
+    add: vi.fn(),
+    destroy: vi.fn(),
+  };
+}
+
 function makeScene(): FakeScene {
   return {
     time: { delayedCall: vi.fn() },
     tweens: { add: vi.fn() },
-    add: { graphics: vi.fn(() => makeGraphics()) },
+    add: {
+      graphics: vi.fn(() => makeGraphics()),
+      container: vi.fn((x?: number, y?: number) => makeContainer(x, y)),
+      rectangle: vi.fn(() => ({ setStrokeStyle: vi.fn(), setOrigin: vi.fn() })),
+      text: vi.fn(() => ({ setOrigin: vi.fn().mockReturnThis() })),
+    },
   };
 }
 
@@ -839,5 +872,177 @@ describe('end-of-round pair beat budget (AC5)', () => {
     expect(pairBeatFits(finalBeats, false)).toBe(false);
     expect(pairBeatFits(finalBeats, true)).toBe(true);
     expect(pairBeatFits([RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET + 1], true)).toBe(false);
+  });
+});
+
+// ── Split / dissolve (RISE-0MVFSAUCT004YMMO, AC3/AC5/AC8)
+//
+// After the slash lands, the losing card splits into two halves along the
+// slash line, the halves separate, both fade out and are destroyed — the
+// contested loser's death animation, replacing its immediate pre-sequence
+// sweep. The whole beat stays inside the per-slot pair budget, so the gated
+// timeline never grows.
+
+describe('split and dissolve beat (AC3)', () => {
+  it('creates two half-card containers from the loser, separates, fades and destroys both halves then the original (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const loser = {
+      x: 120,
+      y: 371.5,
+      destroy: vi.fn(),
+      setAlpha: vi.fn(),
+    };
+
+    animator.splitAndDissolveCard({
+      target: loser as never,
+      centre: { x: 120, y: 371.5 },
+      label: 'Henry II',
+      halfColour: 0x2a1b1b,
+      onComplete,
+    });
+
+    // Two halves are created from the loser's centre — one for each side of
+    // the slash — and both carry the loser's label on its own palette.
+    expect(scene.add.container).toHaveBeenCalledTimes(2);
+    const halves = scene.add.container.mock.results.map((result) => result.value);
+    expect(halves[0].x).toBe(120);
+    expect(halves[0].y).toBe(371.5 - RISING_CARD_H / 4);
+    expect(halves[1].x).toBe(120);
+    expect(halves[1].y).toBe(371.5 + RISING_CARD_H / 4);
+    for (const half of halves) {
+      expect(half.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_DEPTH - 1);
+      // Backdrop rectangle + label text per half.
+      expect(half.add).toHaveBeenCalledTimes(2);
+    }
+    expect(scene.add.rectangle).toHaveBeenCalledWith(
+      0, 0, RISING_CARD_W, RISING_CARD_H / 2, 0x2a1b1b,
+    );
+    expect(scene.add.text).toHaveBeenCalledTimes(2);
+    // `add.text(x, y, label, style)` — the style is the fourth argument.
+    const labelStyle = scene.add.text.mock.calls[0][3];
+    expect(labelStyle).toMatchObject({ color: '#f2ecd9', fontStyle: 'bold' });
+
+    // The original loser is hidden immediately so the halves read as the cut
+    // card, but it is destroyed only after both halves are gone.
+    expect(loser.setAlpha).toHaveBeenCalledWith(0);
+    expect(loser.destroy).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Both halves drift apart (split travel) over the fixed separate duration.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const drift1 = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    const drift2 = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(drift1).toMatchObject({
+      targets: halves[0],
+      duration: RISING_SPLIT_SEPARATE_DURATION,
+    });
+    expect(drift2).toMatchObject({
+      targets: halves[1],
+      duration: RISING_SPLIT_SEPARATE_DURATION,
+    });
+    // The halves separate away from each other along the slash diagonal.
+    expect((drift1.x as number) - halves[0].x).toBeLessThan(0);
+    expect((drift1.y as number) - halves[0].y).toBeLessThan(0);
+    expect((drift2.x as number) - halves[1].x).toBeGreaterThan(0);
+    expect((drift2.y as number) - halves[1].y).toBeGreaterThan(0);
+
+    // Once both halves have drifted, each fades (dissolve) and is destroyed.
+    drift1.onComplete?.();
+    drift2.onComplete?.();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    const fade1 = scene.tweens.add.mock.calls[2][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    const fade2 = scene.tweens.add.mock.calls[3][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(fade1).toMatchObject({
+      targets: halves[0],
+      alpha: 0,
+      duration: RISING_DISSOLVE_DURATION,
+    });
+    expect(fade2).toMatchObject({
+      targets: halves[1],
+      alpha: 0,
+      duration: RISING_DISSOLVE_DURATION,
+    });
+
+    // Fade completion destroys each half; no half lingers afterwards, and the
+    // original loser is destroyed only once both halves are gone.
+    expect(halves[0].destroy).not.toHaveBeenCalled();
+    fade1.onComplete?.();
+    expect(halves[1].destroy).not.toHaveBeenCalled();
+    expect(loser.destroy).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+    fade2.onComplete?.();
+    expect(halves[0].destroy).toHaveBeenCalledTimes(1);
+    expect(halves[1].destroy).toHaveBeenCalledTimes(1);
+    expect(loser.destroy).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides and destroys the loser instantly under reduced motion (AC8)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const loser = { destroy: vi.fn(), setAlpha: vi.fn() };
+
+    animator.splitAndDissolveCard({
+      target: loser as never,
+      centre: { x: 120, y: 371.5 },
+      label: 'Henry II',
+      halfColour: 0x2a1b1b,
+      onComplete,
+    });
+
+    // No split travel and no dissolve tween: the loser is gone immediately
+    // (AC8) and no half containers are created.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.container).not.toHaveBeenCalled();
+    expect(loser.setAlpha).toHaveBeenCalledWith(0);
+    expect(loser.destroy).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('composes attack + split/dissolve inside the per-slot pair budget (AC5)', () => {
+    // The split runs in parallel with the winner's withdrawal, so the full
+    // pair occupies the attack beat plus the split tail — still within the
+    // same 800 ms slot the panel reveal owns (never a longer sequence).
+    expect(RISING_SPLIT_AND_DISSOLVE_DURATION).toBe(
+      RISING_SPLIT_SEPARATE_DURATION + RISING_DISSOLVE_DURATION,
+    );
+    expect(
+      pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION], false),
+    ).toBe(true);
+    // The final pair may also borrow the trailing read hold.
+    expect(
+      pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION], true),
+    ).toBe(true);
+  });
+
+  it('schedules the split/dissolve after the slash lands and before the panel reveals (AC3)', () => {
+    // The loser splits only once its pair's slash has landed — that is, after
+    // the attack beat's lunge — and the split completes before that slot's
+    // face-off panel reveals (Q2-A), so per pair: slash → split → panel.
+    for (const slotIndex of [0, 1, 2, 3, 4]) {
+      const revealOffset =
+        RISING_END_ROUND_REVEAL_OFFSET + slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
+      expect(splitBeatOffset(slotIndex)).toBe(
+        attackBeatOffset(slotIndex) + RISING_ATTACK_LUNGE_DURATION,
+      );
+      // The whole pair (attack + split/dissolve) still ends no later than the
+      // slot's reveal — the panel backdrop never covers the hit or the split.
+      expect(splitBeatOffset(slotIndex) + RISING_SPLIT_AND_DISSOLVE_DURATION).toBeLessThanOrEqual(
+        revealOffset,
+      );
+      expect(attackBeatOffset(slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(revealOffset);
+    }
   });
 });
