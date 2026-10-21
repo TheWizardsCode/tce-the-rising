@@ -9,6 +9,7 @@
  */
 
 import { COMMON_SFX_KEYS } from '@core-engine/SoundManager';
+import { CARD_FACE_HEIGHT, CARD_FACE_WIDTH } from './TheRisingCardFace';
 
 /** The game's audio namespace (used to scope Phaser audio keys). */
 export const THERISING_AUDIO_NAMESPACE = 'the-rising';
@@ -36,6 +37,8 @@ export const THERISING_SFX_KEYS = {
   GAME_WIN: 'sfx-game-win',
   /** The session was lost. */
   GAME_LOST: 'sfx-game-lost',
+  /** The winning card's slash lands on the losing card (attack beat). */
+  ATTACK_SLASH: 'sfx-slash-impact',
   /** The winner of a face-off is revealed (board resolution). */
   FACE_OFF_REVEAL: 'sfx-face-off-reveal',
   /** The winning card flies toward the VP counter. */
@@ -43,6 +46,15 @@ export const THERISING_SFX_KEYS = {
   /** The flying card lands on the VP counter. */
   LAND_TICK: 'sfx-land-tick',
 } as const;
+
+/** Width of a rendered spirit card, in logical pixels. */
+export const RISING_CARD_W = CARD_FACE_WIDTH;
+
+/** Height of a rendered spirit card, in logical pixels. */
+export const RISING_CARD_H = CARD_FACE_HEIGHT;
+
+/** Depth of the per-slot face-off indication overlay (above the board cards). */
+export const RISING_FACE_OFF_DEPTH = 20;
 
 // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──────
 //
@@ -92,6 +104,8 @@ export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_K
   TURN_CHANGE: 'turn-change.wav',
   GAME_WIN: 'game-win.wav',
   GAME_LOST: 'game-lost.wav',
+  // Generated with `tf generate --recipe card-combo-hit --seed 45` (ToneForge).
+  ATTACK_SLASH: 'slash-impact.wav',
   FACE_OFF_REVEAL: 'face-off-reveal.wav',
   FLOAT_IN_WHOOSH: 'float-in-whoosh.wav',
   LAND_TICK: 'land-tick.wav',

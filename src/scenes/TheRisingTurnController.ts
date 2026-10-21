@@ -71,8 +71,9 @@ import {
 } from '../TheRisingState';
 import { drawCard } from '../TheRisingEconomy';
 import { beginAdversaryTurn, playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
-import { RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type AutoWinIndicationView, type FaceOffIndicationView } from './TheRisingRenderer';
+import { RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W, TheRisingRenderer, type AutoWinIndicationView, type FaceOffIndicationView } from './TheRisingRenderer';
 import {
+  attackBeatOffset,
   RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_OFFSET,
@@ -742,6 +743,12 @@ export class TheRisingTurnController {
     // which stays ordered through SoundManager/safePlaySound regardless of
     // motion (AC5). The per-slot reveals themselves are scheduled by
     // {@link paintResolutionFeedback}, one per resolved slot.
+    //
+    // The contested pairs' attack beats are scheduled first so, under reduced
+    // motion (all beats on the same tick), the slash/impact still plays before
+    // the face-off reveal sequence (AC11). Each beat ends exactly when its
+    // slot's panel reveals, so the slash lands first and the panel last (Q2-A).
+    this.scheduleAttackBeats(resolution);
     this.scheduleResolutionBeat(RISING_END_ROUND_REVEAL_OFFSET, () => {
       this.animator.playFaceOffSfxSequence();
     });
@@ -770,6 +777,70 @@ export class TheRisingTurnController {
       // its undo/redo buttons deterministically.
       this.onResolutionSequenceReleased?.();
     });
+  }
+
+  /**
+   * Schedule one attack beat per contested board slot (AC1/AC2/AC9).
+   *
+   * The contested pairs are read from the resolution in slot order: a full
+   * board's face-offs, or a fill-triggered resolution's **contested** slots
+   * only — an unopposed auto-win slot has no losing card to strike, so it gets
+   * no beat and keeps its `AUTO WIN` badge and VP fly-in (AC9). Each beat is
+   * scheduled at {@link attackBeatOffset}, which composes the pacing constants
+   * so the lunge-and-slash finishes exactly as that slot's indication panel
+   * reveals (no literals, no new timeline window).
+   *
+   * The winner's board sprite is the attacker; the loser's card centre — the
+   * slot centre offset toward the losing side by the shared card geometry —
+   * is the aim point. A missing sprite (graceful degradation) skips that
+   * pair's beat rather than throwing, leaving today's panel-only presentation.
+   * Presentation only: rules state is never touched.
+   */
+  private scheduleAttackBeats(
+    resolution: BoardFaceOffResolution | FillTriggeredResolution,
+  ): void {
+    const attacks: { slotIndex: number; winner: BoardSide; loser: BoardSide }[] = [];
+    if (TheRisingTurnController.isFullResolution(resolution)) {
+      for (const battle of resolution.faceOffs) {
+        attacks.push({
+          slotIndex: battle.slotIndex,
+          winner: battle.winner,
+          loser: battle.loser,
+        });
+      }
+    } else {
+      for (const outcome of resolution.slots) {
+        // Unopposed auto-wins have no loser, hence no fight (AC9).
+        if (!outcome.contested || !outcome.winner || !outcome.loser) continue;
+        attacks.push({
+          slotIndex: outcome.slotIndex,
+          winner: outcome.winner,
+          loser: outcome.loser,
+        });
+      }
+    }
+    attacks.sort((a, b) => a.slotIndex - b.slotIndex);
+
+    const slots = this.renderer.boardSlots();
+    for (const attack of attacks) {
+      const attacker = this.renderer.findBoardCard(attack.winner, attack.slotIndex);
+      if (!attacker) continue;
+      const slot = slots[attack.slotIndex] ?? slots[slots.length - 1];
+      if (!slot) continue;
+      // The loser's card sits above/below the slot centre (player below,
+      // adversary above), so the strike point is the slot centre offset
+      // toward the losing side by the shared board-card offset.
+      const aim = {
+        x: slot.x,
+        y: slot.y + (attack.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+      };
+      this.scheduleResolutionBeat(attackBeatOffset(attack.slotIndex), () => {
+        this.animator.attackCard({
+          attacker: attacker as unknown as RisingCardTarget,
+          target: aim,
+        });
+      });
+    }
   }
 
   /**

@@ -30,6 +30,10 @@ vi.mock('@core-engine', () => ({
 
 import {
   RISING_ANIM_DURATION,
+  RISING_ATTACK_BEAT_DURATION,
+  RISING_ATTACK_LUNGE_DURATION,
+  RISING_ATTACK_RETURN_DURATION,
+  RISING_ATTACK_SLASH_DURATION,
   RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_PAIR_BEAT_BUDGET,
@@ -49,18 +53,45 @@ import {
   RISING_REVEAL_LANDING_GAP,
   RISING_SWEEP_DURATION,
   TheRisingAnimator,
+  attackBeatOffset,
   pairBeatFits,
 } from '../../src/scenes/TheRisingAnimator';
-import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
+import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
 
 interface FakeScene {
   time: { delayedCall: ReturnType<typeof vi.fn> };
   tweens: { add: ReturnType<typeof vi.fn> };
+  add: { graphics: ReturnType<typeof vi.fn> };
+}
+
+/** A fake Phaser `Graphics` recording the slash stroke it was asked to paint. */
+function makeGraphics(): {
+  setDepth: ReturnType<typeof vi.fn>;
+  lineStyle: ReturnType<typeof vi.fn>;
+  beginPath: ReturnType<typeof vi.fn>;
+  moveTo: ReturnType<typeof vi.fn>;
+  lineTo: ReturnType<typeof vi.fn>;
+  strokePath: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+} {
+  return {
+    setDepth: vi.fn(),
+    lineStyle: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    strokePath: vi.fn(),
+    destroy: vi.fn(),
+  };
 }
 
 function makeScene(): FakeScene {
-  return { time: { delayedCall: vi.fn() }, tweens: { add: vi.fn() } };
+  return {
+    time: { delayedCall: vi.fn() },
+    tweens: { add: vi.fn() },
+    add: { graphics: vi.fn(() => makeGraphics()) },
+  };
 }
 
 function makeSoundManager(): SoundManager {
@@ -354,6 +385,154 @@ describe('TheRisingAnimator', () => {
     // The full three-beat sequence is scheduled even with no travel.
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
     expect(scene.time.delayedCall).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── Attack beat (RISE-0MVFSARH7009U5P9, AC2/AC8/AC11)
+//
+// One contested pair's fight: the winning card lunges at the losing card, a
+// slash stroke is drawn across it, and the winner withdraws to rest. The
+// stroke and the impact are audible/visible only through the shared
+// SoundManager and the scene's own tweens, and the whole beat fits the
+// per-slot budget so the gated sequence never grows.
+
+describe('attack beat (AC2)', () => {
+  it('lunges the winner at the loser, slashes it, then returns the winner to rest', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const onComplete = vi.fn();
+    // A player winner resting below its slot centre; the loser's card centre
+    // is above it, so the lunge is upwards (towards the losing card).
+    const attacker = { x: 200, y: 360 };
+    const loserCentre = { x: 200, y: 230 };
+
+    animator.attackCard({ attacker: attacker as never, target: loserCentre, onComplete });
+
+    // The lunge is the first (and so far only) tween: part-way to the loser,
+    // over the fixed lunge duration — never all the way, so the mover does
+    // not cover the card it strikes.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const lunge = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(lunge).toMatchObject({ duration: RISING_ATTACK_LUNGE_DURATION });
+    expect(lunge.y as number).toBeLessThan(360);
+    expect(lunge.y as number).toBeGreaterThan(loserCentre.y);
+    expect(lunge.x).toBe(200);
+
+    // Nothing has been struck yet: the impact only lands on the lunge's end.
+    expect(soundManager.play).not.toHaveBeenCalled();
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+
+    lunge.onComplete?.();
+
+    // The hit: the slash/impact plays through the shared SoundManager (never a
+    // direct sound play — the no-direct-sound-play lint rule)…
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ATTACK_SLASH);
+
+    // …and a stroke is painted across the losing card at the face-off depth,
+    // running corner to corner over the shared card geometry.
+    expect(scene.add.graphics).toHaveBeenCalledTimes(1);
+    const stroke = scene.add.graphics.mock.results[0].value;
+    expect(stroke.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_DEPTH);
+    expect(stroke.moveTo).toHaveBeenCalledWith(
+      loserCentre.x - RISING_CARD_W / 2,
+      loserCentre.y + RISING_CARD_H / 2,
+    );
+    expect(stroke.lineTo).toHaveBeenCalledWith(
+      loserCentre.x + RISING_CARD_W / 2,
+      loserCentre.y - RISING_CARD_H / 2,
+    );
+    expect(stroke.strokePath).toHaveBeenCalledTimes(1);
+
+    // The stroke fades over the slash beat and is destroyed afterwards — no
+    // display object lingers past the pair's beat.
+    const fade = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(fade).toMatchObject({
+      targets: stroke,
+      alpha: 0,
+      duration: RISING_ATTACK_SLASH_DURATION,
+    });
+    fade.onComplete?.();
+    expect(stroke.destroy).toHaveBeenCalledTimes(1);
+
+    // The winner withdraws to its rest position after the stroke fades.
+    const withdraw = scene.tweens.add.mock.calls[2][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(withdraw).toMatchObject({
+      x: attacker.x,
+      y: attacker.y,
+      delay: RISING_ATTACK_SLASH_DURATION,
+      duration: RISING_ATTACK_RETURN_DURATION,
+    });
+    expect(onComplete).not.toHaveBeenCalled();
+    withdraw.onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not move the winner under reduced motion but still plays the impact (AC8/AC11)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const attacker = { x: 200, y: 360 };
+
+    animator.attackCard({
+      attacker: attacker as never,
+      target: { x: 200, y: 230 },
+      onComplete,
+    });
+
+    // No lunge, no stroke: the beat collapses to one tick…
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    // …while the attack stays audible in order.
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ATTACK_SLASH);
+  });
+
+  it('reports one attack beat as fitting the per-slot pair budget (AC5)', () => {
+    // The three sub-beats compose to the attack beat, which the pacing
+    // contract must accept: it shares the 800 ms slot with the panel reveal.
+    expect(RISING_ATTACK_BEAT_DURATION).toBe(
+      RISING_ATTACK_LUNGE_DURATION +
+        RISING_ATTACK_SLASH_DURATION +
+        RISING_ATTACK_RETURN_DURATION,
+    );
+    expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION])).toBe(true);
+  });
+});
+
+// ── Attack beat scheduling (AC1) ────────────────────────
+
+describe('attack beat offset (AC1)', () => {
+  it('ends each slot\'s attack beat exactly when that slot\'s panel reveals', () => {
+    // Per pair: slash first, panel last (Q2-A). The offset is composed from
+    // the pacing constants, so a re-paced interval moves both together.
+    for (const slotIndex of [0, 1, 2, 3, 4]) {
+      const revealOffset =
+        RISING_END_ROUND_REVEAL_OFFSET +
+        slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
+      expect(attackBeatOffset(slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(revealOffset);
+    }
+  });
+
+  it('starts the first pair\'s beat after the resolution trigger and paces one interval apart', () => {
+    // The first beat lands after the commit (a positive offset), and the beats
+    // follow the same per-slot cadence as the reveals.
+    expect(attackBeatOffset(0)).toBeGreaterThan(0);
+    expect(attackBeatOffset(1) - attackBeatOffset(0)).toBe(
+      RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+    );
+    expect(attackBeatOffset(0)).toBe(
+      RISING_END_ROUND_REVEAL_OFFSET - RISING_ATTACK_BEAT_DURATION,
+    );
   });
 });
 

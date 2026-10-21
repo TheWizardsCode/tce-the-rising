@@ -3,6 +3,7 @@ import { ROSTER } from '../../src/TheRisingContent';
 import {
   evaluateVpOutcome,
   resolveBoardFaceOffs,
+  type FillTriggeredResolution,
 } from '../../src/TheRisingRules';
 import {
   BOARD_SLOT_COUNT,
@@ -33,7 +34,14 @@ vi.mock('@ui', () => ({
 }));
 
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
-import { RISING_END_ROUND_RELEASE_OFFSET } from '../../src/scenes/TheRisingAnimator';
+import {
+  RISING_ATTACK_BEAT_DURATION,
+  RISING_END_ROUND_RELEASE_OFFSET,
+  RISING_END_ROUND_REVEAL_OFFSET,
+  RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+  attackBeatOffset,
+} from '../../src/scenes/TheRisingAnimator';
+import { RISING_BOARD_CARD_OFFSET } from '../../src/scenes/TheRisingRenderer';
 
 // Three real spirits, all in the Norman-Lordship chapter, in canonical deck
 // order so draws are deterministic.
@@ -530,5 +538,278 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
     // undo/redo re-enable works on a redo too (AC4/Q1A).
     expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
     expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── Attack beats (RISE-0MVFSARH7009U5P9, AC1/AC2/AC9/AC11) ─
+
+describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () => {
+  /** The five board-slot centres the fake renderer reports. */
+  const SLOT_CENTRES = Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => ({
+    x: 120 + slot * 240,
+    y: 300,
+  }));
+
+  /** A board one play away from full: slot 4 stands open for the player. */
+  function boardAwaitingAttack(): BoardSlot[] {
+    const slots: BoardSlot[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      slots.push({
+        player:
+          slot < BOARD_SLOT_COUNT - 1
+            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
+            : null,
+        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+      });
+    }
+    return slots;
+  }
+
+  interface AttackHarness {
+    controller: TheRisingTurnController;
+    /** Every scheduled beat with its offset, in registration order. */
+    beats: Array<{ offset: number; fn: () => void }>;
+    attackCard: ReturnType<typeof vi.fn>;
+    playFaceOffSfxSequence: ReturnType<typeof vi.fn>;
+    findBoardCard: (side: 'player' | 'adversary', slotIndex: number) => AttackBoardSprite;
+  }
+
+  /** The board sprite the fake renderer reports for a side/slot. */
+  interface AttackBoardSprite {
+    x: number;
+    y: number;
+    side: 'player' | 'adversary';
+    slotIndex: number;
+  }
+
+  /**
+   * A turn-controller harness that captures every scheduled beat with its
+   * offset and returns a distinct board sprite per side/slot, so the attack
+   * beats can be asserted exactly: one per contested slot, in slot order, at
+   * the composed offset, issued against the winner's sprite and aimed at the
+   * loser.
+   */
+  function makeAttackHarness(
+    state: RisingState,
+    options: { reducedMotion?: boolean } = {},
+  ): AttackHarness {
+    const beats: Array<{ offset: number; fn: () => void }> = [];
+    const attackCard = vi.fn();
+    const playFaceOffSfxSequence = vi.fn();
+    // One stable sprite per side/slot so the scheduled attacker and the
+    // asserted lookup are the same object (identity check).
+    const sprites = new Map<string, AttackBoardSprite>();
+    const findBoardCard = (side: 'player' | 'adversary', slotIndex: number): AttackBoardSprite => {
+      const key = `${side}:${slotIndex}`;
+      let sprite = sprites.get(key);
+      if (!sprite) {
+        sprite = {
+          x: SLOT_CENTRES[slotIndex].x,
+          y: SLOT_CENTRES[slotIndex].y,
+          side,
+          slotIndex,
+        };
+        sprites.set(key, sprite);
+      }
+      return sprite;
+    };
+
+    let current = state;
+    const controller = new TheRisingTurnController({
+      scene: {
+        time: {
+          delayedCall: (offset: number, fn: () => void) => {
+            beats.push({ offset, fn });
+            return { remove: vi.fn() };
+          },
+        },
+        add: {
+          zone: () => ({
+            setInteractive: vi.fn().mockReturnThis(),
+            setRectangleDropZone: vi.fn().mockReturnThis(),
+            setName: vi.fn().mockReturnThis(),
+            on: vi.fn().mockReturnThis(),
+            destroy: vi.fn(),
+          }),
+        },
+      } as never,
+      renderer: {
+        setState: vi.fn(),
+        refreshAll: vi.fn(),
+        refreshHud: vi.fn(),
+        getLayout: () => ({ drawDeck: { center: { x: 0, y: 0 } }, hand: { center: { x: 0, y: 0 } } }),
+        boardSlots: () => SLOT_CENTRES,
+        handView: {
+          setSelectionLift: vi.fn(),
+          setSelected: vi.fn(),
+          getBasePosition: () => ({ x: 0, y: 0 }),
+          getSprites: () => [],
+        },
+        findSpiritSprite: () => undefined,
+        findBoardCard,
+        setBoardFaceOffMarker: vi.fn(),
+        showFaceOffIndication: () => undefined,
+        showAutoWinIndication: () => undefined,
+        clearFaceOffIndications: vi.fn(),
+        clockText: { x: 0, y: 0, text: '' },
+        playerVpText: { x: 0, y: 0, text: '' },
+        adversaryVpText: { x: 0, y: 0, text: '' },
+        setBoardSlotHighlights: vi.fn(),
+        clearBoardSlotHighlights: vi.fn(),
+      } as never,
+      animator: {
+        reducedMotion: options.reducedMotion ?? false,
+        dealFromMarket: vi.fn(),
+        placeOnBoard: vi.fn(),
+        sweepCard: vi.fn(),
+        rejectPlacement: vi.fn(),
+        playFaceOffSfxSequence,
+        revealFaceOffIndication: vi.fn(),
+        flyToVpCounter: vi.fn(),
+        popClockAdvance: vi.fn(),
+        popVp: vi.fn(),
+        playGameResult: vi.fn(),
+        attackCard,
+      } as never,
+      getState: () => current,
+      setState: (next) => { current = next; },
+    });
+
+    return { controller, beats, attackCard, playFaceOffSfxSequence, findBoardCard };
+  }
+
+  /** Fire the captured beats whose offset is an attack beat. */
+  function fireAttackBeats(harness: AttackHarness): void {
+    const resolution = harness.controller.lastResolution;
+    const slotIndexes = resolution
+      ? resolution.faceOffs.map((battle) => battle.slotIndex)
+      : [0];
+    const attackOffsets = new Set(slotIndexes.map((slotIndex) => attackBeatOffset(slotIndex)));
+    for (const beat of harness.beats) {
+      if (attackOffsets.has(beat.offset)) beat.fn();
+    }
+  }
+
+  it('AC1 — schedules one attack beat per contested slot, in slot order, ending at each slot reveal', () => {
+    const harness = makeAttackHarness(sessionState({
+      hand: [LATEST],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingAttack(),
+    }));
+    const selected = harness.controller.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    const placed = harness.controller.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    const resolution = harness.controller.lastResolution!;
+    expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
+
+    // One beat per contested slot: the attack offsets appear exactly once each,
+    // in ascending slot order, and each beat ends when its slot reveals.
+    const orderedSlots = resolution.faceOffs
+      .map((battle) => battle.slotIndex)
+      .sort((a, b) => a - b);
+    const attackOffsets = harness.beats
+      .map((beat) => beat.offset)
+      .filter((offset) => orderedSlots.some((slotIndex) => offset === attackBeatOffset(slotIndex)));
+    expect(attackOffsets).toEqual(orderedSlots.map((slotIndex) => attackBeatOffset(slotIndex)));
+    for (const slotIndex of orderedSlots) {
+      expect(attackBeatOffset(slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(
+        RISING_END_ROUND_REVEAL_OFFSET +
+          slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+      );
+    }
+
+    // Firing the attack beats issues one attack per pair, in slot order,
+    // against the winner's board sprite and aimed at the loser's card centre.
+    fireAttackBeats(harness);
+    expect(harness.attackCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    const calls = harness.attackCard.mock.calls as unknown as Array<[
+      { attacker: { side: string; slotIndex: number }; target: { x: number; y: number } },
+    ]>;
+    calls.forEach(([options], index) => {
+      const slotIndex = orderedSlots[index];
+      const battle = resolution.faceOffs.find((b) => b.slotIndex === slotIndex)!;
+      expect(options.attacker).toBe(harness.findBoardCard(battle.winner, slotIndex));
+      const centre = SLOT_CENTRES[slotIndex];
+      expect(options.target).toEqual({
+        x: centre.x,
+        y:
+          centre.y +
+          (battle.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+      });
+    });
+  });
+
+  it('AC9 — an unopposed auto-win slot gets no attack beat (fill-triggered resolution)', () => {
+    const harness = makeAttackHarness(sessionState());
+    const before = sessionState();
+    // Slot 0 is contested; slot 1 is an unopposed player auto-win (no loser).
+    const fillResolution: FillTriggeredResolution = {
+      slots: [
+        {
+          slotIndex: 0, contested: true, winner: 'player', loser: 'adversary',
+          loserCardId: 'a0', playerTotal: 5, adversaryTotal: 3, tie: false,
+          playerVp: 2, adversaryVp: 0, winningDeathYear: 1200,
+        },
+        {
+          slotIndex: 1, contested: false, winner: 'player', loser: null,
+          loserCardId: null, playerTotal: null, adversaryTotal: null, tie: false,
+          playerVp: 3, adversaryVp: 0, winningDeathYear: 1210,
+        },
+      ],
+      playerVpGained: 5,
+      adversaryVpGained: 0,
+      winningDeathYears: [1200, 1210],
+      removedCardIds: ['a0'],
+      swept: { cards: [] },
+    };
+
+    harness.controller.applyBoardResolution(before, before, fillResolution);
+
+    // Only the contested slot schedules a beat — the auto-win keeps its badge
+    // and its VP fly-in, never a fight.
+    const attackOffsets = harness.beats
+      .map((beat) => beat.offset)
+      .filter((offset) => offset === attackBeatOffset(0));
+    expect(attackOffsets).toEqual([attackBeatOffset(0)]);
+    fireAttackBeats(harness);
+    expect(harness.attackCard).toHaveBeenCalledTimes(1);
+    const options = harness.attackCard.mock.calls[0][0] as {
+      attacker: { slotIndex: number };
+      target: { x: number; y: number };
+    };
+    expect(options.attacker.slotIndex).toBe(0);
+    // The loser in this contested pair is the adversary, which renders at
+    // the slot centre minus the board card offset (the player renders plus).
+    expect(options.target).toEqual({
+      x: SLOT_CENTRES[0].x,
+      y: SLOT_CENTRES[0].y - RISING_BOARD_CARD_OFFSET,
+    });
+  });
+
+  it('AC11 — under reduced motion the attack plays before the face-off reveal sequence', () => {
+    const harness = makeAttackHarness(sessionState({
+      hand: [LATEST],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingAttack(),
+    }), { reducedMotion: true });
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+
+    // Every beat collapses onto the resolution tick: one attack per contested
+    // slot fires synchronously and each attack call is ordered before the
+    // reveal SFX sequence.
+    expect(harness.attackCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    expect(harness.playFaceOffSfxSequence).toHaveBeenCalledTimes(1);
+    const attacks = harness.attackCard.mock.invocationCallOrder;
+    const reveal = harness.playFaceOffSfxSequence.mock.invocationCallOrder[0];
+    for (const order of attacks) {
+      expect(order).toBeLessThan(reveal);
+    }
   });
 });

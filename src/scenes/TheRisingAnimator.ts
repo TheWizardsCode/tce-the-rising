@@ -19,7 +19,7 @@
 import Phaser from 'phaser';
 import { dealCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH } from './TheRisingConstants';
 
 /** Duration (ms) of the deal/place animations. */
 export const RISING_ANIM_DURATION = 380;
@@ -32,6 +32,57 @@ export const RISING_FLY_IN_DURATION = 460;
 
 /** Pause (ms) between the face-off reveal and the VP fly-in (AC5). */
 export const RISING_REVEAL_LANDING_GAP = 260;
+
+// ── Attack beat (RISE-0MVFSARH7009U5P9, AC2) ───────────────
+//
+// Every contested pair gets one fight beat inside the existing gated
+// end-of-round timeline: the winning card lunges at the losing card, a slash
+// stroke crosses it, and the winner withdraws to its rest position — all
+// before that slot's face-off indication panel reveals (producer answer Q2-A).
+// The beat shares the existing per-slot reveal interval with the panel, so its
+// durations are fixed and small enough to fit
+// `RISING_END_ROUND_PAIR_BEAT_BUDGET` ({@link pairBeatFits} asserts it); the
+// sequence total is never grown to make room for the fight (Q3-A).
+
+/** Duration (ms) of the winning card's lunge toward the losing card. */
+export const RISING_ATTACK_LUNGE_DURATION = 180;
+
+/** Duration (ms) the slash stroke stays visible across the losing card. */
+export const RISING_ATTACK_SLASH_DURATION = 220;
+
+/** Duration (ms) of the winning card's withdrawal back to its rest position. */
+export const RISING_ATTACK_RETURN_DURATION = 220;
+
+/**
+ * Width (px) of the slash stroke drawn across the losing card.
+ *
+ * The stroke is a bright angled cut, thick enough to read at the board's card
+ * size without obscuring the losing card's face.
+ */
+export const RISING_SLASH_STROKE_WIDTH = 6;
+
+/** Colour of the slash stroke (a pale steel highlight). */
+export const RISING_SLASH_COLOUR = 0xf3e7c8;
+
+/**
+ * Fraction of the way to the loser the winner lunges.
+ *
+ * The winner stops short of the losing card — it reaches toward it without
+ * covering it — so the slash stroke, not the mover, reads as the hit.
+ */
+export const RISING_ATTACK_LUNGE_FRACTION = 0.45;
+
+/**
+ * Total (ms) of one contested pair's attack beat: lunge → slash → withdraw.
+ *
+ * The three beats run in sequence, so their sum is the beat's fixed duration.
+ * It must stay inside {@link RISING_END_ROUND_PAIR_BEAT_BUDGET} — the same
+ * per-slot interval the face-off panel already owns (AC5).
+ */
+export const RISING_ATTACK_BEAT_DURATION =
+  RISING_ATTACK_LUNGE_DURATION +
+  RISING_ATTACK_SLASH_DURATION +
+  RISING_ATTACK_RETURN_DURATION;
 
 // ── End-of-round pacing (F1, RISE-0MVCRFJ34004EHKC; re-paced RISE-0MVCFXSLO003GV6K)
 //
@@ -122,6 +173,25 @@ export function pairBeatFits(
     total += duration;
   }
   return total <= budget;
+}
+
+/**
+ * Offset (ms) from the resolution trigger to `slotIndex`'s attack beat.
+ *
+ * The beat is scheduled to **end** exactly when that slot's face-off
+ * indication reveals (`REVEAL_OFFSET + slot × interval`), so per pair the
+ * slash lands first and the panel reveals last — the panel backdrop never
+ * covers the hit (AC2, producer answer Q2-A). Composed purely from the pacing
+ * constants: a re-paced interval moves the beat with the reveal. The first
+ * slot's offset stays positive because the reveal offset (sweep + gap) is
+ * larger than the attack beat.
+ */
+export function attackBeatOffset(slotIndex: number): number {
+  return (
+    RISING_END_ROUND_REVEAL_OFFSET +
+    slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL -
+    RISING_ATTACK_BEAT_DURATION
+  );
 }
 
 /** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
@@ -224,6 +294,21 @@ export interface PlaceOnBoardOptions {
   /** Destination position (the board slot). */
   readonly destination: { x: number; y: number };
   /** Called once the place animation completes. */
+  readonly onComplete?: () => void;
+}
+
+/** Options for one contested pair's attack beat (AC2). */
+export interface AttackCardOptions {
+  /** The winning card that lunges and slashes. */
+  readonly attacker: RisingCardTarget;
+  /**
+   * The point on the losing card to strike — its card centre in board
+   * coordinates. The winner lunges toward it and the slash stroke is drawn
+   * across it, so the caller derives it from the loser's slot centre and the
+   * shared card geometry (no hardcoded positions).
+   */
+  readonly target: { x: number; y: number };
+  /** Called once the winner is back at rest and the stroke is destroyed. */
   readonly onComplete?: () => void;
 }
 
@@ -484,6 +569,91 @@ export class TheRisingAnimator {
         onComplete?.();
       },
     });
+  }
+
+  /**
+   * Run one contested pair's attack beat (AC2 RISE-0MVFSARH7009U5P9).
+   *
+   * The winning card lunges toward the losing card's centre (stopping short
+   * of it), a bright slash stroke is drawn across the loser at the face-off
+   * depth the moment the lunge lands, and the winner withdraws to its rest
+   * position before the beat completes. The slash/impact SFX fires on the hit
+   * through {@link playSfx} (`SoundManager`/`safePlaySound`) and plays under
+   * reduced motion too (AC11) — but under reduced motion there is no lunge and
+   * no stroke: the winner does not move and the beat settles immediately
+   * (AC8), so the same information arrives without the travel.
+   *
+   * The beats compose to {@link RISING_ATTACK_BEAT_DURATION}, which fits the
+   * per-slot beat budget ({@link pairBeatFits}); the caller schedules the beat
+   * so it ends when this slot's face-off indication reveals.
+   */
+  attackCard(options: AttackCardOptions): void {
+    const { attacker, target } = options;
+    if (this.reducedMotion) {
+      this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
+      options.onComplete?.();
+      return;
+    }
+    const rest = { x: attacker.x, y: attacker.y };
+    const lunge = {
+      x: rest.x + (target.x - rest.x) * RISING_ATTACK_LUNGE_FRACTION,
+      y: rest.y + (target.y - rest.y) * RISING_ATTACK_LUNGE_FRACTION,
+    };
+    this.scene.tweens.add({
+      targets: attacker as unknown as object,
+      x: lunge.x,
+      y: lunge.y,
+      duration: RISING_ATTACK_LUNGE_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        // The hit: the slash appears across the loser and the impact plays.
+        this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
+        const stroke = this.drawSlashStroke(target);
+        this.scene.tweens.add({
+          targets: stroke as unknown as object,
+          alpha: 0,
+          duration: RISING_ATTACK_SLASH_DURATION,
+          ease: 'Sine.out',
+          onComplete: () => {
+            stroke.destroy();
+          },
+        });
+        // Withdraw: after the stroke fades, the winner returns to rest.
+        this.scene.tweens.add({
+          targets: attacker as unknown as object,
+          x: rest.x,
+          y: rest.y,
+          delay: RISING_ATTACK_SLASH_DURATION,
+          duration: RISING_ATTACK_RETURN_DURATION,
+          ease: 'Sine.out',
+          onComplete: () => {
+            options.onComplete?.();
+          },
+        });
+      },
+    });
+  }
+
+  /**
+   * Draw the angled slash stroke across the losing card at the face-off depth.
+   *
+   * The cut runs from the losing card's lower-left to its upper-right corner
+   * (a rising backhand slash), sized from the shared card geometry
+   * (`RISING_CARD_W`/`RISING_CARD_H`) so no pixel positions are hardcoded.
+   * The caller fades and destroys the returned graphics when the beat ends;
+   * no display object lingers past its beat (AC5).
+   */
+  private drawSlashStroke(centre: { x: number; y: number }): Phaser.GameObjects.Graphics {
+    const graphics = this.scene.add.graphics();
+    graphics.setDepth(RISING_FACE_OFF_DEPTH);
+    graphics.lineStyle(RISING_SLASH_STROKE_WIDTH, RISING_SLASH_COLOUR, 1);
+    const halfWidth = RISING_CARD_W / 2;
+    const halfHeight = RISING_CARD_H / 2;
+    graphics.beginPath();
+    graphics.moveTo(centre.x - halfWidth, centre.y + halfHeight);
+    graphics.lineTo(centre.x + halfWidth, centre.y - halfHeight);
+    graphics.strokePath();
+    return graphics;
   }
 
   /**

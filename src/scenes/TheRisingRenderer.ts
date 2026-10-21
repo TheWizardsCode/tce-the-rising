@@ -43,8 +43,6 @@ import {
   CARD_BOARD_STACK_OFFSET_RATIO,
   CARD_DATES_FONT_SIZE,
   CARD_DATES_REGION,
-  CARD_FACE_HEIGHT,
-  CARD_FACE_WIDTH,
   CARD_DATES_MAX_LINES,
   CARD_NAME_FONT_SIZE,
   CARD_NAME_MAX_LINES,
@@ -59,6 +57,9 @@ import {
 } from './TheRisingCardFace';
 import { portraitTextureKey } from '../TheRisingPortraits';
 import {
+  RISING_CARD_H,
+  RISING_CARD_W,
+  RISING_FACE_OFF_DEPTH,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
   RISING_SLOT_FILL_COLOR,
@@ -71,8 +72,14 @@ import {
   RISING_SLOT_STROKE_WIDTH,
 } from './TheRisingConstants';
 
-/** Depth of the per-slot face-off indication overlay (above the board cards). */
-export const RISING_FACE_OFF_DEPTH = 20;
+/**
+ * Depth of the per-slot face-off indication overlay (above the board cards).
+ *
+ * Defined in {@link ./TheRisingConstants} so the card animations (slash stroke)
+ * can share it without importing this renderer; re-exported here for the
+ * renderer's public surface.
+ */
+export { RISING_FACE_OFF_DEPTH };
 
 /** Winner highlight colour for a face-off indication (a warm gold). */
 export const RISING_FACE_OFF_WINNER_COLOR = 0xf5c542;
@@ -83,11 +90,21 @@ export const RISING_FACE_OFF_DIVIDER_COLOR = 0xb9a97f;
 /** Backdrop colour of a face-off indication panel. */
 export const RISING_FACE_OFF_BACKDROP_COLOR = 0x0e1320;
 
-/** Width of a rendered spirit card, in logical pixels. */
-export const RISING_CARD_W = CARD_FACE_WIDTH;
+/**
+ * Width of a rendered spirit card, in logical pixels.
+ *
+ * Defined in {@link ./TheRisingConstants} so card animations can share the
+ * geometry without importing this renderer; re-exported for the renderer's
+ * public surface.
+ */
+export { RISING_CARD_W };
 
-/** Height of a rendered spirit card, in logical pixels. */
-export const RISING_CARD_H = CARD_FACE_HEIGHT;
+/**
+ * Height of a rendered spirit card, in logical pixels.
+ *
+ * Re-exported from {@link ./TheRisingConstants} (see {@link RISING_CARD_W}).
+ */
+export { RISING_CARD_H };
 
 /** Horizontal gap between spirit cards in a row, in logical pixels. */
 export const RISING_CARD_GAP = 10;
