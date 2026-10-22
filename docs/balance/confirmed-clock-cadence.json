@@ -1,0 +1,177 @@
+{
+  "generatedAt": "2026-10-22T20:35:19.663Z",
+  "baseCommit": "e5b99a0",
+  "seeds": 1000,
+  "seedPrefix": "rising-sweep",
+  "clockStart": 1169,
+  "clockFinal": 1916,
+  "cadence": {
+    "matches": 1000,
+    "averageBoards": 2.103,
+    "medianBoards": 2,
+    "endReasons": {
+      "clock-1916": 1000,
+      "deck-exhausted": 0,
+      "stuck": 0,
+      "turn-cap": 0
+    },
+    "clockCapMatches": 1000,
+    "deckExhaustedMatches": 0,
+    "overshootMatches": 303,
+    "overshootRate": 0.303,
+    "averageClockStep": 358.5,
+    "maxClockStep": 784,
+    "p95ClockStep": 757
+  },
+  "boards": {
+    "distribution": [
+      [
+        1,
+        434
+      ],
+      [
+        2,
+        306
+      ],
+      [
+        3,
+        136
+      ],
+      [
+        4,
+        58
+      ],
+      [
+        5,
+        26
+      ],
+      [
+        6,
+        18
+      ],
+      [
+        7,
+        11
+      ],
+      [
+        8,
+        4
+      ],
+      [
+        9,
+        4
+      ],
+      [
+        10,
+        1
+      ],
+      [
+        11,
+        1
+      ],
+      [
+        13,
+        1
+      ]
+    ],
+    "p50": 2,
+    "p90": 4,
+    "max": 13
+  },
+  "turns": {
+    "average": 21.19,
+    "p50": 20,
+    "p90": 42,
+    "max": 147
+  },
+  "endClocks": {
+    "distribution": [
+      [
+        1916,
+        697
+      ],
+      [
+        1947,
+        98
+      ],
+      [
+        1953,
+        50
+      ],
+      [
+        1927,
+        46
+      ],
+      [
+        1928,
+        34
+      ],
+      [
+        1932,
+        33
+      ],
+      [
+        1926,
+        28
+      ],
+      [
+        1939,
+        14
+      ]
+    ],
+    "min": 1916,
+    "p50": 1916,
+    "max": 1953
+  },
+  "clockSteps": {
+    "boardsMeasured": 2103,
+    "p50": 139,
+    "p75": 734,
+    "p90": 747,
+    "p95": 757,
+    "p99": 778,
+    "max": 784,
+    "above100": 1143,
+    "above300": 1009,
+    "above600": 960
+  },
+  "overshoot": {
+    "matches": 303,
+    "rate": 0.303,
+    "years": [
+      [
+        1947,
+        98
+      ],
+      [
+        1953,
+        50
+      ],
+      [
+        1927,
+        46
+      ],
+      [
+        1928,
+        34
+      ],
+      [
+        1932,
+        33
+      ],
+      [
+        1926,
+        28
+      ],
+      [
+        1939,
+        14
+      ]
+    ],
+    "clockCapAndOvershoot": 303
+  },
+  "outcomes": {
+    "playerWins": 199,
+    "ties": 74
+  }
+}

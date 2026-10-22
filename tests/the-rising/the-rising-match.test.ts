@@ -13,8 +13,12 @@
  * end-to-end evidence for the confirmed loop.
  */
 import { describe, expect, it } from 'vitest';
-import { RISING_FINAL_YEAR } from '../../src/TheRisingState';
-import { runHeadlessMatch, type HeadlessMatchSummary } from './risingMatchHarness';
+import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../../src/TheRisingState';
+import {
+  runHeadlessMatch,
+  summariseCadence,
+  type HeadlessMatchSummary,
+} from './risingMatchHarness';
 
 /** A deterministic batch of seeds for the sweep. */
 const SWEEP_SEEDS = Array.from({ length: 250 }, (_, index) => `rising-sweep-${index}`);
@@ -86,5 +90,109 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
     expect(summary.endReason).toBe('deck-exhausted');
     expect(summary.gameOver).toBe(true);
     expect(summary.clock).toBeLessThan(RISING_FINAL_YEAR);
+  });
+});
+
+describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT00239HH)', () => {
+  it('records the raw cadence inputs behind every resolved board', () => {
+    for (const summary of runSweep()) {
+      // One step per resolved board, never a backwards move, and the steps
+      // account for the whole clock span: this is the evidence base a retune
+      // decision is allowed to cite (AC1/AC4).
+      expect(summary.clockSteps, `seed ${summary.seed} step count`).toHaveLength(
+        summary.boardsResolved,
+      );
+      const totalAdvance = summary.clockSteps.reduce((total, step) => total + step, 0);
+      expect(totalAdvance, `seed ${summary.seed} clock arithmetic`).toBe(
+        summary.clock - RISING_START_YEAR,
+      );
+      for (const step of summary.clockSteps) {
+        expect(step, `seed ${summary.seed} negative clock step`).toBeGreaterThanOrEqual(0);
+      }
+      // The unclamped latest winning death year is the raw input; a match that
+      // ended at the 1916 cap must have had a winner at or beyond 1916.
+      expect(summary.latestWinningDeathYear).toBeGreaterThanOrEqual(RISING_START_YEAR);
+      if (summary.clock >= RISING_FINAL_YEAR) {
+        expect(
+          summary.latestWinningDeathYear,
+          `seed ${summary.seed} reached the cap without a timeline-overshooting winner`,
+        ).toBeGreaterThanOrEqual(RISING_FINAL_YEAR);
+      }
+    }
+  });
+
+  it('aggregates boards, end-reason split, overshoot share and clock steps', () => {
+    const fixture = (
+      overrides: Partial<HeadlessMatchSummary> & Pick<HeadlessMatchSummary, 'seed'>,
+    ): HeadlessMatchSummary => ({
+      gameOver: true,
+      endReason: 'clock-1916',
+      boardsResolved: 1,
+      turns: 10,
+      clock: RISING_FINAL_YEAR,
+      playerVp: 5,
+      adversaryVp: 3,
+      cardsRemoved: 6,
+      outcome: { winner: 'player', tie: false, playerVp: 5, adversaryVp: 3 },
+      illegalTransitions: [],
+      latestWinningDeathYear: RISING_FINAL_YEAR,
+      clockSteps: [RISING_FINAL_YEAR - RISING_START_YEAR],
+      ...overrides,
+    });
+
+    const cadence = summariseCadence([
+      fixture({ seed: 'a' }),
+      fixture({
+        seed: 'b',
+        endReason: 'deck-exhausted',
+        clock: 1669,
+        latestWinningDeathYear: 1669,
+        clockSteps: [500],
+      }),
+      fixture({ seed: 'c', boardsResolved: 2, clockSteps: [600, 147] }),
+      fixture({
+        seed: 'd',
+        boardsResolved: 3,
+        latestWinningDeathYear: 1953,
+        clockSteps: [200, 447, 100],
+      }),
+      fixture({
+        seed: 'e',
+        boardsResolved: 3,
+        endReason: 'deck-exhausted',
+        clock: 1516,
+        latestWinningDeathYear: 1927,
+        clockSteps: [100, 100, 147],
+      }),
+    ]);
+
+    expect(cadence.matches).toBe(5);
+    expect(cadence.averageBoards).toBe(2);
+    expect(cadence.medianBoards).toBe(2);
+    expect(cadence.endReasons['clock-1916']).toBe(3);
+    expect(cadence.endReasons['deck-exhausted']).toBe(2);
+    expect(cadence.deckExhaustedMatches).toBe(2);
+    // Only matches whose raw latest winning death year is beyond 1916 overshoot.
+    expect(cadence.overshootMatches).toBe(2);
+    expect(cadence.overshootRate).toBe(0.4);
+    expect(cadence.averageClockStep).toBe(308.8);
+    expect(cadence.maxClockStep).toBe(747);
+    expect(cadence.p95ClockStep).toBe(747);
+  });
+
+  it('reports zeros for an empty batch instead of NaN', () => {
+    expect(summariseCadence([])).toEqual({
+      matches: 0,
+      averageBoards: 0,
+      medianBoards: 0,
+      endReasons: { 'clock-1916': 0, 'deck-exhausted': 0, stuck: 0, 'turn-cap': 0 },
+      clockCapMatches: 0,
+      deckExhaustedMatches: 0,
+      overshootMatches: 0,
+      overshootRate: 0,
+      averageClockStep: 0,
+      maxClockStep: 0,
+      p95ClockStep: 0,
+    });
   });
 });

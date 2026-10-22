@@ -85,6 +85,16 @@ export interface HeadlessMatchSummary {
   readonly outcome: ConfirmedMatchOutcome;
   /** Every illegal transition encountered (empty on a clean match). */
   readonly illegalTransitions: readonly string[];
+  /**
+   * The **highest winning-card death year** seen at any board resolution, taken
+   * *before* the 1916 clock clamp (the clock's start year when no board ever
+   * resolved). This is the raw cadence input the confirmed clock is derived
+   * from, so `latestWinningDeathYear > RISING_FINAL_YEAR` identifies a match
+   * whose winners overshot the timeline (RISE-0MVJZB2HT00239HH, AC1).
+   */
+  readonly latestWinningDeathYear: number;
+  /** The clock advance of every board resolution, in resolution order. */
+  readonly clockSteps: readonly number[];
 }
 
 /**
@@ -181,6 +191,10 @@ interface BoardResolutionStep {
   readonly gameOver: boolean;
   /** Cards removed from the board by this resolution (losers + death sweep). */
   readonly cardsRemoved: number;
+  /** The raw latest winning-card death year (before the 1916 clamp). */
+  readonly latestWinningDeathYear: number;
+  /** The clock advance this resolution applied (never negative). */
+  readonly clockStep: number;
 }
 
 /**
@@ -191,6 +205,10 @@ interface BoardResolutionStep {
 function resolveBoard(state: RisingState): BoardResolutionStep {
   const loopBoard = stateBoardToLoopBoard(state);
   const resolution = resolveBoardFaceOffs(loopBoard);
+  const latestWinningDeathYear =
+    resolution.winningDeathYears.length > 0
+      ? Math.max(...resolution.winningDeathYears)
+      : state.clock;
   const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
   const swept = sweepBoardByClock(resolution.swept, clock);
   const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
@@ -207,6 +225,8 @@ function resolveBoard(state: RisingState): BoardResolutionStep {
     },
     gameOver,
     cardsRemoved,
+    latestWinningDeathYear,
+    clockStep: clock - state.clock,
   };
 }
 
@@ -238,6 +258,8 @@ export function runHeadlessMatch(
     ...(options.adversaryHand !== undefined ? { adversaryHand: options.adversaryHand } : {}),
   });
   const illegalTransitions: string[] = [];
+  const clockSteps: number[] = [];
+  let latestWinningDeathYear = state.clock;
   let boardsResolved = 0;
   let cardsRemoved = 0;
   let endReason: HeadlessEndReason = 'turn-cap';
@@ -305,6 +327,8 @@ export function runHeadlessMatch(
       state = step.state;
       boardsResolved += 1;
       cardsRemoved += step.cardsRemoved;
+      clockSteps.push(step.clockStep);
+      latestWinningDeathYear = Math.max(latestWinningDeathYear, step.latestWinningDeathYear);
     }
     if (state.gameOver) {
       endReason = endReasonOf(state);
@@ -341,6 +365,8 @@ export function runHeadlessMatch(
       state = step.state;
       boardsResolved += 1;
       cardsRemoved += step.cardsRemoved;
+      clockSteps.push(step.clockStep);
+      latestWinningDeathYear = Math.max(latestWinningDeathYear, step.latestWinningDeathYear);
     }
     if (state.gameOver) {
       endReason = endReasonOf(state);
@@ -371,5 +397,99 @@ export function runHeadlessMatch(
     cardsRemoved,
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
     illegalTransitions,
+    latestWinningDeathYear,
+    clockSteps,
+  };
+}
+
+/**
+ * Cadence statistics for a batch of headless matches
+ * (RISE-0MVJZB2HT00239HH, AC1).
+ *
+ * Pure aggregation over {@link HeadlessMatchSummary} values — it measures the
+ * confirmed loop's cadence, it does not change it. The `overshoot` figures
+ * count matches whose raw latest winning death year is **after**
+ * {@link RISING_FINAL_YEAR}, i.e. winners that pulled the clock past the
+ * timeline before the 1916 clamp.
+ */
+export interface CadenceSummary {
+  /** How many matches were aggregated. */
+  readonly matches: number;
+  /** Mean boards resolved per match. */
+  readonly averageBoards: number;
+  /** Median boards resolved per match. */
+  readonly medianBoards: number;
+  /** How many matches ended per reason. */
+  readonly endReasons: Readonly<Record<HeadlessEndReason, number>>;
+  /** Matches that ended at the 1916 clock cap. */
+  readonly clockCapMatches: number;
+  /** Matches that ended by deck exhaustion. */
+  readonly deckExhaustedMatches: number;
+  /** Matches whose latest winning death year is after 1916. */
+  readonly overshootMatches: number;
+  /** Share of matches that overshot 1916, in `[0, 1]`. */
+  readonly overshootRate: number;
+  /** Mean per-board clock advance across every board resolved. */
+  readonly averageClockStep: number;
+  /** Largest single-board clock advance. */
+  readonly maxClockStep: number;
+  /** 95th-percentile single-board clock advance. */
+  readonly p95ClockStep: number;
+}
+
+/** Round to `places` decimals (avoids float noise in reported figures). */
+function round(value: number, places = 4): number {
+  const factor = 10 ** places;
+  return Math.round(value * factor) / factor;
+}
+
+/** A percentile (`p` in `[0, 1]`) of an ascending-sorted numeric sample. */
+function percentile(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) {
+    return 0;
+  }
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[index] ?? 0;
+}
+
+/** Aggregate cadence statistics across a batch of headless matches. */
+export function summariseCadence(
+  summaries: readonly HeadlessMatchSummary[],
+): CadenceSummary {
+  const matches = summaries.length;
+  const boards = summaries.map((summary) => summary.boardsResolved).sort((a, b) => a - b);
+  const steps = summaries.flatMap((summary) => [...summary.clockSteps]).sort((a, b) => a - b);
+  const endReasons: Record<HeadlessEndReason, number> = {
+    'clock-1916': 0,
+    'deck-exhausted': 0,
+    stuck: 0,
+    'turn-cap': 0,
+  };
+  for (const summary of summaries) {
+    endReasons[summary.endReason] += 1;
+  }
+  const overshootMatches = summaries.filter(
+    (summary) => summary.latestWinningDeathYear > RISING_FINAL_YEAR,
+  ).length;
+  const totalSteps = steps.reduce((total, step) => total + step, 0);
+  const medianBoards =
+    matches === 0
+      ? 0
+      : matches % 2 === 1
+        ? (boards[(matches - 1) / 2] ?? 0)
+        : ((boards[matches / 2 - 1] ?? 0) + (boards[matches / 2] ?? 0)) / 2;
+
+  return {
+    matches,
+    averageBoards: matches === 0 ? 0 : round(boards.reduce((total, count) => total + count, 0) / matches),
+    medianBoards: round(medianBoards),
+    endReasons,
+    clockCapMatches: endReasons['clock-1916'],
+    deckExhaustedMatches: endReasons['deck-exhausted'],
+    overshootMatches,
+    overshootRate: matches === 0 ? 0 : round(overshootMatches / matches),
+    averageClockStep: steps.length === 0 ? 0 : round(totalSteps / steps.length, 2),
+    maxClockStep: steps.length === 0 ? 0 : (steps[steps.length - 1] ?? 0),
+    p95ClockStep: percentile(steps, 0.95),
   };
 }

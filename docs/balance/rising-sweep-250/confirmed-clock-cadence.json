@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-10-22T20:35:22.794Z",
+  "baseCommit": "e5b99a0",
+  "seeds": 250,
+  "seedPrefix": "rising-sweep",
+  "clockStart": 1169,
+  "clockFinal": 1916,
+  "cadence": {
+    "matches": 250,
+    "averageBoards": 1.988,
+    "medianBoards": 2,
+    "endReasons": {
+      "clock-1916": 250,
+      "deck-exhausted": 0,
+      "stuck": 0,
+      "turn-cap": 0
+    },
+    "clockCapMatches": 250,
+    "deckExhaustedMatches": 0,
+    "overshootMatches": 78,
+    "overshootRate": 0.312,
+    "averageClockStep": 379.55,
+    "maxClockStep": 784,
+    "p95ClockStep": 757
+  },
+  "boards": {
+    "distribution": [
+      [
+        1,
+        106
+      ],
+      [
+        2,
+        84
+      ],
+      [
+        3,
+        37
+      ],
+      [
+        4,
+        12
+      ],
+      [
+        5,
+        6
+      ],
+      [
+        6,
+        3
+      ],
+      [
+        7,
+        1
+      ],
+      [
+        9,
+        1
+      ]
+    ],
+    "p50": 2,
+    "p90": 3,
+    "max": 9
+  },
+  "turns": {
+    "average": 20.28,
+    "p50": 20,
+    "p90": 34,
+    "max": 100
+  },
+  "endClocks": {
+    "distribution": [
+      [
+        1916,
+        172
+      ],
+      [
+        1947,
+        34
+      ],
+      [
+        1953,
+        12
+      ],
+      [
+        1927,
+        11
+      ],
+      [
+        1928,
+        11
+      ],
+      [
+        1932,
+        6
+      ],
+      [
+        1926,
+        4
+      ]
+    ],
+    "min": 1916,
+    "p50": 1916,
+    "max": 1953
+  },
+  "clockSteps": {
+    "boardsMeasured": 497,
+    "p50": 434,
+    "p75": 734,
+    "p90": 747,
+    "p95": 757,
+    "p99": 784,
+    "max": 784,
+    "above100": 284,
+    "above300": 251,
+    "above600": 238
+  },
+  "overshoot": {
+    "matches": 78,
+    "rate": 0.312,
+    "years": [
+      [
+        1947,
+        34
+      ],
+      [
+        1953,
+        12
+      ],
+      [
+        1927,
+        11
+      ],
+      [
+        1928,
+        11
+      ],
+      [
+        1932,
+        6
+      ],
+      [
+        1926,
+        4
+      ]
+    ],
+    "clockCapAndOvershoot": 78
+  },
+  "outcomes": {
+    "playerWins": 50,
+    "ties": 17
+  }
+}
