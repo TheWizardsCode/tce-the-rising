@@ -104,10 +104,12 @@ export const HAND_SELECTION_LIFT = 20;
 // ── Gated end-of-round timeline beats (F1, RISE-0MVCRFJ34004EHKC) ──────────
 //
 // The gated end-of-round presentation (RISE-0MVCRIASQ000KZ3Y, re-paced by
-// RISE-0MVCFXSLO003GV6K) plays beat-by-beat from the resolution trigger:
-// death sweep → one face-off reveal per slot → winning-card VP fly-in →
-// clock/VP pops, then the queued continuation callbacks release (AC1/AC2).
-// The beat offsets are composed from the F1 pacing constants in
+// RISE-0MVCFXSLO003GV6K; per-pair attack + split/dissolve added by
+// RISE-0MVFSARH7009U5P9 / RISE-0MVFSAUCT004YMMO) plays beat-by-beat from the
+// resolution trigger: death sweep → per contested pair, slash then
+// split/dissolve before its slot's face-off indication reveals → winning-card
+// VP fly-in → clock/VP pops, then the queued continuation callbacks release
+// (AC1/AC2). The beat offsets are composed from the F1 pacing constants in
 // TheRisingAnimator; the last reveal, the flight and the totals each get a
 // readable pause, and the continuation release still lands at
 // RISING_END_ROUND_RELEASE_OFFSET (the full-motion total minus the placement
@@ -1147,11 +1149,11 @@ export class TheRisingTurnController {
    * on the fly-in beat, so the sequence reads per-slot reveals → flight →
    * landing (AC1). The
    * flight itself is presentation only: the rules state and the VP totals
-   * were settled by {@link applyBoardResolution} before this runs, so the
-   * losing cards' in-place shrink (`sweepAwayRemoved`) and the VP counter
-   * reflecting the award (AC3) are independent of the animation. The winning
-   * sprite is destroyed on landing so no board-card sprites linger once the
-   * sequence completes (AC4).
+   * were settled by {@link applyBoardResolution} before this runs — the
+   * losers' split/dissolve already played at each pair's beat and the VP
+   * counter reflecting the award (AC3) are independent of the animation. The
+   * winning sprite is destroyed on landing so no board-card sprites linger
+   * once the sequence completes (AC4).
    *
    * Reduced motion snaps the card invisible immediately (`flyToVpCounter`);
    * both the reveal and the flight use fixed durations so tests can await

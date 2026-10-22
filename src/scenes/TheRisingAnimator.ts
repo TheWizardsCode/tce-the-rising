@@ -10,8 +10,9 @@
  * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
  * dealing a drawn card into hand, placing a card onto a shared-board slot,
  * per-slot face-off VP pops, the Rising clock advance, the death sweep of
- * swept/losing cards, and the final game-result sting. The retired Insight
- * pop is gone (the Memory/Insight economy is removed, AC4).
+ * clock-swept cards, the per-pair attack beat and split/dissolve of the
+ * end-of-round resolution, and the final game-result sting. The retired
+ * Insight pop is gone (the Memory/Insight economy is removed, AC4).
  *
  * @module src/scenes/TheRisingAnimator
  */
@@ -582,8 +583,12 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Fade and shrink a card away — the death sweep of swept/losing cards and
-   * the end-of-board resolution.
+   * Fade and shrink a card away — the death sweep of dead-before-the-clock
+   * removals that have no pair beat of their own.
+   *
+   * Contested face-off losers are **not** swept here: they are detached from
+   * the board sprite set before the repaint and destroyed by their own pair's
+   * split/dissolve beat (RISE-0MVFSAUCT004YMMO).
    *
    * Plays no SFX (the phase's VP/clock pops are the audio); under reduced
    * motion the card is hidden instantly.
@@ -874,11 +879,14 @@ export class TheRisingAnimator {
    * Play the face-off resolution SFX in presentation order (AC5).
    *
    * The reveal/impact sting fires immediately, the fly-in whoosh at the
-   * reveal→flight gap, and the landing tick once the flight would land. All
-   * three beats fire through {@link playSfx} (`SoundManager`/`safePlaySound`)
-   * and play **regardless of reduced motion** — the outcome is always
-   * audible, only the travel is skipped (AC6). Deterministic fixed offsets
-   * keep the sequence syncable by tests (AC5/AC2).
+   * reveal→flight gap, and the landing tick once the flight would land. The
+   * per-pair slash/impact stings fire earlier, one per attack beat (see
+   * {@link attackCard}); together the four beats (slash per pair, then
+   * reveal → whoosh → tick) follow the presentation order above. All beats
+   * fire through {@link playSfx} (`SoundManager`/`safePlaySound`) and play
+   * **regardless of reduced motion** — the outcome is always audible, only
+   * the travel is skipped (AC6). Deterministic fixed offsets keep the
+   * sequence syncable by tests (AC5/AC2).
    */
   playFaceOffSfxSequence(): void {
     this.playSfx(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
