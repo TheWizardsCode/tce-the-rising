@@ -1076,4 +1076,95 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
     splitBeats[0].fn();
     expect(harness.splitAndDissolveCard).toHaveBeenCalledTimes(1);
   });
+
+  it('AC7 — the fight beats never release the gate: only the release beat does', () => {
+    const harness = makeAttackHarness(sessionState({
+      hand: [LATEST],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingAttack(),
+    }));
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    // The gated release is the derived final beat, and every fight beat (the
+    // pair's attack and its split/dissolve) lands strictly inside the window
+    // before it (AC7 — no test-side hardcoded timing).
+    const offsets = harness.beats.map((beat) => beat.offset);
+    expect(offsets).toContain(RISING_END_ROUND_RELEASE_OFFSET);
+    expect(Math.max(...offsets)).toBe(RISING_END_ROUND_RELEASE_OFFSET);
+    const resolution = harness.controller.lastResolution!;
+    expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
+    for (const battle of resolution.faceOffs) {
+      expect(attackBeatOffset(battle.slotIndex)).toBeLessThan(
+        RISING_END_ROUND_RELEASE_OFFSET,
+      );
+      expect(
+        splitBeatOffset(battle.slotIndex) + RISING_SPLIT_AND_DISSOLVE_DURATION,
+      ).toBeLessThanOrEqual(RISING_END_ROUND_RELEASE_OFFSET);
+    }
+
+    // Playing the whole fight (every non-release beat, in offset order) still
+    // leaves the round held: the fight never releases the continuation.
+    for (const beat of [...harness.beats].sort((a, b) => a.offset - b.offset)) {
+      if (beat.offset === RISING_END_ROUND_RELEASE_OFFSET) continue;
+      beat.fn();
+    }
+    expect(harness.attackCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    expect(harness.splitAndDissolveCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    // Only the release beat at the derived offset settles the round.
+    const releaseBeats = harness.beats.filter(
+      (beat) => beat.offset === RISING_END_ROUND_RELEASE_OFFSET,
+    );
+    expect(releaseBeats).toHaveLength(1);
+    releaseBeats[0].fn();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('AC8/AC6 — reduced motion settles the identical end state as full motion', () => {
+    const before = sessionState({ board: boardAwaitingAttack() });
+    const after: RisingState = {
+      ...before,
+      playerVp: before.playerVp + 5,
+      clock: 1210,
+      phase: 'idle',
+      board: before.board.map((slot) => ({ ...slot })),
+    };
+    const fullMotion = makeAttackHarness(before);
+    const reduced = makeAttackHarness(before, { reducedMotion: true });
+
+    fullMotion.controller.applyBoardResolution(
+      before,
+      after,
+      contestedSlotZeroResolution(),
+    );
+    for (const beat of [...fullMotion.beats].sort((a, b) => a.offset - b.offset)) {
+      beat.fn();
+    }
+
+    reduced.controller.applyBoardResolution(
+      before,
+      after,
+      contestedSlotZeroResolution(),
+    );
+
+    // Both presentations settle exactly the same rules state: the fight beats
+    // animate it and never mutate it, and reduced motion only removes travel
+    // (AC6/AC8).
+    expect(fullMotion.current).toBe(after);
+    expect(reduced.current).toBe(after);
+    expect(reduced.current).toEqual(fullMotion.current);
+    expect(reduced.current.playerVp).toBe(before.playerVp + 5);
+    expect(reduced.current.clock).toBe(1210);
+    expect(reduced.current.board).toEqual(after.board);
+    // The fight still plays in both modes — reduced motion collapses the
+    // beats onto the resolution tick instead of scheduling them.
+    expect(reduced.attackCard).toHaveBeenCalledTimes(1);
+    expect(reduced.splitAndDissolveCard).toHaveBeenCalledTimes(1);
+    expect(reduced.beats).toHaveLength(0);
+  });
 });

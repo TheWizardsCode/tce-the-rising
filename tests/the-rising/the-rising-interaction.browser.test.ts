@@ -40,9 +40,25 @@ import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
 import { resolveBoardFaceOffs, resolveFillTriggeredBoard, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import { advanceClockToLatestWinning } from '../../src/TheRisingClock';
-import { RISING_END_ROUND_REVEAL_OFFSET, RISING_END_ROUND_SLOT_REVEAL_INTERVAL, RISING_END_ROUND_TOTAL_MS, RISING_DEAL_FLIP_MS, RISING_ANIM_DURATION } from '../../src/scenes/TheRisingAnimator';
+import {
+  RISING_ATTACK_BEAT_DURATION,
+  RISING_ANIM_DURATION,
+  RISING_DEAL_FLIP_MS,
+  RISING_END_ROUND_FLY_IN_OFFSET,
+  RISING_END_ROUND_RELEASE_OFFSET,
+  RISING_END_ROUND_REVEAL_OFFSET,
+  RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+  RISING_END_ROUND_TOTAL_MS,
+  RISING_SPLIT_AND_DISSOLVE_DURATION,
+  attackBeatOffset,
+  splitBeatOffset,
+} from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
-import type { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
+import {
+  RISING_BOARD_CARD_OFFSET,
+  RISING_FACE_OFF_DEPTH,
+  type TheRisingRenderer,
+} from '../../src/scenes/TheRisingRenderer';
 
 const EARLIEST = 'diarmait-mac-murchada';
 const MIDDLE = 'ruaidri-ua-conchobair';
@@ -471,6 +487,42 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     }
   }
 
+  /**
+   * Poll until *predicate* holds, bounded by *timeoutMs*.
+   *
+   * Callers pass a window derived from the exported pacing constants (never a
+   * literal), so a re-paced sequence moves the wait with it.
+   */
+  async function waitUntil(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return predicate();
+  }
+
+  /**
+   * A board one play away from full where **every** contested winner survives
+   * the resolution.
+   *
+   * The player holds one 1916 spirit (james-connolly, strength 3) in slots 0–3
+   * and plays another 1916 spirit (roger-casement, strength 3) into slot 4;
+   * each slot ties the strength-3 adversary, so the player wins every pair,
+   * the clock settles at 1916 and no winning card is dead before it — every
+   * contested pair keeps a winner sprite to attack with (a swept winner would
+   * legitimately degrade to a panel-only slot).
+   */
+  function boardWithSurvivingWinners(): BoardSlot[] {
+    return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => ({
+      player:
+        slot < BOARD_SLOT_COUNT - 1
+          ? { spiritId: 'james-connolly', eraId: 'road-to-the-rising', year: 1916 }
+          : null,
+      adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship', year: 1189 },
+    }));
+  }
+
   it('AC3 — filling the board resolves every slot: ties are player wins, VP = loser strength, clock is monotonic', async () => {
     const scene = await bootScene();
     const before = setBoardState(scene);
@@ -794,6 +846,335 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // After the fly-in beat the overlay is cleared and the round released.
     expect(renderer.getFaceOffIndications().size).toBe(0);
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('AC7/AC2 — one attack beat per contested slot in slot order, and each winner returns to rest before the fly-in', async () => {
+    const scene = await bootScene();
+    setBoardState(scene, {
+      board: boardWithSurvivingWinners(),
+      hand: ['roger-casement'],
+    });
+    const animator = scene.animator as unknown as {
+      attackCard(options: {
+        attacker: Phaser.GameObjects.Container;
+        target: { x: number; y: number };
+      }): void;
+    };
+
+    // Record the real attack beats (the spy calls through) so both their order
+    // and the sprites they move stay observable without stopping the sequence.
+    const attacks: Array<{
+      slotIndex: number;
+      side: string;
+      attacker: Phaser.GameObjects.Container;
+      rest: { x: number; y: number };
+      target: { x: number; y: number };
+    }> = [];
+    const originalAttack = animator.attackCard;
+    const attackSpy = vi.spyOn(animator, 'attackCard');
+    attackSpy.mockImplementation((options) => {
+      attacks.push({
+        slotIndex: options.attacker.getData('boardSlot') as number,
+        side: options.attacker.getData('boardSide') as string,
+        attacker: options.attacker,
+        rest: { x: options.attacker.x, y: options.attacker.y },
+        target: options.target,
+      });
+      originalAttack.call(animator, options);
+    });
+
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1).legal).toBe(true);
+
+    const resolution = scene.turnController.lastResolution;
+    expect(resolution?.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
+    const contested = [...(resolution?.faceOffs ?? [])].sort(
+      (a, b) => a.slotIndex - b.slotIndex,
+    );
+
+    // Each contested pair's beat is issued exactly once, in slot order — the
+    // beat window ends before the fly-in, so every attack has fired by then.
+    expect(
+      await waitUntil(
+        () => attacks.length === BOARD_SLOT_COUNT,
+        RISING_END_ROUND_FLY_IN_OFFSET,
+      ),
+    ).toBe(true);
+    expect(attacks.map((attack) => attack.slotIndex)).toEqual(
+      contested.map((battle) => battle.slotIndex),
+    );
+
+    // Each beat is issued against the winner's sprite, aimed at the losing
+    // card's centre (player cards render below the slot centre, adversary
+    // above), and lands one attack beat after the beat's own offset.
+    const slotCentres = scene.boardRenderer.boardSlots();
+    attacks.forEach((attack, index) => {
+      const battle = contested[index];
+      const centre = slotCentres[battle.slotIndex];
+      expect(attack.side).toBe(battle.winner);
+      expect(attack.rest).toEqual({
+        x: centre.x,
+        y:
+          centre.y +
+          (battle.winner === 'player'
+            ? RISING_BOARD_CARD_OFFSET
+            : -RISING_BOARD_CARD_OFFSET),
+      });
+      expect(attack.target).toEqual({
+        x: centre.x,
+        y:
+          centre.y +
+          (battle.loser === 'player'
+            ? RISING_BOARD_CARD_OFFSET
+            : -RISING_BOARD_CARD_OFFSET),
+      });
+    });
+
+    // The first winner is back at its rest position while the later pairs and
+    // the fly-in are still to come (AC2: the attack returns to rest)…
+    const first = attacks[0];
+    expect(
+      await waitUntil(
+        () => first.attacker.x === first.rest.x && first.attacker.y === first.rest.y,
+        RISING_END_ROUND_FLY_IN_OFFSET,
+      ),
+    ).toBe(true);
+    // …and each beat ends exactly when its own slot's panel reveals, well
+    // before the fly-in (derived constants only — no hardcoded window).
+    const firstRevealOffset =
+      RISING_END_ROUND_REVEAL_OFFSET +
+      first.slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
+    expect(attackBeatOffset(first.slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(
+      firstRevealOffset,
+    );
+    expect(firstRevealOffset).toBeLessThan(RISING_END_ROUND_FLY_IN_OFFSET);
+
+    attackSpy.mockRestore();
+    await waitForRoundSequence();
+  });
+
+  it('AC4/AC3 — every contested loser survives the repaint, is present at its beat, then is destroyed; nothing lingers', async () => {
+    const scene = await bootScene();
+    setBoardState(scene);
+    type Side = 'player' | 'adversary';
+    const renderer = scene.boardRenderer as unknown as {
+      detachBoardCard(side: Side, slotIndex: number): Phaser.GameObjects.Container | undefined;
+      findBoardCard(side: Side, slotIndex: number): unknown;
+    };
+    const animator = scene.animator as unknown as {
+      splitAndDissolveCard(options: { target: Phaser.GameObjects.Container }): void;
+    };
+
+    // Capture the detach seam (it calls through) so the very containers that
+    // survive the repaint can be tracked to their own beats.
+    const losers: Array<{
+      side: Side;
+      slotIndex: number;
+      sprite: Phaser.GameObjects.Container;
+    }> = [];
+    const originalDetach = renderer.detachBoardCard;
+    const detachSpy = vi.spyOn(renderer, 'detachBoardCard');
+    detachSpy.mockImplementation((side, slotIndex) => {
+      const sprite = originalDetach.call(renderer, side, slotIndex);
+      if (sprite) losers.push({ side, slotIndex, sprite });
+      return sprite;
+    });
+
+    // Observe each split at the moment it is issued (call-through).
+    const splits: Array<{ target: Phaser.GameObjects.Container; activeAtCall: boolean; alphaAtCall: number }> = [];
+    const originalSplit = animator.splitAndDissolveCard;
+    const splitSpy = vi.spyOn(animator, 'splitAndDissolveCard');
+    splitSpy.mockImplementation((options) => {
+      splits.push({
+        target: options.target,
+        activeAtCall: options.target.active,
+        alphaAtCall: options.target.alpha,
+      });
+      originalSplit.call(animator, options);
+    });
+
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1).legal).toBe(true);
+
+    // AC4 — each contested loser survived the resolution repaint: detached
+    // from the tracked board sprite set, still live at full opacity, and no
+    // longer part of the repainted board.
+    expect(losers).toHaveLength(BOARD_SLOT_COUNT);
+    for (const loser of losers) {
+      expect(loser.sprite.active).toBe(true);
+      expect(loser.sprite.alpha).toBe(1);
+      expect(renderer.findBoardCard(loser.side, loser.slotIndex)).toBeUndefined();
+    }
+
+    await waitForRoundSequence();
+
+    // AC3 — each loser was split while still present (its own beat, not the
+    // sequence-start sweep), once each, and destroyed with it.
+    expect(splits).toHaveLength(losers.length);
+    for (const split of splits) {
+      expect(split.activeAtCall).toBe(true);
+      expect(split.alphaAtCall).toBe(1);
+      expect(losers.some((loser) => loser.sprite === split.target)).toBe(true);
+    }
+    for (const loser of losers) {
+      expect(loser.sprite.active).toBe(false);
+    }
+
+    // No halves (depth face-off − 1) and no slash strokes or indications
+    // (depth face-off) linger once the sequence has settled.
+    const lingering = scene.children.list.filter(
+      (child) =>
+        child.depth === RISING_FACE_OFF_DEPTH ||
+        child.depth === RISING_FACE_OFF_DEPTH - 1,
+    );
+    expect(lingering).toHaveLength(0);
+
+    detachSpy.mockRestore();
+    splitSpy.mockRestore();
+  });
+
+  it('AC7 — the gated release still lands at RISING_END_ROUND_TOTAL_MS while the fight beats play', async () => {
+    const scene = await bootScene();
+    // Both decks out: the resolution is match-ending, so the game-over modal is
+    // the observable gate release.
+    setBoardState(scene, { drawDeck: [], adversaryDeck: [] });
+
+    // Record every beat the resolution schedules (the wrapper calls through,
+    // so the real gated timeline still runs).
+    const offsets: number[] = [];
+    const time = scene.time as unknown as {
+      delayedCall(offset: number, fn: () => void): unknown;
+    };
+    const originalDelayedCall = time.delayedCall;
+    time.delayedCall = ((offset: number, fn: () => void) => {
+      offsets.push(offset);
+      return originalDelayedCall.call(time, offset, fn);
+    }) as typeof time.delayedCall;
+    try {
+      scene.turnController.handleHandCardClick(0);
+      expect(scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1).legal).toBe(true);
+    } finally {
+      time.delayedCall = originalDelayedCall;
+    }
+
+    // The rules settled at once, but the modal is held by the gate (AC7).
+    expect(scene.risingState.gameOver).toBe(true);
+    expect(scene.gameOverOverlay).toBeNull();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+
+    // The release is the derived final offset, and every fight beat sits
+    // strictly inside the gated window — no test-side hardcoded timing.
+    expect(Math.max(...offsets)).toBe(RISING_END_ROUND_RELEASE_OFFSET);
+    const resolution = scene.turnController.lastResolution;
+    expect(resolution?.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
+    for (const battle of resolution?.faceOffs ?? []) {
+      expect(attackBeatOffset(battle.slotIndex)).toBeLessThan(
+        RISING_END_ROUND_RELEASE_OFFSET,
+      );
+      expect(
+        splitBeatOffset(battle.slotIndex) + RISING_SPLIT_AND_DISSOLVE_DURATION,
+      ).toBeLessThanOrEqual(RISING_END_ROUND_RELEASE_OFFSET);
+    }
+
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+    expect(scene.gameOverOverlay?.visible).toBe(true);
+  });
+
+  it('AC8 — under reduced motion the loser is hidden at once, the winner never moves and no fight tween is scheduled', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    const animator = scene.animator as unknown as {
+      reducedMotion: boolean;
+      attackCard(options: { attacker: Phaser.GameObjects.Container }): void;
+      splitAndDissolveCard(options: { target: Phaser.GameObjects.Container }): void;
+    };
+    expect(animator.reducedMotion).toBe(true);
+    // Every contested winner survives, so the reduced-motion path still issues
+    // one attack and one split per slot.
+    setBoardState(scene, {
+      board: boardWithSurvivingWinners(),
+      hand: ['roger-casement'],
+    });
+
+    // Record the fight beats (call-through) and every tween they schedule.
+    const attacks: Array<{
+      attacker: Phaser.GameObjects.Container;
+      rest: { x: number; y: number };
+    }> = [];
+    const originalAttack = animator.attackCard;
+    const attackSpy = vi.spyOn(animator, 'attackCard');
+    attackSpy.mockImplementation((options) => {
+      attacks.push({
+        attacker: options.attacker,
+        rest: { x: options.attacker.x, y: options.attacker.y },
+      });
+      originalAttack.call(animator, options);
+    });
+
+    const splits: Array<{ target: Phaser.GameObjects.Container; activeAfter: boolean }> = [];
+    const originalSplit = animator.splitAndDissolveCard;
+    const splitSpy = vi.spyOn(animator, 'splitAndDissolveCard');
+    splitSpy.mockImplementation((options) => {
+      originalSplit.call(animator, options);
+      splits.push({ target: options.target, activeAfter: options.target.active });
+    });
+
+    const tweens: Array<{ targets: unknown }> = [];
+    const tweenManager = scene.tweens as unknown as {
+      add(config: { targets?: unknown }): unknown;
+    };
+    const originalAdd = tweenManager.add;
+    const tweenSpy = vi.spyOn(tweenManager, 'add');
+    tweenSpy.mockImplementation((config) => {
+      tweens.push({ targets: config.targets });
+      return originalAdd.call(tweenManager, config);
+    });
+
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1).legal).toBe(true);
+    tweenSpy.mockRestore();
+
+    // Every beat collapsed onto the resolution tick: the gate is already
+    // clear, the fight played synchronously, and each loser was destroyed the
+    // instant its split was issued (no travel, no dissolve tween — AC8).
+    expect(attacks).toHaveLength(BOARD_SLOT_COUNT);
+    expect(splits).toHaveLength(BOARD_SLOT_COUNT);
+    for (const split of splits) {
+      expect(split.activeAfter).toBe(false);
+    }
+    for (const attack of attacks) {
+      expect(attack.attacker.x).toBe(attack.rest.x);
+      expect(attack.attacker.y).toBe(attack.rest.y);
+    }
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+    // The face-off overlay still resolves and clears on the same tick, and the
+    // settled outcome is unchanged (the same clock as the animated path).
+    const renderer = scene.boardRenderer as unknown as {
+      getFaceOffIndications(): ReadonlyMap<number, unknown>;
+    };
+    expect(renderer.getFaceOffIndications().size).toBe(0);
+    expect(scene.risingState.clock).toBe(1916);
+
+    // No tween targeted a fight object: no winner lunge (attacker), no split
+    // travel (half container) and no dissolve (the same halves).
+    const fightTargets = tweens.filter((tween) => {
+      const targets = Array.isArray(tween.targets) ? tween.targets : [tween.targets];
+      return targets.some((target) => {
+        const gameObject = target as Phaser.GameObjects.GameObject | undefined;
+        if (!gameObject) return false;
+        if (attacks.some((attack) => attack.attacker === gameObject)) return true;
+        return (
+          typeof gameObject.depth === 'number' &&
+          gameObject.depth >= RISING_FACE_OFF_DEPTH - 1
+        );
+      });
+    });
+    expect(fightTargets).toHaveLength(0);
+
+    attackSpy.mockRestore();
+    splitSpy.mockRestore();
+    localStorage.removeItem('tce-ui-reduced-motion');
   });
 
   it('AC4 — reduced motion resolves the board instantaneously: cards snap/hide, indication still appears, same end state (reduced-motion feature)', async () => {
