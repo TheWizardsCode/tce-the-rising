@@ -48,7 +48,6 @@ import {
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_OFFSET,
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
-  RISING_END_ROUND_TOTAL_MS,
   RISING_SPLIT_AND_DISSOLVE_DURATION,
   attackBeatOffset,
   splitBeatOffset,
@@ -66,16 +65,61 @@ const LATEST = 'aoife-mac-murrough';
 const TARGETS = [EARLIEST, MIDDLE, LATEST] as const;
 
 /**
- * Extra window (ms) the browser tests poll for the end-of-round gate to clear
- * after the fixed {@link RISING_END_ROUND_TOTAL_MS} wait.
+ * Extra scene-clock window (ms) allowed for the end-of-round gate to clear
+ * beyond its scheduled release beat.
  *
- * The controller releases `isResolutionSequencePlaying` on its own timer at
- * the same nominal duration the test waits, leaving only the placement
- * lead-in (~380ms) of margin; under host load that margin can be exceeded
- * (RISE-0MVDZIAIC001619J). Polling after the fixed wait keeps the assertion
- * deterministic without adding dead time in the normal case.
+ * The controller releases `isResolutionSequencePlaying` on the sequence's
+ * final beat at {@link RISING_END_ROUND_RELEASE_OFFSET}; this window absorbs
+ * timer ordering without silently lengthening the assertion (a genuine
+ * missing release still fails).
  */
 const END_ROUND_GATE_SETTLE_POLL_MS = 10000;
+
+/** Poll interval (ms) for the scene-clock-driven waits below. */
+const SCENE_WAIT_POLL_INTERVAL_MS = 25;
+
+/**
+ * Wall-clock ceiling (ms) for a single scene-clock-driven wait.
+ *
+ * Phaser clamps each frame delta (`TimeStep.minFps` 5 → at most 200 ms per
+ * frame), so on a CPU-starved host the game clock advances slower than the
+ * wall clock: a 5.4 s beat sequence can take several times that in real time.
+ * The waits below therefore use the scene's own clock as their progress
+ * signal, leaving this ceiling only as a last-resort guard so a wedged game
+ * loop still fails instead of hanging (RISE-0MVDZIAIC001619J,
+ * RISE-0MVK155EU0030ZP6). It stays below the browser project's 60 s test
+ * timeout (`vite.config.ts`) so a stuck wait surfaces as a failing assertion
+ * rather than a bare test timeout.
+ */
+const SCENE_WAIT_WALL_LIMIT_MS = 50_000;
+
+/**
+ * Await `predicate`, spending *game-clock* time rather than wall-clock time.
+ *
+ * Returns `true` as soon as the predicate holds. Otherwise gives up after
+ * `budgetMs` of the scene's own clock has elapsed — so a starved frame rate
+ * scales the real time but never the outcome — or after
+ * {@link SCENE_WAIT_WALL_LIMIT_MS} of wall clock, whichever comes first.
+ *
+ * Bounding on the scene clock is what makes the gated end-of-round assertions
+ * deterministic under host load: every beat is a Phaser timer on that clock,
+ * which is delta-clamped, so a wall-clock deadline can expire while several
+ * scheduled beats are still pending.
+ */
+async function waitForSceneCondition(
+  scene: TheRisingScene,
+  predicate: () => boolean,
+  budgetMs: number,
+): Promise<boolean> {
+  const startSceneTime = scene.time.now;
+  const wallDeadline = Date.now() + SCENE_WAIT_WALL_LIMIT_MS;
+  while (Date.now() < wallDeadline) {
+    if (predicate()) return true;
+    if (scene.time.now - startSceneTime >= budgetMs) break;
+    await new Promise((resolve) => setTimeout(resolve, SCENE_WAIT_POLL_INTERVAL_MS));
+  }
+  return predicate();
+}
 
 /** A battle-ready state: a 3-card draw deck and a controlled starting hand. */
 function sessionState(overrides: Partial<RisingState> = {}): RisingState {
@@ -467,39 +511,37 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
   }
 
   /**
-   * Wait out the whole gated end-of-round sequence (F1 pacing): the browser
-   * tests await this single fixed total instead of a hardcoded window (AC1).
+   * Wait out the whole gated end-of-round sequence (F1 pacing).
+   *
+   * The controller releases `isResolutionSequencePlaying` on the sequence's
+   * final beat, so poll for that release on the **scene clock** instead of
+   * sleeping a fixed wall-clock window: every beat is a Phaser timer, and
+   * Phaser clamps its frame delta, so a fixed wall-clock wait races whenever
+   * the host is starved (RISE-0MVDZIAIC001619J, RISE-0MVK155EU0030ZP6).
    */
   async function waitForRoundSequence(): Promise<void> {
-    // Wait out the full-motion gated sequence, then poll for the gate to
-    // clear: the controller releases `isResolutionSequencePlaying` on its
-    // own timer at the same nominal duration, so a fixed wait alone races
-    // under host load (RISE-0MVDZIAIC001619J). Polling adds no dead time in
-    // the normal case.
-    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_TOTAL_MS));
-    const deadline = Date.now() + END_ROUND_GATE_SETTLE_POLL_MS;
-    while (
-      Date.now() < deadline &&
-      (game?.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene | undefined)
-        ?.turnController.isResolutionSequencePlaying
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    const scene = game?.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene | undefined;
+    if (!scene) return;
+    await waitForSceneCondition(
+      scene,
+      () => !scene.turnController.isResolutionSequencePlaying,
+      RISING_END_ROUND_RELEASE_OFFSET + END_ROUND_GATE_SETTLE_POLL_MS,
+    );
   }
 
   /**
-   * Poll until *predicate* holds, bounded by *timeoutMs*.
+   * Poll until *predicate* holds, spending at most *budgetMs* of the scene's
+   * own clock (see {@link waitForSceneCondition}).
    *
    * Callers pass a window derived from the exported pacing constants (never a
    * literal), so a re-paced sequence moves the wait with it.
    */
-  async function waitUntil(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (predicate()) return true;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    return predicate();
+  async function waitUntil(
+    scene: TheRisingScene,
+    predicate: () => boolean,
+    budgetMs: number,
+  ): Promise<boolean> {
+    return waitForSceneCondition(scene, predicate, budgetMs);
   }
 
   /**
@@ -896,6 +938,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // beat window ends before the fly-in, so every attack has fired by then.
     expect(
       await waitUntil(
+        scene,
         () => attacks.length === BOARD_SLOT_COUNT,
         RISING_END_ROUND_FLY_IN_OFFSET,
       ),
@@ -935,6 +978,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     const first = attacks[0];
     expect(
       await waitUntil(
+        scene,
         () => first.attacker.x === first.rest.x && first.attacker.y === first.rest.y,
         RISING_END_ROUND_FLY_IN_OFFSET,
       ),
@@ -1394,19 +1438,16 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
   }
 
   async function waitForRoundSequence(): Promise<void> {
-    // Wait out the full-motion gated sequence, then poll for the gate to
-    // clear (see the AC3 site above): the controller's release timer and the
-    // fixed wait share the same nominal duration, so polling removes the
-    // race under host load (RISE-0MVDZIAIC001619J).
-    await new Promise((resolve) => setTimeout(resolve, RISING_END_ROUND_TOTAL_MS));
-    const deadline = Date.now() + END_ROUND_GATE_SETTLE_POLL_MS;
-    while (
-      Date.now() < deadline &&
-      (game?.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene | undefined)
-        ?.turnController.isResolutionSequencePlaying
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    // Same scene-clock-driven wait as the AC3 site above: poll for the gate
+    // release instead of sleeping a fixed wall-clock window, which races
+    // under host load (RISE-0MVDZIAIC001619J, RISE-0MVK155EU0030ZP6).
+    const scene = game?.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene | undefined;
+    if (!scene) return;
+    await waitForSceneCondition(
+      scene,
+      () => !scene.turnController.isResolutionSequencePlaying,
+      RISING_END_ROUND_RELEASE_OFFSET + END_ROUND_GATE_SETTLE_POLL_MS,
+    );
   }
 
   async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
