@@ -982,9 +982,12 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     // death sweep on both sides).
     const sweptEvent = events.find((event) => event.type === 'board-swept');
     expect(sweptEvent).toMatchObject({ type: 'board-swept', clock: after.clock });
+    // The swept cards are exactly those dead before the clock: under the
+    // step-capped rule the clock stops at 1469 (1169 + 300), so every winner
+    // (all dated ≥1603) survives — the death sweep is a no-op for this board,
+    // and the event still records the new clock.
     expect(sweptEvent?.sweptCardIds).toEqual(sweptCardIds);
-    expect(sweptEvent?.sweptCardIds.length).toBeGreaterThan(0);
-    expect(sweptEvent?.sweptCardIds).toContain('wolfe-tone'); // dead before the clock
+    expect(sweptEvent?.sweptCardIds.length).toBe(0);
     expect(events.find((event) => event.type === 'clock-advanced')).toMatchObject({
       type: 'clock-advanced',
       newYear: after.clock,

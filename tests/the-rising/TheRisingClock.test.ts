@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import * as risingClock from '../../src/TheRisingClock';
 import {
+  CONFIRMED_CLOCK_MAX_STEP_YEARS,
   CONFIRMED_CLOCK_START_YEAR,
   DEFAULT_CLOCK_BAND_YEARS,
   RISING_CLOCK_SPAN_YEARS,
@@ -215,25 +215,8 @@ function board(cards: BoardCard[]): LoopBoard {
 //
 // Parent RISE-0MVK049JA002FAIX (AC1, AC2, AC6): the confirmed clock advances
 // by at most one step cap per board resolution and is clamped at
-// RISING_FINAL_YEAR — `next = min(prev + cap, RISING_FINAL_YEAR)`, and never
-// less than `prev` (monotonic).
-
-/**
- * The per-board step cap applied by the confirmed death-date clock.
- *
- * **Red-state shim (RISE-0MVKU0RPE0072VAT).** This child is test-first: the
- * constant is *not* exported by `src/TheRisingClock.ts` yet. The implementation
- * child (RISE-0MVKU0ULC004MH6X) lands
- * `export const CONFIRMED_CLOCK_MAX_STEP_YEARS = 300;` and applies it as
- * `min(prev + cap, RISING_FINAL_YEAR)` inside {@link advanceClockToLatestWinning}.
- * Reading the named export through a typed lookup keeps `tsc --noEmit` green
- * here with **no production source change**, and is a no-op once the export
- * exists. Until then the value is `undefined`, so the cap/clamp tests below fail
- * for exactly the right reason: the cap and clamp are absent.
- */
-const CONFIRMED_CLOCK_MAX_STEP_YEARS: number = (
-  risingClock as unknown as { CONFIRMED_CLOCK_MAX_STEP_YEARS: number }
-).CONFIRMED_CLOCK_MAX_STEP_YEARS;
+// RISING_FINAL_YEAR — `next = min(max(prev, latest), prev + cap, 1916)` — and
+// never moves backwards (monotonic).
 
 describe('TheRisingClock — monotonic death-date advance (AC1)', () => {
   it('advances the clock to the latest winning-card death date', () => {
@@ -260,18 +243,12 @@ describe('TheRisingClock — monotonic death-date advance (AC1)', () => {
 });
 
 describe('TheRisingClock — per-board step cap (parent AC1, AC6)', () => {
-  // **Expected failures until the implementation lands.** These tests encode the
-  // retuned rule from RISE-0MVJZB2HT00239HH; the production change is the next
-  // child (RISE-0MVKU0ULC004MH6X). `it.fails` keeps the shared branch green
-  // while the red state is pinned, and it is self-verifying: the moment the cap
-  // is implemented these tests pass, so `it.fails` then fails loudly and the
-  // implementation child must flip each `it.fails` back to `it`.
-  it.fails('exports the step-cap constant, tuned to 300 years', () => {
+  it('exports the step-cap constant, tuned to 300 years', () => {
     // Retuning the cap is a one-constant change plus this single assertion.
     expect(CONFIRMED_CLOCK_MAX_STEP_YEARS).toBe(300);
   });
 
-  it.fails('caps a single board advance at the step cap (a leap well past the cap advances by exactly the cap)', () => {
+  it('caps a single board advance at the step cap (a leap well past the cap advances by exactly the cap)', () => {
     const clock = RISING_START_YEAR; // 1169
     const winner = 1700; // 531 years beyond the clock — well past the cap
     // `min(prev + cap, RISING_FINAL_YEAR)`: 1169 + 300 = 1469, below the clamp.
@@ -281,7 +258,7 @@ describe('TheRisingClock — per-board step cap (parent AC1, AC6)', () => {
     ).toBe(clock + CONFIRMED_CLOCK_MAX_STEP_YEARS);
   });
 
-  it.fails('applies the cap from a mid-match clock too', () => {
+  it('applies the cap from a mid-match clock too', () => {
     const clock = 1400;
     const winner = 1900; // 500 years beyond the clock
     expect(
@@ -297,16 +274,14 @@ describe('TheRisingClock — per-board step cap (parent AC1, AC6)', () => {
 });
 
 describe('TheRisingClock — 1916 clamp (parent AC2, AC6)', () => {
-  // Expected failures until RISE-0MVKU0ULC004MH6X lands the clamp — see the note
-  // on the step-cap block above.
-  it.fails('clamps a winner dated after 1916 to RISING_FINAL_YEAR (1953 → 1916)', () => {
+  it('clamps a winner dated after 1916 to RISING_FINAL_YEAR (1953 → 1916)', () => {
     expect(
       advanceClockToLatestWinning(1700, [1953]),
       'a winning death year after 1916 must be clamped to RISING_FINAL_YEAR',
     ).toBe(RISING_FINAL_YEAR);
   });
 
-  it.fails('caps before clamping — a post-1916 winner from the start year advances only by the cap', () => {
+  it('caps before clamping — a post-1916 winner from the start year advances only by the cap', () => {
     // 1916 is reached from the start year by cap-sized steps only, never by a
     // single 784-year leap to the winner's own year.
     expect(
@@ -315,7 +290,7 @@ describe('TheRisingClock — 1916 clamp (parent AC2, AC6)', () => {
     ).toBe(RISING_START_YEAR + CONFIRMED_CLOCK_MAX_STEP_YEARS);
   });
 
-  it.fails('saturates — once at 1916 any winner leaves the clock at 1916', () => {
+  it('saturates — once at 1916 any winner leaves the clock at 1916', () => {
     expect(
       advanceClockToLatestWinning(RISING_FINAL_YEAR, [1953]),
       'the clock must saturate at RISING_FINAL_YEAR',
@@ -402,7 +377,7 @@ describe('TheRisingClock — match outcome (AC4)', () => {
 // resolution.
 
 describe('TheRisingClock — fill-triggered clock advance & sweep (parent AC3)', () => {
-  it('advances to the latest unopposed winning death year and applies the normal sweep', () => {
+  it('advances towards the latest unopposed winning death year, capped at one step, and applies the normal sweep', () => {
     const playerFull = board([
       boardCard('p0', 'player', 0, 2, 1212),
       boardCard('p1', 'player', 1, 2, 1345),
@@ -411,20 +386,23 @@ describe('TheRisingClock — fill-triggered clock advance & sweep (parent AC3)',
       boardCard('p4', 'player', 4, 2, 1550),
     ]);
     const resolution = resolveFillTriggeredBoard(playerFull);
-    // The unopposed cards count as winning cards: the clock advances to the
-    // latest (monotonic) death year among the winning cards.
+    // The unopposed cards count as winning cards: the clock advances towards
+    // the latest (monotonic) death year among the winning cards, capped at one
+    // CONFIRMED_CLOCK_MAX_STEP_YEARS step per board — 1169 + 300 = 1469.
     const clock = advanceClockToLatestWinning(1169, resolution.winningDeathYears);
-    expect(clock).toBe(1550);
-    // …and never backwards from an older clock (monotonic).
+    expect(clock).toBe(1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS);
+    // …and never backwards from an older clock (monotonic, no step at all).
     expect(advanceClockToLatestWinning(1600, resolution.winningDeathYears)).toBe(1600);
-    // The normal death sweep then applies to every card dead before the clock.
+    // The normal death sweep then applies to every card dead before the clock:
+    // a 1457 card dies at the capped 1469 clock, 1500/1550 cards survive.
     const swept = sweepBoardByClock(resolution.swept, clock);
-    expect(swept.cards.map((card) => card.cardId)).toEqual(['p4']);
+    expect(swept.cards.map((card) => card.cardId)).toEqual(['p3', 'p4']);
   });
 
-  it('takes the latest winning death year across contested and unopposed winners', () => {
+  it('takes the latest winning death year across contested and unopposed winners, capped at one step', () => {
     // Contested slot 0 (p0 beats a0) contributes its winning death year 1300
-    // alongside the unopposed p1–p4: the clock takes the latest of them all.
+    // alongside the unopposed p1–p4: the clock takes the latest of them all,
+    // capped at one step (1169 + 300 = 1469).
     const mixed = board([
       boardCard('p0', 'player', 0, 3, 1300),
       boardCard('p1', 'player', 1, 2, 1400),
@@ -435,9 +413,12 @@ describe('TheRisingClock — fill-triggered clock advance & sweep (parent AC3)',
     ]);
     const resolution = resolveFillTriggeredBoard(mixed);
     expect(resolution.winningDeathYears).toEqual([1300, 1400, 1500, 1550, 1600]);
-    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1600);
-    const swept = sweepBoardByClock(resolution.swept, 1600);
-    // Every card except the death-1600 winner is dead before the clock.
-    expect(swept.cards.map((card) => card.cardId)).toEqual(['p4']);
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(
+      1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    );
+    const swept = sweepBoardByClock(resolution.swept, 1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS);
+    // Every card except the death-1500/1550/1600 survivors is dead before the
+    // capped clock.
+    expect(swept.cards.map((card) => card.cardId)).toEqual(['p2', 'p3', 'p4']);
   });
 });

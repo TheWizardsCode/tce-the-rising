@@ -39,7 +39,7 @@ import {
 import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
 import { resolveBoardFaceOffs, resolveFillTriggeredBoard, stateBoardToLoopBoard } from '../../src/TheRisingRules';
-import { advanceClockToLatestWinning } from '../../src/TheRisingClock';
+import { CONFIRMED_CLOCK_MAX_STEP_YEARS, advanceClockToLatestWinning } from '../../src/TheRisingClock';
 import {
   RISING_ATTACK_BEAT_DURATION,
   RISING_ANIM_DURATION,
@@ -530,10 +530,11 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
    *
    * The player holds one 1916 spirit (james-connolly, strength 3) in slots 0–3
    * and plays another 1916 spirit (roger-casement, strength 3) into slot 4;
-   * each slot ties the strength-3 adversary, so the player wins every pair,
-   * the clock settles at 1916 and no winning card is dead before it — every
-   * contested pair keeps a winner sprite to attack with (a swept winner would
-   * legitimately degrade to a panel-only slot).
+   * each slot ties the strength-3 adversary, so the player wins every pair and
+   * no winning card is dead before the clock — every contested pair keeps a
+   * winner sprite to attack with (a swept winner would legitimately degrade to
+   * a panel-only slot). The clock advances by one step cap (1169 + 300 = 1469),
+   * so the 1916 winners are all safely after it.
    */
   function boardWithSurvivingWinners(): BoardSlot[] {
     return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => ({
@@ -1179,7 +1180,9 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       getFaceOffIndications(): ReadonlyMap<number, unknown>;
     };
     expect(renderer.getFaceOffIndications().size).toBe(0);
-    expect(scene.risingState.clock).toBe(1916);
+    // One step cap per board: 1169 + 300 = 1469 (the resolution advances the
+    // clock by at most CONFIRMED_CLOCK_MAX_STEP_YEARS).
+    expect(scene.risingState.clock).toBe(1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS);
 
     // No tween targeted a fight object: no winner lunge (attacker), no split
     // travel (half container) and no dissolve (the same halves).

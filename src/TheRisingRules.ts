@@ -815,6 +815,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
 // re-exported here so callers that resolve the confirmed loop through the
 // rules layer keep a stable public surface.
 export {
+  CONFIRMED_CLOCK_MAX_STEP_YEARS,
   CONFIRMED_CLOCK_START_YEAR,
   advanceClockToLatestWinning,
   evaluateConfirmedMatchOutcome,

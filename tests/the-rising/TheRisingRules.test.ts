@@ -34,6 +34,7 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import {
+  CONFIRMED_CLOCK_MAX_STEP_YEARS,
   advanceClockToLatestWinning,
 } from '../../src/TheRisingClock';
 
@@ -759,8 +760,12 @@ describe('TheRisingRules — fill-triggered resolution: unopposed auto-win (AC3)
     expect(resolution.removedCardIds).toEqual([]);
     expect(resolution.swept.cards).toHaveLength(BOARD_SLOT_COUNT);
     // The unopposed cards count as winning cards: the death-date clock
-    // advances to their latest (monotonic) death year.
-    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1500);
+    // advances towards their latest (monotonic) death year, capped at one
+    // CONFIRMED_CLOCK_MAX_STEP_YEARS step (300y) per board — 1169 + 300 = 1469.
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(
+      1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    );
+    // …never backwards from an older clock (monotonic, no step at all).
     expect(advanceClockToLatestWinning(1600, resolution.winningDeathYears)).toBe(1600);
   });
 
@@ -772,7 +777,10 @@ describe('TheRisingRules — fill-triggered resolution: unopposed auto-win (AC3)
     expect(resolution.adversaryVpGained).toBe(14);
     expect(resolution.playerVpGained).toBe(0);
     expect(resolution.winningDeathYears).toEqual([1300, 1400, 1500, 1600, 1700]);
-    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1700);
+    // The 531-year leap to 1700 binds on the 300-year step cap: 1169 + 300.
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(
+      1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    );
   });
 
   it('composes contested wins with unopposed auto-wins on a mixed board', () => {
