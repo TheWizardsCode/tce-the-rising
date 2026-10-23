@@ -14,6 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../../src/TheRisingState';
+import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../../src/TheRisingClock';
 import {
   runHeadlessMatch,
   summariseCadence,
@@ -108,6 +109,11 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       );
       for (const step of summary.clockSteps) {
         expect(step, `seed ${summary.seed} negative clock step`).toBeGreaterThanOrEqual(0);
+        // Every step is capped at the retune's 300-year constant
+        // (RISE-0MVKU0ULC004MH6X, AC1).
+        expect(step, `seed ${summary.seed} uncapped clock step`).toBeLessThanOrEqual(
+          CONFIRMED_CLOCK_MAX_STEP_YEARS,
+        );
       }
       // The unclamped latest winning death year is the raw input; a match that
       // ended at the 1916 cap must have had a winner at or beyond 1916.
@@ -118,6 +124,8 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
           `seed ${summary.seed} reached the cap without a timeline-overshooting winner`,
         ).toBeGreaterThanOrEqual(RISING_FINAL_YEAR);
       }
+      // The stored clock is capped at 1916 (RISE-0MVKU0ULC004MH6X, AC2).
+      expect(summary.clock, `seed ${summary.seed} stored clock`).toBeLessThanOrEqual(RISING_FINAL_YEAR);
     }
   });
 
@@ -153,8 +161,9 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       fixture({
         seed: 'd',
         boardsResolved: 3,
+        clock: 1927,
         latestWinningDeathYear: 1953,
-        clockSteps: [200, 447, 100],
+        clockSteps: [200, 447, 111],
       }),
       fixture({
         seed: 'e',
@@ -172,10 +181,15 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
     expect(cadence.endReasons['clock-1916']).toBe(3);
     expect(cadence.endReasons['deck-exhausted']).toBe(2);
     expect(cadence.deckExhaustedMatches).toBe(2);
-    // Only matches whose raw latest winning death year is beyond 1916 overshoot.
-    expect(cadence.overshootMatches).toBe(2);
-    expect(cadence.overshootRate).toBe(0.4);
-    expect(cadence.averageClockStep).toBe(308.8);
+    // Overshoot is measured on the **stored end clock** (AC3): only the one
+    // fixture whose stored clock is after 1916 counts, even though two fixtures
+    // carry a raw winning death year past the timeline.
+    expect(cadence.overshootMatches).toBe(1);
+    expect(cadence.overshootRate).toBe(0.2);
+    // The raw latest winning death year remains the documented cadence input.
+    expect(cadence.rawOvershootMatches).toBe(2);
+    expect(cadence.rawOvershootRate).toBe(0.4);
+    expect(cadence.averageClockStep).toBe(309.9);
     expect(cadence.maxClockStep).toBe(747);
     expect(cadence.p95ClockStep).toBe(747);
   });
@@ -190,9 +204,42 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       deckExhaustedMatches: 0,
       overshootMatches: 0,
       overshootRate: 0,
+      rawOvershootMatches: 0,
+      rawOvershootRate: 0,
       averageClockStep: 0,
       maxClockStep: 0,
       p95ClockStep: 0,
     });
+  });
+});
+
+describe('The Rising — post-retune cadence targets (RISE-0MVKU0XAY0082QO6, AC2)', () => {
+  it('meets the accepted cadence targets on the committed 250-seed sweep', () => {
+    const summaries = runSweep();
+    const cadence = summariseCadence(summaries);
+    const singleBoard = summaries.filter((summary) => summary.boardsResolved === 1).length;
+
+    // The AC4 targets, driven by the batch this suite already runs — no extra
+    // sweep (the 1,000-seed figures live in `docs/balance/`).
+    expect(singleBoard, 'single-board matches').toBe(0);
+    expect(cadence.medianBoards, 'median boards').toBeGreaterThanOrEqual(3);
+    expect(cadence.averageBoards, 'mean boards (lower bound)').toBeGreaterThanOrEqual(3);
+    expect(cadence.averageBoards, 'mean boards (over-correction guard)').toBeLessThanOrEqual(8);
+    expect(cadence.clockCapMatches, 'matches terminal at the clock cap').toBe(cadence.matches);
+    expect(cadence.deckExhaustedMatches, 'deck-exhaustion ends').toBe(0);
+    expect(cadence.endReasons.stuck, 'stuck transitions').toBe(0);
+    expect(cadence.endReasons['turn-cap'], 'turn-cap ends').toBe(0);
+    // Overshoot is measured on the stored end clock, so the cap plus the 1916
+    // clamp drive it to zero even though the raw winning death years still pass
+    // the timeline.
+    expect(cadence.overshootMatches, 'overshooting matches').toBe(0);
+    expect(cadence.overshootRate, 'overshoot rate').toBe(0);
+    expect(cadence.maxClockStep, 'largest board step').toBeLessThanOrEqual(
+      CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    );
+
+    // This batch is also the regression guard for the full-tableau pass: without
+    // it three seeds stall after one board (rising-sweep-45/54/284), which breaks
+    // the zero-single-board assertion above.
   });
 });

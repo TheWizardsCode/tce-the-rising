@@ -15,9 +15,10 @@ five-slot board** with you. Both sides begin with a **hand of three** cards
 as soon as one side fills all five of its timeline slots — the other side
 takes one final **placement-only grace turn**, then every slot resolves:
 contested slots in a **face-off**, a slot holding a single card as an
-automatic win for its side. The **Rising clock** advances to the latest
-winning card's death date; the side with the most **victory points** when the
-clock reaches 1916 (or a deck runs out) wins.
+automatic win for its side. The **Rising clock** advances towards the latest
+winning card's death date — never backwards, by **at most 300 years per
+board**, and **clamped at 1916**; the side with the most **victory points**
+when the clock reaches 1916 (or a deck runs out) wins.
 
 ## The game
 
@@ -77,10 +78,13 @@ Each turn is a single decision — **draw** or **play**:
    loser's strength** in victory points, and the losing card is removed; a slot
    holding a card on **only one side** is an **automatic win** for that side,
    scoring the winning card's **own strength** in victory points.
-6. **Clock and sweep** — the **Rising clock** advances to the latest winning
-   card's death date (never backwards), and every board card whose death date is
-   before the clock is swept away. The next board then begins with the hands
-   kept as they are.
+6. **Clock and sweep** — the **Rising clock** advances towards the latest winning
+   card's death date (never backwards), by **at most 300 years per board**
+   (`CONFIRMED_CLOCK_MAX_STEP_YEARS`) and **clamped at 1916**
+   (`RISING_FINAL_YEAR`), so a stored clock is never recorded after the end of
+   the Rising. Every board card whose death date is before the clock is swept
+   away. The next board then begins with the remaining cards and the hands kept
+   as they are.
 
 ### Victory and defeat
 

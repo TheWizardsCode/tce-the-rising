@@ -4,10 +4,17 @@
  *
  * Runs the seeded headless match harness over a deterministic batch of seeds
  * and reports the confirmed loop's **cadence**: boards to resolution, the
- * clock-cap vs deck-exhaustion end split, the share of matches whose winning
- * cards overshoot the 1916 timeline, and the per-board clock-step
- * distribution. Nothing here changes a rule — it is measurement only, so a
- * retune decision can cite fresh data (AC3/AC4).
+ * clock-cap vs deck-exhaustion end split, the share of matches whose **stored
+ * clock** overshoots the 1916 timeline (the balance target, AC3), the raw
+ * latest-winning-death-year input it is derived from, and the per-board
+ * clock-step distribution. Nothing here changes a rule — it is measurement
+ * only, so a retune decision can cite fresh data (AC3/AC4).
+ *
+ * Every generated report also states the retune rule it measured — the
+ * {@link CONFIRMED_CLOCK_MAX_STEP_YEARS} per-board step cap and the
+ * {@link RISING_FINAL_YEAR} clamp — and compares the result against the
+ * pre-retune baseline recorded in `docs/balance/confirmed-clock-cadence-decision.md`
+ * (RISE-0MVJZB2HT00239HH, committed at `bf7a7ad`).
  *
  * Usage:
  *
@@ -25,11 +32,50 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../src/TheRisingState';
+import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../src/TheRisingClock';
 import {
   runHeadlessMatch,
   summariseCadence,
   type HeadlessMatchSummary,
 } from '../tests/the-rising/risingMatchHarness';
+
+/**
+ * The pre-retune baseline this report compares against
+ * (`docs/balance/confirmed-clock-cadence-decision.md`, RISE-0MVJZB2HT00239HH at
+ * `bf7a7ad`: 1,000 seeds, 66-card deck). Recorded here so every regenerated
+ * report is self-contained evidence of the before/after delta.
+ */
+const PRE_RETUNE_BASELINE = {
+  label: 'pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)',
+  averageBoards: 2.1,
+  medianBoards: 2,
+  singleBoardRate: 0.434,
+  clockCapRate: 1,
+  deckExhaustedRate: 0,
+  overshootRate: 0.303,
+  averageTurns: 21.19,
+  clockStepP50: 139,
+  clockStepP95: 757,
+  maxClockStep: 784,
+} as const;
+
+/**
+ * The work items the regenerated report traces back to (parent AC7): the
+ * accepted decision, the original cadence flag, the stale baseline, the
+ * grace-turn rule, the deck growth, the core-loop epic and the retune pair
+ * that implemented and measured it.
+ */
+const TRACEABILITY = [
+  ['RISE-0MVJZB2HT00239HH', 'Re-evaluate confirmed-clock cadence — decision and pre-retune baseline'],
+  ['RISE-0MVB9KHH5008WFVX', 'Original deferred cadence flag'],
+  ['RISE-0MV9MDU8N006HC93', 'F12 end-to-end sweep (stale 22-card baseline)'],
+  ['RISE-0MVCG55LR0095AJJ', 'Grace turn / side-full end-of-round trigger'],
+  ['RISE-0MVEX1Y9I0008QSK', 'Deck growth 22 → 66 spirits'],
+  ['RISE-0MV75X0CS0059QL1', 'Core-loop epic (confirmed-loop rules)'],
+  ['RISE-0MVK049JA002FAIX', 'Retune parent: cap the per-board advance and clamp the clock'],
+  ['RISE-0MVKU0ULC004MH6X', 'Implementation: 300-year step cap + 1916 clamp'],
+  ['RISE-0MVKU0XAY0082QO6', 'Re-measure cadence, retune sweep thresholds, publish this report'],
+] as const;
 
 interface ReportOptions {
   readonly seeds: number;
@@ -88,10 +134,12 @@ function parseArgs(argv: readonly string[]): ReportOptions {
   return { seeds, seedPrefix, writeDir, json };
 }
 
-/** The base commit the measurement ran against (best effort). */
+/** The base commit the measurement ran against (best effort, `-dirty` when the tree is dirty). */
 function baseCommit(): string {
   try {
-    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
+    const head = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
+    const dirty = execSync('git status --porcelain', { encoding: 'utf8' }).trim().length > 0;
+    return dirty ? `${head}-dirty` : head;
   } catch {
     return 'unknown';
   }
@@ -114,12 +162,21 @@ function buildReport(summaries: readonly HeadlessMatchSummary[], options: Report
     .sort((a, b) => a - b);
   const overshootYears = tally(
     summaries
+      .filter((summary) => summary.clock > RISING_FINAL_YEAR)
+      .map((summary) => summary.clock),
+  );
+  const overrunMatches = summaries.filter(
+    (summary) => summary.clock > RISING_FINAL_YEAR,
+  );
+  const rawOvershootYears = tally(
+    summaries
       .filter((summary) => summary.latestWinningDeathYear > RISING_FINAL_YEAR)
       .map((summary) => summary.latestWinningDeathYear),
   );
-  const overrunMatches = summaries.filter(
+  const rawOverrunMatches = summaries.filter(
     (summary) => summary.latestWinningDeathYear > RISING_FINAL_YEAR,
   );
+  const singleBoardMatches = boards.filter((count) => count === 1).length;
 
   return {
     generatedAt: new Date().toISOString(),
@@ -128,9 +185,14 @@ function buildReport(summaries: readonly HeadlessMatchSummary[], options: Report
     seedPrefix: options.seedPrefix,
     clockStart: RISING_START_YEAR,
     clockFinal: RISING_FINAL_YEAR,
+    clockStepCap: CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    baseline: PRE_RETUNE_BASELINE,
+    traceability: TRACEABILITY.map(([id, description]) => ({ id, description })),
     cadence,
     boards: {
       distribution: tally(boards),
+      singleBoardMatches,
+      singleBoardRate: boards.length === 0 ? 0 : singleBoardMatches / boards.length,
       p50: percentile(boards, 0.5),
       p90: percentile(boards, 0.9),
       max: boards[boards.length - 1] ?? 0,
@@ -170,6 +232,14 @@ function buildReport(summaries: readonly HeadlessMatchSummary[], options: Report
       clockCapAndOvershoot: overrunMatches.filter((summary) => summary.endReason === 'clock-1916')
         .length,
     },
+    rawOvershoot: {
+      matches: rawOverrunMatches.length,
+      rate: cadence.rawOvershootRate,
+      years: rawOvershootYears.slice(0, 15),
+      clockCapAndOvershoot: rawOverrunMatches.filter(
+        (summary) => summary.endReason === 'clock-1916',
+      ).length,
+    },
     outcomes: {
       playerWins: summaries.filter((summary) => summary.outcome.winner === 'player').length,
       ties: summaries.filter((summary) => summary.outcome.tie).length,
@@ -189,6 +259,16 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '',
     `Generated ${report.generatedAt} from base commit \`${report.baseCommit}\` by \`scripts/rising-cadence-report.ts\`.`,
     '',
+    '## Retune rule measured',
+    '',
+    `- Per-board clock step cap: **${report.clockStepCap} years** (\`CONFIRMED_CLOCK_MAX_STEP_YEARS\`, \`src/TheRisingClock.ts\`)`,
+    `- Stored clock clamp: **${report.clockFinal}** (\`RISING_FINAL_YEAR\`) — the clock is never recorded after 1916`,
+    `- Rule: \`clock = min(min(max(clock, latest winning death year), clock + ${report.clockStepCap}), ${report.clockFinal})\``,
+    '',
+    '**Overshoot** below is measured on the **stored end clock** after the clamp (the accepted',
+    "decision's definition, and the retune target). The **raw** latest winning death year is",
+    'reported separately as the cadence *input*: it is not clamped by the rule.',
+    '',
     '## Sample',
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
@@ -201,11 +281,28 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `| Matches | ${cadence.matches} |`,
     `| Average boards resolved | ${cadence.averageBoards.toFixed(2)} |`,
     `| Median boards resolved | ${cadence.medianBoards} |`,
+    `| Single-board matches | ${report.boards.singleBoardMatches} (${pct(report.boards.singleBoardRate)}) |`,
     `| Ends at 1916 clock cap | ${cadence.clockCapMatches} (${pct(cadence.matches === 0 ? 0 : cadence.clockCapMatches / cadence.matches)}) |`,
     `| Ends by deck exhaustion | ${cadence.deckExhaustedMatches} (${pct(cadence.matches === 0 ? 0 : cadence.deckExhaustedMatches / cadence.matches)}) |`,
-    `| Matches overshooting 1916 | ${cadence.overshootMatches} (${pct(cadence.overshootRate)}) |`,
+    `| Matches overshooting 1916 (stored clock) | ${cadence.overshootMatches} (${pct(cadence.overshootRate)}) |`,
+    `| Matches overshooting 1916 (raw winning year) | ${cadence.rawOvershootMatches} (${pct(cadence.rawOvershootRate)}) |`,
     `| Average per-board clock step | ${cadence.averageClockStep} years |`,
     `| Max per-board clock step | ${cadence.maxClockStep} years |`,
+    '',
+    '## Before / after the retune',
+    '',
+    `Baseline: **${report.baseline.label}** (1,000 seeds, 66-card deck).`,
+    '',
+    '| Metric | Before | After (this sweep) |',
+    '| --- | --- | --- |',
+    `| Average boards resolved | ${report.baseline.averageBoards.toFixed(2)} | ${cadence.averageBoards.toFixed(2)} |`,
+    `| Median boards resolved | ${report.baseline.medianBoards} | ${cadence.medianBoards} |`,
+    `| Single-board matches | ${pct(report.baseline.singleBoardRate)} | ${pct(report.boards.singleBoardRate)} |`,
+    `| Ends at 1916 clock cap | ${pct(report.baseline.clockCapRate)} | ${pct(cadence.matches === 0 ? 0 : cadence.clockCapMatches / cadence.matches)} |`,
+    `| Ends by deck exhaustion | ${pct(report.baseline.deckExhaustedRate)} | ${pct(cadence.matches === 0 ? 0 : cadence.deckExhaustedMatches / cadence.matches)} |`,
+    `| Matches overshooting 1916 (stored clock) | ${pct(report.baseline.overshootRate)} | ${pct(cadence.overshootRate)} |`,
+    `| Average player turns per match | ${report.baseline.averageTurns.toFixed(2)} | ${report.turns.average} |`,
+    `| Per-board clock step p50 / p95 / max | ${report.baseline.clockStepP50} / ${report.baseline.clockStepP95} / ${report.baseline.maxClockStep} | ${report.clockSteps.p50} / ${report.clockSteps.p95} / ${report.clockSteps.max} |`,
     '',
     '## Boards resolved per match',
     '',
@@ -218,11 +315,17 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Boards measured: ${report.clockSteps.boardsMeasured}`,
     `- p50 ${report.clockSteps.p50}, p75 ${report.clockSteps.p75}, p90 ${report.clockSteps.p90}, p95 ${report.clockSteps.p95}, p99 ${report.clockSteps.p99}, max ${report.clockSteps.max}`,
     `- Steps above 100 years: ${report.clockSteps.above100}; above 300: ${report.clockSteps.above300}; above 600: ${report.clockSteps.above600}`,
+    `- No step may exceed the ${report.clockStepCap}-year cap.`,
     '',
-    '## Overshoot (raw latest winning death year > 1916)',
+    '## Overshoot (stored end clock > 1916)',
     '',
     `- Overshooting matches: ${report.overshoot.matches} (${pct(report.overshoot.rate)}), of which ${report.overshoot.clockCapAndOvershoot} ended at the clock cap`,
-    `- Raw latest winning death years (year×matches): ${list(report.overshoot.years)}`,
+    `- Stored end clocks after 1916 (year×matches): ${list(report.overshoot.years)}`,
+    '',
+    '### Raw input (latest winning death year > 1916)',
+    '',
+    `- Matches whose winners date past 1916: ${report.rawOvershoot.matches} (${pct(report.rawOvershoot.rate)}), of which ${report.rawOvershoot.clockCapAndOvershoot} ended at the clock cap`,
+    `- Raw latest winning death years (year×matches): ${list(report.rawOvershoot.years)}`,
     '',
     '## End clock',
     '',
@@ -232,6 +335,10 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '## Outcomes',
     '',
     `- Player wins (ties count as player wins): ${report.outcomes.playerWins}; ties: ${report.outcomes.ties}`,
+    '',
+    '## Traceability',
+    '',
+    ...report.traceability.map((item) => `- **${item.id}** — ${item.description}`),
     '',
   ].join('\n');
 }

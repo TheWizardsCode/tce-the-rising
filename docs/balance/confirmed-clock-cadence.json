@@ -1,14 +1,66 @@
 {
-  "generatedAt": "2026-10-22T20:35:19.663Z",
-  "baseCommit": "e5b99a0",
+  "generatedAt": "2026-10-23T12:36:26.343Z",
+  "baseCommit": "1904a6e-dirty",
   "seeds": 1000,
   "seedPrefix": "rising-sweep",
   "clockStart": 1169,
   "clockFinal": 1916,
+  "clockStepCap": 300,
+  "baseline": {
+    "label": "pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)",
+    "averageBoards": 2.1,
+    "medianBoards": 2,
+    "singleBoardRate": 0.434,
+    "clockCapRate": 1,
+    "deckExhaustedRate": 0,
+    "overshootRate": 0.303,
+    "averageTurns": 21.19,
+    "clockStepP50": 139,
+    "clockStepP95": 757,
+    "maxClockStep": 784
+  },
+  "traceability": [
+    {
+      "id": "RISE-0MVJZB2HT00239HH",
+      "description": "Re-evaluate confirmed-clock cadence — decision and pre-retune baseline"
+    },
+    {
+      "id": "RISE-0MVB9KHH5008WFVX",
+      "description": "Original deferred cadence flag"
+    },
+    {
+      "id": "RISE-0MV9MDU8N006HC93",
+      "description": "F12 end-to-end sweep (stale 22-card baseline)"
+    },
+    {
+      "id": "RISE-0MVCG55LR0095AJJ",
+      "description": "Grace turn / side-full end-of-round trigger"
+    },
+    {
+      "id": "RISE-0MVEX1Y9I0008QSK",
+      "description": "Deck growth 22 → 66 spirits"
+    },
+    {
+      "id": "RISE-0MV75X0CS0059QL1",
+      "description": "Core-loop epic (confirmed-loop rules)"
+    },
+    {
+      "id": "RISE-0MVK049JA002FAIX",
+      "description": "Retune parent: cap the per-board advance and clamp the clock"
+    },
+    {
+      "id": "RISE-0MVKU0ULC004MH6X",
+      "description": "Implementation: 300-year step cap + 1916 clamp"
+    },
+    {
+      "id": "RISE-0MVKU0XAY0082QO6",
+      "description": "Re-measure cadence, retune sweep thresholds, publish this report"
+    }
+  ],
   "cadence": {
     "matches": 1000,
-    "averageBoards": 2.103,
-    "medianBoards": 2,
+    "averageBoards": 3.833,
+    "medianBoards": 3,
     "endReasons": {
       "clock-1916": 1000,
       "deck-exhausted": 0,
@@ -17,161 +69,135 @@
     },
     "clockCapMatches": 1000,
     "deckExhaustedMatches": 0,
-    "overshootMatches": 303,
-    "overshootRate": 0.303,
-    "averageClockStep": 358.5,
-    "maxClockStep": 784,
-    "p95ClockStep": 757
+    "overshootMatches": 0,
+    "overshootRate": 0,
+    "rawOvershootMatches": 433,
+    "rawOvershootRate": 0.433,
+    "averageClockStep": 194.89,
+    "maxClockStep": 300,
+    "p95ClockStep": 300
   },
   "boards": {
     "distribution": [
       [
-        1,
-        434
-      ],
-      [
-        2,
-        306
-      ],
-      [
         3,
-        136
+        564
       ],
       [
         4,
-        58
+        245
       ],
       [
         5,
-        26
+        94
       ],
       [
         6,
+        50
+      ],
+      [
+        8,
         18
       ],
       [
         7,
-        11
-      ],
-      [
-        8,
-        4
+        14
       ],
       [
         9,
-        4
+        7
       ],
       [
         10,
-        1
+        4
       ],
       [
         11,
-        1
+        2
       ],
       [
-        13,
-        1
+        12,
+        2
       ]
     ],
-    "p50": 2,
-    "p90": 4,
-    "max": 13
+    "singleBoardMatches": 0,
+    "singleBoardRate": 0,
+    "p50": 3,
+    "p90": 5,
+    "max": 12
   },
   "turns": {
-    "average": 21.19,
-    "p50": 20,
-    "p90": 42,
-    "max": 147
+    "average": 30.6,
+    "p50": 28,
+    "p90": 47,
+    "max": 109
   },
   "endClocks": {
     "distribution": [
       [
         1916,
-        697
-      ],
-      [
-        1947,
-        98
-      ],
-      [
-        1953,
-        50
-      ],
-      [
-        1927,
-        46
-      ],
-      [
-        1928,
-        34
-      ],
-      [
-        1932,
-        33
-      ],
-      [
-        1926,
-        28
-      ],
-      [
-        1939,
-        14
+        1000
       ]
     ],
     "min": 1916,
     "p50": 1916,
-    "max": 1953
+    "max": 1916
   },
   "clockSteps": {
-    "boardsMeasured": 2103,
-    "p50": 139,
-    "p75": 734,
-    "p90": 747,
-    "p95": 757,
-    "p99": 778,
-    "max": 784,
-    "above100": 1143,
-    "above300": 1009,
-    "above600": 960
+    "boardsMeasured": 3833,
+    "p50": 269,
+    "p75": 300,
+    "p90": 300,
+    "p95": 300,
+    "p99": 300,
+    "max": 300,
+    "above100": 2903,
+    "above300": 0,
+    "above600": 0
   },
   "overshoot": {
-    "matches": 303,
-    "rate": 0.303,
+    "matches": 0,
+    "rate": 0,
+    "years": [],
+    "clockCapAndOvershoot": 0
+  },
+  "rawOvershoot": {
+    "matches": 433,
+    "rate": 0.433,
     "years": [
       [
         1947,
-        98
+        158
       ],
       [
         1953,
-        50
+        87
       ],
       [
         1927,
-        46
+        68
       ],
       [
         1928,
-        34
+        53
       ],
       [
         1932,
-        33
+        32
       ],
       [
         1926,
-        28
+        19
       ],
       [
         1939,
-        14
+        16
       ]
     ],
-    "clockCapAndOvershoot": 303
+    "clockCapAndOvershoot": 433
   },
   "outcomes": {
-    "playerWins": 199,
-    "ties": 74
+    "playerWins": 226,
+    "ties": 50
   }
 }

@@ -53,9 +53,9 @@ import type { Seed } from '../../src/TheRisingContent';
 /** Why a headless match stopped. */
 export type HeadlessEndReason =
   | 'clock-1916'    /** The clock reached {@link RISING_FINAL_YEAR} after a board resolved. */
-  | 'deck-exhausted' /** A draw deck ran out after a board resolved, or a side
-                    ran out of legal actions with the board mid-fill (the
-                    match ends by the confirmed "deck runs out" rule). */
+  | 'deck-exhausted' /** A draw deck ran out: the match ends by the confirmed
+                    "deck runs out" rule (a side has cards left to place but no
+                    deck left to draw from). */
   | 'stuck'         /** A transition was rejected — an internal hard-fail (never
                     expected on a clean match). */
   | 'turn-cap';     /** The safety iteration cap was reached (never a legal end). */
@@ -87,10 +87,12 @@ export interface HeadlessMatchSummary {
   readonly illegalTransitions: readonly string[];
   /**
    * The **highest winning-card death year** seen at any board resolution, taken
-   * *before* the 1916 clock clamp (the clock's start year when no board ever
-   * resolved). This is the raw cadence input the confirmed clock is derived
-   * from, so `latestWinningDeathYear > RISING_FINAL_YEAR` identifies a match
-   * whose winners overshot the timeline (RISE-0MVJZB2HT00239HH, AC1).
+   * *before* the `CONFIRMED_CLOCK_MAX_STEP_YEARS` cap and the 1916 clamp
+   * (the clock's start year when no board ever resolved). This is the **raw
+   * cadence input** the confirmed clock is derived from
+   * (RISE-0MVJZB2HT00239HH, AC1). It is reported for traceability only: the
+   * balance target is measured on the **stored end clock** ({@link clock}),
+   * which is what the cap and the clamp govern (AC3).
    */
   readonly latestWinningDeathYear: number;
   /** The clock advance of every board resolution, in resolution order. */
@@ -126,21 +128,32 @@ export interface HeadlessMatchOptions {
  *
  * - when the player's side of the board is **full**, the only progression is to
  *   **draw** — a **pass** that hands the round to the adversary (the real scene
- *   triggers the adversary round on every settled player action);
+ *   triggers the adversary round on every settled player action); at the hand
+ *   cap even that is impossible, so the action is a plain **pass** (the
+ *   adversary's side cannot also be full after a resolution — a contested slot
+ *   keeps only its winner — so the round can always progress);
  * - otherwise **draw** while the hand cannot yet fill the player's unfilled
  *   slots and a draw is legal (deck non-empty, hand below {@link HAND_CAP});
  * - otherwise **place** the strongest hand card at the lowest free player slot.
  *
- * Returns `'stuck'` only when no legal player action exists at all (a genuine
- * deadlock: a full side with no draw available, or an empty hand with an
- * exhausted deck). Fully deterministic: the seeded deck plus the state decide.
+ * Returns `'stuck'` only when the deck and the hand are both exhausted while
+ * the player still has an unfilled slot — a genuine "draw deck runs out" end
+ * (the confirmed rule), not a stall.
+ *
+ * **Tableau carry-over (RISE-0MVKU0XAY0082QO6).** Since the 300-year step cap
+ * (RISE-0MVKU0ULC004MH6X) matches last three or more boards, the death sweep
+ * leaves surviving cards on the board, so a side can still be full when the
+ * next round starts. The player then has no placement; drawing is the pass and
+ * at the hand cap the action is a bare pass. Without it the harness reported a
+ * false "deck exhaustion" (8/1,000 matches, hand at cap with 56 cards left in
+ * the deck).
  */
-function playerDecision(state: RisingState): 'draw' | 'place' | 'stuck' {
+function playerDecision(state: RisingState): 'draw' | 'place' | 'pass' | 'stuck' {
   const unfilled = state.board.filter((slot) => slot.player === null).length;
   const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
 
   if (unfilled === 0) {
-    return canDraw ? 'draw' : 'stuck';
+    return canDraw ? 'draw' : 'pass';
   }
   if (state.hand.length === 0) {
     return canDraw ? 'draw' : 'stuck';
@@ -275,18 +288,25 @@ export function runHeadlessMatch(
       console.error(`TOP guard=${guard} turn=${state.turn} phase=${state.phase} plUnfilled=${unfilled} advUnfilled=${advUnfilled} hand=${state.hand.length} deck=${state.drawDeck.length} advHand=${state.adversaryHand.length} advDeck=${state.adversaryDeck.length} clock=${state.clock}`);
     }
     const decision = playerDecision(state);
-    if (decision === 'stuck') {
+    if (decision === 'pass') {
+      // The player's side is full and the hand is at its cap: no placement is
+      // possible and no draw is legal, so the action is a pass that hands the
+      // round to the adversary (symmetrical with the adversary's own full-side
+      // pass below). A rejected transition or the turn cap here would be a
+      // deadlock, so the loop never reaches the `stuck` path on a clean match.
+      if ((process.env.TRACE_PASS)) {
+        console.error(`PASS seed=${seed} turn=${state.turn} clock=${state.clock} hand=${state.hand.length} deck=${state.drawDeck.length}`);
+      }
+    } else if (decision === 'stuck') {
       if ((process.env.TRACE_STUCK)) {
         const unfilled = state.board.filter((slot) => slot.player === null).length;
         console.error(`STUCK seed=${seed} phase=${state.phase} turn=${state.turn} unfilled=${unfilled} hand=${state.hand.length} deck=${state.drawDeck.length} adversaryHand=${state.adversaryHand.length} adversaryDeck=${state.adversaryDeck.length} clock=${state.clock} pvp=${state.playerVp} avp=${state.adversaryVp}`);
       }
-      // The player's side is full and no draw is available (the deck is
-      // exhausted and/or the hand is at the cap): the player has no legal
-      // action, so the round cannot be handed to the adversary and the shared
-      // board can never resolve. The confirmed loop ends the match "when a
-      // draw deck runs out", so this is a legitimate deck-exhaustion end
-      // decided by the current victory-point totals — NOT an internal
-      // hard-fail (kept distinct from a rejected-transition deadlock).
+      // The hand and the draw deck are both exhausted while the player still
+      // has an unfilled slot: the confirmed loop ends the match "when a draw
+      // deck runs out", so this is a legitimate deck-exhaustion end decided by
+      // the current victory-point totals — NOT an internal hard-fail (kept
+      // distinct from a rejected-transition deadlock).
       endReason = 'deck-exhausted';
       break;
     }
@@ -298,7 +318,7 @@ export function runHeadlessMatch(
         break;
       }
       state = drawn.state;
-    } else {
+    } else if (decision === 'place') {
       const spiritId = playerChooseCard(state);
       const slotIndex = lowestFreePlayerSlot(state);
       if (spiritId === null || slotIndex < 0) {
@@ -407,10 +427,17 @@ export function runHeadlessMatch(
  * (RISE-0MVJZB2HT00239HH, AC1).
  *
  * Pure aggregation over {@link HeadlessMatchSummary} values — it measures the
- * confirmed loop's cadence, it does not change it. The `overshoot` figures
- * count matches whose raw latest winning death year is **after**
- * {@link RISING_FINAL_YEAR}, i.e. winners that pulled the clock past the
- * timeline before the 1916 clamp.
+ * confirmed loop's cadence, it does not change it.
+ *
+ * **Overshoot semantics (RISE-0MVKU0XAY0082QO6, AC3).** `overshootMatches` /
+ * `overshootRate` count matches whose **stored end clock** is after
+ * {@link RISING_FINAL_YEAR} — the accepted decision's definition
+ * (`docs/balance/confirmed-clock-cadence-decision.md`, finding 4) and the
+ * retune target (0% after the 1916 clamp). `rawOvershootMatches` /
+ * `rawOvershootRate` count the **raw cadence input** — matches whose latest
+ * winning-card death year is after 1916 — which neither the 300-year step cap
+ * nor the clamp can change; they are reported for traceability, not as a
+ * balance target.
  */
 export interface CadenceSummary {
   /** How many matches were aggregated. */
@@ -425,10 +452,14 @@ export interface CadenceSummary {
   readonly clockCapMatches: number;
   /** Matches that ended by deck exhaustion. */
   readonly deckExhaustedMatches: number;
-  /** Matches whose latest winning death year is after 1916. */
+  /** Matches whose **stored end clock** is after 1916 (the balance target). */
   readonly overshootMatches: number;
-  /** Share of matches that overshot 1916, in `[0, 1]`. */
+  /** Share of matches whose stored end clock is after 1916, in `[0, 1]`. */
   readonly overshootRate: number;
+  /** Matches whose **raw** latest winning death year is after 1916 (the input). */
+  readonly rawOvershootMatches: number;
+  /** Share of matches whose raw latest winning death year is after 1916. */
+  readonly rawOvershootRate: number;
   /** Mean per-board clock advance across every board resolved. */
   readonly averageClockStep: number;
   /** Largest single-board clock advance. */
@@ -469,6 +500,9 @@ export function summariseCadence(
     endReasons[summary.endReason] += 1;
   }
   const overshootMatches = summaries.filter(
+    (summary) => summary.clock > RISING_FINAL_YEAR,
+  ).length;
+  const rawOvershootMatches = summaries.filter(
     (summary) => summary.latestWinningDeathYear > RISING_FINAL_YEAR,
   ).length;
   const totalSteps = steps.reduce((total, step) => total + step, 0);
@@ -488,6 +522,8 @@ export function summariseCadence(
     deckExhaustedMatches: endReasons['deck-exhausted'],
     overshootMatches,
     overshootRate: matches === 0 ? 0 : round(overshootMatches / matches),
+    rawOvershootMatches,
+    rawOvershootRate: matches === 0 ? 0 : round(rawOvershootMatches / matches),
     averageClockStep: steps.length === 0 ? 0 : round(totalSteps / steps.length, 2),
     maxClockStep: steps.length === 0 ? 0 : (steps[steps.length - 1] ?? 0),
     p95ClockStep: percentile(steps, 0.95),
