@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as risingClock from '../../src/TheRisingClock';
 import {
   CONFIRMED_CLOCK_START_YEAR,
   DEFAULT_CLOCK_BAND_YEARS,
@@ -210,7 +211,29 @@ function board(cards: BoardCard[]): LoopBoard {
   return { cards };
 }
 
-// ── AC1: monotonic death-date advance ──────────────────────
+// ── AC1: monotonic death-date advance, step cap and 1916 clamp ──
+//
+// Parent RISE-0MVK049JA002FAIX (AC1, AC2, AC6): the confirmed clock advances
+// by at most one step cap per board resolution and is clamped at
+// RISING_FINAL_YEAR — `next = min(prev + cap, RISING_FINAL_YEAR)`, and never
+// less than `prev` (monotonic).
+
+/**
+ * The per-board step cap applied by the confirmed death-date clock.
+ *
+ * **Red-state shim (RISE-0MVKU0RPE0072VAT).** This child is test-first: the
+ * constant is *not* exported by `src/TheRisingClock.ts` yet. The implementation
+ * child (RISE-0MVKU0ULC004MH6X) lands
+ * `export const CONFIRMED_CLOCK_MAX_STEP_YEARS = 300;` and applies it as
+ * `min(prev + cap, RISING_FINAL_YEAR)` inside {@link advanceClockToLatestWinning}.
+ * Reading the named export through a typed lookup keeps `tsc --noEmit` green
+ * here with **no production source change**, and is a no-op once the export
+ * exists. Until then the value is `undefined`, so the cap/clamp tests below fail
+ * for exactly the right reason: the cap and clamp are absent.
+ */
+const CONFIRMED_CLOCK_MAX_STEP_YEARS: number = (
+  risingClock as unknown as { CONFIRMED_CLOCK_MAX_STEP_YEARS: number }
+).CONFIRMED_CLOCK_MAX_STEP_YEARS;
 
 describe('TheRisingClock — monotonic death-date advance (AC1)', () => {
   it('advances the clock to the latest winning-card death date', () => {
@@ -221,14 +244,84 @@ describe('TheRisingClock — monotonic death-date advance (AC1)', () => {
   it('is monotonic — an older board can never move the clock backwards', () => {
     expect(advanceClockToLatestWinning(1500, [1212, 1345])).toBe(1500);
     expect(advanceClockToLatestWinning(1457, [1457])).toBe(1457);
+    // Monotonicity survives the cap: a clock already past the cap stays put.
+    expect(advanceClockToLatestWinning(1800, [1212, 1345])).toBe(1800);
   });
 
   it('keeps the clock unchanged when nothing was won', () => {
     expect(advanceClockToLatestWinning(1200, [])).toBe(1200);
+    // No winner means no step at all — the cap and clamp never engage.
+    expect(advanceClockToLatestWinning(RISING_FINAL_YEAR, [])).toBe(RISING_FINAL_YEAR);
   });
 
   it('starts the confirmed clock at 1169', () => {
     expect(CONFIRMED_CLOCK_START_YEAR).toBe(RISING_START_YEAR);
+  });
+});
+
+describe('TheRisingClock — per-board step cap (parent AC1, AC6)', () => {
+  // **Expected failures until the implementation lands.** These tests encode the
+  // retuned rule from RISE-0MVJZB2HT00239HH; the production change is the next
+  // child (RISE-0MVKU0ULC004MH6X). `it.fails` keeps the shared branch green
+  // while the red state is pinned, and it is self-verifying: the moment the cap
+  // is implemented these tests pass, so `it.fails` then fails loudly and the
+  // implementation child must flip each `it.fails` back to `it`.
+  it.fails('exports the step-cap constant, tuned to 300 years', () => {
+    // Retuning the cap is a one-constant change plus this single assertion.
+    expect(CONFIRMED_CLOCK_MAX_STEP_YEARS).toBe(300);
+  });
+
+  it.fails('caps a single board advance at the step cap (a leap well past the cap advances by exactly the cap)', () => {
+    const clock = RISING_START_YEAR; // 1169
+    const winner = 1700; // 531 years beyond the clock — well past the cap
+    // `min(prev + cap, RISING_FINAL_YEAR)`: 1169 + 300 = 1469, below the clamp.
+    expect(
+      advanceClockToLatestWinning(clock, [winner]),
+      `the advance must be capped at CONFIRMED_CLOCK_MAX_STEP_YEARS (${CONFIRMED_CLOCK_MAX_STEP_YEARS} years)`,
+    ).toBe(clock + CONFIRMED_CLOCK_MAX_STEP_YEARS);
+  });
+
+  it.fails('applies the cap from a mid-match clock too', () => {
+    const clock = 1400;
+    const winner = 1900; // 500 years beyond the clock
+    expect(
+      advanceClockToLatestWinning(clock, [winner]),
+      `the advance must be capped at CONFIRMED_CLOCK_MAX_STEP_YEARS (${CONFIRMED_CLOCK_MAX_STEP_YEARS} years)`,
+    ).toBe(clock + CONFIRMED_CLOCK_MAX_STEP_YEARS);
+  });
+
+  it('leaves an advance below the cap untouched', () => {
+    // The cap only binds on large leaps: a 288-year advance is unchanged.
+    expect(advanceClockToLatestWinning(RISING_START_YEAR, [1457])).toBe(1457);
+  });
+});
+
+describe('TheRisingClock — 1916 clamp (parent AC2, AC6)', () => {
+  // Expected failures until RISE-0MVKU0ULC004MH6X lands the clamp — see the note
+  // on the step-cap block above.
+  it.fails('clamps a winner dated after 1916 to RISING_FINAL_YEAR (1953 → 1916)', () => {
+    expect(
+      advanceClockToLatestWinning(1700, [1953]),
+      'a winning death year after 1916 must be clamped to RISING_FINAL_YEAR',
+    ).toBe(RISING_FINAL_YEAR);
+  });
+
+  it.fails('caps before clamping — a post-1916 winner from the start year advances only by the cap', () => {
+    // 1916 is reached from the start year by cap-sized steps only, never by a
+    // single 784-year leap to the winner's own year.
+    expect(
+      advanceClockToLatestWinning(RISING_START_YEAR, [1953]),
+      `the advance must be capped at CONFIRMED_CLOCK_MAX_STEP_YEARS (${CONFIRMED_CLOCK_MAX_STEP_YEARS} years)`,
+    ).toBe(RISING_START_YEAR + CONFIRMED_CLOCK_MAX_STEP_YEARS);
+  });
+
+  it.fails('saturates — once at 1916 any winner leaves the clock at 1916', () => {
+    expect(
+      advanceClockToLatestWinning(RISING_FINAL_YEAR, [1953]),
+      'the clock must saturate at RISING_FINAL_YEAR',
+    ).toBe(RISING_FINAL_YEAR);
+    expect(advanceClockToLatestWinning(RISING_FINAL_YEAR, [1200])).toBe(RISING_FINAL_YEAR);
+    expect(advanceClockToLatestWinning(RISING_FINAL_YEAR, [])).toBe(RISING_FINAL_YEAR);
   });
 });
 
