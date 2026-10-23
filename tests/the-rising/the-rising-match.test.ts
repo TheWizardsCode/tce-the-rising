@@ -11,13 +11,21 @@
  * The harness contains no rules of its own: it sequences the same public
  * primitives the interactive turn controller uses, so a green sweep is real
  * end-to-end evidence for the confirmed loop.
+ *
+ * The dead-end instrumentation suite at the bottom (RISE-0MVLJDRFV009EQO7)
+ * asserts the **additive** measurement that must exist before the
+ * ordered-placement rules land: a side with no legal action is counted and named
+ * (a masked stall) instead of being folded into the rule-driven end split, while
+ * every sweep assertion above keeps its original strength.
  */
 import { describe, expect, it } from 'vitest';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../../src/TheRisingState';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../../src/TheRisingClock';
 import {
   runHeadlessMatch,
+  runHeadlessSweep,
   summariseCadence,
+  sweepSeeds,
   type HeadlessMatchSummary,
 } from './risingMatchHarness';
 
@@ -143,6 +151,7 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       cardsRemoved: 6,
       outcome: { winner: 'player', tie: false, playerVp: 5, adversaryVp: 3 },
       illegalTransitions: [],
+      maskedStalls: [],
       latestWinningDeathYear: RISING_FINAL_YEAR,
       clockSteps: [RISING_FINAL_YEAR - RISING_START_YEAR],
       ...overrides,
@@ -199,7 +208,7 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       matches: 0,
       averageBoards: 0,
       medianBoards: 0,
-      endReasons: { 'clock-1916': 0, 'deck-exhausted': 0, stuck: 0, 'turn-cap': 0 },
+      endReasons: { 'clock-1916': 0, 'deck-exhausted': 0, 'masked-stall': 0, stuck: 0, 'turn-cap': 0 },
       clockCapMatches: 0,
       deckExhaustedMatches: 0,
       overshootMatches: 0,
@@ -241,5 +250,154 @@ describe('The Rising — post-retune cadence targets (RISE-0MVKU0XAY0082QO6, AC2
     // This batch is also the regression guard for the full-tableau pass: without
     // it three seeds stall after one board (rising-sweep-45/54/284), which breaks
     // the zero-single-board assertion above.
+  });
+});
+
+describe('The Rising — dead-end instrumentation (RISE-0MVLJDRFV009EQO7)', () => {
+  it('reports a masked stall for a seed that reaches a no-legal-action state', () => {
+    // rising-sweep-45 is the recorded full-side-at-hand-cap case
+    // (RISE-0MVKYHNSM000NHQ9): after the first board resolves the player's five
+    // slots are full and the hand is at its cap, so the `pass` fudge is the only
+    // progress available. The dead-end must be visible, not swallowed.
+    const stalled = runHeadlessMatch('rising-sweep-45');
+    expect(stalled.maskedStalls.length).toBeGreaterThan(0);
+    expect(stalled.maskedStalls.some((stall) => stall.side === 'player')).toBe(true);
+    for (const stall of stalled.maskedStalls) {
+      expect(['player', 'adversary']).toContain(stall.side);
+      expect(stall.turn).toBeGreaterThan(0);
+      expect(stall.clock).toBeLessThanOrEqual(RISING_FINAL_YEAR);
+    }
+    // Additive instrumentation only (AC5): the match still ends on the clock
+    // rule exactly as it did before, so the sweep assertions above keep their
+    // strength.
+    expect(stalled.endReason).toBe('clock-1916');
+    expect(stalled.illegalTransitions).toEqual([]);
+  });
+
+  it('counts an adversary dead-end too (a full adversary side has no legal action)', () => {
+    // rising-sweep-14 fills the adversary side while the player keeps filling
+    // the board: the adversary then has no legal action, which is the same
+    // dead-end taxonomy on the other side of the board (AC1).
+    const stalled = runHeadlessMatch('rising-sweep-14');
+    expect(stalled.maskedStalls.some((stall) => stall.side === 'adversary')).toBe(true);
+    expect(stalled.endReason).toBe('clock-1916');
+  });
+
+  it('reports no masked stalls for a dead-end-free seed', () => {
+    expect(runHeadlessMatch('rising-sweep-0').maskedStalls).toEqual([]);
+    // ...and neither does a seed whose player side never fills up.
+    expect(runHeadlessMatch('rising-sweep-2').maskedStalls).toEqual([]);
+  });
+
+  it('is deterministic: the same seed yields the same masked stalls', () => {
+    expect(runHeadlessMatch('rising-sweep-45').maskedStalls).toEqual(
+      runHeadlessMatch('rising-sweep-45').maskedStalls,
+    );
+  });
+
+  it('taxonomy: a match that stops in the deadlock reports `masked-stall`, not `turn-cap`', () => {
+    // The safety cap is never a legal end. When the loop stops while the player
+    // is still stalled the match spun in the dead-end itself (the
+    // both-sides-blocked case), so the end reason must name the dead-end rather
+    // than blame the iteration budget. The first cap that lands on the pass turn
+    // is exactly the iteration that recorded the first masked stall.
+    let deadlocked: HeadlessMatchSummary | null = null;
+    for (let maxTurns = 1; maxTurns <= 40 && deadlocked === null; maxTurns += 1) {
+      const summary = runHeadlessMatch('rising-sweep-45', { maxTurns });
+      if (summary.maskedStalls.length > 0) {
+        deadlocked = summary;
+      }
+    }
+    expect(deadlocked, 'no iteration cap landed on the masked-stall turn').not.toBeNull();
+    expect(deadlocked?.endReason).toBe('masked-stall');
+    // A dead-end is not a game over: the match neither won, lost nor ended on a
+    // rule — it stalled.
+    expect(deadlocked?.gameOver).toBe(false);
+  });
+
+  it('names and counts the masked-stall seeds of the committed 250-seed sweep', () => {
+    const sweep = runHeadlessSweep(SWEEP_SEEDS);
+    expect(sweep.matches).toBe(SWEEP_SEEDS.length);
+    expect(sweep.seeds).toEqual([...SWEEP_SEEDS]);
+    // The pre-change baseline: twelve seeds take a masked-stall path (35 turns
+    // in total — 15 on the player side, 20 on the adversary side).
+    expect(sweep.maskedStallSeeds).toEqual([
+      'rising-sweep-14',
+      'rising-sweep-45',
+      'rising-sweep-54',
+      'rising-sweep-58',
+      'rising-sweep-173',
+      'rising-sweep-180',
+      'rising-sweep-186',
+      'rising-sweep-188',
+      'rising-sweep-194',
+      'rising-sweep-218',
+      'rising-sweep-220',
+      'rising-sweep-228',
+    ]);
+    expect(sweep.maskedStallTurns).toBe(35);
+    expect(sweep.maskedStallBySide).toEqual({ player: 15, adversary: 20 });
+    expect(sweep.illegalTransitionSeeds).toEqual([]);
+    // AC5: additive only — the end-reason split the existing tests assert is
+    // untouched, so nothing is hidden from (or added to) the cadence targets.
+    expect(sweep.cadence.endReasons['masked-stall']).toBe(0);
+    expect(sweep.cadence.clockCapMatches).toBe(SWEEP_SEEDS.length);
+    expect(sweep.cadence.deckExhaustedMatches).toBe(0);
+    // Every named seed is one the per-match harness reports a stall for.
+    for (const seed of sweep.maskedStallSeeds) {
+      expect(runHeadlessMatch(seed).maskedStalls.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('aggregates the clock and victory-point cadence in the sweep summary', () => {
+    const sweep = runHeadlessSweep(sweepSeeds(10));
+    expect(sweep.matches).toBe(10);
+    // Every committed sweep seed ends at the 1916 clock cap.
+    expect(sweep.endClock).toEqual({
+      min: RISING_FINAL_YEAR,
+      median: RISING_FINAL_YEAR,
+      max: RISING_FINAL_YEAR,
+      average: RISING_FINAL_YEAR,
+    });
+    const meanVp =
+      sweep.summaries.reduce((total, summary) => total + summary.playerVp, 0) / sweep.matches;
+    expect(sweep.victoryPoints.playerAverage).toBeCloseTo(meanVp, 2);
+    expect(sweep.victoryPoints.playerWins).toBe(
+      sweep.summaries.filter((summary) => summary.outcome.winner === 'player').length,
+    );
+    expect(sweep.victoryPoints.ties).toBe(
+      sweep.summaries.filter((summary) => summary.outcome.tie).length,
+    );
+    expect(sweep.victoryPoints.playerAverage).toBeGreaterThanOrEqual(0);
+    expect(sweep.victoryPoints.adversaryAverage).toBeGreaterThanOrEqual(0);
+  });
+
+  it('summarises an empty sweep without NaN', () => {
+    const sweep = runHeadlessSweep([]);
+    expect(sweep.matches).toBe(0);
+    expect(sweep.seeds).toEqual([]);
+    expect(sweep.maskedStallSeeds).toEqual([]);
+    expect(sweep.maskedStallTurns).toBe(0);
+    expect(sweep.maskedStallBySide).toEqual({ player: 0, adversary: 0 });
+    expect(sweep.endClock).toEqual({ min: 0, median: 0, max: 0, average: 0 });
+    expect(sweep.victoryPoints).toEqual({
+      playerAverage: 0,
+      adversaryAverage: 0,
+      playerWins: 0,
+      ties: 0,
+    });
+  });
+
+  it('generates the committed sweep seed batch deterministically', () => {
+    expect(sweepSeeds(3)).toEqual(['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2']);
+    expect(sweepSeeds(2, 'other-prefix')).toEqual(['other-prefix-0', 'other-prefix-1']);
+    expect(sweepSeeds(0)).toEqual([]);
+    expect(sweepSeeds(SWEEP_SEEDS.length)).toEqual([...SWEEP_SEEDS]);
+  });
+
+  it('is deterministic: the same seeds yield the same sweep summary', () => {
+    expect(runHeadlessSweep(SWEEP_SEEDS.slice(0, 20))).toEqual(
+      runHeadlessSweep(SWEEP_SEEDS.slice(0, 20)),
+    );
   });
 });

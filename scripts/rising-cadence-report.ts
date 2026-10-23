@@ -10,6 +10,14 @@
  * clock-step distribution. Nothing here changes a rule — it is measurement
  * only, so a retune decision can cite fresh data (AC3/AC4).
  *
+ * It also reports the **dead-ends** the harness's `pass` fudge masks
+ * (RISE-0MVLJDRFV009EQO7): the seeds on which a side had no legal action — no
+ * legal placement and no legal draw — with the count and the seed names, so a
+ * later ordered-placement/discard sweep can prove it removed them rather than
+ * hid them. The end-reason split and cadence figures stay exactly as they were,
+ * so the pre-change baseline and the post-change sweep are directly
+ * comparable (AC4/AC5).
+ *
  * Every generated report also states the retune rule it measured — the
  * {@link CONFIRMED_CLOCK_MAX_STEP_YEARS} per-board step cap and the
  * {@link RISING_FINAL_YEAR} clamp — and compares the result against the
@@ -23,7 +31,8 @@
  *
  * The default seed prefix and count match the committed sweep test
  * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
- * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000).
+ * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
+ * the reproducible dead-end baseline required by RISE-0MVLJDRFV009EQO7 (AC3).
  *
  * @module risingCadenceReport
  */
@@ -34,9 +43,9 @@ import { join } from 'node:path';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../src/TheRisingState';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../src/TheRisingClock';
 import {
-  runHeadlessMatch,
-  summariseCadence,
-  type HeadlessMatchSummary,
+  runHeadlessSweep,
+  sweepSeeds,
+  type HeadlessSweepSummary,
 } from '../tests/the-rising/risingMatchHarness';
 
 /**
@@ -146,8 +155,9 @@ function baseCommit(): string {
 }
 
 /** Build the machine-readable cadence payload for a sweep. */
-function buildReport(summaries: readonly HeadlessMatchSummary[], options: ReportOptions) {
-  const cadence = summariseCadence(summaries);
+function buildReport(sweep: HeadlessSweepSummary, options: ReportOptions) {
+  const summaries = sweep.summaries;
+  const cadence = sweep.cadence;
   const steps = summaries
     .flatMap((summary) => [...summary.clockSteps])
     .sort((a, b) => a - b);
@@ -243,6 +253,16 @@ function buildReport(summaries: readonly HeadlessMatchSummary[], options: Report
     outcomes: {
       playerWins: summaries.filter((summary) => summary.outcome.winner === 'player').length,
       ties: summaries.filter((summary) => summary.outcome.tie).length,
+      averagePlayerVp: sweep.victoryPoints.playerAverage,
+      averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
+    },
+    deadEnds: {
+      maskedStallMatches: sweep.maskedStallSeeds.length,
+      maskedStallSeeds: sweep.maskedStallSeeds,
+      maskedStallTurns: sweep.maskedStallTurns,
+      maskedStallBySide: sweep.maskedStallBySide,
+      illegalTransitionSeeds: sweep.illegalTransitionSeeds,
+      endReasons: cadence.endReasons,
     },
   };
 }
@@ -335,6 +355,27 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '## Outcomes',
     '',
     `- Player wins (ties count as player wins): ${report.outcomes.playerWins}; ties: ${report.outcomes.ties}`,
+    `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
+    '',
+    '## Dead-ends masked by the `pass` path',
+    '',
+    'A **masked stall** is a turn on which a side had **no legal action** — no legal',
+    'placement and no legal draw — so the harness\'s bare `pass` was the only progress',
+    'available. In the interactive scene the same state is a soft-lock, so these are',
+    'genuine dead-ends: they are counted and named here rather than folded into the',
+    '`clock-1916` / `deck-exhausted` ends (RISE-0MVLJDRFV009EQO7, AC1/AC2).',
+    '',
+    `- Matches with at least one masked stall: ${report.deadEnds.maskedStallMatches} (${pct(report.seeds === 0 ? 0 : report.deadEnds.maskedStallMatches / report.seeds)})`,
+    `- Masked-stall turns (all sides): ${report.deadEnds.maskedStallTurns}`,
+    `- By side: player ${report.deadEnds.maskedStallBySide.player}, adversary ${report.deadEnds.maskedStallBySide.adversary}`,
+    `- End-reason split (unchanged by this instrumentation): ${Object.entries(report.deadEnds.endReasons)
+      .map(([reason, count]) => `${reason} ${count}`)
+      .join(', ')}`,
+    `- Masked-stall seeds: ${report.deadEnds.maskedStallSeeds.length === 0 ? '—' : report.deadEnds.maskedStallSeeds.join(', ')}`,
+    `- Seeds with illegal transitions: ${report.deadEnds.illegalTransitionSeeds.length === 0 ? '—' : report.deadEnds.illegalTransitionSeeds.join(', ')}`,
+    '',
+    '> A later sweep proving the ordered-placement/discard rules eliminate dead-ends',
+    '> must report **0** masked stalls here while leaving the cadence targets unchanged.',
     '',
     '## Traceability',
     '',
@@ -345,10 +386,8 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
 
 function main(): void {
   const options = parseArgs(process.argv.slice(2));
-  const summaries = Array.from({ length: options.seeds }, (_, index) =>
-    runHeadlessMatch(`${options.seedPrefix}-${index}`),
-  );
-  const report = buildReport(summaries, options);
+  const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix));
+  const report = buildReport(sweep, options);
 
   if (options.writeDir !== null) {
     mkdirSync(options.writeDir, { recursive: true });

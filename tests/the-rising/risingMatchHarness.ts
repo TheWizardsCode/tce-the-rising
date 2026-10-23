@@ -17,6 +17,15 @@
  * state transition — and so the balance question in AC3 (deck-exhaustion
  * cadence vs 1916 reachability) can be measured, not guessed.
  *
+ * **Dead-end instrumentation (RISE-0MVLJDRFV009EQO7).** A match can reach a
+ * state where a side has **no legal action at all** — no legal placement and no
+ * legal draw — so the harness's `pass` fudge is the only thing that keeps it
+ * moving (see {@link HeadlessMatchSummary.maskedStalls}). Before the
+ * ordered-placement rules land, that genuine dead-end must be *measured*, not
+ * silently absorbed into the `clock-1916`/`deck-exhausted` end split:
+ * {@link runHeadlessSweep} counts and names the seeds that hit it, and
+ * `scripts/rising-cadence-report.ts` prints the figures for a 1,000-seed sweep.
+ *
  * This module deliberately contains **no game rules**: every decision and every
  * outcome is delegated to the production modules. It only sequences their
  * public entry points exactly as the interactive loop does.
@@ -50,15 +59,51 @@ import {
 import { ROSTER } from '../../src/TheRisingContent';
 import type { Seed } from '../../src/TheRisingContent';
 
-/** Why a headless match stopped. */
+/**
+ * Why a headless match stopped.
+ *
+ * The taxonomy distinguishes the **rule-driven ends** (`clock-1916`,
+ * `deck-exhausted`, i.e. the `game-over` outcomes) from the two **no-legal-end**
+ * reports (`masked-stall`, `turn-cap`) and from the internal hard-fail
+ * (`stuck`). Only the rule-driven ends are a legitimate way for a match to stop.
+ */
 export type HeadlessEndReason =
   | 'clock-1916'    /** The clock reached {@link RISING_FINAL_YEAR} after a board resolved. */
   | 'deck-exhausted' /** A draw deck ran out: the match ends by the confirmed
                     "deck runs out" rule (a side has cards left to place but no
                     deck left to draw from). */
+  | 'masked-stall'  /** The loop stopped with a side in a **genuine dead-end** — no
+                    legal placement and no legal draw — so the harness's `pass`
+                    fudge was the only progress available. This is the reason the
+                    bare `pass` path masks: the match was neither won, lost nor
+                    ended by a rule, it spun until the safety cap. Reported here
+                    instead of `turn-cap` so a dead-end can never be mistaken for
+                    a badly-tuned iteration budget. */
   | 'stuck'         /** A transition was rejected — an internal hard-fail (never
                     expected on a clean match). */
-  | 'turn-cap';     /** The safety iteration cap was reached (never a legal end). */
+  | 'turn-cap';     /** The safety iteration cap was reached while the match was
+                    still making legal progress (never a legal end). */
+
+/** The side that had no legal action during a masked stall. */
+export type MaskedStallSide = 'player' | 'adversary';
+
+/**
+ * One turn on which a side had **no legal action** — no legal placement and no
+ * legal draw — so the match only progressed through the harness's `pass` fudge.
+ *
+ * This is the measurement of a genuine dead-end (the full-side-at-hand-cap case
+ * recorded on RISE-0MVKYHNSM000NHQ9): in the interactive scene the same state
+ * is a soft-lock, so a seed that produces one of these must be visible in the
+ * sweep rather than folded into a `clock-1916` or `deck-exhausted` end.
+ */
+export interface MaskedStallRecord {
+  /** Which side had no legal action. */
+  readonly side: MaskedStallSide;
+  /** The state's completed-round counter when the stall was hit. */
+  readonly turn: number;
+  /** The Rising clock when the stall was hit. */
+  readonly clock: number;
+}
 
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
@@ -85,6 +130,12 @@ export interface HeadlessMatchSummary {
   readonly outcome: ConfirmedMatchOutcome;
   /** Every illegal transition encountered (empty on a clean match). */
   readonly illegalTransitions: readonly string[];
+  /**
+   * Every turn on which a side had **no legal action** and only the harness's
+   * `pass` fudge kept the match moving (a genuine dead-end the `pass` path
+   * masks). Empty on a dead-end-free match.
+   */
+  readonly maskedStalls: readonly MaskedStallRecord[];
   /**
    * The **highest winning-card death year** seen at any board resolution, taken
    * *before* the `CONFIRMED_CLOCK_MAX_STEP_YEARS` cap and the 1916 clamp
@@ -139,6 +190,12 @@ export interface HeadlessMatchOptions {
  * Returns `'stuck'` only when the deck and the hand are both exhausted while
  * the player still has an unfilled slot — a genuine "draw deck runs out" end
  * (the confirmed rule), not a stall.
+ *
+ * `'pass'` is the **masked-stall** path (RISE-0MVLJDRFV009EQO7): the player's
+ * side is full (no legal placement) *and* no draw is legal (hand at
+ * {@link HAND_CAP} with cards left in the deck), so the player has no legal
+ * action at all. `'draw'` while the side is full is **not** a stall — drawing is
+ * a legal action — which is why only the `'pass'` branch is counted.
  *
  * **Tableau carry-over (RISE-0MVKU0XAY0082QO6).** Since the 300-year step cap
  * (RISE-0MVKU0ULC004MH6X) matches last three or more boards, the death sweep
@@ -272,10 +329,12 @@ export function runHeadlessMatch(
   });
   const illegalTransitions: string[] = [];
   const clockSteps: number[] = [];
+  const maskedStalls: MaskedStallRecord[] = [];
   let latestWinningDeathYear = state.clock;
   let boardsResolved = 0;
   let cardsRemoved = 0;
   let endReason: HeadlessEndReason = 'turn-cap';
+  let endedInMaskedStall = false;
   let guard = 0;
 
   while (guard < maxTurns) {
@@ -288,12 +347,15 @@ export function runHeadlessMatch(
       console.error(`TOP guard=${guard} turn=${state.turn} phase=${state.phase} plUnfilled=${unfilled} advUnfilled=${advUnfilled} hand=${state.hand.length} deck=${state.drawDeck.length} advHand=${state.adversaryHand.length} advDeck=${state.adversaryDeck.length} clock=${state.clock}`);
     }
     const decision = playerDecision(state);
+    endedInMaskedStall = decision === 'pass';
     if (decision === 'pass') {
       // The player's side is full and the hand is at its cap: no placement is
       // possible and no draw is legal, so the action is a pass that hands the
       // round to the adversary (symmetrical with the adversary's own full-side
-      // pass below). A rejected transition or the turn cap here would be a
-      // deadlock, so the loop never reaches the `stuck` path on a clean match.
+      // pass below). This is a genuine dead-end, not a legal action: record it
+      // so a sweep can prove the dead-end exists before the ordered-placement
+      // and discard rules remove it (RISE-0MVLJDRFV009EQO7, AC1/AC2).
+      maskedStalls.push({ side: 'player', turn: state.turn, clock: state.clock });
       if ((process.env.TRACE_PASS)) {
         console.error(`PASS seed=${seed} turn=${state.turn} clock=${state.clock} hand=${state.hand.length} deck=${state.drawDeck.length}`);
       }
@@ -362,7 +424,10 @@ export function runHeadlessMatch(
         // The adversary has filled its side: there is no legal action, so it
         // passes and the player keeps filling the board (the real scene
         // returns the illegal round untouched and the player acts again).
-        // Continue with the same state — not a deadlock.
+        // Continue with the same state — not a deadlock for the *match*, but a
+        // genuine no-legal-action dead-end for the adversary side, so record it
+        // (RISE-0MVLJDRFV009EQO7, AC1/AC2).
+        maskedStalls.push({ side: 'adversary', turn: state.turn, clock: state.clock });
         if (state.phase === 'draw' || state.phase === 'place') {
           const ended = transition(state, { type: 'end-turn' });
           if (!ended.result.legal) {
@@ -405,6 +470,13 @@ export function runHeadlessMatch(
     }
   }
 
+  // The safety cap is not a legal end. If the loop stopped while the player was
+  // still in the masked-stall state it is a genuine dead-end (the
+  // both-sides-blocked spin), not a badly-tuned iteration budget.
+  if (endReason === 'turn-cap' && endedInMaskedStall) {
+    endReason = 'masked-stall';
+  }
+
   return {
     seed,
     gameOver: state.gameOver || endReason === 'clock-1916' || endReason === 'deck-exhausted',
@@ -417,6 +489,7 @@ export function runHeadlessMatch(
     cardsRemoved,
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
     illegalTransitions,
+    maskedStalls,
     latestWinningDeathYear,
     clockSteps,
   };
@@ -493,6 +566,7 @@ export function summariseCadence(
   const endReasons: Record<HeadlessEndReason, number> = {
     'clock-1916': 0,
     'deck-exhausted': 0,
+    'masked-stall': 0,
     stuck: 0,
     'turn-cap': 0,
   };
@@ -527,5 +601,145 @@ export function summariseCadence(
     averageClockStep: steps.length === 0 ? 0 : round(totalSteps / steps.length, 2),
     maxClockStep: steps.length === 0 ? 0 : (steps[steps.length - 1] ?? 0),
     p95ClockStep: percentile(steps, 0.95),
+  };
+}
+
+/** The seed prefix the committed sweeps use (`rising-sweep-0`, `rising-sweep-1`, …). */
+export const DEFAULT_SWEEP_SEED_PREFIX = 'rising-sweep';
+
+/**
+ * Generate a deterministic sweep seed batch: `${prefix}-0` … `${prefix}-${count - 1}`.
+ *
+ * The same naming the committed 250-seed test
+ * (`tests/the-rising/the-rising-match.test.ts`) and
+ * `scripts/rising-cadence-report.ts` have always used, exposed here so the
+ * sweep entry points cannot drift apart (RISE-0MVLJDRFV009EQO7, AC3).
+ */
+export function sweepSeeds(
+  count: number,
+  prefix: string = DEFAULT_SWEEP_SEED_PREFIX,
+): Seed[] {
+  return Array.from({ length: Math.max(0, Math.trunc(count)) }, (_, index) => `${prefix}-${index}`);
+}
+
+/** A median of an ascending-sorted numeric sample (`0` when empty). */
+function medianOf(sorted: readonly number[]): number {
+  const count = sorted.length;
+  if (count === 0) {
+    return 0;
+  }
+  const middle = Math.floor(count / 2);
+  return count % 2 === 1
+    ? (sorted[middle] ?? 0)
+    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+}
+
+/**
+ * A dead-end-aware summary of a batch of headless matches
+ * (RISE-0MVLJDRFV009EQO7, AC2/AC3).
+ *
+ * Extends the cadence measurement with the **masked stalls** — the seeds on
+ * which a side had no legal action and only the harness's `pass` fudge kept the
+ * match moving — so a sweep can report a genuine dead-end *separately* from the
+ * rule-driven `clock-1916`/`deck-exhausted` ends instead of masking it inside
+ * them. The end-reason split itself is unchanged ({@link cadence} →
+ * {@link CadenceSummary.endReasons}): the instrumentation is additive, so the
+ * pass path still ends those matches exactly as before (AC5).
+ */
+export interface HeadlessSweepSummary {
+  /** How many matches the sweep ran. */
+  readonly matches: number;
+  /** The seeds the sweep ran, in order. */
+  readonly seeds: readonly Seed[];
+  /** Every match summary, in seed order (for per-seed detail). */
+  readonly summaries: readonly HeadlessMatchSummary[];
+  /** The unchanged cadence aggregate (boards, end reasons, clock steps, …). */
+  readonly cadence: CadenceSummary;
+  /** Seeds that hit at least one masked stall, in sweep order (never deduplicated: one seed, one entry). */
+  readonly maskedStallSeeds: readonly Seed[];
+  /** Total masked-stall turns across the sweep (every side, every turn). */
+  readonly maskedStallTurns: number;
+  /** Masked-stall turns per side — how many dead-ends the `pass` path masked. */
+  readonly maskedStallBySide: Readonly<Record<MaskedStallSide, number>>;
+  /** Seeds that reported an illegal transition (empty on a clean sweep). */
+  readonly illegalTransitionSeeds: readonly Seed[];
+  /** End-clock distribution (the clock the match ended on). */
+  readonly endClock: Readonly<{
+    readonly min: number;
+    readonly median: number;
+    readonly max: number;
+    readonly average: number;
+  }>;
+  /** Victory-point cadence and match outcomes (ties count as player wins). */
+  readonly victoryPoints: Readonly<{
+    readonly playerAverage: number;
+    readonly adversaryAverage: number;
+    readonly playerWins: number;
+    readonly ties: number;
+  }>;
+}
+
+/**
+ * Run a batch of headless matches and aggregate the cadence **and** the
+ * dead-end (masked-stall) counts.
+ *
+ * Pure measurement: every match goes through {@link runHeadlessMatch}, so the
+ * same seeds always yield the same summary. Seeds that took the masked-stall
+ * path are named in {@link HeadlessSweepSummary.maskedStallSeeds}, which is what
+ * makes the pre-ordered-placement baseline provable (AC2/AC3/AC4).
+ */
+export function runHeadlessSweep(
+  seeds: readonly Seed[],
+  options: HeadlessMatchOptions = {},
+): HeadlessSweepSummary {
+  const summaries = seeds.map((seed) => runHeadlessMatch(seed, options));
+  const cadence = summariseCadence(summaries);
+  const maskedStallSeeds: Seed[] = [];
+  const maskedStallBySide: Record<MaskedStallSide, number> = { player: 0, adversary: 0 };
+  const illegalTransitionSeeds: Seed[] = [];
+  let maskedStallTurns = 0;
+
+  for (const summary of summaries) {
+    if (summary.illegalTransitions.length > 0) {
+      illegalTransitionSeeds.push(summary.seed);
+    }
+    if (summary.maskedStalls.length === 0) {
+      continue;
+    }
+    maskedStallSeeds.push(summary.seed);
+    maskedStallTurns += summary.maskedStalls.length;
+    for (const stall of summary.maskedStalls) {
+      maskedStallBySide[stall.side] += 1;
+    }
+  }
+
+  const endClocks = summaries.map((summary) => summary.clock).sort((a, b) => a - b);
+  const totalEndClock = endClocks.reduce((total, clock) => total + clock, 0);
+  const average = (values: readonly number[]): number =>
+    values.length === 0
+      ? 0
+      : round(values.reduce((total, value) => total + value, 0) / values.length, 2);
+
+  return {
+    matches: summaries.length,
+    seeds: summaries.map((summary) => summary.seed),
+    summaries,
+    cadence,
+    maskedStallSeeds,
+    maskedStallTurns,
+    maskedStallBySide,
+    illegalTransitionSeeds,
+    endClock: {
+      min: endClocks[0] ?? 0,
+      median: round(medianOf(endClocks), 2),
+      max: endClocks[endClocks.length - 1] ?? 0,
+      average: summaries.length === 0 ? 0 : round(totalEndClock / summaries.length, 2),
+    },
+    victoryPoints: {
+      playerAverage: average(summaries.map((summary) => summary.playerVp)),
+      adversaryAverage: average(summaries.map((summary) => summary.adversaryVp)),
+      playerWins: summaries.filter((summary) => summary.outcome.winner === 'player').length,
+      ties: summaries.filter((summary) => summary.outcome.tie).length,
+    },
   };
 }
