@@ -18,6 +18,7 @@ import {
   adversaryDecision,
   adversaryDraw,
   adversaryChoosePlacement,
+  evaluateAdversaryPlacement,
   playAdversaryRound,
   type AdversaryRoundResult,
 } from '../../src/TheRisingAdversary';
@@ -271,5 +272,61 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     const round = playAdversaryRound(state);
     expect(round.result.legal).toBe(false);
     expect(round.state).toBe(state);
+  });
+});
+
+// ── Coexistence gate in the placement policy ────────────────
+//
+// Parent RISE-0MVLFQGU7002K8KY: the adversary may only contest a slot when the
+// two figures could have been alive at the same time, so its win evaluation
+// exposes `coexisting` and the policy never selects an impossible contest.
+
+describe('The Rising — adversary coexistence policy', () => {
+  /** A session with a chosen adversary hand and a player card already placed. */
+  function contestedSession(
+    hand: readonly string[],
+    spiritId: string,
+    slotIndex: number,
+  ): RisingState {
+    const base = adversarySession([], { adversaryHand: hand });
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === slotIndex
+          ? { ...slot, player: { spiritId, eraId: 'era', year: 1200 } }
+          : slot,
+      ),
+    };
+  }
+
+  it('reports a non-coexisting contested slot as not coexisting and not winnable', () => {
+    // Henry II (strength 3, d. 1189) against Asenath Nicholson (1792–1855).
+    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 0);
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    expect(evaluation?.coexisting).toBe(false);
+    expect(evaluation?.winning).toBe(false);
+    expect(evaluation?.losing).toBe(false);
+  });
+
+  it('reports a coexisting contested slot as winnable when the total is greater', () => {
+    // Henry II (3) against Aoife Mac Murrough (1); their adult windows overlap.
+    const state = contestedSession(['henry-ii'], 'aoife-mac-murrough', 0);
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    expect(evaluation?.coexisting).toBe(true);
+    expect(evaluation?.winning).toBe(true);
+  });
+
+  it('treats an uncontested slot as coexisting (nothing to contest)', () => {
+    const state = adversarySession([], { adversaryHand: ['henry-ii'] });
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    expect(evaluation?.coexisting).toBe(true);
+    expect(evaluation?.winning).toBe(false);
+  });
+
+  it('never selects a non-coexisting contested slot when an uncontested slot exists', () => {
+    // Slot 0 holds a figure Henry II could never have met; slot 1 is free.
+    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 0);
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 1 });
   });
 });

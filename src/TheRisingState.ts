@@ -48,8 +48,10 @@ import {
 import type { LegalityResult } from '@rule-engine';
 import { illegalAction, legalAction } from '@rule-engine';
 import {
+  describeCoexistenceRejection,
   describeOrderingViolations,
   figureToBoardCard,
+  mayContestFigures,
   findOrderingViolations,
   type BoardCard,
   type BoardSide,
@@ -507,6 +509,38 @@ function adversaryOrderingRejection(
   );
 }
 
+/**
+ * The readable rejection reason when an adversary placement would contest a
+ * slot held by a player card it could never have been alive alongside, or
+ * `null` when the pair is contemporary (or either figure is unknown to the
+ * resolvable rosters).
+ *
+ * Applies the symmetric coexistence rule to the `adversary-play` transition
+ * (RISE-0MVLFQGU7002K8KY): both sides must respect it, and an uncontested slot
+ * is always legal. The AI's win rule is **not** enforced here — only whether
+ * the two figures could have met.
+ */
+function adversaryCoexistenceRejection(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  adversaryId: string,
+): string | null {
+  const spiritId = board[slotIndex]?.player?.spiritId;
+  if (!spiritId) {
+    return null;
+  }
+  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+  if (!adversary || mayContestFigures(adversary, spirit)) {
+    return null;
+  }
+  return describeCoexistenceRejection(
+    adversary.name,
+    spirit?.name ?? spiritId,
+    slotIndex,
+  );
+}
+
 // ── Confirmed core loop: free draw (RISE-0MV75X0CS0059QL1) ──
 
 /**
@@ -810,6 +844,17 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       if (!isAdversarySlotFree(state.board, event.slotIndex)) {
         return reject(state, `Board slot ${event.slotIndex} already holds an adversary card.`);
+      }
+      // Symmetric coexistence (RISE-0MVLFQGU7002K8KY): the adversary may not
+      // contest a slot held by a card it could never have been alive
+      // alongside. An uncontested slot stays legal.
+      const coexistenceRejection = adversaryCoexistenceRejection(
+        state.board,
+        event.slotIndex,
+        placement.adversaryId,
+      );
+      if (coexistenceRejection !== null) {
+        return reject(state, coexistenceRejection);
       }
       // Ordered placement (RISE-0MVLJDVY600636W9, AC1): the adversary obeys
       // the same per-side non-decreasing death-year rule as the player. The

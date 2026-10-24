@@ -1917,3 +1917,97 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
     expect(isRisingState(restored)).toBe(true);
   });
 });
+
+// ── Symmetric coexistence gate on the adversary transition ──
+//
+// Parent RISE-0MVLFQGU7002K8KY (AC "Placement legality is symmetric"): the
+// adversary may not play into a slot held by a player card it could never have
+// been alive alongside. The rejection is a structured `LegalityResult` and the
+// state is returned untouched.
+
+describe('TheRisingState — adversary coexistence gate (AC2)', () => {
+  /** Henry II (b. 1133, d. 1189) against Asenath Nicholson (b. 1792, d. 1855). */
+  const NON_CONTEMPORARY_SPIRIT = 'asenath-nicholson';
+  /** Ruaidrí Ua Conchobair (b. 1116, d. 1198) overlaps Henry II in 1151–1186. */
+  const CONTEMPORARY_SPIRIT = 'ruaidri-ua-conchobair';
+
+  it('rejects a non-coexisting contested slot and leaves the state untouched', () => {
+    const base = createInitialState({ adversaryHand: [ADVERSARY_ID] });
+    const state = playerAt(base, NON_CONTEMPORARY_SPIRIT, 0);
+    const before = structuredClone(state);
+    const result = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 0,
+      placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
+    });
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+    if (!result.result.legal) {
+      expect(result.result.reason).toContain('Henry II');
+      expect(result.result.reason).toContain('alive at the same time');
+    }
+    expect(state).toEqual(before);
+    expect(state.board[0].adversary).toBeNull();
+  });
+
+  it('accepts a coexisting contested slot', () => {
+    const base = createInitialState({ adversaryHand: [ADVERSARY_ID] });
+    const state = playerAt(base, CONTEMPORARY_SPIRIT, 0);
+    const result = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 0,
+      placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
+    });
+    expect(result.result.legal).toBe(true);
+    expect(result.state.board[0].adversary?.adversaryId).toBe(ADVERSARY_ID);
+  });
+
+  it('accepts an uncontested slot on an otherwise occupied board', () => {
+    const base = createInitialState({ adversaryHand: [ADVERSARY_ID] });
+    const state = playerAt(base, NON_CONTEMPORARY_SPIRIT, 0);
+    const result = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 1,
+      placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
+    });
+    expect(result.result.legal).toBe(true);
+    expect(result.state.board[1].adversary?.adversaryId).toBe(ADVERSARY_ID);
+  });
+
+  it('never applies the win rule to the adversary gate: a losing contemporary slot is legal', () => {
+    // Henry II (strength 3) meets Ruaidrí (strength 3) — a tie, which the
+    // player wins at resolution — yet the placement is legal: only
+    // coexistence is enforced, not the AI's win rule.
+    const base = createInitialState({ adversaryHand: [ADVERSARY_ID] });
+    const state = playerAt(base, CONTEMPORARY_SPIRIT, 0);
+    const result = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 0,
+      placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
+    });
+    expect(result.result.legal).toBe(true);
+  });
+});
+
+// ── Duplicate figure id: each side's own dated figure ──────
+
+describe('TheRisingState — coexistence reads each figure own dates (duplicate id)', () => {
+  it('accepts a 17th-century Ormond placement against a 17th-century spirit', () => {
+    // `james-butler-ormond` is both a 14th-century spirit (the 3rd Earl,
+    // d. 1405) and a 17th-century adversary (the 1st Duke, d. 1688). Daibhidh
+    // Ó Bruadair (d. 1698) and the Duke could have met (adult windows overlap
+    // 1643–1680), so the `adversary-play` transition must accept the slot even
+    // though the Earl's dates do not overlap it. RISE-0MVMX6BP8003JFMG tracks
+    // giving the two figures distinct ids.
+    const ORMOND = 'james-butler-ormond';
+    const base = createInitialState({ adversaryHand: [ORMOND] });
+    const state = playerAt(base, 'daibhidh-o-bruadair', 0);
+    const result = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 0,
+      placement: { adversaryId: ORMOND, eraId: 'plantation-cromwell' },
+    });
+    expect(result.result.legal).toBe(true);
+    expect(result.state.board[0].adversary?.adversaryId).toBe(ORMOND);
+  });
+});

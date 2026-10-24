@@ -450,15 +450,18 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
    * the board and triggers the resolution.
    *
    * Rewritten chronologically for the ordered-placement rule
-   * (RISE-0MVLJDUTM006NQIL, AC6): the hand card thomas-davis (d. 1845) is
-   * legal at slot 4 right of the ruaidri cards (d. 1198).
+   * (RISE-0MVLJDUTM006NQIL, AC6): the hand card cathal-crobhdearg (s2, d. 1224)
+   * is legal at slot 4 right of the ruaidri cards (d. 1198) and is contemporary
+   * with Henry II (their adult windows overlap 1171–1189), so the final play
+   * may contest the slot under the coexistence rule
+   * (RISE-0MVLFQGU7002K8KY).
    *
    * Confirmed values (strength/death):
    *  - ruaidri-ua-conchobair 3/1198 vs henry-ii 3/1189 → equal totals (both
    *    gain the +1 chronological bonus) → tie → player wins, no VP, adversary
    *    removed;
-   *  - thomas-davis 1/1845 vs henry-ii 3/1189 → the adversary wins slot 4,
-   *    scoring the player's base strength (1 VP);
+   *  - cathal-crobhdearg 2+1/1224 vs henry-ii 3+1/1189 → the adversary wins
+   *    slot 4, scoring the player's base strength (2 VP);
    *  - the death sweep then removes every card dead before the new clock
    *    (1198) — the slot-4 henry-ii card is swept, the surviving ruaidri
    *    cards stay;
@@ -483,7 +486,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     overrides: Partial<RisingState> = {},
   ): RisingState {
     const state = sessionState({
-      hand: ['thomas-davis'],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['art-macmurrough-kavanagh'],
       adversaryDeck: ['robert-fitzstephen'],
       adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
@@ -532,11 +535,13 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
    *
    * The player holds one 1916 spirit (james-connolly, strength 3) in slots 0–3
    * and plays another 1916 spirit (roger-casement, strength 3) into slot 4;
-   * each slot ties the strength-3 adversary, so the player wins every pair and
-   * no winning card is dead before the clock — every contested pair keeps a
-   * winner sprite to attack with (a swept winner would legitimately degrade to
-   * a panel-only slot). The clock advances by one step cap (1169 + 300 = 1469),
-   * so the 1916 winners are all safely after it.
+   * each slot ties the strength-3 adversary (general-john-maxwell, d. 1916 —
+   * contemporary with both 1916 figures, so the slot is contestable under the
+   * coexistence rule), so the player wins every pair and no winning card is
+   * dead before the clock — every contested pair keeps a winner sprite to
+   * attack with (a swept winner would legitimately degrade to a panel-only
+   * slot). The clock advances by one step cap (1169 + 300 = 1469), so the 1916
+   * winners are all safely after it.
    */
   function boardWithSurvivingWinners(): BoardSlot[] {
     return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => ({
@@ -544,7 +549,11 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
         slot < BOARD_SLOT_COUNT - 1
           ? { spiritId: 'james-connolly', eraId: 'road-to-the-rising', year: 1916 }
           : null,
-      adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship', year: 1189 },
+      adversary: {
+        adversaryId: 'general-john-maxwell',
+        eraId: 'road-to-the-rising',
+        year: 1916,
+      },
     }));
   }
 
@@ -596,9 +605,9 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.risingState.board[0]?.adversary).toBeNull();
 
     // Ties score nothing; only the adversary's slot-4 win scores (loser base
-    // strength = 1).
+    // strength = 2).
     expect(scene.risingState.playerVp).toBe(playerVpBefore);
-    expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore + 1);
+    expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore + 2);
   });
 
   it('AC3 — the renderer paints a visible per-slot face-off indication (strengths, divider, winner, +N VP badge) and clears it (AC1/AC3/AC5)', async () => {
@@ -1227,9 +1236,10 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(placed.legal).toBe(true);
 
     // AC4 — same settled end state as the animated path: slot-4 adversary win
-    // scores, the clock advances, no phase/busy state remains.
+    // scores the player's base strength (cathal-crobhdearg is strength 2), the
+    // clock advances, no phase/busy state remains.
     expect(scene.risingState.phase).not.toBe('board-resolution');
-    expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore + 1);
+    expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore + 2);
     expect(scene.risingState.playerVp).toBe(playerVpBefore);
     expect(renderer.adversaryVpText.text).toContain(`${scene.risingState.adversaryVp}`);
 
@@ -1300,7 +1310,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.risingState.playerVp).toBe(playerVpBefore);
     expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore);
     expect(scene.risingState.clock).toBe(clockBefore);
-    expect(scene.risingState.hand).toContain('thomas-davis');
+    expect(scene.risingState.hand).toContain('cathal-crobhdearg');
   });
 
   it('AC4 — redo replays the gated resolution sequence deterministically', async () => {
@@ -1609,15 +1619,16 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     // win-aware policy would draw here (no winning placement exists and a
     // draw is legal), but grace is placement-only — the controller guard must
     // force the final placement so the round resolves instead of stalling.
-    // The hand card is gerard-lake (d. 1808) so the forced placement into slot
-    // 3/4 is ordered-legal right of the henry-ii row (d. 1189); the earlier
-    // strongbow (d. 1176) would now be rejected by the ordered rule
-    // (RISE-0MVLJDVY600636W9 AC1).
+    // The hand card is william-de-burgh (s3, d. 1206) so the forced placement
+    // into slot 3/4 is ordered-legal right of the henry-ii row (d. 1189)
+    // **and** contemporary with the ruaidri row it contests (their adult
+    // windows overlap 1178–1186); the earlier strongbow (d. 1176) is rejected
+    // by the ordered rule (RISE-0MVLJDVY600636W9 AC1).
     const state = sessionState({
       phase: 'grace',
       hand: [LATEST],
       drawDeck: ['art-macmurrough-kavanagh'],
-      adversaryHand: ['gerard-lake'],
+      adversaryHand: ['william-de-burgh'],
       adversaryDeck: ['robert-fitzstephen'],
       board: adversaryGraceBoard(),
     });
@@ -1632,7 +1643,7 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     // reached the fill-triggered resolution instead of settling a draw.
     expect(result.decision).toBe('place');
     expect(result.draw).toBeNull();
-    expect(result.play.adversaryId).toBe('gerard-lake');
+    expect(result.play.adversaryId).toBe('william-de-burgh');
     expect(scene.risingState.gameOver).toBe(false);
     expect(scene.turnController.lastFillResolution).not.toBeNull();
     // The board resolved away from grace (side-full trigger ended the round).

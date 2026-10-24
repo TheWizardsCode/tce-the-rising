@@ -55,6 +55,7 @@ import {
 import {
   canPlaceInOrder,
   loopBoardToStateBoard,
+  mayContestFigures,
   resolveBoardFaceOffs,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
@@ -65,7 +66,7 @@ import {
   sweepBoardByClock,
   type ConfirmedMatchOutcome,
 } from '../../src/TheRisingClock';
-import { ROSTER, deathYear } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Seed } from '../../src/TheRisingContent';
 
 /**
@@ -276,6 +277,24 @@ function playerDecision(
 }
 
 /**
+ * Whether a player hand spirit may legally contest `slotIndex`'s occupant.
+ *
+ * The symmetric coexistence rule (RISE-0MVLFQGU7002K8KY) rejects a placement
+ * into a slot held by an adversary the spirit could never have been alive
+ * alongside, so the harness must not play one: it would be a rejected
+ * transition, not a legal move.
+ */
+function mayContestSlot(state: RisingState, spiritId: string, slotIndex: number): boolean {
+  const adversaryId = state.board[slotIndex]?.adversary?.adversaryId;
+  if (adversaryId === undefined) {
+    return true;
+  }
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  return mayContestFigures(spirit, adversary);
+}
+
+/**
  * Whether any hand card has an ordered-legal slot on the player's own row
  * (RISE-0MVLJDVY600636W9 AC4). A card outside the roster cannot be
  * ordered-checked and is treated as placeable.
@@ -292,6 +311,9 @@ function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
     const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
     const year = spirit ? deathYear(spirit) : null;
     for (const slotIndex of freeSlots) {
+      if (!mayContestSlot(state, spiritId, slotIndex)) {
+        continue;
+      }
       if (year === null || canPlaceInOrder(board, 'player', slotIndex, year)) {
         return true;
       }
@@ -339,6 +361,9 @@ function playerOrderedChoice(state: RisingState): { spiritId: string; slotIndex:
     );
   for (const card of hand) {
     for (const slotIndex of freeSlots) {
+      if (!mayContestSlot(state, card.spiritId, slotIndex)) {
+        continue;
+      }
       if (card.year === null || canPlaceInOrder(board, 'player', slotIndex, card.year)) {
         return { spiritId: card.spiritId, slotIndex };
       }

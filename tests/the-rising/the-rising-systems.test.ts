@@ -1049,9 +1049,15 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
    * Chronological player row (RISE-0MVLJDUTM006NQIL, AC6): wolfe-tone (d.
    * 1798) ≤ daniel-oconnell (d. 1847) ≤ william-smith-obrien (d. 1864) ≤
    * charles-stewart-parnell (d. 1891) ≤ james-connolly (d. 1916). Slot 1 stays
-   * a strength tie (daniel-oconnell 2 + the +1 bonus = strongbow 2 + the +1
-   * bonus) so the transcript's tie-slot assertions are unchanged: a player win
-   * with no VP.
+   * a strength tie (daniel-oconnell 2 + the +1 bonus = the Duke of Wellington
+   * 2 + the +1 bonus) so the transcript's tie-slot assertions are unchanged: a
+   * player win with no VP.
+   *
+   * Every contested pair is **contemporaneous** (RISE-0MVLFQGU7002K8KY): the
+   * adversary row mirrors the player's century (Gerard Lake d. 1808, the Duke
+   * of Wellington d. 1852, Clarendon d. 1870, Timothy Healy d. 1916, William
+   * Martin Murphy d. 1916), so each slot is contestable and resolves normally
+   * rather than being voided.
    */
   function boardAwaitingFinalPlay(): RisingState {
     return {
@@ -1070,11 +1076,11 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
       playerVp: 2,
       adversaryVp: 1,
       board: [
-        { player: spirit('wolfe-tone'), adversary: adversary('strongbow') },
-        { player: spirit('daniel-oconnell'), adversary: adversary('strongbow') },
-        { player: spirit('william-smith-obrien'), adversary: adversary('charles-cornwallis') },
-        { player: spirit('charles-stewart-parnell'), adversary: adversary('robert-walpole') },
-        { player: null, adversary: adversary('william-marshal') },
+        { player: spirit('wolfe-tone'), adversary: adversary('gerard-lake') },
+        { player: spirit('daniel-oconnell'), adversary: adversary('duke-of-wellington') },
+        { player: spirit('william-smith-obrien'), adversary: adversary('earl-clarendon-4th') },
+        { player: spirit('charles-stewart-parnell'), adversary: adversary('timothy-healy') },
+        { player: null, adversary: adversary('william-martin-murphy') },
       ],
     };
   }
@@ -1208,7 +1214,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     expect(slot1).toMatchObject({
       type: 'face-off',
       spiritId: 'daniel-oconnell',
-      adversaryId: 'strongbow',
+      adversaryId: 'duke-of-wellington',
       playerWon: true,
       loserRemoved: 'adversary',
       playerVp: 0,
@@ -1220,7 +1226,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     expect(sweptEvent).toMatchObject({ type: 'board-swept', clock: after.clock });
     // The swept cards are exactly those dead before the clock: under the
     // step-capped rule the clock stops at 1469 (1169 + 300), so every winner
-    // (all dated ≥1603) survives — the death sweep is a no-op for this board,
+    // (all dated ≥ 1798) survives — the death sweep is a no-op for this board,
     // and the event still records the new clock.
     expect(sweptEvent?.sweptCardIds).toEqual(sweptCardIds);
     expect(sweptEvent?.sweptCardIds.length).toBe(0);

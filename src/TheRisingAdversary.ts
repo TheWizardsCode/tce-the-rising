@@ -102,9 +102,11 @@ import {
 } from './TheRisingClock';
 import {
   boardCardAt,
+  boardCardsCoexist,
   canPlaceInOrder,
   evaluateChronologicalBonus,
   figureToBoardCard,
+  mayContestFigures,
   stateBoardToLoopBoard,
   type FaceOffResolution,
   type BoardCard,
@@ -358,11 +360,22 @@ export interface AdversaryPlacementEvaluation {
   readonly playerTotal: number | null;
   /** The adversary's resolved total (strength + the +1 chronological bonus). */
   readonly adversaryTotal: number;
+  /**
+   * Whether the candidate and the player card already at the slot could have
+   * been alive at the same time (their adult windows intersect). Always `true`
+   * for an uncontested slot — there is no opponent to meet.
+   *
+   * A non-coexisting slot is not contestable: it is neither `winning` nor
+   * `losing` (RISE-0MVLFQGU7002K8KY).
+   */
+  readonly coexisting: boolean;
   /** Whether the adversary would win the slot's face-off (strictly greater;
-   * a tie is a player win). False when no player card sits at the slot. */
+   * a tie is a player win). False when no player card sits at the slot or the
+   * pair could never have coexisted. */
   readonly winning: boolean;
   /** Whether the adversary would lose the slot's face-off (tie included, since
-   * a tie is a player win). False when no player card sits at the slot. */
+   * a tie is a player win). False when no player card sits at the slot or the
+   * pair could never have coexisted. */
   readonly losing: boolean;
 }
 
@@ -373,6 +386,10 @@ export interface AdversaryPlacementEvaluation {
  * board **as it stands** with the candidate card inserted — the player's card
  * is the one currently sitting at the slot, so a slot with no player card has
  * no face-off (`playerTotal: null`, neither `winning` nor `losing`).
+ *
+ * A contested slot whose two figures could never have been alive at the same
+ * time is not contestable: `coexisting` is `false` and the slot is neither
+ * winning nor losing (RISE-0MVLFQGU7002K8KY).
  *
  * Pure and deterministic: the same state and placement always yield the same
  * evaluation. Returns `null` when the slot is not a free adversary slot or the
@@ -399,14 +416,19 @@ export function evaluateAdversaryPlacement(
 
   const board = loopBoardWithPlacement(state, slotIndex, adversaryId, deck, roster);
   const playerCard = boardCardAt(board, 'player', slotIndex);
+  const candidateCard = boardCardAt(board, 'adversary', slotIndex);
   const playerTotal = playerCard
     ? playerCard.strength + evaluateChronologicalBonus(board, 'player', slotIndex)
     : null;
   const adversaryTotal =
     adversary.strength + evaluateChronologicalBonus(board, 'adversary', slotIndex);
-  const winning = playerTotal !== null && adversaryTotal > playerTotal;
-  const losing = playerTotal !== null && adversaryTotal <= playerTotal;
-  return { slotIndex, adversaryId, playerTotal, adversaryTotal, winning, losing };
+  const coexisting =
+    playerCard && candidateCard ? boardCardsCoexist(candidateCard, playerCard) : true;
+  const winning =
+    coexisting && playerTotal !== null && adversaryTotal > playerTotal;
+  const losing =
+    coexisting && playerTotal !== null && adversaryTotal <= playerTotal;
+  return { slotIndex, adversaryId, playerTotal, adversaryTotal, coexisting, winning, losing };
 }
 
 /**
@@ -608,9 +630,22 @@ export function hasLegalOrderedAdversaryPlacement(
       if (!adversary) {
         return true;
       }
-      if (canPlaceInOrder(board, 'adversary', slotIndex, deathYear(adversary))) {
-        return true;
+      if (!canPlaceInOrder(board, 'adversary', slotIndex, deathYear(adversary))) {
+        continue;
       }
+      const spiritId = state.board[slotIndex]?.player?.spiritId;
+      const spirit = (options.roster ?? ROSTER).spirits.find(
+        (candidate) => candidate.id === spiritId,
+      );
+      if (
+        spirit
+        && !mayContestFigures(adversary, spirit)
+      ) {
+        // A non-coexisting contested slot is never a legal placement
+        // (RISE-0MVLFQGU7002K8KY): keep looking rather than claiming one.
+        continue;
+      }
+      return true;
     }
   }
   return false;
@@ -755,7 +790,7 @@ export function adversaryChoosePlacement(
           continue;
         }
         const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
-        if (!evaluation) {
+        if (!evaluation || !evaluation.coexisting) {
           continue;
         }
         const ranked = rankPlacement(state, evaluation, handOrder, options);
@@ -785,8 +820,9 @@ export function adversaryChoosePlacement(
   // Legacy escape: hand cards outside the deck cannot be scored (their date
   // fit is unknown, so the ordering filter treats them as unconstrained).
   // Keep the strongest-into-lowest-free-slot selection, but only over
-  // ordered-legal candidates — never an illegal slot
-  // (RISE-0MVLJDVY600636W9 AC2).
+  // ordered-legal **contemporaneous** candidates — never an illegal slot
+  // (RISE-0MVLJDVY600636W9 AC2) and never a non-coexisting contested slot
+  // (RISE-0MVLFQGU7002K8KY).
   for (const slotIndex of freeSlots) {
     let bestId: string | null = null;
     let bestStrength = -1;
@@ -794,7 +830,18 @@ export function adversaryChoosePlacement(
       if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
         continue;
       }
-      const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
+      const opponentId = state.board[slotIndex]?.player?.spiritId;
+      const opponent = opponentId
+        ? (options.roster ?? ROSTER).spirits.find((candidate) => candidate.id === opponentId)
+        : undefined;
+      const card = deck.find((candidate) => candidate.id === adversaryId);
+      if (card && opponent && !mayContestFigures(card, opponent)) {
+        // A non-coexisting contested slot is never contestable, and the
+        // strongest-into-lowest-fallback must not route a placement the
+        // `adversary-play` transition would reject.
+        continue;
+      }
+      const strength = card?.strength ?? 0;
       if (strength > bestStrength) {
         bestStrength = strength;
         bestId = adversaryId;

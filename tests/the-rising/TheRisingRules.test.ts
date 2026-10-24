@@ -8,6 +8,7 @@ import type {
   Roster,
   Spirit,
 } from '../../src/TheRisingContent';
+import { ADVERSARIES as SHIPPED_ADVERSARIES, ROSTER as SHIPPED_ROSTER } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   RISING_FINAL_YEAR,
@@ -164,23 +165,25 @@ function stateWithAdversaryAt(slotIndex: number, adversaryId: string, overrides:
 // ── AC2: death-year board cards (canonical layout retired) ──
 
 describe('TheRisingRules — death-year board cards (AC2)', () => {
-  it('builds a board card from a spirit with its strength and death year', () => {
+  it('builds a board card from a spirit with its strength, death year and birth year', () => {
     expect(figureToBoardCard(A, 'player', 0)).toEqual({
       cardId: 'a',
       side: 'player',
       slotIndex: 0,
       strength: A.strength,
       deathYear: A.dateRange.to,
+      birthYear: A.dateRange.from,
     });
   });
 
-  it('builds a board card from an adversary with its strength and death year', () => {
+  it('builds a board card from an adversary with its strength, death year and birth year', () => {
     expect(figureToBoardCard(ADV_A, 'adversary', 3)).toEqual({
       cardId: 'adv-a',
       side: 'adversary',
       slotIndex: 3,
       strength: ADV_A.strength,
       deathYear: ADV_A.dateRange.to,
+      birthYear: ADV_A.dateRange.from,
     });
   });
 
@@ -1389,5 +1392,285 @@ describe('TheRisingRules — slot-0 cascade (AC4)', () => {
     expect(resolution.board.cards).toEqual([]);
     // Five slot-0 both-card wins: player scores 1 + 3 = 4 each time.
     expect(resolution.playerVpGained).toBe(BOARD_SLOT_COUNT * 4 * FACE_OFF_VP_PER_STRENGTH);
+  });
+});
+
+// ── Symmetric coexistence legality and void resolution ──────
+//
+// Parent RISE-0MVLFQGU7002K8KY (AC "Placement legality is symmetric" and
+// "Non-coexisting face-offs can never score"): a slot may only be contested by
+// two figures who could have been alive at the same time, and a legacy board
+// holding an impossible pair resolves that slot as **void**. These specs are
+// built from shipped figures — the actual birth/death years the rule reads.
+
+/** A shipped spirit by id (the coexistence rule reads its real date range). */
+function shippedSpirit(id: string): Spirit {
+  const found = SHIPPED_ROSTER.spirits.find((candidate) => candidate.id === id);
+  if (!found) {
+    throw new Error(`unknown shipped spirit "${id}"`);
+  }
+  return found;
+}
+
+/** A shipped adversary by id (the coexistence rule reads its real date range). */
+function shippedAdversary(id: string): Adversary {
+  const found = SHIPPED_ADVERSARIES.find((candidate) => candidate.id === id);
+  if (!found) {
+    throw new Error(`unknown shipped adversary "${id}"`);
+  }
+  return found;
+}
+
+/**
+ * Asenath Nicholson (b. 1792, d. 1855) and Henry II (b. 1133, d. 1189) could
+ * never have been alive at the same time.
+ */
+const ASENATH = 'asenath-nicholson';
+const HENRY_II = 'henry-ii';
+/** Ruaidrí Ua Conchobair (b. 1116, d. 1198) and Henry II overlap 1151–1186. */
+const RUAIDRI = 'ruaidri-ua-conchobair';
+
+/** A state with a controlled hand and a shipped adversary card at a slot. */
+function stateWithShippedAdversaryAt(
+  slotIndex: number,
+  adversaryId: string,
+  hand: string[],
+): RisingState {
+  const base = createInitialState({ drawDeck: [], startingHand: hand });
+  const adversary = shippedAdversary(adversaryId);
+  const board = base.board.map((slot, index) =>
+    index === slotIndex
+      ? { ...slot, adversary: { adversaryId: adversary.id, eraId: adversary.eraId } }
+      : slot,
+  );
+  return { ...base, board };
+}
+
+describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
+  it('rejects a player play into a slot held by a non-contemporary adversary', () => {
+    // Asenath Nicholson (1792–1855) may not contest Henry II's (1133–1189) slot.
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [ASENATH]);
+    const result = canPlaceFromHand(state, ASENATH, 1);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('Henry II');
+    expect(reason).toContain('alive at the same time');
+  });
+
+  it('allows a player play into a slot held by a contemporary adversary', () => {
+    // Ruaidrí (1116–1198) and Henry II (1133–1189) share 1151–1186.
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [RUAIDRI]);
+    expect(canPlaceFromHand(state, RUAIDRI, 1).legal).toBe(true);
+  });
+
+  it('allows a player play into an uncontested slot', () => {
+    const state = createInitialState({ drawDeck: [], startingHand: [ASENATH] });
+    expect(canPlaceFromHand(state, ASENATH, 2).legal).toBe(true);
+  });
+
+  it('leaves the slot-level ordering checks untouched on a contemporary slot', () => {
+    // Grace O'Malley (d. 1603) sits left of slot 1, so Ruaidrí (d. 1198) there
+    // would reverse the row. Henry II at slot 1 is contemporary with Ruaidrí,
+    // so the coexistence gate passes and the ordering rule still rejects.
+    const base = createInitialState({ drawDeck: [], startingHand: [RUAIDRI] });
+    const grace = shippedSpirit('grace-omalley');
+    const henry = shippedAdversary(HENRY_II);
+    const board = base.board.map((slot, index) => {
+      if (index === 0) {
+        return {
+          ...slot,
+          player: { spiritId: grace.id, eraId: grace.eraId, year: grace.dateRange.from },
+        };
+      }
+      if (index === 1) {
+        return { ...slot, adversary: { adversaryId: henry.id, eraId: henry.eraId } };
+      }
+      return slot;
+    });
+    const result = canPlaceFromHand({ ...base, board }, RUAIDRI, 1);
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toContain('later than');
+  });
+
+  it('leaves the state untouched when the coexistence gate rejects', () => {
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [ASENATH]);
+    const before = structuredClone(state);
+    canPlaceFromHand(state, ASENATH, 1);
+    expect(state).toEqual(before);
+  });
+
+  it('reads each figure\'s own dates when a spirit and an adversary share an id', () => {
+    // `james-butler-ormond` is both a 14th-century spirit (the 3rd Earl,
+    // d. 1405) and a 17th-century adversary (the 1st Duke, d. 1688). Daibhidh
+    // Ó Bruadair (b. 1625, d. 1698) and the **1st Duke** could have met
+    // (adult windows overlap 1643–1680), so the slot is legal even though the
+    // 3rd Earl's dates do not overlap. An id-indexed lookup would have read
+    // the spirit first and wrongly rejected the play.
+    const ORMOND = 'james-butler-ormond';
+    const OBRIADAIR = 'daibhidh-o-bruadair';
+    const state = stateWithShippedAdversaryAt(1, ORMOND, [OBRIADAIR]);
+    expect(canPlaceFromHand(state, OBRIADAIR, 1).legal).toBe(true);
+  });
+});
+
+describe('TheRisingRules — BoardCard birth year (AC3)', () => {
+  it('carries the figure birth year from the shipped date range', () => {
+    const ruaidri = shippedSpirit(RUAIDRI);
+    const henry = shippedAdversary(HENRY_II);
+    expect(figureToBoardCard(ruaidri, 'player', 0)).toMatchObject({
+      cardId: RUAIDRI,
+      birthYear: ruaidri.dateRange.from,
+      deathYear: ruaidri.dateRange.to,
+      strength: ruaidri.strength,
+    });
+    expect(figureToBoardCard(henry, 'adversary', 0)).toMatchObject({
+      cardId: HENRY_II,
+      birthYear: henry.dateRange.from,
+      deathYear: henry.dateRange.to,
+      strength: henry.strength,
+    });
+  });
+
+  it('keeps the birth year strictly before the death year for every shipped figure', () => {
+    for (const figure of [...SHIPPED_ROSTER.spirits, ...SHIPPED_ADVERSARIES]) {
+      const card = figureToBoardCard(figure, 'player', 0);
+      expect(card.birthYear).toBe(figure.dateRange.from);
+      expect(card.birthYear).toBeLessThan(card.deathYear);
+    }
+  });
+});
+
+/**
+ * A full board (both sides in every slot) whose slot 0 holds a provably
+ * non-coexisting pair and whose remaining slots hold contemporary pairs.
+ */
+function voidBoard(): LoopBoard {
+  const pairs: ReadonlyArray<readonly [string, string]> = [
+    [ASENATH, HENRY_II],                     // void: 1792–1855 vs 1133–1189
+    [RUAIDRI, 'strongbow'],                  // 1134–1186 vs 1148–1176
+    ['diarmait-mac-murchada', 'raymond-fitzgerald'], // 1128–1171 vs 1158–1185
+    ['cathal-crobhdearg', 'king-john'],      // 1171–1223 vs 1184–1216
+    ['john-de-courcy', 'william-de-burgh'],  // 1168–1219 vs 1178–1206
+  ];
+  const cards: BoardCard[] = [];
+  pairs.forEach(([spiritId, adversaryId], slotIndex) => {
+    cards.push(figureToBoardCard(shippedSpirit(spiritId), 'player', slotIndex));
+    cards.push(figureToBoardCard(shippedAdversary(adversaryId), 'adversary', slotIndex));
+  });
+  return { cards };
+}
+
+describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () => {
+  it('resolves the impossible slot as void: no battle, no VP, no removal', () => {
+    const resolution = resolveBoardFaceOffs(voidBoard());
+    // Slot 0 holds both cards but is never fought.
+    expect(resolution.faceOffs.map((faceOff) => faceOff.slotIndex)).toEqual([1, 2, 3, 4]);
+    expect(resolution.faceOffs.some((faceOff) => faceOff.playerId === ASENATH)).toBe(false);
+    expect(resolution.faceOffs.some((faceOff) => faceOff.adversaryId === HENRY_II)).toBe(false);
+    // Neither side scores the void slot...
+    expect(resolution.playerVpGained).toBe(
+      resolution.faceOffs.reduce((sum, faceOff) => sum + faceOff.playerVp, 0),
+    );
+    expect(resolution.adversaryVpGained).toBe(
+      resolution.faceOffs.reduce((sum, faceOff) => sum + faceOff.adversaryVp, 0),
+    );
+    // ...and neither card is removed from the board.
+    expect(resolution.removedCardIds).not.toContain(ASENATH);
+    expect(resolution.removedCardIds).not.toContain(HENRY_II);
+    expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(
+      expect.arrayContaining([ASENATH, HENRY_II]),
+    );
+    // The void slot never feeds the death-date clock's winning death years.
+    expect(resolution.winningDeathYears).not.toContain(1855);
+    expect(resolution.winningDeathYears).not.toContain(1189);
+    expect(resolution.voidedSlots).toEqual([0]);
+  });
+
+  it('still resolves a contemporary slot on the same board normally', () => {
+    const resolution = resolveBoardFaceOffs(voidBoard());
+    const contemporary = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 1);
+    expect(contemporary).toBeDefined();
+    expect(contemporary?.playerId).toBe(RUAIDRI);
+    expect(contemporary?.adversaryId).toBe('strongbow');
+    // Ruaidrí (strength 3) outmatches Strongbow (2) with no chronological
+    // bonus on either side, so the player takes the slot and its VP.
+    expect(contemporary?.winner).toBe('player');
+    expect(contemporary?.playerVp).toBe(shippedAdversary('strongbow').strength);
+  });
+
+  it('is deterministic and does not mutate the board', () => {
+    const fixture = voidBoard();
+    const before = structuredClone(fixture);
+    expect(resolveBoardFaceOffs(fixture)).toEqual(resolveBoardFaceOffs(fixture));
+    expect(fixture).toEqual(before);
+  });
+
+  it('treats a pair whose lifespan cannot be proven impossible as contestable', () => {
+    // Hand-built fixture cards carry no birth year, so the void guard cannot
+    // prove impossibility: the legacy board resolves exactly as before.
+    const resolution = resolveBoardFaceOffs(board([
+      boardCard('p0', 'player', 0, 3, 1140),
+      boardCard('a0', 'adversary', 0, 2, 1210),
+    ]));
+    expect(resolution.faceOffs).toHaveLength(1);
+    expect(resolution.voidedSlots).toEqual([]);
+    expect(resolution.removedCardIds).toEqual(['a0']);
+  });
+});
+
+/** A player-side-full board (all five slots) with only two adversary cards. */
+function voidSideFullBoard(): LoopBoard {
+  const full = voidBoard();
+  return {
+    cards: full.cards.filter(
+      (card) => card.side === 'player' || card.slotIndex <= 1,
+    ),
+  };
+}
+
+describe('TheRisingRules — fill-triggered void resolution (AC4)', () => {
+  it('voids an impossible contested slot instead of auto-winning it', () => {
+    const resolution = resolveFillTriggeredBoard(voidSideFullBoard());
+    const voidSlot = resolution.slots[0];
+    expect(voidSlot).toMatchObject({
+      slotIndex: 0,
+      contested: true,
+      void: true,
+      winner: null,
+      loser: null,
+      loserCardId: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      winningDeathYear: null,
+    });
+    expect(resolution.voidedSlots).toEqual([0]);
+    // No VP and no removal for the impossible pair...
+    expect(resolution.removedCardIds).not.toContain(ASENATH);
+    expect(resolution.removedCardIds).not.toContain(HENRY_II);
+    expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(
+      expect.arrayContaining([ASENATH, HENRY_II]),
+    );
+    expect(resolution.winningDeathYears).not.toContain(1855);
+  });
+
+  it('resolves the contemporary contested slot and the unopposed slots normally', () => {
+    const resolution = resolveFillTriggeredBoard(voidSideFullBoard());
+    const contemporary = resolution.slots[1];
+    expect(contemporary).toMatchObject({ slotIndex: 1, contested: true, void: false });
+    expect(contemporary?.winner).toBe('player');
+    // Slots 2–4 hold a player card only: they auto-win for the player.
+    for (const slotIndex of [2, 3, 4]) {
+      expect(resolution.slots[slotIndex]).toMatchObject({
+        contested: false,
+        void: false,
+        winner: 'player',
+      });
+    }
+    expect(resolution.playerVpGained).toBe(
+      resolution.slots.reduce((sum, slot) => sum + slot.playerVp, 0),
+    );
+    expect(resolution.adversaryVpGained).toBe(
+      resolution.slots.reduce((sum, slot) => sum + slot.adversaryVp, 0),
+    );
   });
 });

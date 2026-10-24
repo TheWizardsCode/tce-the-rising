@@ -241,7 +241,14 @@ describe('The Rising — confirmed board resolution honest check (AC3)', () => {
  * plus the gate surface (`isResolutionSequencePlaying`, undo/redo).
  */
 describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
-  /** A board one play away from full: slots 0–3 hold both sides, slot 4 stands open for the player. */
+  /**
+   * A board one play away from full: slots 0–3 hold both sides, slot 4 stands
+   * open for the player. The final hand card is `cathal-crobhdearg`
+   * (d. 1224), which is ordered-legal to the right of the Ruaidrí row and
+   * **contemporaneous** with Henry II — their adult windows overlap
+   * 1171–1189 — so the final play may contest the slot under the coexistence
+   * rule (RISE-0MVLFQGU7002K8KY).
+   */
   function boardAwaitingFinalPlay(): BoardSlot[] {
     const slots: BoardSlot[] = [];
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
@@ -383,7 +390,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC1/AC4 — the final play holds the adversary turn, input and undo/redo until the release beat', () => {
     const harness = makeHarness(sessionState({
-      hand: ['thomas-davis'],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -426,7 +433,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC2 — a match-ending resolution defers the game-over modal until the final beat', () => {
     const harness = makeHarness(sessionState({
-      hand: ['thomas-davis'],
+      hand: ['cathal-crobhdearg'],
       // Both decks out: the resolution is match-ending (`isConfirmedGameOver`).
       drawDeck: [],
       adversaryDeck: [],
@@ -532,7 +539,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC4 — a redo of the compound resolution re-arms the gate and replays deterministically', () => {
     const harness = makeHarness(sessionState({
-      hand: ['thomas-davis'],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -570,7 +577,12 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
     y: 300,
   }));
 
-  /** A board one play away from full: slot 4 stands open for the player. */
+  /**
+   * The same shape as the scene-gating fixture, for the attack-beat harness:
+   * every slot is contested by a contemporaneous pair once the ordered-legal,
+   * contemporaneous `cathal-crobhdearg` fills slot 4
+   * (RISE-0MVLFQGU7002K8KY), so the resolution produces five face-offs.
+   */
   function boardAwaitingAttack(): BoardSlot[] {
     const slots: BoardSlot[] = [];
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
@@ -772,7 +784,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
 
   it('AC1 — schedules one attack beat per contested slot, in slot order, ending at each slot reveal', () => {
     const harness = makeAttackHarness(sessionState({
-      hand: ['thomas-davis'],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -830,12 +842,12 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
     const fillResolution: FillTriggeredResolution = {
       slots: [
         {
-          slotIndex: 0, contested: true, winner: 'player', loser: 'adversary',
+          slotIndex: 0, contested: true, void: false, winner: 'player', loser: 'adversary',
           loserCardId: 'a0', playerTotal: 5, adversaryTotal: 3, tie: false,
           playerVp: 2, adversaryVp: 0, winningDeathYear: 1200,
         },
         {
-          slotIndex: 1, contested: false, winner: 'player', loser: null,
+          slotIndex: 1, contested: false, void: false, winner: 'player', loser: null,
           loserCardId: null, playerTotal: null, adversaryTotal: null, tie: false,
           playerVp: 3, adversaryVp: 0, winningDeathYear: 1210,
         },
@@ -844,6 +856,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
       adversaryVpGained: 0,
       winningDeathYears: [1200, 1210],
       removedCardIds: ['a0'],
+      voidedSlots: [],
       swept: { cards: [] },
     };
 
@@ -872,7 +885,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
 
   it('AC11 — under reduced motion the attack plays before the face-off reveal sequence', () => {
     const harness = makeAttackHarness(sessionState({
-      hand: ['thomas-davis'],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -906,12 +919,12 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
     return {
       slots: [
         {
-          slotIndex: 0, contested: true, winner: 'player', loser: 'adversary',
+          slotIndex: 0, contested: true, void: false, winner: 'player', loser: 'adversary',
           loserCardId: 'henry-ii', playerTotal: 5, adversaryTotal: 3, tie: false,
           playerVp: 2, adversaryVp: 0, winningDeathYear: 1200,
         },
         {
-          slotIndex: 1, contested: false, winner: 'player', loser: null,
+          slotIndex: 1, contested: false, void: false, winner: 'player', loser: null,
           loserCardId: null, playerTotal: null, adversaryTotal: null, tie: false,
           playerVp: 3, adversaryVp: 0, winningDeathYear: 1210,
         },
@@ -920,6 +933,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
       adversaryVpGained: 0,
       winningDeathYears: [1200, 1210],
       removedCardIds: ['henry-ii'],
+      voidedSlots: [],
       swept: { cards: [] },
     };
   }
@@ -1088,7 +1102,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
 
   it('AC7 — the fight beats never release the gate: only the release beat does', () => {
     const harness = makeAttackHarness(sessionState({
-      hand: ['thomas-davis'],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],

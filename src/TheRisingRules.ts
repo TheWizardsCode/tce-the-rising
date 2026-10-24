@@ -85,9 +85,15 @@ export const FACE_OFF_VP_PER_STRENGTH = 1;
  * not already sit on the board, no player card may already occupy the slot,
  * **and** the placement must keep the player's occupied row in
  * **non-decreasing death-year order left → right** ({@link canPlaceInOrder}).
- * An adversary card never blocks or constrains a player placement — battles
+ * An adversary card never constrains the chronological ordering — battles
  * resolve at the end of the round (when a side fills its five slots or the
  * board is fully full), and the ordering rule never re-sorts existing cards.
+ *
+ * **Coexistence (RISE-0MVLFQGU7002K8KY).** A contested slot is legal only when
+ * the candidate and the adversary card already there could have been alive at
+ * the same time (`[birth + 18, min(birth + 70, death)]` adult windows
+ * intersecting — {@link mayContestFigures}). An uncontested slot stays legal
+ * for either side; the AI's win rule is **not** applied to the player.
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -116,6 +122,17 @@ export function canPlaceFromHand(
   }
   if (!isSlotFreeForPlayer(state.board, slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
+  }
+  const opposing = state.board[slotIndex]?.adversary ?? null;
+  if (opposing) {
+    const adversary = ADVERSARIES.find(
+      (candidate) => candidate.id === opposing.adversaryId,
+    );
+    if (adversary && !mayContestFigures(spirit, adversary)) {
+      return illegalAction(
+        describeCoexistenceRejection(spirit.name, adversary.name, slotIndex),
+      );
+    }
   }
   // Ordered placement: the death year must keep the player's occupied row
   // non-decreasing left → right (RISE-0MVLFNI8I004PK1B). Gaps and equal
@@ -538,10 +555,13 @@ export const CHRONOLOGICAL_BONUS = 1;
  */
 import {
   boardCardAt,
+  boardCardsCoexist,
   boardSideAt,
   canPlaceInOrder,
+  describeCoexistenceRejection,
   describeOrderingViolations,
   figureToBoardCard,
+  mayContestFigures,
   findOrderingViolations,
   type BoardCard,
   type BoardSide,
@@ -550,10 +570,13 @@ import {
 
 export {
   boardCardAt,
+  boardCardsCoexist,
   boardSideAt,
   canPlaceInOrder,
+  describeCoexistenceRejection,
   describeOrderingViolations,
   figureToBoardCard,
+  mayContestFigures,
   findOrderingViolations,
   type BoardCard,
   type BoardSide,
@@ -737,6 +760,17 @@ export interface BoardFaceOffResolution {
   readonly playerVpGained: number;
   /** The adversary's total VP delta from all slots. */
   readonly adversaryVpGained: number;
+  /**
+   * The slots left **void** because the two cards could never have been alive
+   * at the same time (`BoardCard.birthYear` adult windows disjoint).
+   *
+   * A void slot has no battle, awards no victory points to either side and
+   * removes neither card — a defensive net for a legacy save or hand-built
+   * board that predates the symmetric coexistence rule
+   * (RISE-0MVLFQGU7002K8KY). The slots still feed neither the winners nor the
+   * death-date clock's winning death years.
+   */
+  readonly voidedSlots: readonly number[];
   /** The board after removal of the losing cards. */
   readonly swept: LoopBoard;
 }
@@ -750,6 +784,13 @@ export interface BoardFaceOffResolution {
  * removed** from the board (`swept`). Produces an inspectable per-slot record
  * for both directions.
  *
+ * **Void slots (RISE-0MVLFQGU7002K8KY).** A contested slot whose two cards
+ * could not have been alive at the same time is left unresolved: no battle, no
+ * victory points either side, neither card removed (recorded in
+ * {@link BoardFaceOffResolution.voidedSlots}). This is a defensive net for a
+ * legacy save or hand-built board — the placement gates make such a pair
+ * unplayable in normal play.
+ *
  * Pure and deterministic; throws no assumptions about the caller's phase.
  */
 export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
@@ -757,6 +798,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
   const winners: BoardSide[] = [];
   const winningDeathYears: number[] = [];
   const removed: BoardCard[] = [];
+  const voidedSlots: number[] = [];
   let playerVpGained = 0;
   let adversaryVpGained = 0;
 
@@ -766,6 +808,11 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     if (!player || !adversary) {
       // Not a full board: leave this slot unresolved and move on (the caller
       // gates on isBoardFull in practice; this keeps the loop total).
+      continue;
+    }
+    if (!boardCardsCoexist(player, adversary)) {
+      // An impossible contest: void the slot — no battle, no VP, no removal.
+      voidedSlots.push(slot);
       continue;
     }
     const playerBonus = evaluateChronologicalBonus(board, 'player', slot);
@@ -813,6 +860,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     removedCardIds: removed.map((card) => card.cardId),
     playerVpGained,
     adversaryVpGained,
+    voidedSlots,
     swept: {
       cards: board.cards.filter((card) => !removedIds.has(card.cardId)),
     },
@@ -894,9 +942,15 @@ export interface FillTriggeredSlotOutcome {
   readonly slotIndex: number;
   /** Whether both sides occupied the slot (a real battle). */
   readonly contested: boolean;
-  /** The winning side, or `null` when the slot is empty on both sides. */
+  /**
+   * Whether the slot is **void**: both sides hold a card, but the two figures
+   * could never have been alive at the same time, so the slot is not fought
+   * (`winner`, `loser` and both totals are `null`, and no VP is awarded).
+   */
+  readonly void: boolean;
+  /** The winning side, or `null` when the slot is empty on both sides or void. */
   readonly winner: BoardSide | null;
-  /** The losing side, or `null` when the slot was unopposed or empty. */
+  /** The losing side, or `null` when the slot was unopposed, empty or void. */
   readonly loser: BoardSide | null;
   /** The removed (losing) card id, or `null` when nothing was removed. */
   readonly loserCardId: string | null;
@@ -939,6 +993,12 @@ export interface FillTriggeredResolution {
   readonly winningDeathYears: readonly number[];
   /** The ids of every removed card (contested losers only — auto-wins stay). */
   readonly removedCardIds: readonly string[];
+  /**
+   * The slots left void because the two cards could never have been alive at
+   * the same time — no battle, no VP, no removal (see
+   * {@link resolveBoardFaceOffs}).
+   */
+  readonly voidedSlots: readonly number[];
   /** The board after contested losers are removed (unopposed winners stay). */
   readonly swept: LoopBoard;
 }
@@ -954,7 +1014,8 @@ export interface FillTriggeredResolution {
  *   existing end-of-board pipeline — total strength (base + the +1
  *   chronological bonus), the higher total wins, a tie is a player win, the
  *   loser is removed, and the winner's side scores the loser's strength in VP
- *   ({@link resolveBoardFaceOffs}).
+ *   ({@link resolveBoardFaceOffs}). A pair that could not have been alive at
+ *   the same time is **void** instead (no battle, no VP, no removal).
  * - **Unopposed** (a card on only one side): an automatic win for that side —
  *   it scores the winning card's **own** strength in VP at
  *   {@link FACE_OFF_VP_PER_STRENGTH}, and the card counts as a winning card so
@@ -974,6 +1035,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
   );
   const slots: FillTriggeredSlotOutcome[] = [];
   const winningDeathYears: number[] = [];
+  const voidedSlots = new Set(contested.voidedSlots);
   let playerVpGained = contested.playerVpGained;
   let adversaryVpGained = contested.adversaryVpGained;
 
@@ -988,6 +1050,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: true,
+        void: false,
         winner: faceOff.winner,
         loser: faceOff.loser,
         loserCardId: faceOff.loserCardId,
@@ -1003,6 +1066,26 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       }
       continue;
     }
+    if (player && adversary) {
+      // Contested but void (the pair could not have coexisted): no battle, no
+      // VP either side, neither card removed.
+      voidedSlots.add(slot);
+      slots.push({
+        slotIndex: slot,
+        contested: true,
+        void: true,
+        winner: null,
+        loser: null,
+        loserCardId: null,
+        playerTotal: null,
+        adversaryTotal: null,
+        tie: false,
+        playerVp: 0,
+        adversaryVp: 0,
+        winningDeathYear: null,
+      });
+      continue;
+    }
     if (player) {
       // Player unopposed: an automatic win for the player scoring the card's
       // own strength.
@@ -1012,6 +1095,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: false,
+        void: false,
         winner: 'player',
         loser: null,
         loserCardId: null,
@@ -1031,6 +1115,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: false,
+        void: false,
         winner: 'adversary',
         loser: null,
         loserCardId: null,
@@ -1045,6 +1130,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: false,
+        void: false,
         winner: null,
         loser: null,
         loserCardId: null,
@@ -1064,6 +1150,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
     adversaryVpGained,
     winningDeathYears,
     removedCardIds: [...contested.removedCardIds],
+    voidedSlots: [...voidedSlots].sort((a, b) => a - b),
     swept: contested.swept,
   };
 }
