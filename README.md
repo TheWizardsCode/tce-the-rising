@@ -177,6 +177,39 @@ npm run preview
 The `./core` submodule is pinned to a specific engine commit; update it with
 `git submodule update --remote core` only as part of a deliberate engine bump.
 
+### Build-time gameplay configuration
+
+Two different concerns are configured at build time:
+
+| File | Decides |
+|------|---------|
+| `configs/game.json` | **Which** games a build composes (the single-game preset, read by the game-discovery plugin). |
+| Vite environment variables | **How** a game plays, when the choice must not change at runtime. |
+
+Gameplay switches that must be identical for every player of a build are Vite
+variables, baked into the bundle and read once at startup by a typed resolver
+in `src/`. They have no Settings Panel entry and no persisted user preference —
+changing one requires a new build:
+
+| Variable | Values | Default |
+|----------|--------|---------|
+| `VITE_RISING_PROGRESSION_MECHANIC` | `latestDeath`, `progressiveFaceOff` | `progressiveFaceOff` |
+
+`latestDeath` is the clock-driven loop described above; `progressiveFaceOff`
+resolves contested slots immediately and moves the timeline left (see
+`src/TheRisingProgression.ts` and the rules layer). Set the variable in the
+environment or in a `.env`/`.env.local` file before building or serving:
+
+```bash
+VITE_RISING_PROGRESSION_MECHANIC=latestDeath npm run build
+npm run dev     # .env.local is picked up by Vite in dev too
+```
+
+The variable is parsed by `src/TheRisingProgression.ts` only. An unset, blank
+or unrecognised value falls back to `progressiveFaceOff` and reports one
+diagnostic; parsing never throws, so a mis-typed build still runs the default
+mechanic.
+
 ## Project layout
 
 | Path | Purpose |
@@ -185,6 +218,7 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, strongest-first placement). |
+| `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands, both VP totals and the clock. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |

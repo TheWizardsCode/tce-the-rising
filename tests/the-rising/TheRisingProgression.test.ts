@@ -1,0 +1,262 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_PROGRESSION_MECHANIC,
+  PROGRESSION_MECHANIC_ENV_VAR,
+  PROGRESSION_MECHANICS,
+  type ProgressionMechanic,
+  getProgressionMechanic,
+  isProgressionMechanic,
+  parseProgressionMechanic,
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+/** Every resolution of an absent/blank/unparseable value falls back here. */
+const FALLBACK = DEFAULT_PROGRESSION_MECHANIC;
+
+afterEach(() => {
+  resetProgressionMechanicOverride();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+/**
+ * Re-import the module after `vi.resetModules()`, so a test observes a fresh
+ * read of the build configuration (Vite env) instead of the memoised value.
+ */
+async function freshModule(): Promise<typeof import('../../src/TheRisingProgression')> {
+  vi.resetModules();
+  return import('../../src/TheRisingProgression');
+}
+
+/** The two configured values, each resolving to itself. */
+const validRawInputs: ReadonlyArray<ProgressionMechanic> = [
+  'latestDeath',
+  'progressiveFaceOff',
+];
+
+/** Inputs that must never throw: all resolve to the default with a diagnostic. */
+const unparseableInputs: ReadonlyArray<unknown> = [
+  '',
+  '   ',
+  'LatestDeath',
+  'latest',
+  'progressive_face_off',
+  null,
+  42,
+  true,
+  ['latestDeath'],
+  { mechanic: 'latestDeath' },
+  Symbol('progression'),
+  () => 'latestDeath',
+];
+
+describe('TheRisingProgression — exposed contract (AC1)', () => {
+  it('exports both members of the mechanic union', () => {
+    expect(PROGRESSION_MECHANICS).toEqual([
+      'latestDeath',
+      'progressiveFaceOff',
+    ]);
+  });
+
+  it('defaults to progressiveFaceOff and honours the documented env var name', () => {
+    expect(FALLBACK).toBe('progressiveFaceOff');
+    expect(PROGRESSION_MECHANIC_ENV_VAR).toBe(
+      'VITE_RISING_PROGRESSION_MECHANIC',
+    );
+    expect(validRawInputs).toContain(FALLBACK);
+  });
+});
+
+describe('parseProgressionMechanic — valid values', () => {
+  it.each(validRawInputs)('resolves "%s" to itself as configured', (raw) => {
+    const resolution = parseProgressionMechanic(raw);
+
+    expect(resolution.mechanic).toBe(raw);
+    expect(resolution.source).toBe('configured');
+    expect(resolution.raw).toBe(raw);
+    expect(resolution.diagnostic).toBeNull();
+  });
+
+  it('accepts surrounding whitespace on a valid value', () => {
+    const resolution = parseProgressionMechanic('  progressiveFaceOff ');
+
+    expect(resolution.mechanic).toBe('progressiveFaceOff');
+    expect(resolution.source).toBe('configured');
+    expect(resolution.diagnostic).toBeNull();
+  });
+});
+
+describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
+  it('resolves an unset value to the default with a diagnostic, never throwing', () => {
+    const resolution = parseProgressionMechanic(undefined);
+
+    expect(resolution.mechanic).toBe(FALLBACK);
+    expect(resolution.source).toBe('unset');
+    expect(resolution.diagnostic).not.toBeNull();
+    expect(resolution.diagnostic).toContain(PROGRESSION_MECHANIC_ENV_VAR);
+  });
+
+  it('resolves blank input to the default with a diagnostic, never throwing', () => {
+    for (const raw of ['', '   ', '\t\n']) {
+      const resolution = parseProgressionMechanic(raw);
+
+      expect(resolution.mechanic).toBe(FALLBACK);
+      expect(resolution.source).toBe('empty');
+      expect(resolution.diagnostic).not.toBeNull();
+    }
+  });
+
+  it('resolves an unparseable string to the default, naming both valid values', () => {
+    const resolution = parseProgressionMechanic('oldest-death');
+
+    expect(resolution.mechanic).toBe(FALLBACK);
+    expect(resolution.source).toBe('invalid');
+    expect(resolution.raw).toBe('oldest-death');
+    expect(resolution.diagnostic).toContain('latestDeath');
+    expect(resolution.diagnostic).toContain('progressiveFaceOff');
+  });
+
+  it('never throws on unparseable or non-string inputs and always reports the default', () => {
+    for (const raw of unparseableInputs) {
+      let resolution: ReturnType<typeof parseProgressionMechanic>;
+      expect(() => {
+        resolution = parseProgressionMechanic(raw);
+      }).not.toThrow();
+
+      expect(resolution!.mechanic).toBe(FALLBACK);
+      expect(resolution!.diagnostic).not.toBeNull();
+    }
+  });
+
+  it('is pure: repeated calls with the same input give the same result', () => {
+    const first = parseProgressionMechanic('LatestDeath');
+    const second = parseProgressionMechanic('LatestDeath');
+
+    expect(second).toEqual(first);
+  });
+});
+
+describe('isProgressionMechanic — type guard', () => {
+  it('accepts exactly the two members of the union', () => {
+    expect(isProgressionMechanic('latestDeath')).toBe(true);
+    expect(isProgressionMechanic('progressiveFaceOff')).toBe(true);
+  });
+
+  it('rejects anything else, including the default for blank input', () => {
+    expect(isProgressionMechanic('')).toBe(false);
+    expect(isProgressionMechanic('LatestDeath')).toBe(false);
+    expect(isProgressionMechanic(undefined)).toBe(false);
+    expect(isProgressionMechanic(42)).toBe(false);
+  });
+});
+
+describe('getProgressionMechanic — build configuration (AC1, AC2)', () => {
+  it('reads the env var once and returns a configured value', async () => {
+    const mod = await freshModule();
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'latestDeath');
+
+    expect(mod.getProgressionMechanic()).toBe('latestDeath');
+    expect(mod.getProgressionMechanicResolution().source).toBe('configured');
+  });
+
+  it('falls back to the default when the env var is unset', async () => {
+    const mod = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, undefined);
+
+    expect(mod.getProgressionMechanic()).toBe(FALLBACK);
+    expect(mod.getProgressionMechanicResolution().source).toBe('unset');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('caches the build-config read: later env changes are not re-read', async () => {
+    const mod = await freshModule();
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'latestDeath');
+
+    expect(mod.getProgressionMechanic()).toBe('latestDeath');
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'progressiveFaceOff');
+    expect(mod.getProgressionMechanic()).toBe('latestDeath');
+  });
+});
+
+describe('progression mechanic diagnostics — reported once (AC4)', () => {
+  it('warns exactly once for an invalid build value', async () => {
+    const mod = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'bogus-mechanic');
+
+    mod.getProgressionMechanic();
+    mod.getProgressionMechanicResolution();
+    mod.getProgressionMechanic();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain(PROGRESSION_MECHANIC_ENV_VAR);
+  });
+
+  it('warns exactly once for an unset build value', async () => {
+    const mod = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, undefined);
+
+    mod.getProgressionMechanic();
+    mod.getProgressionMechanic();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('emits no diagnostic for a valid configured value', async () => {
+    const mod = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'progressiveFaceOff');
+
+    mod.getProgressionMechanic();
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('setProgressionMechanicOverride / resetProgressionMechanicOverride (AC3)', () => {
+  it('injects a mechanic without touching the build config', () => {
+    setProgressionMechanicOverride('latestDeath');
+
+    expect(getProgressionMechanic()).toBe('latestDeath');
+  });
+
+  it('lets the override win over a configured env value', async () => {
+    const mod = await freshModule();
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'progressiveFaceOff');
+
+    mod.setProgressionMechanicOverride('latestDeath');
+    expect(mod.getProgressionMechanic()).toBe('latestDeath');
+
+    mod.resetProgressionMechanicOverride();
+    expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
+  });
+
+  it('reset returns to the build-config value', () => {
+    setProgressionMechanicOverride('latestDeath');
+    expect(getProgressionMechanic()).toBe('latestDeath');
+
+    resetProgressionMechanicOverride();
+    expect(getProgressionMechanic()).toBe(FALLBACK);
+  });
+
+  it('passing null clears the override (alias of reset)', () => {
+    setProgressionMechanicOverride('latestDeath');
+    setProgressionMechanicOverride(null);
+
+    expect(getProgressionMechanic()).toBe(FALLBACK);
+  });
+
+  it('clears the override for a non-union value instead of corrupting the resolver', () => {
+    setProgressionMechanicOverride('latestDeath');
+    expect(getProgressionMechanic()).toBe('latestDeath');
+
+    // Cast through unknown to simulate an untyped runtime caller passing garbage.
+    setProgressionMechanicOverride('sneaky' as ProgressionMechanic);
+
+    expect(getProgressionMechanic()).toBe(FALLBACK);
+  });
+});
