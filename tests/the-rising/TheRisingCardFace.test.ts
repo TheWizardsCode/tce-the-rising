@@ -24,6 +24,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BADGE_CENTRE,
   BADGE_COLOURS,
+  CARD_FACE_SCALE_Y,
   BADGE_NUMERAL_COLOURS,
   BADGE_NUMERAL_FONT_SIZE,
   BADGE_RADIUS,
@@ -86,10 +87,10 @@ const BASE_CARD_WIDTH = 96;
 const BASE_CARD_HEIGHT = 130;
 
 describe('Card-face metrics — enlarged card geometry (AC1)', () => {
-  it('renders the face at the derived 114×154 optimum', () => {
+  it('renders the face at the producer-chosen 132×163 wider portrait size', () => {
     expect({ width: CARD_FACE_WIDTH, height: CARD_FACE_HEIGHT }).toEqual({
-      width: 114,
-      height: 154,
+      width: 132,
+      height: 163,
     });
   });
 
@@ -98,36 +99,35 @@ describe('Card-face metrics — enlarged card geometry (AC1)', () => {
     expect(CARD_FACE_HEIGHT / BASE_CARD_HEIGHT).toBeGreaterThanOrEqual(1.15);
   });
 
-  it('keeps the width:height ratio within 1% of 96:130 and the 140:190 portrait standard', () => {
+  it('uses the wider 132:163 portrait format chosen by the producer (2026-10-24)', () => {
+    // Option B: the card widens into the previously unused side margins while
+    // staying portrait. The 96:130 card ratio is deliberately replaced; the
+    // 140:190 requirement now applies to the portrait *art region* (asserted
+    // separately below), which stays undistorted inside the wider face.
     const ratio = CARD_FACE_WIDTH / CARD_FACE_HEIGHT;
-    expect(Math.abs(ratio - BASE_CARD_WIDTH / BASE_CARD_HEIGHT)).toBeLessThanOrEqual(
-      0.01 * (BASE_CARD_WIDTH / BASE_CARD_HEIGHT),
-    );
-    expect(Math.abs(ratio - PORTRAIT_ASPECT_RATIO)).toBeLessThanOrEqual(
-      0.01 * PORTRAIT_ASPECT_RATIO,
-    );
+    expect(ratio).toBeCloseTo(132 / 163, 6);
+    expect(CARD_FACE_HEIGHT).toBeGreaterThan(CARD_FACE_WIDTH);
+    expect(ratio).toBeGreaterThanOrEqual(0.7);
+    expect(ratio).toBeLessThanOrEqual(0.85);
   });
 });
 
 describe('Card-face metrics — proportional inner geometry (AC3)', () => {
-  it('keeps every region at the same fraction of the card width it held at 96×130', () => {
+  it('keeps the accent and text bands at the width fractions they held at 96×130', () => {
     const baseWidths: Readonly<Record<string, number>> = {
       'accent band': 86 / BASE_CARD_WIDTH,
-      art: 42 / BASE_CARD_WIDTH,
       name: 88 / BASE_CARD_WIDTH,
       dates: 88 / BASE_CARD_WIDTH,
       summary: 88 / BASE_CARD_WIDTH,
     };
     const baseOffsets: Readonly<Record<string, number>> = {
       'accent band': 5 / BASE_CARD_WIDTH,
-      art: 27 / BASE_CARD_WIDTH,
       name: 4 / BASE_CARD_WIDTH,
       dates: 4 / BASE_CARD_WIDTH,
       summary: 4 / BASE_CARD_WIDTH,
     };
-    const regions = [...TEXT_BANDS, { name: 'art', region: CARD_ART_REGION }];
 
-    for (const { name, region } of regions) {
+    for (const { name, region } of TEXT_BANDS) {
       expect(region.width / CARD_FACE_WIDTH, `${name} width fraction`).toBeCloseTo(
         baseWidths[name],
         9,
@@ -137,6 +137,23 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
         9,
       );
     }
+  });
+
+  it('scales the portrait by the vertical ratio and keeps it centred in the wider face', () => {
+    // Under the wider 132×163 format the art region cannot follow the
+    // horizontal ratio: it would grow past the vertical band between the
+    // accent band and the name band. It therefore scales by the vertical
+    // ratio (the face's binding dimension), stays centred and stays 140:190.
+    expect(CARD_ART_REGION.width).toBeCloseTo(42 * CARD_FACE_SCALE_Y, 9);
+    expect(CARD_ART_REGION.height).toBeCloseTo(57 * CARD_FACE_SCALE_Y, 9);
+    expect(CARD_ART_REGION.width / CARD_ART_REGION.height).toBeCloseTo(
+      PORTRAIT_ASPECT_RATIO,
+      9,
+    );
+    expect(CARD_ART_REGION.x + CARD_ART_REGION.width / 2).toBeCloseTo(
+      CARD_FACE_WIDTH / 2,
+      9,
+    );
   });
 
   it('keeps every region at the same fraction of the card height within 1%', () => {
@@ -168,7 +185,7 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
       dates: CARD_DATES_FONT_SIZE,
       summary: CARD_SUMMARY_FONT_SIZE,
       badge: BADGE_NUMERAL_FONT_SIZE,
-    }).toEqual({ name: 11, dates: 8, summary: 10, badge: 13 });
+    }).toEqual({ name: 12, dates: 10, summary: 11, badge: 15 });
 
     const scale = CARD_FACE_WIDTH / BASE_CARD_WIDTH;
     for (const [actual, base] of [
@@ -248,9 +265,11 @@ describe('Card-face metrics — card and region geometry (AC1)', () => {
       );
     }
     // The portrait is the largest single band and a substantial slice of the
-    // card. The exact share is bounded by the need to fit three text lines at
-    // the smallest supported card size without clipping.
-    expect(artArea / (CARD_FACE_WIDTH * CARD_FACE_HEIGHT)).toBeGreaterThanOrEqual(0.18);
+    // card. The share is bounded by the need to fit the three text bands below
+    // it at every supported card size; the wider 132×163 format trades a little
+    // of the portrait's share for 38% wider text bands and a still-dominant
+    // portrait (the wider horizontal ratio cannot apply to the art region).
+    expect(artArea / (CARD_FACE_WIDTH * CARD_FACE_HEIGHT)).toBeGreaterThanOrEqual(0.17);
   });
 });
 

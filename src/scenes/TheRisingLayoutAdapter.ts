@@ -16,11 +16,18 @@
  * Anchor accessors fall back to sensible viewport-relative defaults when a zone
  * or anchor is missing, so a partially-customised layout still renders.
  *
- * The shipped anchors are derived for the enlarged 114×154 card face
- * (RISE-0MVHAIMRX009TANS): the adversary hand, the shared board row and the
- * player hand stack inside the 655 px between the 9% HUD band and the bottom
- * of the 1280×720 viewport, while the board row uses its 858 px band (an
- * envelope of 620 px) to seat five slots with a 10 px gap.
+ * The shipped anchors are derived for the enlarged 132×163 card face
+ * (RISE-0MVHAIMRX009TANS, producer decision 2026-10-24): the adversary hand,
+ * the shared board row and the player hand stack inside the 669.6 px left below
+ * the 7% HUD band, with ~5 px inter-row gaps, while the board row seats five
+ * 132 px slots inside its widened band and every row stays centred on the
+ * viewport so the rows line up with one another.
+ *
+ * Why the bands are what they are: the card's three stacked rows need
+ * `H + 2H + H = 4H` plus the gaps, so the face is height-bound (163 px is the
+ * ceiling). The original 96:130 face caps out at 114×154 and used just 48% of
+ * the screen width; the wider 132×163 format spends the previously empty side
+ * margins instead (see `TheRisingCardFace`).
  *
  * The two draw decks share a single left-hand deck column
  * (RISE-0MVHAMUKD004NWQY): the player deck sits in the bottom-left corner,
@@ -87,17 +94,17 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.98, y: 0.05 },
   },
   adversaryDeck: {
-    center: { x: 0.06, y: 0.2 },
+    center: { x: 0.06, y: 0.1861 },
   },
   adversaryHand: {
-    left: { x: 0.04, y: 0.2 },
-    center: { x: 0.5, y: 0.2 },
-    right: { x: 0.96, y: 0.2 },
+    left: { x: 0.2265625, y: 0.1861 },
+    center: { x: 0.5, y: 0.1861 },
+    right: { x: 0.7734375, y: 0.1861 },
   },
   board: {
-    left: { x: 0.34765625, y: 0.54 },
-    center: { x: 0.58984375, y: 0.54 },
-    right: { x: 0.83203125, y: 0.54 },
+    left: { x: 0.2265625, y: 0.533 },
+    center: { x: 0.5, y: 0.533 },
+    right: { x: 0.7734375, y: 0.533 },
   },
   drawDeck: {
     left: { x: 0.02, y: 0.88 },
@@ -105,15 +112,15 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.1, y: 0.88 },
   },
   discard: {
-    center: { x: 0.18, y: 0.88 },
+    center: { x: 0.17, y: 0.88 },
   },
   hand: {
-    left: { x: 0.04, y: 0.88 },
+    left: { x: 0.2265625, y: 0.88 },
     center: { x: 0.5, y: 0.88 },
-    right: { x: 0.96, y: 0.88 },
+    right: { x: 0.7734375, y: 0.88 },
   },
   adversaryDiscard: {
-    center: { x: 0.18, y: 0.2 },
+    center: { x: 0.17, y: 0.1861 },
   },
 };
 

@@ -5,7 +5,7 @@
  * adversary card face. It is deliberately free of Phaser and of any scene
  * import so the layout can be asserted by fast unit tests: the renderer
  * consumes these constants, and the tests assert the properties that matter
- * (the enlarged 114×154 face, the art region's 140:190 portrait aspect ratio,
+ * (the enlarged 132×163 face, the art region's 140:190 portrait aspect ratio,
  * its containment inside the card, its non-overlap with the text bands, and
  * the strength badge's geometry and legible colour mapping).
  *
@@ -21,29 +21,36 @@
  * with the strength badge overlaid in the top-right corner.
  *
  * **Enlarged card size (RISE-0MVHAIMRX009TANS).** The face is rendered at
- * **114×154** logical pixels — the largest integer pair that keeps the original
- * 96:130 ratio within 1% and still fits the three stacked card rows (adversary
- * hand, the 2.1 × height shared-board stack and player hand) in the 655 px
- * between the 9% HUD band and the bottom of the canonical 1280×720 viewport.
- * The original design was 96×130; every metric below is declared at that base
- * size and scaled proportionally, so a future resize is a one-line change:
+ * **132×163** logical pixels — the wider portrait format chosen by the
+ * producer on 2026-10-24 (option B). The original 96:130 face caps out at
+ * 114×154: its three stacked rows (adversary hand, the 2 × height shared-board
+ * stack and player hand) fill the 655 px between the 9% HUD band and the
+ * bottom of the 1280×720 viewport, which left the screen's side margins — over
+ * half of every card row's width — unused. The wider card spends that space:
+ * ≈0.810 aspect (still portrait), rows still fit with a 7% HUD band and ~5 px
+ * inter-row gaps, and the name/dates/summary bands are 38% wider.
  *
- *   - horizontal metrics scale by `114 / 96` (1.1875);
- *   - vertical metrics scale by `154 / 130` (≈1.1846);
- *   - the portrait art region scales uniformly by the horizontal ratio so it
- *     keeps the canonical 140:190 portrait ratio *exactly* (49.875 × 67.6875)
- *     and stays centred on the card;
- *   - the four font sizes round to whole pixels: name **11**, dates **8**,
- *     summary **10**, badge numeral **13**.
+ * The original design was 96×130; every metric below is declared at that base
+ * size and scaled, so a future resize stays a small change:
+ *
+ *   - horizontal metrics scale by `132 / 96` (1.375);
+ *   - vertical metrics scale by `163 / 130` (≈1.2538);
+ *   - the portrait art region scales uniformly by the **vertical** ratio (the
+ *     face's binding dimension) so it keeps the canonical 140:190 portrait
+ *     ratio *exactly* (52.66 × 71.47) and stays centred in the wider face. The
+ *     horizontal ratio cannot apply to it: it would outgrow the vertical band
+ *     between the accent band and the name band;
+ *   - the four font sizes round to whole pixels: name **12**, dates **10**,
+ *     summary **11**, badge numeral **15**.
  *
  * @module src/scenes/TheRisingCardFace
  */
 
-/** Width of a rendered card face, in logical pixels (114 = 96 × 1.1875). */
-export const CARD_FACE_WIDTH = 114;
+/** Width of a rendered card face, in logical pixels (132 = 96 × 1.375). */
+export const CARD_FACE_WIDTH = 132;
 
-/** Height of a rendered card face, in logical pixels (154 ≈ 130 × 1.1846). */
-export const CARD_FACE_HEIGHT = 154;
+/** Height of a rendered card face, in logical pixels (163 ≈ 130 × 1.2538). */
+export const CARD_FACE_HEIGHT = 163;
 
 /**
  * The original card-face design size every inner metric is derived from.
@@ -54,10 +61,10 @@ export const CARD_FACE_HEIGHT = 154;
 const BASE_CARD_FACE_WIDTH = 96;
 const BASE_CARD_FACE_HEIGHT = 130;
 
-/** Horizontal scale applied to every inner card-face metric (1.1875). */
+/** Horizontal scale applied to every inner card-face metric (1.375). */
 export const CARD_FACE_SCALE_X = CARD_FACE_WIDTH / BASE_CARD_FACE_WIDTH;
 
-/** Vertical scale applied to every inner card-face metric (≈1.1846). */
+/** Vertical scale applied to every inner card-face metric (≈1.2538). */
 export const CARD_FACE_SCALE_Y = CARD_FACE_HEIGHT / BASE_CARD_FACE_HEIGHT;
 
 /** A rectangle in card-local, top-left-origin coordinates. */
@@ -110,16 +117,18 @@ export const CARD_ACCENT_REGION: CardFaceRegion = scaleRegion({
 /**
  * The dedicated portrait region — the dominant element of the face.
  *
- * At the 96×130 base it is 42 × 57 (exactly 140:190, i.e. 14:19 at 3×). It is
- * scaled uniformly by the horizontal ratio so the canonical portrait ratio is
- * preserved exactly, while its vertical position follows the card height. The
- * region sits fully inside the card, clear of the accent band above and the
- * text bands below.
+ * At the 96×130 base it is 42 × 57 (exactly 140:190, i.e. 14:19 at 3×). Under
+ * the wider 132×163 format it scales uniformly by the **vertical** ratio: the
+ * horizontal ratio would push it past the name band (the wider face has 37.5%
+ * more width but only 25.4% more height), so the portrait follows the face's
+ * binding dimension instead — keeping the 140:190 ratio exact while staying
+ * fully inside the card, clear of the accent band above and the text bands
+ * below, and centred horizontally.
  */
 const BASE_ART_WIDTH = 42;
 const BASE_ART_HEIGHT = 57;
-const SCALED_ART_WIDTH = BASE_ART_WIDTH * CARD_FACE_SCALE_X;
-const SCALED_ART_HEIGHT = BASE_ART_HEIGHT * CARD_FACE_SCALE_X;
+const SCALED_ART_WIDTH = BASE_ART_WIDTH * CARD_FACE_SCALE_Y;
+const SCALED_ART_HEIGHT = BASE_ART_HEIGHT * CARD_FACE_SCALE_Y;
 
 export const CARD_ART_REGION: CardFaceRegion = {
   x: (CARD_FACE_WIDTH - SCALED_ART_WIDTH) / 2,
@@ -172,11 +181,12 @@ export const BADGE_CENTRE = {
  * the card height.
  *
  * The player's card sits `+offset` and the adversary's `-offset`, so a slot's
- * two cards span `2 × (0.5 + 0.55) = 2.1 × card height` about the slot centre.
- * The layout tests use this to prove the shared board row fits between the two
- * hands (RISE-0MVHAIMRX009TANS AC2).
+ * two cards span `2 × (0.5 + 0.5) = 2 × card height` about the slot centre.
+ * At 0.5 the cards exactly touch: both faces stay fully readable while the
+ * stack spends no vertical space on an internal gap, which is what lets the
+ * widened 132×163 face fit between the two hands (RISE-0MVHAIMRX009TANS AC2).
  */
-export const CARD_BOARD_STACK_OFFSET_RATIO = 0.55;
+export const CARD_BOARD_STACK_OFFSET_RATIO = 0.5;
 
 /** A legal strength value shown on a card face. */
 export type StrengthValue = 1 | 2 | 3;

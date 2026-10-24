@@ -76,10 +76,12 @@ value stays legible at card size. The badge geometry and the value-to-colour
 mapping live in one pure module, `src/scenes/TheRisingCardFace.ts`
 (`BADGE_RADIUS`, `BADGE_CENTRE`, `BADGE_COLOURS`, `BADGE_NUMERAL_COLOURS`), and
 are shared by the spirit and adversary renderers — a strength value reads the
-same on either side of a face-off. The same module defines the 114×154 face
-(enlarged from the original 96×130 so the text is readable at a glance), its
-49.875 × 67.6875 portrait region (exactly 140:190) and the proportional
-name/dates/summary bands and fonts.
+same on either side of a face-off. The same module defines the 132×163 face
+(widened from the original 96×130, and then from the 114×154 ceiling of that
+format, so the text is readable at a glance and the card spends the screen's
+unused side margins), its 52.66 × 71.47 portrait region (exactly 140:190,
+scaled by the face's vertical ratio so it stays clear of the text bands) and
+the proportional name/dates/summary bands and fonts.
 
 ## Canonical layout (retired)
 

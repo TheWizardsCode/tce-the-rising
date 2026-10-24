@@ -619,8 +619,8 @@ describe('TheRisingScene smoke', () => {
       for (const sprite of row.sprites) {
         const bounds = sprite.getBounds();
         // The card really is the enlarged face, not a stale 96×130 sprite.
-        expect(bounds.width, `${row.name} card width`).toBeGreaterThanOrEqual(111);
-        expect(bounds.height, `${row.name} card height`).toBeGreaterThanOrEqual(150);
+        expect(bounds.width, `${row.name} card width`).toBeGreaterThanOrEqual(128);
+        expect(bounds.height, `${row.name} card height`).toBeGreaterThanOrEqual(158);
         expect(bounds.left, `${row.name} card clipped left`).toBeGreaterThanOrEqual(viewport.left);
         expect(bounds.right, `${row.name} card clipped right`).toBeLessThanOrEqual(
           viewport.right,

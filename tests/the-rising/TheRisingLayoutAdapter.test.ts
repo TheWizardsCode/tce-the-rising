@@ -331,6 +331,15 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
     ];
   }
 
+  it('fits the rows below a re-derived 7% HUD band whose text does not move', () => {
+    // The HUD band shrank so the enlarged rows fit; the HUD anchors (and so
+    // every HUD text item) stay on their original 5% centre line.
+    expect(hudBottom).toBeCloseTo(0.07 * VIEWPORT.height, 6);
+    expect(layout.hud.playerVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
+    expect(layout.hud.clock.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
+    expect(layout.hud.adversaryVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
+  });
+
   it('seats all three card rows between the HUD band and the viewport bottom', () => {
     for (const row of cardRows()) {
       expect(row.top, `${row.name} top clears the HUD`).toBeGreaterThanOrEqual(hudBottom);
@@ -338,6 +347,12 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
         VIEWPORT.height,
       );
     }
+
+    // The board row is exactly two card heights tall: both cards of a slot are
+    // fully visible and exactly touching, so no vertical space is spent on a
+    // gap inside the stack (the tightest stack that hides no content).
+    const boardRow = cardRows()[1];
+    expect(boardRow.bottom - boardRow.top).toBeCloseTo(2 * CARD_HEIGHT, 6);
   });
 
   it('leaves a clear vertical gap between adjacent card rows', () => {
@@ -399,12 +414,14 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     const playerDiscard = resolveDiscardAnchor('center', VIEWPORT);
     const adversaryDiscard = resolveAdversaryDiscardAnchor('center', VIEWPORT);
 
-    // The values come from the document's anchors, so they track a custom
-    // viewport rather than any hard-coded pixel constant.
-    expect(playerDiscard).toEqual({ x: 0.18 * VIEWPORT.width, y: 0.88 * VIEWPORT.height });
+    // Each pile sits to the right of its own draw deck, in the same row: the
+    // player pair at the bottom edge, the adversary pair at the top. The
+    // 0.17 column clears the widened hand row's first card (RISE-0MVHAIMRX009TANS
+    // widened the 96:130 face into the 132×163 format).
+    expect(playerDiscard).toEqual({ x: 0.17 * VIEWPORT.width, y: 0.88 * VIEWPORT.height });
     expect(adversaryDiscard).toEqual({
-      x: 0.18 * VIEWPORT.width,
-      y: 0.2 * VIEWPORT.height,
+      x: 0.17 * VIEWPORT.width,
+      y: 0.1861 * VIEWPORT.height,
     });
 
     // Each pile sits to the right of its own draw deck, in the same row: the
@@ -437,12 +454,12 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     const wide = { width: 1920, height: 1080 };
     const wideLayout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
     expect(wideLayout.discard.center).toEqual({
-      x: 0.18 * wide.width,
+      x: 0.17 * wide.width,
       y: 0.88 * wide.height,
     });
     expect(wideLayout.adversaryDiscard.center).toEqual({
-      x: 0.18 * wide.width,
-      y: 0.2 * wide.height,
+      x: 0.17 * wide.width,
+      y: 0.1861 * wide.height,
     });
   });
 
@@ -459,12 +476,12 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     const player = resolveAnchor('discard', 'center', VIEWPORT, stripped);
     const adversary = resolveAnchor('adversaryDiscard', 'center', VIEWPORT, stripped);
     expect(player).toEqual({
-      x: (0.18) * VIEWPORT.width,
-      y: (0.88) * VIEWPORT.height,
+      x: 0.17 * VIEWPORT.width,
+      y: 0.88 * VIEWPORT.height,
     });
     expect(adversary).toEqual({
-      x: (0.18) * VIEWPORT.width,
-      y: (0.2) * VIEWPORT.height,
+      x: 0.17 * VIEWPORT.width,
+      y: 0.1861 * VIEWPORT.height,
     });
 
     // The fallback bounds stay on screen and card-sized-or-larger.

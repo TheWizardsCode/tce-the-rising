@@ -235,8 +235,9 @@ game-specific notes:
   artwork cannot be fetched (headless tests, asset-less distributions). The
   deck counts are shown as bare numerals — there are no band captions.
 - **Card faces and strength badge** — spirit and adversary faces share one
-  114×154 px layout (the largest size that keeps the 96:130 aspect ratio and
-  still fits the three card rows on a 1280×720 screen), top to bottom: an era
+  132×163 px layout (the wider portrait format chosen by the producer in
+  2026-10-24: it spends the 1280×720 screen's previously empty side margins
+  and still fits the three stacked card rows), top to bottom: an era
   accent band, the portrait region, the name, the dates and the summary. Every
   inner region and font scales proportionally with the card (see
   `src/scenes/TheRisingCardFace.ts`). Strength is shown as a circular badge in
