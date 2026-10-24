@@ -736,6 +736,17 @@ describe('TheRisingContent — birth-year contract (AC3)', () => {
     }
   });
 
+  it('flags every circa-marked birth year as estimated', () => {
+    const circaMarked = figures.filter((figure) => figure.dateRange.label.startsWith('c. '));
+    expect(circaMarked.length).toBeGreaterThan(0);
+    for (const figure of circaMarked) {
+      expect(
+        figure.dateRange.birthEstimated,
+        `"${figure.id}" displays a circa-marked birth year and must be flagged as estimated`,
+      ).toBe(true);
+    }
+  });
+
   it('gives every shipped figure a non-empty adult window', () => {
     for (const figure of figures) {
       expect(adultWindow(figure.id), `"${figure.id}" must resolve`).not.toBeNull();
@@ -810,6 +821,24 @@ describe('TheRisingContent — birth-year validation (AC4)', () => {
     expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('label-birth-year-mismatch');
   });
 
+  it('rejects a circa-marked birth year that is not flagged as estimated', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: 1120, to: 1198, label: 'c. 1120–1198' };
+    const result = validateRoster(roster);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('label-birth-year-mismatch');
+  });
+
+  it('rejects a label that only shares a year prefix with the birth year', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: 1120, to: 1198, label: '11200–11980' };
+    const result = validateRoster(roster);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('label-birth-year-mismatch');
+  });
+
   it('accepts a valid adversary whose birth year precedes the timeline start', () => {
     const deck = mutableAdversaries();
     deck[0].dateRange = { from: 1133, to: 1189, label: 'c. 1133–1189', birthEstimated: true };
@@ -853,6 +882,14 @@ describe('TheRisingContent — birth-year validation (AC4)', () => {
   it('rejects an adversary estimated birth year that is not displayed circa-marked', () => {
     const deck = mutableAdversaries();
     deck[0].dateRange = { from: 1200, to: 1300, label: '1200–1300', birthEstimated: true };
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(adversaryCodesFor(result, deck[0].id)).toContain('label-birth-year-mismatch');
+  });
+
+  it('rejects an adversary circa-marked birth year that is not flagged as estimated', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1133, to: 1189, label: 'c. 1133–1189' };
     const result = validateAdversaries(deck, SPIRITS, SOURCES);
     expect(result.ok).toBe(false);
     expect(adversaryCodesFor(result, deck[0].id)).toContain('label-birth-year-mismatch');

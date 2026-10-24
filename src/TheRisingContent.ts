@@ -106,9 +106,13 @@ export interface DateRange {
   readonly label: string;
   /**
    * Whether {@link DateRange.from} is an estimate rather than a documented
-   * birth year. Optional and false by default for documented figures; an
-   * estimated birth year must also be displayed circa-marked (a `c. ` prefix)
-   * so the card never presents a guess as a record.
+   * birth year. Optional and false by default for documented figures.
+   *
+   * The flag and the display label must agree in both directions: an estimated
+   * birth year is always displayed circa-marked (a `c. ` prefix), and a
+   * circa-marked birth year is always an estimate, so the card never presents
+   * a guess as a record and never hedges a record as a guess. Validation
+   * enforces that agreement.
    */
   readonly birthEstimated?: boolean;
 }
@@ -554,7 +558,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Diarmait Mac Murchada',
     commonName: 'Dermot MacMurrough',
     eraId: 'norman-lordship',
-    dateRange: { from: 1110, to: 1171, label: 'c. 1110–1171' },
+    dateRange: { from: 1110, to: 1171, label: 'c. 1110–1171', birthEstimated: true },
     summary: 'King of Leinster whose appeal for foreign help began the Norman invasion.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -584,7 +588,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Ruaidrí Ua Conchobair',
     commonName: 'Rory O’Connor',
     eraId: 'norman-lordship',
-    dateRange: { from: 1116, to: 1198, label: 'c. 1116–1198' },
+    dateRange: { from: 1116, to: 1198, label: 'c. 1116–1198', birthEstimated: true },
     summary: 'Last effective High King of Ireland, who contested the Norman advance.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -614,7 +618,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Richard de Clare, Strongbow',
     commonName: 'Strongbow',
     eraId: 'norman-lordship',
-    dateRange: { from: 1130, to: 1176, label: 'c. 1130–1176' },
+    dateRange: { from: 1130, to: 1176, label: 'c. 1130–1176', birthEstimated: true },
     summary:
       'Earl of Pembroke whose 1170 landing won Leinster and opened the Norman lordship of Ireland.',
     primaryReference: { id: 'dib' },
@@ -645,7 +649,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Aoife Mac Murrough',
     commonName: 'Eva of Leinster',
     eraId: 'norman-lordship',
-    dateRange: { from: 1145, to: 1188, label: 'c. 1145–1188' },
+    dateRange: { from: 1145, to: 1188, label: 'c. 1145–1188', birthEstimated: true },
     summary: 'Daughter of Diarmait and wife of Strongbow, a bridge between Gaelic and Norman worlds.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -676,7 +680,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'John de Courcy',
     commonName: 'John de Courcy',
     eraId: 'norman-lordship',
-    dateRange: { from: 1150, to: 1219, label: 'c. 1150–1219' },
+    dateRange: { from: 1150, to: 1219, label: 'c. 1150–1219', birthEstimated: true },
     summary: 'Anglo-Norman knight who conquered Ulster in a surprise Christmas campaign.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -730,7 +734,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Hugh de Lacy, Earl of Ulster',
     commonName: 'Hugh de Lacy',
     eraId: 'norman-lordship',
-    dateRange: { from: 1176, to: 1243, label: 'c. 1176–1243' },
+    dateRange: { from: 1176, to: 1243, label: 'c. 1176–1243', birthEstimated: true },
     summary: 'Earl of Ulster who took the north from John de Courcy and built Carrickfergus to hold it.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -813,7 +817,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Art Mac Murrough Kavanagh',
     commonName: 'Art Mór Mac Murchadha',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1357, to: 1417, label: 'c. 1357–1417' },
+    dateRange: { from: 1357, to: 1417, label: 'c. 1357–1417', birthEstimated: true },
     summary: 'King of Leinster who led a powerful Gaelic recovery in the late fourteenth century.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -843,7 +847,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Gráinne Ní Mháille',
     commonName: 'Grace O’Malley / Granuaile',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1530, to: 1603, label: 'c. 1530–c. 1603' },
+    dateRange: { from: 1530, to: 1603, label: 'c. 1530–c. 1603', birthEstimated: true },
     summary: 'Sea-captain and chieftain of Connacht who met Elizabeth I.',
     primaryReference: { id: 'chambers-grace-omalley' },
     strength: 3,
@@ -873,7 +877,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Aodh Mór Ó Néill',
     commonName: 'Hugh O’Neill, 2nd Earl of Tyrone',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616' },
+    dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616', birthEstimated: true },
     summary: "The last great Gaelic lord to challenge Elizabeth's conquest of Ireland.",
     primaryReference: { id: 'morgan-tyrones-rebellion' },
     strength: 3,
@@ -904,7 +908,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Edward Bruce',
     commonName: 'Edward Bruce',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1280, to: 1318, label: 'c. 1280–1318' },
+    dateRange: { from: 1280, to: 1318, label: 'c. 1280–1318', birthEstimated: true },
     summary: 'Scottish prince crowned King of Ireland, who died at Faughart and took the kingship with him.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -931,7 +935,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'James Butler, 3rd Earl of Ormond',
     commonName: 'James Butler',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1359, to: 1405, label: 'c. 1359–1405' },
+    dateRange: { from: 1359, to: 1405, label: 'c. 1359–1405', birthEstimated: true },
     summary: 'Justiciar and earl of Ormond who held the south of the lordship against the Gaelic recovery.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -958,7 +962,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Gearóid Mór FitzGerald',
     commonName: 'Gerald the Great',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1456, to: 1513, label: 'c. 1456–1513' },
+    dateRange: { from: 1456, to: 1513, label: 'c. 1456–1513', birthEstimated: true },
     summary: 'Eighth Earl of Kildare, uncrowned king of Ireland in all but name, and lord deputy time after time.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -1012,7 +1016,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Sorley Boy MacDonnell',
     commonName: 'Sorley Boy MacDonnell',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1505, to: 1590, label: 'c. 1505–1590' },
+    dateRange: { from: 1505, to: 1590, label: 'c. 1505–1590', birthEstimated: true },
     summary: 'Gallowglass lord of the North Antrim route who held the crown at bay for forty years.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -1039,7 +1043,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Shane O\'Neill',
     commonName: 'Shane O\'Neill the Proud',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1530, to: 1567, label: 'c. 1530–1567' },
+    dateRange: { from: 1530, to: 1567, label: 'c. 1530–1567', birthEstimated: true },
     summary: 'The Proud O\'Neill, who claimed the crown of Ulster and fought queen, earls and Scots alike.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -1066,7 +1070,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Fiach McHugh O\'Byrne',
     commonName: 'Fiach O\'Byrne',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1534, to: 1597, label: 'c. 1534–1597' },
+    dateRange: { from: 1534, to: 1597, label: 'c. 1534–1597', birthEstimated: true },
     summary: 'Chief of the Wicklow O\'Byrnes, who routed the queen\'s army at Glenmalure.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -1152,7 +1156,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Eoghan Rua Ó Néill',
     commonName: 'Owen Roe O’Neill',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1585, to: 1649, label: 'c. 1585–1649' },
+    dateRange: { from: 1585, to: 1649, label: 'c. 1585–1649', birthEstimated: true },
     summary: 'Commander of the Confederate Ulster army during the wars of the 1640s.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -1182,7 +1186,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Pádraig Sáirséal',
     commonName: 'Patrick Sarsfield, 1st Earl of Lucan',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1655, to: 1693, label: 'c. 1655–1693' },
+    dateRange: { from: 1655, to: 1693, label: 'c. 1655–1693', birthEstimated: true },
     summary: 'Jacobite commander at Limerick during the Williamite war.',
     primaryReference: { id: 'simms-jacobite-ireland' },
     strength: 2,
@@ -1213,7 +1217,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Geoffrey Keating',
     commonName: 'Seathrún Céitinn',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1569, to: 1644, label: 'c. 1569–c. 1644' },
+    dateRange: { from: 1569, to: 1644, label: 'c. 1569–c. 1644', birthEstimated: true },
     summary: 'Priest and historian whose Foras Feasa ar Éirinn gave the Irish their history in their own tongue.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -1267,7 +1271,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Máire Rua O\'Brien, Lady Inchiquin',
     commonName: 'Máire Rua, Red Mary',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1615, to: 1686, label: 'c. 1615–1686' },
+    dateRange: { from: 1615, to: 1686, label: 'c. 1615–1686', birthEstimated: true },
     summary: 'Red-haired lady of Leamaneh, remembered for keeping her O\'Brien lands through the wars of Cromwell.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -1294,7 +1298,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Dubhaltach Mac Fhirbhisigh',
     commonName: 'Duald MacFirbis',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1628, to: 1671, label: 'c. 1628–1671' },
+    dateRange: { from: 1628, to: 1671, label: 'c. 1628–1671', birthEstimated: true },
     summary: 'Last of the hereditary historians of the west, who saved the genealogies of Ireland from the ruin of his age.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -1348,7 +1352,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Daibhidh Ó Bruadair',
     commonName: 'David O\'Bruadair',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1625, to: 1698, label: 'c. 1625–1698' },
+    dateRange: { from: 1625, to: 1698, label: 'c. 1625–1698', birthEstimated: true },
     summary: 'Jacobite poet who sang the ruin of the Gaelic order through the wars of the century.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -1495,7 +1499,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Aogán Ó Rathaille',
     commonName: 'Aodhagán Ó Rathaille',
     eraId: 'penal-united-irishmen',
-    dateRange: { from: 1670, to: 1728, label: 'c. 1670–1728' },
+    dateRange: { from: 1670, to: 1728, label: 'c. 1670–1728', birthEstimated: true },
     summary: 'Master of the aisling, whose visions of a waiting Ireland gave the penal age its saddest poetry.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -1549,7 +1553,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Eibhlín Dubh Ní Chonaill',
     commonName: 'Eileen O\'Connell',
     eraId: 'penal-united-irishmen',
-    dateRange: { from: 1743, to: 1800, label: 'c. 1743–1800' },
+    dateRange: { from: 1743, to: 1800, label: 'c. 1743–1800', birthEstimated: true },
     summary: 'Widow of Art Ó Laoghaire and poet of the great Caoineadh, greatest cry in the Irish tongue.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -1576,7 +1580,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Brian Merriman',
     commonName: 'Brian Merriman',
     eraId: 'penal-united-irishmen',
-    dateRange: { from: 1747, to: 1805, label: 'c. 1747–1805' },
+    dateRange: { from: 1747, to: 1805, label: 'c. 1747–1805', birthEstimated: true },
     summary: 'Clare poet whose Midnight Court judged the men of Ireland in the boldest verse of the age.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -2447,19 +2451,37 @@ function isNonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/** The circa marker a card's label carries in front of an estimated year. */
+const CIRCA_PREFIX = 'c. ';
+
 /**
- * Whether a card's display label opens with the figure's birth year, allowing
- * an optional `c. ` prefix. An estimated birth year must carry that prefix, so
- * a guess is never presented as a record.
+ * Whether `label` opens with `year` at `offset` as a whole number: the year's
+ * digits followed by a non-digit (or the end of the label), so a label such as
+ * `12000–13000` is not mistaken for one displaying the birth year 1200.
+ */
+function labelOpensWithYear(label: string, year: number, offset: number): boolean {
+  const digits = `${year}`;
+  return (
+    label.startsWith(digits, offset) && !/[0-9]/.test(label.charAt(offset + digits.length))
+  );
+}
+
+/**
+ * Whether a card's display label agrees with the figure's birth year: the
+ * label opens with the birth year, optionally behind a `c. ` circa marker, and
+ * that marker agrees with {@link DateRange.birthEstimated} in both directions —
+ * an estimated birth year is always displayed circa-marked, and a circa-marked
+ * birth year is always an estimate.
  */
 function labelShowsBirthYear(label: string, birthYear: number, estimated: boolean): boolean {
   if (!isNonEmpty(label)) {
     return false;
   }
-  if (label.startsWith(`c. ${birthYear}`)) {
-    return true;
+  const circaMarked = labelOpensWithYear(label, birthYear, CIRCA_PREFIX.length);
+  if (circaMarked !== estimated) {
+    return false;
   }
-  return !estimated && label.startsWith(`${birthYear}`);
+  return circaMarked || labelOpensWithYear(label, birthYear, 0);
 }
 
 /**
@@ -2467,8 +2489,10 @@ function labelShowsBirthYear(label: string, birthYear: number, estimated: boolea
  *
  * Enforces: unique spirit and era ids; non-empty names; a birth year strictly
  * before the death year with a non-empty adult window; a display label that
- * opens with the birth year (an optional `c. ` prefix, mandatory when the
- * birth year is estimated); spirits bound to a known era; at least
+ * opens with the birth year (an optional `c. ` prefix that must agree with
+ * {@link DateRange.birthEstimated} in both directions — mandatory for an
+ * estimated birth year, forbidden for a documented one); spirits bound to a
+ * known era; at least
  * {@link REQUIRED_SPIRITS_PER_ERA} spirits per era listed in non-decreasing
  * chronological order; at least {@link REQUIRED_TESTIMONIES_PER_SPIRIT}
  * testimonies per spirit, each with a question, an answer and a resolvable
@@ -2544,7 +2568,7 @@ export function validateRoster(
         pushError(
           errors,
           'label-birth-year-mismatch',
-          `Spirit "${spirit.id}" label "${spirit.dateRange.label}" does not open with its birth year ${from} (an optional \`c. \` prefix is allowed, and is required for an estimated birth year).`,
+          `Spirit "${spirit.id}" label "${spirit.dateRange.label}" does not open with its birth year ${from}, or its \`c. \` prefix disagrees with birthEstimated (the prefix is required for an estimated birth year and forbidden for a documented one).`,
           { spiritId: spirit.id },
         );
       }
@@ -2687,8 +2711,10 @@ function pushAdversaryError(
  *
  * Enforces: a non-empty deck of unique ids; non-empty names and summaries; a
  * birth year strictly before the death year with a non-empty adult window; a
- * display label that opens with the birth year (an optional `c. ` prefix,
- * mandatory when the birth year is estimated); a death year within
+ * display label that opens with the birth year (an optional `c. ` prefix that
+ * must agree with {@link DateRange.birthEstimated} in both directions —
+ * mandatory for an estimated birth year, forbidden for a documented one); a
+ * death year within
  * {@link TIMELINE_END_YEAR} (a birth year legitimately precedes the 1169
  * timeline start); adversaries bound to a known era; a resolvable primary
  * reference; a strength in
@@ -2767,7 +2793,7 @@ export function validateAdversaries(
         pushAdversaryError(
           errors,
           'label-birth-year-mismatch',
-          `Adversary "${adversary.id}" label "${adversary.dateRange.label}" does not open with its birth year ${from} (an optional \`c. \` prefix is allowed, and is required for an estimated birth year).`,
+          `Adversary "${adversary.id}" label "${adversary.dateRange.label}" does not open with its birth year ${from}, or its \`c. \` prefix disagrees with birthEstimated (the prefix is required for an estimated birth year and forbidden for a documented one).`,
           { adversaryId: adversary.id },
         );
       }
