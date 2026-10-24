@@ -11,14 +11,18 @@ You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
-(cap five), take a single **draw-or-play** action each turn, and a round ends
-as soon as one side fills all five of its timeline slots — the other side
-takes one final **placement-only grace turn**, then every slot resolves:
-contested slots in a **face-off**, a slot holding a single card as an
-automatic win for its side. The **Rising clock** advances towards the latest
-winning card's death date — never backwards, by **at most 300 years per
-board**, and **clamped at 1916**; the side with the most **victory points**
-when the clock reaches 1916 (or a deck runs out) wins.
+(cap five) and take a single **draw, play or discard** action each turn;
+placement is **ordered** — a card may only be played where its death year keeps
+that side's occupied slots in **non-decreasing order left → right** — and the
+**discard** action is the escape hatch when no card in hand can be placed in
+order. A round ends as soon as one side fills all five of its timeline slots —
+the other side takes one final **placement-only grace turn** (its single action
+is an ordered placement or a discard), then every slot resolves: contested
+slots in a **face-off**, a slot holding a single card as an automatic win for
+its side. The **Rising clock** advances towards the latest winning card's death
+date — never backwards, by **at most 300 years per board**, and **clamped at
+1916**; the side with the most **victory points** when the clock reaches 1916
+(or a deck runs out) wins.
 
 ## The game
 
@@ -35,13 +39,16 @@ Hanoverian and Victorian administrators, churchmen and informers who upheld
 the conquest — so every countered spirit faces the power that opposed it
 rather than a figure who fought alongside it. In play the adversary holds a
 hand under the same five-card cap, draws for free from its own seeded deck,
-and places by a documented deterministic policy. Its hand is **hidden
-information**: held cards render face-down (the shared card back) and are
-revealed only once played to the shared board. Dev builds add a session-only
-"Reveal AI Cards" entry to the Settings panel's Debug Tools section so the
-hand can be inspected while debugging; production builds omit it. It keeps
-the win-first rule (it never passes over a winning placement, and draws only
-while no placement can win and a draw is legal), and inside that rule it reads the five slots as a timeline running
+and places by a documented deterministic policy under the same
+**ordered-placement** rule. Its hand is **hidden information**: held cards
+render face-down (the shared card back) and are revealed only once played to
+the shared board. Dev builds add a session-only "Reveal AI Cards" entry to the
+Settings panel's Debug Tools section so the hand can be inspected while
+debugging; production builds omit it. It keeps the win-first rule (it never
+passes over a winning placement, draws only while no placement can win and a
+draw is legal, and **discards** its lowest-strength hand card only when no hand
+card has a legal ordered placement and no draw is legal), and inside that rule
+it reads the five slots as a timeline running
 from the current Rising Clock year to 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
 (so its +1 chronological bonus is not thrown away), and it treats blocking as a
@@ -52,33 +59,48 @@ constants that balance tooling can override without touching policy code.
 
 ### Core loop
 
-Each turn is a single decision — **draw** or **play**:
+Each turn is a single decision — **draw**, **play** or **discard**:
 
 1. **Draw** — click the **draw deck** to draw the front card into your hand for
    free. Drawing is gated only by the deck holding a card and your hand being
-   below the cap of five (a hand at five must play before it can draw again).
-2. **Play** — select a hand card and click (or drag it onto) **any free slot on
-   your side of the shared board**. Placement is free: play onto any of the five
-   slots that does not already hold a player card. Clicking the selected card
-   again **deselects** it (a legal no-op) and returns you to the draw action,
-   so you can change your mind mid-turn and draw instead of being forced to
-   play.
-3. **Adversary turn** — after your action settles, the adversary draws or plays
-   by its deterministic policy, obeying the same hand cap.
-4. **Side full** — a round ends as soon as **one side fills all five of its
+   below the cap of five (a hand at five must play or discard before it can
+   draw again).
+2. **Play** — select a hand card and click (or drag it onto) a **highlighted
+   slot on your side of the shared board**. Placement is **ordered**: a card may
+   only be played where its death year keeps your occupied slots in
+   **non-decreasing order left → right**. Empty slots (gaps) and equal death
+   years are allowed, the adversary's row never constrains your placement, and
+   existing cards are never re-sorted. A slot that would place the card out of
+   order is **not highlighted**, and a click or drop there is rejected with a
+   reason naming the card that blocks it. Clicking the selected card again
+   **deselects** it (a legal no-op) and returns you to the draw action, so you
+   can change your mind mid-turn.
+3. **Discard** — select a hand card and click your **discard pile** (beside your
+   deck), or drag the card onto it, to discard it. Discarding **consumes your
+   turn**: the card moves face-up to your discard pile, where it stays — it is
+   never reshuffled into the deck and never counts towards deck exhaustion — so
+   your next turn can draw normally, including after discarding from the hand
+   cap. The discard is the escape hatch when no card in hand can be placed in
+   order.
+4. **Adversary turn** — after your action settles, the adversary draws, plays or
+   discards by its deterministic policy, obeying the same hand cap and the same
+   ordered-placement rule; it discards only when no hand card has a legal
+   ordered placement and no draw is legal.
+5. **Side full** — a round ends as soon as **one side fills all five of its
    timeline slots** while the other side still has a free slot. The opponent
    takes one final **placement-only grace turn** — drawing is rejected during
-   it — and the board then resolves even though that side is not full. When the
-   same placement fills both sides, the round resolves directly with no grace
-   turn.
-5. **Board resolution** — each slot resolves: a **contested** slot's two cards
+   it, and its single final action is an ordered placement or a discard (a
+   grace discard ends the round exactly as a grace placement does) — and the
+   board then resolves even though that side is not full. When the same
+   placement fills both sides, the round resolves directly with no grace turn.
+6. **Board resolution** — each slot resolves: a **contested** slot's two cards
    compare **total strength** — base strength plus the **+1 chronological
    bonus** when a card sits in date order beside its same-side neighbours — the
    higher total wins (a tie is a player win), the winner's side **scores the
    loser's strength** in victory points, and the losing card is removed; a slot
    holding a card on **only one side** is an **automatic win** for that side,
    scoring the winning card's **own strength** in victory points.
-6. **Clock and sweep** — the **Rising clock** advances towards the latest winning
+7. **Clock and sweep** — the **Rising clock** advances towards the latest winning
    card's death date (never backwards), by **at most 300 years per board**
    (`CONFIRMED_CLOCK_MAX_STEP_YEARS`) and **clamped at 1916**
    (`RISING_FINAL_YEAR`), so a stored clock is never recorded after the end of
@@ -107,8 +129,9 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 ### Saving and resuming
 
 The game saves automatically after **every state-changing card action** —
-drawing, playing, an adversary play, a grace placement or a board resolution
-(face-offs and auto-wins), and undo/redo — to a single local save slot. Saves
+drawing, playing, discarding, an adversary play or discard, a grace placement
+or a board resolution (face-offs and auto-wins), and undo/redo — to a single
+local save slot. Saves
 are fire-and-forget: a storage failure never interrupts play, so closing the
 tab never loses your progress.
 
@@ -217,7 +240,7 @@ mechanic.
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
-| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, strongest-first placement). |
+| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, ordered placement and stuck-only discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands, both VP totals and the clock. |
 | `src/data/sources.json` | Machine-readable historical source citations. |

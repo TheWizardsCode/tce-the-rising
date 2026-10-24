@@ -8,8 +8,11 @@
  *   - **Draw** — free draw: clicking the draw deck moves the front card into
  *     the hand (no Memory, no conversation, no Insight — AC2).
  *   - **Hand → play** — clicking a hand card selects it, and clicking (or
- *     dragging onto) any free slot of the player's side of the **shared
- *     5-slot board** plays it there.
+ *     dragging onto) a **highlighted** slot of the player's side of the
+ *     **shared 5-slot board** plays it there. Highlights derive from the
+ *     ordered-placement legality, so a slot that would place the card out of
+ *     timeline order is never offered and a click or drop there is rejected
+ *     with the ordering reason.
  *   - **Discard** — clicking a selected hand card onto the player's discard
  *     zone (or dragging a hand card onto it) moves that card to the face-up
  *     discard pile (RISE-0MVLJDY46000S9I7 AC3): the escape hatch when ordered
@@ -588,16 +591,18 @@ export class TheRisingTurnController {
     return legalAction();
   }
 
-  // ── Shared-board play (free placement) ───────────────────
+  // ── Shared-board play (ordered placement) ────────────────
 
   /**
    * Play the selected hand card at a board slot.
    *
-   * Free placement: any board slot is legal unless a player card already
-   * occupies it. A legal play animates the card, resolves the board when it
-   * becomes full, and settles the player action (the clock holds until the
-   * adversary round closes or the board resolves); an illegal one shakes the
-   * card and leaves the board untouched.
+   * Ordered placement: the slot is legal only when it is empty and the
+   * card's death year keeps the player's occupied row non-decreasing left →
+   * right (RISE-0MVLFNI8I004PK1B), so the highlight path and this click path
+   * share one legality source. A legal play animates the card, resolves the
+   * board when it becomes full, and settles the player action (the clock holds
+   * until the adversary round closes or the board resolves); an illegal one
+   * shakes the card and leaves the board untouched.
    */
   handleBoardSlotClick(slotIndex: number): LegalityResult {
     const state = this.getState();

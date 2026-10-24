@@ -485,7 +485,38 @@ describe('The Rising — help content (AC6)', () => {
     )?.body ?? '';
     expect(controls).toMatch(/\[ Draw button \]/);
     expect(controls).toMatch(/for free/i);
-    expect(controls).toMatch(/free board slot/i);
+    expect(controls).toMatch(/shared board|board slot/i);
+  });
+
+  it('documents ordered placement, the discard escape and the grace-turn discard (RISE-0MVLJE04R001BR4G)', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n');
+    const lower = text.toLowerCase();
+
+    // Ordered placement: non-decreasing per side, gaps and equal years legal.
+    expect(lower).toMatch(/non-decreasing order left to right/);
+    expect(lower).toMatch(/empty slots/);
+    expect(lower).toMatch(/equal death years/);
+    // The highlight behaviour: an illegal slot is not offered and is rejected.
+    expect(lower).toMatch(/not highlighted/);
+    expect(lower).toMatch(/rejected with the reason/);
+    // No stale free-placement claim anywhere in the copy.
+    expect(lower).not.toMatch(/placement is free/);
+    expect(lower).not.toMatch(/free placement/);
+
+    // Discard: consumes the turn, face-up pile, never reshuffled, draw next turn.
+    expect(lower).toMatch(/discard pile/);
+    expect(lower).toMatch(/consumes your turn/);
+    expect(lower).toMatch(/face-up/);
+    expect(lower).toMatch(/never reshuffled/);
+    expect(lower).toMatch(/next turn can draw/);
+
+    // Grace turn: drawing rejected, action is a placement or a discard, and a
+    // grace discard ends the round.
+    expect(lower).toMatch(/grace turn/);
+    expect(lower).toMatch(/drawing is not allowed/);
+    expect(lower).toMatch(/grace discard ends the round/);
   });
 
   it('retires the Memory/conversation and canonical-bonus vocabulary', () => {

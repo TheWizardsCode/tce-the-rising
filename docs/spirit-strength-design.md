@@ -88,7 +88,9 @@ the proportional name/dates/summary bands and fonts.
 The canonical-layout machinery (`buildCanonicalLayout`, `canonicalSlotCount`,
 era-of-slot) and the +2/+1/+0 placement bonus tiers of the original design are
 **removed**. Under the confirmed shared 5-slot board there is no canonical
-position per spirit: placement is free, and at face-off a card compares its
+position per spirit: placement is **ordered** (a card may only be played where
+its death year keeps that side's occupied slots non-decreasing left → right,
+with gaps and equal death years allowed), and at face-off a card compares its
 base strength (the chronological +1 is evaluated per board against the board
 cards' death dates). An era restructure therefore no longer changes any rules
 behaviour — the era chapters remain an authored content grouping only.

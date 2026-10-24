@@ -642,6 +642,36 @@ describe('TheRisingScene smoke', () => {
       ).toBeGreaterThanOrEqual(extents[index - 1].bottom);
     }
   });
+
+  it('paints the rules copy into the in-game help panel — ordered placement and discard', async () => {
+    const scene = await bootScene();
+
+    // The help panel is built from `src/help-content.json` at scene create.
+    // Collect the text it actually rendered (the panel has no content getter)
+    // so this asserts the copy reaches the screen, not the JSON source.
+    type TextNode = { text?: unknown; list?: TextNode[] };
+    const collectText = (node: TextNode, out: string[]): string[] => {
+      if (typeof node.text === 'string') out.push(node.text);
+      for (const child of node.list ?? []) collectText(child, out);
+      return out;
+    };
+    const panel = (
+      scene as unknown as { helpPanel?: { getSceneChildren(): TextNode[] } }
+    ).helpPanel;
+    expect(panel).toBeTruthy();
+    const rendered = panel!
+      .getSceneChildren()
+      .flatMap((child) => collectText(child, []))
+      .join('\n');
+
+    // Ordered placement is stated, including the highlight behaviour...
+    expect(rendered).toContain('non-decreasing order left to right');
+    expect(rendered).toMatch(/not highlighted/i);
+    // ...and the discard escape hatch is stated.
+    expect(rendered).toMatch(/discard pile/i);
+    expect(rendered).toMatch(/consumes your turn/i);
+    expect(rendered).not.toMatch(/placement is free/i);
+  });
 });
 
 /** Collect the leaf display objects of a card-face container (recursing into groups). */

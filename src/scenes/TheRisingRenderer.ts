@@ -323,7 +323,7 @@ export class TheRisingRenderer {
    * Visible board-slot placeholders, in slot-index order.
    *
    * One card-sized outlined rectangle per shared-board slot, painted behind the
-   * two cards of each slot to advertise the free-placement targets.
+   * two cards of each slot to advertise the placement targets.
    */
   private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
   /**

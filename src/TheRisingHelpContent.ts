@@ -3,11 +3,15 @@
  *
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
- * {@link HelpSection} shape consumed by the in-game help panel. Dynamic values
- * (the clock years and the face-off victory-point constant) are interpolated
- * from the live rules constants so the help never drifts from the
- * implementation — the retired Memory/Insight values are gone with the
- * confirmed core loop (RISE-0MV75X0CS0059QL1).
+ * {@link HelpSection} shape consumed by the in-game help panel. The copy states
+ * the **ordered-placement** rule (non-decreasing death years per side, gaps and
+ * equal years allowed, illegal slots not highlighted) and the **discard**
+ * escape hatch (consumes the turn, face-up discard pile, draw again next turn,
+ * legal during the grace turn where it ends the round)
+ * (RISE-0MVLJE04R001BR4G). Dynamic values (the clock years and the face-off
+ * victory-point constant) are interpolated from the live rules constants so
+ * the help never drifts from the implementation — the retired Memory/Insight
+ * values are gone with the confirmed core loop (RISE-0MV75X0CS0059QL1).
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and

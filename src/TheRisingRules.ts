@@ -1,5 +1,5 @@
 /**
- * 1916: The Rising — free placement, placement bonuses, face-offs and
+ * 1916: The Rising — ordered placement, placement bonuses, face-offs and
  * win/loss.
  *
  * The rules layer is pure and renderer-free. It composes the pure board
@@ -13,6 +13,9 @@
  *    timelines and the Memory/Insight/conversation economy are retired by
  *    the confirmed core loop (RISE-0MV75X0CS0059QL1, AC2); the ordering
  *    rule gates new placements only — existing boards are never re-sorted.
+ *    When ordered placement leaves no legal slot the **discard** action is
+ *    the escape hatch (RISE-0MVLJDX0J0070QXV): it consumes the turn and the
+ *    side draws again on its next turn.
  * 2. **Face-offs** — battles are resolved at the **end of a round** via
  *    {@link resolveBoardFaceOffs} (a fully full board) or, when one side
  *    filled all five slots first, the fill-triggered
@@ -69,7 +72,7 @@ export const ERA_COMPLETION_BONUS = 0;
 /** Victory points the winning side scores per point of the loser's strength. */
 export const FACE_OFF_VP_PER_STRENGTH = 1;
 
-// ── Free-placement legality (confirmed core loop, AC2) ─────
+// ── Ordered-placement legality (RISE-0MVLFNI8I004PK1B) ─────
 
 /**
  * Whether `spirit` may be played from hand to board `slotIndex`.
