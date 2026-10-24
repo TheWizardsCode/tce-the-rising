@@ -1067,3 +1067,266 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
     swept: contested.swept,
   };
 }
+
+// ── Immediate face-off + slot-0 conveyor shift (progressiveFaceOff) ──
+//
+// Parent RISE-0MVLFZZDM006YXPI AC2/AC3. Under the **`progressiveFaceOff`**
+// progression mechanic a contested slot resolves the **moment** both sides
+// occupy it — there is no end-of-board resolution and no grace turn. This
+// additive section is the pure, renderer-free resolver the turn controller
+// drives; the incumbent `latestDeath` helpers above (`resolveFaceOff`,
+// `resolveBoardFaceOffs`, `resolveFillTriggeredBoard`) are untouched, so their
+// behaviour and tests are unchanged.
+//
+// Two rules compose here:
+//
+// 1. **Immediate face-off** — the just-completed placement's contested slot
+//    resolves with the existing arithmetic (base strength + the
+//    {@link evaluateChronologicalBonus} +1, higher total wins, a tie is a
+//    player win, the loser's card leaves, the winner scores the loser's
+//    strength in VP).
+// 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** the
+//    winner additionally scores its **own** card's strength (VP for both
+//    cards, intake Q6 A), **both** slot-0 cards are removed (intake Q7 A), and
+//    the remaining cards shift one slot towards the present (slot *n* → *n*−1,
+//    slot 4 empties). If the shift re-contests slot 0 the resolution cascades
+//    in the same call (intake Q9 A) until slot 0 is uncontested or empty.
+
+/** A just-completed placement that triggers immediate resolution. */
+export interface ImmediatePlacement {
+  /** The side that made the placement. */
+  readonly side: BoardSide;
+  /** The slot the card was placed into. */
+  readonly slotIndex: number;
+}
+
+/**
+ * One resolved step of an immediate resolution.
+ *
+ * Carries the face-off arithmetic (winner, totals, tie) plus the VP awarded,
+ * the cards removed and whether the timeline shifted — the ordered per-step
+ * record the turn controller animates and the transcript logs.
+ */
+export interface ImmediateFaceOffStep {
+  /** The slot that resolved this step. */
+  readonly slotIndex: number;
+  /** The player's spirit id in the battle. */
+  readonly playerId: string;
+  /** The adversary id in the battle. */
+  readonly adversaryId: string;
+  /** The player's base strength (before the chronological bonus). */
+  readonly playerStrength: number;
+  /** The adversary's base strength (before the chronological bonus). */
+  readonly adversaryStrength: number;
+  /** The player's chronological bonus (+1 / 0). */
+  readonly playerBonus: 0 | 1;
+  /** The adversary's chronological bonus (+1 / 0). */
+  readonly adversaryBonus: 0 | 1;
+  /** The player's total strength (base + bonus). */
+  readonly playerTotal: number;
+  /** The adversary's total strength (base + bonus). */
+  readonly adversaryTotal: number;
+  /** Whether the battle was a tie (a tie is a player win). */
+  readonly tie: boolean;
+  /** The winning side. */
+  readonly winner: BoardSide;
+  /** The losing side. */
+  readonly loser: BoardSide;
+  /** The removed losing card's id. */
+  readonly loserCardId: string;
+  /** Victory points the player gains this step (includes both-card VP at slot 0). */
+  readonly playerVp: number;
+  /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
+  readonly adversaryVp: number;
+  /** Whether the slot-0 both-card scoring rule applied (the winner scored its
+   * own card's strength as well). */
+  readonly bothCardVp: boolean;
+  /** Every card id removed from the board this step (both slot-0 cards on a
+   * slot-0 resolution, the losing card otherwise). */
+  readonly removedCardIds: readonly string[];
+  /** Whether the timeline shifted one slot left after this step. */
+  readonly shifted: boolean;
+}
+
+/**
+ * The outcome of resolving the immediate contests a placement formed.
+ *
+ * `board` is the resolved board (the input board itself when nothing
+ * resolved), `playerVpGained` / `adversaryVpGained` are the per-side VP deltas
+ * to add to the totals, and `steps` is the ordered list of per-step records —
+ * one per resolved face-off, in resolution order.
+ */
+export interface ImmediateFaceOffResolution {
+  /** The board after every step's removals and shifts. */
+  readonly board: LoopBoard;
+  /** The player's total VP delta from all steps. */
+  readonly playerVpGained: number;
+  /** The adversary's total VP delta from all steps. */
+  readonly adversaryVpGained: number;
+  /** The ordered per-step records (face-off, VP, removed cards, shift). */
+  readonly steps: readonly ImmediateFaceOffStep[];
+  /** How many slot-0 cascade steps ran (0 when the placement formed no
+   * slot-0 contest). */
+  readonly cascadeSteps: number;
+  /** Whether slot 0 ended the call uncontested or empty — i.e. the cascade
+   * terminated naturally within its {@link BOARD_SLOT_COUNT} bound. */
+  readonly cascadeTerminated: boolean;
+}
+
+/** Whether both sides hold a card in `slotIndex`. */
+function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
+  return (
+    boardCardAt(board, 'player', slotIndex) !== undefined
+    && boardCardAt(board, 'adversary', slotIndex) !== undefined
+  );
+}
+
+/**
+ * Resolve one contested slot and produce the step record plus the next board.
+ *
+ * Reuses {@link resolveBoardFaceOffs} for the arithmetic — the same totals,
+ * tie rule, winner, loser and loser-strength VP as the end-of-board pipeline —
+ * so the immediate path cannot drift from the `latestDeath` path. A slot-0
+ * resolution (`shiftTimeline`) adds the both-card own-strength VP, removes
+ * **both** cards and shifts the remaining timeline one slot left.
+ */
+function resolveImmediateSlot(
+  board: LoopBoard,
+  slotIndex: number,
+  shiftTimeline: boolean,
+): { step: ImmediateFaceOffStep; next: LoopBoard } | null {
+  const faceOff = resolveBoardFaceOffs(board).faceOffs.find(
+    (candidate) => candidate.slotIndex === slotIndex,
+  );
+  if (!faceOff) {
+    return null;
+  }
+
+  const removedCardIds = shiftTimeline
+    ? [faceOff.playerId, faceOff.adversaryId]
+    : [faceOff.loserCardId];
+  const removed = new Set(removedCardIds);
+
+  // Slot 0 scores the winner its **own** card's strength (base strength, not
+  // the bonus-inflated total) in addition to the loser's strength.
+  const ownStrengthVp =
+    shiftTimeline
+      ? (faceOff.winner === 'player' ? faceOff.playerStrength : faceOff.adversaryStrength)
+        * FACE_OFF_VP_PER_STRENGTH
+      : 0;
+  const playerVp = faceOff.playerVp + (faceOff.winner === 'player' ? ownStrengthVp : 0);
+  const adversaryVp =
+    faceOff.adversaryVp + (faceOff.winner === 'adversary' ? ownStrengthVp : 0);
+
+  const survivors = board.cards.filter((card) => !removed.has(card.cardId));
+  const next: LoopBoard = {
+    cards: shiftTimeline
+      ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - 1 }))
+      : survivors,
+  };
+
+  return {
+    step: {
+      slotIndex,
+      playerId: faceOff.playerId,
+      adversaryId: faceOff.adversaryId,
+      playerStrength: faceOff.playerStrength,
+      adversaryStrength: faceOff.adversaryStrength,
+      playerBonus: faceOff.playerBonus,
+      adversaryBonus: faceOff.adversaryBonus,
+      playerTotal: faceOff.playerTotal,
+      adversaryTotal: faceOff.adversaryTotal,
+      tie: faceOff.tie,
+      winner: faceOff.winner,
+      loser: faceOff.loser,
+      loserCardId: faceOff.loserCardId,
+      playerVp,
+      adversaryVp,
+      bothCardVp: shiftTimeline,
+      removedCardIds,
+      shifted: shiftTimeline,
+    },
+    next,
+  };
+}
+
+/**
+ * Resolve the immediate contests a just-completed placement formed
+ * (`progressiveFaceOff`, AC2/AC3/AC4).
+ *
+ * The `board` is the board **after** the placement was committed; `placement`
+ * names the side and slot it landed in. The function is pure and total:
+ *
+ * - A placement that forms no contest (the slot is not occupied by both sides)
+ *   resolves nothing and returns the input board unchanged.
+ * - A contested **non-zero** slot resolves immediately with the existing
+ *   face-off arithmetic; the loser's card leaves and the winner scores the
+ *   loser's strength. There is no shift. As in the end-of-board pipeline
+ *   (F6 AC2) a **tie** is a player win that removes the adversary card but
+ *   scores no loser-strength VP.
+ * - A contested **slot 0** additionally scores the winner its own card's
+ *   strength, removes **both** slot-0 cards and shifts every remaining card
+ *   one slot left (slot 4 empties). On a slot-0 tie the player wins and scores
+ *   only its own card's strength (no loser-strength VP, as above). The shift
+ *   can re-contest slot 0, which resolves again in the same call — a
+ *   **cascade**.
+ * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
+ *   drains two cards from slot 0, so at most five steps can run on a ten-card
+ *   board. `cascadeTerminated` reports whether slot 0 ended the call
+ *   uncontested or empty within that bound (it always does for a well-formed
+ *   board; the bound is the explicit termination guard).
+ *
+ * Deterministic: the same board and placement always give an identical result.
+ */
+export function resolveImmediateFaceOffs(
+  board: LoopBoard,
+  placement: ImmediatePlacement,
+): ImmediateFaceOffResolution {
+  const steps: ImmediateFaceOffStep[] = [];
+  let playerVpGained = 0;
+  let adversaryVpGained = 0;
+  let current = board;
+
+  const record = (step: ImmediateFaceOffStep, next: LoopBoard): void => {
+    steps.push(step);
+    playerVpGained += step.playerVp;
+    adversaryVpGained += step.adversaryVp;
+    current = next;
+  };
+
+  // A placement only ever forms the contest at its own slot. A contested
+  // **non-zero** slot resolves once: no both-card VP and no shift.
+  if (
+    isValidSlotIndex(placement.slotIndex)
+    && placement.slotIndex !== 0
+    && isContestedSlot(current, placement.slotIndex)
+  ) {
+    const resolved = resolveImmediateSlot(current, placement.slotIndex, false);
+    if (resolved) {
+      record(resolved.step, resolved.next);
+    }
+  }
+
+  // Slot 0 (formed by the placement or by a shift) resolves, shifts, and
+  // cascades until slot 0 is uncontested or empty. The bound is the explicit
+  // termination guard: each step removes two cards, so it can never be
+  // exceeded on a well-formed board.
+  let cascadeSteps = 0;
+  while (cascadeSteps < BOARD_SLOT_COUNT && isContestedSlot(current, 0)) {
+    const resolved = resolveImmediateSlot(current, 0, true);
+    if (!resolved) {
+      break;
+    }
+    record(resolved.step, resolved.next);
+    cascadeSteps += 1;
+  }
+
+  return {
+    board: current,
+    playerVpGained,
+    adversaryVpGained,
+    steps,
+    cascadeSteps,
+    cascadeTerminated: !isContestedSlot(current, 0),
+  };
+}

@@ -32,6 +32,7 @@ import {
   resolveBoardFaceOffs,
   resolveFaceOff,
   resolveFillTriggeredBoard,
+  resolveImmediateFaceOffs,
   type BoardCard,
   type BoardSide,
   type LoopBoard,
@@ -1131,5 +1132,262 @@ describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (
     }));
     const state = { ...base, board };
     expect(isTimelineComplete(state)).toBe(isTimelineComplete(state));
+  });
+});
+
+// ── Immediate face-off + slot-0 both-card VP (progressiveFaceOff, AC2/AC3) ──
+//
+// Parent RISE-0MVLFZZDM006YXPI AC2/AC3 (this item RISE-0MVM8COXM005KSX4): under
+// the `progressiveFaceOff` progression mechanic a contested slot resolves the
+// **moment** both sides occupy it. `resolveImmediateFaceOffs` takes a board
+// plus a just-completed placement, resolves the contest the placement formed,
+// scores slot 0 with the both-card rule (winner additionally scores its own
+// strength, both slot-0 cards leave, the timeline shifts n -> n-1 and slot 4
+// empties) and cascades until slot 0 is uncontested or empty. The existing
+// `latestDeath` helpers are untouched — their suites below are the regression
+// gate.
+
+describe('TheRisingRules — immediate contested placement (AC2)', () => {
+  it('resolves a contested slot the moment both sides occupy it', () => {
+    // Player places at slot 0 onto an adversary card: the winner clears the
+    // slot, scoring the loser strength (and its own at slot 0).
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+
+    expect(resolution.playerVpGained).toBe((1 + 3) * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0]!;
+    expect(step.slotIndex).toBe(0);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(step.loserCardId).toBe('a0');
+    expect(step.bothCardVp).toBe(true);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual([]);
+  });
+
+  it('applies the +1 chronological bonus to the slot totals', () => {
+    // Player at slot 0 has an in-order player neighbour at slot 1, so the
+    // +1 bonus applies; the adversary has no neighbour and no bonus. The
+    // bonus flips a 2-vs-2 tie into a player win.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('p1', 'player', 1, 2, 1200),
+      boardCard('a0', 'adversary', 0, 2, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.playerTotal).toBe(3); // 2 + 1
+    expect(step.adversaryTotal).toBe(2);
+    expect(step.tie).toBe(false);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+  });
+
+  it('treats a tie as a player win, removing the adversary card', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('a0', 'adversary', 0, 2, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('a non-zero tie is a player win with no loser-strength VP (existing tie rule)', () => {
+    // Slots 1 and 3 are empty, so neither side earns the +1 chronological
+    // bonus: 3 vs 3 is a genuine tie. The existing end-of-board arithmetic
+    // (F6 AC2) scores no loser-strength VP on a tie, but the loser's card
+    // still leaves and the winner's card stays.
+    const fixture = board([
+      boardCard('p2', 'player', 2, 3, 1100),
+      boardCard('a2', 'adversary', 2, 3, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect(step.bothCardVp).toBe(false);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p2']);
+  });
+
+  it('resolves a contested non-zero slot without shifting or own-strength scoring', () => {
+    const fixture = board([
+      boardCard('p2', 'player', 2, 3, 1100),
+      boardCard('a2', 'adversary', 2, 1, 1200),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+    const step = resolution.steps[0]!;
+    expect(step.slotIndex).toBe(2);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(step.bothCardVp).toBe(false);
+    expect(step.shifted).toBe(false);
+    expect(step.playerVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH); // loser strength only
+    // The winner card remains at slot 2; the loser card is removed.
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p2']);
+  });
+
+  it('scores the adversary when it wins, by loser strength', () => {
+    const fixture = board([
+      boardCard('p2', 'player', 2, 1, 1100),
+      boardCard('a2', 'adversary', 2, 3, 1200),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'adversary', slotIndex: 2 });
+    expect(resolution.adversaryVpGained).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['a2']);
+  });
+
+  it('returns no steps when the placement forms no contest', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.steps).toEqual([]);
+    expect(resolution.board).toBe(fixture);
+  });
+
+  it('is deterministic: the same board and placement give an identical result', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+    ]);
+    const first = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const second = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(second).toEqual(first);
+  });
+
+  it('never mutates its input board', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+    ]);
+    const before = JSON.parse(JSON.stringify(fixture));
+    resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(JSON.parse(JSON.stringify(fixture))).toEqual(before);
+  });
+});
+
+describe('TheRisingRules — slot-0 both-card VP and shift (AC3)', () => {
+  it('scores the winner its own strength as well, and both slot-0 cards leave', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000), // no player bonus for slot 0 (1000 < 1100)
+      boardCard('a2', 'adversary', 2, 2, 1400),
+      boardCard('p3', 'player', 3, 2, 1000),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.slotIndex).toBe(0);
+    expect(step.bothCardVp).toBe(true);
+    // Winner (player) scores the loser strength (1) plus its own strength (3).
+    expect(step.playerVp).toBe((1 + 3) * FACE_OFF_VP_PER_STRENGTH);
+    expect([...step.removedCardIds].sort()).toEqual(['a0', 'p0']);
+    expect(resolution.playerVpGained).toBe(4 * FACE_OFF_VP_PER_STRENGTH);
+
+    // Both slot-0 cards leave; remaining cards shift n -> n-1; slot 4 empties.
+    const byCardId = new Map(resolution.board.cards.map((card) => [card.cardId, card]));
+    expect(byCardId.get('p1')?.slotIndex).toBe(0);
+    expect(byCardId.get('a2')?.slotIndex).toBe(1);
+    expect(byCardId.get('p3')?.slotIndex).toBe(2);
+    expect(resolution.board.cards.some((card) => card.slotIndex === 4)).toBe(false);
+  });
+
+  it('scores the adversary both cards when it wins slot 0', () => {
+    const fixture = board([
+      boardCard('a0', 'adversary', 0, 3, 1200),
+      boardCard('p0', 'player', 0, 1, 1100),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(resolution.adversaryVpGained).toBe((1 + 3) * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('a slot-0 tie wins the player its own strength (loser strength is zero on a tie)', () => {
+    // Player 3 at slot 0 with no bonus (neighbour at 1 dies earlier) vs
+    // adversary 3 with no bonus: a genuine tie, a player win.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 3, 1300),
+      boardCard('p1', 'player', 1, 3, 1000), // earlier death: no player bonus
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.winner).toBe('player');
+    // Both-card VP: own strength 3; the loser's strength scores 0 on a tie.
+    expect(step.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+  });
+});
+
+describe('TheRisingRules — slot-0 cascade (AC4)', () => {
+  it('resolves a newly contested slot 0 formed by the shift within the same call', () => {
+    // Slot 0 resolves (player wins 3 v 1, both leave); the shift brings the
+    // slot-1 pair onto slot 0, which is contested again and resolves in the
+    // same call (second step). The cascade then leaves slot 0 empty.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+      boardCard('a1', 'adversary', 1, 1, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+
+    expect(resolution.steps).toHaveLength(2);
+    expect(resolution.steps.map((step) => step.slotIndex)).toEqual([0, 0]);
+    // Step 1: p0 (3) beats a0 (1) with both-card VP (1 + 3).
+    expect(resolution.steps[0]?.playerVp).toBe(4 * FACE_OFF_VP_PER_STRENGTH);
+    // Step 2: p1 (2) beats a1 (1) with both-card VP (1 + 2).
+    expect(resolution.steps[1]?.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVpGained).toBe(7 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('stops as soon as slot 0 is uncontested or empty', () => {
+    // Slot 0 resolves; the shift brings only a single player card onto slot 0
+    // (no adversary card), so the cascade stops after one step.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(resolution.steps).toHaveLength(1);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p1']);
+  });
+
+  it('is bounded by BOARD_SLOT_COUNT cascade steps and asserts termination', () => {
+    // A stacked board where every slot is contested: each step removes two
+    // slot-0 cards and shifts, which re-contests slot 0 each time. With five
+    // pairs the cascade runs exactly BOARD_SLOT_COUNT steps and empties the
+    // board — the termination guard is asserted and the bound is respected.
+    const cards: BoardCard[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      cards.push(boardCard(`p${slot}`, 'player', slot, 3, 1500 - slot * 100));
+      cards.push(boardCard(`a${slot}`, 'adversary', slot, 1, 1400 - slot * 100));
+    }
+    const resolution = resolveImmediateFaceOffs(board(cards), { side: 'player', slotIndex: 0 });
+    expect(resolution.cascadeSteps).toBeLessThanOrEqual(BOARD_SLOT_COUNT);
+    expect(resolution.steps).toHaveLength(BOARD_SLOT_COUNT);
+    expect(resolution.cascadeTerminated).toBe(true);
+    expect(resolution.board.cards).toEqual([]);
+    // Five slot-0 both-card wins: player scores 1 + 3 = 4 each time.
+    expect(resolution.playerVpGained).toBe(BOARD_SLOT_COUNT * 4 * FACE_OFF_VP_PER_STRENGTH);
   });
 });
