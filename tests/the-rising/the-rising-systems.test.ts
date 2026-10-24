@@ -20,6 +20,7 @@ import {
   BOARD_SLOT_COUNT,
   createInitialState,
   isRisingState,
+  transition,
   type RisingState,
 } from '../../src/TheRisingState';
 import { ROSTER, ADVERSARIES, type Adversary } from '../../src/TheRisingContent';
@@ -678,6 +679,69 @@ describe('The Rising — transcript vocabulary', () => {
       outcome: 'won',
       adversariesPlayed: 0,
     });
+  });
+});
+
+// ── Discard transcript event (RISE-0MVLJDX0J0070QXV) ────────
+//
+// The discard action is recorded in the same event union as the rest of the
+// turn vocabulary, keeps the side/card/turn (AC5) and is autosaved with the
+// transcript. The discard pile is a separate, face-up pile: it is never
+// reshuffled into the deck and never counts as deck exhaustion.
+
+describe('The Rising — discard transcript event (RISE-0MVLJDX0J0070QXV)', () => {
+  it('records the side, card id and turn of a discard in the event union (AC5)', () => {
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    recorder.recordDiscard(2, 'player', EARLIEST);
+    recorder.recordDiscard(3, 'adversary', 'henry-ii');
+
+    const events = recorder.getTranscript().events;
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ type: 'discard', turn: 2, side: 'player', cardId: EARLIEST });
+    expect(events[1]).toMatchObject({
+      type: 'discard',
+      turn: 3,
+      side: 'adversary',
+      cardId: 'henry-ii',
+    });
+  });
+
+  it('auto-saves a discard with the transcript (AC5)', () => {
+    const save = vi.fn((_gameType: string, _transcript: unknown) => Promise.resolve(null));
+    const store = { save } as unknown as TranscriptStore;
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    recorder.attachAutoSave(store);
+
+    recorder.recordDiscard(1, 'player', EARLIEST);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    const transcript = save.mock.calls[0][1] as {
+      events: ReadonlyArray<{ type: string; cardId?: string }>;
+    };
+    expect(transcript.events).toContainEqual(
+      expect.objectContaining({ type: 'discard', cardId: EARLIEST }),
+    );
+  });
+
+  it('AC1 — a discard pile is never reshuffled and is not counted as deck exhaustion', () => {
+    const state = sessionState({
+      hand: [EARLIEST],
+      drawDeck: [MIDDLE, LATEST],
+      adversaryDeck: ['henry-ii', 'strongbow'],
+    });
+    const discarded = transition(state, { type: 'discard-spirit', spiritId: EARLIEST }).state;
+
+    expect(discarded.playerDiscard).toEqual([EARLIEST]);
+    expect(discarded.drawDeck).toEqual(state.drawDeck);
+    expect(discarded.gameOver).toBe(false);
+    // Deck exhaustion reads the draw decks only — the discard pile never counts.
+    expect(
+      isConfirmedGameOver(
+        discarded.clock,
+        discarded.drawDeck.length,
+        discarded.adversaryDeck.length,
+      ),
+    ).toBe(false);
   });
 });
 

@@ -24,6 +24,7 @@ import {
   playerAtSlot,
   serializeRisingState,
   transition,
+  type RisingPhase,
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
@@ -186,11 +187,12 @@ describe('TheRisingState — v4 free draw (AC1/AC2)', () => {
 });
 
 describe('TheRisingState — v4 phase state machine (AC3)', () => {
-  it('lists the confirmed phases: idle, draw, place, grace, board-resolution, game-over', () => {
+  it('lists the confirmed phases: idle, draw, place, discard, grace, board-resolution, game-over', () => {
     expect(RISING_PHASES).toEqual([
       'idle',
       'draw',
       'place',
+      'discard',
       'grace',
       'board-resolution',
       'game-over',
@@ -869,5 +871,281 @@ describe('TheRisingState — grace purity and serialisation (AC5/AC7)', () => {
     };
     expect(isRisingState(preGrace)).toBe(true);
     expect(deserializeRisingState(serializeRisingState(preGrace)).phase).toBe('place');
+  });
+});
+
+// ── Discard action: state, events and persistence (RISE-0MVLJDX0J0070QXV) ──
+//
+// The escape hatch for ordered placement: a side may discard one hand card at
+// any time (`idle`, `place` and `grace`). Discarding consumes the turn, moves
+// the chosen card to that side's face-up discard pile — never reshuffled back
+// into the deck, and never counted as deck exhaustion (which reads `drawDeck` /
+// `adversaryDeck` only) — and the side draws normally on its next turn.
+
+/** A fresh `idle` state holding exactly `hand`, with an optional draw deck. */
+function handState(hand: string[], deck: string[] = []): RisingState {
+  // `createInitialState` slices an explicit deck by the starting hand length,
+  // so the deck is overridden after construction to keep both exact.
+  return {
+    ...createInitialState({ startingHand: hand, drawDeck: [] }),
+    drawDeck: deck,
+  };
+}
+
+describe('TheRisingState — discard action (AC1/AC2)', () => {
+  it('initialises both face-up discard piles empty and exposes the discard phase (AC1)', () => {
+    const state = createInitialState({ seed: 'discard-init' });
+    expect(state.playerDiscard).toEqual([]);
+    expect(state.adversaryDiscard).toEqual([]);
+    expect(RISING_PHASES).toContain('discard');
+    expect(isRisingPhase('discard')).toBe(true);
+  });
+
+  it('moves a chosen player hand card to the player discard pile and enters the discard phase (AC2)', () => {
+    const state = handState(['spirit-a', 'spirit-b'], ['spirit-c']);
+    const discarded = transition(state, { type: 'discard-spirit', spiritId: 'spirit-a' });
+
+    expect(discarded.result.legal).toBe(true);
+    expect(discarded.state.phase).toBe('discard');
+    expect(discarded.state.hand).toEqual(['spirit-b']);
+    expect(discarded.state.playerDiscard).toEqual(['spirit-a']);
+    expect(discarded.state.adversaryDiscard).toEqual([]);
+    // A discard touches neither the board nor the deck, and never reshuffles.
+    expect(discarded.state.board).toEqual(state.board);
+    expect(discarded.state.drawDeck).toEqual(['spirit-c']);
+    expect(discarded.state.clock).toBe(state.clock);
+  });
+
+  it('moves a chosen adversary hand card to the adversary discard pile (AC2)', () => {
+    const state: RisingState = {
+      ...createInitialState({
+        adversaryHand: ['adv-a', 'adv-b'],
+        adversaryDeck: [],
+        drawDeck: [],
+      }),
+      adversaryDeck: ['adv-c'],
+    };
+    const discarded = transition(state, { type: 'adversary-discard', adversaryId: 'adv-a' });
+
+    expect(discarded.result.legal).toBe(true);
+    expect(discarded.state.phase).toBe('discard');
+    expect(discarded.state.adversaryHand).toEqual(['adv-b']);
+    expect(discarded.state.adversaryDiscard).toEqual(['adv-a']);
+    expect(discarded.state.adversaryDeck).toEqual(['adv-c']);
+    expect(discarded.state.playerDiscard).toEqual([]);
+    expect(discarded.state.board).toEqual(state.board);
+  });
+
+  it('is available in the idle and place phases (AC2)', () => {
+    const idle = handState(['one']);
+    expect(transition(idle, { type: 'discard-spirit', spiritId: 'one' }).result.legal).toBe(true);
+
+    const place: RisingState = { ...idle, phase: 'place' };
+    expect(transition(place, { type: 'discard-spirit', spiritId: 'one' }).result.legal).toBe(true);
+    expect(transition(place, { type: 'adversary-discard', adversaryId: 'adv' }).result.legal).toBe(
+      false,
+    );
+    expect(
+      transition(
+        { ...place, adversaryHand: ['adv'] },
+        { type: 'adversary-discard', adversaryId: 'adv' },
+      ).result.legal,
+    ).toBe(true);
+  });
+
+  it('discards during the grace turn and the round then resolves (AC2)', () => {
+    // The adversary fills its side first → the player's single grace turn.
+    const playerGrace = transition(nearFullBoard(), {
+      type: 'adversary-play',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: { adversaryId: 'a4', eraId: 'era' },
+    }).state;
+    expect(playerGrace.phase).toBe('grace');
+
+    const playerDiscard = transition(playerGrace, { type: 'discard-spirit', spiritId: 'p4' });
+    expect(playerDiscard.result.legal).toBe(true);
+    expect(playerDiscard.state.phase).toBe('board-resolution');
+    expect(playerDiscard.state.playerDiscard).toEqual(['p4']);
+
+    // The player fills its side first → the adversary's single grace turn.
+    const adversaryGrace = transition(nearFullBoard(), {
+      type: 'place-spirit',
+      slotIndex: BOARD_SLOT_COUNT - 1,
+      placement: placement('p4', 1300),
+    }).state;
+    expect(adversaryGrace.phase).toBe('grace');
+
+    const adversaryDiscard = transition(adversaryGrace, {
+      type: 'adversary-discard',
+      adversaryId: 'a4',
+    });
+    expect(adversaryDiscard.result.legal).toBe(true);
+    expect(adversaryDiscard.state.phase).toBe('board-resolution');
+    expect(adversaryDiscard.state.adversaryDiscard).toEqual(['a4']);
+  });
+
+  it('rejects a discard from draw, board-resolution and game-over with a readable reason (AC2)', () => {
+    const base = handState(['card']);
+    const rejected: ReadonlyArray<{ phase: RisingPhase; pattern: RegExp }> = [
+      { phase: 'draw', pattern: /Cannot discard while in phase "draw"/ },
+      { phase: 'board-resolution', pattern: /Cannot discard while in phase "board-resolution"/ },
+      { phase: 'game-over', pattern: /game is over/i },
+    ];
+    const events = [
+      { type: 'discard-spirit', spiritId: 'card' },
+      { type: 'adversary-discard', adversaryId: 'adv' },
+    ] as const;
+
+    for (const { phase, pattern } of rejected) {
+      const state: RisingState = { ...base, phase };
+      for (const event of events) {
+        const rejectedTransition = transition(state, event);
+        expect(rejectedTransition.result.legal).toBe(false);
+        if (!rejectedTransition.result.legal) {
+          expect(rejectedTransition.result.reason).toMatch(pattern);
+        }
+        expect(rejectedTransition.state).toBe(state);
+      }
+    }
+  });
+
+  it('rejects discarding a card that is not in hand (AC2)', () => {
+    const state = createInitialState({ startingHand: ['held'], adversaryHand: ['adv'] });
+
+    const player = transition(state, { type: 'discard-spirit', spiritId: 'missing' });
+    expect(player.result.legal).toBe(false);
+    if (!player.result.legal) {
+      expect(player.result.reason).toMatch(/not in hand/);
+    }
+    expect(player.state).toBe(state);
+
+    const adversary = transition(state, { type: 'adversary-discard', adversaryId: 'missing' });
+    expect(adversary.result.legal).toBe(false);
+    if (!adversary.result.legal) {
+      expect(adversary.result.reason).toMatch(/not in hand/);
+    }
+    expect(adversary.state).toBe(state);
+  });
+
+  it('consumes the turn: end-turn settles a discard back to idle and advances the turn (AC2)', () => {
+    const state = handState(['one'], ['two']);
+    const discarded = transition(state, { type: 'discard-spirit', spiritId: 'one' }).state;
+    expect(discarded.turn).toBe(state.turn);
+
+    // One action per turn: a discard is not followed by a draw.
+    const drawnAfterDiscard = transition(discarded, { type: 'draw' });
+    expect(drawnAfterDiscard.result.legal).toBe(false);
+
+    const ended = transition(discarded, { type: 'end-turn' });
+    expect(ended.result.legal).toBe(true);
+    expect(ended.state.phase).toBe('idle');
+    expect(ended.state.turn).toBe(discarded.turn + 1);
+  });
+
+  it('is pure: a discard never mutates the input state (AC2)', () => {
+    const state = handState(['one', 'two'], ['three']);
+    const snapshot = JSON.stringify(state);
+
+    transition(state, { type: 'discard-spirit', spiritId: 'one' });
+    transition(state, { type: 'adversary-discard', adversaryId: 'adv' });
+
+    expect(JSON.stringify(state)).toBe(snapshot);
+  });
+});
+
+describe('TheRisingState — discard hand-cap escape (AC3)', () => {
+  it('lets a side at the hand cap draw normally on its next turn after discarding (draw → discard → draw)', () => {
+    const atFour = handState(['cap-1', 'cap-2', 'cap-3', 'cap-4'], ['next-a', 'next-b']);
+
+    const drawn = transition(atFour, { type: 'draw' });
+    expect(drawn.result.legal).toBe(true);
+    expect(drawn.state.hand).toHaveLength(HAND_CAP);
+    // The cap is real: at five cards the side cannot draw again…
+    const blocked = transition({ ...drawn.state, phase: 'idle' }, { type: 'draw' });
+    expect(blocked.result.legal).toBe(false);
+
+    const settled = transition(drawn.state, { type: 'end-turn' }).state;
+    const discarded = transition(settled, { type: 'discard-spirit', spiritId: 'cap-1' });
+    expect(discarded.result.legal).toBe(true);
+    const idle = transition(discarded.state, { type: 'end-turn' }).state;
+    expect(idle.hand).toHaveLength(HAND_CAP - 1);
+
+    // …until it discards: the next turn draws normally again.
+    const redrawn = transition(idle, { type: 'draw' });
+    expect(redrawn.result.legal).toBe(true);
+    expect(redrawn.state.hand).toHaveLength(HAND_CAP);
+    expect(redrawn.state.hand).toContain('next-a');
+    expect(redrawn.state.playerDiscard).toEqual(['cap-1']);
+  });
+
+  it('never reshuffles the discard pile into the deck (it is not deck exhaustion) (AC1)', () => {
+    const state: RisingState = {
+      ...createInitialState({ startingHand: ['only-card'], drawDeck: [], adversaryDeck: [] }),
+      drawDeck: ['still-in-deck'],
+      adversaryDeck: ['adv-a'],
+    };
+    const discarded = transition(state, { type: 'discard-spirit', spiritId: 'only-card' }).state;
+    expect(discarded.playerDiscard).toEqual(['only-card']);
+    expect(discarded.drawDeck).toEqual(['still-in-deck']);
+    expect(discarded.gameOver).toBe(false);
+
+    // Drawing reads the draw deck only: the discarded card is never dealt again.
+    const idle = transition(discarded, { type: 'end-turn' }).state;
+    const redrawn = transition(idle, { type: 'draw' });
+    expect(redrawn.result.legal).toBe(true);
+    expect(redrawn.state.hand).toEqual(['still-in-deck']);
+    expect(redrawn.state.drawDeck).toEqual([]);
+    expect(redrawn.state.playerDiscard).toEqual(['only-card']);
+  });
+});
+
+describe('TheRisingState — discard persistence (AC4)', () => {
+  it('round-trips both discard piles and the discard phase', () => {
+    const state: RisingState = {
+      ...createInitialState({
+        startingHand: ['s-b'],
+        adversaryHand: ['adv-b'],
+        drawDeck: [],
+        adversaryDeck: [],
+      }),
+      phase: 'discard',
+      playerDiscard: ['s-a'],
+      adversaryDiscard: ['adv-a'],
+    };
+
+    expect(isRisingState(state)).toBe(true);
+    const restored = deserializeRisingState(serializeRisingState(state));
+
+    expect(restored).toEqual(state);
+    expect(restored.phase).toBe('discard');
+    expect(restored.playerDiscard).toEqual(['s-a']);
+    expect(restored.adversaryDiscard).toEqual(['adv-a']);
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('defaults a v4 payload written before the discard piles to empty arrays (additive, version stays 4)', () => {
+    const current = createInitialState({ seed: 'legacy-discard' });
+    const { playerDiscard: _playerDiscard, adversaryDiscard: _adversaryDiscard, ...legacy } = current;
+
+    // The version is unchanged: the fields are additive, not a clean break.
+    expect(RISING_STATE_VERSION).toBe(4);
+    expect(legacy.version).toBe(4);
+
+    const restored = deserializeRisingState(JSON.stringify(legacy));
+    expect(restored.playerDiscard).toEqual([]);
+    expect(restored.adversaryDiscard).toEqual([]);
+    expect(restored).toEqual(current);
+    expect(isRisingState(restored)).toBe(true);
+    // …and round-trips unchanged once normalised.
+    expect(deserializeRisingState(serializeRisingState(restored))).toEqual(restored);
+  });
+
+  it('rejects a payload whose discard pile is not a string array', () => {
+    const state = createInitialState();
+    expect(isRisingState({ ...state, playerDiscard: 'nope' })).toBe(false);
+    expect(isRisingState({ ...state, adversaryDiscard: [42] })).toBe(false);
+    expect(() =>
+      deserializeRisingState(JSON.stringify({ ...state, playerDiscard: 'nope' })),
+    ).toThrow(/structure does not match/);
   });
 });

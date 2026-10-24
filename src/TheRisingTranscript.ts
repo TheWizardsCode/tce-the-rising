@@ -16,6 +16,8 @@
  *     the clock;
  *   - `clock-advanced` — the Rising clock advanced to the latest winning
  *     death date;
+ *   - `discard` — a hand card was discarded to its side's face-up discard
+ *     pile (the escape hatch when no legal placement exists);
  *   - `adversary-played` — the adversary played its next card under the
  *     deterministic shared-board policy;
  *   - `vp-awarded` — victory points were awarded to the player or adversary;
@@ -68,6 +70,12 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * `counter`/`wrong-play`/`question-chosen`/`insight-awarded` events and the
  * adversary response row are gone; the snapshot carries the shared board,
  * both hands and both decks; VP sources are `adversary-play` and `face-off`.
+ *
+ * The discard action (RISE-0MVLJDX0J0070QXV) adds the `discard` event to the
+ * union **additively** — no bump (`4` stays), mirroring the state's additive
+ * discard fields: the snapshot and result are unchanged, a transcript written
+ * before the discard action simply contains no `discard` events, and the
+ * event is appended only when a discard actually happens.
  */
 export const THERISING_TRANSCRIPT_VERSION = 4;
 
@@ -151,6 +159,16 @@ export interface RisingClockAdvancedEvent {
   readonly step: number;
 }
 
+/** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
+export interface RisingDiscardEvent {
+  readonly type: 'discard';
+  readonly turn: number;
+  /** Which side discarded: `player` or `adversary`. */
+  readonly side: 'player' | 'adversary';
+  /** The discarded spirit or adversary card id. */
+  readonly cardId: string;
+}
+
 /** The adversary played its next card to a shared-board slot. */
 export interface RisingAdversaryPlayedEvent {
   readonly type: 'adversary-played';
@@ -202,6 +220,7 @@ export type TheRisingTranscriptEvent =
   | RisingFaceOffEvent
   | RisingBoardSweptEvent
   | RisingClockAdvancedEvent
+  | RisingDiscardEvent
   | RisingAdversaryPlayedEvent
   | RisingVpAwardedEvent
   | RisingGameEndEvent;
@@ -250,7 +269,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
  * The recorder owns a mutable transcript object (the base class's protected
  * field) and exposes typed `record*` helpers. Attach a {@link TranscriptStore}
  * with {@link attachAutoSave} to persist the transcript on every key event — a
- * completed turn (`clock-advanced`) and the finalized game end.
+ * discard, a completed turn (`clock-advanced`) and the finalized game end.
  *
  * The game end is resolved through the canonical match rules
  * ({@link evaluateConfirmedMatchOutcome}, gated by {@link evaluateVpOutcome}):
@@ -261,7 +280,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
 export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisingTranscript> {
   /** Event types that trigger an auto-save (the significant milestones). */
   private static readonly AUTO_SAVE_EVENT_TYPES: ReadonlySet<TheRisingTranscriptEvent['type']> =
-    new Set<TheRisingTranscriptEvent['type']>(['clock-advanced']);
+    new Set<TheRisingTranscriptEvent['type']>(['clock-advanced', 'discard']);
 
   private store: TranscriptStore | null = null;
   private storeGameType: string = THERISING_GAME_TYPE;
@@ -430,6 +449,20 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       newYear,
       step,
     }) as RisingClockAdvancedEvent;
+  }
+
+  /** Record a discard of one hand card to its side's face-up discard pile. */
+  recordDiscard(
+    turn: number,
+    side: 'player' | 'adversary',
+    cardId: string,
+  ): RisingDiscardEvent {
+    return this.recordEvent({
+      type: 'discard',
+      turn,
+      side,
+      cardId,
+    }) as RisingDiscardEvent;
   }
 
   /** Record that the adversary played its next card to a shared-board slot. */

@@ -10,8 +10,10 @@
  *
  *   A **shared board of 5 slots** — at most one card per side per slot.
  *   Each side starts with a 3-card hand (cap 5). Each turn a side either
- *   **draws** (free, no resources) or **places** a card onto the board.
- *   A round ends as soon as **one side fills all five of its slots**: the
+ *   **draws** (free, no resources), **places** a card onto the board or
+ *   **discards** one hand card to its face-up discard pile (the escape hatch
+ *   when ordered placement leaves no legal slot). A round ends as soon as
+ *   **one side fills all five of its slots**: the
  *   opponent takes one final placement-only `grace` turn, then the board
  *   resolves (contested slots face off, unopposed cards auto-win); when a
  *   placement fills **both** sides the board resolves directly with no grace
@@ -58,6 +60,14 @@ import { illegalAction, legalAction } from '@rule-engine';
  * independently, so existing v4 payloads without `grace` still load
  * unchanged. A v5 clean break is only a fallback if the guard could not
  * express the additive extension.
+ *
+ * The discard action (RISE-0MVLJDX0J0070QXV) is another **additive** extension
+ * — no bump (`4` stays): the `discard` phase joins the union, and the two
+ * face-up discard piles (`playerDiscard` / `adversaryDiscard`) are optional
+ * payload fields that {@link deserializeRisingState} defaults to empty
+ * arrays, so a v4 save written before the discard piles still loads and
+ * round-trips unchanged. The structure guard accepts them; the loader
+ * normalises their absence.
  */
 export const RISING_STATE_VERSION = 4;
 
@@ -66,6 +76,7 @@ export type RisingPhase =
   | 'idle'            /** Session start / between rounds. */
   | 'draw'            /** A card was drawn from the deck into a hand. */
   | 'place'           /** A card was placed on the shared board. */
+  | 'discard'         /** A hand card was discarded to its side's face-up discard pile (escape hatch when no legal placement exists, RISE-0MVLJDX0J0070QXV). */
   | 'grace'           /** One side filled all five slots; the opponent takes a single final placement before the round resolves (side-full end-of-round trigger, RISE-0MVCG55LR0095AJJ). */
   | 'board-resolution' /** Board is full; face-offs resolve before the next round. */
   | 'game-over';      /** Clock reached 1916 or a draw deck was exhausted. */
@@ -75,6 +86,7 @@ export const RISING_PHASES: readonly RisingPhase[] = [
   'idle',
   'draw',
   'place',
+  'discard',
   'grace',
   'board-resolution',
   'game-over',
@@ -186,6 +198,8 @@ export interface RisingState {
   readonly drawDeck: readonly string[];
   /** Player spirit ids currently held in hand (starting hand plus draws). */
   readonly hand: readonly string[];
+  /** Player spirit ids discarded from hand to the face-up discard pile (never reshuffled, never counted as deck exhaustion, RISE-0MVLJDX0J0070QXV). */
+  readonly playerDiscard: readonly string[];
   /** The shared board: exactly {@link BOARD_SLOT_COUNT} slots. */
   readonly board: readonly BoardSlot[];
   /** Player spirit ids sent to the Clouded recovery area. */
@@ -198,6 +212,8 @@ export interface RisingState {
   readonly adversaryDeck: readonly string[];
   /** Adversary ids currently held in hand. */
   readonly adversaryHand: readonly string[];
+  /** Adversary ids discarded from hand to the adversary's face-up discard pile (never reshuffled, never counted as deck exhaustion, RISE-0MVLJDX0J0070QXV). */
+  readonly adversaryDiscard: readonly string[];
   /** The adversary that played this round (front of the deck at play time). */
   readonly activeAdversaryId: string | null;
   /** Player victory points accrued from winning face-offs. */
@@ -270,12 +286,14 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     turn: 0,
     drawDeck: remainingDeck,
     hand: [...startingHand],
+    playerDiscard: [],
     board: Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: null, adversary: null })),
     cloudedSpiritIds: [],
     lastPlacedSpiritId: null,
     lastFaceOff: null,
     adversaryDeck: remainingAdversaryDeck,
     adversaryHand,
+    adversaryDiscard: [],
     activeAdversaryId: null,
     playerVp: 0,
     adversaryVp: 0,
@@ -415,7 +433,9 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
 export type RisingEvent =
   | { readonly type: 'draw' }
   | { readonly type: 'place-spirit'; readonly slotIndex: number; readonly placement: SpiritPlacement }
+  | { readonly type: 'discard-spirit'; readonly spiritId: string }
   | { readonly type: 'adversary-play'; readonly slotIndex: number; readonly placement: AdversaryPlacement }
+  | { readonly type: 'adversary-discard'; readonly adversaryId: string }
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-board' }
   | { readonly type: 'end-game' };
@@ -469,9 +489,15 @@ export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'advers
  *
  * Turn flow: `idle` → `draw` (card into hand) or `place` (card onto the board,
  * player or adversary). A side takes one action per turn; `end-turn` settles
- * the phase back to `idle`. When the last slot fills, the state enters
- * `board-resolution`; `resolve-board` settles the round back to `idle`.
- * `end-game` transitions to the terminal `game-over` phase.
+ * the phase back to `idle`. A side may also **discard** one hand card at any
+ * time (`idle`, `place` or the `grace` turn) via `discard-spirit` /
+ * `adversary-discard` (RISE-0MVLJDX0J0070QXV): the turn becomes
+ * draw-or-play-or-discard, the card moves to that side's face-up discard pile
+ * (never reshuffled, never counted as deck exhaustion) and the phase becomes
+ * `discard` until `end-turn` settles it — or `board-resolution` when the
+ * discard was the single grace-turn action. When the last slot fills, the
+ * state enters `board-resolution`; `resolve-board` settles the round back to
+ * `idle`. `end-game` transitions to the terminal `game-over` phase.
  *
  * Side-full end-of-round trigger (RISE-0MVCG55LR0095AJJ): when a placement
  * fills all five slots of one side while the other side still has a free
@@ -563,6 +589,44 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       return accept(next);
     }
 
+    case 'discard-spirit': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
+        return reject(state, `Cannot discard while in phase "${state.phase}".`);
+      }
+      if (!state.hand.includes(event.spiritId)) {
+        return reject(state, `Spirit "${event.spiritId}" is not in hand.`);
+      }
+      return accept({
+        ...state,
+        // The grace turn's single final action always ends the round.
+        phase: state.phase === 'grace' ? 'board-resolution' : 'discard',
+        hand: state.hand.filter((id) => id !== event.spiritId),
+        playerDiscard: [...state.playerDiscard, event.spiritId],
+      });
+    }
+
+    case 'adversary-discard': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
+        return reject(state, `Cannot discard while in phase "${state.phase}".`);
+      }
+      if (!state.adversaryHand.includes(event.adversaryId)) {
+        return reject(state, `Adversary "${event.adversaryId}" is not in hand.`);
+      }
+      return accept({
+        ...state,
+        // The grace turn's single final action always ends the round.
+        phase: state.phase === 'grace' ? 'board-resolution' : 'discard',
+        adversaryHand: state.adversaryHand.filter((id) => id !== event.adversaryId),
+        adversaryDiscard: [...state.adversaryDiscard, event.adversaryId],
+      });
+    }
+
     case 'adversary-play': {
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
@@ -619,7 +683,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
     }
 
     case 'end-turn': {
-      if (state.phase !== 'draw' && state.phase !== 'place') {
+      if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
         return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
       }
       return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
@@ -715,14 +779,21 @@ function isFaceOffRecord(value: unknown): value is FaceOffRecord {
 }
 
 /**
- * Structural type guard for a deserialised {@link RisingState}.
- *
- * The retired v3 fields are a structural break: any payload carrying the v2
- * Spirit Row market, the v3 per-side timelines, the removed Memory/Insight/
- * conversation fields, or the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
- * must not load silently (AC2/AC4).
+ * A deserialised payload's shape: every {@link RisingState} field, except that
+ * the two additive discard piles may be absent (a v4 save written before the
+ * discard action, RISE-0MVLJDX0J0070QXV).
  */
-export function isRisingState(value: unknown): value is RisingState {
+type RisingStatePayload = Omit<RisingState, 'playerDiscard' | 'adversaryDiscard'> &
+  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard'>>;
+
+/**
+ * Structural guard for a {@link RisingStatePayload}.
+ *
+ * The two discard piles are additive v4 fields: they must be string arrays
+ * when present, and may be absent in a payload written before the discard
+ * action landed. {@link isRisingState} additionally requires them.
+ */
+function isRisingStatePayload(value: unknown): value is RisingStatePayload {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
@@ -752,6 +823,7 @@ export function isRisingState(value: unknown): value is RisingState {
     typeof state.turn === 'number' &&
     isStringArray(state.drawDeck) &&
     isStringArray(state.hand) &&
+    (state.playerDiscard === undefined || isStringArray(state.playerDiscard)) &&
     Array.isArray(state.board) &&
     state.board.length === BOARD_SLOT_COUNT &&
     state.board.every(isBoardSlot) &&
@@ -760,10 +832,31 @@ export function isRisingState(value: unknown): value is RisingState {
     (state.lastFaceOff === null || isFaceOffRecord(state.lastFaceOff)) &&
     isStringArray(state.adversaryDeck) &&
     isStringArray(state.adversaryHand) &&
+    (state.adversaryDiscard === undefined || isStringArray(state.adversaryDiscard)) &&
     (state.activeAdversaryId === null || typeof state.activeAdversaryId === 'string') &&
     typeof state.playerVp === 'number' &&
     typeof state.adversaryVp === 'number' &&
     typeof state.gameOver === 'boolean'
+  );
+}
+
+/**
+ * Structural type guard for a deserialised {@link RisingState}.
+ *
+ * The retired v3 fields are a structural break: any payload carrying the v2
+ * Spirit Row market, the v3 per-side timelines, the removed Memory/Insight/
+ * conversation fields, or the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
+ * must not load silently (AC2/AC4).
+ *
+ * Both discard piles are required here: an additive v4 payload written before
+ * the discard action omits them and is normalised by
+ * {@link deserializeRisingState} instead of satisfying this guard.
+ */
+export function isRisingState(value: unknown): value is RisingState {
+  return (
+    isRisingStatePayload(value) &&
+    value.playerDiscard !== undefined &&
+    value.adversaryDiscard !== undefined
   );
 }
 
@@ -775,8 +868,12 @@ export function serializeRisingState(state: RisingState): string {
 /**
  * Parse a serialised state.
  *
+ * A v4 payload written before the discard piles were introduced (the additive
+ * extension above) omits them; it loads with empty-array defaults and then
+ * round-trips unchanged. Any other structural mismatch is rejected.
+ *
  * @throws {Error} When the payload is not valid JSON or fails the structural
- *   {@link isRisingState} guard.
+ *   {@link isRisingState} shape guard.
  */
 export function deserializeRisingState(serialized: string): RisingState {
   let parsed: unknown;
@@ -785,8 +882,12 @@ export function deserializeRisingState(serialized: string): RisingState {
   } catch {
     throw new Error('Invalid Rising state: not valid JSON.');
   }
-  if (!isRisingState(parsed)) {
+  if (!isRisingStatePayload(parsed)) {
     throw new Error('Invalid Rising state: structure does not match RisingState.');
   }
-  return parsed;
+  return {
+    ...parsed,
+    playerDiscard: [...(parsed.playerDiscard ?? [])],
+    adversaryDiscard: [...(parsed.adversaryDiscard ?? [])],
+  };
 }
