@@ -895,3 +895,154 @@ describe('TheRisingContent — birth-year validation (AC4)', () => {
     expect(adversaryCodesFor(result, deck[0].id)).toContain('label-birth-year-mismatch');
   });
 });
+
+// ── Shipped birth-year data sweep (RISE-0MVLKAEXD007HVLB AC1–AC5) ───────────
+
+/**
+ * A shipped figure reduced to the fields the birth-year sweep inspects, so the
+ * same invariants can be checked over both decks — and over the known-defective
+ * pre-correction data the sweep exists to catch.
+ */
+interface ShippedFigure {
+  readonly kind: 'spirit' | 'adversary';
+  readonly id: string;
+  readonly dateRange: DateRange;
+}
+
+/** Every shipped figure, spirits first, exactly as the decks ship. */
+const SHIPPED_FIGURES: readonly ShippedFigure[] = [
+  ...SPIRITS.map((spirit) => ({
+    kind: 'spirit' as const,
+    id: spirit.id,
+    dateRange: spirit.dateRange,
+  })),
+  ...ADVERSARIES.map((adversary) => ({
+    kind: 'adversary' as const,
+    id: adversary.id,
+    dateRange: adversary.dateRange,
+  })),
+];
+
+/**
+ * Every birth-year contract violation for one figure, as human-readable
+ * messages naming the figure; an empty array means the figure complies.
+ *
+ * The sweep states the published data contract (AC1, AC2): a birth year
+ * strictly before the death year, a non-empty adult window, a label that opens
+ * with the birth year, and a `c. ` circa marker that agrees with
+ * `birthEstimated` in both directions.
+ */
+function birthYearViolations(figure: ShippedFigure): string[] {
+  const issues: string[] = [];
+  const { from, to, label } = figure.dateRange;
+  const estimated = figure.dateRange.birthEstimated === true;
+  const named = `${figure.kind} "${figure.id}"`;
+
+  if (!Number.isInteger(from)) {
+    issues.push(`${named} has no birth year (dateRange.from is ${from})`);
+  }
+  if (!(from < to)) {
+    issues.push(`${named} birth year ${from} is not strictly before death year ${to}`);
+  }
+
+  // Derive the window from the figure's own years so the sweep also judges a
+  // hypothetical figure that is not part of the shipped decks.
+  const window = adultWindowFromYears(from, to);
+  if (!(window.from <= window.to)) {
+    issues.push(`${named} has an empty adult window (${window.from}–${window.to})`);
+  }
+
+  // A whole-number match: the label must open with the birth year itself, so a
+  // shorter year is not satisfied by a longer number that merely starts with it.
+  const labelYear = /^(c\. )?(\d+)(?![0-9])/.exec(label);
+  if (!labelYear) {
+    issues.push(`${named} label "${label}" does not open with a year`);
+  } else {
+    const circaMarked = labelYear[1] !== undefined;
+    const shown = Number(labelYear[2]);
+    if (shown !== from) {
+      issues.push(`${named} label "${label}" opens with ${shown}, not its birth year ${from}`);
+    }
+    if (circaMarked !== estimated) {
+      issues.push(
+        `${named} label "${label}" is ${circaMarked ? 'circa-marked' : 'not circa-marked'} but birthEstimated is ${estimated}`,
+      );
+    }
+  }
+
+  return issues;
+}
+
+describe('TheRisingContent — shipped birth-year data invariants (AC1, AC2)', () => {
+  it('sweeps every shipped spirit and every shipped adversary', () => {
+    expect(SPIRITS.length, 'the spirit deck under test').toBeGreaterThanOrEqual(66);
+    expect(ADVERSARIES.length, 'the adversary deck under test').toBeGreaterThanOrEqual(66);
+    expect(SHIPPED_FIGURES).toHaveLength(SPIRITS.length + ADVERSARIES.length);
+  });
+
+  it('gives every shipped figure a birth year strictly before its death year', () => {
+    const violations = SHIPPED_FIGURES.filter(
+      (figure) => !Number.isInteger(figure.dateRange.from) || !(figure.dateRange.from < figure.dateRange.to),
+    ).map((figure) => `${figure.id} (${figure.dateRange.from}–${figure.dateRange.to})`);
+    expect(violations, 'figures whose birth year is missing or not before their death year').toEqual([]);
+  });
+
+  it('gives every shipped figure a non-empty adult window', () => {
+    const emptyWindows = SHIPPED_FIGURES.flatMap((figure) => {
+      const window = adultWindow(figure.id);
+      if (!window) {
+        return [`${figure.id} (no resolvable adult window)`];
+      }
+      return window.from > window.to ? [`${figure.id} (empty window ${window.from}–${window.to})`] : [];
+    });
+    expect(emptyWindows, 'shipped figures with an empty adult window').toEqual([]);
+  });
+
+  it('labels every card with its birth year, circa-marked exactly when the birth year is estimated', () => {
+    expect(SHIPPED_FIGURES.flatMap(birthYearViolations)).toEqual([]);
+  });
+
+  it('flags the pre-correction defects the data items had to fix (red before, green after)', () => {
+    const preCorrection: readonly ShippedFigure[] = [
+      // Finghin Mac Carthaigh shipped with no birth year at all (`from == to`), label `d. 1261`.
+      { kind: 'spirit', id: 'finghin-mac-carthaigh', dateRange: { from: 1261, to: 1261, label: 'd. 1261' } },
+      // Strongbow shipped with the 1169 landing year as his birth year, leaving an empty adult window.
+      { kind: 'adversary', id: 'strongbow', dateRange: { from: 1169, to: 1176, label: '1169–1176' } },
+    ];
+
+    for (const defect of preCorrection) {
+      expect(birthYearViolations(defect), `the sweep must flag "${defect.id}"`).not.toEqual([]);
+    }
+
+    // The shipped figures those defects became pass the same sweep: the data
+    // correction, not a relaxed test, is what turns the invariants green.
+    for (const id of ['finghin-mac-carthaigh', 'strongbow']) {
+      const corrected = SHIPPED_FIGURES.find((figure) => figure.id === id);
+      expect(corrected, `"${id}" must ship`).toBeDefined();
+      expect(birthYearViolations(corrected!), `"${id}" must comply as shipped`).toEqual([]);
+    }
+  });
+});
+
+describe('TheRisingContent — shipped birth-year regression (AC3)', () => {
+  it('accepts the shipped roster and adversary deck through the default validators', () => {
+    const roster = validateRoster();
+    const deck = validateAdversaries();
+    expect(roster.errors).toEqual([]);
+    expect(deck.errors).toEqual([]);
+    expect({ roster: roster.ok, adversaries: deck.ok }).toEqual({ roster: true, adversaries: true });
+  });
+});
+
+describe('TheRisingContent — Finghin Mac Carthaigh estimated birth year (AC4)', () => {
+  it('gives the figure a non-empty adult window and a circa-marked label', () => {
+    const finghin = SPIRITS.find((spirit) => spirit.id === 'finghin-mac-carthaigh');
+    expect(finghin, 'finghin-mac-carthaigh must ship').toBeDefined();
+    expect(finghin!.dateRange.label).toBe('c. 1211–1261');
+    expect(finghin!.dateRange.birthEstimated).toBe(true);
+
+    const window = adultWindow('finghin-mac-carthaigh');
+    expect(window, 'finghin-mac-carthaigh must resolve an adult window').not.toBeNull();
+    expect(window).toEqual({ from: 1229, to: 1261 });
+  });
+});
