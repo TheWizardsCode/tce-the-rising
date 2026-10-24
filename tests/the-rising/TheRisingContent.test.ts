@@ -756,6 +756,49 @@ describe('TheRisingContent — birth-year contract (AC3)', () => {
   });
 });
 
+// ── Birth-year sweep corrections (RISE-0MVLKAHE5002GKNX) ─────────────────────
+//
+// Each row records a birth year the 2026 web sweep corrected after checking the
+// figure's sources: a period marker that had been stored as a birth year, a
+// wrong namesake's year, or an unsourced year replaced by the agreed
+// `death − 50` fallback. Pinning them here stops the defects from creeping back
+// into the shipped data. The circa/estimate label contract itself is covered by
+// the birth-year contract block above.
+
+describe('TheRisingContent — verified birth-year sweep corrections', () => {
+  const byId = new Map<string, DateRange>(
+    [...SPIRITS, ...ADVERSARIES].map((figure) => [figure.id, figure.dateRange]),
+  );
+
+  it.each([
+    // A non-birth year had been recorded as the birth year.
+    { id: 'thomas-de-clare', from: 1245, estimated: true },
+    { id: 'sir-george-grey', from: 1799, estimated: false },
+    { id: 'william-martin-murphy', from: 1845, estimated: false },
+    // No reliable birth year survives the sweep -> `death − 50`, circa-marked.
+    { id: 'john-fitzgerald-desmond', from: 1211, estimated: true },
+    { id: 'john-de-bermingham', from: 1279, estimated: true },
+    { id: 'dubhaltach-mac-fhirbhisigh', from: 1621, estimated: true },
+    // Sources give only a circa year, so it must be flagged as an estimate.
+    { id: 'maurice-fitzgerald-offaly', from: 1194, estimated: true },
+    { id: 'thomas-cromwell', from: 1485, estimated: true },
+  ])('$id records the verified birth year $from', ({ id, from, estimated }) => {
+    const dateRange = byId.get(id);
+    expect(dateRange, `"${id}" must resolve`).toBeDefined();
+    expect(dateRange!.from).toBe(from);
+    expect(dateRange!.birthEstimated ?? false).toBe(estimated);
+    expect(dateRange!.from).toBeLessThan(dateRange!.to);
+  });
+
+  it('applies the death − 50 fallback consistently to unsourced birth years', () => {
+    for (const id of ['john-fitzgerald-desmond', 'john-de-bermingham', 'dubhaltach-mac-fhirbhisigh']) {
+      const dateRange = byId.get(id)!;
+      expect(dateRange.from, `"${id}" fallback`).toBe(dateRange.to - 50);
+      expect(dateRange.birthEstimated, `"${id}" must be flagged`).toBe(true);
+    }
+  });
+});
+
 // ── Birth-year content validation (coexistence spec AC4) ────────────────────
 
 function spiritErrorCodes(result: ReturnType<typeof validateRoster>, spiritId: string): string[] {

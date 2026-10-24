@@ -59,7 +59,8 @@
     "dateRange": {
       "from": 1194,
       "to": 1257,
-      "label": "1194–1257"
+      "label": "c. 1194–1257",
+      "birthEstimated": true
     },
     "strength": 2,
     "summary": "Anglo-Norman justiciar whose lordship of Offaly pressed the conquest into the midland and Ulster marches.",
@@ -74,9 +75,10 @@
     "commonName": "John FitzThomas",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1230,
+      "from": 1211,
       "to": 1261,
-      "label": "1230–1261"
+      "label": "c. 1211–1261",
+      "birthEstimated": true
     },
     "strength": 2,
     "summary": "Norman lord of Desmond who fell at Callann, ending the FitzGerald bid for the far southwest.",
@@ -91,9 +93,10 @@
     "commonName": "Thomas de Clare",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1259,
+      "from": 1245,
       "to": 1287,
-      "label": "1259–1287"
+      "label": "c. 1245–1287",
+      "birthEstimated": true
     },
     "strength": 2,
     "summary": "Anglo-Norman grantee of Thomond whose settlement wars carried the lordship into the Shannon country.",
@@ -179,9 +182,10 @@
     "commonName": "John de Bermingham",
     "eraId": "gaelic-resurgence",
     "dateRange": {
-      "from": 1280,
+      "from": 1279,
       "to": 1329,
-      "label": "1280–1329"
+      "label": "c. 1279–1329",
+      "birthEstimated": true
     },
     "strength": 3,
     "summary": "Anglo-Irish lord who shattered Edward Bruce's host at Faughart in 1318.",
@@ -232,7 +236,8 @@
     "dateRange": {
       "from": 1485,
       "to": 1540,
-      "label": "1485–1540"
+      "label": "c. 1485–1540",
+      "birthEstimated": true
     },
     "strength": 3,
     "summary": "Henry VIII's minister who used Silken Thomas's rising to pull down the house of Kildare.",
@@ -757,9 +762,9 @@
     "commonName": "George Grey",
     "eraId": "union-emancipation-famine",
     "dateRange": {
-      "from": 1815,
+      "from": 1799,
       "to": 1882,
-      "label": "1815–1882"
+      "label": "1799–1882"
     },
     "strength": 2,
     "summary": "Home Secretary whose suspension of habeas corpus carried the government's coercion of Young Ireland.",
@@ -995,9 +1000,9 @@
     "commonName": "William Martin Murphy",
     "eraId": "road-to-the-rising",
     "dateRange": {
-      "from": 1844,
+      "from": 1845,
       "to": 1916,
-      "label": "1844–1916"
+      "label": "1845–1916"
     },
     "strength": 2,
     "summary": "Dublin employer whose 1913 lockout set the workers against the city's commercial interest.",
