@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADULT_AGE_MAX,
+  ADULT_AGE_MIN,
   ADVERSARIES,
   ERAS,
   MAX_ADVERSARY_STRENGTH,
@@ -10,15 +12,19 @@ import {
   SOURCES,
   SPIRITS,
   TIMELINE_END_YEAR,
-  TIMELINE_START_YEAR,
+  adultWindow,
+  adultWindowFromYears,
   deathYear,
   getSpiritsByEra,
+  lifetimesOverlap,
   seedToNumber,
   selectSpirits,
   validateAdversaries,
   validateRoster,
   type Adversary,
+  type DateRange,
   type Era,
+  type Roster,
   type Spirit,
 } from '../../src/TheRisingContent';
 
@@ -395,13 +401,12 @@ describe('TheRisingContent — adversary deck completeness (AC1–AC4)', () => {
     }
   });
 
-  it('keeps every date range inside the 1169–1916 timeline', () => {
+  it('keeps every death year inside the 1169–1916 timeline', () => {
     for (const adversary of ADVERSARIES) {
-      expect(adversary.dateRange.from, `from for "${adversary.id}"`).toBeGreaterThanOrEqual(
-        TIMELINE_START_YEAR,
-      );
+      // A birth year legitimately precedes the timeline start (Henry II, b. 1133);
+      // the timeline bounds the death year — the clock's chronological key.
       expect(adversary.dateRange.to, `to for "${adversary.id}"`).toBeLessThanOrEqual(TIMELINE_END_YEAR);
-      expect(adversary.dateRange.from, `from ≤ to for "${adversary.id}"`).toBeLessThanOrEqual(
+      expect(adversary.dateRange.from, `from < to for "${adversary.id}"`).toBeLessThan(
         adversary.dateRange.to,
       );
       expect(adversary.dateRange.label.trim(), `label for "${adversary.id}"`).not.toBe('');
@@ -510,9 +515,9 @@ describe('TheRisingContent — adversary validation failures (AC5, AC6)', () => 
     expect(adversaryErrorCodes(validateAdversaries(tooWeak, SPIRITS, SOURCES))).toContain('invalid-strength');
   });
 
-  it('flags a date range outside the timeline', () => {
+  it('flags a death year outside the timeline (a birth year may precede it)', () => {
     const deck = mutableAdversaries();
-    deck[0].dateRange = { from: 1100, to: 1200, label: '1100–1200' };
+    deck[0].dateRange = { from: 1100, to: 2000, label: '1100–2000' };
     expect(adversaryErrorCodes(validateAdversaries(deck, SPIRITS, SOURCES))).toContain('date-out-of-range');
   });
 
@@ -565,5 +570,291 @@ describe('TheRisingContent — adversary validation failures (AC5, AC6)', () => 
     const result = validateAdversaries([], SPIRITS, SOURCES);
     expect(result.ok).toBe(false);
     expect(adversaryErrorCodes(result)).toContain('empty-deck');
+  });
+});
+
+// ── Adult-window coexistence predicate (coexistence spec AC1, AC2) ──────────
+
+/**
+ * A minimal spirit fixture carrying a chosen birth and death year, so the
+ * boundary and empty-window cases do not depend on shipped data drifting.
+ */
+function windowFigure(birthYear: number, deathYear: number, id: string): Spirit {
+  return {
+    ...SPIRITS[0],
+    id,
+    dateRange: {
+      from: birthYear,
+      to: deathYear,
+      label: `c. ${birthYear}–${deathYear}`,
+      birthEstimated: true,
+    },
+  };
+}
+
+/**
+ * Synthetic windows used by the boundary cases:
+ * - `fixture-a`: [1200, 1230]
+ * - `fixture-b`: [1230, 1260] (touches `fixture-a` at exactly 1230)
+ * - `fixture-c`: [1231, 1260] (one-year gap after `fixture-a`)
+ * - `fixture-d`: [1218, 1217] (empty: died at 17)
+ */
+const WINDOW_FIXTURES: readonly Spirit[] = [
+  windowFigure(1182, 1230, 'fixture-a'),
+  windowFigure(1212, 1260, 'fixture-b'),
+  windowFigure(1213, 1260, 'fixture-c'),
+  windowFigure(1200, 1217, 'fixture-d'),
+];
+
+const WINDOW_ROSTER: Roster = { eras: [], spirits: [...WINDOW_FIXTURES] };
+
+describe('TheRisingContent — adult window (coexistence spec AC1)', () => {
+  it('uses the documented adult ages', () => {
+    expect(ADULT_AGE_MIN).toBe(18);
+    expect(ADULT_AGE_MAX).toBe(70);
+  });
+
+  it.each([
+    { name: 'documented birth and death years', birth: 1133, death: 1189, from: 1151, to: 1189 },
+    { name: 'a death before the maximum adult age', birth: 1182, death: 1230, from: 1200, to: 1230 },
+    { name: 'a death before adulthood (empty window)', birth: 1200, death: 1217, from: 1218, to: 1217 },
+    { name: 'a death after the maximum adult age', birth: 1792, death: 1855, from: 1810, to: 1855 },
+  ])('computes the window for $name', ({ birth, death, from, to }) => {
+    expect(adultWindowFromYears(birth, death)).toEqual({ from, to });
+  });
+
+  it('resolves a shipped figure id to its adult window', () => {
+    // Henry II (b. 1133, d. 1189): adult from 1151 until his death in 1189.
+    expect(adultWindow('henry-ii')).toEqual({ from: 1151, to: 1189 });
+  });
+
+  it('returns null for an unknown figure id (documented, never throws)', () => {
+    expect(adultWindow('no-such-figure')).toBeNull();
+  });
+});
+
+describe('TheRisingContent — lifetimesOverlap (coexistence spec AC1)', () => {
+  const cases: ReadonlyArray<{
+    readonly name: string;
+    readonly a: string;
+    readonly b: string;
+    readonly overlaps: boolean;
+    readonly roster?: Roster;
+  }> = [
+    {
+      name: 'clear overlap: Henry II (b. 1133, d. 1189) and Ruaidrí (b. 1116, d. 1198)',
+      a: 'henry-ii',
+      b: 'ruaidri-ua-conchobair',
+      overlaps: true,
+    },
+    {
+      name: 'disjoint centuries: Henry II and Asenath Nicholson (b. 1792, d. 1855)',
+      a: 'henry-ii',
+      b: 'asenath-nicholson',
+      overlaps: false,
+    },
+    {
+      name: 'windows touching at exactly one shared year count as overlap',
+      a: 'fixture-a',
+      b: 'fixture-b',
+      overlaps: true,
+      roster: WINDOW_ROSTER,
+    },
+    {
+      name: 'windows one year apart do not overlap',
+      a: 'fixture-a',
+      b: 'fixture-c',
+      overlaps: false,
+      roster: WINDOW_ROSTER,
+    },
+    {
+      name: 'an empty adult window never coexists',
+      a: 'fixture-d',
+      b: 'fixture-a',
+      overlaps: false,
+      roster: WINDOW_ROSTER,
+    },
+    {
+      name: 'an unknown figure id never coexists (documented false, never throws)',
+      a: 'no-such-figure',
+      b: 'henry-ii',
+      overlaps: false,
+    },
+  ];
+
+  for (const coexistenceCase of cases) {
+    it(coexistenceCase.name, () => {
+      const roster = coexistenceCase.roster ?? ROSTER;
+      expect(lifetimesOverlap(coexistenceCase.a, coexistenceCase.b, roster)).toBe(
+        coexistenceCase.overlaps,
+      );
+      expect(lifetimesOverlap(coexistenceCase.b, coexistenceCase.a, roster)).toBe(
+        coexistenceCase.overlaps,
+      );
+    });
+  }
+
+  it('is deterministic: the same inputs always give the same result', () => {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      expect(adultWindow('henry-ii')).toEqual({ from: 1151, to: 1189 });
+      expect(lifetimesOverlap('henry-ii', 'ruaidri-ua-conchobair')).toBe(true);
+      expect(lifetimesOverlap('henry-ii', 'asenath-nicholson')).toBe(false);
+    }
+  });
+
+  it('answers without a DOM (the content module is renderer-free)', () => {
+    expect(typeof document).toBe('undefined');
+    expect(typeof window).toBe('undefined');
+    expect(lifetimesOverlap('henry-ii', 'ruaidri-ua-conchobair')).toBe(true);
+  });
+});
+
+// ── Birth-year data contract (coexistence spec AC3) ─────────────────────────
+
+describe('TheRisingContent — birth-year contract (AC3)', () => {
+  const figures: ReadonlyArray<{ readonly id: string; readonly dateRange: DateRange }> = [
+    ...SPIRITS,
+    ...ADVERSARIES,
+  ];
+
+  it('defaults birthEstimated to false for documented birth years', () => {
+    const documented = figures.filter((figure) => !figure.dateRange.label.startsWith('c. '));
+    expect(documented.length).toBeGreaterThan(0);
+    for (const figure of documented) {
+      expect(figure.dateRange.birthEstimated ?? false, `"${figure.id}"`).toBe(false);
+    }
+  });
+
+  it('marks every estimated birth year with a c. label prefix', () => {
+    const estimated = figures.filter((figure) => figure.dateRange.birthEstimated === true);
+    expect(estimated.length).toBeGreaterThan(0);
+    for (const figure of estimated) {
+      expect(
+        figure.dateRange.label.startsWith(`c. ${figure.dateRange.from}`),
+        `"${figure.id}" must display its estimated birth year circa-marked`,
+      ).toBe(true);
+    }
+  });
+
+  it('gives every shipped figure a non-empty adult window', () => {
+    for (const figure of figures) {
+      expect(adultWindow(figure.id), `"${figure.id}" must resolve`).not.toBeNull();
+      const window = adultWindow(figure.id)!;
+      expect(window.from, `"${figure.id}" adult window`).toBeLessThanOrEqual(window.to);
+    }
+  });
+});
+
+// ── Birth-year content validation (coexistence spec AC4) ────────────────────
+
+function spiritErrorCodes(result: ReturnType<typeof validateRoster>, spiritId: string): string[] {
+  return result.errors.filter((error) => error.spiritId === spiritId).map((error) => error.code);
+}
+
+function adversaryCodesFor(result: ReturnType<typeof validateAdversaries>, adversaryId: string): string[] {
+  return result.errors.filter((error) => error.adversaryId === adversaryId).map((error) => error.code);
+}
+
+describe('TheRisingContent — birth-year validation (AC4)', () => {
+  it('accepts a valid figure (including an estimated birth year before the timeline)', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: 1120, to: 1198, label: 'c. 1120–1198', birthEstimated: true };
+    const result = validateRoster(roster);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a spirit with a missing birth year', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: Number.NaN, to: 1198, label: '1198' };
+    const result = validateRoster(roster);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('missing-birth-year');
+  });
+
+  it('rejects a spirit whose birth year is not strictly before its death year', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: 1200, to: 1200, label: '1200' };
+    const result = validateRoster(roster);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('invalid-date-range');
+  });
+
+  it('rejects a spirit whose adult window is empty', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: 1200, to: 1217, label: '1200–1217' };
+    const result = validateRoster(roster);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('empty-adult-window');
+  });
+
+  it('rejects a spirit whose label does not open with its birth year', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: 1200, to: 1300, label: '1100–1300' };
+    const result = validateRoster(roster);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('label-birth-year-mismatch');
+  });
+
+  it('rejects an estimated birth year that is not displayed circa-marked', () => {
+    const roster = mutableRoster();
+    const spirit = roster.spirits.find((candidate) => candidate.id === 'ruaidri-ua-conchobair')!;
+    spirit.dateRange = { from: 1200, to: 1300, label: '1200–1300', birthEstimated: true };
+    const result = validateRoster(roster);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, 'ruaidri-ua-conchobair')).toContain('label-birth-year-mismatch');
+  });
+
+  it('accepts a valid adversary whose birth year precedes the timeline start', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1133, to: 1189, label: 'c. 1133–1189', birthEstimated: true };
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects an adversary with a missing birth year', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: Number.NaN, to: 1189, label: '1189' };
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(adversaryCodesFor(result, deck[0].id)).toContain('missing-birth-year');
+  });
+
+  it('rejects an adversary whose birth year is not strictly before its death year', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1200, to: 1200, label: '1200' };
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(adversaryCodesFor(result, deck[0].id)).toContain('invalid-date-range');
+  });
+
+  it('rejects an adversary whose adult window is empty', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1200, to: 1217, label: '1200–1217' };
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(adversaryCodesFor(result, deck[0].id)).toContain('empty-adult-window');
+  });
+
+  it('rejects an adversary whose label does not open with its birth year', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1200, to: 1300, label: '1100–1300' };
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(adversaryCodesFor(result, deck[0].id)).toContain('label-birth-year-mismatch');
+  });
+
+  it('rejects an adversary estimated birth year that is not displayed circa-marked', () => {
+    const deck = mutableAdversaries();
+    deck[0].dateRange = { from: 1200, to: 1300, label: '1200–1300', birthEstimated: true };
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(adversaryCodesFor(result, deck[0].id)).toContain('label-birth-year-mismatch');
   });
 });

@@ -5,9 +5,9 @@
     "commonName": "Henry Plantagenet",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1169,
+      "from": 1133,
       "to": 1189,
-      "label": "1169–1189"
+      "label": "1133–1189"
     },
     "strength": 3,
     "summary": "Angevin king whose expedition of 1171 claimed Ireland for his sons and received the submissions of the Irish kings.",
@@ -107,9 +107,10 @@
     "commonName": "Strongbow",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1169,
+      "from": 1130,
       "to": 1176,
-      "label": "1169–1176"
+      "label": "c. 1130–1176",
+      "birthEstimated": true
     },
     "strength": 2,
     "summary": "Norman lord whose armed intervention restored Diarmait and secured the lordship of Leinster for himself.",
@@ -141,9 +142,10 @@
     "commonName": "Raymond le Gros",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1169,
+      "from": 1140,
       "to": 1185,
-      "label": "1169–1185"
+      "label": "c. 1140–1185",
+      "birthEstimated": true
     },
     "strength": 3,
     "summary": "Norman constable whose defence of Dublin and campaigns in Munster secured the infant lordship of Leinster.",

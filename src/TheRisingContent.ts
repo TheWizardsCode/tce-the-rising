@@ -50,6 +50,12 @@ export const MIN_ADVERSARY_STRENGTH = 1;
 /** Strongest admissible adversary strength. */
 export const MAX_ADVERSARY_STRENGTH = 3;
 
+/** Youngest age at which a figure could contest a timeline slot (inclusive). */
+export const ADULT_AGE_MIN = 18;
+
+/** Oldest age at which a figure could still contest a timeline slot (inclusive). */
+export const ADULT_AGE_MAX = 70;
+
 /** Spirit strength in a face-off: 1 (weak) to 3 (strong). */
 export type SpiritStrength = 1 | 2 | 3;
 
@@ -89,12 +95,22 @@ export interface SourceRef {
  * figure's attested active period.
  */
 export interface DateRange {
-  /** Lower bound: birth year, or the start of the documented active period. */
+  /**
+   * Lower bound: the figure's birth year (its documented year of birth, or an
+   * estimate flagged by {@link DateRange.birthEstimated}).
+   */
   readonly from: number;
   /** Upper bound: death year, or the end of the documented active period. */
   readonly to: number;
   /** Human-readable display label, e.g. `c. 1110–1171`. */
   readonly label: string;
+  /**
+   * Whether {@link DateRange.from} is an estimate rather than a documented
+   * birth year. Optional and false by default for documented figures; an
+   * estimated birth year must also be displayed circa-marked (a `c. ` prefix)
+   * so the card never presents a guess as a record.
+   */
+  readonly birthEstimated?: boolean;
 }
 
 /**
@@ -201,6 +217,110 @@ export interface Adversary {
 /** The full adversary deck in authored (pre-shuffle) order. */
 export type AdversaryDeck = readonly Adversary[];
 
+/**
+ * An inclusive window of years in which a figure was old enough to contest a
+ * timeline slot: `[birthYear + ADULT_AGE_MIN, min(birthYear + ADULT_AGE_MAX,
+deathYear)]`.
+ *
+ * `from > to` denotes an empty window — a figure who died before reaching
+ * {@link ADULT_AGE_MIN} could never contest a slot.
+ */
+export interface AdultWindow {
+  /** First year the figure was old enough to contest a slot (inclusive). */
+  readonly from: number;
+  /** Last year the figure was alive and young enough (inclusive). */
+  readonly to: number;
+}
+
+/**
+ * Compute a figure's adult window from its birth and death years.
+ *
+ * Pure and renderer-free. The window is inclusive at both ends, and an empty
+ * window (a death before {@link ADULT_AGE_MIN}) is returned as `from > to`
+ * rather than being hidden, so callers can reason about it explicitly.
+ *
+ * @param birthYear The figure's birth year.
+ * @param deathYear The figure's death year.
+ * @returns The inclusive adult window.
+ */
+export function adultWindowFromYears(birthYear: number, deathYear: number): AdultWindow {
+  return {
+    from: birthYear + ADULT_AGE_MIN,
+    to: Math.min(birthYear + ADULT_AGE_MAX, deathYear),
+  };
+}
+
+/**
+ * Resolve a figure id (spirit or adversary) to the figure itself.
+ *
+ * @returns The matching spirit or adversary, or `undefined` for an unknown id.
+ */
+function findFigure(
+  figureId: string,
+  roster: Roster,
+  deck: AdversaryDeck,
+): Spirit | Adversary | undefined {
+  return (
+    roster.spirits.find((spirit) => spirit.id === figureId) ??
+    deck.find((adversary) => adversary.id === figureId)
+  );
+}
+
+/**
+ * The adult window of a spirit or adversary, looked up by id.
+ *
+ * Deterministic and renderer-free: the same id always yields the same window.
+ * An unknown id returns `null` (never throws), so the rules and AI layers can
+ * treat an unresolvable figure as never coexisting rather than crashing.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns The figure's adult window, or `null` for an unknown id.
+ */
+export function adultWindow(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): AdultWindow | null {
+  const figure = findFigure(figureId, roster, deck);
+  if (!figure) {
+    return null;
+  }
+  return adultWindowFromYears(figure.dateRange.from, figure.dateRange.to);
+}
+
+/**
+ * Whether two figures could have contested the same timeline slot.
+ *
+ * Two figures coexist iff their adult windows intersect, with a shared
+ * boundary year counting as an overlap. Empty windows never coexist. Pure,
+ * deterministic and renderer-free; an unknown figure id yields `false` (never
+ * throws).
+ *
+ * @param figureId   The first spirit or adversary id.
+ * @param otherId    The second spirit or adversary id.
+ * @param roster     The roster to search (defaults to {@link ROSTER}).
+ * @param deck       The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns `true` when the figures' adult windows intersect.
+ */
+export function lifetimesOverlap(
+  figureId: string,
+  otherId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): boolean {
+  const window = adultWindow(figureId, roster, deck);
+  const other = adultWindow(otherId, roster, deck);
+  if (!window || !other) {
+    return false;
+  }
+  if (window.from > window.to || other.from > other.to) {
+    return false;
+  }
+  return window.from <= other.to && other.from <= window.to;
+}
+
 /** A deterministic seed: an integer or a string hashed to one. */
 export type Seed = number | string;
 
@@ -211,6 +331,9 @@ export type RosterErrorCode =
   | 'duplicate-era-id'
   | 'empty-name'
   | 'invalid-date-range'
+  | 'missing-birth-year'
+  | 'empty-adult-window'
+  | 'label-birth-year-mismatch'
   | 'unknown-era'
   | 'unknown-era-spirit'
   | 'spirit-era-mismatch'
@@ -244,6 +367,9 @@ export type AdversaryErrorCode =
   | 'empty-name'
   | 'empty-summary'
   | 'invalid-date-range'
+  | 'missing-birth-year'
+  | 'empty-adult-window'
+  | 'label-birth-year-mismatch'
   | 'date-out-of-range'
   | 'unknown-era'
   | 'missing-primary-reference'
@@ -293,8 +419,8 @@ export const ERAS: readonly Era[] = [
       'john-de-courcy',
       'cathal-crobhdearg',
       'hugh-de-lacy',
-      'richard-de-burgh',
       'finghin-mac-carthaigh',
+      'richard-de-burgh',
     ],
   },
   {
@@ -631,7 +757,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Finghin Mac Carthaigh',
     commonName: 'Finghin MacCarthy',
     eraId: 'norman-lordship',
-    dateRange: { from: 1261, to: 1261, label: 'd. 1261' },
+    dateRange: { from: 1211, to: 1261, label: 'c. 1211–1261', birthEstimated: true },
     summary: 'King of Desmond whose day at Callann broke the FitzGeralds and saved the kingship of the southwest.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -2322,14 +2448,31 @@ function isNonEmpty(value: unknown): value is string {
 }
 
 /**
+ * Whether a card's display label opens with the figure's birth year, allowing
+ * an optional `c. ` prefix. An estimated birth year must carry that prefix, so
+ * a guess is never presented as a record.
+ */
+function labelShowsBirthYear(label: string, birthYear: number, estimated: boolean): boolean {
+  if (!isNonEmpty(label)) {
+    return false;
+  }
+  if (label.startsWith(`c. ${birthYear}`)) {
+    return true;
+  }
+  return !estimated && label.startsWith(`${birthYear}`);
+}
+
+/**
  * Validate a roster against the content contract.
  *
- * Enforces: unique spirit and era ids; non-empty names; sane date ranges;
- * spirits bound to a known era; at least {@link REQUIRED_SPIRITS_PER_ERA}
- * spirits per era listed in non-decreasing chronological order; at least
- * {@link REQUIRED_TESTIMONIES_PER_SPIRIT} testimonies per spirit, each with a
- * question, an answer and a resolvable source citation; a resolvable primary
- * historical reference per spirit.
+ * Enforces: unique spirit and era ids; non-empty names; a birth year strictly
+ * before the death year with a non-empty adult window; a display label that
+ * opens with the birth year (an optional `c. ` prefix, mandatory when the
+ * birth year is estimated); spirits bound to a known era; at least
+ * {@link REQUIRED_SPIRITS_PER_ERA} spirits per era listed in non-decreasing
+ * chronological order; at least {@link REQUIRED_TESTIMONIES_PER_SPIRIT}
+ * testimonies per spirit, each with a question, an answer and a resolvable
+ * source citation; a resolvable primary historical reference per spirit.
  *
  * @param roster  The roster to validate (defaults to {@link ROSTER}).
  * @param sources The source table to resolve references against (defaults to
@@ -2383,13 +2526,37 @@ export function validateRoster(
     }
 
     const { from, to } = spirit.dateRange;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from > to || !isNonEmpty(spirit.dateRange.label)) {
+    const hasBirthYear = Number.isFinite(from);
+    if (!hasBirthYear) {
+      pushError(errors, 'missing-birth-year', `Spirit "${spirit.id}" is missing a birth year.`, {
+        spiritId: spirit.id,
+      });
+    }
+    if (!hasBirthYear || !Number.isFinite(to) || from >= to || !isNonEmpty(spirit.dateRange.label)) {
       pushError(
         errors,
         'invalid-date-range',
-        `Spirit "${spirit.id}" has an invalid date range (${from}–${to}).`,
+        `Spirit "${spirit.id}" has an invalid date range (${from}–${to}); a birth year must precede the death year.`,
         { spiritId: spirit.id },
       );
+    } else {
+      if (!labelShowsBirthYear(spirit.dateRange.label, from, spirit.dateRange.birthEstimated === true)) {
+        pushError(
+          errors,
+          'label-birth-year-mismatch',
+          `Spirit "${spirit.id}" label "${spirit.dateRange.label}" does not open with its birth year ${from} (an optional \`c. \` prefix is allowed, and is required for an estimated birth year).`,
+          { spiritId: spirit.id },
+        );
+      }
+      const window = adultWindowFromYears(from, to);
+      if (window.from > window.to) {
+        pushError(
+          errors,
+          'empty-adult-window',
+          `Spirit "${spirit.id}" died in ${to}, before the adult age of ${ADULT_AGE_MIN}; its adult window is empty.`,
+          { spiritId: spirit.id },
+        );
+      }
     }
 
     if (!eraIds.has(spirit.eraId)) {
@@ -2519,9 +2686,13 @@ function pushAdversaryError(
  * Validate an adversary deck against the content contract.
  *
  * Enforces: a non-empty deck of unique ids; non-empty names and summaries; a
- * valid date range within {@link TIMELINE_START_YEAR}–{@link TIMELINE_END_YEAR};
- * adversaries bound to a known era; a resolvable primary reference; a strength
- * in {@link MIN_ADVERSARY_STRENGTH}–{@link MAX_ADVERSARY_STRENGTH}; and a
+ * birth year strictly before the death year with a non-empty adult window; a
+ * display label that opens with the birth year (an optional `c. ` prefix,
+ * mandatory when the birth year is estimated); a death year within
+ * {@link TIMELINE_END_YEAR} (a birth year legitimately precedes the 1169
+ * timeline start); adversaries bound to a known era; a resolvable primary
+ * reference; a strength in
+ * {@link MIN_ADVERSARY_STRENGTH}–{@link MAX_ADVERSARY_STRENGTH}; and a
  * `counterSpiritId` mapping that is a strict bijection onto the supplied
  * spirits (every adversary pairs a distinct spirit, and every spirit is the
  * canonical counter for exactly one adversary).
@@ -2578,20 +2749,45 @@ export function validateAdversaries(
     }
 
     const { from, to } = adversary.dateRange;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from > to || !isNonEmpty(adversary.dateRange.label)) {
+    const hasBirthYear = Number.isFinite(from);
+    if (!hasBirthYear) {
+      pushAdversaryError(errors, 'missing-birth-year', `Adversary "${adversary.id}" is missing a birth year.`, {
+        adversaryId: adversary.id,
+      });
+    }
+    if (!hasBirthYear || !Number.isFinite(to) || from >= to || !isNonEmpty(adversary.dateRange.label)) {
       pushAdversaryError(
         errors,
         'invalid-date-range',
-        `Adversary "${adversary.id}" has an invalid date range (${from}–${to}).`,
+        `Adversary "${adversary.id}" has an invalid date range (${from}–${to}); a birth year must precede the death year.`,
         { adversaryId: adversary.id },
       );
-    } else if (from < TIMELINE_START_YEAR || to > TIMELINE_END_YEAR) {
-      pushAdversaryError(
-        errors,
-        'date-out-of-range',
-        `Adversary "${adversary.id}" date range (${from}–${to}) falls outside ${TIMELINE_START_YEAR}–${TIMELINE_END_YEAR}.`,
-        { adversaryId: adversary.id },
-      );
+    } else {
+      if (!labelShowsBirthYear(adversary.dateRange.label, from, adversary.dateRange.birthEstimated === true)) {
+        pushAdversaryError(
+          errors,
+          'label-birth-year-mismatch',
+          `Adversary "${adversary.id}" label "${adversary.dateRange.label}" does not open with its birth year ${from} (an optional \`c. \` prefix is allowed, and is required for an estimated birth year).`,
+          { adversaryId: adversary.id },
+        );
+      }
+      const window = adultWindowFromYears(from, to);
+      if (window.from > window.to) {
+        pushAdversaryError(
+          errors,
+          'empty-adult-window',
+          `Adversary "${adversary.id}" died in ${to}, before the adult age of ${ADULT_AGE_MIN}; its adult window is empty.`,
+          { adversaryId: adversary.id },
+        );
+      }
+      if (to > TIMELINE_END_YEAR) {
+        pushAdversaryError(
+          errors,
+          'date-out-of-range',
+          `Adversary "${adversary.id}" death year ${to} falls outside the timeline (ends ${TIMELINE_END_YEAR}).`,
+          { adversaryId: adversary.id },
+        );
+      }
     }
 
     if (!eraIds.has(adversary.eraId)) {
