@@ -449,15 +449,20 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
    * slot 4 holds only the adversary. The player's final play to slot 4 fills
    * the board and triggers the resolution.
    *
+   * Rewritten chronologically for the ordered-placement rule
+   * (RISE-0MVLJDUTM006NQIL, AC6): the hand card thomas-davis (d. 1845) is
+   * legal at slot 4 right of the ruaidri cards (d. 1198).
+   *
    * Confirmed values (strength/death):
    *  - ruaidri-ua-conchobair 3/1198 vs henry-ii 3/1189 → equal totals (both
    *    gain the +1 chronological bonus) → tie → player wins, no VP, adversary
    *    removed;
-   *  - aoife-mac-murrough 1/1188 vs strongbow 2/1176 → no bonus for either
-   *    (the left neighbour is older) → adversary wins slot 4, scoring the
-   *    player's base strength (1 VP);
+   *  - thomas-davis 1/1845 vs henry-ii 3/1189 → the adversary wins slot 4,
+   *    scoring the player's base strength (1 VP);
    *  - the death sweep then removes every card dead before the new clock
-   *    (1198) — i.e. all of them except the surviving ruaidri cards.
+   *    (1198) — the slot-4 henry-ii card is swept, the surviving ruaidri
+   *    cards stay;
+   *  - the auto adversary round then re-plays henry-ii into the free slot 4.
    */
   function boardAwaitingFinalPlay(): BoardSlot[] {
     const slots: BoardSlot[] = [];
@@ -467,10 +472,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
           slot < BOARD_SLOT_COUNT - 1
             ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
             : null,
-        adversary:
-          slot < BOARD_SLOT_COUNT - 1
-            ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
-            : { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
       });
     }
     return slots;
@@ -481,7 +483,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     overrides: Partial<RisingState> = {},
   ): RisingState {
     const state = sessionState({
-      hand: [LATEST],
+      hand: ['thomas-davis'],
       drawDeck: ['art-macmurrough-kavanagh'],
       adversaryDeck: ['robert-fitzstephen'],
       adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
@@ -1298,7 +1300,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.risingState.playerVp).toBe(playerVpBefore);
     expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore);
     expect(scene.risingState.clock).toBe(clockBefore);
-    expect(scene.risingState.hand).toContain(LATEST);
+    expect(scene.risingState.hand).toContain('thomas-davis');
   });
 
   it('AC4 — redo replays the gated resolution sequence deterministically', async () => {
@@ -1453,17 +1455,21 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
   /**
    * A board one player grace placement away from a **fill-triggered**
    * resolution: the adversary side is fully full (henry-ii 3/1189 in every
-   * slot), the player side holds three cards (MIDDLE 3/1198 in slots 0-2) and
-   * one hand card. The player's grace placement at slot 3 leaves slot 4
+   * slot), the player side holds three cards (EARLIEST 1/1171 in slots 0-2,
+   * rewritten chronologically for RISE-0MVLJDUTM006NQIL AC6 so the grace play
+   * of LATEST d. 1188 into slot 3 keeps the row non-decreasing) and one hand
+   * card. The player's grace placement at slot 3 leaves slot 4
    * **adversary-unopposed**, so the fill-triggered resolution auto-wins it.
    */
   function graceBoard(): BoardSlot[] {
     const slots: BoardSlot[] = [];
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       slots.push({
+        // EARLIEST (d. 1171) so the grace play of LATEST (d. 1188) into slot 3
+        // keeps the player row non-decreasing (RISE-0MVLJDUTM006NQIL, AC6).
         player:
           slot < 3
-            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
+            ? { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 }
             : null,
         adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
       });
@@ -1937,3 +1943,137 @@ function findPanelTextObjects(
   visit(container);
   return out;
 }
+
+// ── Ordered placement: highlights and rejection feedback ─────────────
+// (RISE-0MVLJDUTM006NQIL, AC4). The highlight/drop path derives legality
+// from the rules layer, so an out-of-order slot is omitted from the valid
+// drops and a click/drop on it is rejected with the readable rules reason.
+
+describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQIL)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
+  async function simulateDrag(
+    scene: TheRisingScene,
+    sx: number,
+    sy: number,
+    dx: number,
+    dy: number,
+  ): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    const at = (type: string, x: number, y: number) =>
+      canvas.dispatchEvent(new MouseEvent(type, {
+        clientX: rect.left + (x / scene.scale.width) * rect.width,
+        clientY: rect.top + (y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+    at('mousedown', sx, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', sx + 6, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    at('mouseup', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  /**
+   * A board where the player has ruaidri-ua-conchobair (d. 1198) at slot 1 and
+   * the hand holds aoife-mac-murrough (d. 1188): only slot 0 keeps the row
+   * non-decreasing; slots 2–4 are out of order.
+   */
+  function orderedHighlightState(): RisingState {
+    const base = sessionState({
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryDeck: ['robert-fitzstephen'],
+      adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 1
+        ? { ...slot, player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 } }
+        : slot,
+    );
+    return { ...base, board };
+  }
+
+  it('AC4 — an out-of-order slot is omitted from the valid-drop highlights and a click/drop on it is rejected; an in-order slot still highlights', async () => {
+    const scene = await bootScene();
+    setState(scene, orderedHighlightState());
+
+    // The legality-derived valid-drop set excludes the out-of-order slots and
+    // keeps the in-order leftmost slot.
+    const valid = scene.turnController.getValidDropSlots({
+      kind: 'hand',
+      handIndex: 0,
+      spiritId: LATEST,
+    });
+    expect([...valid].sort()).toEqual([0]);
+
+    // A real drag towards an out-of-order slot rejects the drop: the card
+    // stays in hand and the board is untouched.
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const target = scene.boardRenderer.boardSlots()[3];
+    expect(source).toBeTruthy();
+    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.hand).toContain(LATEST);
+
+    // A click on the out-of-order slot is rejected with the readable rules
+    // reason naming the constraining neighbour slot and year.
+    const selected = scene.turnController.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    const rejected = scene.turnController.handleBoardSlotClick(3);
+    expect(rejected.legal).toBe(false);
+    const rejectedReason = rejected.legal ? '' : rejected.reason;
+    expect(rejectedReason).toContain('slot 1');
+    expect(rejectedReason).toContain('1198');
+    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.hand).toContain(LATEST);
+
+    // The in-order slot still accepts the click placement.
+    const accepted = scene.turnController.handleBoardSlotClick(0);
+    expect(accepted.legal).toBe(true);
+    expect(scene.risingState.board[0]?.player?.spiritId).toBe(LATEST);
+    expect(scene.risingState.hand).not.toContain(LATEST);
+  });
+});

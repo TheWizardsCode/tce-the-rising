@@ -381,7 +381,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC1/AC4 — the final play holds the adversary turn, input and undo/redo until the release beat', () => {
     const harness = makeHarness(sessionState({
-      hand: [LATEST],
+      hand: ['thomas-davis'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -424,7 +424,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC2 — a match-ending resolution defers the game-over modal until the final beat', () => {
     const harness = makeHarness(sessionState({
-      hand: [LATEST],
+      hand: ['thomas-davis'],
       // Both decks out: the resolution is match-ending (`isConfirmedGameOver`).
       drawDeck: [],
       adversaryDeck: [],
@@ -530,7 +530,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC4 — a redo of the compound resolution re-arms the gate and replays deterministically', () => {
     const harness = makeHarness(sessionState({
-      hand: [LATEST],
+      hand: ['thomas-davis'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -763,7 +763,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
 
   it('AC1 — schedules one attack beat per contested slot, in slot order, ending at each slot reveal', () => {
     const harness = makeAttackHarness(sessionState({
-      hand: [LATEST],
+      hand: ['thomas-davis'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -863,7 +863,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
 
   it('AC11 — under reduced motion the attack plays before the face-off reveal sequence', () => {
     const harness = makeAttackHarness(sessionState({
-      hand: [LATEST],
+      hand: ['thomas-davis'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -1079,7 +1079,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
 
   it('AC7 — the fight beats never release the gate: only the release beat does', () => {
     const harness = makeAttackHarness(sessionState({
-      hand: [LATEST],
+      hand: ['thomas-davis'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],

@@ -181,9 +181,11 @@ describe('The Rising — transcript recording (AC2)', () => {
   it('finalizes with an end timestamp and result record on a race win', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
     let state = sessionState();
+    // Chronological row (AC6/RISE-0MVLJDUTM006NQIL): EARLIEST (d. 1171),
+    // LATEST (d. 1188), MIDDLE (d. 1198) left → right.
     state = playTurn(state, EARLIEST, 0).after;
-    state = playTurn(state, MIDDLE, 1).after;
-    state = playTurn(state, LATEST, 2).after;
+    state = playTurn(state, LATEST, 1).after;
+    state = playTurn(state, MIDDLE, 2).after;
     state = { ...state, clock: RISING_FINAL_YEAR, playerVp: 7, adversaryVp: 4 };
 
     const evaluation = evaluateVpOutcome(
@@ -844,6 +846,13 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
    * A board one player play away from full (slots 0–3 hold both sides, slot 4
    * holds only the adversary), with the final spirit in hand. The last play
    * fills the board and triggers the compound resolution.
+   *
+   * Chronological player row (RISE-0MVLJDUTM006NQIL, AC6): wolfe-tone (d.
+   * 1798) ≤ daniel-oconnell (d. 1847) ≤ william-smith-obrien (d. 1864) ≤
+   * charles-stewart-parnell (d. 1891) ≤ james-connolly (d. 1916). Slot 1 stays
+   * a strength tie (daniel-oconnell 2 + the +1 bonus = strongbow 2 + the +1
+   * bonus) so the transcript's tie-slot assertions are unchanged: a player win
+   * with no VP.
    */
   function boardAwaitingFinalPlay(): RisingState {
     return {
@@ -856,16 +865,16 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
       }),
       phase: 'idle',
       turn: 3,
-      hand: ['grace-omalley'],
+      hand: ['james-connolly'],
       drawDeck: ['hugh-oneill'],
       adversaryDeck: ['richard-ii'],
       playerVp: 2,
       adversaryVp: 1,
       board: [
-        { player: spirit('wolfe-tone'), adversary: adversary('henry-ii') },
+        { player: spirit('wolfe-tone'), adversary: adversary('strongbow') },
         { player: spirit('daniel-oconnell'), adversary: adversary('strongbow') },
-        { player: spirit('thomas-davis'), adversary: adversary('charles-cornwallis') },
-        { player: spirit('lord-edward-fitzgerald'), adversary: adversary('robert-walpole') },
+        { player: spirit('william-smith-obrien'), adversary: adversary('charles-cornwallis') },
+        { player: spirit('charles-stewart-parnell'), adversary: adversary('robert-walpole') },
         { player: null, adversary: adversary('william-marshal') },
       ],
     };
@@ -945,10 +954,38 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     ).toThrow(/Invalid Rising state/);
   });
 
+  it('AC5 — a board saved before the ordered-placement rule (out of order) round-trips unchanged', async () => {
+    const store = new SaveLoadStore({ localStoragePrefix: 'v4-save-pre-rule-board' });
+    // A save written before RISE-0MVLJDUTM006NQIL: the player's cards are
+    // deliberately NOT in non-decreasing left → right order (MIDDLE d. 1198
+    // sits left of EARLIEST d. 1171). The rule must not re-sort, migrate or
+    // reject it on load — it gates new placements only.
+    const state = sessionState({
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      board: [
+        { player: spirit(MIDDLE), adversary: adversary('henry-ii') },
+        { player: spirit(EARLIEST), adversary: adversary('strongbow') },
+        { player: spirit('thomas-davis'), adversary: adversary('robert-walpole') },
+        { player: spirit('lord-edward-fitzgerald'), adversary: null },
+        { player: null, adversary: null },
+      ],
+    });
+
+    await saveTurnCheckpoint(store, state);
+    const restored = await loadTurnCheckpoint(store);
+
+    expect(restored).toEqual(state);
+    // The pre-rule placements are untouched: no chronological re-sort and no
+    // migration happened on load.
+    expect(restored?.board).toEqual(state.board);
+    expect(restored?.hand).toEqual(state.hand);
+  });
+
   it('AC3 — records one face-off per slot and the board-swept death sweep for a resolution', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
     const prePlay = boardAwaitingFinalPlay();
-    const played = applyPlay(prePlay, 'grace-omalley', BOARD_SLOT_COUNT - 1);
+    const played = applyPlay(prePlay, 'james-connolly', BOARD_SLOT_COUNT - 1);
     expect(played.result.legal).toBe(true);
     expect(played.state.phase).toBe('board-resolution');
 
@@ -1032,7 +1069,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
 
   it('AC4 — one undo restores the board, VP and clock exactly across a compound board resolution', () => {
     const prePlay = boardAwaitingFinalPlay();
-    const played = applyPlay(prePlay, 'grace-omalley', BOARD_SLOT_COUNT - 1);
+    const played = applyPlay(prePlay, 'james-connolly', BOARD_SLOT_COUNT - 1);
     expect(played.result.legal).toBe(true);
     expect(played.state.phase).toBe('board-resolution');
     const { after, resolution } = resolveFullBoard(played.state);
@@ -1047,7 +1084,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     } as unknown as ConstructorParameters<typeof ResolveBoardCommand>[0];
 
     const command = new CompoundCommand([
-      new PlaceSpiritCommand(host, prePlay, played.state, 'grace-omalley', undefined),
+      new PlaceSpiritCommand(host, prePlay, played.state, 'james-connolly', undefined),
       new ResolveBoardCommand(host, played.state, after, resolution),
     ]);
 

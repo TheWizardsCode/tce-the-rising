@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { LegalityResult } from '@rule-engine';
 import type {
   Adversary,
   AdversaryDeck,
@@ -21,7 +22,9 @@ import {
   boardCardAt,
   boardFillStatus,
   canPlaceFromHand,
+  canPlaceInOrder,
   evaluateChronologicalBonus,
+  findOrderingViolations,
   evaluateVpOutcome,
   figureToBoardCard,
   isBoardFull,
@@ -61,6 +64,9 @@ const B = spirit('b', 'era-1', 1200, 2);
 const C = spirit('c', 'era-1', 1300, 3);
 const D = spirit('d', 'era-2', 1400, 1);
 const E = spirit('e', 'era-2', 1500, 2);
+// J shares A's death year (dateRange.to = 1140) so the equal-years path can
+// be exercised through canPlaceFromHand without the duplicate-card rejection.
+const J = spirit('j', 'era-1', 1100, 1);
 
 const ERA_1: Era = {
   id: 'era-1',
@@ -80,7 +86,7 @@ const ERA_2: Era = {
   spiritIds: ['d', 'e'],
 };
 
-const ROSTER: Roster = { eras: [ERA_1, ERA_2], spirits: [A, B, C, D, E] };
+const ROSTER: Roster = { eras: [ERA_1, ERA_2], spirits: [A, B, C, D, E, J] };
 
 // Canonical layout: a=0 (era-1), b=1 (era-1), c=2 (era-1), d=3 (era-2), e=4 (era-2).
 
@@ -189,10 +195,79 @@ describe('TheRisingRules — death-year board cards (AC2)', () => {
   });
 });
 
-// ── Free placement legality (confirmed core loop, AC2) ────
+// ── Ordered-placement predicate (RISE-0MVLJDUTM006NQIL, AC1/AC3) ──
 
-describe('TheRisingRules — free placement (AC2)', () => {
-  it('permits playing a hand card at any free board slot', () => {
+/** Build a state from explicit same-side player placements (in slot order). */
+function placedState(
+  placements: ReadonlyArray<{ slot: number; spirit: Spirit }>,
+  hand: string[],
+): RisingState {
+  const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: hand });
+  const board = base.board.map((slot, index) => {
+    const placed = placements.find((candidate) => candidate.slot === index);
+    return placed
+      ? {
+          ...slot,
+          player: { spiritId: placed.spirit.id, eraId: placed.spirit.eraId, year: placed.spirit.dateRange.from },
+        }
+      : slot;
+  });
+  return { ...base, board };
+}
+
+/** Narrow a rejected {@link LegalityResult} to its reason (tests assert `!legal` first). */
+function rejectionReason(result: LegalityResult): string {
+  if (result.legal) {
+    throw new Error('expected an illegal LegalityResult');
+  }
+  return result.reason;
+}
+
+describe('TheRisingRules — ordered-placement predicate (AC1/AC3)', () => {
+  // Death years: A.to = 1140, B.to = 1240, C.to = 1340, D.to = 1440, E.to = 1540.
+  it.each([
+    // [scenario, existing player cards, candidate slot, candidate death year, legal]
+    ['left neighbour year greater than candidate', [figureToBoardCard(D, 'player', 0)], 1, A.dateRange.to, false],
+    ['right neighbour year less than candidate', [figureToBoardCard(A, 'player', 2)], 1, B.dateRange.to, false],
+    ['both neighbours constrain', [figureToBoardCard(D, 'player', 0), figureToBoardCard(A, 'player', 2)], 1, B.dateRange.to, false],
+    ['a gap between occupied slots is legal when order holds', [figureToBoardCard(A, 'player', 0), figureToBoardCard(C, 'player', 3)], 2, B.dateRange.to, true],
+    ['equal death years are legal', [figureToBoardCard(A, 'player', 0), figureToBoardCard(A, 'player', 1)], 2, A.dateRange.to, true],
+    ['an empty side is legal', [], 2, B.dateRange.to, true],
+    ['a single placed card leaves a later candidate legal', [figureToBoardCard(B, 'player', 1)], 2, C.dateRange.to, true],
+    ['the first (leftmost) slot is legal when order holds', [figureToBoardCard(B, 'player', 1), figureToBoardCard(C, 'player', 3)], 0, A.dateRange.to, true],
+    ['the last (rightmost) slot is legal when order holds', [figureToBoardCard(B, 'player', 1)], 4, C.dateRange.to, true],
+    ['an invalid slot index is illegal', [figureToBoardCard(A, 'player', 0)], -1, B.dateRange.to, false],
+    ['a slot index beyond the board is illegal', [figureToBoardCard(A, 'player', 0)], 5, B.dateRange.to, false],
+  ] as const)('returns %s → %s (table, AC3)', (_scenario, cards, slotIndex, candidateYear, legal) => {
+    const board: LoopBoard = { cards: [...cards] };
+    expect(canPlaceInOrder(board, 'player', slotIndex, candidateYear)).toBe(legal);
+  });
+
+  it('ignores the adversary row entirely (per-side constraint)', () => {
+    // The adversary row is everywhere, out of order and older than the
+    // candidate — it never constrains the player side.
+    const board: LoopBoard = {
+      cards: [
+        figureToBoardCard(ADV_A, 'adversary', 0), // dies 1210
+        figureToBoardCard(ADV_B, 'adversary', 1), // dies 1250
+        figureToBoardCard(ADV_A, 'adversary', 3),
+      ],
+    };
+    expect(canPlaceInOrder(board, 'player', 2, C.dateRange.to)).toBe(true);
+  });
+
+  it('reports the constraining neighbour slot and year per side', () => {
+    const board: LoopBoard = { cards: [figureToBoardCard(D, 'player', 0)] };
+    const violations = findOrderingViolations(board, 'player', 1, A.dateRange.to);
+    expect(violations).toEqual([{ slotIndex: 0, deathYear: D.dateRange.to, side: 'left' }]);
+    expect(canPlaceInOrder(board, 'player', 1, A.dateRange.to)).toBe(false);
+  });
+});
+
+// ── Ordered placement legality (confirmed core loop, AC1/AC2) ────
+
+describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', () => {
+  it('permits an in-order play at any free board slot', () => {
     const state = playState(['a']);
     expect(canPlaceFromHand(state, A, 0, ROSTER).legal).toBe(true);
     expect(canPlaceFromHand(state, A, 4, ROSTER).legal).toBe(true);
@@ -200,7 +275,9 @@ describe('TheRisingRules — free placement (AC2)', () => {
 
   it('rejects a slot already occupied by a player card', () => {
     const state = stateWithPlayerAt(0, { hand: ['b'] });
-    expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(false);
+    const result = canPlaceFromHand(state, B, 0, ROSTER);
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toMatch(/occupied/);
   });
 
   it('adversary-occupied slots are legal targets (face-off positions)', () => {
@@ -232,6 +309,88 @@ describe('TheRisingRules — free placement (AC2)', () => {
         expect(result.reason).toMatch(/phase/);
       }
     }
+  });
+
+  it('rejects a play that would put a card right of a later-dying neighbour, naming the neighbour slot and year', () => {
+    const state = placedState([{ slot: 0, spirit: D }], [A.id]); // D dies 1440; A dies 1140
+    const result = canPlaceFromHand(state, A, 1, ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 0');
+    expect(reason).toContain(String(D.dateRange.to));
+    expect(reason).toContain('later than');
+  });
+
+  it('rejects a play that would put a card left of an earlier-dying neighbour, naming the neighbour slot and year', () => {
+    const state = placedState([{ slot: 3, spirit: A }], [B.id]); // A dies 1140; B dies 1240
+    const result = canPlaceFromHand(state, B, 1, ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 3');
+    expect(reason).toContain(String(A.dateRange.to));
+    expect(reason).toContain('earlier than');
+  });
+
+  it('names both constraining neighbours and their years when both sides violate', () => {
+    const state = placedState([{ slot: 0, spirit: D }, { slot: 4, spirit: A }], [B.id]);
+    const result = canPlaceFromHand(state, B, 2, ROSTER); // resulting row [1440, 1240, 1140]
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 0');
+    expect(reason).toContain(String(D.dateRange.to));
+    expect(reason).toContain('slot 4');
+    expect(reason).toContain(String(A.dateRange.to));
+  });
+
+  it('allows a gap between occupied slots and equal death years', () => {
+    const gap = placedState([{ slot: 0, spirit: A }, { slot: 3, spirit: C }], [B.id]);
+    expect(canPlaceFromHand(gap, B, 2, ROSTER).legal).toBe(true);
+    // J dies in 1140, equal to slot 0's A (1140): equal death years are legal.
+    const equal = placedState([{ slot: 0, spirit: A }], [J.id]);
+    expect(canPlaceFromHand(equal, J, 1, ROSTER).legal).toBe(true);
+  });
+
+  it('allows the first and last slots when the resulting row stays in order', () => {
+    const first = placedState([{ slot: 1, spirit: B }, { slot: 3, spirit: C }], [A.id]);
+    expect(canPlaceFromHand(first, A, 0, ROSTER).legal).toBe(true);
+    const last = placedState([{ slot: 1, spirit: A }], [C.id]);
+    expect(canPlaceFromHand(last, C, 4, ROSTER).legal).toBe(true);
+  });
+
+  it('never lets the adversary row constrain a player placement', () => {
+    const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [A.id] });
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? slot
+        : { ...slot, adversary: { adversaryId: index === 1 ? 'adv-b' : 'adv-a', eraId: 'era-1' } },
+    );
+    const state: RisingState = { ...base, board };
+    // The adversary side is everywhere and much later than the candidate;
+    // the player side is empty apart from the candidate, so the play is legal.
+    expect(canPlaceFromHand(state, A, 2, ROSTER).legal).toBe(true);
+  });
+
+  it('never re-sorts existing cards on a rejected play', () => {
+    const state = placedState([{ slot: 0, spirit: D }, { slot: 2, spirit: E }], [A.id]);
+    const before = structuredClone(state.board);
+    const result = canPlaceFromHand(state, A, 3, ROSTER);
+    expect(result.legal).toBe(false);
+    expect(state.board).toEqual(before);
+  });
+
+  it('applyPlay rejects an out-of-order play and leaves the state untouched', () => {
+    const state = placedState([{ slot: 0, spirit: D }], [A.id]);
+    const result = applyPlay(state, A, 1, ROSTER);
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+    expect(state.board[0]?.player?.spiritId).toBe('d');
+  });
+
+  it('applyPlay still commits an in-order play onto the shared board', () => {
+    const state = placedState([{ slot: 1, spirit: B }], [C.id]);
+    const { state: next, result } = applyPlay(state, C, 2, ROSTER);
+    expect(result.legal).toBe(true);
+    expect(next.board[2]?.player?.spiritId).toBe('c');
   });
 });
 

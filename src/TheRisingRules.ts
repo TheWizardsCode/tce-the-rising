@@ -6,11 +6,13 @@
  * helpers from {@link ./TheRisingState} with the content roster to answer:
  *
  * 1. **Legality** — may a spirit be played from hand to a shared-board slot?
- *    Placement is **free**: any of the five board slots is legal as long
- *    as a player card does not already occupy it. The chronological-order
- *    constraint, the per-side timelines and the Memory/Insight/conversation
- *    economy are all retired by the confirmed core loop
- *    (RISE-0MV75X0CS0059QL1, AC2).
+ *    Placement is **ordered** (RISE-0MVLFNI8I004PK1B): a card may be
+ *    played to any slot whose death year keeps the side's occupied row in
+ *    **non-decreasing order left → right** (gaps and equal death years are
+ *    legal; the adversary row never constrains a placement). The per-side
+ *    timelines and the Memory/Insight/conversation economy are retired by
+ *    the confirmed core loop (RISE-0MV75X0CS0059QL1, AC2); the ordering
+ *    rule gates new placements only — existing boards are never re-sorted.
  * 2. **Face-offs** — battles are resolved at the **end of a round** via
  *    {@link resolveBoardFaceOffs} (a fully full board) or, when one side
  *    filled all five slots first, the fill-triggered
@@ -72,14 +74,17 @@ export const FACE_OFF_VP_PER_STRENGTH = 1;
 /**
  * Whether `spirit` may be played from hand to board `slotIndex`.
  *
- * Free placement on the confirmed shared board: a play is legal only while
- * the state is in a place-legal phase (`idle`, `place` or the placement-only
- * `grace` phase — one action per turn, mirroring the v4 state machine), the
- * slot must be one of the five board slots, the player must hold the spirit,
- * the spirit must not already sit on the board, and no player card may
- * already occupy the slot. An adversary card never blocks a player placement
- * — battles resolve at the end of the round (when a side fills its five
- * slots or the board is fully full).
+ * Ordered placement on the confirmed shared board
+ * (RISE-0MVLFNI8I004PK1B): a play is legal only while the state is in a
+ * place-legal phase (`idle`, `place` or the placement-only `grace` phase —
+ * one action per turn, mirroring the v4 state machine), the slot must be one
+ * of the five board slots, the player must hold the spirit, the spirit must
+ * not already sit on the board, no player card may already occupy the slot,
+ * **and** the placement must keep the player's occupied row in
+ * **non-decreasing death-year order left → right** ({@link canPlaceInOrder}).
+ * An adversary card never blocks or constrains a player placement — battles
+ * resolve at the end of the round (when a side fills its five slots or the
+ * board is fully full), and the ordering rule never re-sorts existing cards.
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -109,7 +114,53 @@ export function canPlaceFromHand(
   if (!isSlotFreeForPlayer(state.board, slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
   }
+  // Ordered placement: the death year must keep the player's occupied row
+  // non-decreasing left → right (RISE-0MVLFNI8I004PK1B). Gaps and equal
+  // death years are legal; the adversary row is ignored; existing cards are
+  // never re-sorted — the constraint gates new placements only.
+  const violations = findOrderingViolations(
+    { cards: playerOrderingCards(state, roster) },
+    'player',
+    slotIndex,
+    deathYear(spirit),
+  );
+  if (violations.length > 0) {
+    const parts = violations.map((violation) =>
+      violation.side === 'left'
+        ? `the card in slot ${violation.slotIndex} died ${violation.deathYear}, `
+          + `later than ${spirit.name}'s ${deathYear}`
+        : `the card in slot ${violation.slotIndex} died ${violation.deathYear}, `
+          + `earlier than ${spirit.name}'s ${deathYear}`,
+    );
+    return illegalAction(
+      `Cannot place ${spirit.name} in slot ${slotIndex}: the timeline must stay `
+      + `in order left to right — ${parts.join('; ')}.`,
+    );
+  }
   return legalAction();
+}
+
+/**
+ * The player-side cards of a state's board, resolved through `roster`.
+ *
+ * Mirrors {@link stateBoardToLoopBoard} but honours the caller-supplied
+ * roster (so custom-roster tests exercise the ordering predicate with the
+ * same figures they place). Unknown ids are skipped: a card outside the
+ * roster cannot contribute a death year, so it is left out of the ordering
+ * check.
+ */
+function playerOrderingCards(
+  state: RisingState,
+  roster: Roster,
+): readonly BoardCard[] {
+  const cards: BoardCard[] = [];
+  state.board.forEach((slot, slotIndex) => {
+    const spiritId = slot.player?.spiritId;
+    if (!spiritId) return;
+    const spirit = roster.spirits.find((candidate) => candidate.id === spiritId);
+    if (spirit) cards.push(figureToBoardCard(spirit, 'player', slotIndex));
+  });
+  return cards;
 }
 
 /** Whether a board slot is free of player cards (adversary cards do not block). */
@@ -225,7 +276,10 @@ export interface PlayResult {
 /**
  * Validate and commit a play of a hand card to a free slot.
  *
- * Free placement at any free slot. The placement awards Insight
+ * Ordered placement (RISE-0MVLFNI8I004PK1B): the play must keep the
+ * player's occupied row in non-decreasing death-year order left → right
+ * (via {@link canPlaceFromHand}); an out-of-order play is rejected and the
+ * state is returned untouched. The placement awards Insight
  * ({@link scorePlacement}) and, when an adversary card occupies the slot,
  * resolves the face-off: the loser is removed from its side's timeline and
  * the winner's side scores the loser's strength in victory points. A legal
@@ -676,6 +730,82 @@ export function evaluateChronologicalBonus(
     }
   }
   return CHRONOLOGICAL_BONUS;
+}
+
+// ── Ordered placement (RISE-0MVLFNI8I004PK1B) ────────────────────
+
+/**
+ * A same-side card that blocks a candidate placement.
+ *
+ * `side` tells which side of the candidate slot the constraining card sits
+ * on: a **left** card that died **later** than the candidate, or a **right**
+ * card that died **earlier** than the candidate, would break the row's
+ * non-decreasing left → right order.
+ */
+export interface OrderingViolation {
+  /** The board slot of the constraining card. */
+  readonly slotIndex: number;
+  /** The constraining card's death year. */
+  readonly deathYear: number;
+  /** Whether the constraining card sits left or right of the candidate slot. */
+  readonly side: 'left' | 'right';
+}
+
+/**
+ * Every same-side card that the candidate placement would put out of order.
+ *
+ * The resulting same-side occupied row (existing cards plus the candidate at
+ * `slotIndex`) must be **non-decreasing** left → right; gaps and equal death
+ * years are legal. Every violating card is reported, in slot order, so the
+ * caller can name the constraining neighbour(s) and year(s). An invalid slot
+ * index reports no violations ({@link canPlaceInOrder} then rejects it).
+ */
+export function findOrderingViolations(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+  candidateDeathYear: number,
+): readonly OrderingViolation[] {
+  if (!isValidSlotIndex(slotIndex)) {
+    return [];
+  }
+  const violations: OrderingViolation[] = [];
+  for (const card of board.cards) {
+    if (card.side !== side || card.slotIndex === slotIndex) {
+      continue;
+    }
+    if (card.slotIndex < slotIndex && card.deathYear > candidateDeathYear) {
+      violations.push({ slotIndex: card.slotIndex, deathYear: card.deathYear, side: 'left' });
+    } else if (card.slotIndex > slotIndex && card.deathYear < candidateDeathYear) {
+      violations.push({ slotIndex: card.slotIndex, deathYear: card.deathYear, side: 'right' });
+    }
+  }
+  return violations.sort((a, b) => a.slotIndex - b.slotIndex);
+}
+
+/**
+ * Whether placing a card with `candidateDeathYear` at `slotIndex` keeps the
+ * side's occupied row in **non-decreasing** death-year order left → right.
+ *
+ * Pure, deterministic and renderer-free. Gaps (empty slots), equal death
+ * years, an empty side and a single placed card are all legal; an invalid
+ * slot index is illegal; the other side's cards never constrain the result.
+ *
+ * @param board               The flat board to check against.
+ * @param side                The side whose row must stay ordered.
+ * @param slotIndex           The candidate slot.
+ * @param candidateDeathYear  The death year of the candidate card.
+ */
+export function canPlaceInOrder(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+  candidateDeathYear: number,
+): boolean {
+  if (!isValidSlotIndex(slotIndex)) {
+    return false;
+  }
+  return findOrderingViolations(board, side, slotIndex, candidateDeathYear).length === 0;
 }
 
 /**
