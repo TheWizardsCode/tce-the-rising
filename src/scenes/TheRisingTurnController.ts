@@ -10,6 +10,12 @@
  *   - **Hand → play** — clicking a hand card selects it, and clicking (or
  *     dragging onto) any free slot of the player's side of the **shared
  *     5-slot board** plays it there.
+ *   - **Discard** — clicking a selected hand card onto the player's discard
+ *     zone (or dragging a hand card onto it) moves that card to the face-up
+ *     discard pile (RISE-0MVLJDY46000S9I7 AC3): the escape hatch when ordered
+ *     placement leaves no legal slot. The discard is one reversible undo step
+ *     and is recorded in the transcript; an illegal discard (wrong phase) is
+ *     rejected with the rules reason and no state change.
  *   - **End-of-board resolution** — once both sides have filled every slot,
  *     all five face-offs resolve (strength + chronological bonus; a tie is a
  *     player win), the winner's side scores the loser's strength in VP, losing
@@ -88,12 +94,17 @@ import {
   type TheRisingAnimator,
 } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
-import { PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
+import { DiscardSpiritCommand, PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { PlaceSpiritCommand, AdvanceClockCommand, ResolveBoardCommand } from './TheRisingCommands';
+export {
+  AdvanceClockCommand,
+  DiscardSpiritCommand,
+  PlaceSpiritCommand,
+  ResolveBoardCommand,
+} from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
@@ -134,8 +145,8 @@ export interface HandDragData {
 /** Any draggable card in the scene. */
 export type RisingDragData = HandDragData;
 
-/** Drop-zone data attached to a registered board-slot target. */
-export type RisingDropZoneData = number;
+/** Drop-zone data attached to a registered drop target: a board slot index, or the discard zone. */
+export type RisingDropZoneData = number | 'discard';
 
 /**
  * A contested losing card held alive across a resolution repaint
@@ -292,6 +303,8 @@ export class TheRisingTurnController {
   private registeredDraggables: Phaser.GameObjects.Container[] = [];
   private boardSlots: Phaser.GameObjects.Zone[] = [];
   private drawZone: Phaser.GameObjects.Zone | null = null;
+  /** The player's discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3). */
+  private discardZone: Phaser.GameObjects.Zone | null = null;
   private gestureDragged = false;
   private attached = false;
 
@@ -353,6 +366,7 @@ export class TheRisingTurnController {
   /** Remove all input wiring and overlay objects. Never throws. */
   destroy(): void {
     this.clearDrawZone();
+    this.clearDiscardZone();
     this.unregisterDraggables();
     this.clearBoardSlotZones();
     this.dragManager?.destroy();
@@ -369,6 +383,7 @@ export class TheRisingTurnController {
     this.renderer.setState(this.getState());
     this.renderer.refreshAll();
     this.rebuildDrawZone();
+    this.rebuildDiscardZone();
     this.rebuildBoardSlotZones();
     this.wireCardInteractivity();
     this.reapplySelection();
@@ -625,6 +640,112 @@ export class TheRisingTurnController {
     this.selectedHandIndex = handIndex;
     const source = this.renderer.handView.getBasePosition(handIndex);
     return this.commitPlay(spirit, slotIndex, source);
+  }
+
+  // ── Discard interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
+
+  /**
+   * Handle a click on the player's discard zone: discard the selected hand
+   * card to the face-up discard pile (the escape hatch when ordered placement
+   * leaves no legal slot). With no selection the click is rejected; an
+   * illegal discard (wrong phase, card not in hand) is rejected with the
+   * rules reason and leaves the state untouched.
+   */
+  handleDiscardZoneClick(): LegalityResult {
+    const state = this.getState();
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
+    if (this.selectedHandIndex === null) {
+      return illegalAction('Select a card in hand before discarding.');
+    }
+    const spiritId = state.hand[this.selectedHandIndex];
+    if (!spiritId) {
+      return illegalAction('The selected hand card is no longer available.');
+    }
+    const spirit = this.rosterById.get(spiritId);
+    if (!spirit) {
+      return illegalAction(`Unknown spirit "${spiritId}".`);
+    }
+    return this.commitDiscard(spirit);
+  }
+
+  /**
+   * Discard a hand card dragged onto the discard zone.
+   *
+   * The drag is the same discard the click flow performs — the same legality
+   * gate, so an illegal drop is rejected with the rules reason and no state
+   * change.
+   */
+  handleDiscardDrop(handIndex: number): LegalityResult {
+    const state = this.getState();
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
+    const spiritId = state.hand[handIndex];
+    if (!spiritId) {
+      return illegalAction(`No card at hand slot ${handIndex}.`);
+    }
+    const spirit = this.rosterById.get(spiritId);
+    if (!spirit) {
+      return illegalAction(`Unknown spirit "${spiritId}".`);
+    }
+    this.selectedHandIndex = handIndex;
+    return this.commitDiscard(spirit);
+  }
+
+  /**
+   * Validate and commit a discard, then settle the player action.
+   *
+   * A discard consumes the player's action, so the state is settled back to
+   * `idle` (via the state machine's `end-turn`) once the discard commits — a
+   * lingering `discard` phase would block the adversary's placement, whose
+   * transition only accepts `idle`/`draw`/`place`/`grace`. The discard and
+   * its settle are committed as **one undo step** ({@link DiscardSpiritCommand})
+   * whose `after` state is the settled one, so redo reapplies it coherently and
+   * undo restores the hand, pile and phase exactly. The discard is recorded in
+   * the transcript (autosaved on the `discard` event). When the discard was
+   * the single grace-turn action, the fill-triggered board resolution runs
+   * immediately (one compound undo step, like a board-filling play); otherwise
+   * the adversary round is offered through {@link onSpiritTurnSettled}.
+   */
+  private commitDiscard(spirit: Spirit): LegalityResult {
+    const state = this.getState();
+    const discarded = transition(state, { type: 'discard-spirit', spiritId: spirit.id });
+    if (!discarded.result.legal) {
+      this.rejectSpirit(spirit.id);
+      return discarded.result;
+    }
+
+    this.selectedHandIndex = null;
+    this.uiPhase = 'idle';
+    this.transcript?.recordDiscard(state.turn, 'player', spirit.id);
+
+    // A grace-turn discard is the no-legal-placement escape that ends the
+    // round: the state machine resolves the round immediately, so the discard
+    // and the fill-triggered resolution are committed as one compound undo
+    // step (AC4 — one undo restores the board/VP/clock exactly).
+    if (discarded.state.phase === 'board-resolution') {
+      const resolved = this.computeBoardResolution(discarded.state);
+      this.deferResolutionContinuation(() => {
+        this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
+        if (resolved.gameOver) return;
+        this.notifyTurnSettled(resolved.next, resolved.next.phase);
+      });
+      this.undoRedo.execute(new CompoundCommand([
+        new DiscardSpiritCommand(this, state, discarded.state, spirit.id),
+        new ResolveBoardCommand(this, discarded.state, resolved.next, resolved.resolution),
+      ]));
+      return legalAction();
+    }
+
+    // Settle the discard back to `idle` so the adversary round can run: the
+    // `adversary-play` transition accepts only idle/draw/place/grace, so a
+    // lingering `discard` phase would reject the adversary's placement.
+    const settled = transition(discarded.state, { type: 'end-turn' }).state;
+    this.undoRedo.execute(new DiscardSpiritCommand(this, state, settled, spirit.id));
+    this.notifyTurnSettled(settled, settled.phase);
+    return legalAction();
   }
 
   /**
@@ -1373,6 +1494,7 @@ export class TheRisingTurnController {
           faceOffVpGained: 0,
         },
         close: null,
+        discard: null,
       };
     }
     const state = this.getState();
@@ -1392,6 +1514,7 @@ export class TheRisingTurnController {
         draw: null,
         play: forced,
         close: null,
+        discard: null,
       };
       if (!forced.result.legal) {
         return result;
@@ -1414,10 +1537,10 @@ export class TheRisingTurnController {
       this.resolveEndOfBoard(result.state, 'adversary-play');
       return result;
     }
-    // Settle the round back to idle (the v4 state machine keeps `draw`/`place`
-    // until an `end-turn`), so the player's next action is legal.
+    // Settle the round back to idle (the v4 state machine keeps `draw`/`place`/
+    // `discard` until an `end-turn`), so the player's next action is legal.
     let settled = result.state;
-    if (settled.phase === 'draw' || settled.phase === 'place') {
+    if (settled.phase === 'draw' || settled.phase === 'place' || settled.phase === 'discard') {
       const ended = transition(settled, { type: 'end-turn' });
       settled = ended.state;
     }
@@ -1446,7 +1569,7 @@ export class TheRisingTurnController {
     });
   }
 
-  /** Record the adversary's play, draw and clock events when present. */
+  /** Record the adversary's play, draw, discard and clock events when present. */
   private recordAdversaryRound(result: AdversaryRoundResult): void {
     if (!this.transcript) return;
     const state = this.getState();
@@ -1463,6 +1586,11 @@ export class TheRisingTurnController {
         state.board.filter((slot) => slot.adversary !== null).length,
         state.clock,
       );
+    }
+    // The adversary's discard is recorded like the player's (side-qualified,
+    // autosaved on the `discard` event — RISE-0MVLJDY46000S9I7 AC4).
+    if (result.discard?.discarded) {
+      this.transcript.recordDiscard(state.turn, 'adversary', result.discard.discarded);
     }
     if (result.close?.clock) {
       this.transcript.recordClockAdvanced(
@@ -1534,7 +1662,9 @@ export class TheRisingTurnController {
             const dragged = payload.data as HandDragData | undefined;
             if (!dragged) return;
             const zone = payload.zoneData as RisingDropZoneData | undefined;
-            if (typeof zone === 'number') {
+            if (zone === 'discard') {
+              this.handleDiscardDrop(dragged.handIndex);
+            } else if (typeof zone === 'number') {
               this.handleHandDrop(dragged.handIndex, zone);
             }
           },
@@ -1562,6 +1692,47 @@ export class TheRisingTurnController {
     if (!this.drawZone) return;
     this.drawZone.destroy();
     this.drawZone = null;
+  }
+
+  /**
+   * Rebuild the player discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3).
+   *
+   * Positioned from the layout document's `discard` anchor (never hard-coded
+   * pixels): clicking the zone discards the selected hand card, and a dragged
+   * hand card dropped onto it discards too (the same legality gate as the
+   * click path). The adversary discard pile is presentation-only — no zone.
+   */
+  private rebuildDiscardZone(): void {
+    this.clearDiscardZone();
+    const layout = this.renderer.getLayout();
+    const zone = this.scene.add.zone(
+      layout.discard.center.x,
+      layout.discard.center.y,
+      RISING_CARD_W,
+      RISING_CARD_H,
+    );
+    zone.setRectangleDropZone(RISING_CARD_W, RISING_CARD_H);
+    zone.setName('discard-zone');
+    zone.on('pointerdown', () => this.handleDiscardZoneClick());
+
+    this.dragManager?.registerDropZone({
+      zone,
+      data: 'discard' as const,
+      canAccept: (payload) => {
+        const dragged = payload.data as RisingDragData | undefined;
+        if (!dragged) return false;
+        return this.canAcceptDiscardDrop(dragged.spiritId);
+      },
+    });
+    this.discardZone = zone;
+  }
+
+  /** Destroy the discard-zone hit zone and unregister its drop target. */
+  private clearDiscardZone(): void {
+    if (!this.discardZone) return;
+    this.dragManager?.unregisterDropZone(this.discardZone);
+    this.discardZone.destroy();
+    this.discardZone = null;
   }
 
   /**
@@ -1595,6 +1766,18 @@ export class TheRisingTurnController {
     if (this.resolutionSequenceActive) return false;
     const state = this.getState();
     return state.hand.includes(spiritId) && applyPlay(state, spiritId, slotIndex).result.legal;
+  }
+
+  /**
+   * Whether a dragged hand card may be dropped onto the discard zone — the
+   * same legality gate the click path uses, so the hand-drop path stays
+   * legality-driven (RISE-0MVLJDY46000S9I7 AC3).
+   */
+  private canAcceptDiscardDrop(spiritId: string): boolean {
+    if (this.resolutionSequenceActive) return false;
+    const state = this.getState();
+    return state.hand.includes(spiritId) &&
+      transition(state, { type: 'discard-spirit', spiritId }).result.legal;
   }
 
   /**

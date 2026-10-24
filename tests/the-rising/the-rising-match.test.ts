@@ -319,24 +319,27 @@ describe('The Rising — dead-end instrumentation (RISE-0MVLJDRFV009EQO7)', () =
     const sweep = runHeadlessSweep(SWEEP_SEEDS);
     expect(sweep.matches).toBe(SWEEP_SEEDS.length);
     expect(sweep.seeds).toEqual([...SWEEP_SEEDS]);
-    // The pre-change baseline: twelve seeds take a masked-stall path (35 turns
-    // in total — 15 on the player side, 20 on the adversary side).
+    // The baseline after the adversary's discard escape
+    // (RISE-0MVLJDY46000S9I7 AC5): ten seeds still take a masked-stall path —
+    // 35 turns in total (17 on the player side, 18 on the adversary side).
+    // The discard escape removed the adversary-side stall from
+    // `rising-sweep-180` and `rising-sweep-220` (both now stall on the player
+    // side, whose harness player has no discard branch yet — that is the
+    // dead-end-elimination sweep item's scope).
     expect(sweep.maskedStallSeeds).toEqual([
       'rising-sweep-14',
       'rising-sweep-45',
       'rising-sweep-54',
       'rising-sweep-58',
       'rising-sweep-173',
-      'rising-sweep-180',
       'rising-sweep-186',
       'rising-sweep-188',
       'rising-sweep-194',
       'rising-sweep-218',
-      'rising-sweep-220',
       'rising-sweep-228',
     ]);
     expect(sweep.maskedStallTurns).toBe(35);
-    expect(sweep.maskedStallBySide).toEqual({ player: 15, adversary: 20 });
+    expect(sweep.maskedStallBySide).toEqual({ player: 17, adversary: 18 });
     expect(sweep.illegalTransitionSeeds).toEqual([]);
     // AC5: additive only — the end-reason split the existing tests assert is
     // untouched, so nothing is hidden from (or added to) the cadence targets.

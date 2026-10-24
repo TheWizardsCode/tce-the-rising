@@ -8,9 +8,11 @@
   "requiredZones": [
     "hud",
     "adversaryDeck",
+    "adversaryDiscard",
     "adversaryHand",
     "board",
     "drawDeck",
+    "discard",
     "hand"
   ],
   "zones": {
@@ -121,6 +123,34 @@
         "right": {
           "x": 0.1,
           "y": 0.88
+        }
+      }
+    },
+    "discard": {
+      "rect": {
+        "x": 0.12,
+        "y": 0.77,
+        "w": 0.12,
+        "h": 0.23
+      },
+      "anchors": {
+        "center": {
+          "x": 0.18,
+          "y": 0.88
+        }
+      }
+    },
+    "adversaryDiscard": {
+      "rect": {
+        "x": 0.12,
+        "y": 0.09,
+        "w": 0.12,
+        "h": 0.23
+      },
+      "anchors": {
+        "center": {
+          "x": 0.18,
+          "y": 0.2
         }
       }
     },

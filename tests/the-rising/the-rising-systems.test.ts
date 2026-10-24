@@ -65,6 +65,7 @@ import {
 } from '../../src/TheRisingSaveLoad';
 import {
   AdvanceClockCommand,
+  DiscardSpiritCommand,
   PlaceSpiritCommand,
   ResolveBoardCommand,
 } from '../../src/scenes/TheRisingCommands';
@@ -742,6 +743,59 @@ describe('The Rising — discard transcript event (RISE-0MVLJDX0J0070QXV)', () =
         discarded.adversaryDeck.length,
       ),
     ).toBe(false);
+  });
+});
+
+// ── AC4: DiscardSpiritCommand undo/redo (RISE-0MVLJDY46000S9I7) ──
+//
+// A discard is one reversible undo step: `undo()` restores the hand, the
+// discard pile and the phase exactly, and `redo()` reapplies the discard.
+
+describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
+  function discardFarmer() {
+    const before = sessionState({ hand: [EARLIEST, MIDDLE], drawDeck: [LATEST] });
+    // The settled discard state (the controller commits the discard and its
+    // `end-turn` settle as one step) — see TheRisingTurnController.commitDiscard.
+    const discarded = transition(before, { type: 'discard-spirit', spiritId: EARLIEST }).state;
+    const after = transition(discarded, { type: 'end-turn' }).state;
+    return { before, after };
+  }
+
+  it('restores hand, pile and phase on undo and reapplies on redo', () => {
+    const { before, after } = discardFarmer();
+    expect(after.playerDiscard).toEqual([EARLIEST]);
+    expect(after.hand).toEqual([MIDDLE]);
+
+    const applied: RisingState[] = [];
+    const host = {
+      applyState: (state: RisingState) => applied.push(state),
+      applyStateHudOnly: (state: RisingState) => applied.push(state),
+      animatePlacement: vi.fn(),
+    } as unknown as ConstructorParameters<typeof DiscardSpiritCommand>[0];
+
+    const manager = new UndoRedoManager();
+    manager.execute(new DiscardSpiritCommand(host, before, after, EARLIEST));
+    expect(applied[applied.length - 1]).toEqual(after);
+
+    manager.undo();
+    const undone = applied[applied.length - 1];
+    expect(undone).toEqual(before);
+    expect(undone.hand).toEqual([EARLIEST, MIDDLE]);
+    expect(undone.playerDiscard).toEqual([]);
+    expect(undone.phase).toBe(before.phase);
+
+    manager.redo();
+    const redone = applied[applied.length - 1];
+    expect(redone).toEqual(after);
+    expect(redone.hand).toEqual([MIDDLE]);
+    expect(redone.playerDiscard).toEqual([EARLIEST]);
+  });
+
+  it('records the discard state transitions without touching the draw deck or board', () => {
+    const { before, after } = discardFarmer();
+    expect(after.drawDeck).toEqual(before.drawDeck);
+    expect(after.board).toEqual(before.board);
+    expect(after.clock).toBe(before.clock);
   });
 });
 

@@ -10,6 +10,10 @@
  * sides, would be won), otherwise **draw** while a draw is legal, otherwise
  * **place** into the least-bad free slot — a losing slot only when every free
  * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
+ * When no hand card has a **legal ordered placement** and no draw is legal,
+ * the policy **discards** the deterministic lowest-strength hand card instead
+ * ({@link adversaryChooseDiscard} / {@link adversaryDiscardCard},
+ * RISE-0MVLJDY46000S9I7 AC5) so the game never stalls.
  * When the shared board enters the placement-only `grace` phase
  * (RISE-0MVCG55LR0095AJJ), the policy never draws: the single final grace
  * turn is forced to place ({@link adversaryDecision} gates `draw` away) and
@@ -98,8 +102,10 @@ import {
 } from './TheRisingClock';
 import {
   boardCardAt,
+  canPlaceInOrder,
   evaluateChronologicalBonus,
   figureToBoardCard,
+  stateBoardToLoopBoard,
   type FaceOffResolution,
   type BoardCard,
   type LoopBoard,
@@ -339,7 +345,7 @@ export function adversarySlot(
  * any randomness: the same state always yields the same decision, and the
  * seeded deck (F4) drives the hand the draw produces.
  */
-export type AdversaryDecision = 'draw' | 'place';
+export type AdversaryDecision = 'draw' | 'place' | 'discard';
 
 /** What would happen if the adversary placed `adversaryId` at `slotIndex` now. */
 export interface AdversaryPlacementEvaluation {
@@ -459,6 +465,11 @@ function loopBoardWithPlacement(
  * - **Place** when it cannot draw (deck empty or hand at the cap): the
  *   fallback below still avoids Losing slots whenever a non-losing one
  *   exists (AC4).
+ * - **Discard** when no hand card has a **legal ordered placement** at any
+ *   free slot (RISE-0MVLJDY46000S9I7 AC5): the adversary's escape hatch — it
+ *   discards the lowest-strength hand card so a draw is possible again. The
+ *   discard only ever fires when a draw is impossible and placement is
+ *   hopeless, so the win-first/draw cadence is otherwise unchanged.
  * - **Place** during the `grace` phase (RISE-0MVCG55LR0095AJJ AC2): the
  *   single final grace turn is placement-only, so `draw` is never chosen
  *   there even when a draw would otherwise be legal.
@@ -483,6 +494,13 @@ export function adversaryDecision(
   }
   if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
     return 'draw';
+  }
+  // No win, no draw: when no hand card has a legal ordered placement at any
+  // free slot, the side's only progression is to discard (RISE-0MVLJDY46000S9I7
+  // AC5) — the escape hatch that makes a draw legal again. Otherwise the
+  // least-bad placement stands.
+  if (!hasLegalOrderedAdversaryPlacement(state, options)) {
+    return 'discard';
   }
   return 'place';
 }
@@ -516,6 +534,46 @@ function winningPlacements(
     }
   }
   return winners;
+}
+
+/**
+ * Whether any hand card has a **legal ordered placement** at any free slot
+ * (RISE-0MVLJDY46000S9I7 AC5).
+ *
+ * A placement is legal-ordered when the slot is free on the adversary side
+ * **and** placing the card there keeps the adversary's own row in
+ * non-decreasing death-year order left → right ({@link canPlaceInOrder} — the
+ * shared ordering predicate, so the discard gate and the player's highlights
+ * agree). A hand card outside the supplied deck has no known death year, so
+ * it is treated as placeable (the legacy strongest-into-lowest-free-slot
+ * escape places such cards today) — the discard branch only fires when every
+ * hand card is genuinely unplaceable.
+ */
+export function hasLegalOrderedAdversaryPlacement(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): boolean {
+  // An empty hand has nothing to discard: keep the pre-existing behavior
+  // (the caller falls through to the placement attempt, which reports its
+  // own no-card outcome). The discard branch only fires when there is a hand
+  // card to discard.
+  if (state.adversaryHand.length === 0) {
+    return true;
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const board = stateBoardToLoopBoard(state);
+  for (const slotIndex of freeAdversarySlots(state)) {
+    for (const adversaryId of state.adversaryHand) {
+      const adversary = deck.find((candidate) => candidate.id === adversaryId);
+      if (!adversary) {
+        return true;
+      }
+      if (canPlaceInOrder(board, 'adversary', slotIndex, deathYear(adversary))) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** The outcome of the adversary drawing a card (F8 AC1). */
@@ -564,6 +622,32 @@ export interface AdversaryChoice {
   /** The board slot to play (a winning slot when one exists, otherwise the
    * least-bad free slot). */
   readonly slotIndex: number;
+}
+
+/**
+ * The deterministic adversary discard choice (RISE-0MVLJDY46000S9I7 AC5).
+ *
+ * Picks the **lowest-strength** hand card, breaking ties by **hand order**
+ * (the earliest hand card wins) — deterministic for a given state. A card
+ * outside the supplied deck scores strength `0` (matching the legacy
+ * placement escape's unknown-card treatment). Returns `null` when the hand is
+ * empty.
+ */
+export function adversaryChooseDiscard(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): string | null {
+  const deck = options.deck ?? ADVERSARIES;
+  let best: string | null = null;
+  let bestStrength = Number.POSITIVE_INFINITY;
+  for (const adversaryId of state.adversaryHand) {
+    const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
+    if (strength < bestStrength) {
+      best = adversaryId;
+      bestStrength = strength;
+    }
+  }
+  return best;
 }
 
 /**
@@ -812,6 +896,47 @@ function adversaryEraId(adversaryId: string, deck: AdversaryDeck): string {
   return deck.find((adversary) => adversary.id === adversaryId)?.eraId ?? '';
 }
 
+/**
+ * The outcome of the adversary discarding a hand card (RISE-0MVLJDY46000S9I7
+ * AC5).
+ */
+export interface AdversaryDiscardResult {
+  /** The next state (the original state when the discard was rejected). */
+  readonly state: RisingState;
+  /** Whether the discard was accepted. */
+  readonly result: LegalityResult;
+  /** The adversary card discarded, or `null` when rejected. */
+  readonly discarded: string | null;
+}
+
+/**
+ * Discard the adversary's deterministic lowest-strength hand card to its
+ * face-up discard pile.
+ *
+ * The discard consumes the turn (the state enters the `discard` phase until
+ * `end-turn` settles it). Pure: a rejected discard (empty hand, wrong phase)
+ * returns the original state untouched with a structured
+ * {@link LegalityResult}.
+ */
+export function adversaryDiscardCard(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): AdversaryDiscardResult {
+  const adversaryId = adversaryChooseDiscard(state, options);
+  if (adversaryId === null) {
+    return {
+      state,
+      result: illegalAction('The adversary has no hand card to discard.'),
+      discarded: null,
+    };
+  }
+  const discarded = transition(state, { type: 'adversary-discard', adversaryId });
+  if (!discarded.result.legal) {
+    return { state, result: discarded.result, discarded: null };
+  }
+  return { state: discarded.state, result: legalAction(), discarded: adversaryId };
+}
+
 /** The outcome of closing the adversary turn. */
 export interface AdversaryRoundClose {
   /** The next state (the original state when the round could not close). */
@@ -839,12 +964,15 @@ export function endAdversaryRound(
 }
 
 /**
- * The outcome of a whole headless adversary turn under the F8 policy.
+ * The outcome of a whole headless adversary turn under the F8 policy
+ * (plus the discard escape, RISE-0MVLJDY46000S9I7 AC5).
  *
  * The turn takes exactly one deterministic action: it either **draws** a card
- * from the adversary's own seeded deck into its hand (free, capped) or
+ * from the adversary's own seeded deck into its hand (free, capped),
  * **places** the strongest hand card at the lowest free board slot (face-offs
- * stay reserved for the end-of-board resolution). The clock never moves here.
+ * stay reserved for the end-of-board resolution), or — when no hand card has
+ * a legal ordered placement and no draw is legal — **discards** the
+ * lowest-strength hand card. The clock never moves here.
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */
@@ -853,12 +981,14 @@ export interface AdversaryRoundResult {
   readonly result: LegalityResult;
   /** Which deterministic action the policy chose. */
   readonly decision: AdversaryDecision;
-  /** The draw, or `null` when the turn placed instead. */
+  /** The draw, or `null` when the turn placed or discarded instead. */
   readonly draw: AdversaryDrawResult | null;
   /** The adversary play that opened the turn (`adversaryId: null` on a draw). */
   readonly play: AdversaryPlayResult;
   /** The turn's close, or `null` when the turn drew instead of placing. */
   readonly close: AdversaryRoundClose | null;
+  /** The discard, or `null` when the turn drew or placed (RISE-0MVLJDY46000S9I7 AC5). */
+  readonly discard: AdversaryDiscardResult | null;
 }
 
 /** A play-shaped result for a draw turn (no card was placed). */
@@ -882,9 +1012,12 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * of the adversary's seeded deck into its hand. When it says **place**, the
  * adversary commits its winning (or least-bad) placement via
  * {@link beginAdversaryTurn} (face-offs stay reserved for the end-of-board
- * resolution, so a placement never scores on its own). During the `grace`
- * phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2), so the forced
- * placement resolves the round. **The clock never moves here** — the
+ * resolution, so a placement never scores on its own). When it says
+ * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
+ * placement and no draw is legal), the turn discards the deterministic
+ * lowest-strength hand card to the adversary's face-up pile. During the
+ * `grace` phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2), so the
+ * forced placement resolves the round. **The clock never moves here** — the
  * confirmed death-date clock advances only when a board resolves
  * ({@link ./TheRisingClock.advanceClockToLatestWinning}), so
  * `close` is always `null`.
@@ -893,7 +1026,8 @@ export function playAdversaryRound(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryRoundResult {
-  if (adversaryDecision(state, options) === 'draw') {
+  const decision = adversaryDecision(state, options);
+  if (decision === 'draw') {
     const draw = adversaryDraw(state);
     return {
       state: draw.state,
@@ -902,11 +1036,24 @@ export function playAdversaryRound(
       draw,
       play: noAdversaryPlay(draw.state),
       close: null,
+      discard: null,
+    };
+  }
+  if (decision === 'discard') {
+    const discard = adversaryDiscardCard(state, options);
+    return {
+      state: discard.state,
+      result: discard.result,
+      decision: 'discard',
+      draw: null,
+      play: noAdversaryPlay(discard.state),
+      close: null,
+      discard,
     };
   }
   const play = beginAdversaryTurn(state, options);
   if (!play.result.legal) {
-    return { state, result: play.result, decision: 'place', draw: null, play, close: null };
+    return { state, result: play.result, decision: 'place', draw: null, play, close: null, discard: null };
   }
-  return { state: play.state, result: play.result, decision: 'place', draw: null, play, close: null };
+  return { state: play.state, result: play.result, decision: 'place', draw: null, play, close: null, discard: null };
 }

@@ -12,6 +12,10 @@
  *     player's hand through the shared `HandView`;
  *   - the adversary's draw deck as a second pile (orange back) at the left
  *     edge level with its hand;
+ *   - each side's **face-up discard pile** beside its draw deck
+ *     (RISE-0MVLJDY46000S9I7 AC2), painted through the shared `PileView` from
+ *     `state.playerDiscard` / `state.adversaryDiscard` — the top discarded
+ *     card's portrait is shown face-up, never a card back;
  *   - the adversary's hand through a second `HandView` (face-down by default;
  *     the dev-only "Reveal AI Cards" debug tool flips it for inspection);
  *     the confirmed loop has no per-side timeline.
@@ -246,6 +250,21 @@ export class TheRisingRenderer {
   public readonly drawDeckPile: PileView;
   /** The adversary's draw deck (pile of remaining cards, orange back). */
   public readonly adversaryDeckPile: PileView;
+  /**
+   * The player's **face-up** discard pile (RISE-0MVLJDY46000S9I7 AC2).
+   *
+   * Sits beside the player draw deck, driven by `state.playerDiscard`; the
+   * top card's portrait is painted face-up (never a card back) and the count
+   * repaints on every state change that moves a card into the pile.
+   */
+  public readonly playerDiscardPile: PileView;
+  /**
+   * The adversary's **face-up** discard pile (AC2).
+   *
+   * Rendered beside the adversary draw deck, driven by `state.adversaryDiscard`;
+   * the adversary's discards stay visible to the player (public information).
+   */
+  public readonly adversaryDiscardPile: PileView;
   /** Cards held in the player's hand (starting hand plus draws). */
   public readonly handView: HandView;
   /** Cards held in the adversary's hand (cap {@link HAND_CAP}). */
@@ -264,6 +283,8 @@ export class TheRisingRenderer {
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
   private readonly drawDeckModel = new SpiritPileModel();
   private readonly adversaryDeckModel = new SpiritPileModel();
+  private readonly playerDiscardModel = new SpiritPileModel();
+  private readonly adversaryDiscardModel = new SpiritPileModel();
   /**
    * Whether the adversary's hand renders face-down (shared card back).
    *
@@ -354,6 +375,30 @@ export class TheRisingRenderer {
       cardTextureFn: () => RISING_ADVERSARY_BACK_KEY,
     });
     this.adversaryDeckPile.setPile(this.adversaryDeckModel);
+
+    // The player's face-up discard pile sits beside the player draw deck
+    // (RISE-0MVLJDY46000S9I7 AC2). Its top card paints the discarded spirit's
+    // portrait — face-up — so a player can always read what was discarded;
+    // an empty pile shows the ghosted green back.
+    this.playerDiscardPile = new PileView(scene, {
+      x: layout.discard.center.x,
+      y: layout.discard.center.y,
+      countColor: '#b9a97f',
+      emptyTexture: RISING_PLAYER_BACK_KEY,
+      cardTextureFn: (top) => this.resolveDiscardTopTexture(String(top), 'spirit'),
+    });
+    this.playerDiscardPile.setPile(this.playerDiscardModel);
+
+    // The adversary's face-up discard pile beside its draw deck: the same
+    // PileView treatment, resolving the adversary portrait as the top face.
+    this.adversaryDiscardPile = new PileView(scene, {
+      x: layout.adversaryDiscard.center.x,
+      y: layout.adversaryDiscard.center.y,
+      countColor: '#b9a97f',
+      emptyTexture: RISING_ADVERSARY_BACK_KEY,
+      cardTextureFn: (top) => this.resolveDiscardTopTexture(String(top), 'adversary'),
+    });
+    this.adversaryDiscardPile.setPile(this.adversaryDiscardModel);
 
     this.handView = this.createRow(layout.hand, (card) =>
       this.renderSpiritFace('hand', card as unknown as Spirit),
@@ -830,6 +875,12 @@ export class TheRisingRenderer {
     this.drawDeckPile.update();
     this.adversaryDeckModel.setSpirits(this.state.adversaryDeck);
     this.adversaryDeckPile.update();
+    // AC2: the per-side discard piles repaint with every state change that
+    // moves a card into a discard pile (and back out again on undo/redo).
+    this.playerDiscardModel.setSpirits(this.state.playerDiscard);
+    this.refreshDiscardPile(this.playerDiscardPile);
+    this.adversaryDiscardModel.setSpirits(this.state.adversaryDiscard);
+    this.refreshDiscardPile(this.adversaryDiscardPile);
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
     this.adversaryHandView.setCards(
       this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
@@ -858,6 +909,33 @@ export class TheRisingRenderer {
     return ids
       .map((id) => this.adversaryById.get(id))
       .filter((adversary): adversary is Adversary => adversary !== undefined);
+  }
+
+  /**
+   * Repaint one discard pile and keep its sprite at the shared card size.
+   *
+   * The top card paints a portrait texture (140×190), while the empty-state
+   * back is card-sized; re-applying the display size after `update()` keeps
+   * both states the same on-screen footprint (a pile never jumps size when a
+   * card lands on it, and never spills over the neighbouring draw pile).
+   */
+  private refreshDiscardPile(pile: PileView): void {
+    pile.update();
+    pile.getSprite().setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+  }
+
+  /**
+   * The face-up texture for a discard pile's top card: the card's portrait,
+   * or the side's back when the portrait texture is unavailable (a headless
+   * or partially-loaded run — the pile then degrades to a back, never
+   * Phaser's `__MISSING` placeholder).
+   */
+  private resolveDiscardTopTexture(cardId: string, side: 'spirit' | 'adversary'): string {
+    const key = portraitTextureKey(cardId, side);
+    if (this.scene.textures.exists(key)) {
+      return key;
+    }
+    return side === 'spirit' ? RISING_PLAYER_BACK_KEY : RISING_ADVERSARY_BACK_KEY;
   }
 
   // ── Shared board (confirmed loop) ────────────────────────
@@ -1240,6 +1318,8 @@ export class TheRisingRenderer {
     this.clearBoard();
     this.drawDeckPile.destroy();
     this.adversaryDeckPile.destroy();
+    this.playerDiscardPile.destroy();
+    this.adversaryDiscardPile.destroy();
     this.handView.destroy();
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();

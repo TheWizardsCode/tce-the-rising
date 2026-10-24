@@ -108,6 +108,37 @@ export class AdvanceClockCommand implements Command {
 }
 
 /**
+ * A reversible discard command (RISE-0MVLJDY46000S9I7 AC4).
+ *
+ * Swaps the whole {@link RisingState} before/after a hand-card discard
+ * (hand → the side's face-up discard pile): `execute()` reapplies the
+ * discard, `undo()` restores the hand, the discard pile and the phase
+ * exactly. The state swap repaints the board through
+ * {@link RisingCommandHost.applyState}, so the pile/hand views rebuild from
+ * the restored state — no bespoke pile surgery.
+ */
+export class DiscardSpiritCommand implements Command {
+  readonly description: string;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    private readonly after: RisingState,
+    spiritId: string,
+  ) {
+    this.description = `Discard ${spiritId} from hand`;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}
+
+/**
  * A reversible board-resolution command (the second half of a turn that fills
  * the board — or resolves through the grace turn's fill trigger).
  *

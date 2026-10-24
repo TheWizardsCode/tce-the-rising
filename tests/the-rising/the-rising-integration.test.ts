@@ -306,7 +306,9 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         refreshHud: vi.fn(),
         getLayout: () => ({
           drawDeck: { center: { x: 0, y: 0 } },
+          discard: { center: { x: 0, y: 0 } },
           adversaryDeck: { center: { x: 0, y: 0 } },
+          adversaryDiscard: { center: { x: 0, y: 0 } },
           hand: { center: { x: 0, y: 0 } },
           adversaryHand: { center: { x: 0, y: 0 } },
         }),
@@ -696,7 +698,14 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
         setState: vi.fn(),
         refreshAll: vi.fn(),
         refreshHud: vi.fn(),
-        getLayout: () => ({ drawDeck: { center: { x: 0, y: 0 } }, hand: { center: { x: 0, y: 0 } } }),
+        getLayout: () => ({
+          drawDeck: { center: { x: 0, y: 0 } },
+          discard: { center: { x: 0, y: 0 } },
+          adversaryDeck: { center: { x: 0, y: 0 } },
+          adversaryDiscard: { center: { x: 0, y: 0 } },
+          hand: { center: { x: 0, y: 0 } },
+          adversaryHand: { center: { x: 0, y: 0 } },
+        }),
         boardSlots: () => SLOT_CENTRES,
         handView: {
           setSelectionLift: vi.fn(),

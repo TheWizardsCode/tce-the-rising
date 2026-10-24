@@ -22,6 +22,8 @@ import {
   resolveHandAnchor,
   resolveDrawDeckAnchor,
   resolveAdversaryDeckAnchor,
+  resolveDiscardAnchor,
+  resolveAdversaryDiscardAnchor,
   resolveAnchor,
   resolveZoneBounds,
 } from '../../src/scenes/TheRisingLayoutAdapter';
@@ -65,6 +67,10 @@ describe('TheRisingLayoutAdapter', () => {
     expect(zoneNames).toContain('adversaryHand');
     expect(zoneNames).toContain('adversaryDeck');
     expect(zoneNames).toContain('hand');
+    // The discard slice (RISE-0MVLJDY46000S9I7 AC1): both per-side discard
+    // piles ship as first-class zones.
+    expect(zoneNames).toContain('discard');
+    expect(zoneNames).toContain('adversaryDiscard');
     // Retired zones never ship (AC4): no conversation overlay, no
     // timeline/adversary-row bands, no separate memory/insight anchors.
     expect(zoneNames).not.toContain('conversationOverlay');
@@ -369,6 +375,104 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
     for (const band of [layout.hand, layout.adversaryHand]) {
       expect(band.center.x - rowWidth / 2).toBeGreaterThanOrEqual(0);
       expect(band.center.x + rowWidth / 2).toBeLessThanOrEqual(VIEWPORT.width);
+    }
+  });
+});
+
+// ── Discard piles (RISE-0MVLJDY46000S9I7 AC1) ─────────────────
+//
+// The discard slice adds a face-up discard pile per side: `discard` beside the
+// player draw deck and `adversaryDiscard` beside the adversary draw deck. Both
+// must be required zones in the shipped document, resolve from the document's
+// anchors (never hard-coded pixels) and degrade to a viewport-relative anchor
+// when a zone is missing.
+
+describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+
+  it('lists both discard zones as required zones in the shipped document', () => {
+    expect(THE_RISING_LAYOUT.requiredZones).toContain('discard');
+    expect(THE_RISING_LAYOUT.requiredZones).toContain('adversaryDiscard');
+  });
+
+  it('positions both discard piles from the layout document beside their draw decks', () => {
+    const playerDiscard = resolveDiscardAnchor('center', VIEWPORT);
+    const adversaryDiscard = resolveAdversaryDiscardAnchor('center', VIEWPORT);
+
+    // The values come from the document's anchors, so they track a custom
+    // viewport rather than any hard-coded pixel constant.
+    expect(playerDiscard).toEqual({ x: 0.18 * VIEWPORT.width, y: 0.88 * VIEWPORT.height });
+    expect(adversaryDiscard).toEqual({
+      x: 0.18 * VIEWPORT.width,
+      y: 0.2 * VIEWPORT.height,
+    });
+
+    // Each pile sits to the right of its own draw deck, in the same row: the
+    // player pair at the bottom edge, the adversary pair at the top.
+    expect(playerDiscard.x).toBeGreaterThan(layout.drawDeck.center.x);
+    expect(playerDiscard.y).toBeCloseTo(layout.drawDeck.center.y, 5);
+    expect(adversaryDiscard.x).toBeGreaterThan(layout.adversaryDeck.center.x);
+    expect(adversaryDiscard.y).toBeCloseTo(layout.adversaryDeck.center.y, 5);
+  });
+
+  it('composes the discard piles into the resolved layout', () => {
+    expect(layout.discard.center).toEqual(resolveDiscardAnchor('center', VIEWPORT));
+    expect(layout.discard.bounds.width).toBeGreaterThan(0);
+    expect(layout.adversaryDiscard.center).toEqual(
+      resolveAdversaryDiscardAnchor('center', VIEWPORT),
+    );
+    expect(layout.adversaryDiscard.bounds.width).toBeGreaterThan(0);
+
+    // The discard piles never collide with a draw deck (the two are drawn as
+    // separate, readable piles, not stacked on top of each other).
+    expect(layout.discard.center.x - CARD_WIDTH / 2).toBeGreaterThan(
+      layout.drawDeck.center.x + CARD_WIDTH / 2,
+    );
+    expect(layout.adversaryDiscard.center.x - CARD_WIDTH / 2).toBeGreaterThan(
+      layout.adversaryDeck.center.x + CARD_WIDTH / 2,
+    );
+  });
+
+  it('scales both discard piles with the viewport (no hard-coded pixels)', () => {
+    const wide = { width: 1920, height: 1080 };
+    const wideLayout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
+    expect(wideLayout.discard.center).toEqual({
+      x: 0.18 * wide.width,
+      y: 0.88 * wide.height,
+    });
+    expect(wideLayout.adversaryDiscard.center).toEqual({
+      x: 0.18 * wide.width,
+      y: 0.2 * wide.height,
+    });
+  });
+
+  it('falls back to a viewport-relative anchor when a discard zone is missing', () => {
+    // A document that predates the discard zones still resolves both piles:
+    // the adapter's fallback anchors keep the piles beside their draw decks.
+    const zones: Record<string, (typeof THE_RISING_LAYOUT.zones)[string]> = {
+      ...THE_RISING_LAYOUT.zones,
+    };
+    delete zones.discard;
+    delete zones.adversaryDiscard;
+    const stripped = { ...THE_RISING_LAYOUT, zones, requiredZones: [] };
+
+    const player = resolveAnchor('discard', 'center', VIEWPORT, stripped);
+    const adversary = resolveAnchor('adversaryDiscard', 'center', VIEWPORT, stripped);
+    expect(player).toEqual({
+      x: (0.18) * VIEWPORT.width,
+      y: (0.88) * VIEWPORT.height,
+    });
+    expect(adversary).toEqual({
+      x: (0.18) * VIEWPORT.width,
+      y: (0.2) * VIEWPORT.height,
+    });
+
+    // The fallback bounds stay on screen and card-sized-or-larger.
+    for (const zone of ['discard', 'adversaryDiscard']) {
+      const bounds = resolveZoneBounds(zone, VIEWPORT, stripped);
+      expect(bounds.x).toBe(0);
+      expect(bounds.width).toBe(VIEWPORT.width);
+      expect(bounds.height).toBeGreaterThan(0);
     }
   });
 });

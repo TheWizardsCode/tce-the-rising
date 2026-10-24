@@ -5,8 +5,11 @@
  * The SLL document (`src/layouts/rising.layout.json`) is the single source of
  * truth for every UI position in the game: the HUD (both victory-point totals
  * and the Rising clock), the adversary draw deck and hand, the shared 5-slot
- * board, the player draw deck and the player hand. Nothing in the scene/
- * renderer layer hard-codes pixel positions.
+ * board, the player draw deck, the player hand and — the discard slice
+ * (RISE-0MVLJDY46000S9I7 AC1) — each side's face-up discard pile
+ * (player `discard` beside the player draw deck, `adversaryDiscard` beside
+ * the adversary draw deck). Nothing in the scene/renderer layer hard-codes
+ * pixel positions.
  *
  * The document is parsed and validated **at module load**; an invalid layout
  * throws immediately (fail-fast), so a broken layout can never reach a scene.
@@ -101,10 +104,16 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     center: { x: 0.06, y: 0.88 },
     right: { x: 0.1, y: 0.88 },
   },
+  discard: {
+    center: { x: 0.18, y: 0.88 },
+  },
   hand: {
     left: { x: 0.04, y: 0.88 },
     center: { x: 0.5, y: 0.88 },
     right: { x: 0.96, y: 0.88 },
+  },
+  adversaryDiscard: {
+    center: { x: 0.18, y: 0.2 },
   },
 };
 
@@ -181,12 +190,28 @@ export function resolveDrawDeckAnchor(
   return resolveAnchor('drawDeck', anchor, viewport);
 }
 
+/** Resolve an anchor in the player discard pile zone (default: `center`). */
+export function resolveDiscardAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('discard', anchor, viewport);
+}
+
 /** Resolve an anchor in the adversary draw deck zone (default: `center`). */
 export function resolveAdversaryDeckAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
   return resolveAnchor('adversaryDeck', anchor, viewport);
+}
+
+/** Resolve an anchor in the adversary discard pile zone (default: `center`). */
+export function resolveAdversaryDiscardAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('adversaryDiscard', anchor, viewport);
 }
 
 /** Resolve an anchor in the adversary hand zone (default: `center`). */
@@ -239,9 +264,17 @@ export interface TheRisingLayout {
     readonly center: PixelPoint;
     readonly bounds: PixelRect;
   };
+  readonly adversaryDiscard: {
+    readonly center: PixelPoint;
+    readonly bounds: PixelRect;
+  };
   readonly adversaryHand: RisingBandLayout;
   readonly board: RisingBandLayout;
   readonly drawDeck: RisingBandLayout;
+  readonly discard: {
+    readonly center: PixelPoint;
+    readonly bounds: PixelRect;
+  };
   readonly hand: RisingBandLayout;
 }
 
@@ -314,9 +347,17 @@ export function createTheRisingLayout(
       center: resolveAnchor('adversaryDeck', 'center', viewport, layout),
       bounds: resolveZoneBounds('adversaryDeck', viewport, layout),
     },
+    adversaryDiscard: {
+      center: resolveAnchor('adversaryDiscard', 'center', viewport, layout),
+      bounds: resolveZoneBounds('adversaryDiscard', viewport, layout),
+    },
     adversaryHand: buildBand('adversaryHand', viewport, layout),
     board: buildBand('board', viewport, layout),
     drawDeck: buildBand('drawDeck', viewport, layout),
+    discard: {
+      center: resolveAnchor('discard', 'center', viewport, layout),
+      bounds: resolveZoneBounds('discard', viewport, layout),
+    },
     hand: buildBand('hand', viewport, layout),
   };
 }

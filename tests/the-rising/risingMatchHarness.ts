@@ -459,7 +459,11 @@ export function runHeadlessMatch(
     }
 
     // ── Settle the round back to idle so the player may act again ──
-    if (state.phase === 'draw' || state.phase === 'place') {
+    // The `discard` phase is included: the adversary may now take the discard
+    // escape (RISE-0MVLJDY46000S9I7 AC5), and a lingering `discard` phase
+    // would reject the player's next placement (`place-spirit` accepts only
+    // idle/place/grace), exactly as the turn controller settles it.
+    if (state.phase === 'draw' || state.phase === 'place' || state.phase === 'discard') {
       const ended = transition(state, { type: 'end-turn' });
       if (!ended.result.legal) {
         illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);

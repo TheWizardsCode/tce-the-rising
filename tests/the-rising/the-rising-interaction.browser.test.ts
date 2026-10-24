@@ -2077,3 +2077,245 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     expect(scene.risingState.hand).not.toContain(LATEST);
   });
 });
+
+// ── Discard interaction (RISE-0MVLJDY46000S9I7, AC2/AC3/AC6) ──
+//
+// The discard escape reaches the screen: a face-up discard pile per side, a hit
+// zone positioned from the layout document, click-selected and drag-drop
+// discards, an illegal discard rejected with the rules reason, a reversible
+// command, and a transcript entry.
+
+describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+
+  async function simulateDrag(
+    scene: TheRisingScene,
+    sx: number,
+    sy: number,
+    dx: number,
+    dy: number,
+  ): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    const at = (type: string, x: number, y: number) =>
+      canvas.dispatchEvent(new MouseEvent(type, {
+        clientX: rect.left + (x / scene.scale.width) * rect.width,
+        clientY: rect.top + (y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+    at('mousedown', sx, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', sx + 6, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    at('mouseup', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  /** A deterministic session: one hand card, a card in the draw deck. */
+  function discardableState(overrides: Partial<RisingState> = {}): RisingState {
+    return sessionState({
+      hand: [EARLIEST, MIDDLE],
+      drawDeck: [LATEST],
+      adversaryHand: ['strongbow'],
+      adversaryDeck: ['robert-fitzstephen'],
+      ...overrides,
+    });
+  }
+
+  it('AC2 — renders a face-up discard pile per side, positioned from the layout document', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer as unknown as {
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+      adversaryDiscardPile: { getSprite(): Phaser.GameObjects.Image };
+    };
+    expect(renderer.playerDiscardPile).toBeTruthy();
+    expect(renderer.adversaryDiscardPile).toBeTruthy();
+
+    // The player's discard hit zone is built from the layout document too.
+    const discardZones = scene.children.list.filter((child) => child.name === 'discard-zone');
+    expect(discardZones).toHaveLength(1);
+    expect((discardZones[0] as Phaser.GameObjects.Zone).x).toBeCloseTo(
+      scene.boardRenderer.getLayout().discard.center.x,
+      5,
+    );
+
+    // Both piles sit at the layout document's discard anchors — no hard-coded
+    // pixel positions.
+    const layout = scene.boardRenderer.getLayout();
+    expect(renderer.playerDiscardPile.getSprite().x).toBeCloseTo(layout.discard.center.x, 5);
+    expect(renderer.playerDiscardPile.getSprite().y).toBeCloseTo(layout.discard.center.y, 5);
+    expect(renderer.adversaryDiscardPile.getSprite().x).toBeCloseTo(
+      layout.adversaryDiscard.center.x,
+      5,
+    );
+  });
+
+  it('AC2/AC6 — select → discard zone → pile shows the card → undo restores it → transcript entry', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState());
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+    const transcriptEvents = () =>
+      scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
+        type: string;
+        cardId?: string;
+        side?: string;
+      }>;
+
+    // Select the hand card, then click the discard zone (a real pointer click
+    // at the layout-resolved position).
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    // Allow a couple of frames so the freshly rebuilt discard hit zone is in
+    // Phaser's interactive list before the synthetic DOM click is processed.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // The card left the hand and landed on the player's face-up discard pile.
+    expect(scene.risingState.hand).not.toContain(EARLIEST);
+    expect(scene.risingState.playerDiscard).toContain(EARLIEST);
+
+    // AC2 — the pile paints the discarded card face-up (its portrait texture,
+    // not the green card back) and repainted its count.
+    const sprite = renderer.playerDiscardPile.getSprite();
+    expect(sprite.texture.key).toContain(EARLIEST);
+    expect(sprite.texture.key).not.toBe('rising-card-back-player');
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+
+    // AC6 — the discard is in the transcript.
+    expect(transcriptEvents()).toContainEqual(
+      expect.objectContaining({ type: 'discard', side: 'player', cardId: EARLIEST }),
+    );
+
+    // AC4 — one undo restores the hand, the pile and the phase.
+    const adversaryRoundSettled = Date.now() + 5000;
+    while (scene.turnController.isResolutionSequencePlaying && Date.now() < adversaryRoundSettled) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toContain(EARLIEST);
+    expect(scene.risingState.playerDiscard).not.toContain(EARLIEST);
+    // The pile repainted empty.
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('0');
+  });
+
+  it('AC3 — dragging a hand card onto the discard zone discards it', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState());
+    const layout = scene.boardRenderer.getLayout();
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    expect(source).toBeTruthy();
+
+    await simulateDrag(
+      scene,
+      source!.x,
+      source!.y,
+      layout.discard.center.x,
+      layout.discard.center.y,
+    );
+
+    expect(scene.risingState.hand).not.toContain(EARLIEST);
+    expect(scene.risingState.playerDiscard).toContain(EARLIEST);
+  });
+
+  it('AC3 — an illegal discard is rejected with the rules reason and no state change', async () => {
+    const scene = await bootScene();
+    // The `draw` phase forbids discarding (the state machine's rule).
+    const state = discardableState({ phase: 'draw' });
+    setState(scene, state);
+    const before = scene.risingState;
+
+    const selected = scene.turnController.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    const rejected = scene.turnController.handleDiscardZoneClick();
+    expect(rejected.legal).toBe(false);
+    expect(rejected.legal ? '' : rejected.reason).toMatch(/Cannot discard while in phase "draw"/);
+
+    // No state change: the hand and the pile are untouched.
+    expect(scene.risingState.hand).toEqual(before.hand);
+    expect(scene.risingState.playerDiscard).toEqual(before.playerDiscard);
+  });
+
+  it('AC3 — a discard click with no selection is rejected and leaves the state untouched', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState());
+
+    const rejected = scene.turnController.handleDiscardZoneClick();
+    expect(rejected.legal).toBe(false);
+    expect(scene.risingState.playerDiscard).toEqual([]);
+    expect(scene.risingState.hand).toContain(EARLIEST);
+  });
+
+  it('AC2 — the adversary discard pile paints the adversary discards face-up', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ adversaryDiscard: ['strongbow'] }));
+    const renderer = scene.boardRenderer as unknown as {
+      adversaryDiscardPile: {
+        getSprite(): Phaser.GameObjects.Image;
+        getCountText(): { text: string };
+      };
+    };
+    const sprite = renderer.adversaryDiscardPile.getSprite();
+    expect(sprite.texture.key).toContain('strongbow');
+    expect(sprite.texture.key).not.toBe('rising-card-back-adversary');
+    expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+});

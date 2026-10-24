@@ -26,6 +26,7 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  adversaryChooseDiscard,
   adversaryChoosePlacement,
   adversaryDecision,
   evaluateAdversaryPlacement,
@@ -567,5 +568,142 @@ describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', 
     expect(triggered.result.legal).toBe(true);
     expect(triggered.state.phase).toBe('board-resolution');
     expect(triggered.state.phase).not.toBe('grace');
+  });
+});
+
+// ── AC5: the stuck-only discard policy (RISE-0MVLJDY46000S9I7) ──
+//
+// The adversary's escape hatch: it discards **only** when it truly has no
+// legal ordered placement — no winning placement, no draw available, and no
+// hand card that keeps its own row in non-decreasing death-year order. The
+// choice is deterministic (lowest strength, hand-order tie-break) and the
+// win-first/draw cadence is otherwise unchanged.
+
+describe('The Rising — adversary discard escape (AC5)', () => {
+  /**
+   * A board where **no** hand card can be placed in order: the adversary holds
+   * gerard-lake (d. 1808) in slot 0 and strongbow (d. 1176) in slot 4, so slots
+   * 1–3 would need a death year at once ≥ 1808 and ≤ 1176 — impossible.
+   * No player cards are on the board, so no placement can win its face-off.
+   */
+  function wedgedBoard() {
+    return boardWith([
+      [0, { adversary: 'gerard-lake' }],
+      [4, { adversary: 'strongbow' }],
+    ]);
+  }
+
+  it('discards the lowest-strength hand card when no hand card has a legal ordered placement', () => {
+    // Hand at the cap (so no draw is legal), a non-empty deck, and every card
+    // unplaceable at slots 1–3 — the only progression is the discard.
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: [
+        'henry-ii', //           strength 3
+        'strongbow', //          strength 2
+        'william-marshal', //    strength 2
+        'robert-walpole', //     strength 1  ← lowest
+        'charles-cornwallis', // strength 2
+      ],
+      deck: ['sir-john-moore'],
+    });
+
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    expect(hasWinningPlacement(state)).toBe(false);
+    expect(adversaryDecision(state)).toBe('discard');
+    expect(adversaryChooseDiscard(state)).toBe('robert-walpole');
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.decision).toBe('discard');
+    expect(round.discard?.discarded).toBe('robert-walpole');
+    expect(round.draw).toBeNull();
+    expect(round.play.adversaryId).toBeNull();
+
+    // The card moved to the face-up discard pile — never back into the deck —
+    // and the discard consumed the turn.
+    expect(round.state.adversaryDiscard).toEqual(['robert-walpole']);
+    expect(round.state.adversaryHand).not.toContain('robert-walpole');
+    expect(round.state.adversaryDeck).toEqual(['sir-john-moore']);
+    expect(round.state.phase).toBe('discard');
+  });
+
+  it('breaks a lowest-strength tie by hand order (the earliest hand card)', () => {
+    const board = wedgedBoard();
+    // robert-walpole (d. 1745) and hugh-boulter (d. 1742) are both strength 1.
+    const walpoleFirst = policyState({
+      board,
+      hand: ['robert-walpole', 'hugh-boulter'],
+      deck: [],
+    });
+    expect(adversaryChooseDiscard(walpoleFirst)).toBe('robert-walpole');
+
+    const boulterFirst = policyState({
+      board,
+      hand: ['hugh-boulter', 'robert-walpole'],
+      deck: [],
+    });
+    expect(adversaryChooseDiscard(boulterFirst)).toBe('hugh-boulter');
+  });
+
+  it('is deterministic: the same state always yields the same discard', () => {
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: ['henry-ii', 'strongbow', 'robert-walpole'],
+      deck: ['sir-john-moore'],
+    });
+    expect(adversaryDecision(state)).toBe(adversaryDecision(state));
+    expect(adversaryChooseDiscard(state)).toBe(adversaryChooseDiscard(state));
+    expect(playAdversaryRound(state).state).toEqual(playAdversaryRound(state).state);
+  });
+
+  it('never discards when a legal ordered placement exists (the win-first cadence is unchanged)', () => {
+    // An empty board accepts every card at every slot, so the adversary never
+    // discards: with the hand at the cap it places instead.
+    const placeable = policyState({
+      hand: [
+        'strongbow',
+        'william-marshal',
+        'gerard-lake',
+        'charles-trevelyan',
+        'charles-cornwallis',
+      ],
+      deck: ['henry-ii'],
+    });
+    expect(canDraw(placeable.adversaryHand, placeable.adversaryDeck).legal).toBe(false);
+    expect(adversaryDecision(placeable)).toBe('place');
+    expect(adversaryChoosePlacement(placeable)).not.toBeNull();
+
+    // ... and when a draw is legal it still draws rather than discarding.
+    const drawable = policyState({ hand: ['strongbow'], deck: ['henry-ii'] });
+    expect(adversaryDecision(drawable)).toBe('draw');
+    expect(playAdversaryRound(drawable).discard).toBeNull();
+  });
+
+  it('places a winning card rather than discarding, even on a wedged board', () => {
+    // The wedged board makes slots 1–3 unplaceable *in order*, but a winning
+    // placement is taken first — the discard only ever fires with no win.
+    // Asenath (strength 1) loses to henry-ii (3); the card is wedged into
+    // slot 0 over a strength-1 card, so this is a win at slot 0.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'asenath-nicholson' }],
+        [2, { adversary: 'gerard-lake' }],
+        [4, { adversary: 'strongbow' }],
+      ]),
+      hand: ['henry-ii'],
+      deck: ['sir-john-moore'],
+    });
+    expect(hasWinningPlacement(state)).toBe(true);
+    expect(adversaryDecision(state)).toBe('place');
+    expect(playAdversaryRound(state).discard).toBeNull();
+  });
+
+  it('returns null / reports an illegal discard when the hand is empty', () => {
+    const state = policyState({ board: wedgedBoard(), hand: [], deck: [] });
+    expect(adversaryChooseDiscard(state)).toBeNull();
+    // An empty hand keeps the pre-discard behaviour: placement is attempted
+    // (and reports its own no-card outcome), never a discard.
+    expect(adversaryDecision(state)).not.toBe('discard');
   });
 });
