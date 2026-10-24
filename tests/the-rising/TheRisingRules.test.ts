@@ -13,7 +13,11 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   RISING_FINAL_YEAR,
+  RISING_STATE_VERSION,
   createInitialState,
+  deserializeRisingState,
+  isRisingState,
+  serializeRisingState,
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
@@ -36,6 +40,7 @@ import {
   resolveFaceOff,
   resolveFillTriggeredBoard,
   resolveImmediateFaceOffs,
+  stateBoardToLoopBoard,
   type BoardCard,
   type BoardSide,
   type LoopBoard,
@@ -1543,23 +1548,47 @@ describe('TheRisingRules — BoardCard birth year (AC3)', () => {
 });
 
 /**
+ * A full board's per-slot (spirit, adversary) pairs: slot 0 is the void pair
+ * (Asenath Nicholson, 1792–1855, against Henry II, 1133–1189) and the rest are
+ * contemporary.
+ */
+const VOID_BOARD_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  [ASENATH, HENRY_II],                     // void: 1792–1855 vs 1133–1189
+  [RUAIDRI, 'strongbow'],                  // 1134–1186 vs 1148–1176
+  ['diarmait-mac-murchada', 'raymond-fitzgerald'], // 1128–1171 vs 1158–1185
+  ['cathal-crobhdearg', 'king-john'],      // 1171–1223 vs 1184–1216
+  ['john-de-courcy', 'william-de-burgh'],  // 1168–1219 vs 1178–1206
+];
+
+/**
  * A full board (both sides in every slot) whose slot 0 holds a provably
  * non-coexisting pair and whose remaining slots hold contemporary pairs.
  */
 function voidBoard(): LoopBoard {
-  const pairs: ReadonlyArray<readonly [string, string]> = [
-    [ASENATH, HENRY_II],                     // void: 1792–1855 vs 1133–1189
-    [RUAIDRI, 'strongbow'],                  // 1134–1186 vs 1148–1176
-    ['diarmait-mac-murchada', 'raymond-fitzgerald'], // 1128–1171 vs 1158–1185
-    ['cathal-crobhdearg', 'king-john'],      // 1171–1223 vs 1184–1216
-    ['john-de-courcy', 'william-de-burgh'],  // 1168–1219 vs 1178–1206
-  ];
   const cards: BoardCard[] = [];
-  pairs.forEach(([spiritId, adversaryId], slotIndex) => {
+  VOID_BOARD_PAIRS.forEach(([spiritId, adversaryId], slotIndex) => {
     cards.push(figureToBoardCard(shippedSpirit(spiritId), 'player', slotIndex));
     cards.push(figureToBoardCard(shippedAdversary(adversaryId), 'adversary', slotIndex));
   });
   return { cards };
+}
+
+/**
+ * A legacy {@link RisingState} whose full board mirrors {@link voidBoard} —
+ * slot 0 holds the impossible pair a pre-coexistence checkpoint could contain.
+ */
+function legacyCheckpointState(): RisingState {
+  const base = createInitialState({ drawDeck: [], startingHand: [] });
+  const board = base.board.map((_slot, slotIndex) => {
+    const [spiritId, adversaryId] = VOID_BOARD_PAIRS[slotIndex];
+    const spirit = shippedSpirit(spiritId);
+    const adversary = shippedAdversary(adversaryId);
+    return {
+      player: { spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from },
+      adversary: { adversaryId: adversary.id, eraId: adversary.eraId },
+    };
+  });
+  return { ...base, board };
 }
 
 describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () => {
@@ -1928,5 +1957,46 @@ describe('TheRisingRules — progressive end condition (AC5)', () => {
     expect(evaluateProgressiveEndCondition(state, END_OPTIONS)).toEqual(
       evaluateProgressiveEndCondition(state, END_OPTIONS),
     );
+  });
+});
+
+// ── Legacy checkpoint with a non-coexisting pair (AC5) ──────
+//
+// Parent RISE-0MVLFQGU7002K8KY (AC "No RISING_STATE_VERSION bump"): the rule
+// reads its birth/death dates from the existing `BoardSlot` placements, so the
+// board shape is unchanged and a v4 checkpoint written before the rule existed
+// still loads — the void guard then protects the impossible pair at resolution.
+
+describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)', () => {
+  it('round-trips a v4 checkpoint holding a non-coexisting pair (no version bump)', () => {
+    const state = legacyCheckpointState();
+    const serialised = serializeRisingState(state);
+    // No schema break: the payload still carries the v4 version and the slot
+    // shape is still exactly `{ player, adversary }` (BoardSlot unchanged).
+    expect(RISING_STATE_VERSION).toBe(4);
+    expect(JSON.parse(serialised).version).toBe(4);
+    for (const slot of state.board) {
+      expect(Object.keys(slot).sort()).toEqual(['adversary', 'player']);
+    }
+
+    const restored = deserializeRisingState(serialised);
+    expect(isRisingState(restored)).toBe(true);
+    expect(restored).toEqual(state);
+    expect(restored.board[0].player?.spiritId).toBe(ASENATH);
+    expect(restored.board[0].adversary?.adversaryId).toBe(HENRY_II);
+  });
+
+  it('voids the restored legacy pair at resolution', () => {
+    // The checkpoint holds the impossible pair; the defensive void guard is
+    // what stops the slot scoring, because the placement gates never ran on it.
+    const restored = deserializeRisingState(serializeRisingState(legacyCheckpointState()));
+    const resolution = resolveBoardFaceOffs(stateBoardToLoopBoard(restored));
+
+    expect(resolution.voidedSlots).toEqual([0]);
+    expect(resolution.faceOffs.map((faceOff) => faceOff.slotIndex)).toEqual([1, 2, 3, 4]);
+    expect(resolution.removedCardIds).not.toContain(ASENATH);
+    expect(resolution.removedCardIds).not.toContain(HENRY_II);
+    expect(resolution.winningDeathYears).not.toContain(1855);
+    expect(resolution.winningDeathYears).not.toContain(1189);
   });
 });
