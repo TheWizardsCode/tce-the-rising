@@ -286,6 +286,56 @@ describe('The Rising — versioned save/load (AC3)', () => {
     expect(restored.phase).toBe('board-resolution');
   });
 
+  it('persists a progressiveFaceOff resolution and timeline shift with no schema change', () => {
+    // The immediate-resolution events (`resolve-slot` / `shift-timeline`, see
+    // RISE-0MVM8CQ6B002KMAZ) add no persisted field — their state shape is the
+    // existing v4 shape — so the schema version stays 4 and a clean break is
+    // NOT due (the item records that decision with its reasoning).
+    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(4);
+    const contested: RisingState = {
+      ...sessionState({ phase: 'place' }),
+      board: sessionState().board.map((slot, index) =>
+        index === 0
+          ? {
+              player: { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+              adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+            }
+          : slot,
+      ),
+    };
+    const resolved = transition(contested, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: {
+        slotIndex: 0,
+        playerId: EARLIEST,
+        adversaryId: 'strongbow',
+        playerStrength: 2,
+        playerBonus: 0,
+        playerTotal: 2,
+        adversaryTotal: 2,
+        winner: 'player',
+        loserCardId: 'strongbow',
+        playerVp: 2,
+        adversaryVp: 0,
+        bothCardVp: true,
+        removedCardIds: [EARLIEST, 'strongbow'],
+        shifted: true,
+      },
+    });
+    expect(resolved.result.legal).toBe(true);
+    const shifted = transition(resolved.state, { type: 'shift-timeline' });
+    expect(shifted.result.legal).toBe(true);
+    expect(shifted.state.playerVp).toBe(2);
+
+    const payload = serializeRisingStateVersioned(shifted.state);
+    expect(payload.schemaVersion).toBe(THERISING_SAVE_SCHEMA_VERSION);
+    const restored = deserializeRisingStateVersioned(payload);
+    expect(restored).toEqual(shifted.state);
+    expect(restored.board[0]).toEqual({ player: null, adversary: null });
+    expect(restored.lastFaceOff).toEqual(shifted.state.lastFaceOff);
+  });
+
   it('fails on a schema version mismatch instead of corrupting state', () => {
     const payload = serializeRisingStateVersioned(sessionState());
     expect(() =>

@@ -26,6 +26,7 @@ import {
   transition,
   type RisingPhase,
   type RisingState,
+  type SlotResolution,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
 import { canPlaceFromHand } from '../../src/TheRisingRules';
@@ -1589,5 +1590,330 @@ describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5V
     expect(discarded.result.legal).toBe(true);
     expect(discarded.state.phase).toBe('board-resolution');
     expect(discarded.state.adversaryDiscard).toEqual(['thomas-de-clare']);
+  });
+});
+
+// ── Immediate resolution events (progressiveFaceOff, RISE-0MVM8CQ6B002KMAZ) ──
+//
+// Under the `progressiveFaceOff` progression mechanic a contested slot resolves
+// the moment both sides occupy it, and a resolved slot 0 clears both cards and
+// shifts the whole timeline one slot towards the present (parent
+// RISE-0MVLFZZDM006YXPI AC3). The state machine expresses that cadence
+// **additively**: `resolve-slot` folds one face-off step (removals + VP +
+// `lastFaceOff`) into the state and `shift-timeline` performs the left shift the
+// step calls for. A cascade is simply the two events repeated until slot 0 is
+// uncontested or empty. No new phase and no `RISING_STATE_VERSION` bump are
+// needed — events are not part of the persisted shape.
+
+const PLAYER_CARD = 'ruaidri-ua-conchobair'; // strength 3
+const SLOT0_PLAYER_CARD = 'diarmait-mac-murchada'; // strength 2
+const ADVERSARY_CARD = 'strongbow'; // strength 2
+const SLOT0_ADVERSARY_CARD = 'king-john'; // strength 3
+
+/** A resource-free idle state (empty hands, decks and board). */
+function emptyBoardState(overrides: Partial<RisingState> = {}): RisingState {
+  return {
+    ...createInitialState({
+      startingHand: [],
+      adversaryHand: [],
+      drawDeck: [],
+      adversaryDeck: [],
+    }),
+    ...overrides,
+  };
+}
+
+/** Commit a set of `[side, slotIndex, cardId]` cards onto a state's board. */
+function withCards(
+  state: RisingState,
+  cards: ReadonlyArray<readonly ['player' | 'adversary', number, string]>,
+): RisingState {
+  return cards.reduce(
+    (acc, [side, slotIndex, cardId]) =>
+      side === 'player' ? playerAt(acc, cardId, slotIndex) : adversaryAt(acc, cardId, slotIndex),
+    state,
+  );
+}
+
+/** A resolved non-zero slot-0 battle: the player wins with `strongbow` as the loser. */
+function slotResolution(overrides: Partial<SlotResolution> = {}): SlotResolution {
+  return {
+    slotIndex: 2,
+    playerId: PLAYER_CARD,
+    adversaryId: ADVERSARY_CARD,
+    playerStrength: 3,
+    playerBonus: 0,
+    playerTotal: 3,
+    adversaryTotal: 2,
+    winner: 'player',
+    loserCardId: ADVERSARY_CARD,
+    playerVp: 2,
+    adversaryVp: 0,
+    bothCardVp: false,
+    removedCardIds: [ADVERSARY_CARD],
+    shifted: false,
+    ...overrides,
+  };
+}
+
+/** The slot-0 both-card resolution: both cards leave, the winner scores both. */
+function slotZeroResolution(overrides: Partial<SlotResolution> = {}): SlotResolution {
+  return slotResolution({
+    slotIndex: 0,
+    removedCardIds: [PLAYER_CARD, ADVERSARY_CARD],
+    playerVp: 5, // loser strength 2 + own strength 3
+    bothCardVp: true,
+    shifted: true,
+    ...overrides,
+  });
+}
+
+describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
+  it('resolves a contested non-zero slot: loser leaves, winner scores, lastFaceOff recorded, phase unchanged', () => {
+    const state = withCards(emptyBoardState({ phase: 'place', playerVp: 1, adversaryVp: 4 }), [
+      ['player', 2, PLAYER_CARD],
+      ['adversary', 2, ADVERSARY_CARD],
+    ]);
+
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotResolution(),
+    });
+
+    expect(resolved.result).toEqual({ legal: true });
+    expect(playerAtSlot(resolved.state.board, 2)?.spiritId).toBe(PLAYER_CARD);
+    expect(adversaryAtSlot(resolved.state.board, 2)).toBeNull();
+    expect(resolved.state.playerVp).toBe(3); // 1 + the loser's strength (2)
+    expect(resolved.state.adversaryVp).toBe(4); // untouched
+    // The cadence is an event inside an existing phase, not a new phase.
+    expect(resolved.state.phase).toBe('place');
+    expect(resolved.state.hand).toEqual(state.hand);
+    expect(resolved.state.turn).toBe(state.turn);
+    expect(resolved.state.lastFaceOff).toEqual({
+      slotIndex: 2,
+      spiritId: PLAYER_CARD,
+      adversaryId: ADVERSARY_CARD,
+      spiritStrength: 3,
+      placementBonus: 0,
+      playerTotal: 3,
+      adversaryTotal: 2,
+      playerWon: true,
+      loserRemoved: 'adversary',
+      playerVp: 2,
+      adversaryVp: 0,
+      direction: 'player-play',
+    });
+  });
+
+  it('resolves slot 0 for both cards and shift-timeline slides the rest one slot left', () => {
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, ADVERSARY_CARD],
+      ['player', 2, SLOT0_PLAYER_CARD],
+      ['adversary', 3, SLOT0_ADVERSARY_CARD],
+    ]);
+
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotZeroResolution(),
+    });
+    expect(resolved.result.legal).toBe(true);
+    // Both slot-0 cards leave the board and the winner scores both.
+    expect(playerAtSlot(resolved.state.board, 0)).toBeNull();
+    expect(adversaryAtSlot(resolved.state.board, 0)).toBeNull();
+    expect(resolved.state.playerVp).toBe(5);
+    // The battle loser is what `lastFaceOff` records (the winner's card left
+    // because of the conveyor shift, not because it lost).
+    expect(resolved.state.lastFaceOff?.loserRemoved).toBe('adversary');
+
+    const shifted = transition(resolved.state, { type: 'shift-timeline' });
+    expect(shifted.result).toEqual({ legal: true });
+    expect(playerAtSlot(shifted.state.board, 1)?.spiritId).toBe(SLOT0_PLAYER_CARD); // was slot 2
+    expect(adversaryAtSlot(shifted.state.board, 2)?.adversaryId).toBe(SLOT0_ADVERSARY_CARD); // was slot 3
+    expect(shifted.state.board[3]).toEqual({ player: null, adversary: null });
+    expect(shifted.state.board[4]).toEqual({ player: null, adversary: null });
+    expect(shifted.state.board).toHaveLength(BOARD_SLOT_COUNT);
+    expect(shifted.state.phase).toBe(resolved.state.phase);
+    expect(shifted.state.playerVp).toBe(5);
+    expect(shifted.state.lastFaceOff).toEqual(resolved.state.lastFaceOff);
+  });
+
+  it('cascades: a shift that re-contests slot 0 resolves and shifts again until slot 0 is clear', () => {
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, ADVERSARY_CARD],
+      ['player', 1, SLOT0_PLAYER_CARD],
+      ['adversary', 1, SLOT0_ADVERSARY_CARD],
+    ]);
+
+    const first = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotZeroResolution(),
+    });
+    const firstShift = transition(first.state, { type: 'shift-timeline' });
+    // The shift re-contests slot 0: diarmait (2) vs king-john (3) — the
+    // adversary wins the second battle.
+    expect(playerAtSlot(firstShift.state.board, 0)?.spiritId).toBe(SLOT0_PLAYER_CARD);
+    expect(adversaryAtSlot(firstShift.state.board, 0)?.adversaryId).toBe(SLOT0_ADVERSARY_CARD);
+
+    const second = transition(firstShift.state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotZeroResolution({
+        playerId: SLOT0_PLAYER_CARD,
+        adversaryId: SLOT0_ADVERSARY_CARD,
+        playerStrength: 2,
+        playerTotal: 2,
+        adversaryTotal: 3,
+        winner: 'adversary',
+        loserCardId: SLOT0_PLAYER_CARD,
+        playerVp: 0,
+        adversaryVp: 5, // loser strength 2 + own strength 3
+        removedCardIds: [SLOT0_PLAYER_CARD, SLOT0_ADVERSARY_CARD],
+      }),
+    });
+    expect(second.result.legal).toBe(true);
+    expect(second.state.adversaryVp).toBe(5);
+
+    const secondShift = transition(second.state, { type: 'shift-timeline' });
+    expect(secondShift.result.legal).toBe(true);
+    expect(
+      secondShift.state.board.every((slot) => slot.player === null && slot.adversary === null),
+      'the second shift leaves slot 0 uncontested and the board empty',
+    ).toBe(true);
+    expect(secondShift.state.playerVp).toBe(5);
+    expect(secondShift.state.adversaryVp).toBe(5);
+  });
+
+  it('applies in every non-terminal phase and rejects only once the game is over', () => {
+    for (const phase of RISING_PHASES) {
+      const state = withCards(emptyBoardState({ phase }), [
+        ['player', 2, PLAYER_CARD],
+        ['adversary', 2, ADVERSARY_CARD],
+      ]);
+      const resolved = transition(state, {
+        type: 'resolve-slot',
+        direction: 'adversary-play',
+        resolution: slotResolution(),
+      });
+      const shifted = transition(state, { type: 'shift-timeline' });
+      if (phase === 'game-over') {
+        expect(resolved.result.legal, `${phase} rejects a resolution`).toBe(false);
+        expect(shifted.result.legal, `${phase} rejects a shift`).toBe(false);
+        expect(shifted.state).toBe(state);
+      } else {
+        expect(resolved.result.legal, `${phase} accepts a resolution`).toBe(true);
+        // Slot 0 is empty in this shape, so the shift is legal too.
+        expect(shifted.result.legal, `${phase} accepts a shift`).toBe(true);
+        expect(playerAtSlot(shifted.state.board, 1)?.spiritId).toBe(PLAYER_CARD);
+        expect(adversaryAtSlot(shifted.state.board, 1)?.adversaryId).toBe(ADVERSARY_CARD);
+      }
+    }
+  });
+
+  it('rejects invalid resolution payloads with the unchanged LegalityResult shape', () => {
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 2, PLAYER_CARD],
+      ['adversary', 2, ADVERSARY_CARD],
+    ]);
+    const cases: ReadonlyArray<readonly [string, Partial<SlotResolution>, RegExp]> = [
+      ['invalid slot', { slotIndex: BOARD_SLOT_COUNT }, /not a valid board slot/],
+      ['uncontested slot', { slotIndex: 1 }, /not contested/],
+      ['wrong player card', { playerId: SLOT0_PLAYER_CARD }, /player card/],
+      ['wrong adversary card', { adversaryId: SLOT0_ADVERSARY_CARD }, /adversary card/],
+      ['loser not on the losing side', { loserCardId: PLAYER_CARD }, /losing side/],
+      ['removed card is not the loser', { removedCardIds: [PLAYER_CARD] }, /exactly the losing card/],
+      ['too many removals', { removedCardIds: [ADVERSARY_CARD, PLAYER_CARD] }, /exactly the losing card/],
+      ['both-card VP without a shift', { bothCardVp: true }, /Both-card VP/],
+      ['shift at a non-zero slot', { shifted: true, bothCardVp: true, removedCardIds: [ADVERSARY_CARD, PLAYER_CARD] }, /slot-0/],
+      ['fractional VP', { playerVp: 1.5 }, /non-negative whole number/],
+      ['negative VP', { adversaryVp: -1 }, /non-negative whole number/],
+    ];
+    for (const [label, overrides, reason] of cases) {
+      const result = transition(state, {
+        type: 'resolve-slot',
+        direction: 'player-play',
+        resolution: slotResolution(overrides),
+      });
+      expect(result.result.legal, label).toBe(false);
+      if (!result.result.legal) {
+        expect(result.result.reason, label).toMatch(reason);
+      }
+      expect(result.state, label).toBe(state);
+    }
+
+    const overInput: RisingState = { ...state, phase: 'game-over' };
+    const over = transition(overInput, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotResolution(),
+    });
+    expect(over.result).toEqual({ legal: false, reason: 'The game is over.' });
+    expect(over.state).toBe(overInput);
+
+    // A slot-0 shift must clear exactly the two cards it resolved.
+    const slotZero = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, ADVERSARY_CARD],
+    ]);
+    const oneCardShift = transition(slotZero, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotZeroResolution({ removedCardIds: [PLAYER_CARD] }),
+    });
+    expect(oneCardShift.result.legal).toBe(false);
+    if (!oneCardShift.result.legal) {
+      expect(oneCardShift.result.reason).toMatch(/both cards in slot 0/);
+    }
+    expect(oneCardShift.state).toBe(slotZero);
+  });
+
+  it('rejects a timeline shift into an occupied slot 0 with the unchanged LegalityResult shape', () => {
+    const contested = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, ADVERSARY_CARD],
+    ]);
+    const rejected = transition(contested, { type: 'shift-timeline' });
+    expect(rejected.result.legal).toBe(false);
+    if (!rejected.result.legal) {
+      expect(rejected.result.reason).toMatch(/empty slot 0/);
+    }
+    expect(rejected.state).toBe(contested);
+
+    // Only one side occupying slot 0 blocks the shift as well: the shift is
+    // the conveyor move into a slot the slot-0 face-off just vacated.
+    const halfContested = withCards(emptyBoardState({ phase: 'place' }), [['player', 0, PLAYER_CARD]]);
+    expect(transition(halfContested, { type: 'shift-timeline' }).result.legal).toBe(false);
+  });
+
+  it('round-trips a shifted timeline through the v4 save shape (additive: version stays 4)', () => {
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, ADVERSARY_CARD],
+      ['player', 2, SLOT0_PLAYER_CARD],
+    ]);
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotZeroResolution(),
+    }).state;
+    const shifted = transition(resolved, { type: 'shift-timeline' }).state;
+
+    expect(RISING_STATE_VERSION).toBe(4);
+    expect(shifted.version).toBe(4);
+    // The two events add no persisted field: the state shape is exactly the
+    // existing v4 shape, so no clean break (and no SaveLoad migration) is due.
+    expect(Object.keys(shifted).sort()).toEqual(Object.keys(createInitialState()).sort());
+    expect(isRisingState(shifted)).toBe(true);
+
+    const restored = deserializeRisingState(serializeRisingState(shifted));
+    expect(restored).toEqual(shifted);
+    expect(restored.board).toEqual(shifted.board);
+    expect(restored.playerVp).toBe(5);
+    expect(restored.lastFaceOff).toEqual(shifted.lastFaceOff);
+    expect(isRisingState(restored)).toBe(true);
   });
 });

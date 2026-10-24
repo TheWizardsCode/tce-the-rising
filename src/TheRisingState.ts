@@ -52,6 +52,7 @@ import {
   figureToBoardCard,
   findOrderingViolations,
   type BoardCard,
+  type BoardSide,
   type LoopBoard,
 } from './TheRisingOrdering';
 
@@ -80,6 +81,19 @@ import {
  * arrays, so a v4 save written before the discard piles still loads and
  * round-trips unchanged. The structure guard accepts them; the loader
  * normalises their absence.
+ *
+ * The immediate-resolution cadence (under `progressiveFaceOff`,
+ * RISE-0MVM8CQ6B002KMAZ) is another **additive** extension — **no bump (`4`
+ * stays)**. It adds two events to {@link RisingEvent} (`resolve-slot`,
+ * `shift-timeline`) and **no new persisted field and no new phase**: events
+ * are not part of the wire format, the resolved board/VP/`lastFaceOff` are
+ * expressed entirely with existing fields, and the cadence runs inside the
+ * existing phases (`place`, `draw`, …) rather than needing a phase of its own
+ * (adding one would change the documented phase list — a `latestDeath`
+ * observable this item must leave untouched). The structural guard therefore
+ * accepts every payload it accepted before, so there is no clean break and no
+ * `TheRisingSaveLoad` migration hook is due. A v5 clean break remains the
+ * fallback only if a future mechanic can no longer be expressed additively.
  */
 export const RISING_STATE_VERSION = 4;
 
@@ -160,12 +174,21 @@ export interface BoardSlot {
   readonly adversary: AdversaryPlacement | null;
 }
 
+/** Which play triggered a face-off. */
+export type FaceOffDirection = 'player-play' | 'adversary-play';
+
 /**
  * A resolved board face-off: the two battling cards and their outcome.
  *
  * Written to {@link RisingState.lastFaceOff} whenever a face-off resolves so
  * the scene can animate the winner/loser and the VP pop, and so checkpoints
  * restore the most recent battle exactly.
+ *
+ * Under the immediate-resolution cadence (`progressiveFaceOff`) a slot-0
+ * resolution removes **both** slot-0 cards — the winner's card leaves because
+ * of the conveyor shift, not because it lost — but `loserRemoved` still names
+ * the battle loser; the winner's departure is expressed by the
+ * {@link SlotResolution} record the `shift-timeline` event follows.
  */
 export interface FaceOffRecord {
   /** The board slot the battle took place at. */
@@ -191,7 +214,51 @@ export interface FaceOffRecord {
   /** The victory points the adversary gained from the winner's scoring rule. */
   readonly adversaryVp: number;
   /** Which play triggered the face-off. */
-  readonly direction: 'player-play' | 'adversary-play';
+  readonly direction: FaceOffDirection;
+}
+
+/**
+ * The outcome of one immediate slot resolution (`progressiveFaceOff`).
+ *
+ * Carried by the `resolve-slot` event and produced by the rules layer
+ * (`ImmediateFaceOffStep` in {@link ./TheRisingRules}), which satisfies this
+ * interface structurally — the state module cannot import the rules layer
+ * (that would be a cycle), so the fold input is declared here and the
+ * resolution arithmetic stays with the rules. The reducer applies the removals and VP
+ * deltas verbatim (validating them structurally: every removed card must be on
+ * the contested slot, the loser must be the losing side's card, a shift is
+ * only ever a slot-0 both-card resolution) and `shift-timeline` performs the
+ * left shift the record calls for.
+ */
+export interface SlotResolution {
+  /** The board slot that resolved. */
+  readonly slotIndex: number;
+  /** The player's spirit id in the battle. */
+  readonly playerId: string;
+  /** The adversary id in the battle. */
+  readonly adversaryId: string;
+  /** The player's base strength (before the chronological bonus). */
+  readonly playerStrength: number;
+  /** The player's chronological bonus (+1 / 0). */
+  readonly playerBonus: number;
+  /** The player's total strength (base + bonus). */
+  readonly playerTotal: number;
+  /** The adversary's total strength. */
+  readonly adversaryTotal: number;
+  /** The winning side (a tie is a player win). */
+  readonly winner: BoardSide;
+  /** The removed losing card's id. */
+  readonly loserCardId: string;
+  /** Victory points the player gains this step (includes both-card VP at slot 0). */
+  readonly playerVp: number;
+  /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
+  readonly adversaryVp: number;
+  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own card too). */
+  readonly bothCardVp: boolean;
+  /** Every card id this step removes from the board (both slot-0 cards on a shift). */
+  readonly removedCardIds: readonly string[];
+  /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
+  readonly shifted: boolean;
 }
 
 /** The complete, serialisable game state. */
@@ -494,7 +561,18 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
 
 // ── State machine ───────────────────────────────────────────
 
-/** Events that drive the phase state machine. */
+/**
+ * Events that drive the phase state machine.
+ *
+ * {@link `resolve-slot`} and {@link `shift-timeline`} are the additive
+ * `progressiveFaceOff` cadence (RISE-0MVM8CQ6B002KMAZ): a contested slot
+ * resolves the moment it is formed, and a resolved slot 0 clears both cards
+ * and shifts the timeline one slot towards the present. `resolve-slot` folds
+ * the rules-computed {@link SlotResolution} into the state (removals, VP,
+ * `lastFaceOff`); `shift-timeline` performs the left shift the record called
+ * for. A cascade is the pair repeated until slot 0 is uncontested or empty.
+ * `latestDeath` never emits either event, so its behaviour is untouched.
+ */
 export type RisingEvent =
   | { readonly type: 'draw' }
   | { readonly type: 'place-spirit'; readonly slotIndex: number; readonly placement: SpiritPlacement }
@@ -503,6 +581,8 @@ export type RisingEvent =
   | { readonly type: 'adversary-discard'; readonly adversaryId: string }
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-board' }
+  | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
+  | { readonly type: 'shift-timeline' }
   | { readonly type: 'end-game' };
 
 /** The outcome of applying a {@link RisingEvent}. */
@@ -546,6 +626,13 @@ export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'advers
 }
 
 /**
+ * Whether a value is a non-negative whole-number of victory points.
+ */
+function isVpAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/**
  * Apply a game event to the state machine.
  *
  * Pure: never mutates `state`; returns the next state and a structured
@@ -571,6 +658,15 @@ export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'advers
  * both sides keeps the existing `board-resolution` path with no grace turn;
  * when the opponent has nothing to place (empty hand) the round resolves
  * immediately with no grace action.
+ *
+ * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
+ * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
+ * VP, `lastFaceOff`) into the state, and `shift-timeline` slides the
+ * timeline one slot towards the present after a slot-0 resolution cleared
+ * both slot-0 cards. Both events are legal in every non-terminal phase — the
+ * cadence is never coupled to the `grace`/`board-resolution` round structure,
+ * which the `progressiveFaceOff` turn controller bypasses — and leave the
+ * phase unchanged, so the caller continues with the other side.
  */
 export function transition(state: RisingState, event: RisingEvent): TransitionResult {
   switch (event.type) {
@@ -767,6 +863,130 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         return reject(state, `Cannot resolve the board while in phase "${state.phase}".`);
       }
       return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
+    }
+
+    case 'resolve-slot': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      const { resolution } = event;
+      if (!isValidSlotIndex(resolution.slotIndex)) {
+        return reject(state, `Slot ${resolution.slotIndex} is not a valid board slot.`);
+      }
+      const playerCard = playerAtSlot(state.board, resolution.slotIndex);
+      const adversaryCard = adversaryAtSlot(state.board, resolution.slotIndex);
+      if (playerCard === null || adversaryCard === null) {
+        return reject(
+          state,
+          `Board slot ${resolution.slotIndex} is not contested: an immediate face-off needs a card from both sides.`,
+        );
+      }
+      if (resolution.winner !== 'player' && resolution.winner !== 'adversary') {
+        return reject(state, `Immediate face-off winner "${String(resolution.winner)}" is not one of the two sides.`);
+      }
+      if (resolution.playerId !== playerCard.spiritId) {
+        return reject(
+          state,
+          `Immediate face-off player card "${resolution.playerId}" does not match the board's player card at slot ${resolution.slotIndex}.`,
+        );
+      }
+      if (resolution.adversaryId !== adversaryCard.adversaryId) {
+        return reject(
+          state,
+          `Immediate face-off adversary card "${resolution.adversaryId}" does not match the board's adversary card at slot ${resolution.slotIndex}.`,
+        );
+      }
+      const loserSide: BoardSide = resolution.winner === 'player' ? 'adversary' : 'player';
+      const expectedLoserId =
+        loserSide === 'player' ? playerCard.spiritId : adversaryCard.adversaryId;
+      if (
+        !isVpAmount(resolution.playerVp) ||
+        !isVpAmount(resolution.adversaryVp) ||
+        !Number.isFinite(resolution.playerStrength) ||
+        !Number.isFinite(resolution.playerBonus) ||
+        !Number.isFinite(resolution.playerTotal) ||
+        !Number.isFinite(resolution.adversaryTotal)
+      ) {
+        return reject(state, 'Immediate face-off VP must be a non-negative whole number and strengths must be finite.');
+      }
+      if (resolution.bothCardVp && !resolution.shifted) {
+        return reject(state, 'Both-card VP is only scored by a slot-0 shift resolution.');
+      }
+      if (resolution.shifted && (!resolution.bothCardVp || resolution.slotIndex !== 0)) {
+        return reject(state, 'Only a slot-0 both-card resolution shifts the timeline.');
+      }
+      // The removals are checked structurally so a persisted resolution can
+      // never clear a card the rules did not actually remove: the loser must be
+      // the losing side's card, a slot-0 shift clears exactly the two cards in
+      // the resolving slot, and every other step clears exactly the loser.
+      if (resolution.loserCardId !== expectedLoserId) {
+        return reject(
+          state,
+          `The losing card "${resolution.loserCardId}" is not on the losing side of slot ${resolution.slotIndex}.`,
+        );
+      }
+      const removed = new Set(resolution.removedCardIds);
+      if (resolution.shifted) {
+        if (
+          removed.size !== 2 ||
+          !removed.has(playerCard.spiritId) ||
+          !removed.has(adversaryCard.adversaryId)
+        ) {
+          return reject(
+            state,
+            `A slot-0 shift removes both cards in slot ${resolution.slotIndex}, and nothing else.`,
+          );
+        }
+      } else if (removed.size !== 1 || !removed.has(expectedLoserId)) {
+        return reject(
+          state,
+          `An immediate face-off removes exactly the losing card "${expectedLoserId}".`,
+        );
+      }
+      return accept({
+        ...state,
+        board: state.board.map((slot) => ({
+          player: slot.player && removed.has(slot.player.spiritId) ? null : slot.player,
+          adversary:
+            slot.adversary && removed.has(slot.adversary.adversaryId) ? null : slot.adversary,
+        })),
+        playerVp: state.playerVp + resolution.playerVp,
+        adversaryVp: state.adversaryVp + resolution.adversaryVp,
+        lastFaceOff: {
+          slotIndex: resolution.slotIndex,
+          spiritId: resolution.playerId,
+          adversaryId: resolution.adversaryId,
+          spiritStrength: resolution.playerStrength,
+          placementBonus: resolution.playerBonus,
+          playerTotal: resolution.playerTotal,
+          adversaryTotal: resolution.adversaryTotal,
+          playerWon: resolution.winner === 'player',
+          loserRemoved:
+            resolution.winner === 'player' ? 'adversary' : 'player',
+          playerVp: resolution.playerVp,
+          adversaryVp: resolution.adversaryVp,
+          direction: event.direction,
+        },
+        // The cadence is an event inside an existing phase: the phase is
+        // deliberately left unchanged so the outer loop continues with the
+        // other side's action.
+      });
+    }
+
+    case 'shift-timeline': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (playerAtSlot(state.board, 0) !== null || adversaryAtSlot(state.board, 0) !== null) {
+        return reject(
+          state,
+          'The timeline only shifts into an empty slot 0; resolve the slot-0 face-off first.',
+        );
+      }
+      return accept({
+        ...state,
+        board: [...state.board.slice(1), { player: null, adversary: null }],
+      });
     }
 
     case 'end-game': {
