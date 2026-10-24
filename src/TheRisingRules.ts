@@ -43,14 +43,18 @@ import {
 } from './TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  HAND_CAP,
   RISING_FINAL_YEAR,
+  isAdversarySlotFree,
   isSideFull as isStateSideFull,
+  isSlotFree,
   isValidSlotIndex,
   transition,
   type BoardSlot,
   type RisingState,
   type SpiritPlacement,
 } from './TheRisingState';
+import { evaluateConfirmedMatchOutcome, type ConfirmedMatchOutcome } from './TheRisingClock';
 
 /**
  * Insight awarded for any correct placement.
@@ -592,19 +596,23 @@ export {
  * strength or death date, so it is left out of face-off resolution. Pure — the
  * input state is never mutated.
  */
-export function stateBoardToLoopBoard(state: RisingState): LoopBoard {
+export function stateBoardToLoopBoard(
+  state: RisingState,
+  roster: Roster = ROSTER,
+  adversaryDeck: AdversaryDeck = ADVERSARIES,
+): LoopBoard {
   const cards: BoardCard[] = [];
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     const boardSlot = state.board[slot];
     if (!boardSlot) continue;
     if (boardSlot.player) {
-      const spirit = ROSTER.spirits.find(
+      const spirit = roster.spirits.find(
         (candidate) => candidate.id === boardSlot.player?.spiritId,
       );
       if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot));
     }
     if (boardSlot.adversary) {
-      const adversary = ADVERSARIES.find(
+      const adversary = adversaryDeck.find(
         (candidate) => candidate.id === boardSlot.adversary?.adversaryId,
       );
       if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot));
@@ -1415,5 +1423,177 @@ export function resolveImmediateFaceOffs(
     steps,
     cascadeSteps,
     cascadeTerminated: !isContestedSlot(current, 0),
+  };
+}
+
+// ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────
+//
+// Parent RISE-0MVLFZZDM006YXPI AC5. Under **`progressiveFaceOff`** there is no
+// death-date clock and no end-of-board resolution, so the match ends on a
+// different trigger: one side **occupies the last (rightmost) slot** and the
+// opposing side **cannot draw or play** — its hand is at {@link HAND_CAP} (so
+// it cannot draw) and it has **no legal placement** (every hand card is
+// blocked, either by the chronological ordering rule or by the coexistence
+// rule). The draw deck need not be empty. Most victory points win, and a tie
+// is a player win (the unchanged outcome rule).
+//
+// This is the pure, renderer-free predicate the `progressiveFaceOff` turn
+// controller evaluates after each action. It is deliberately additive: it
+// touches no `latestDeath` path and reuses the same ordering/coexistence
+// helpers the placement gates use, so the model cannot drift from the legal
+// actions the player and the adversary can actually take.
+
+/** Options for {@link evaluateProgressiveEndCondition}. */
+export interface ProgressiveEndConditionOptions {
+  /** Roster used to resolve player cards' birth/death years (defaults to {@link ROSTER}). */
+  readonly roster?: Roster;
+  /** Adversary deck used to resolve adversary cards' birth/death years (defaults to {@link ADVERSARIES}). */
+  readonly adversaryDeck?: AdversaryDeck;
+}
+
+/**
+ * The evaluation of the progressive-face-off end condition.
+ *
+ * `over` is the match-ending signal; the remaining fields expose **why** so the
+ * turn controller can report the trigger and the tests can pin each clause.
+ */
+export interface ProgressiveEndConditionEvaluation {
+  /** Whether the end condition holds — the match should end. */
+  readonly over: boolean;
+  /** The side occupying the last (rightmost) slot, or `null` when neither does. */
+  readonly occupyingSide: BoardSide | null;
+  /** The opposing side unable to draw or play, or `null` when no side occupies the last slot. */
+  readonly unableSide: BoardSide | null;
+  /** Whether the unable side's hand is at {@link HAND_CAP} (it cannot draw). */
+  readonly handAtCap: boolean;
+  /** Whether the unable side has any legal placement for any hand card. */
+  readonly hasLegalPlacement: boolean;
+  /** The match outcome if it were to end now (most VP wins; a tie is a player win). */
+  readonly outcome: ConfirmedMatchOutcome;
+}
+
+/** The side occupying the last (rightmost) slot, player-first on a contested slot 4. */
+function lastSlotOccupant(state: RisingState): BoardSide | null {
+  const last = state.board[BOARD_SLOT_COUNT - 1];
+  if (last?.player) {
+    return 'player';
+  }
+  if (last?.adversary) {
+    return 'adversary';
+  }
+  return null;
+}
+
+/** The hand of one side. */
+function sideHand(state: RisingState, side: BoardSide): readonly string[] {
+  return side === 'player' ? state.hand : state.adversaryHand;
+}
+
+/** The free slots of one side (the side's own occupancy only). */
+function sideFreeSlots(state: RisingState, side: BoardSide): readonly number[] {
+  const slots: number[] = [];
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const free = side === 'player'
+      ? isSlotFree(state.board, slot)
+      : isAdversarySlotFree(state.board, slot);
+    if (free) {
+      slots.push(slot);
+    }
+  }
+  return slots;
+}
+
+/**
+ * Whether `side` has any legal placement for any card in its hand.
+ *
+ * Mirrors the two placement gates exactly: the chronological ordering rule
+ * ({@link canPlaceInOrder}) **and** the coexistence rule
+ * ({@link mayContestFigures}) must both allow the placement. A hand card
+ * outside the supplied roster/deck has no resolvable lifespan, so it is
+ * treated as placeable (the same defensive convention the placement gates and
+ * {@link ./TheRisingAdversary.hasLegalOrderedAdversaryPlacement} use).
+ */
+function sideHasLegalPlacement(
+  state: RisingState,
+  side: BoardSide,
+  board: LoopBoard,
+  roster: Roster,
+  adversaryDeck: AdversaryDeck,
+): boolean {
+  const hand = sideHand(state, side);
+  for (const slotIndex of sideFreeSlots(state, side)) {
+    const opposingId = side === 'player'
+      ? state.board[slotIndex]?.adversary?.adversaryId
+      : state.board[slotIndex]?.player?.spiritId;
+    const opposing = opposingId
+      ? side === 'player'
+        ? adversaryDeck.find((candidate) => candidate.id === opposingId)
+        : roster.spirits.find((candidate) => candidate.id === opposingId)
+      : undefined;
+    for (const cardId of hand) {
+      const figure = side === 'player'
+        ? roster.spirits.find((candidate) => candidate.id === cardId)
+        : adversaryDeck.find((candidate) => candidate.id === cardId);
+      if (!figure) {
+        return true;
+      }
+      if (!mayContestFigures(figure, opposing)) {
+        continue;
+      }
+      if (canPlaceInOrder(board, side, slotIndex, deathYear(figure))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether the `progressiveFaceOff` match has ended, and why (parent AC5).
+ *
+ * The match ends when one side **occupies the last (rightmost) slot** and the
+ * opposing side cannot draw or play — its hand is at {@link HAND_CAP} and it
+ * has no legal placement. The draw deck is deliberately ignored, so a match
+ * with cards still in the deck can end this way. The outcome is evaluated with
+ * the unchanged rule: most victory points win, a tie is a player win.
+ *
+ * Pure and total: the same state and roster always give the same evaluation,
+ * and an empty/partial board simply reports `over: false`.
+ */
+export function evaluateProgressiveEndCondition(
+  state: RisingState,
+  options: ProgressiveEndConditionOptions = {},
+): ProgressiveEndConditionEvaluation {
+  const roster = options.roster ?? ROSTER;
+  const adversaryDeck = options.adversaryDeck ?? ADVERSARIES;
+  const board = stateBoardToLoopBoard(state, roster, adversaryDeck);
+  const outcome = evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp);
+  const occupyingSide = lastSlotOccupant(state);
+  if (occupyingSide === null) {
+    return {
+      over: false,
+      occupyingSide: null,
+      unableSide: null,
+      handAtCap: false,
+      hasLegalPlacement: true,
+      outcome,
+    };
+  }
+  const unableSide: BoardSide = occupyingSide === 'player' ? 'adversary' : 'player';
+  const handAtCap = sideHand(state, unableSide).length >= HAND_CAP;
+  const hasLegalPlacement = sideHasLegalPlacement(
+    state,
+    unableSide,
+    board,
+    roster,
+    adversaryDeck,
+  );
+  return {
+    over: handAtCap && !hasLegalPlacement,
+    occupyingSide,
+    unableSide,
+    handAtCap,
+    hasLegalPlacement,
+    outcome,
   };
 }
