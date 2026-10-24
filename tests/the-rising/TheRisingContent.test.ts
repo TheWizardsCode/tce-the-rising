@@ -1046,3 +1046,56 @@ describe('TheRisingContent — Finghin Mac Carthaigh estimated birth year (AC4)'
     expect(window).toEqual({ from: 1229, to: 1261 });
   });
 });
+
+// ── The seven defective birth years (RISE-0MVLKAG7C001R1VD AC1, AC2) ─────────
+
+/**
+ * The corrected birth years bound by this item: the six adversary cards whose
+ * `dateRange.from` no longer collides with the 1169 landing year (four were
+ * corrected by the content-model item, three by this one). The general
+ * invariant sweep cannot bind these — 1169 is a plausible birth year — so the
+ * exact values are locked here, with the circa marker forced to agree with
+ * `birthEstimated` in both directions.
+ */
+const CORRECTED_ADVERSARY_DATES: ReadonlyArray<{
+  readonly id: string;
+  readonly from: number;
+  readonly to: number;
+  readonly label: string;
+}> = [
+  { id: 'henry-ii', from: 1133, to: 1189, label: '1133–1189' },
+  { id: 'strongbow', from: 1130, to: 1176, label: 'c. 1130–1176' },
+  { id: 'william-marshal', from: 1146, to: 1219, label: 'c. 1146/7–1219' },
+  { id: 'william-de-burgh', from: 1160, to: 1206, label: 'c. 1160–1206' },
+  { id: 'king-john', from: 1166, to: 1216, label: '1166–1216' },
+  { id: 'raymond-fitzgerald', from: 1140, to: 1185, label: 'c. 1140–1185' },
+];
+
+describe('TheRisingContent — corrected adversary birth years (RISE-0MVLKAG7C001R1VD AC1, AC2)', () => {
+  for (const expected of CORRECTED_ADVERSARY_DATES) {
+    it(`ships "${expected.id}" with birth year ${expected.from} and label "${expected.label}"`, () => {
+      const adversary = ADVERSARIES.find((card) => card.id === expected.id);
+      expect(adversary, `adversary "${expected.id}" must ship`).toBeDefined();
+
+      const { dateRange } = adversary!;
+      expect(dateRange.from, `from for "${expected.id}"`).toBe(expected.from);
+      expect(dateRange.to, `to for "${expected.id}"`).toBe(expected.to);
+      expect(dateRange.label, `label for "${expected.id}"`).toBe(expected.label);
+      // The circa marker must agree with birthEstimated in both directions.
+      expect(dateRange.birthEstimated === true, `birthEstimated for "${expected.id}"`).toBe(
+        expected.label.startsWith('c. '),
+      );
+
+      // The corrected birth year still yields a non-empty adult window.
+      const window = adultWindow(expected.id);
+      expect(window, `adult window for "${expected.id}"`).not.toBeNull();
+      expect(window!.from, `adult window for "${expected.id}"`).toBeLessThanOrEqual(window!.to);
+    });
+  }
+
+  it('validates the corrected deck with no errors', () => {
+    const result = validateAdversaries(ADVERSARIES, SPIRITS, SOURCES);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+});

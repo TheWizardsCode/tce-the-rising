@@ -22,9 +22,10 @@
     "commonName": "William Burke",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1169,
+      "from": 1160,
       "to": 1206,
-      "label": "1169–1206"
+      "label": "c. 1160–1206",
+      "birthEstimated": true
     },
     "strength": 3,
     "summary": "Anglo-Norman lord of Connacht whose rise checked the ambitions of the conquerors of Ulster.",
@@ -39,9 +40,9 @@
     "commonName": "John Lackland",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1169,
+      "from": 1166,
       "to": 1216,
-      "label": "1169–1216"
+      "label": "1166–1216"
     },
     "strength": 3,
     "summary": "Angevin king who took the submissions of the Irish kings in 1210 and reissued the lordship's charters on his own terms.",
@@ -125,9 +126,10 @@
     "commonName": "The Marshal",
     "eraId": "norman-lordship",
     "dateRange": {
-      "from": 1169,
+      "from": 1146,
       "to": 1219,
-      "label": "1169–1219"
+      "label": "c. 1146/7–1219",
+      "birthEstimated": true
     },
     "strength": 2,
     "summary": "Anglo-Norman magnate who married Aoife's heir and carried the Leinster claim into the Marshal dynasty.",
