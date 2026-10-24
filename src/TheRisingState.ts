@@ -12,8 +12,12 @@
  *   Each side starts with a 3-card hand (cap 5). Each turn a side either
  *   **draws** (free, no resources), **places** a card onto the board or
  *   **discards** one hand card to its face-up discard pile (the escape hatch
- *   when ordered placement leaves no legal slot). A round ends as soon as
- *   **one side fills all five of its slots**: the
+ *   when ordered placement leaves no legal slot). Placement is **ordered**:
+ *   a card may only be played where its death year keeps that side's occupied
+ *   slots in non-decreasing order left → right ({@link ./TheRisingOrdering};
+ *   the `adversary-play` transition below rejects an out-of-order play with a
+ *   readable `LegalityResult`, exactly like an occupied slot). A round ends as
+ *   soon as **one side fills all five of its slots**: the
  *   opponent takes one final placement-only `grace` turn, then the board
  *   resolves (contested slots face off, unopposed cards auto-win); when a
  *   placement fills **both** sides the board resolves directly with no grace
@@ -35,6 +39,7 @@ import { createSeededRng } from '@core-engine/SeededRng';
 import {
   ADVERSARIES,
   ROSTER,
+  deathYear,
   seedToNumber,
   type AdversaryDeck,
   type Roster,
@@ -42,6 +47,13 @@ import {
 } from './TheRisingContent';
 import type { LegalityResult } from '@rule-engine';
 import { illegalAction, legalAction } from '@rule-engine';
+import {
+  describeOrderingViolations,
+  figureToBoardCard,
+  findOrderingViolations,
+  type BoardCard,
+  type LoopBoard,
+} from './TheRisingOrdering';
 
 /**
  * Version tag persisted alongside a serialised state.
@@ -375,6 +387,59 @@ export function isAdversarySlotFree(board: readonly BoardSlot[], slotIndex: numb
   return isValidSlotIndex(slotIndex) && (board[slotIndex]?.adversary ?? null) === null;
 }
 
+/**
+ * The adversary-side cards of a board, as the flat {@link LoopBoard} the
+ * ordering predicate consumes (RISE-0MVLJDVY600636W9).
+ *
+ * Death years are resolved through the shipped adversary deck. A card whose id
+ * is outside the deck cannot contribute a death year, so it is skipped — the
+ * same tolerance the rules layer applies to unknown roster ids.
+ */
+function adversaryOrderingBoard(board: readonly BoardSlot[]): LoopBoard {
+  const cards: BoardCard[] = [];
+  board.forEach((slot, slotIndex) => {
+    const adversaryId = slot.adversary?.adversaryId;
+    if (!adversaryId) return;
+    const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+    if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slotIndex));
+  });
+  return { cards };
+}
+
+/**
+ * The readable rejection reason when an adversary placement would break the
+ * adversary's own left → right chronology, or `null` when it is ordered-legal.
+ *
+ * Used by the `adversary-play` transition so a direct (AI, harness or UI) play
+ * can never commit an out-of-order card; the candidate's death year comes from
+ * the shipped deck (an unknown id is treated as unconstrained).
+ */
+function adversaryOrderingRejection(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  adversaryId: string,
+): string | null {
+  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!adversary) {
+    return null;
+  }
+  const violations = findOrderingViolations(
+    adversaryOrderingBoard(board),
+    'adversary',
+    slotIndex,
+    deathYear(adversary),
+  );
+  if (violations.length === 0) {
+    return null;
+  }
+  return describeOrderingViolations(
+    violations,
+    adversary.name,
+    deathYear(adversary),
+    slotIndex,
+  );
+}
+
 // ── Confirmed core loop: free draw (RISE-0MV75X0CS0059QL1) ──
 
 /**
@@ -649,6 +714,14 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       if (!isAdversarySlotFree(state.board, event.slotIndex)) {
         return reject(state, `Board slot ${event.slotIndex} already holds an adversary card.`);
+      }
+      // Ordered placement (RISE-0MVLJDVY600636W9, AC1): the adversary obeys
+      // the same per-side non-decreasing death-year rule as the player. The
+      // predicate is the shared one from {@link ./TheRisingOrdering}, so the
+      // pure transition, canPlaceFromHand and the AI policy cannot drift.
+      const orderingRejection = adversaryOrderingRejection(state.board, event.slotIndex, placement.adversaryId);
+      if (orderingRejection !== null) {
+        return reject(state, orderingRejection);
       }
       const board = state.board.map((slot, index) =>
         index === event.slotIndex ? { ...slot, adversary: placement } : slot,

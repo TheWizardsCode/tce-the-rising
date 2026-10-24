@@ -51,6 +51,19 @@ function playerAt(state: RisingState, spiritId: string, slotIndex: number): Risi
   return { ...state, board };
 }
 
+/** A committed adversary-placement record for a hand adversary. */
+function adversaryPlacement(adversaryId: string) {
+  return { adversaryId, eraId: 'test-era' };
+}
+
+/** A state whose board slot already holds the given adversary card. */
+function adversaryAt(state: RisingState, adversaryId: string, slotIndex: number): RisingState {
+  const board = state.board.map((slot, index) =>
+    index === slotIndex ? { ...slot, adversary: adversaryPlacement(adversaryId) } : slot,
+  );
+  return { ...state, board };
+}
+
 describe('TheRisingState — v4 initial state (AC1)', () => {
   it('creates a serialisable idle state', () => {
     const state = createInitialState();
@@ -348,6 +361,90 @@ describe('TheRisingState — v4 phase state machine (AC3)', () => {
     expect(clash.result.legal).toBe(false);
     expect(clash.state).toBe(occupied);
   });
+
+describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 AC1)', () => {
+  it('rejects a play that would reverse the adversary row, leaving the state untouched', () => {
+    // Gerard Lake (d. 1808) sits in slot 0, so Strongbow (d. 1176) in a later
+    // slot would make the adversary's own row decrease left → right: illegal,
+    // exactly like an occupied slot (a structured rejection, state untouched).
+    const placed = adversaryAt(
+      createInitialState({ adversaryHand: ['strongbow'] }),
+      'gerard-lake',
+      0,
+    );
+    const rejected = transition(placed, {
+      type: 'adversary-play',
+      slotIndex: 1,
+      placement: adversaryPlacement('strongbow'),
+    });
+
+    expect(rejected.result.legal).toBe(false);
+    expect(rejected.state).toBe(placed);
+    const reason = rejected.result.legal ? '' : rejected.result.reason;
+    expect(reason).toMatch(/timeline must stay in order/);
+    expect(reason).toMatch(/slot 0/);
+    // The rejection is not occupancy: slot 1 is free on the adversary side.
+    expect(isAdversarySlotFree(placed.board, 1)).toBe(true);
+  });
+
+  it('accepts an ordered play across gaps and an equal-death-year neighbour', () => {
+    // Strongbow (d. 1176) in slot 0 and Gerard Lake (d. 1808) nowhere: a play
+    // into slot 4 leaves gaps and keeps the row non-decreasing.
+    const gapped = createInitialState({ adversaryHand: ['gerard-lake'] });
+    const acrossGap = transition(adversaryAt(gapped, 'strongbow', 0), {
+      type: 'adversary-play',
+      slotIndex: 4,
+      placement: adversaryPlacement('gerard-lake'),
+    });
+    expect(acrossGap.result.legal).toBe(true);
+    expect(acrossGap.state.board[4]?.adversary?.adversaryId).toBe('gerard-lake');
+
+    // John Beresford and Charles Cornwallis both died in 1805: equal death
+    // years never break the order (mirroring the +1 bonus's own rule).
+    const equalYears = createInitialState({ adversaryHand: ['charles-cornwallis'] });
+    const adjacentEqual = transition(adversaryAt(equalYears, 'john-beresford', 1), {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement('charles-cornwallis'),
+    });
+    expect(adjacentEqual.result.legal).toBe(true);
+    expect(adjacentEqual.state.board[2]?.adversary?.adversaryId).toBe(
+      'charles-cornwallis',
+    );
+  });
+
+  it('accepts an ordered play between two placed adversary cards', () => {
+    // Strongbow (d. 1176) ≤ Henry II (d. 1189) ≤ Gerard Lake (d. 1808).
+    const state = adversaryAt(
+      adversaryAt(createInitialState({ adversaryHand: ['henry-ii'] }), 'strongbow', 0),
+      'gerard-lake',
+      4,
+    );
+    const played = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement('henry-ii'),
+    });
+
+    expect(played.result.legal).toBe(true);
+    expect(played.state.board[2]?.adversary?.adversaryId).toBe('henry-ii');
+  });
+
+  it('ignores the player row: only the adversary’s own order constrains the play', () => {
+    // The player row is deliberately out of order (a later-dated card left of
+    // an earlier one); the adversary has no cards on the board, so any slot is
+    // ordered-legal for it.
+    const state = playerAt(playerAt(createInitialState({ adversaryHand: ['henry-ii'] }), 'wolfe-tone', 0), 'diarmait-mac-murchada', 2);
+    const played = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 1,
+      placement: adversaryPlacement('henry-ii'),
+    });
+
+    expect(played.result.legal).toBe(true);
+    expect(played.state.board[1]?.adversary?.adversaryId).toBe('henry-ii');
+  });
+});
 
   it('rejects out-of-phase events with a structured LegalityResult', () => {
     const idle = createInitialState();

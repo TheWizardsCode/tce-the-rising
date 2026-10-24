@@ -1507,6 +1507,22 @@ export class TheRisingTurnController {
     // player's placement-only rule (AC6).
     if (state.phase === 'grace') {
       const forced = beginAdversaryTurn(state);
+      if (!forced.result.legal) {
+        // Ordered placement can leave the grace hand with **no** legal slot
+        // (every hand card would reverse the adversary's row). The grace
+        // turn's single final action is then the discard, which resolves the
+        // round instead of stalling the match
+        // (RISE-0MVLFNI8I004PK1B AC4).
+        const fallback = playAdversaryRound(state);
+        this.recordAdversaryRound(fallback);
+        if (fallback.result.legal && fallback.state.phase === 'board-resolution') {
+          this.resolveEndOfBoard(fallback.state, 'adversary-play');
+        } else {
+          this.applyState(fallback.state);
+          this.onRoundCompleted?.(fallback.state);
+        }
+        return fallback;
+      }
       const result: AdversaryRoundResult = {
         state: forced.state,
         result: forced.result,
@@ -1516,9 +1532,6 @@ export class TheRisingTurnController {
         close: null,
         discard: null,
       };
-      if (!forced.result.legal) {
-        return result;
-      }
       if (forced.state.phase === 'board-resolution') {
         this.resolveEndOfBoard(forced.state, 'adversary-play');
         return result;

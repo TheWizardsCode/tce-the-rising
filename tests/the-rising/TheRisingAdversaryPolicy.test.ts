@@ -15,7 +15,7 @@
  * and `playAdversaryRound` — never the internal ranking helpers.
  */
 import { describe, expect, it } from 'vitest';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
@@ -32,6 +32,7 @@ import {
   evaluateAdversaryPlacement,
   playAdversaryRound,
 } from '../../src/TheRisingAdversary';
+import { canPlaceInOrder, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -375,6 +376,11 @@ describe('The Rising — confirmed invariants under the face-off policy', () => 
         expect(result.result.legal).toBe(true);
         if (result.decision !== 'place' || result.play.adversaryId === null) {
           state = result.state;
+          // Settle the round's phase (draw/place/discard) exactly as the turn
+          // controller/harness do, before the next round — the discard escape
+          // (RISE-0MVLJDY46000S9I7) leaves a `discard` phase that a second
+          // round cannot act in.
+          state = transition(state, { type: 'end-turn' }).state;
           continue;
         }
         const evaluation = evaluateAdversaryPlacement(
@@ -685,11 +691,20 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     // placement is taken first — the discard only ever fires with no win.
     // Asenath (strength 1) loses to henry-ii (3); the card is wedged into
     // slot 0 over a strength-1 card, so this is a win at slot 0.
+    // The wedged board blocks slots 1–3 against an earlier declared order,
+    // but the winning slot 0 keeps the row ordered (gerard-lake d. 1808 sits
+    // right of henry-ii d. 1189, and no earlier card pins the slot) — the
+    // ordered rule (RISE-0MVLJDVY600636W9 AC2) drops only *out-of-order*
+    // candidates, never the in-order winner, and the discard only ever fires
+    // with no winning placement at all.
+    // Henry II (d. 1189) wins slot 0 over Asenath (strength 1) and is
+    // ordered-legal there: both placed adversary cards to its right died later
+    // (John Beresford d. 1805, Gerard Lake d. 1808).
     const state = policyState({
       board: boardWith([
         [0, { player: 'asenath-nicholson' }],
-        [2, { adversary: 'gerard-lake' }],
-        [4, { adversary: 'strongbow' }],
+        [2, { adversary: 'john-beresford' }],
+        [4, { adversary: 'gerard-lake' }],
       ]),
       hand: ['henry-ii'],
       deck: ['sir-john-moore'],
@@ -705,5 +720,169 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     // An empty hand keeps the pre-discard behaviour: placement is attempted
     // (and reports its own no-card outcome), never a discard.
     expect(adversaryDecision(state)).not.toBe('discard');
+  });
+});
+
+// ── RISE-0MVLJDVY600636W9 — ordered placement for the adversary (AC2/AC3) ──
+
+/** The death year of an adversary card, read from the shipped deck. */
+function adversaryDeathYear(adversaryId: string): number {
+  const card = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!card) {
+    throw new Error(`Unknown adversary: ${adversaryId}`);
+  }
+  return deathYear(card);
+}
+
+/** Whether `adversaryId`@`slotIndex` is ordered-legal on the current board. */
+function isOrderedPlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+): boolean {
+  return canPlaceInOrder(
+    stateBoardToLoopBoard(state),
+    'adversary',
+    slotIndex,
+    adversaryDeathYear(adversaryId),
+  );
+}
+
+describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
+  it('drops an ordered-illegal winning slot and keeps the ordered-legal winner', () => {
+    // Raymond (strength 3, d. 1185) beats Asenath (1) in slots 0 and 3, but
+    // Strongbow (d. 1176) already holds slot 2: slot 0 would put 1185 left of
+    // 1176 — illegal — while slot 3 keeps the row non-decreasing. The win
+    // exists only in order, so the policy must play slot 3, never slot 0.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'asenath-nicholson' }],
+        [2, { adversary: 'strongbow' }],
+        [3, { player: 'asenath-nicholson' }],
+      ]),
+      hand: ['raymond-fitzgerald'],
+    });
+
+    expect(evaluateAdversaryPlacement(state, 0, 'raymond-fitzgerald')?.winning).toBe(true);
+    expect(isOrderedPlacement(state, 0, 'raymond-fitzgerald')).toBe(false);
+    expect(isOrderedPlacement(state, 3, 'raymond-fitzgerald')).toBe(true);
+
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).toEqual({ adversaryId: 'raymond-fitzgerald', slotIndex: 3 });
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.play.slotIndex).toBe(3);
+  });
+
+  it('never returns a slot the transition rejects, across seeds and board shapes', () => {
+    // Property-style: for every (seed, board shape) pair the chosen placement
+    // must be ordered-legal (and therefore accepted by the `adversary-play`
+    // transition). The only legal way to leave the loop without placing is the
+    // documented no-card case (a full adversary side or an empty hand/escape).
+    const shapes = [
+      boardWith([]),
+      boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [4, { adversary: 'strongbow' }],
+      ]),
+      boardWith([
+        [0, { adversary: 'strongbow' }],
+        [2, { adversary: 'gerard-lake' }],
+      ]),
+      boardWith([
+        [0, { player: 'asenath-nicholson' }],
+        [3, { player: 'thomas-davis' }],
+      ]),
+    ];
+    let placements = 0;
+    for (const seed of ['ordered-seed-a', 'ordered-seed-b', 'ordered-seed-c']) {
+      for (const board of shapes) {
+        // The fabricated board may already hold a card of the seed's starting
+        // hand (e.g. an adversary shape that includes a hand card before it is
+        // played): such a state is not a reachable one, so keep the board's
+        // cards out of the hand — the policy must not re-play an on-board card.
+        const onBoard = new Set(
+          board.flatMap((slot) =>
+            slot.adversary ? [slot.adversary.adversaryId] : [],
+          ),
+        );
+        const base = createInitialState({ seed });
+        let state: RisingState = {
+          ...base,
+          board,
+          adversaryHand: base.adversaryHand.filter((id) => !onBoard.has(id)),
+          adversaryDeck: base.adversaryDeck.filter((id) => !onBoard.has(id)),
+        };
+        for (let guard = 0; guard < 60; guard += 1) {
+          const before = state;
+          const round = playAdversaryRound(before);
+          if (!round.result.legal) {
+            // A rejected round is only ever the documented no-card case (full
+            // adversary side or empty hand), never an ordering rejection.
+            const sideFull = before.board.every((slot) => slot.adversary !== null);
+            expect(
+              sideFull || before.adversaryHand.length === 0,
+              `seed ${seed}: round rejected (${round.result.reason ?? 'unknown'})`,
+            ).toBe(true);
+            break;
+          }
+          if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
+            // The chosen placement is ordered-legal on the *pre-play* board,
+            // so the pure transition accepts it.
+            expect(
+              isOrderedPlacement(before, round.play.slotIndex, round.play.adversaryId),
+              `seed ${seed} placed ${round.play.adversaryId}@${round.play.slotIndex}`,
+            ).toBe(true);
+            placements += 1;
+          }
+          state = round.state;
+          if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
+            break;
+          }
+          state = transition(state, { type: 'end-turn' }).state;
+        }
+      }
+    }
+    // The sweep really exercised ordered placements, not a discard-only run.
+    expect(placements).toBeGreaterThan(0);
+  });
+
+  it('keeps the win-first ranking among ordered-legal candidates (AC3)', () => {
+    // Henry II (3) beats Asenath (1 +1 = 2); Gerard Lake (2) only ties (a
+    // player win), so the strength-3 card is played into the same slot it
+    // would have been before the filter.
+    const state = policyState({
+      board: boardWith([[1, { player: 'asenath-nicholson' }]]),
+      hand: ['gerard-lake', 'henry-ii'],
+      deck: ['strongbow'],
+    });
+
+    expect(adversaryDecision(state)).toBe('place');
+    expect(isOrderedPlacement(state, 1, 'henry-ii')).toBe(true);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 1,
+    });
+  });
+
+  it('keeps the timeline-score ranking among ordered-legal candidates (AC3)', () => {
+    // Clock 1600: Gerard Lake (d. 1808) is exact in band 3, and with Strongbow
+    // (d. 1176) in slot 0 every slot to its right is ordered-legal — the
+    // date-fit preference picks slot 3 exactly as before the filter.
+    const state: RisingState = {
+      ...policyState({
+        board: boardWith([[0, { adversary: 'strongbow' }]]),
+        hand: ['gerard-lake'],
+      }),
+      clock: 1600,
+    };
+
+    expect(adversaryDecision(state)).toBe('place');
+    expect(isOrderedPlacement(state, 3, 'gerard-lake')).toBe(true);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'gerard-lake',
+      slotIndex: 3,
+    });
   });
 });

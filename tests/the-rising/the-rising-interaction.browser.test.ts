@@ -1609,6 +1609,47 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     // win-aware policy would draw here (no winning placement exists and a
     // draw is legal), but grace is placement-only — the controller guard must
     // force the final placement so the round resolves instead of stalling.
+    // The hand card is gerard-lake (d. 1808) so the forced placement into slot
+    // 3/4 is ordered-legal right of the henry-ii row (d. 1189); the earlier
+    // strongbow (d. 1176) would now be rejected by the ordered rule
+    // (RISE-0MVLJDVY600636W9 AC1).
+    const state = sessionState({
+      phase: 'grace',
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryHand: ['gerard-lake'],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: adversaryGraceBoard(),
+    });
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+
+    const result = scene.turnController.startAdversaryTurn();
+    expect(result.result.legal).toBe(true);
+    // Placement-only grace: the adversary placed (never drew), so the round
+    // reached the fill-triggered resolution instead of settling a draw.
+    expect(result.decision).toBe('place');
+    expect(result.draw).toBeNull();
+    expect(result.play.adversaryId).toBe('gerard-lake');
+    expect(scene.risingState.gameOver).toBe(false);
+    expect(scene.turnController.lastFillResolution).not.toBeNull();
+    // The board resolved away from grace (side-full trigger ended the round).
+    expect(scene.risingState.phase).toBe('idle');
+
+    await waitForRoundSequence();
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('AC4 — a grace turn with no ordered-legal placement discards and resolves the round', async () => {
+    // The adversary's row already holds henry-ii (d. 1189) in slots 0-2 and its
+    // only hand card is strongbow (d. 1176): every slot would put an earlier
+    // death year to the right of the row, so **no** ordered-legal placement
+    // exists. The grace turn's single final action is the discard, which
+    // resolves the side-full round instead of stalling it
+    // (RISE-0MVLFNI8I004PK1B AC4).
+    const scene = await bootScene();
     const state = sessionState({
       phase: 'grace',
       hand: [LATEST],
@@ -1624,15 +1665,16 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
 
     const result = scene.turnController.startAdversaryTurn();
     expect(result.result.legal).toBe(true);
-    // Placement-only grace: the adversary placed (never drew), so the round
-    // reached the fill-triggered resolution instead of settling a draw.
-    expect(result.decision).toBe('place');
-    expect(result.draw).toBeNull();
-    expect(result.play.adversaryId).toBe('strongbow');
+    expect(result.decision).toBe('discard');
+    expect(result.discard?.discarded).toBe('strongbow');
+    expect(result.play.adversaryId).toBeNull();
+    // The discard was the single final grace action: the round resolved.
     expect(scene.risingState.gameOver).toBe(false);
     expect(scene.turnController.lastFillResolution).not.toBeNull();
-    // The board resolved away from grace (side-full trigger ended the round).
     expect(scene.risingState.phase).toBe('idle');
+    // The card is in the adversary's face-up discard pile, not its draw deck.
+    expect(scene.risingState.adversaryDiscard).toContain('strongbow');
+    expect(scene.risingState.adversaryDeck).not.toContain('strongbow');
 
     await waitForRoundSequence();
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);

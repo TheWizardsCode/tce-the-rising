@@ -256,8 +256,11 @@ describe('The Rising — later-dated cards go into later slots (AC2)', () => {
   it('avoids an exact-band slot when inserting there would reverse its own death years', () => {
     // The adversary holds William III (d. 1702, band 0 at clock 1700) at slot 3.
     // Gerard Lake (d. 1808, band 2) is exact in slot 2 — but inserting there
-    // would make the pair (1808, 1702) decrease. Slot 1 is one band off and
-    // keeps the row non-decreasing (no adjacent pair), so it is chosen.
+    // would place 1808 left of 1702 (and 1808 left of *any* earlier-dated card
+    // to its right), which the **hard** ordered-placement rule rejects
+    // (RISE-0MVLJDVY600636W9 AC1/AC2). The ordered-legal candidates are the
+    // slots right of William III, and the timeline score keeps the
+    // date-fit preference among them: slot 4 wins over slot 5 (out of range).
     const state = timelineState({
       clock: 1700,
       board: boardWith([[3, { adversary: 'william-iii' }]]),
@@ -266,7 +269,7 @@ describe('The Rising — later-dated cards go into later slots (AC2)', () => {
     expect(scoreTimelinePlacement(state, 2, 'gerard-lake')?.orderViolations).toBe(1);
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 1,
+      slotIndex: 4,
     });
   });
 });

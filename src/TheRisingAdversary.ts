@@ -484,7 +484,12 @@ export function adversaryDecision(
   // card. An empty hand never reaches grace (the state machine resolves the
   // round immediately instead), so a grace state always has a placement.
   if (state.phase === 'grace') {
-    return 'place';
+    // The grace turn is a single final action and drawing is illegal there
+    // (placement-only). Ordered placement can leave the grace hand with no
+    // legal slot at all; the single final action is then the **discard**, which
+    // resolves the round rather than stalling the match
+    // (RISE-0MVLFNI8I004PK1B AC4 / RISE-0MVLJDY46000S9I7 AC5).
+    return hasLegalOrderedAdversaryPlacement(state, options) ? 'place' : 'discard';
   }
   if (freeAdversarySlots(state).length === 0) {
     return 'place';
@@ -513,12 +518,44 @@ function freeAdversarySlots(state: RisingState): readonly number[] {
 }
 
 /**
+ * Whether `adversaryId` may be placed at `slotIndex` under the **ordered
+ * placement** rule (RISE-0MVLJDVY600636W9 AC2/AC3).
+ *
+ * Delegates to the shared ordering predicate ({@link canPlaceInOrder}) on the
+ * pre-play board, so the policy's candidate filter, the `adversary-play`
+ * transition and the player's `canPlaceFromHand` agree by construction. A card
+ * outside the supplied deck has no known death year and is therefore
+ * unconstrained (matching the legacy strongest-into-lowest-free-slot escape —
+ * the state machine rejects it later only if the shipped deck knows it).
+ */
+function isOrderedLegalPlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+  options: AdversaryTurnOptions,
+): boolean {
+  const deck = options.deck ?? ADVERSARIES;
+  const adversary = deck.find((candidate) => candidate.id === adversaryId);
+  if (!adversary) {
+    return true;
+  }
+  return canPlaceInOrder(
+    stateBoardToLoopBoard(state),
+    'adversary',
+    slotIndex,
+    deathYear(adversary),
+  );
+}
+
+/**
  * Every (free slot, hand card) placement that would win its face-off, in
  * deterministic order (slot ascending, then hand order).
  *
  * Only cards actually held in the hand are considered — a placement must be
  * played from the hand, and an empty hand can never produce a winning play
- * (drawing is preferred then, matching the pre-policy cadence).
+ * (drawing is preferred then, matching the pre-policy cadence). Out-of-order
+ * candidates are dropped here (RISE-0MVLJDVY600636W9 AC2): the policy never
+ * reports a winning slot the transition would reject.
  */
 function winningPlacements(
   state: RisingState,
@@ -527,6 +564,9 @@ function winningPlacements(
   const winners: AdversaryPlacementEvaluation[] = [];
   for (const slotIndex of freeAdversarySlots(state)) {
     for (const adversaryId of state.adversaryHand) {
+      if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+        continue;
+      }
       const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
       if (evaluation?.winning) {
         winners.push(evaluation);
@@ -575,7 +615,6 @@ export function hasLegalOrderedAdversaryPlacement(
   }
   return false;
 }
-
 /** The outcome of the adversary drawing a card (F8 AC1). */
 export interface AdversaryDrawResult {
   /** The next state (the original state when the draw was rejected). */
@@ -654,17 +693,21 @@ export function adversaryChooseDiscard(
  * The deterministic placement policy (RISE-0MVBEJ3S8006YFHK AC1/AC2/AC4,
  * refined by RISE-0MVEWCLVV006WN8L AC2/AC3/AC4/AC5).
  *
- * The win-first rule is unchanged: whenever a placement in a free slot would
- * win its face-off, the adversary plays the **winning set** — and only when no
- * placement can win does it fall back to the no-win set (avoiding Losing slots
- * unless every free slot loses). Inside each set the candidates are ranked by
- * the weighted timeline score {@link scoreTimelinePlacement} first, then the
- * existing face-off margin (winning set) or strength (fallback), then the
- * lowest slot index, then the earliest death year, then hand order — fully
- * deterministic for a given state (and therefore for a given seed).
+ * The win-first rule is unchanged: whenever an **ordered-legal** placement in a
+ * free slot would win its face-off, the adversary plays the **winning set** —
+ * and only when no placement can win does it fall back to the no-win set
+ * (avoiding Losing slots unless every free slot loses), restricted to
+ * ordered-legal candidates (RISE-0MVLJDVY600636W9 AC2/AC3). Inside each set
+ * the candidates are ranked by the weighted timeline score
+ * {@link scoreTimelinePlacement} first, then the existing face-off margin
+ * (winning set) or strength (fallback), then the lowest slot index, then the
+ * earliest death year, then hand order — fully deterministic for a given state
+ * (and therefore for a given seed).
  *
- * Returns `null` when the adversary side is already full or no hand card can
- * be matched to the deck.
+ * Returns `null` when the adversary side is already full or no hand card has
+ * an ordered-legal placement (the caller's discard escape handles that case —
+ * the policy never returns a slot the ordered `adversary-play` transition
+ * would reject).
  */
 export function adversaryChoosePlacement(
   state: RisingState,
@@ -698,26 +741,39 @@ export function adversaryChoosePlacement(
   // AC1/AC4: no winning placement. Prefer a free slot with no player card
   // (nothing to lose there); only when every free slot faces a player card it
   // cannot beat does the old strongest-card-into-lowest-free-slot escape apply.
-  // Candidates are ranked by the same timeline score, then strength.
+  // Candidates are ranked by the same timeline score, then strength,
+  // restricted to ordered-legal placements: an illegal slot is never chosen
+  // even when it is the only safe one (RISE-0MVLJDVY600636W9 AC2/AC3).
   const safeSlots = freeSlots.filter(
     (slot) => (state.board[slot]?.player ?? null) === null,
   );
-  const pool = safeSlots.length > 0 ? safeSlots : freeSlots;
-  let bestFallback: RankedPlacement | null = null;
-  for (const slotIndex of pool) {
-    for (const adversaryId of hand) {
-      const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
-      if (!evaluation) {
-        continue;
-      }
-      const ranked = rankPlacement(state, evaluation, handOrder, options);
-      if (ranked === null) {
-        continue;
-      }
-      if (bestFallback === null || isMoreValuable(ranked, bestFallback, 'fallback')) {
-        bestFallback = ranked;
+  const rankLegalIn = (slots: readonly number[]): RankedPlacement | null => {
+    let best: RankedPlacement | null = null;
+    for (const slotIndex of slots) {
+      for (const adversaryId of hand) {
+        if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+          continue;
+        }
+        const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
+        if (!evaluation) {
+          continue;
+        }
+        const ranked = rankPlacement(state, evaluation, handOrder, options);
+        if (ranked === null) {
+          continue;
+        }
+        if (best === null || isMoreValuable(ranked, best, 'fallback')) {
+          best = ranked;
+        }
       }
     }
+    return best;
+  };
+  let bestFallback = rankLegalIn(safeSlots.length > 0 ? safeSlots : freeSlots);
+  if (bestFallback === null && safeSlots.length > 0) {
+    // No safe slot holds an ordered-legal placement — rank the contested slots
+    // too before conceding to discard.
+    bestFallback = rankLegalIn(freeSlots);
   }
   if (bestFallback !== null) {
     return {
@@ -727,18 +783,28 @@ export function adversaryChoosePlacement(
   }
 
   // Legacy escape: hand cards outside the deck cannot be scored (their date
-  // fit is unknown) — keep the strongest-into-lowest-free-slot selection.
-  const slotIndex = pool[0]!;
-  let bestId: string | null = null;
-  let bestStrength = -1;
-  for (const adversaryId of hand) {
-    const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
-    if (strength > bestStrength) {
-      bestStrength = strength;
-      bestId = adversaryId;
+  // fit is unknown, so the ordering filter treats them as unconstrained).
+  // Keep the strongest-into-lowest-free-slot selection, but only over
+  // ordered-legal candidates — never an illegal slot
+  // (RISE-0MVLJDVY600636W9 AC2).
+  for (const slotIndex of freeSlots) {
+    let bestId: string | null = null;
+    let bestStrength = -1;
+    for (const adversaryId of hand) {
+      if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+        continue;
+      }
+      const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
+      if (strength > bestStrength) {
+        bestStrength = strength;
+        bestId = adversaryId;
+      }
+    }
+    if (bestId !== null) {
+      return { adversaryId: bestId, slotIndex };
     }
   }
-  return bestId === null ? null : { adversaryId: bestId, slotIndex };
+  return null;
 }
 
 /** A placement ranked by the timeline score plus its documented tie-breaks. */

@@ -45,6 +45,7 @@ import {
 import { drawCard } from '../../src/TheRisingEconomy';
 import { playAdversaryRound } from '../../src/TheRisingAdversary';
 import {
+  canPlaceInOrder,
   loopBoardToStateBoard,
   resolveBoardFaceOffs,
   stateBoardToLoopBoard,
@@ -56,7 +57,7 @@ import {
   sweepBoardByClock,
   type ConfirmedMatchOutcome,
 } from '../../src/TheRisingClock';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Seed } from '../../src/TheRisingContent';
 
 /**
@@ -205,44 +206,131 @@ export interface HeadlessMatchOptions {
  * false "deck exhaustion" (8/1,000 matches, hand at cap with 56 cards left in
  * the deck).
  */
-function playerDecision(state: RisingState): 'draw' | 'place' | 'pass' | 'stuck' {
+function playerDecision(
+  state: RisingState,
+): 'draw' | 'place' | 'discard' | 'pass' | 'stuck' {
   const unfilled = state.board.filter((slot) => slot.player === null).length;
   const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
 
+  if (state.phase === 'grace') {
+    // The grace turn is a single final action and drawing is illegal there
+    // (placement-only): place when an ordered-legal slot exists, otherwise
+    // discard — which resolves the round instead of stalling
+    // (RISE-0MVLFNI8I004PK1B AC4).
+    return hasOrderedLegalPlayerPlacement(state) ? 'place' : 'discard';
+  }
   if (unfilled === 0) {
     return canDraw ? 'draw' : 'pass';
   }
   if (state.hand.length === 0) {
     return canDraw ? 'draw' : 'stuck';
   }
-  if (canDraw && state.hand.length < unfilled) {
+  // Ordered placement (RISE-0MVLJDVY600636W9 AC4): the harness only plays an
+  // ordered-legal slot — an out-of-order placement is never used as a
+  // workaround, so a blocked hand draws while a draw is legal...
+  if (hasOrderedLegalPlayerPlacement(state)) {
+    if (canDraw && state.hand.length < unfilled) {
+      return 'draw';
+    }
+    return 'place';
+  }
+  if (canDraw) {
     return 'draw';
   }
-  return 'place';
+  // ...and otherwise takes the game's own discard escape (the turn is
+  // draw-or-play-or-discard, RISE-0MVLFNI8I004PK1B AC3): discarding frees a
+  // hand slot so the next turn may draw again instead of wedging the match.
+  return 'discard';
 }
 
-/** The player's strongest hand card, or `null` when the hand is empty. */
-function playerChooseCard(state: RisingState): string | null {
-  let bestId: string | null = null;
-  let bestStrength = -1;
+/**
+ * Whether any hand card has an ordered-legal slot on the player's own row
+ * (RISE-0MVLJDVY600636W9 AC4). A card outside the roster cannot be
+ * ordered-checked and is treated as placeable.
+ */
+function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
+  const board = stateBoardToLoopBoard(state);
+  const freeSlots: number[] = [];
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    if (state.board[slot]?.player === null) {
+      freeSlots.push(slot);
+    }
+  }
+  for (const spiritId of state.hand) {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    const year = spirit ? deathYear(spirit) : null;
+    for (const slotIndex of freeSlots) {
+      if (year === null || canPlaceInOrder(board, 'player', slotIndex, year)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The highest-priority (card, free slot) player placement that keeps the
+ * player's own chronological row in **non-decreasing** death-year order, or
+ * `null` when no hand card has a legal ordered slot (RISE-0MVLJDVY600636W9
+ * AC4 — the harness plays by the same ordered-placement rule it asserts).
+ *
+ * The strategy is deliberately constructive: it plays the **earliest-dated**
+ * card into the **lowest** ordered-legal free slot (ties broken by strength,
+ * then hand order), so the harness builds the player's row left → right
+ * instead of jamming its strongest (and often latest-dated) card into slot 0.
+ * No out-of-order slot is ever used as a workaround: when nothing is legal the
+ * caller records a genuine dead-end.
+ */
+function playerOrderedChoice(state: RisingState): { spiritId: string; slotIndex: number } | null {
+  const board = stateBoardToLoopBoard(state);
+  const freeSlots: number[] = [];
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    if (state.board[slot]?.player === null) {
+      freeSlots.push(slot);
+    }
+  }
+  const hand = state.hand
+    .map((spiritId, handIndex) => {
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+      return {
+        spiritId,
+        handIndex,
+        strength: spirit?.strength ?? 0,
+        year: spirit ? deathYear(spirit) : null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        (a.year ?? Number.POSITIVE_INFINITY) - (b.year ?? Number.POSITIVE_INFINITY)
+        || b.strength - a.strength
+        || a.handIndex - b.handIndex,
+    );
+  for (const card of hand) {
+    for (const slotIndex of freeSlots) {
+      if (card.year === null || canPlaceInOrder(board, 'player', slotIndex, card.year)) {
+        return { spiritId: card.spiritId, slotIndex };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The deterministic player discard choice: the **lowest-strength** hand card,
+ * ties broken by hand order — mirroring the adversary policy's discard choice
+ * so both sides leave the same kind of state behind (RISE-0MVLJFNI8004PK1B).
+ */
+function playerDiscardChoice(state: RisingState): string {
+  let bestId = state.hand[0]!;
+  let bestStrength = Number.POSITIVE_INFINITY;
   for (const spiritId of state.hand) {
     const strength = ROSTER.spirits.find((spirit) => spirit.id === spiritId)?.strength ?? 0;
-    if (strength > bestStrength) {
-      bestStrength = strength;
+    if (strength < bestStrength) {
       bestId = spiritId;
+      bestStrength = strength;
     }
   }
   return bestId;
-}
-
-/** The lowest board slot with no player card, or `-1` when the player side is full. */
-function lowestFreePlayerSlot(state: RisingState): number {
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    if (state.board[slot]?.player === null) {
-      return slot;
-    }
-  }
-  return -1;
 }
 
 /** Build a committed placement record for a hand spirit. */
@@ -380,27 +468,57 @@ export function runHeadlessMatch(
         break;
       }
       state = drawn.state;
-    } else if (decision === 'place') {
-      const spiritId = playerChooseCard(state);
-      const slotIndex = lowestFreePlayerSlot(state);
-      if (spiritId === null || slotIndex < 0) {
+    } else if (decision === 'discard') {
+      const spiritId = playerDiscardChoice(state);
+      const discarded = transition(state, { type: 'discard-spirit', spiritId });
+      if (!discarded.result.legal) {
         illegalTransitions.push(
-          'player cannot act: no hand card to place while the player side of the board is not full.',
+          `player discard rejected: ${discarded.result.reason ?? 'unknown'}`,
         );
         endReason = 'stuck';
         break;
       }
-      const placed = transition(state, {
-        type: 'place-spirit',
-        slotIndex,
-        placement: placementFor(spiritId),
-      });
-      if (!placed.result.legal) {
-        illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
-        endReason = 'stuck';
-        break;
+      state = discarded.state;
+      // A discard leaves the state in the `discard` phase until the turn is
+      // ended (the controller's own settle step). Settle it here so the
+      // adversary round starts from a phase it accepts — the discard was this
+      // turn's player action.
+      if (state.phase === 'discard') {
+        const ended = transition(state, { type: 'end-turn' });
+        if (!ended.result.legal) {
+          illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
+          endReason = 'stuck';
+          break;
+        }
+        state = ended.state;
       }
-      state = placed.state;
+    } else if (decision === 'place') {
+      const choice = playerOrderedChoice(state);
+      if (choice === null) {
+        // Every hand card would break the player's chronological row at every
+        // free slot while no draw is legal (hand at the cap): a genuine
+        // dead-end for this side, recorded not hard-failed — the discard
+        // escape (RISE-0MVLFNI8I004PK1B) removes it (F3 AC4). No out-of-order
+        // placement is ever used as a workaround.
+        maskedStalls.push({ side: 'player', turn: state.turn, clock: state.clock });
+        if ((process.env.TRACE_PASS)) {
+          console.error(`PASS seed=${seed} turn=${state.turn} clock=${state.clock} hand=${state.hand.length} deck=${state.drawDeck.length} (no ordered-legal placement)`);
+        }
+      } else {
+        const spiritId = choice.spiritId;
+        const slotIndex = choice.slotIndex;
+        const placed = transition(state, {
+          type: 'place-spirit',
+          slotIndex,
+          placement: placementFor(spiritId),
+        });
+        if (!placed.result.legal) {
+          illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
+          endReason = 'stuck';
+          break;
+        }
+        state = placed.state;
+      }
     }
 
     // A player play may fill the board and resolve immediately.
@@ -438,6 +556,25 @@ export function runHeadlessMatch(
           state = ended.state;
         }
         continue;
+      }
+      if (process.env.DUMP_STATE) {
+        console.error('DUMP_STATE_BEGIN');
+        console.error(JSON.stringify(state));
+        console.error('DUMP_STATE_END');
+      }
+      if (
+        state.adversaryHand.length === 0 &&
+        state.adversaryDeck.length === 0
+      ) {
+        // The adversary has exhausted hand and deck with no legal action left:
+        // the confirmed loop ends the match "when a draw deck runs out" (a
+        // legitimate end, mirroring the player branch) — not an internal
+        // hard-fail.
+        if ((process.env.TRACE_STUCK)) {
+          console.error(`ADV-EMPTY seed=${seed} phase=${state.phase} turn=${state.turn} clock=${state.clock} pvp=${state.playerVp} avp=${state.adversaryVp}`);
+        }
+        endReason = 'deck-exhausted';
+        break;
       }
       illegalTransitions.push(`adversary round rejected: ${round.result.reason ?? 'unknown'}`);
       endReason = 'stuck';
