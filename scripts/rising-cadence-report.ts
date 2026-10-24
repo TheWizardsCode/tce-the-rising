@@ -10,13 +10,20 @@
  * clock-step distribution. Nothing here changes a rule — it is measurement
  * only, so a retune decision can cite fresh data (AC3/AC4).
  *
- * It also reports the **dead-ends** the harness's `pass` fudge masks
- * (RISE-0MVLJDRFV009EQO7): the seeds on which a side had no legal action — no
- * legal placement and no legal draw — with the count and the seed names, so a
- * later ordered-placement/discard sweep can prove it removed them rather than
- * hid them. The end-reason split and cadence figures stay exactly as they were,
- * so the pre-change baseline and the post-change sweep are directly
- * comparable (AC4/AC5).
+ * It also reports the **dead-ends** the harness's old `pass` fudge masked
+ * (RISE-0MVLJDRFV009EQO7) and the **discard** actions that now replace them
+ * (RISE-0MVLJDZ3H008G5VY): the seeds on which a side had no legal action, the
+ * count and the seed names, and the number of discards each side took, so the
+ * dead-end-elimination slice can prove the escapes removed the stalls rather
+ * than hid them. The end-reason split and cadence figures are reported on both
+ * sides of the change, so the pre-change baseline and the post-change sweep are
+ * directly comparable (AC4/AC5).
+ *
+ * The report records the **balance metrics** the dead-end elimination slice
+ * compares against its pre-change baseline (RISE-0MVLJDZ3H008G5VY AC4): win
+ * rate (ties count as player wins), the end-reason split (clock 1916, deck
+ * exhaustion, `stuck`, `turn-cap`), average end clock, average victory points
+ * and average match length (player turns).
  *
  * Every generated report also states the retune rule it measured — the
  * {@link CONFIRMED_CLOCK_MAX_STEP_YEARS} per-board step cap and the
@@ -84,6 +91,11 @@ const TRACEABILITY = [
   ['RISE-0MVK049JA002FAIX', 'Retune parent: cap the per-board advance and clamp the clock'],
   ['RISE-0MVKU0ULC004MH6X', 'Implementation: 300-year step cap + 1916 clamp'],
   ['RISE-0MVKU0XAY0082QO6', 'Re-measure cadence, retune sweep thresholds, publish this report'],
+  ['RISE-0MVLFNI8I004PK1B', 'Parent: enforce chronological placement + add discard (dead-end elimination)'],
+  ['RISE-0MVLJDRFV009EQO7', 'Dead-end sweep instrumentation and pre-change baseline (masked stalls)'],
+  ['RISE-0MVLJDVY600636W9', 'Ordered placement for the adversary (state and AI slice)'],
+  ['RISE-0MVLJDY46000S9I7', 'Discard interaction, layout and AI discard policy (UI slice)'],
+  ['RISE-0MVLJDZ3H008G5VY', 'Dead-end elimination sweep and balance (this report: pass replaced by discard, zero masked stalls)'],
 ] as const;
 
 interface ReportOptions {
@@ -222,6 +234,7 @@ function buildReport(sweep: HeadlessSweepSummary, options: ReportOptions) {
       min: endClocks[0] ?? 0,
       p50: percentile(endClocks, 0.5),
       max: endClocks[endClocks.length - 1] ?? 0,
+      average: sweep.endClock.average,
     },
     clockSteps: {
       boardsMeasured: steps.length,
@@ -253,6 +266,16 @@ function buildReport(sweep: HeadlessSweepSummary, options: ReportOptions) {
     outcomes: {
       playerWins: summaries.filter((summary) => summary.outcome.winner === 'player').length,
       ties: summaries.filter((summary) => summary.outcome.tie).length,
+      // Ties count as player wins (`evaluateConfirmedMatchOutcome`), so the win
+      // rate is the share of matches the player did not lose.
+      winRate:
+        summaries.length === 0
+          ? 0
+          : Math.round(
+              (summaries.filter((summary) => summary.outcome.winner === 'player').length /
+                summaries.length) *
+                10000,
+            ) / 10000,
       averagePlayerVp: sweep.victoryPoints.playerAverage,
       averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
     },
@@ -262,6 +285,8 @@ function buildReport(sweep: HeadlessSweepSummary, options: ReportOptions) {
       maskedStallTurns: sweep.maskedStallTurns,
       maskedStallBySide: sweep.maskedStallBySide,
       illegalTransitionSeeds: sweep.illegalTransitionSeeds,
+      discardSeeds: sweep.discardSeeds,
+      discards: sweep.discards,
       endReasons: cadence.endReasons,
     },
   };
@@ -349,33 +374,38 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '',
     '## End clock',
     '',
-    `- min ${report.endClocks.min}, p50 ${report.endClocks.p50}, max ${report.endClocks.max}`,
+    `- min ${report.endClocks.min}, p50 ${report.endClocks.p50}, max ${report.endClocks.max}, average ${report.endClocks.average}`,
     `- Most common end clocks (year×matches): ${list(report.endClocks.distribution)}`,
     '',
     '## Outcomes',
     '',
-    `- Player wins (ties count as player wins): ${report.outcomes.playerWins}; ties: ${report.outcomes.ties}`,
+    `- Player win rate (ties count as player wins): ${pct(report.outcomes.winRate)} — ${report.outcomes.playerWins} wins, ${report.outcomes.ties} ties`,
     `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
+    `- Average match length: ${report.turns.average} player turns (p50 ${report.turns.p50}, p90 ${report.turns.p90}, max ${report.turns.max})`,
     '',
-    '## Dead-ends masked by the `pass` path',
+    '## Dead-ends masked by the old `pass` path',
     '',
-    'A **masked stall** is a turn on which a side had **no legal action** — no legal',
-    'placement and no legal draw — so the harness\'s bare `pass` was the only progress',
-    'available. In the interactive scene the same state is a soft-lock, so these are',
-    'genuine dead-ends: they are counted and named here rather than folded into the',
-    '`clock-1916` / `deck-exhausted` ends (RISE-0MVLJDRFV009EQO7, AC1/AC2).',
+    'A **masked stall** was a turn on which a side had **no legal action** — no legal',
+    'placement, no legal draw and no legal discard — so the harness\'s bare `pass` was',
+    'the only progress available. The discard action replaced that pass',
+    '(RISE-0MVLJDZ3H008G5VY AC1): a full side at the hand cap discards, a full side',
+    'with a legal draw draws, and the sweep must therefore record **zero** masked',
+    'stalls and zero `stuck` outcomes (RISE-0MVLJDRFV009EQO7 was the measurement that',
+    'proved the pre-change dead-ends; this sweep proves their removal).',
     '',
     `- Matches with at least one masked stall: ${report.deadEnds.maskedStallMatches} (${pct(report.seeds === 0 ? 0 : report.deadEnds.maskedStallMatches / report.seeds)})`,
     `- Masked-stall turns (all sides): ${report.deadEnds.maskedStallTurns}`,
     `- By side: player ${report.deadEnds.maskedStallBySide.player}, adversary ${report.deadEnds.maskedStallBySide.adversary}`,
-    `- End-reason split (unchanged by this instrumentation): ${Object.entries(report.deadEnds.endReasons)
+    `- End-reason split: ${Object.entries(report.deadEnds.endReasons)
       .map(([reason, count]) => `${reason} ${count}`)
       .join(', ')}`,
-    `- Masked-stall seeds: ${report.deadEnds.maskedStallSeeds.length === 0 ? '—' : report.deadEnds.maskedStallSeeds.join(', ')}`,
+    `- Masked-stall seeds: ${report.deadEnds.maskedStallSeeds.length === 0 ? '— (none)' : report.deadEnds.maskedStallSeeds.join(', ')}`,
+    `- Discard escapes taken: player ${report.deadEnds.discards.player}, adversary ${report.deadEnds.discards.adversary} (${report.deadEnds.discardSeeds.length} of ${report.seeds} seeds)`,
     `- Seeds with illegal transitions: ${report.deadEnds.illegalTransitionSeeds.length === 0 ? '—' : report.deadEnds.illegalTransitionSeeds.join(', ')}`,
     '',
-    '> A later sweep proving the ordered-placement/discard rules eliminate dead-ends',
-    '> must report **0** masked stalls here while leaving the cadence targets unchanged.',
+    '> A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`',
+    '> outcomes while leaving the cadence targets unchanged is the ordered-placement/',
+    '> discard dead-end-elimination proof (RISE-0MVLJDZ3H008G5VY AC1/AC7).',
     '',
     '## Traceability',
     '',

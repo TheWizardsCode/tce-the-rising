@@ -17,14 +17,17 @@
  * state transition — and so the balance question in AC3 (deck-exhaustion
  * cadence vs 1916 reachability) can be measured, not guessed.
  *
- * **Dead-end instrumentation (RISE-0MVLJDRFV009EQO7).** A match can reach a
- * state where a side has **no legal action at all** — no legal placement and no
- * legal draw — so the harness's `pass` fudge is the only thing that keeps it
- * moving (see {@link HeadlessMatchSummary.maskedStalls}). Before the
- * ordered-placement rules land, that genuine dead-end must be *measured*, not
- * silently absorbed into the `clock-1916`/`deck-exhausted` end split:
- * {@link runHeadlessSweep} counts and names the seeds that hit it, and
- * `scripts/rising-cadence-report.ts` prints the figures for a 1,000-seed sweep.
+ * **Dead-end elimination (RISE-0MVLJDZ3H008G5VY).** The ordered-placement
+ * rules (RISE-0MVLJDVY600636W9) and the discard action (RISE-0MVLJDY46000S9I7)
+ * together give every reachable state at least one legal action — draw, place
+ * or discard — so the harness's original `pass` fudge (the masked stall,
+ * RISE-0MVLJDRFV009EQO7) is **gone**: a full side at the hand cap now takes the
+ * discard, and a full adversary side takes a draw-or-discard. The
+ * instrumentation from the first slice remains (see
+ * {@link HeadlessMatchSummary.maskedStalls}) precisely so a sweep can *prove*
+ * the dead-ends are eliminated: {@link runHeadlessSweep} reports zero masked
+ * stalls and zero `stuck` outcomes, and `scripts/rising-cadence-report.ts`
+ * prints the recorded balance figures for a 1,000-seed sweep.
  *
  * This module deliberately contains **no game rules**: every decision and every
  * outcome is delegated to the production modules. It only sequences their
@@ -37,13 +40,18 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   RISING_FINAL_YEAR,
+  canDraw,
   createInitialState,
   transition,
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
 import { drawCard } from '../../src/TheRisingEconomy';
-import { playAdversaryRound } from '../../src/TheRisingAdversary';
+import {
+  adversaryDiscardCard,
+  adversaryDraw,
+  playAdversaryRound,
+} from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
   loopBoardToStateBoard,
@@ -73,13 +81,11 @@ export type HeadlessEndReason =
   | 'deck-exhausted' /** A draw deck ran out: the match ends by the confirmed
                     "deck runs out" rule (a side has cards left to place but no
                     deck left to draw from). */
-  | 'masked-stall'  /** The loop stopped with a side in a **genuine dead-end** — no
-                    legal placement and no legal draw — so the harness's `pass`
-                    fudge was the only progress available. This is the reason the
-                    bare `pass` path masks: the match was neither won, lost nor
-                    ended by a rule, it spun until the safety cap. Reported here
-                    instead of `turn-cap` so a dead-end can never be mistaken for
-                    a badly-tuned iteration budget. */
+  | 'masked-stall'  /** The loop found a side with **no legal action at all** — no
+                    legal placement, no legal draw and no legal discard. After
+                    the discard replaced the pass (RISE-0MVLJDZ3H008G5VY AC1)
+                    this is a hard-fail: it reports a rule the ordering/discard
+                    rules did not remove, so a sweep asserts it is always zero. */
   | 'stuck'         /** A transition was rejected — an internal hard-fail (never
                     expected on a clean match). */
   | 'turn-cap';     /** The safety iteration cap was reached while the match was
@@ -89,13 +95,16 @@ export type HeadlessEndReason =
 export type MaskedStallSide = 'player' | 'adversary';
 
 /**
- * One turn on which a side had **no legal action** — no legal placement and no
- * legal draw — so the match only progressed through the harness's `pass` fudge.
+ * One turn on which a side had **no legal action** — no legal placement, no
+ * legal draw and **no legal discard** — a genuine dead-end that no rule
+ * removed.
  *
- * This is the measurement of a genuine dead-end (the full-side-at-hand-cap case
- * recorded on RISE-0MVKYHNSM000NHQ9): in the interactive scene the same state
- * is a soft-lock, so a seed that produces one of these must be visible in the
- * sweep rather than folded into a `clock-1916` or `deck-exhausted` end.
+ * This is the measurement that proves the dead-end elimination slice worked
+ * (RISE-0MVLJDZ3H008G5VY, AC1/AC7): the pre-change `pass` fudge recorded these
+ * turns (the full-side-at-hand-cap case, RISE-0MVKYHNSM000NHQ9) and the sweep
+ * named the seeds; the discard replaces the pass, so the sweep now asserts this
+ * array is **always empty** — a seed that reaches one is a dead-end the
+ * ordering/discard rules did not remove.
  */
 export interface MaskedStallRecord {
   /** Which side had no legal action. */
@@ -132,11 +141,22 @@ export interface HeadlessMatchSummary {
   /** Every illegal transition encountered (empty on a clean match). */
   readonly illegalTransitions: readonly string[];
   /**
-   * Every turn on which a side had **no legal action** and only the harness's
-   * `pass` fudge kept the match moving (a genuine dead-end the `pass` path
-   * masks). Empty on a dead-end-free match.
+   * Every turn on which a side had **no legal action at all** — no placement,
+   * no draw and no discard (a genuine dead-end). The discard replaced the old
+   * `pass` fudge, so a clean sweep leaves this empty; it is retained as the
+   * instrumentation that **proves** the dead-ends are gone
+   * (RISE-0MVLJDZ3H008G5VY AC1).
    */
   readonly maskedStalls: readonly MaskedStallRecord[];
+  /**
+   * How many times each side took the **discard** escape (the action that
+   * replaced the harness's `pass` fudge, RISE-0MVLJDZ3H008G5VY AC1): the final
+   * state's face-up discard piles, which never shrink (discards are never
+   * reshuffled into a deck). A non-zero player count on a former stall seed is
+   * the proof that the full-side dead-end now resolves through the discard
+   * rather than a pass.
+   */
+  readonly discards: Readonly<{ player: number; adversary: number }>;
   /**
    * The **highest winning-card death year** seen at any board resolution, taken
    * *before* the `CONFIRMED_CLOCK_MAX_STEP_YEARS` cap and the 1916 clamp
@@ -153,8 +173,8 @@ export interface HeadlessMatchSummary {
 
 /**
  * Whether every adversary slot holds a card — the case where the adversary has
- * no legal action and simply passes (mirrors the scene: the illegal round is
- * returned untouched and the player keeps playing until the board fills).
+ * no placement available (it then draws while a draw is legal and discards at
+ * the hand cap, RISE-0MVLJDZ3H008G5VY AC1).
  */
 function adversarySideFull(state: RisingState): boolean {
   return state.board.every((slot) => slot.adversary !== null);
@@ -179,36 +199,39 @@ export interface HeadlessMatchOptions {
  * adversary's `adversaryDecision`/`adversaryChoosePlacement`:
  *
  * - when the player's side of the board is **full**, the only progression is to
- *   **draw** — a **pass** that hands the round to the adversary (the real scene
- *   triggers the adversary round on every settled player action); at the hand
- *   cap even that is impossible, so the action is a plain **pass** (the
- *   adversary's side cannot also be full after a resolution — a contested slot
- *   keeps only its winner — so the round can always progress);
+ *   **draw** — which hands the turn to the adversary (the real scene triggers
+ *   the adversary round on every settled player action); at the hand cap even
+ *   that is impossible, so the action is the **discard** escape
+ *   (RISE-0MVLJDZ3H008G5VY AC1/AC2) — which frees a hand slot so the next turn
+ *   can draw again — and only when the hand and the deck are both empty is the
+ *   side genuinely out of cards;
  * - otherwise **draw** while the hand cannot yet fill the player's unfilled
  *   slots and a draw is legal (deck non-empty, hand below {@link HAND_CAP});
  * - otherwise **place** the strongest hand card at the lowest free player slot.
  *
  * Returns `'stuck'` only when the deck and the hand are both exhausted while
- * the player still has an unfilled slot — a genuine "draw deck runs out" end
- * (the confirmed rule), not a stall.
+ * the player still has an unfilled slot, or the side is full with an empty hand
+ * and an empty deck — a genuine "draw deck runs out" end (the confirmed rule),
+ * not a stall.
  *
- * `'pass'` is the **masked-stall** path (RISE-0MVLJDRFV009EQO7): the player's
- * side is full (no legal placement) *and* no draw is legal (hand at
- * {@link HAND_CAP} with cards left in the deck), so the player has no legal
- * action at all. `'draw'` while the side is full is **not** a stall — drawing is
- * a legal action — which is why only the `'pass'` branch is counted.
+ * **Discard, never pass (RISE-0MVLJDZ3H008G5VY, AC1/AC2).** The pre-change
+ * harness returned `'pass'` when the player's side was full (no legal
+ * placement) *and* no draw was legal (hand at {@link HAND_CAP} with cards left
+ * in the deck) — a genuine dead-end the pass masked. The discard action
+ * replaces it: a full side at the cap always has the discard escape, so the
+ * harness never fudges a turn and the masked-stall counter stays at zero.
  *
  * **Tableau carry-over (RISE-0MVKU0XAY0082QO6).** Since the 300-year step cap
  * (RISE-0MVKU0ULC004MH6X) matches last three or more boards, the death sweep
  * leaves surviving cards on the board, so a side can still be full when the
  * next round starts. The player then has no placement; drawing is the pass and
- * at the hand cap the action is a bare pass. Without it the harness reported a
+ * at the hand cap the discard is the escape. Without it the harness reported a
  * false "deck exhaustion" (8/1,000 matches, hand at cap with 56 cards left in
  * the deck).
  */
 function playerDecision(
   state: RisingState,
-): 'draw' | 'place' | 'discard' | 'pass' | 'stuck' {
+): 'draw' | 'place' | 'discard' | 'stuck' {
   const unfilled = state.board.filter((slot) => slot.player === null).length;
   const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
 
@@ -220,7 +243,14 @@ function playerDecision(
     return hasOrderedLegalPlayerPlacement(state) ? 'place' : 'discard';
   }
   if (unfilled === 0) {
-    return canDraw ? 'draw' : 'pass';
+    // The side is full: drawing is a legal action that hands the round to the
+    // adversary; at the hand cap the discard escape replaces the old pass
+    // (RISE-0MVLJDZ3H008G5VY AC1). An empty hand with an empty deck is the
+    // confirmed "draw deck runs out" end.
+    if (canDraw) {
+      return 'draw';
+    }
+    return state.hand.length > 0 ? 'discard' : 'stuck';
   }
   if (state.hand.length === 0) {
     return canDraw ? 'draw' : 'stuck';
@@ -240,7 +270,9 @@ function playerDecision(
   // ...and otherwise takes the game's own discard escape (the turn is
   // draw-or-play-or-discard, RISE-0MVLFNI8I004PK1B AC3): discarding frees a
   // hand slot so the next turn may draw again instead of wedging the match.
-  return 'discard';
+  // A hand that is somehow empty here (no cards to play, draw or discard) can
+  // only mean the deck ran out — the confirmed "draw deck runs out" end.
+  return state.hand.length > 0 ? 'discard' : 'stuck';
 }
 
 /**
@@ -343,6 +375,28 @@ function placementFor(spiritId: string): SpiritPlacement {
   };
 }
 
+/**
+ * Settle a `draw`/`place`/`discard` phase back to `idle` — the turn
+ * controller's settle step (the v4 state machine keeps the phase until an
+ * `end-turn`). Returns the settled state, or `null` when the settle was
+ * rejected (recorded as an illegal transition through `illegalTransitions`).
+ * A state already in the `idle` phase is returned unchanged.
+ */
+function settleTurn(
+  state: RisingState,
+  illegalTransitions: string[],
+): RisingState | null {
+  if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
+    return state;
+  }
+  const ended = transition(state, { type: 'end-turn' });
+  if (!ended.result.legal) {
+    illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
+    return null;
+  }
+  return ended.state;
+}
+
 /** The result of resolving a full board through the confirmed-loop primitives. */
 interface BoardResolutionStep {
   readonly state: RisingState;
@@ -422,7 +476,6 @@ export function runHeadlessMatch(
   let boardsResolved = 0;
   let cardsRemoved = 0;
   let endReason: HeadlessEndReason = 'turn-cap';
-  let endedInMaskedStall = false;
   let guard = 0;
 
   while (guard < maxTurns) {
@@ -435,28 +488,17 @@ export function runHeadlessMatch(
       console.error(`TOP guard=${guard} turn=${state.turn} phase=${state.phase} plUnfilled=${unfilled} advUnfilled=${advUnfilled} hand=${state.hand.length} deck=${state.drawDeck.length} advHand=${state.adversaryHand.length} advDeck=${state.adversaryDeck.length} clock=${state.clock}`);
     }
     const decision = playerDecision(state);
-    endedInMaskedStall = decision === 'pass';
-    if (decision === 'pass') {
-      // The player's side is full and the hand is at its cap: no placement is
-      // possible and no draw is legal, so the action is a pass that hands the
-      // round to the adversary (symmetrical with the adversary's own full-side
-      // pass below). This is a genuine dead-end, not a legal action: record it
-      // so a sweep can prove the dead-end exists before the ordered-placement
-      // and discard rules remove it (RISE-0MVLJDRFV009EQO7, AC1/AC2).
-      maskedStalls.push({ side: 'player', turn: state.turn, clock: state.clock });
-      if ((process.env.TRACE_PASS)) {
-        console.error(`PASS seed=${seed} turn=${state.turn} clock=${state.clock} hand=${state.hand.length} deck=${state.drawDeck.length}`);
-      }
-    } else if (decision === 'stuck') {
+    if (decision === 'stuck') {
       if ((process.env.TRACE_STUCK)) {
         const unfilled = state.board.filter((slot) => slot.player === null).length;
         console.error(`STUCK seed=${seed} phase=${state.phase} turn=${state.turn} unfilled=${unfilled} hand=${state.hand.length} deck=${state.drawDeck.length} adversaryHand=${state.adversaryHand.length} adversaryDeck=${state.adversaryDeck.length} clock=${state.clock} pvp=${state.playerVp} avp=${state.adversaryVp}`);
       }
-      // The hand and the draw deck are both exhausted while the player still
-      // has an unfilled slot: the confirmed loop ends the match "when a draw
-      // deck runs out", so this is a legitimate deck-exhaustion end decided by
-      // the current victory-point totals — NOT an internal hard-fail (kept
-      // distinct from a rejected-transition deadlock).
+      // The hand and the draw deck are both exhausted (whether or not the
+      // player still has an unfilled slot): the confirmed loop ends the match
+      // "when a draw deck runs out", so this is a legitimate deck-exhaustion
+      // end decided by the current victory-point totals — NOT an internal
+      // hard-fail (kept distinct from a rejected-transition deadlock) and not a
+      // dead-end (there is genuinely no card left to play, draw or discard).
       endReason = 'deck-exhausted';
       break;
     }
@@ -483,42 +525,39 @@ export function runHeadlessMatch(
       // ended (the controller's own settle step). Settle it here so the
       // adversary round starts from a phase it accepts — the discard was this
       // turn's player action.
-      if (state.phase === 'discard') {
-        const ended = transition(state, { type: 'end-turn' });
-        if (!ended.result.legal) {
-          illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
-          endReason = 'stuck';
-          break;
-        }
-        state = ended.state;
+      const settledPlayer = settleTurn(state, illegalTransitions);
+      if (settledPlayer === null) {
+        endReason = 'stuck';
+        break;
       }
+      state = settledPlayer;
     } else if (decision === 'place') {
       const choice = playerOrderedChoice(state);
       if (choice === null) {
-        // Every hand card would break the player's chronological row at every
-        // free slot while no draw is legal (hand at the cap): a genuine
-        // dead-end for this side, recorded not hard-failed — the discard
-        // escape (RISE-0MVLFNI8I004PK1B) removes it (F3 AC4). No out-of-order
-        // placement is ever used as a workaround.
+        // The decision promised an ordered-legal placement but the choice came
+        // back empty — a genuine dead-end the ordering/discard rules did not
+        // remove (both predicates share `canPlaceInOrder`, so this is a bug the
+        // sweep must surface, not a case to fudge).
         maskedStalls.push({ side: 'player', turn: state.turn, clock: state.clock });
         if ((process.env.TRACE_PASS)) {
-          console.error(`PASS seed=${seed} turn=${state.turn} clock=${state.clock} hand=${state.hand.length} deck=${state.drawDeck.length} (no ordered-legal placement)`);
+          console.error(`PASS seed=${seed} turn=${state.turn} clock=${state.clock} hand=${state.hand.length} deck=${state.drawDeck.length} (decision=place but no ordered-legal placement)`);
         }
-      } else {
-        const spiritId = choice.spiritId;
-        const slotIndex = choice.slotIndex;
-        const placed = transition(state, {
-          type: 'place-spirit',
-          slotIndex,
-          placement: placementFor(spiritId),
-        });
-        if (!placed.result.legal) {
-          illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
-          endReason = 'stuck';
-          break;
-        }
-        state = placed.state;
+        endReason = 'masked-stall';
+        break;
       }
+      const spiritId = choice.spiritId;
+      const slotIndex = choice.slotIndex;
+      const placed = transition(state, {
+        type: 'place-spirit',
+        slotIndex,
+        placement: placementFor(spiritId),
+      });
+      if (!placed.result.legal) {
+        illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      state = placed.state;
     }
 
     // A player play may fill the board and resolve immediately.
@@ -535,26 +574,59 @@ export function runHeadlessMatch(
       break;
     }
 
-    // ── Adversary round: one deterministic draw or place ──
+    // ── Adversary round: one deterministic draw, place or discard ──
     const round = playAdversaryRound(state);
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
-        // The adversary has filled its side: there is no legal action, so it
-        // passes and the player keeps filling the board (the real scene
-        // returns the illegal round untouched and the player acts again).
-        // Continue with the same state — not a deadlock for the *match*, but a
-        // genuine no-legal-action dead-end for the adversary side, so record it
-        // (RISE-0MVLJDRFV009EQO7, AC1/AC2).
-        maskedStalls.push({ side: 'adversary', turn: state.turn, clock: state.clock });
-        if (state.phase === 'draw' || state.phase === 'place') {
-          const ended = transition(state, { type: 'end-turn' });
-          if (!ended.result.legal) {
-            illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
+        // The adversary's side is full, so no placement exists. The side is
+        // **not** dead-ended though: drawing is a legal action while one is
+        // legal, and the discard is the escape at the hand cap — the same
+        // policy `adversaryDecision` uses when it cannot place
+        // (RISE-0MVLJDZ3H008G5VY AC1/AC2, replacing the pre-change pass that
+        // merely handed the turn back). The player's action phase is settled
+        // to `idle` first, exactly as the turn controller settles a turn
+        // before the adversary acts, because the discard transition accepts
+        // only idle/place/grace.
+        const settled = settleTurn(state, illegalTransitions);
+        if (settled === null) {
+          endReason = 'stuck';
+          break;
+        }
+        state = settled;
+        if (canDraw(state.adversaryHand, state.adversaryDeck).legal) {
+          const draw = adversaryDraw(state);
+          if (!draw.result.legal) {
+            illegalTransitions.push(
+              `adversary draw rejected: ${draw.result.reason ?? 'unknown'}`,
+            );
             endReason = 'stuck';
             break;
           }
-          state = ended.state;
+          state = draw.state;
+        } else if (state.adversaryHand.length > 0) {
+          const discard = adversaryDiscardCard(state);
+          if (!discard.result.legal) {
+            illegalTransitions.push(
+              `adversary discard rejected: ${discard.result.reason ?? 'unknown'}`,
+            );
+            endReason = 'stuck';
+            break;
+          }
+          state = discard.state;
+        } else {
+          // No draw and no discard: the adversary's hand and deck are both
+          // spent, so the confirmed "draw deck runs out" end applies.
+          endReason = 'deck-exhausted';
+          break;
         }
+        // The draw/discard was the adversary's own action: settle it so the
+        // player may act again from the idle phase.
+        const settledRound = settleTurn(state, illegalTransitions);
+        if (settledRound === null) {
+          endReason = 'stuck';
+          break;
+        }
+        state = settledRound;
         continue;
       }
       if (process.env.DUMP_STATE) {
@@ -600,22 +672,12 @@ export function runHeadlessMatch(
     // escape (RISE-0MVLJDY46000S9I7 AC5), and a lingering `discard` phase
     // would reject the player's next placement (`place-spirit` accepts only
     // idle/place/grace), exactly as the turn controller settles it.
-    if (state.phase === 'draw' || state.phase === 'place' || state.phase === 'discard') {
-      const ended = transition(state, { type: 'end-turn' });
-      if (!ended.result.legal) {
-        illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
-        endReason = 'stuck';
-        break;
-      }
-      state = ended.state;
+    const settled = settleTurn(state, illegalTransitions);
+    if (settled === null) {
+      endReason = 'stuck';
+      break;
     }
-  }
-
-  // The safety cap is not a legal end. If the loop stopped while the player was
-  // still in the masked-stall state it is a genuine dead-end (the
-  // both-sides-blocked spin), not a badly-tuned iteration budget.
-  if (endReason === 'turn-cap' && endedInMaskedStall) {
-    endReason = 'masked-stall';
+    state = settled;
   }
 
   return {
@@ -631,6 +693,10 @@ export function runHeadlessMatch(
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
     illegalTransitions,
     maskedStalls,
+    discards: {
+      player: state.playerDiscard.length,
+      adversary: state.adversaryDiscard.length,
+    },
     latestWinningDeathYear,
     clockSteps,
   };
@@ -777,15 +843,14 @@ function medianOf(sorted: readonly number[]): number {
 
 /**
  * A dead-end-aware summary of a batch of headless matches
- * (RISE-0MVLJDRFV009EQO7, AC2/AC3).
+ * (RISE-0MVLJDRFV009EQO7, AC2/AC3; elimination proved by RISE-0MVLJDZ3H008G5VY).
  *
  * Extends the cadence measurement with the **masked stalls** — the seeds on
- * which a side had no legal action and only the harness's `pass` fudge kept the
- * match moving — so a sweep can report a genuine dead-end *separately* from the
- * rule-driven `clock-1916`/`deck-exhausted` ends instead of masking it inside
- * them. The end-reason split itself is unchanged ({@link cadence} →
- * {@link CadenceSummary.endReasons}): the instrumentation is additive, so the
- * pass path still ends those matches exactly as before (AC5).
+ * which a side had no legal action at all — so a sweep can report a genuine
+ * dead-end *separately* from the rule-driven `clock-1916`/`deck-exhausted`
+ * ends. The first slice measured the pre-change dead-ends with this; after the
+ * discard replaced the harness's `pass` the counts must be zero, and the
+ * discard totals show the escape was taken instead.
  */
 export interface HeadlessSweepSummary {
   /** How many matches the sweep ran. */
@@ -800,8 +865,15 @@ export interface HeadlessSweepSummary {
   readonly maskedStallSeeds: readonly Seed[];
   /** Total masked-stall turns across the sweep (every side, every turn). */
   readonly maskedStallTurns: number;
-  /** Masked-stall turns per side — how many dead-ends the `pass` path masked. */
+  /** Masked-stall turns per side — how many dead-ends each side hit (zero after
+   * the discard replaced the pass, RISE-0MVLJDZ3H008G5VY AC1). */
   readonly maskedStallBySide: Readonly<Record<MaskedStallSide, number>>;
+  /** Seeds that took the **discard** escape at least once (the action that
+   * replaced the pass — non-empty on the former stall seeds proves the escape
+   * fired instead of a fudge, RISE-0MVLJDZ3H008G5VY AC1). */
+  readonly discardSeeds: readonly Seed[];
+  /** Total discard actions per side across the sweep. */
+  readonly discards: Readonly<{ player: number; adversary: number }>;
   /** Seeds that reported an illegal transition (empty on a clean sweep). */
   readonly illegalTransitionSeeds: readonly Seed[];
   /** End-clock distribution (the clock the match ended on). */
@@ -838,12 +910,20 @@ export function runHeadlessSweep(
   const maskedStallSeeds: Seed[] = [];
   const maskedStallBySide: Record<MaskedStallSide, number> = { player: 0, adversary: 0 };
   const illegalTransitionSeeds: Seed[] = [];
+  const discardSeeds: Seed[] = [];
   let maskedStallTurns = 0;
+  let playerDiscards = 0;
+  let adversaryDiscards = 0;
 
   for (const summary of summaries) {
     if (summary.illegalTransitions.length > 0) {
       illegalTransitionSeeds.push(summary.seed);
     }
+    if (summary.discards.player > 0 || summary.discards.adversary > 0) {
+      discardSeeds.push(summary.seed);
+    }
+    playerDiscards += summary.discards.player;
+    adversaryDiscards += summary.discards.adversary;
     if (summary.maskedStalls.length === 0) {
       continue;
     }
@@ -870,6 +950,8 @@ export function runHeadlessSweep(
     maskedStallTurns,
     maskedStallBySide,
     illegalTransitionSeeds,
+    discardSeeds,
+    discards: { player: playerDiscards, adversary: adversaryDiscards },
     endClock: {
       min: endClocks[0] ?? 0,
       median: round(medianOf(endClocks), 2),

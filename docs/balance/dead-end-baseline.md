@@ -110,16 +110,34 @@ deadlocked side.
 | Player wins (ties count as wins) / ties | 226 / 50 | 54 / 11 |
 | Average VP: player / adversary | 5.59 / 11.04 | 5.31 / 10.55 |
 
-## What the later slices must show
+## What the later slices showed
 
-The dead-end elimination slice (RISE-0MVLJDZ3H008G5VY) re-runs this exact sweep and
-must report **0 masked stalls** (both sides) with the cadence targets above unchanged
-(no single-board matches, median ≥ 3 boards, 100% clock-cap ends, zero `stuck` and
-`turn-cap`). Any remaining named seed is a dead-end the ordering/discard rules did not
-remove.
+The dead-end elimination slice (**RISE-0MVLJDZ3H008G5VY**, see
+[`dead-end-elimination.md`](./dead-end-elimination.md)) re-ran this exact sweep
+after the discard replaced the harness's `pass`:
+
+| Metric | Baseline (pre-ordered placement) | After discard (1,000 seeds) |
+| --- | --- | --- |
+| Matches with ≥ 1 masked stall | 59 (5.9%) | **0 (0.0%)** |
+| Masked-stall turns | 185 | **0** |
+| `stuck` / `turn-cap` ends | 0 / 0 | 0 / 0 |
+| Single-board matches | 0 | 11 (1.1%) |
+| Median boards resolved | 3 | 4 |
+| `clock-1916` / `deck-exhausted` ends | 1000 / 0 | 957 / 43 |
+
+Every named masked-stall seed from this baseline now resolves through a draw or
+a discard: a full side at the hand cap takes the discard escape, and a grace
+turn with no ordered placement resolves the round through the discard instead
+of stalling (the committed 250-seed sweep reports zero stalls; see
+`docs/balance/rising-sweep-250/`). The cadence does not return to this
+baseline's pre-ordered-placement figures — ordered placement legitimately
+changed the board flow (the re-measured pre-discard figures are the `Before`
+column in `dead-end-elimination.md`) — and the post-discard figures sit within
+noise of that pre-discard baseline, so no retune was required.
 
 ## Traceability
 
+- **RISE-0MVLJDZ3H008G5VY** — dead-end elimination sweep and balance (the post-change proof).
 - **RISE-0MVLJDRFV009EQO7** — this baseline (sweep instrumentation).
 - **RISE-0MVLFNI8I004PK1B** — parent: enforce chronological placement + add discard.
 - **RISE-0MVKYHNSM000NHQ9** — the full-side-at-hand-cap soft-lock this measurement
