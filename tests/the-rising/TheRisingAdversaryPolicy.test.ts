@@ -14,7 +14,7 @@
  * `evaluateAdversaryPlacement`, `adversaryDecision`, `adversaryChoosePlacement`
  * and `playAdversaryRound` — never the internal ranking helpers.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -35,6 +35,25 @@ import {
 } from '../../src/TheRisingAdversary';
 import { canPlaceInOrder, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import { runHeadlessMatch } from './risingMatchHarness';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+/**
+ * These fixtures pin the **`latestDeath`** policy surface: the win-first
+ * ladder, the clock-sweep/denial objectives and the clock-advance cadence.
+ * The `progressiveFaceOff` objective set (slot-0 contention and the last-slot
+ * push) is covered by `TheRisingAdversaryProgressive.test.ts`
+ * (RISE-0MVM8CT8O005U24O).
+ */
+beforeEach(() => {
+  setProgressionMechanicOverride('latestDeath');
+});
+
+afterEach(() => {
+  resetProgressionMechanicOverride();
+});
 
 // ── Fixtures ────────────────────────────────────────────────
 

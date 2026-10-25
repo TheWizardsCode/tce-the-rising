@@ -75,6 +75,18 @@
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
  * tooling and tests can retune the trade-off without touching policy code.
  *
+ * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O).** The build-time flag
+ * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
+ * policy: the policy surface above stays shared and deterministic. Under
+ * `latestDeath` the clock objectives apply (the sweep block and the per-slot
+ * denial). Under `progressiveFaceOff` the clock is inert, so the sweep block is
+ * never earned; instead the score adds **slot-0 contention**
+ * ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or claiming the front earns it,
+ * losing the front that hands the player the both-card bonus costs it) and the
+ * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
+ * one half of the `progressiveFaceOff` end condition). Both new weights are
+ * exported, documented and overridable through {@link AdversaryTurnOptions}.
+ *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
  * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the end-of-board face-off
@@ -125,6 +137,10 @@ import {
   type BoardCard,
   type LoopBoard,
 } from './TheRisingRules';
+import {
+  getProgressionMechanic,
+  type ProgressionMechanic,
+} from './TheRisingProgression';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions extends ClockOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -139,6 +155,17 @@ export interface AdversaryTurnOptions extends ClockOptions {
   readonly blockSweepWeight?: number;
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
   readonly blockFaceoffWeight?: number;
+  /**
+   * Value of a **slot-0** contest or claim under `progressiveFaceOff`
+   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}). Ignored under
+   * `latestDeath`.
+   */
+  readonly slotZeroContestWeight?: number;
+  /**
+   * Value of a placement into the **last** slot under `progressiveFaceOff`
+   * (defaults to {@link LAST_SLOT_PUSH_WEIGHT}). Ignored under `latestDeath`.
+   */
+  readonly lastSlotPushWeight?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -158,6 +185,46 @@ export const DATE_FIT_WEIGHT = 1;
 
 /** Default cost of one adjacent own-order violation (see {@link DATE_FIT_WEIGHT}). */
 export const ORDER_VIOLATION_PENALTY = 2;
+
+/**
+ * Default value of contesting or claiming **slot 0** under `progressiveFaceOff`
+ * (RISE-0MVM8CT8O005U24O).
+ *
+ * Slot 0 is the front of the conveyor: a won contest there scores the winner
+ * **both** cards (the `progressiveFaceOff` both-card rule), clears both cards
+ * and shifts the timeline one step, and a shift can cascade further contests.
+ * The adversary therefore weighs the front in both directions:
+ *
+ * - **Attacking** — a placement into a player-held slot 0 that the adversary
+ *   would win scores +{@link SLOT_ZERO_CONTEST_WEIGHT} (it takes the both-card
+ *   bonus and unblocks the timeline for a possible cascade).
+ * - **Denying** — a placement into slot 0 the adversary would lose (or tie,
+ *   since a tie is a player win) scores −{@link SLOT_ZERO_CONTEST_WEIGHT}: it
+ *   hands the player the both-card bonus and a cascade.
+ * - **Claiming** — a placement into an uncontested slot 0 scores
+ *   +{@link SLOT_ZERO_CONTEST_WEIGHT}: holding the front denies the player the
+ *   same bonus and keeps the pressure on the end condition.
+ *
+ * The clock is inert under `progressiveFaceOff`, so the sweep objective does
+ * not exist on that path: a winning placement's only block component is the
+ * per-slot face-off denial, and {@link BLOCK_SWEEP_WEIGHT} is not consulted.
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const SLOT_ZERO_CONTEST_WEIGHT = 3;
+
+/**
+ * Default value of a placement into the **last (rightmost) slot** under
+ * `progressiveFaceOff` (RISE-0MVM8CT8O005U24O).
+ *
+ * Occupying the last slot is one half of the `progressiveFaceOff` end
+ * condition (the opponent's hand at {@link HAND_CAP} with no legal placement
+ * is the other), so the adversary pushes towards it: a placement there scores
+ * +{@link LAST_SLOT_PUSH_WEIGHT}. Reaching the last slot also denies the player
+ * the condition, so the value is symmetric and deterministic.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const LAST_SLOT_PUSH_WEIGHT = 3;
 
 /** Default value of a winning placement whose death year sweeps a player card (see {@link DATE_FIT_WEIGHT}). */
 export const BLOCK_SWEEP_WEIGHT = 4;
@@ -256,6 +323,12 @@ export interface TimelinePlacementScore {
   readonly block: 'sweep' | 'faceoff' | 'none';
   /** The weighted block value added to the score. */
   readonly blockValue: number;
+  /** The mechanic the score was computed under (from the build-time flag). */
+  readonly mechanic: ProgressionMechanic;
+  /** The weighted slot-0 contest/claim value — zero under `latestDeath`. */
+  readonly slotZeroValue: number;
+  /** The weighted last-slot push value — zero under `latestDeath`. */
+  readonly lastSlotValue: number;
   /** The combined weighted score; higher is better. */
   readonly score: number;
 }
@@ -281,10 +354,23 @@ function ownOrderViolations(board: LoopBoard): number {
 /**
  * Score one hypothetical placement on the adversary's timeline objectives.
  *
- * `score = block value − DATE_FIT_WEIGHT × |date fit| −
- * ORDER_VIOLATION_PENALTY × order violations`, with every weight overridable
- * through {@link AdversaryTurnOptions}. Block value is only earned by a
- * **winning** placement: a lost slot removes nothing and cannot move the clock.
+ * `score = block value + slot-0 value + last-slot value −
+ * DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order violations`,
+ * with every weight overridable through {@link AdversaryTurnOptions}. The
+ * objective set is selected by the build-time progression mechanic
+ * ({@link getProgressionMechanic}):
+ *
+ * - **`latestDeath`** — the clock block objectives: a **winning** placement
+ *   that advances the sweep past a player card earns {@link BLOCK_SWEEP_WEIGHT}
+ *   and a winning denial of an earlier-dated player card earns
+ *   {@link BLOCK_FACEOFF_WEIGHT}. Block value is only earned by a **winning**
+ *   placement: a lost slot removes nothing and cannot move the clock.
+ * - **`progressiveFaceOff`** — the conveyor objectives: the clock is inert, so
+ *   the sweep block is never earned (only the per-slot face-off denial still
+ *   counts); a slot-0 placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the
+ *   winning/claiming/losing rule, and a placement into the last slot scores
+ *   {@link LAST_SLOT_PUSH_WEIGHT} (RISE-0MVM8CT8O005U24O).
+ *
  * Returns `null` for an illegal placement (occupied slot, unknown card, or a
  * contested slot whose two figures could never have been alive at the same
  * time): a non-coexisting contest is not a candidate the policy may rank, so
@@ -308,11 +394,17 @@ export function scoreTimelinePlacement(
     return null;
   }
 
+  const mechanic: ProgressionMechanic = getProgressionMechanic();
+  const progressive = mechanic === 'progressiveFaceOff';
   const dateFit = dateFitDistance(state.clock, candidate.deathYear, slotIndex);
   const orderViolations = ownOrderViolations(board);
   const playerCards = board.cards.filter((card) => card.side === 'player');
   const contested = boardCardAt(board, 'player', slotIndex);
+  // Under `progressiveFaceOff` the clock is inert: a winning placement can
+  // never sweep opponent cards, so the sweep block does not exist on that
+  // path. The per-slot face-off denial still counts on both mechanics.
   const sweep =
+    !progressive &&
     evaluation.winning &&
     playerCards.some(
       (card) => card.slotIndex !== slotIndex && card.deathYear < candidate.deathYear,
@@ -320,15 +412,47 @@ export function scoreTimelinePlacement(
   const denial =
     evaluation.winning && contested !== undefined && contested.deathYear < candidate.deathYear;
   const block: TimelinePlacementScore['block'] = sweep ? 'sweep' : denial ? 'faceoff' : 'none';
-  const blockValue =
-    (sweep ? weightOption(options.blockSweepWeight, BLOCK_SWEEP_WEIGHT) : 0) +
-    (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0);
+  const blockValue = progressive
+    ? (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0)
+    : (sweep ? weightOption(options.blockSweepWeight, BLOCK_SWEEP_WEIGHT) : 0) +
+      (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0);
+
+  // Slot-0 contention and the last-slot end-condition push (`progressiveFaceOff`
+  // only). A slot-0 placement wins the front (both-card bonus + cascade), loses
+  // it (the player takes the both-card bonus) or claims it uncontested; the
+  // last slot is the end-condition trigger the adversary pushes towards.
+  let slotZeroValue = 0;
+  let lastSlotValue = 0;
+  if (progressive) {
+    if (slotIndex === 0) {
+      slotZeroValue = contested
+        ? evaluation.winning
+          ? weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT)
+          : -weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT)
+        : weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT);
+    }
+    if (slotIndex === BOARD_SLOT_COUNT - 1) {
+      lastSlotValue = weightOption(options.lastSlotPushWeight, LAST_SLOT_PUSH_WEIGHT);
+    }
+  }
+
   const score =
-    blockValue -
+    blockValue +
+    slotZeroValue +
+    lastSlotValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
     weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations;
 
-  return { dateFit, orderViolations, block, blockValue, score };
+  return {
+    dateFit,
+    orderViolations,
+    block,
+    blockValue,
+    mechanic,
+    slotZeroValue,
+    lastSlotValue,
+    score,
+  };
 }
 
 /**

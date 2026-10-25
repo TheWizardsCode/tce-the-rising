@@ -16,7 +16,7 @@
  * `adversaryChoosePlacement`, `adversaryDecision`, `playAdversaryRound`), never
  * an internal ranking helper.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -44,6 +44,24 @@ import {
 } from '../../src/TheRisingRules';
 import { advanceClockToLatestWinning, sweepBoardByClock } from '../../src/TheRisingClock';
 import { runHeadlessMatch } from './risingMatchHarness';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+/**
+ * These fixtures assert the **`latestDeath`** timeline cadence (date bands,
+ * the clock-sweep/denial block objectives), so the legacy mechanic is pinned
+ * for the file (RISE-0MVM8CT8O005U24O). The `progressiveFaceOff` objective set
+ * is covered by `TheRisingAdversaryProgressive.test.ts`.
+ */
+beforeEach(() => {
+  setProgressionMechanicOverride('latestDeath');
+});
+
+afterEach(() => {
+  resetProgressionMechanicOverride();
+});
 
 // ── Fixtures ────────────────────────────────────────────────
 

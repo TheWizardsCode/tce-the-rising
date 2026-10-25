@@ -65,6 +65,7 @@ import {
 } from '../../src/TheRisingRules';
 import {
   getProgressionMechanic,
+  setProgressionMechanicOverride,
   type ProgressionMechanic,
 } from '../../src/TheRisingProgression';
 import {
@@ -1146,10 +1147,22 @@ export function runHeadlessMatch(
   seed: Seed,
   options: HeadlessMatchOptions = {},
 ): HeadlessMatchSummary {
-  const mechanic = options.mechanic ?? getProgressionMechanic();
-  return mechanic === 'latestDeath'
-    ? runLatestDeathMatch(seed, options)
-    : runProgressiveMatch(seed, options);
+  const requested = options.mechanic ?? getProgressionMechanic();
+  // The adversary policy reads the mechanic from the single build-time resolver
+  // (RISE-0MVM8CT8O005U24O), so an explicit per-match switch must pin that
+  // resolver for the duration of the match — otherwise a `latestDeath` match
+  // would be played by a `progressiveFaceOff` policy on an unfixed build.
+  // Restore whatever the caller had pinned (a suite may pin the legacy mechanic
+  // for its fixtures), never unconditionally clear it.
+  const previous = getProgressionMechanic();
+  setProgressionMechanicOverride(requested);
+  try {
+    return requested === 'latestDeath'
+      ? runLatestDeathMatch(seed, options)
+      : runProgressiveMatch(seed, options);
+  } finally {
+    setProgressionMechanicOverride(previous);
+  }
 }
 
 /**
