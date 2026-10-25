@@ -48,6 +48,7 @@ import {
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_OFFSET,
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+  RISING_CASCADE_STEP_INTERVAL,
   RISING_SPLIT_AND_DISSOLVE_DURATION,
   attackBeatOffset,
   splitBeatOffset,
@@ -55,7 +56,9 @@ import {
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
   RISING_BOARD_CARD_OFFSET,
+  RISING_BOTH_CARD_VP_LABEL,
   RISING_FACE_OFF_DEPTH,
+  RISING_TIMELINE_SHIFT_LABEL,
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
 
@@ -2665,5 +2668,505 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     expect(sprite.texture.key).toContain('strongbow');
     expect(sprite.texture.key).not.toBe('rising-card-back-adversary');
     expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+});
+
+// ── Conveyor shift and both-card VP feedback (progressiveFaceOff) ─────
+//
+// RISE-0MVM8CMMN004MDYR (parent AC8): browser-level proof of the shipped
+// conveyor mechanic in the **real** scene. The suite above is the
+// `latestDeath` regression gate and pins every scene-driven test to the legacy
+// cadence, so this block re-selects the default mechanic and drives a slot-0
+// face-off through the public interaction handlers: the cards slide one slot
+// left, slot 4 empties, the both-card award is presented distinctly from an
+// ordinary face-off, a multi-step cascade plays beat by beat, and the
+// transcript records one event per cascade step. The last test asserts the same
+// play is inert under `latestDeath`, so this spec coexists with the legacy
+// mechanic's suite.
+
+/** Every transcript event type the conveyor mechanic adds. */
+const PROGRESSIVE_EVENT_TYPES = [
+  'immediate-face-off',
+  'both-card-vp',
+  'timeline-shift',
+] as const;
+
+/** Accessors the renderer exposes for the conveyor overlay (presentation API). */
+interface ProgressiveRendererProbe {
+  findBoardCard(
+    side: 'player' | 'adversary',
+    slotIndex: number,
+  ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
+  boardSlots(): readonly { x: number; y: number }[];
+  getBothCardVpIndications(): ReadonlyMap<
+    number,
+    { container: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text; vpBadge: Phaser.GameObjects.Text }
+  >;
+  getTimelineShiftIndication(): {
+    container: Phaser.GameObjects.Container;
+    label: Phaser.GameObjects.Text;
+  } | null;
+  getFaceOffIndications(): ReadonlyMap<
+    number,
+    { container: Phaser.GameObjects.Container; vpBadge?: Phaser.GameObjects.Text }
+  >;
+  showBothCardVpIndication(slotIndex: number, side: 'player' | 'adversary', ownStrengthVp: number): unknown;
+  showTimelineShiftIndication(): unknown;
+}
+
+describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFaceOff)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    // The shipped default, selected explicitly: the file-level `beforeEach`
+    // pins the legacy cadence for the interaction suite, and this nested hook
+    // runs after it.
+    setProgressionMechanicOverride('progressiveFaceOff');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /** Poll for an observable outcome, capped by the shared safety ceiling. */
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  const rendererOf = (scene: TheRisingScene): ProgressiveRendererProbe =>
+    scene.boardRenderer as unknown as ProgressiveRendererProbe;
+
+  /** The transcript event types this mechanic adds, in recording order. */
+  function progressiveEventTypes(scene: TheRisingScene): string[] {
+    return scene.transcriptRecorder
+      .getTranscript()
+      .events.map((event) => event.type)
+      .filter((type) => (PROGRESSIVE_EVENT_TYPES as readonly string[]).includes(type));
+  }
+
+  /**
+   * A board one slot-0 play away from a conveyor shift.
+   *
+   * Slot 0 holds only the adversary (strongbow, strength 2); slot 1 is empty,
+   * so the shift leaves slot 0 uncontested and the cascade stops after one
+   * step. Slot 2 holds a player card (cathal-crobhdearg, d. 1224) and slot 4 an
+   * adversary card (henry-ii), so the shift is visible — both move one slot
+   * left and slot 4 empties. The hand card ruaidri-ua-conchobair (strength 3,
+   * d. 1198) is ordered-legal at slot 0 left of cathal and contemporary with
+   * strongbow (their adult windows overlap), so the slot is contestable and the
+   * player wins it 3–2.
+   *
+   * The adversary hand is empty and its deck seeded, so the auto round that
+   * follows the presentation draws and leaves the board untouched.
+   */
+  function shiftBoard(): BoardSlot[] {
+    const empty: BoardSlot = { player: null, adversary: null };
+    return [
+      { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } },
+      empty,
+      {
+        player: { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 },
+        adversary: null,
+      },
+      empty,
+      { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } },
+    ];
+  }
+
+  function shiftState(): RisingState {
+    return sessionState({
+      hand: [MIDDLE],
+      drawDeck: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: shiftBoard(),
+    });
+  }
+
+  it('AC1/AC2/AC4 — a slot-0 face-off slides the timeline one slot left, empties slot 4 and presents the both-card award', async () => {
+    const scene = await bootScene();
+    const renderer = rendererOf(scene);
+    const before = setState(scene, shiftState());
+
+    // Before the play: slot 0 is adversary-only, a player card sits in slot 2
+    // and an adversary card in slot 4 — the cards that must visibly move.
+    expect(renderer.findBoardCard('adversary', 0)).toBeTruthy();
+    expect(renderer.findBoardCard('player', 2)).toBeTruthy();
+    expect(renderer.findBoardCard('adversary', 4)).toBeTruthy();
+    const slotCentres = renderer.boardSlots();
+
+    // Record the slide the animator is asked to play (then let it play), so
+    // the travel can be observed rather than inferred from the settled state.
+    const playShift = scene.animator.shiftTimelineCards.bind(scene.animator);
+    const moves: Array<{
+      target: unknown;
+      from: { x: number; y: number };
+      to: { x: number; y: number };
+    }> = [];
+    vi.spyOn(scene.animator, 'shiftTimelineCards').mockImplementation((incoming, onComplete) => {
+      for (const move of incoming) {
+        moves.push({ target: move.target, from: { ...move.from }, to: { ...move.to } });
+      }
+      playShift(incoming, onComplete);
+    });
+    const bothCardSpy = vi.spyOn(renderer as unknown as TheRisingRenderer, 'showBothCardVpIndication');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+
+    // AC1 — the rules settled on the placement: both slot-0 cards left the
+    // board, every remaining card moved one slot left, slot 4 is empty and the
+    // winner scored the loser's strength **and** its own card.
+    const resolution = scene.turnController.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(1);
+    const [step] = resolution!.steps;
+    expect(step).toMatchObject({
+      slotIndex: 0,
+      bothCardVp: true,
+      shifted: true,
+      loser: 'adversary',
+      loserCardId: 'strongbow',
+      ownStrengthVp: 3,
+    });
+    expect(step.playerVp).toBe(5); // strongbow's strength 2 + ruaidri's own 3
+    expect(scene.risingState.board[0]).toEqual({ player: null, adversary: null });
+    expect(scene.risingState.board[1]?.player?.spiritId).toBe('cathal-crobhdearg');
+    expect(scene.risingState.board[3]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(scene.risingState.board[4]).toEqual({ player: null, adversary: null });
+    expect(scene.risingState.playerVp - before.playerVp).toBe(step.playerVp);
+    // The clock is bypassed under this mechanic, never advanced.
+    expect(scene.risingState.clock).toBe(before.clock);
+
+    // AC1 — the repainted board shows the shift: the two survivors are drawn at
+    // their new slots and slot 4 holds nothing.
+    expect(renderer.findBoardCard('player', 2)).toBeUndefined();
+    expect(renderer.findBoardCard('adversary', 4)).toBeUndefined();
+    const shiftedPlayer = renderer.findBoardCard('player', 1);
+    const shiftedAdversary = renderer.findBoardCard('adversary', 3);
+    expect(shiftedPlayer).toBeTruthy();
+    expect(shiftedAdversary).toBeTruthy();
+
+    // …and the movement is animated one slot left: each surviving card travels
+    // from its old slot centre to the next one left (a jump-cut would leave no
+    // travel to observe).
+    expect(moves).toHaveLength(2);
+    const playerMove = moves.find((move) => move.target === shiftedPlayer);
+    const adversaryMove = moves.find((move) => move.target === shiftedAdversary);
+    expect(playerMove).toBeTruthy();
+    expect(adversaryMove).toBeTruthy();
+    expect(playerMove!.from.x).toBeCloseTo(slotCentres[2].x, 5);
+    expect(playerMove!.to.x).toBeCloseTo(slotCentres[1].x, 5);
+    expect(adversaryMove!.from.x).toBeCloseTo(slotCentres[4].x, 5);
+    expect(adversaryMove!.to.x).toBeCloseTo(slotCentres[3].x, 5);
+    // The shift is named on screen while it plays.
+    expect(renderer.getTimelineShiftIndication()?.label.text).toBe(RISING_TIMELINE_SHIFT_LABEL);
+
+    // The cards actually travel: the player card lands on its new slot centre.
+    expect(await waitUntil(() => Math.abs(shiftedPlayer!.x - slotCentres[1].x) < 1)).toBe(true);
+    expect(await waitUntil(() => Math.abs(shiftedAdversary!.x - slotCentres[3].x) < 1)).toBe(true);
+
+    // AC2 — the both-card award lands on its gated beat, captioned distinctly
+    // from the ordinary face-off panel painted in the same slot: the face-off
+    // panel presents the step's whole award (+5 — the loser's 2 plus the
+    // winner's own 3), while the named BOTH CARDS panel isolates the
+    // winner's **own-card** share (+3) that makes slot 0 different.
+    expect(await waitUntil(() => renderer.getBothCardVpIndications().size > 0)).toBe(true);
+    const bothCard = renderer.getBothCardVpIndications().get(0);
+    expect(bothCard?.label.text).toBe(RISING_BOTH_CARD_VP_LABEL);
+    expect(bothCard?.vpBadge.text).toBe('+3 VP');
+    const faceOff = renderer.getFaceOffIndications().get(0) as
+      | { label?: Phaser.GameObjects.Text; vpBadge?: Phaser.GameObjects.Text }
+      | undefined;
+    expect(faceOff).toBeTruthy();
+    expect(faceOff?.vpBadge?.text).toBe('+5 VP');
+    expect(bothCardSpy).toHaveBeenCalledTimes(1);
+
+    // AC4 — the transcript records one event per step: the immediate face-off,
+    // the slot-0 both-card award (its own `both-card-vp` detail plus the
+    // single-source `vp-awarded`) and the timeline shift.
+    const events = scene.transcriptRecorder.getTranscript().events;
+    const progressive = events.filter(
+      (event) =>
+        event.type === 'vp-awarded'
+        || (PROGRESSIVE_EVENT_TYPES as readonly string[]).includes(event.type),
+    );
+    expect(progressive.map((event) => event.type)).toEqual([
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+    expect(progressive[0]).toMatchObject({ type: 'immediate-face-off', cascadeStep: 0, slotIndex: 0 });
+    expect(progressive[1]).toMatchObject({
+      type: 'vp-awarded',
+      side: 'player',
+      amount: 5,
+      source: 'slot-0-both-card',
+    });
+    expect(progressive[2]).toMatchObject({
+      type: 'both-card-vp',
+      slotIndex: 0,
+      side: 'player',
+      winnerCardId: MIDDLE,
+      loserCardId: 'strongbow',
+      ownStrengthVp: 3,
+      cascadeStep: 0,
+    });
+    expect(progressive[3]).toMatchObject({
+      type: 'timeline-shift',
+      cascadeStep: 0,
+      clearedCardIds: [MIDDLE, 'strongbow'],
+      vacatedSlot: BOARD_SLOT_COUNT - 1,
+      cascaded: false,
+    });
+
+    // The gated presentation settles: the gate releases and every resolution
+    // overlay is cleared (no lingering sprites).
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
+    expect(renderer.getBothCardVpIndications().size).toBe(0);
+    expect(renderer.getTimelineShiftIndication()).toBeNull();
+  });
+
+  /**
+   * A board whose slot 0 is adversary-only (henry-ii, 3/1189) and whose slot 1
+   * is contested (ruaidri-ua-conchobair vs william-de-burgh), so the first
+   * conveyor shift moves that pair into slot 0 and re-contests it: the single
+   * placement resolves a **two-step** cascade.
+   */
+  function cascadeBoard(): BoardSlot[] {
+    const empty: BoardSlot = { player: null, adversary: null };
+    return [
+      { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } },
+      {
+        player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 },
+        adversary: { adversaryId: 'william-de-burgh', eraId: 'norman-lordship' },
+      },
+      empty,
+      empty,
+      empty,
+    ];
+  }
+
+  it('AC3/AC4 — a two-step cascade plays one fight beat per step and records one event set per step', async () => {
+    const scene = await bootScene();
+    setState(
+      scene,
+      sessionState({
+        hand: [EARLIEST],
+        drawDeck: ['art-macmurrough-kavanagh'],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board: cascadeBoard(),
+      }),
+    );
+
+    // Timestamp every cascade beat and note whether the input gate was still
+    // closed when it landed — the observable "played step by step, not as a
+    // single jump-cut".
+    const playStep = scene.animator.playCascadeStep.bind(scene.animator);
+    const steps: Array<{ at: number; gated: boolean }> = [];
+    vi.spyOn(scene.animator, 'playCascadeStep').mockImplementation((options) => {
+      steps.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
+      playStep(options);
+    });
+    const faceOffSpy = vi.spyOn(scene.boardRenderer, 'showFaceOffIndication');
+    const bothCardSpy = vi.spyOn(scene.boardRenderer, 'showBothCardVpIndication');
+    const shiftSpy = vi.spyOn(scene.boardRenderer, 'showTimelineShiftIndication');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+
+    // The rules settled both steps immediately — the placement frame itself
+    // presents no beat yet, which is what makes the cascade readable instead of
+    // a jump-cut.
+    expect(scene.turnController.lastImmediateResolution?.steps).toHaveLength(2);
+    expect(steps).toHaveLength(0);
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+
+    // AC4 — one event set per cascade step, in resolution order.
+    const events = scene.transcriptRecorder.getTranscript().events;
+    const progressive = events.filter(
+      (event) =>
+        event.type === 'vp-awarded'
+        || (PROGRESSIVE_EVENT_TYPES as readonly string[]).includes(event.type),
+    );
+    expect(progressive.map((event) => event.type)).toEqual([
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+    expect(progressiveEventTypes(scene)).toEqual([
+      'immediate-face-off',
+      'both-card-vp',
+      'timeline-shift',
+      'immediate-face-off',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+    // Every step names its own cascade index and the shift records that it
+    // cascaded.
+    expect(events.filter((event) => event.type === 'immediate-face-off').map(
+      (event) => (event as { cascadeStep: number }).cascadeStep,
+    )).toEqual([0, 1]);
+    expect(events.filter((event) => event.type === 'timeline-shift').map(
+      (event) => (event as { cascaded: boolean }).cascaded,
+    )).toEqual([true, false]);
+
+    // AC3 — one fight beat per cascade step, paced by the per-slot interval
+    // rather than fired on the commit frame.
+    expect(await waitUntil(() => steps.length === 2)).toBe(true);
+    expect(steps.every((step) => step.gated)).toBe(true);
+    expect(steps[1].at - steps[0].at).toBeGreaterThanOrEqual(RISING_CASCADE_STEP_INTERVAL - 50);
+    // Each step painted its own face-off panel and its own both-card award (the
+    // slot-0 panel is replaced per step, so the call count is the per-step
+    // evidence), and the shift banner is raised once per cascade.
+    expect(faceOffSpy).toHaveBeenCalledTimes(2);
+    expect(bothCardSpy).toHaveBeenCalledTimes(2);
+    expect(shiftSpy).toHaveBeenCalledTimes(1);
+
+    // Both contesting pairs cleared and the timeline slid twice: the board is
+    // empty and slot 4 is still empty.
+    expect(scene.risingState.board.every((slot) => !slot.player && !slot.adversary)).toBe(true);
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: null, adversary: null });
+
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
+    expect(rendererOf(scene).getBothCardVpIndications().size).toBe(0);
+    expect(rendererOf(scene).getTimelineShiftIndication()).toBeNull();
+  });
+
+  it('AC2 — a non-slot-0 immediate face-off scores the loser only and never shifts the timeline', async () => {
+    const scene = await bootScene();
+    const renderer = rendererOf(scene);
+    const before = setState(
+      scene,
+      sessionState({
+        hand: [MIDDLE],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board: [
+          { player: null, adversary: null },
+          { player: null, adversary: null },
+          { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } },
+          { player: null, adversary: null },
+          { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } },
+        ],
+      }),
+    );
+    const shiftSpy = vi.spyOn(scene.boardRenderer, 'showTimelineShiftIndication');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The contest resolved immediately, the winner survived and only the
+    // loser's strength scored — the slot-0 both-card rule does not apply off
+    // slot 0.
+    const resolution = scene.turnController.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(1);
+    expect(resolution!.steps[0]).toMatchObject({
+      slotIndex: 2,
+      bothCardVp: false,
+      shifted: false,
+      ownStrengthVp: 0,
+      winner: 'player',
+      loser: 'adversary',
+    });
+    expect(scene.risingState.board[2]?.player?.spiritId).toBe(MIDDLE);
+    expect(scene.risingState.board[2]?.adversary).toBeNull();
+    expect(scene.risingState.playerVp - before.playerVp).toBe(2);
+    // Nothing moved: the card in slot 4 is still in slot 4 (no conveyor shift).
+    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(renderer.findBoardCard('adversary', 4)).toBeTruthy();
+
+    // The transcript keeps the plain immediate-face-off source and adds no
+    // both-card or shift events.
+    const events = scene.transcriptRecorder.getTranscript().events;
+    const immediate = events.filter(
+      (event) =>
+        event.type === 'vp-awarded'
+        || (PROGRESSIVE_EVENT_TYPES as readonly string[]).includes(event.type),
+    );
+    expect(immediate.map((event) => event.type)).toEqual(['immediate-face-off', 'vp-awarded']);
+    expect(immediate[1]).toMatchObject({ type: 'vp-awarded', source: 'immediate-face-off', amount: 2 });
+
+    // …and on screen: a plain face-off panel, no both-card award, no shift
+    // banner.
+    expect(await waitUntil(() => renderer.getFaceOffIndications().size > 0)).toBe(true);
+    expect(renderer.getBothCardVpIndications().size).toBe(0);
+    expect(renderer.getTimelineShiftIndication()).toBeNull();
+    expect(shiftSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC5 — the same slot-0 play is inert when the build selects latestDeath', async () => {
+    const scene = await bootScene();
+    // The build-time flag selects the legacy mechanic: this spec must not
+    // assert conveyor behaviour there, so it asserts the interaction is inert
+    // and the legacy suite's invariants still hold.
+    setProgressionMechanicOverride('latestDeath');
+    const renderer = rendererOf(scene);
+    setState(scene, shiftState());
+
+    const stepSpy = vi.spyOn(scene.animator, 'playCascadeStep');
+    const shiftAnimationSpy = vi.spyOn(scene.animator, 'shiftTimelineCards');
+    const shiftBannerSpy = vi.spyOn(scene.boardRenderer, 'showTimelineShiftIndication');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+
+    // No immediate resolution and no conveyor shift: the placement simply sits
+    // on the contested slot and every other card stays where it was.
+    expect(scene.turnController.lastImmediateResolution).toBeNull();
+    expect(scene.risingState.board[0]?.player?.spiritId).toBe(MIDDLE);
+    expect(scene.risingState.board[0]?.adversary?.adversaryId).toBe('strongbow');
+    expect(scene.risingState.board[2]?.player?.spiritId).toBe('cathal-crobhdearg');
+    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+
+    // No cascade presentation and no progressive transcript vocabulary.
+    expect(stepSpy).not.toHaveBeenCalled();
+    expect(shiftAnimationSpy).not.toHaveBeenCalled();
+    expect(shiftBannerSpy).not.toHaveBeenCalled();
+    expect(renderer.getBothCardVpIndications().size).toBe(0);
+    expect(renderer.getTimelineShiftIndication()).toBeNull();
+    expect(progressiveEventTypes(scene)).toEqual([]);
   });
 });
