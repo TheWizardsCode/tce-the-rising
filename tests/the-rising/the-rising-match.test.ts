@@ -21,6 +21,8 @@
 import { describe, expect, it } from 'vitest';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../../src/TheRisingState';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../../src/TheRisingClock';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import { mayContestFigures } from '../../src/TheRisingRules';
 import {
   runHeadlessMatch,
   runHeadlessSweep,
@@ -424,5 +426,62 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     expect(runHeadlessSweep(SWEEP_SEEDS.slice(0, 20))).toEqual(
       runHeadlessSweep(SWEEP_SEEDS.slice(0, 20)),
     );
+  });
+});
+
+/**
+ * The whole-match coexistence invariant (RISE-0MVLKAP9O002SLNV, AC4).
+ *
+ * Contested slots are rarer under the symmetric coexistence gate
+ * (RISE-0MVLFQGU7002K8KY), so an end-to-end sweep is the only place that can
+ * prove the gate holds for a whole match rather than for one hand-built board:
+ * the harness records every adversary placement together with the verdict the
+ * policy itself read ({@link runHeadlessMatch}'s `adversaryPlacements`). This
+ * suite asserts that verdict across the committed 250-seed batch and
+ * cross-checks it against the pure predicate, so a policy that drifted from
+ * the rule (or a record that lied about it) fails here.
+ */
+describe('The Rising — whole-match coexistence invariant (RISE-0MVLKAP9O002SLNV, AC4)', () => {
+  /** Resolve the spirit and adversary a placement named, or `undefined` for an
+   * id the shipped content does not hold (a synthetic fixture). */
+  function figuresOf(adversaryId: string, spiritId: string | null) {
+    const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+    const spirit = spiritId === null
+      ? undefined
+      : ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    return { adversary, spirit };
+  }
+
+  it('never places an adversary into a contested slot whose two figures could not have coexisted', () => {
+    for (const summary of runSweep()) {
+      for (const placement of summary.adversaryPlacements) {
+        const label = `seed ${summary.seed} slot ${placement.slotIndex}: `
+          + `${placement.adversaryId} against ${placement.spiritId ?? 'an empty slot'}`;
+        if (!placement.contested) {
+          // An uncontested slot has no opponent to meet, so the record stays true.
+          expect(placement.spiritId, label).toBeNull();
+          expect(placement.coexisting, label).toBe(true);
+          continue;
+        }
+        // The verdict the policy read...
+        expect(placement.coexisting, label).toBe(true);
+        // ...agrees with the pure predicate the rules layer enforces.
+        const { adversary, spirit } = figuresOf(placement.adversaryId, placement.spiritId);
+        expect(adversary, label).toBeTruthy();
+        expect(spirit, label).toBeTruthy();
+        expect(mayContestFigures(spirit, adversary), label).toBe(true);
+      }
+    }
+  });
+
+  it('exercises contested placements, so the invariant is not vacuously true', () => {
+    const sweep = runSweep();
+    const placements = sweep.flatMap((summary) => summary.adversaryPlacements);
+    const contested = placements.filter((placement) => placement.contested);
+    // Guards against a regression that silently stops the adversary contesting
+    // at all (which would make the invariant above meaningless). The committed
+    // 250-seed baseline holds well over a thousand contested placements.
+    expect(placements.length, 'recorded adversary placements').toBeGreaterThan(0);
+    expect(contested.length, 'contested adversary placements').toBeGreaterThan(0);
   });
 });

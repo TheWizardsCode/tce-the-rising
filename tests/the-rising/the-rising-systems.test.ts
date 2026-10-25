@@ -76,6 +76,10 @@ import {
   defaultRisingHelpValues,
   interpolateHelpText,
 } from '../../src/TheRisingHelpContent';
+import {
+  runHeadlessMatch,
+  sweepSeeds,
+} from './risingMatchHarness';
 
 const EARLIEST = 'diarmait-mac-murchada'; // 1110
 const MIDDLE = 'ruaidri-ua-conchobair'; // 1116
@@ -1365,6 +1369,51 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     expect(undone.playerVp).toBe(prePlay.playerVp);
     expect(undone.adversaryVp).toBe(prePlay.adversaryVp);
     expect(undone.clock).toBe(prePlay.clock);
+  });
+});
+
+// ── 1916 reachability and soft-lock note ─────────────────────
+
+/**
+ * Systems-level confirmation that the coexisting-only contest gate left the
+ * confirmed core loop finishable (RISE-0MVLKAP9O002SLNV, AC3): with contested
+ * slots rarer the match might grind (no legal placement anywhere → a masked
+ * stall, the soft-lock the producer deferred to RISE-0MVLFNI8I004PK1B), so
+ * this suite pins a seeded batch end-to-end through {@link runHeadlessMatch}.
+ * It deliberately asserts only the reachability/soft-lock property — the
+ * cadence numbers, VP totals and end-reason split are the seeded baseline
+ * pinned by the match sweep and the drift is recorded as a linked follow-up
+ * (RISE-0MVMX5GFK000AFFQ), never tuned here.
+ */
+describe('The Rising — the match still reaches 1916 with no observed soft-lock (RISE-0MVLKAP9O002SLNV, AC3)', () => {
+  it('reaches the 1916 clock end in the committed seed batch', () => {
+    const seeds = sweepSeeds(10);
+    const summaries = seeds.map((seed) => runHeadlessMatch(seed));
+    // Every seed ends on a rule-driven end: no masked stall (a side with no
+    // legal action at all), no rejected transition, no turn-cap — i.e. no
+    // observed soft-lock anywhere in the batch.
+    for (const summary of summaries) {
+      expect(summary.illegalTransitions, `seed ${summary.seed}`).toEqual([]);
+      expect(summary.maskedStalls, `seed ${summary.seed}`).toEqual([]);
+      expect(['clock-1916', 'deck-exhausted'], `seed ${summary.seed}`).toContain(
+        summary.endReason,
+      );
+    }
+    // Contested-slot rarity must not have priced the 1916 end out of reach:
+    // the committed 10-seed batch still resolves boards late enough to cap at
+    // the Rising clock (the match sweep pins two of these ten seeds on the
+    // clock cap; this only asserts the end stays reachable).
+    expect(
+      summaries.filter((summary) => summary.endReason === 'clock-1916').length,
+      'no seed reached 1916',
+    ).toBeGreaterThan(0);
+    // Soft-locks are the direct danger of the rarer-contest world: assert the
+    // batch also plays through the maxTurns window without a masked stall, so
+    // the no-soft-lock claim holds mid-match, not just at the end.
+    for (const seed of seeds) {
+      const capped = runHeadlessMatch(seed, { maxTurns: 5 });
+      expect(capped.maskedStalls, `seed ${seed} (5-turn prefix)`).toEqual([]);
+    }
   });
 });
 
