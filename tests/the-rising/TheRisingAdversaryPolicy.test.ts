@@ -33,6 +33,7 @@ import {
   playAdversaryRound,
 } from '../../src/TheRisingAdversary';
 import { canPlaceInOrder, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { runHeadlessMatch } from './risingMatchHarness';
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -922,5 +923,154 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
       adversaryId: 'gerard-lake',
       slotIndex: 3,
     });
+  });
+});
+
+// ── Coexistence in the fallback order (RISE-0MVLFQGU7002K8KY AC2) ──
+//
+// The policy only ever ranks **legal** placements, and the fallback order is
+// explicit: coexisting winning placements → uncontested slots → a coexisting
+// losing slot → (only when nothing legal exists at all and no draw is possible)
+// a grace turn that resolves the round with no placement. A non-coexisting
+// contested slot is never a rung on that ladder.
+
+describe('The Rising — the coexistence gate shapes the fallback order (AC2)', () => {
+  it('ranks a coexisting win above an uncontested slot and a coexisting loss', () => {
+    // Slot 0: Asenath Nicholson (1792–1855) — never contemporary with Henry II,
+    //         so not contestable at all (not a rung on the ladder).
+    // Slot 1: free — the uncontested rung.
+    // Slot 2: Ruaidrí (strength 3) — contemporary, but only ties Henry II, so a
+    //         losing slot.
+    // Slot 3: Aoife (strength 1) — contemporary and beaten: the winning rung.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'asenath-nicholson' }],
+        [2, { player: 'ruaidri-ua-conchobair' }],
+        [3, { player: 'aoife-mac-murrough' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.coexisting).toBe(false);
+    expect(evaluateAdversaryPlacement(state, 1, 'henry-ii')).toMatchObject({
+      coexisting: true,
+      winning: false,
+      losing: false,
+    });
+    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')?.losing).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 3, 'henry-ii')?.winning).toBe(true);
+
+    // The winning rung outranks both the uncontested slot and the losing slot.
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 3,
+    });
+  });
+
+  it('never selects a non-coexisting contested slot, even when it is the only strength win', () => {
+    // Every slot is contested. Slots 0, 1, 3 and 4 hold Asenath Nicholson
+    // (strength 1) whom Henry II (strength 3) could never have met; slot 2 holds
+    // Ruaidrí (strength 3) — contemporary, and only a tie for Henry. The
+    // strength advantage in four slots is not an option, so the only legal rung
+    // left is the coexisting (losing) slot 2.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'asenath-nicholson' }],
+        [1, { player: 'asenath-nicholson' }],
+        [2, { player: 'ruaidri-ua-conchobair' }],
+        [3, { player: 'asenath-nicholson' }],
+        [4, { player: 'asenath-nicholson' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const impossible = evaluateAdversaryPlacement(state, 0, 'henry-ii')!;
+    expect(impossible.adversaryTotal).toBeGreaterThan(impossible.playerTotal!);
+    expect(impossible).toMatchObject({ coexisting: false, winning: false, losing: false });
+    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')).toMatchObject({
+      coexisting: true,
+      losing: true,
+    });
+
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 2,
+    });
+  });
+
+  it('resolves the round with no placement when the grace turn has no legal placement', () => {
+    // The adversary row is wedged (Gerard Lake d. 1808 at slot 0, Strongbow
+    // d. 1176 at slot 4), so no hand card has a legal ordered slot between them,
+    // and every contested free slot is held by a modern spirit Henry II could
+    // never have met. Drawing is illegal in grace (placement-only), so the round
+    // resolves with no placement — the same end the empty-hand grace path
+    // reaches, and never a draw.
+    const state: RisingState = {
+      ...policyState({
+        board: boardWith([
+          [0, { player: 'asenath-nicholson', adversary: 'gerard-lake' }],
+          [1, { player: 'asenath-nicholson' }],
+          [2, { player: 'asenath-nicholson' }],
+          [3, { player: 'asenath-nicholson' }],
+          [4, { player: 'asenath-nicholson', adversary: 'strongbow' }],
+        ]),
+        hand: ['henry-ii'],
+        deck: ['sir-john-moore'],
+      }),
+      phase: 'grace',
+    };
+
+    // A draw would be legal in a normal phase, but grace is placement-only.
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
+    expect(adversaryChoosePlacement(state)).toBeNull();
+    expect(adversaryDecision(state)).not.toBe('draw');
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.decision).not.toBe('draw');
+    expect(round.draw).toBeNull();
+    expect(round.play.adversaryId).toBeNull();
+    expect(round.play.slotIndex).toBeNull();
+    // No card reached the board: the round resolved with no placement.
+    expect(round.state.board).toEqual(state.board);
+    expect(round.state.phase).toBe('board-resolution');
+    // ... and nothing was drawn into the hand to make the round work.
+    expect(round.state.adversaryHand.length).toBeLessThanOrEqual(
+      state.adversaryHand.length,
+    );
+    expect(round.state.adversaryDeck).toEqual(state.adversaryDeck);
+  });
+});
+
+// ── AC4: the whole-match coexistence invariant (match harness) ──
+
+describe('The Rising — no adversary contests an impossible face-off across a whole match (AC4)', () => {
+  it('never places into a contested slot whose occupant it could not have met', () => {
+    let contestedPlacements = 0;
+    for (const seed of [
+      'coexistence-match-a',
+      'coexistence-match-b',
+      'coexistence-match-c',
+    ]) {
+      const match = runHeadlessMatch(seed);
+      // Determinism is unchanged: the same seed yields the same match.
+      expect(match).toEqual(runHeadlessMatch(seed));
+      expect(match.illegalTransitions).toEqual([]);
+
+      for (const placement of match.adversaryPlacements) {
+        if (!placement.contested) {
+          continue;
+        }
+        contestedPlacements += 1;
+        expect(
+          placement.coexisting,
+          `${seed}: ${placement.adversaryId}@${placement.slotIndex} could never have met ${placement.spiritId}`,
+        ).toBe(true);
+      }
+    }
+    // The sweep really exercised contested placements, not a contest-free match.
+    expect(contestedPlacements).toBeGreaterThan(0);
   });
 });

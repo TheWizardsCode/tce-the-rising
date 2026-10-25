@@ -50,6 +50,7 @@ import { drawCard } from '../../src/TheRisingEconomy';
 import {
   adversaryDiscardCard,
   adversaryDraw,
+  evaluateAdversaryPlacement,
   playAdversaryRound,
 } from '../../src/TheRisingAdversary';
 import {
@@ -116,6 +117,31 @@ export interface MaskedStallRecord {
   readonly clock: number;
 }
 
+/**
+ * One adversary placement made during a headless match, with the coexistence
+ * verdict for the slot it was played into (RISE-0MVLFQGU7002K8KY).
+ */
+export interface AdversaryPlacementRecord {
+  /** The board slot the adversary played into. */
+  readonly slotIndex: number;
+  /** The adversary card played. */
+  readonly adversaryId: string;
+  /** The player card the slot held at the time, or `null` when uncontested. */
+  readonly spiritId: string | null;
+  /** Whether the player already occupied the slot (a contest existed). */
+  readonly contested: boolean;
+  /**
+   * Whether the two figures could have been alive at the same time, exactly as
+   * {@link evaluateAdversaryPlacement} decides it (always `true` for an
+   * uncontested slot — there is no opponent to meet).
+   *
+   * The coexistence invariant (RISE-0MVLFQGU7002K8KY) is that this is `true`
+   * for **every** contested placement of a whole match; recording it here lets a
+   * seeded whole-match test assert that, rather than inferring it.
+   */
+  readonly coexisting: boolean;
+}
+
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
@@ -127,6 +153,12 @@ export interface HeadlessMatchSummary {
   readonly endReason: HeadlessEndReason;
   /** How many full boards resolved (each is one face-off + clock + sweep). */
   readonly boardsResolved: number;
+  /**
+   * Every card the adversary played during the match, in play order, with the
+   * coexistence verdict for its slot (RISE-0MVLFQGU7002K8KY). Empty for a
+   * match the adversary never placed in.
+   */
+  readonly adversaryPlacements: readonly AdversaryPlacementRecord[];
   /** Player turns taken (the state machine's `turn` counter). */
   readonly turns: number;
   /** The Rising clock at the end. */
@@ -497,6 +529,7 @@ export function runHeadlessMatch(
   const illegalTransitions: string[] = [];
   const clockSteps: number[] = [];
   const maskedStalls: MaskedStallRecord[] = [];
+  const adversaryPlacements: AdversaryPlacementRecord[] = [];
   let latestWinningDeathYear = state.clock;
   let boardsResolved = 0;
   let cardsRemoved = 0;
@@ -600,6 +633,7 @@ export function runHeadlessMatch(
     }
 
     // ── Adversary round: one deterministic draw, place or discard ──
+    const adversaryTurnState = state;
     const round = playAdversaryRound(state);
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
@@ -679,6 +713,26 @@ export function runHeadlessMatch(
     }
     state = round.state;
 
+    // Record the placement (and its coexistence verdict) for the seeded
+    // whole-match invariant tests (RISE-0MVLFQGU7002K8KY).
+    if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
+      const slotIndex = round.play.slotIndex;
+      const adversaryId = round.play.adversaryId;
+      const spiritId = adversaryTurnState.board[slotIndex]?.player?.spiritId ?? null;
+      const evaluation = evaluateAdversaryPlacement(
+        adversaryTurnState,
+        slotIndex,
+        adversaryId,
+      );
+      adversaryPlacements.push({
+        slotIndex,
+        adversaryId,
+        spiritId,
+        contested: spiritId !== null,
+        coexisting: evaluation?.coexisting ?? false,
+      });
+    }
+
     if (state.phase === 'board-resolution') {
       const step = resolveBoard(state);
       state = step.state;
@@ -718,6 +772,7 @@ export function runHeadlessMatch(
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
     illegalTransitions,
     maskedStalls,
+    adversaryPlacements,
     discards: {
       player: state.playerDiscard.length,
       adversary: state.adversaryDiscard.length,

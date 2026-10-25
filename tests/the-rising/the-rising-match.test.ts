@@ -152,6 +152,7 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       outcome: { winner: 'player', tie: false, playerVp: 5, adversaryVp: 3 },
       illegalTransitions: [],
       maskedStalls: [],
+      adversaryPlacements: [],
       discards: { player: 0, adversary: 0 },
       latestWinningDeathYear: RISING_FINAL_YEAR,
       clockSteps: [RISING_FINAL_YEAR - RISING_START_YEAR],

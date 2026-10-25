@@ -490,6 +490,34 @@ describe('The Rising — the win-first policy is unchanged (AC6)', () => {
   });
 });
 
+// ── AC4 — timeline scoring only sees legal placements ──────
+
+describe('The Rising — timeline scoring only sees legal placements (AC4)', () => {
+  it('does not score a contested slot whose two figures could never have met', () => {
+    // Asenath Nicholson (1792–1855) holds slot 0 and Ruaidrí (1116–1198) slot 2
+    // at clock 1700. Henry II (1133–1189) could have met Ruaidrí but never
+    // Asenath, so slot 0 is not a candidate at all: the date-band scorer
+    // reports no score for it and the ranking can only pick a legal slot.
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([
+        [0, { player: 'asenath-nicholson' }],
+        [2, { player: 'ruaidri-ua-conchobair' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    expect(scoreTimelinePlacement(state, 0, 'henry-ii')).toBeNull();
+    expect(scoreTimelinePlacement(state, 2, 'henry-ii')).not.toBeNull();
+
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    // Slots 1, 3 and 4 are uncontested; the non-coexisting slot 0 is never
+    // selected, whatever its date-band fit.
+    expect([1, 3, 4]).toContain(choice!.slotIndex);
+  });
+});
+
 // ── AC7 — seeded end-to-end coverage ───────────────────────
 
 describe('The Rising — a seeded match with the timeline policy stays reproducible (AC7)', () => {

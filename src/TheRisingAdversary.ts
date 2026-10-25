@@ -272,7 +272,10 @@ function ownOrderViolations(board: LoopBoard): number {
  * ORDER_VIOLATION_PENALTY × order violations`, with every weight overridable
  * through {@link AdversaryTurnOptions}. Block value is only earned by a
  * **winning** placement: a lost slot removes nothing and cannot move the clock.
- * Returns `null` for an illegal placement (occupied slot, unknown card).
+ * Returns `null` for an illegal placement (occupied slot, unknown card, or a
+ * contested slot whose two figures could never have been alive at the same
+ * time): a non-coexisting contest is not a candidate the policy may rank, so
+ * the date-band score can never resurrect one (RISE-0MVLFQGU7002K8KY).
  */
 export function scoreTimelinePlacement(
   state: RisingState,
@@ -281,7 +284,7 @@ export function scoreTimelinePlacement(
   options: AdversaryTurnOptions = {},
 ): TimelinePlacementScore | null {
   const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
-  if (!evaluation) {
+  if (!evaluation || !evaluation.coexisting) {
     return null;
   }
   const deck = options.deck ?? ADVERSARIES;

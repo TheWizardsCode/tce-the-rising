@@ -329,4 +329,20 @@ describe('The Rising — adversary coexistence policy', () => {
     const choice = adversaryChoosePlacement(state);
     expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 1 });
   });
+
+  it('does not let a stronger placement win a slot the two figures could never have shared', () => {
+    // Henry II (strength 3) would out-total Asenath Nicholson (strength 1), but
+    // their adult windows (1151–1189 and 1810–1855) never overlap, so the slot
+    // is not contestable: the strength advantage is irrelevant and the gate —
+    // not the totals — decides it.
+    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 0);
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii')!;
+    expect(evaluation.adversaryTotal).toBeGreaterThan(evaluation.playerTotal!);
+    expect(evaluation).toMatchObject({ coexisting: false, winning: false, losing: false });
+
+    // The deck is empty, so the policy must place — but never into that slot.
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)?.slotIndex).not.toBe(0);
+    expect(playAdversaryRound(state).play.slotIndex).not.toBe(0);
+  });
 });
