@@ -14,6 +14,14 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --write docs/balance/
 npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --json
 ```
 
+Each sweep is one progression mechanic. Pass `--mechanic` to pin it
+(otherwise the build-resolved mechanic is measured):
+
+```bash
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --write docs/balance/rising-sweep-250-latestDeath
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiveFaceOff --write docs/balance/rising-sweep-250-progressiveFaceOff
+```
+
 ## Clock cadence and the confirmed loop
 
 - [`confirmed-clock-cadence-decision.md`](./confirmed-clock-cadence-decision.md) —
@@ -42,3 +50,20 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --json
 
 Both directories hold a generated Markdown report and its machine-readable
 JSON twin (`confirmed-clock-cadence.md` / `.json`).
+
+## Per-mechanic comparison
+
+- [`rising-sweep-250-latestDeath/`](./rising-sweep-250-latestDeath/confirmed-clock-cadence.md)
+  and
+  [`rising-sweep-250-progressiveFaceOff/`](./rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.md)
+  — the end-to-end verification sweep (RISE-0MVM8CV06006B3AW): the same
+  committed 250-seed batch played under each progression mechanic, with every
+  match reaching a terminal end and no deadlock, illegal transition or masked
+  stall. Under `progressiveFaceOff` the clock-cadence fields are inert by design
+  (the death clock is bypassed), so its cadence is read from turns to end, the
+  `last-slot` end-reason split, immediate face-offs and timeline shifts.
+
+The `latestDeath` figures here reproduce the post-coexistence baseline recorded
+by the unit suite; the delta against the older `confirmed-clock-cadence.json`
+headline is the ordered-placement / symmetric-coexistence drift tracked in
+RISE-0MVMX5GFK000AFFQ, not a regression from the new mechanic.

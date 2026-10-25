@@ -35,11 +35,23 @@
  *
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+ *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --json
+ *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiveFaceOff --json
  *
  * The default seed prefix and count match the committed sweep test
  * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
  * the reproducible dead-end baseline required by RISE-0MVLJDRFV009EQO7 (AC3).
+ *
+ * **Mechanic selection (RISE-0MVM8CV06006B3AW).** Without `--mechanic` the
+ * sweep measures the build-resolved mechanic ({@link getProgressionMechanic}).
+ * Pass `--mechanic latestDeath|progressiveFaceOff` to pin the other one, so
+ * the per-mechanic cadence comparison (end-to-end verification sweep, parent
+ * epic AC8) is a like-for-like measurement of one mechanic. Under
+ * `progressiveFaceOff` the clock-driven fields are inert by design (the death
+ * clock is bypassed), so the report's clock-cadence sections read as zero or
+ * empty and the meaningful cadence is `averageImmediateFaceOffs`,
+ * `averageTimelineShifts`, `turns` and the `last-slot` end-reason split.
  *
  * @module risingCadenceReport
  */
@@ -49,6 +61,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../src/TheRisingState';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../src/TheRisingClock';
+import type { ProgressionMechanic } from '../src/TheRisingProgression';
 import {
   runHeadlessSweep,
   sweepSeeds,
@@ -103,6 +116,8 @@ interface ReportOptions {
   readonly seedPrefix: string;
   readonly writeDir: string | null;
   readonly json: boolean;
+  /** The mechanic to sweep, or `null` to measure the build-resolved one. */
+  readonly mechanic: ProgressionMechanic | null;
 }
 
 /** Percentile (`p` in `[0, 1]`) of an ascending-sorted sample. */
@@ -133,6 +148,7 @@ function parseArgs(argv: readonly string[]): ReportOptions {
   let seedPrefix = 'rising-sweep';
   let writeDir: string | null = null;
   let json = false;
+  let mechanic: ProgressionMechanic | null = null;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -150,9 +166,18 @@ function parseArgs(argv: readonly string[]): ReportOptions {
       index += 1;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--mechanic') {
+      const value = argv[index + 1] ?? '';
+      if (value !== 'latestDeath' && value !== 'progressiveFaceOff') {
+        throw new Error(
+          `--mechanic expects latestDeath | progressiveFaceOff, got "${value}"`,
+        );
+      }
+      mechanic = value;
+      index += 1;
     }
   }
-  return { seeds, seedPrefix, writeDir, json };
+  return { seeds, seedPrefix, writeDir, json, mechanic };
 }
 
 /** The base commit the measurement ran against (best effort, `-dirty` when the tree is dirty). */
@@ -203,6 +228,7 @@ function buildReport(sweep: HeadlessSweepSummary, options: ReportOptions) {
   return {
     generatedAt: new Date().toISOString(),
     baseCommit: baseCommit(),
+    mechanic: cadence.mechanic,
     seeds: options.seeds,
     seedPrefix: options.seedPrefix,
     clockStart: RISING_START_YEAR,
@@ -318,6 +344,7 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
     `- Deck: the shipped 66-spirit roster (\`src/data/adversaries.json\`)`,
+    `- Mechanic: **${report.mechanic}** (${report.mechanic === 'progressiveFaceOff' ? 'the death-date clock is bypassed, so the clock cadence fields below read zero/empty by design' : 'the confirmed death-date clock loops the board cadence'})`,
     '',
     '## Headline cadence',
     '',
@@ -411,12 +438,17 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '',
     ...report.traceability.map((item) => `- **${item.id}** — ${item.description}`),
     '',
+    'MEASUREMENT-ONLY: this report changes no rule; a balance retune is a separate work item.',
+    '',
   ].join('\n');
 }
 
 function main(): void {
   const options = parseArgs(process.argv.slice(2));
-  const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix));
+  const sweep = runHeadlessSweep(
+    sweepSeeds(options.seeds, options.seedPrefix),
+    options.mechanic === null ? {} : { mechanic: options.mechanic },
+  );
   const report = buildReport(sweep, options);
 
   if (options.writeDir !== null) {
