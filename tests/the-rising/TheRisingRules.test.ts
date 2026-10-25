@@ -154,6 +154,20 @@ function stateWithPlayerAt(slotIndex: number, overrides: Partial<RisingState> = 
   };
 }
 
+/** Set (or overwrite) the adversary's card at a slot of an existing state. */
+function withAdversaryAt(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+): RisingState {
+  const board = state.board.map((slot, index) =>
+    index === slotIndex
+      ? { ...slot, adversary: { adversaryId, eraId: 'era-1' } }
+      : slot,
+  );
+  return { ...state, board };
+}
+
 /** A state with the adversary's card placed at a board slot. */
 function stateWithAdversaryAt(slotIndex: number, adversaryId: string, overrides: Partial<RisingState> = {}): RisingState {
   const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
@@ -275,7 +289,85 @@ describe('TheRisingRules — ordered-placement predicate (AC1/AC3)', () => {
   });
 });
 
+// ── Ordering invariants the shared rule must keep (RISE-0MVO0U5IY006RX0F) ──
+//
+// Every case here is legal under the current per-side rule AND under the
+// combined five-slot timeline the shared rule introduces (parent
+// RISE-0MVNZXRMZ001EZTC), so it lands green today and then guards the
+// widening. Fixtures therefore keep the combined board (player + adversary
+// cards) in non-decreasing death-year order left → right; the only illegal
+// cases are invalid slot indices, which both rules reject.
+//
+// Death years: A/J=1140, B=1240, C=1340, D=1440, E=1540, ADV_A=1210,
+// ADV_B=1250.
+
+describe('TheRisingRules — ordering invariants the shared rule must keep', () => {
+  it.each([
+    // [scenario, board, side, slot, candidate year, legal]
+    ['equal death years stay legal with the other side present',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_A, 'adversary', 2)],
+      'player' as BoardSide, 1, A.dateRange.to, true],
+    ['equal death years stay legal for the adversary side',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_B, 'adversary', 3)],
+      'adversary' as BoardSide, 1, 1210, true],
+    ['a gap stays legal with the other side present',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_B, 'adversary', 2), figureToBoardCard(C, 'player', 3)],
+      'player' as BoardSide, 1, B.dateRange.to, true],
+    ['the slot-0 edge stays legal with the other side present',
+      [figureToBoardCard(ADV_A, 'adversary', 1), figureToBoardCard(B, 'player', 2)],
+      'player' as BoardSide, 0, A.dateRange.to, true],
+    ['the slot-4 edge stays legal with the other side present',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_A, 'adversary', 2)],
+      'player' as BoardSide, 4, C.dateRange.to, true],
+    ['an empty board accepts any slot', [], 'player' as BoardSide, 2, B.dateRange.to, true],
+    ['a single placed card accepts an earlier candidate',
+      [figureToBoardCard(ADV_B, 'adversary', 3)],
+      'player' as BoardSide, 0, A.dateRange.to, true],
+    ['a single placed card accepts a later candidate',
+      [figureToBoardCard(A, 'player', 0)],
+      'player' as BoardSide, 2, B.dateRange.to, true],
+    ['a negative slot stays illegal', [], 'player' as BoardSide, -1, B.dateRange.to, false],
+    ['a slot past the board edge stays illegal', [], 'player' as BoardSide, BOARD_SLOT_COUNT, B.dateRange.to, false],
+    ['a non-integer slot stays illegal', [], 'player' as BoardSide, 1.5, B.dateRange.to, false],
+  ] as const)('keeps %s → legal = %s', (_scenario, cards, side, slotIndex, candidateYear, legal) => {
+    const board: LoopBoard = { cards: [...cards] };
+    expect(canPlaceInOrder(board, side, slotIndex, candidateYear)).toBe(legal);
+  });
+
+  it('reports no ordering violation for the candidate’s own slot on the player side', () => {
+    // The adversary already occupies the candidate slot (dies 1210). The
+    // dead-1240 player candidate would sit out of order on a pure combined
+    // read, but the own-slot occupant is exempt: the contest pair is gated by
+    // the coexistence rule (mayContestFigures), never the ordering predicate.
+    const board: LoopBoard = {
+      cards: [
+        figureToBoardCard(A, 'player', 0),
+        figureToBoardCard(ADV_A, 'adversary', 2),
+        figureToBoardCard(E, 'player', 4),
+      ],
+    };
+    expect(findOrderingViolations(board, 'player', 2, B.dateRange.to)).toEqual([]);
+    expect(canPlaceInOrder(board, 'player', 2, B.dateRange.to)).toBe(true);
+  });
+
+  it('reports no ordering violation for the candidate’s own slot on the adversary side', () => {
+    // The player already occupies the candidate slot (dies 1240, LATER than
+    // the dead-1210 adversary candidate). Other-slot cards keep the combined
+    // board consistent, and the own-slot occupant is exempt on this side too.
+    const board: LoopBoard = {
+      cards: [
+        figureToBoardCard(A, 'player', 0),
+        figureToBoardCard(B, 'player', 2),
+        figureToBoardCard(E, 'player', 4),
+      ],
+    };
+    expect(findOrderingViolations(board, 'adversary', 2, 1210)).toEqual([]);
+    expect(canPlaceInOrder(board, 'adversary', 2, 1210)).toBe(true);
+  });
+});
+
 // ── Ordered placement legality (confirmed core loop, AC1/AC2) ────
+
 
 describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', () => {
   it('permits an in-order play at any free board slot', () => {
@@ -405,7 +497,81 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
   });
 });
 
+// ── Player-gate invariants the shared rule must keep (RISE-0MVO0U5IY006RX0F) ──
+//
+// The same invariants at the `canPlaceFromHand` player gate. Every legal case
+// keeps the combined board (player + adversary cards) in non-decreasing order
+// left → right, so it passes today and must keep passing when the gate feeds
+// the predicate the combined board. Cross-side fixtures use shipped adversary
+// ids so the combined projection resolves their death years.
+
+describe('TheRisingRules — canPlaceFromHand keeps the shared-timeline invariants', () => {
+  it('keeps equal death years legal across sides', () => {
+    // A and J both die 1140; the adversary's Strongbow (d. 1176) holds slot 2.
+    const state = withAdversaryAt(placedState([{ slot: 0, spirit: A }], ['j']), 2, 'strongbow');
+    expect(canPlaceFromHand(state, J, 1, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps a gap legal with the other side present', () => {
+    // A (1140) in slot 0, Strongbow (1176) in slot 1, C (1340) in slot 3: the
+    // empty slot 2 is a legal gap for B (1240) — 1140→1176→1240→1340.
+    const state = withAdversaryAt(placedState([{ slot: 0, spirit: A }, { slot: 3, spirit: C }], ['b']), 1, 'strongbow');
+    expect(canPlaceFromHand(state, B, 2, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps the slot-0 edge legal with the other side present', () => {
+    // Candidate A (1140) into slot 0 with Strongbow (1176) and B (1240) right.
+    const state = withAdversaryAt(placedState([{ slot: 2, spirit: B }], ['a']), 1, 'strongbow');
+    expect(canPlaceFromHand(state, A, 0, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps the slot-4 edge legal with the other side present', () => {
+    // Candidate E (1540) into slot 4 right of A (1140) and Strongbow (1176).
+    const state = withAdversaryAt(
+      placedState([{ slot: 0, spirit: A }], ['e']),
+      1,
+      'strongbow',
+    );
+    expect(canPlaceFromHand(state, E, 4, ROSTER).legal).toBe(true);
+  });
+
+  it('accepts a placement on an empty board and beyond a single placed card', () => {
+    // Empty board: every slot is legal.
+    const empty = playState(['a']);
+    expect(canPlaceFromHand(empty, A, 0, ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(empty, A, 2, ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(empty, A, 4, ROSTER).legal).toBe(true);
+
+    // A single placed card (Strongbow, 1176) leaves both edges legal.
+    const single = withAdversaryAt(playState(['a', 'e']), 2, 'strongbow');
+    expect(canPlaceFromHand(single, A, 0, ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(single, E, 4, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps invalid slot indices illegal at the player gate', () => {
+    const state = playState(['a']);
+    for (const slotIndex of [-1, BOARD_SLOT_COUNT, 1.5] as const) {
+      const result = canPlaceFromHand(state, A, slotIndex, ROSTER);
+      expect(result.legal, `slot ${slotIndex}`).toBe(false);
+      expect(rejectionReason(result), `slot ${slotIndex}`).toMatch(/not a valid board slot/);
+    }
+  });
+
+  it('keeps a same-slot contest pair legal at the player gate (own-slot exemption)', () => {
+    // Strongbow already occupies slot 2 (d. 1176); Aoife (d. 1188) is played
+    // into the same slot — the contest pair is gated by coexistence (the two
+    // adult windows overlap), and the ordering predicate never sees it.
+    const state = withAdversaryAt(
+      createInitialState({ roster: SHIPPED_ROSTER, drawDeck: [], startingHand: ['aoife-mac-murrough'] }),
+      2,
+      'strongbow',
+    );
+    expect(canPlaceFromHand(state, 'aoife-mac-murrough', 2, SHIPPED_ROSTER).legal).toBe(true);
+  });
+});
+
 // ── AC3: face-offs ──────────────────────────────────────────
+
 
 describe('TheRisingRules — face-off resolution (AC3)', () => {
   it('the higher strength wins; the winner scores the loser strength in VP', () => {

@@ -946,6 +946,84 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
   });
 });
 
+// ── Preference-ranking pin for the shared-timeline rule (RISE-0MVO0U5IY006RX0F) ──
+//
+// The shared-timeline rule widens *legality*, never the AI's preference order:
+// win-first → uncontested → contest-losing. These fixtures put all three tiers
+// on one board where every slot is legal both per-side (today) and globally
+// (after the change), so the pinned choices must be identical before and after
+// the rule lands.
+
+describe('The Rising — the win-first ranking is pinned across the shared-timeline change', () => {
+  it('picks the winning contest when all three ranking tiers are legal', () => {
+    // Slot 0: Aoife (strength 1, d. 1188) — coexisting and beaten by Henry II
+    //         (strength 3, d. 1189): the winning rung.
+    // Slots 1–3: free — the uncontested rung.
+    // Slot 4: Ruaidrí (strength 3, d. 1198) — coexisting, but only a tie (a tie
+    //         is a player win), so a losing slot.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'aoife-mac-murrough' }],
+        [4, { player: 'ruaidri-ua-conchobair' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    // Every slot stays legal for the combined timeline: 1188 → 1189 → 1198.
+    for (const slotIndex of [0, 1, 2, 3, 4]) {
+      expect(isOrderedPlacement(state, slotIndex, 'henry-ii'), `slot ${slotIndex}`).toBe(true);
+    }
+    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')).toMatchObject({
+      coexisting: true,
+      winning: true,
+      losing: false,
+    });
+    expect(evaluateAdversaryPlacement(state, 1, 'henry-ii')).toMatchObject({
+      coexisting: true,
+      winning: false,
+      losing: false,
+    });
+    expect(evaluateAdversaryPlacement(state, 4, 'henry-ii')).toMatchObject({
+      coexisting: true,
+      winning: false,
+      losing: true,
+    });
+
+    // Pinned: the winning rung outranks the uncontested and losing rungs.
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 0,
+    });
+  });
+
+  it('drops to the uncontested rung, never the losing rung, when no win exists', () => {
+    // Strongbow (strength 3, d. 1176) and Ruaidrí (strength 3, d. 1198) both
+    // only tie Henry II (d. 1189): slots 0 and 4 are losing contests, while
+    // slots 1–3 are uncontested. The ladder consults the uncontested rung
+    // first, so the pinned choice is the lowest free uncontested slot.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'richard-de-clare-strongbow' }],
+        [4, { player: 'ruaidri-ua-conchobair' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    for (const slotIndex of [0, 1, 2, 3, 4]) {
+      expect(isOrderedPlacement(state, slotIndex, 'henry-ii'), `slot ${slotIndex}`).toBe(true);
+    }
+    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.losing).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 4, 'henry-ii')?.losing).toBe(true);
+
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 1,
+    });
+  });
+});
+
 // ── Coexistence in the fallback order (RISE-0MVLFQGU7002K8KY AC2) ──
 //
 // The policy only ever ranks **legal** placements, and the fallback order is
