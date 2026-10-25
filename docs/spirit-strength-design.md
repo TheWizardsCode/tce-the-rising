@@ -80,8 +80,10 @@ same on either side of a face-off. The same module defines the 132×163 face
 (widened from the original 96×130, and then from the 114×154 ceiling of that
 format, so the text is readable at a glance and the card spends the screen's
 unused side margins), its 52.66 × 71.47 portrait region (exactly 140:190,
-scaled by the face's vertical ratio so it stays clear of the text bands) and
-the proportional name/dates/summary bands and fonts.
+scaled by the face's vertical ratio so it stays clear of the text bands), and
+the proportional name/dates bands and fonts (the description moved to the
+card tooltip, RISE-0MVN2CN56000P3BO, freeing its band for an enlarged
+single-line dates read-out).
 
 ## Canonical layout (retired)
 

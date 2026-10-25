@@ -1,0 +1,219 @@
+/**
+ * 1916: The Rising — card tooltip text composition and width-driven wrapping
+ * (RISE-0MVN2CN56000P3BO).
+ *
+ * The card face no longer paints the character description; it lives in the
+ * shared engine tooltip instead. These are behavioural assertions on the pure
+ * {@link TheRisingCardTooltip} module the renderer feeds to
+ * `TooltipManager.show()`:
+ *
+ *   - AC2: a card's tooltip carries every fact about that card (name, dates,
+ *     era, strength and description), for spirits and adversaries alike;
+ *   - AC4: wrapping is derived from the tooltip's width budget, so no produced
+ *     line exceeds what the overlay can paint, and a long unbroken token (a
+ *     URL-like string) breaks at `/`, `?`, `_`, `&`, `-` or `.` rather than
+ *     overflowing the box.
+ *
+ * Nothing here asserts the Phaser wiring: the scene-level behaviour (the
+ * tooltip actually appearing on hover) is asserted in
+ * `the-rising-interaction.browser.test.ts`.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  CARD_TOOLTIP_CHAR_WIDTH_PX,
+  CARD_TOOLTIP_FONT_SIZE_PX,
+  CARD_TOOLTIP_MAX_WIDTH_PX,
+  adversaryTooltipSource,
+  cardTooltipContent,
+  cardTooltipLines,
+  spiritTooltipSource,
+  tooltipCharsPerLine,
+  wrapTooltipText,
+  type CardTooltipSource,
+  type TooltipWidthBudget,
+} from '../../src/TheRisingCardTooltip';
+import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../../src/TheRisingContent';
+
+/** Every spirit in the shipped roster. */
+const SPIRITS: readonly Spirit[] = ROSTER.spirits;
+
+/** Every adversary in the shipped deck. */
+const ADVERSARIES_ALL: readonly Adversary[] = ADVERSARIES;
+
+/** The era title for an era id, as the renderer resolves it. */
+function eraTitleOf(eraId: string): string {
+  return ROSTER.eras.find((era) => era.id === eraId)?.title ?? eraId;
+}
+
+/** The resolved tooltip facts for a spirit, exactly as the renderer feeds them. */
+function spiritSource(spirit: Spirit): CardTooltipSource {
+  return spiritTooltipSource(spirit, eraTitleOf(spirit.eraId));
+}
+
+/** The resolved tooltip facts for an adversary, exactly as the renderer feeds them. */
+function adversarySource(adversary: Adversary): CardTooltipSource {
+  return adversaryTooltipSource(adversary, eraTitleOf(adversary.eraId));
+}
+
+/** Every line the shipped game can produce must fit the tooltip budget. */
+function expectLinesFitBudget(content: string): void {
+  const limit = tooltipCharsPerLine();
+  for (const line of content.split('\n')) {
+    expect(line.length, `line "${line}" exceeds the tooltip width budget`).toBeLessThanOrEqual(
+      limit,
+    );
+  }
+}
+
+/** Collapse wrapped tooltip text back to single-spaced prose for comparison. */
+function flatten(content: string): string {
+  return content.replace(/\s+/g, ' ').trim();
+}
+
+/** A wider tooltip's budget, for the width-sensitivity assertions. */
+const WIDE_BUDGET: TooltipWidthBudget = {
+  maxWidthPx: CARD_TOOLTIP_MAX_WIDTH_PX * 2,
+  charWidthPx: CARD_TOOLTIP_CHAR_WIDTH_PX,
+};
+
+describe('Tooltip width budget (AC4)', () => {
+  it('derives the character budget from the tooltip width, not a fixed count', () => {
+    // The DOM overlay is 320 px wide with 8 px of horizontal padding a side.
+    expect(CARD_TOOLTIP_MAX_WIDTH_PX).toBe(304);
+    expect(CARD_TOOLTIP_FONT_SIZE_PX).toBe(12);
+    expect(tooltipCharsPerLine()).toBe(
+      Math.floor(CARD_TOOLTIP_MAX_WIDTH_PX / CARD_TOOLTIP_CHAR_WIDTH_PX),
+    );
+  });
+
+  it('yields a larger character budget for a wider tooltip', () => {
+    expect(tooltipCharsPerLine(WIDE_BUDGET)).toBe(tooltipCharsPerLine() * 2);
+  });
+
+  it('never returns a non-positive budget', () => {
+    expect(tooltipCharsPerLine({ maxWidthPx: 0, charWidthPx: CARD_TOOLTIP_CHAR_WIDTH_PX })).toBe(1);
+    expect(
+      tooltipCharsPerLine({ maxWidthPx: -10, charWidthPx: CARD_TOOLTIP_CHAR_WIDTH_PX }),
+    ).toBe(1);
+  });
+});
+
+describe('Tooltip text wrapping (AC4)', () => {
+  it('keeps a short line intact', () => {
+    expect(wrapTooltipText('Henry II')).toEqual(['Henry II']);
+  });
+
+  it('wraps prose at word boundaries inside the budget', () => {
+    const text =
+      'The first Norman landings in Wexford, and the consolidation of the English lordship of Ireland.';
+    const lines = wrapTooltipText(text);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join(' ')).toBe(text);
+    expectLinesFitBudget(lines.join('\n'));
+  });
+
+  it('preserves explicit line breaks as paragraph boundaries', () => {
+    const lines = wrapTooltipText('first line\nsecond line');
+    expect(lines).toEqual(['first line', 'second line']);
+  });
+
+  it('breaks a long unbroken URL at /, ?, _ and . boundaries instead of overflowing', () => {
+    const url =
+      'https://commons.wikimedia.org/wiki/File:Arthur_Chichester_portrait_by_Sir_William_Orpen,_1913.jpg?download=1';
+    const lines = wrapTooltipText(url);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join('')).toBe(url);
+    expectLinesFitBudget(lines.join('\n'));
+    // The break happens after a URL separator, never mid-token by fiat.
+    for (const line of lines.slice(0, -1)) {
+      expect(['/', '?', '_', '&', '-', '.']).toContain(line[line.length - 1]);
+    }
+  });
+
+  it('hard-breaks a token with no break character rather than losing characters', () => {
+    const token = 'a'.repeat(tooltipCharsPerLine() * 2 + 3);
+    const lines = wrapTooltipText(token);
+    expect(lines.join('')).toBe(token);
+    expectLinesFitBudget(lines.join('\n'));
+  });
+
+  it('collapses runs of whitespace and drops empty paragraphs', () => {
+    expect(wrapTooltipText('a   b\n\n   c')).toEqual(['a b', 'c']);
+  });
+
+  it('longest real source/author/URL values fit the budget when rendered', () => {
+    // The worst-case provenance values the attribution item ships
+    // (henry-ii source 58 chars, maud-gonne author 52 chars, arthur-chichester
+    // URL 115 chars) must all wrap inside the default budget.
+    const worstCases = [
+      'Source: National Library of Ireland portrait collection (digitised, public domain)',
+      'Author: Maud Gonne, photographer Alice Milligan (d. 1953), estate of the artist',
+      'Portrait URL: https://commons.wikimedia.org/wiki/File:Arthur_Chichester_portrait_by_Sir_William_Orpen,_1913.jpg',
+    ];
+    for (const worst of worstCases) {
+      expectLinesFitBudget(wrapTooltipText(worst).join('\n'));
+    }
+  });
+});
+
+describe('Card tooltip content (AC2)', () => {
+  it('carries every fact about a spirit card', () => {
+    const spirit = SPIRITS[0];
+    const content = flatten(cardTooltipContent(spiritSource(spirit)));
+
+    expect(content).toContain(spirit.name);
+    expect(content).toContain(flatten(spirit.dateRange.label));
+    expect(content).toContain(flatten(eraTitleOf(spirit.eraId)));
+    expect(content).toContain(`Strength: ${spirit.strength}`);
+    expect(content).toContain(flatten(spirit.summary));
+  });
+
+  it('carries every fact about an adversary card', () => {
+    const adversary = ADVERSARIES_ALL[0];
+    const content = flatten(cardTooltipContent(adversarySource(adversary)));
+
+    expect(content).toContain(adversary.name);
+    expect(content).toContain(flatten(adversary.dateRange.label));
+    expect(content).toContain(flatten(eraTitleOf(adversary.eraId)));
+    expect(content).toContain(`Strength: ${adversary.strength}`);
+    expect(content).toContain(flatten(adversary.summary));
+  });
+
+  it('labels every fact line so a player can read it without the card', () => {
+    const spirit = SPIRITS[0];
+    const lines = cardTooltipLines(spiritSource(spirit));
+    expect(lines.some((line) => line.startsWith('Dates:'))).toBe(true);
+    expect(lines.some((line) => line.startsWith('Era:'))).toBe(true);
+    expect(lines.some((line) => line.startsWith('Strength:'))).toBe(true);
+  });
+
+  it('appends extra fact lines (used for portrait attribution) after the description', () => {
+    const spirit = SPIRITS[0];
+    const lines = cardTooltipLines(spiritSource(spirit), [
+      'Source: Example archive',
+      'Licence: CC0-1.0',
+    ]);
+    expect(lines.slice(-2)).toEqual(['Source: Example archive', 'Licence: CC0-1.0']);
+    expect(lines).toContain(spirit.summary);
+  });
+
+  it('fits the width budget for every shipped spirit and adversary', () => {
+    for (const spirit of SPIRITS) {
+      expectLinesFitBudget(cardTooltipContent(spiritSource(spirit)));
+    }
+    for (const adversary of ADVERSARIES_ALL) {
+      expectLinesFitBudget(cardTooltipContent(adversarySource(adversary)));
+    }
+  });
+
+  it('fits the width budget when the longest attribution values are appended', () => {
+    const spirit = SPIRITS[0];
+    const content = cardTooltipContent(spiritSource(spirit), [
+      'Source: National Gallery of Ireland, Dublin (public-domain reproduction)',
+      'Author: Sir William Orpen, RA (1878–1931), photographer unknown',
+      'Licence: Public domain',
+      'Portrait URL: https://commons.wikimedia.org/wiki/File:Arthur_Chichester_portrait_by_Sir_William_Orpen,_1913.jpg',
+    ]);
+    expectLinesFitBudget(content);
+  });
+});

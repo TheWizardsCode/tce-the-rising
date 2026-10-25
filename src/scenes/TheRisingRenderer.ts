@@ -30,6 +30,7 @@
 
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
+import type { TooltipManager } from '@ui';
 import type { Card } from '@card-system/Card';
 import {
   RISING_ADVERSARY_BACK_KEY,
@@ -60,15 +61,17 @@ import {
   CARD_NAME_FONT_SIZE,
   CARD_NAME_MAX_LINES,
   CARD_NAME_REGION,
-  CARD_SUMMARY_MAX_LINES,
-  CARD_SUMMARY_FONT_SIZE,
-  CARD_SUMMARY_REGION,
   artFitScale,
   regionCentre,
   toCardRelative,
   type StrengthValue,
 } from './TheRisingCardFace';
 import { portraitTextureKey } from '../TheRisingPortraits';
+import {
+  adversaryTooltipSource,
+  cardTooltipContent,
+  spiritTooltipSource,
+} from '../TheRisingCardTooltip';
 import {
   RISING_CARD_H,
   RISING_CARD_W,
@@ -341,6 +344,8 @@ export class TheRisingRenderer {
   private readonly layout: TheRisingLayout;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
+  /** Era chapter titles, keyed by era id, for the card tooltip. */
+  private readonly eraTitleById: ReadonlyMap<string, string>;
   private readonly drawDeckModel = new SpiritPileModel();
   private readonly adversaryDeckModel = new SpiritPileModel();
   private readonly playerDiscardModel = new SpiritPileModel();
@@ -410,6 +415,7 @@ export class TheRisingRenderer {
     this.boardSlotPositions = boardSlotCentres(layout.board, BOARD_SLOT_COUNT);
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
+    this.eraTitleById = new Map(ROSTER.eras.map((era) => [era.id, era.title]));
 
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.clockText = this.createHudText(layout.hud.clock, 'rising-clock', 0.5);
@@ -706,10 +712,10 @@ export class TheRisingRenderer {
    * Paint a spirit card face as a self-contained container.
    *
    * The face is built from the shared {@link CARD_*_REGION} metrics, in order:
-   * the era accent band, the dedicated portrait art region, the name, the
-   * dates and the summary, with the strength badge stamped in the top-right
-   * corner. The `Strength N` text line is gone — strength now lives in the
-   * badge. The container is positioned by `HandView` (hand) or by the board
+   * the era accent band, the dedicated portrait art region, the name and the
+   * (enlarged) dates. The description (`summary`) moved to the card tooltip
+   * (RISE-0MVN2CN56000P3BO), and `Strength N` is gone — strength now lives in
+   * the badge. The container is positioned by `HandView` (hand) or by the board
    * slot placement (board), so its children use card-centre-relative
    * coordinates and no absolute screen positions are used.
    */
@@ -759,18 +765,9 @@ export class TheRisingRenderer {
         CARD_DATES_MAX_LINES,
       ),
     );
-    container.add(
-      this.createFaceText(
-        `card-summary-${spirit.id}`,
-        CARD_SUMMARY_REGION,
-        spirit.summary,
-        CARD_SUMMARY_FONT_SIZE,
-        '#c7cdd8',
-        false,
-        CARD_SUMMARY_MAX_LINES,
-      ),
-    );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id));
+
+    this.attachCardTooltip(container, () => this.cardTooltipText(spirit));
 
     return container;
   }
@@ -808,10 +805,11 @@ export class TheRisingRenderer {
   /**
    * Paint an adversary card face as a self-contained container.
    *
-   * The adversary face shares the spirit face's exact layout metrics and the
-   * same strength-badge geometry and colour mapping, but uses the hostile
-   * crimson palette so the player can tell the growing threat apart from their
-   * own spirits at a glance. The `Strength N` text line is gone.
+   * The adversary face shares the spirit face's exact layout metrics, the
+   * same strength-badge geometry and colour mapping and the same tooltip, but
+   * uses the hostile crimson palette so the player can tell the growing
+   * threat apart from their own spirits at a glance. `Strength N` text is
+   * gone and the description lives in the tooltip.
    */
   private renderAdversaryFace(adversary: Adversary): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
@@ -851,18 +849,9 @@ export class TheRisingRenderer {
         CARD_DATES_MAX_LINES,
       ),
     );
-    container.add(
-      this.createFaceText(
-        `card-summary-${adversary.id}`,
-        CARD_SUMMARY_REGION,
-        adversary.summary,
-        CARD_SUMMARY_FONT_SIZE,
-        '#d8c7c7',
-        false,
-        CARD_SUMMARY_MAX_LINES,
-      ),
-    );
     container.add(this.createStrengthBadge(adversary.strength, adversary.id));
+
+    this.attachCardTooltip(container, () => this.cardTooltipText(adversary));
 
     return container;
   }
@@ -951,6 +940,58 @@ export class TheRisingRenderer {
       .setOrigin(0.5, 0);
     label.setName(name);
     return label;
+  }
+
+  /**
+   * Compose the card tooltip text for a spirit or adversary card.
+   *
+   * The description vacated the face (RISE-0MVN2CN56000P3BO) and is shown
+   * here next to every other fact about the card: name, dates, era, strength.
+   * The composition is renderer-free ({@link cardTooltipContent}) so its
+   * wrapping is unit-tested without Phaser; this method only resolves the era
+   * title and feeds it in.
+   */
+  private cardTooltipText(card: Spirit | Adversary): string {
+    const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
+    return cardTooltipContent(
+      'testimonies' in card
+        ? spiritTooltipSource(card, eraTitle)
+        : adversaryTooltipSource(card, eraTitle),
+    );
+  }
+
+  /**
+   * Attach the shared card tooltip to an interactive card container.
+   *
+   * Pointer devices: the tooltip shows on hover and hides on leaving the
+   * card. Touch: it shows while the finger is held down (Phaser emits
+   * `pointerover` on touch-down and `pointerout` on touch-up) and a tap
+   * still settles as a play without flashing a second surface. Content is
+   * rebuilt lazily per event so it always reflects the live card.
+   *
+   * Consumes the scene's shared {@link TooltipManager} (DOM overlay) — never
+   * a second tooltip mechanism — and silently no-ops when the scene has not
+   * created one (e.g. replay mode).
+   */
+  private attachCardTooltip(
+    container: Phaser.GameObjects.Container,
+    buildContent: () => string,
+  ): void {
+    const manager = this.tooltipManager();
+    if (!manager) return;
+    container.on('pointerover', (pointer: Phaser.Input.Pointer) => {
+      if (!pointer) return;
+      manager.show(buildContent(), pointer.worldX, pointer.worldY);
+    });
+    container.on('pointerout', () => manager.hide());
+  }
+
+  /** The scene's shared tooltip manager, when one exists. */
+  private tooltipManager(): TooltipManager | undefined {
+    // The scene exposes the manager as an optional field; the renderer stays
+    // decoupled from the concrete scene type so replay/test scenes without a
+    // manager keep working.
+    return (this.scene as unknown as { tooltipManager?: TooltipManager }).tooltipManager;
   }
 
   /**

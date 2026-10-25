@@ -41,6 +41,7 @@ import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
 import { FONT_FAMILY, GAME_H, GAME_W } from '@ui/constants';
+import { TooltipManager } from '@ui';
 import {
   TheRisingRenderer,
   RISING_CARD_H,
@@ -124,6 +125,13 @@ export class TheRisingScene extends CardGameScene {
   public animator!: TheRisingAnimator;
   /** The interactive turn controller (clicks, drag-and-drop, undo/redo). */
   public turnController!: TheRisingTurnController;
+  /**
+   * The single card tooltip manager every card face shares
+   * (RISE-0MVN2CN56000P3BO). The renderer attaches it to each card; the
+   * engine's `attachHudTooltipZone` helper reads it from the scene under this
+   * exact name.
+   */
+  public tooltipManager?: TooltipManager;
   /** The transcript recorder for this session. */
   public transcriptRecorder!: TheRisingTranscriptRecorder;
   /** The transcript persistence store. */
@@ -246,7 +254,9 @@ export class TheRisingScene extends CardGameScene {
 
     // Help and settings panels (skipped in replay mode). The help copy is
     // built from `src/help-content.json` with the live values so the text
-    // never drifts from the rules constants (AC6).
+    // never drifts from the rules constants (AC6). `hasTooltips: true` exposes
+    // the standard Tooltips toggle now that cards carry a tooltip
+    // (RISE-0MVN2CN56000P3BO).
     if (!this.replayMode) {
       this.initHelpPanel(buildRisingHelpSections());
       // Dev-only Debug Tools (RISE-0MVCFSM9B0019M8L): supplying a custom list
@@ -255,8 +265,15 @@ export class TheRisingScene extends CardGameScene {
       // `import.meta.env.DEV` so the whole list — and this branch — is
       // tree-shaken from production bundles.
       const debugTools = import.meta.env.DEV ? buildTheRisingDebugTools() : [];
-      this.initSettingsPanel(undefined, undefined, false, undefined, debugTools);
+      this.initSettingsPanel(undefined, undefined, true, undefined, debugTools);
     }
+
+    // The single card tooltip every face shares (RISE-0MVN2CN56000P3BO): the
+    // engine's DOM overlay, held by the scene so the renderer can attach it to
+    // each card. Created after the settings panel so the "Tooltips" preference
+    // suppresses it, and outside the replay branch so replay renders tooltips
+    // too (replay has no settings panel; the manager tolerates that).
+    this.tooltipManager = new TooltipManager(this, this.settingsPanel);
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
     // the board immediately (unchanged from before the resume work).
@@ -409,6 +426,14 @@ export class TheRisingScene extends CardGameScene {
 
   /** Destroy owned display objects and run the shared base cleanup. */
   shutdown(): void {
+    if (this.tooltipManager) {
+      try {
+        this.tooltipManager.destroy();
+      } catch {
+        // The manager may be partially constructed if create() failed.
+      }
+      this.tooltipManager = undefined;
+    }
     if (this.turnController) {
       try {
         this.turnController.destroy();

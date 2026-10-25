@@ -340,9 +340,14 @@ game-specific notes:
   132×163 px layout (the wider portrait format chosen by the producer in
   2026-10-24: it spends the 1280×720 screen's previously empty side margins
   and still fits the three stacked card rows), top to bottom: an era
-  accent band, the portrait region, the name, the dates and the summary. Every
+  accent band, the portrait region, the name and the dates. Every
   inner region and font scales proportionally with the card (see
-  `src/scenes/TheRisingCardFace.ts`). Strength is shown as a circular badge in
+  `src/scenes/TheRisingCardFace.ts`). The character description no longer
+  paints on the face: hovering (or pressing and holding, on touch) a card
+  shows a tooltip with all the information about that card — name, dates,
+  era, strength and description — via the engine's shared tooltip
+  (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the Tooltips
+  toggle in Settings). Strength is shown as a circular badge in
   the top-right corner containing only the numeral: **1** on green, **2** on
   amber and **3** on crimson, with a numeral/background contrast of at least
   4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).

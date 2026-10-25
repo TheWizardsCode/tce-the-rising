@@ -1,0 +1,233 @@
+/**
+ * 1916: The Rising — renderer-free card-tooltip text composition.
+ *
+ * The card face no longer paints the character description; the description —
+ * and every other fact about a card — lives in the tooltip the engine's
+ * shared {@link TooltipManager} overlays on hover / press-and-hold. This
+ * module composes and width-wraps that text so the renderer only has to feed
+ * it to the manager, keeping every line inside the tooltip's own width
+ * budget. It is deliberately free of Phaser and scene imports so the
+ * composition is unit-testable headlessly (matches the
+ * {@link TheRisingCardFace} precedent), and it stays the single place where
+ * the "all the information about the card" contract lives.
+ *
+ * **Why the width budget, not a character count.** The DOM overlay the engine
+ * paints is capped at 320 px wide with 8 px padding a side. A fixed
+ * character count says nothing about how wide the glyphs are, so a
+ * description that fits at 12 px Arial would overflow in any wider font.
+ * Wrapping is therefore derived from {@link CARD_TOOLTIP_MAX_WIDTH_PX} ÷ an
+ * average glyph advance ({@link CARD_TOOLTIP_CHAR_WIDTH_PX}), and long
+ * unbreakable tokens (URLs) break at `/`, `?`, `_`, `&`, `-` and `.`
+ * boundaries instead of spilling past the box.
+ *
+ * Composition (one logical line per fact):
+ *
+ *   figure name
+ *   Dates: <range>
+ *   Era: <era chapter title>
+ *   Strength: <1|2|3>
+ *   <description>
+ *   <extra lines, e.g. portrait attribution>
+ *
+ * @module TheRisingCardTooltip
+ */
+
+import type { Adversary, Spirit } from './TheRisingContent';
+
+/** The DOM tooltip's usable content width: 320 px cap minus 8 px padding each side. */
+export const CARD_TOOLTIP_MAX_WIDTH_PX = 304;
+
+/** Font size (px) the engine's DOM overlay paints tooltip text at. */
+export const CARD_TOOLTIP_FONT_SIZE_PX = 12;
+
+/**
+ * Average glyph advance, in px, for one 12 px Arial character.
+ *
+ * A conservative estimate (a typical Arial 12 px average is ≈ 6.0–6.3 px per
+ * character incl. spaces) so a wrapped line with slightly wide glyphs still
+ * fits the 304 px budget.
+ */
+export const CARD_TOOLTIP_CHAR_WIDTH_PX = 6.6;
+
+/** Width budget the wrapping helpers derive their line limit from. */
+export interface TooltipWidthBudget {
+  /** The tooltip content width in px the lines must fit inside. */
+  readonly maxWidthPx: number;
+  /** Assumed average glyph advance in px for one character. */
+  readonly charWidthPx: number;
+}
+
+/** The shipped tooltip's width budget (the default for every wrapper). */
+export const DEFAULT_TOOLTIP_WIDTH_BUDGET: TooltipWidthBudget = {
+  maxWidthPx: CARD_TOOLTIP_MAX_WIDTH_PX,
+  charWidthPx: CARD_TOOLTIP_CHAR_WIDTH_PX,
+};
+
+/** The maximum whole characters that fit one tooltip line at a budget. */
+export function tooltipCharsPerLine(
+  budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
+): number {
+  if (budget.maxWidthPx <= 0 || !Number.isFinite(budget.maxWidthPx)) return 1;
+  const perChar = budget.charWidthPx > 0 ? budget.charWidthPx : CARD_TOOLTIP_CHAR_WIDTH_PX;
+  return Math.max(1, Math.floor(budget.maxWidthPx / perChar));
+}
+
+/** Characters at which a long unbroken token may be broken. */
+const URL_BREAK_CHARACTERS = new Set(['/', '?', '_', '&', '-', '.']);
+
+/** The last index (exclusive) at which `token` may be broken within `maxChars`. */
+function lastBreakIndex(token: string, maxChars: number): number {
+  for (let i = Math.min(maxChars, token.length) - 1; i >= 0; i -= 1) {
+    if (URL_BREAK_CHARACTERS.has(token[i])) return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * Break a single token (a word or a URL) into segments that each fit
+ * `maxChars`, preferring `/`, `?`, `_`, `&`, `-` and `.` boundaries.
+ *
+ * The break character stays with the leading segment (`https://` stays whole
+ * and `…jpg` closes a segment), mirroring how a browser would wrap a URL, so
+ * joining the segments reproduces the token exactly.
+ */
+export function breakTooltipToken(token: string, maxChars: number): readonly string[] {
+  if (token.length <= maxChars) return [token];
+  const segments: string[] = [];
+  let rest = token;
+  while (rest.length > maxChars) {
+    const cut = lastBreakIndex(rest, maxChars);
+    const splitAt = cut > 0 ? cut : maxChars;
+    segments.push(rest.slice(0, splitAt));
+    rest = rest.slice(splitAt);
+  }
+  segments.push(rest);
+  return segments;
+}
+
+/**
+ * Wrap plain text to the tooltip's width budget, returning the produced lines.
+ *
+ * Explicit `\n` boundaries are preserved as paragraph breaks; runs of
+ * whitespace collapse; a token longer than one line breaks at URL characters
+ * (see {@link breakTooltipToken}). No returned line exceeds the character
+ * budget implied by the width.
+ */
+export function wrapTooltipText(
+  text: string,
+  budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
+): readonly string[] {
+  const maxChars = tooltipCharsPerLine(budget);
+  const lines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    const words = paragraph.split(/\s+/).filter((word) => word.length > 0);
+    let current = '';
+    for (const word of words) {
+      const segments = breakTooltipToken(word, maxChars);
+      segments.forEach((segment, index) => {
+        const needsSpace = current.length > 0 && index === 0;
+        if (needsSpace && current.length + 1 + segment.length <= maxChars) {
+          current += ` ${segment}`;
+        } else if (!needsSpace && current.length + segment.length <= maxChars) {
+          current += segment;
+        } else if (current.length > 0) {
+          lines.push(current);
+          current = segment;
+        } else {
+          current = segment;
+        }
+      });
+    }
+    if (current.length > 0) lines.push(current);
+  }
+  return lines;
+}
+
+/** Every fact a card tooltip must show about one card. */
+export interface CardTooltipSource {
+  /** Full name as used on the card face. */
+  readonly name: string;
+  /** Documented date range label (e.g. `1509–1558`). */
+  readonly dateRangeLabel: string;
+  /** The era chapter title the card belongs to. */
+  readonly eraTitle: string;
+  /** Strength on the 1–3 scale. */
+  readonly strength: number;
+  /** The description that used to be painted on the face. */
+  readonly summary: string;
+}
+
+/**
+ * Resolve the tooltip facts for a spirit card.
+ *
+ * @param spirit The spirit card.
+ * @param eraTitle The resolved era chapter title for `spirit.eraId`.
+ */
+export function spiritTooltipSource(spirit: Spirit, eraTitle: string): CardTooltipSource {
+  return {
+    name: spirit.name,
+    dateRangeLabel: spirit.dateRange.label,
+    eraTitle,
+    strength: spirit.strength,
+    summary: spirit.summary,
+  };
+}
+
+/**
+ * Resolve the tooltip facts for an adversary card.
+ *
+ * @param adversary The adversary card.
+ * @param eraTitle The resolved era chapter title for `adversary.eraId`.
+ */
+export function adversaryTooltipSource(
+  adversary: Adversary,
+  eraTitle: string,
+): CardTooltipSource {
+  return {
+    name: adversary.name,
+    dateRangeLabel: adversary.dateRange.label,
+    eraTitle,
+    strength: adversary.strength,
+    summary: adversary.summary,
+  };
+}
+
+/**
+ * Compose the logical (pre-wrap) tooltip lines for one card.
+ *
+ * @param source The card facts (spirit or adversary, already era-resolved).
+ * @param extraLines Optional additions appended after the description —
+ *   the portrait attribution block, for example. Provided by the card
+ *   tooltip's callers so the two stay decoupled.
+ */
+export function cardTooltipLines(
+  source: CardTooltipSource,
+  extraLines: readonly string[] = [],
+): readonly string[] {
+  const lines: string[] = [
+    source.name,
+    `Dates: ${source.dateRangeLabel}`,
+    `Era: ${source.eraTitle}`,
+    `Strength: ${source.strength}`,
+    source.summary,
+  ];
+  if (extraLines.length > 0) lines.push(...extraLines);
+  return lines;
+}
+
+/**
+ * Compose the final wrapped tooltip text for one card, ready for
+ * `TooltipManager.show()`.
+ *
+ * Every fact line is width-wrapped, so the longest real names, dates,
+ * descriptions and URLs all stay inside the tooltip's own budget.
+ */
+export function cardTooltipContent(
+  source: CardTooltipSource,
+  extraLines: readonly string[] = [],
+  budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
+): string {
+  return cardTooltipLines(source, extraLines)
+    .map((line) => wrapTooltipText(line, budget).join('\n'))
+    .join('\n');
+}

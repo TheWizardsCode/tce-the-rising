@@ -54,6 +54,7 @@ import {
   splitBeatOffset,
 } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
+import { CARD_DATES_FONT_SIZE } from '../../src/scenes/TheRisingCardFace';
 import {
   RISING_BOARD_CARD_OFFSET,
   RISING_BOTH_CARD_VP_LABEL,
@@ -3168,5 +3169,142 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(renderer.getBothCardVpIndications().size).toBe(0);
     expect(renderer.getTimelineShiftIndication()).toBeNull();
     expect(progressiveEventTypes(scene)).toEqual([]);
+  });
+});
+
+/**
+ * The card tooltip (RISE-0MVN2CN56000P3BO AC1/AC2/AC3).
+ *
+ * The character description left the card face and now lives in the engine's
+ * shared DOM tooltip, which must carry every fact about the card. These
+ * assertions run against the real scene: the face is inspected on the live
+ * container, and the tooltip is located in the document the scene painted it
+ * into.
+ */
+describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * The scene's DOM tooltip overlay (the shared TooltipManager's node).
+   *
+   * Each scene appends its own overlay, and `game.destroy()` in this suite's
+   * teardown does not run the scene shutdown hook that would remove it, so an
+   * earlier spec can leave a stale (hidden) overlay in `document.body`. The
+   * newest matching node therefore belongs to the scene under test.
+   */
+  function tooltipNode(): HTMLElement | null {
+    const overlays = Array.from(document.querySelectorAll('body > div')).filter((el) => {
+      const div = el as HTMLElement;
+      return div.style.pointerEvents === 'none' && div.style.zIndex === '2147483647';
+    }) as HTMLElement[];
+    return overlays.length > 0 ? overlays[overlays.length - 1] : null;
+  }
+
+  /** Collapse wrapped tooltip text to single-spaced prose for comparison. */
+  function flatten(text: string | null | undefined): string {
+    return (text ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  it('AC1 — the face paints no description, only an enlarged single-line date', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    expect(spirit).toBeTruthy();
+    const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+
+    // The description band is gone from the face.
+    expect(face.getByName(`card-summary-${spiritId}`)).toBeNull();
+
+    // The dates stay, now at the enlarged font, at a single line.
+    const dates = face.getByName(`card-dates-${spiritId}`) as Phaser.GameObjects.Text;
+    expect(dates).toBeTruthy();
+    expect(dates.text).toBe(spirit!.dateRange.label);
+    expect(dates.style.fontSize).toBe(`${CARD_DATES_FONT_SIZE}px`);
+    expect(dates.style.maxLines).toBe(1);
+    expect(CARD_DATES_FONT_SIZE).toBeGreaterThanOrEqual(15);
+  });
+
+  it('AC2 — hovering a card shows the shared tooltip with every fact about it', async () => {
+    // Tooltips default ON (the storage key is cleared for this spec).
+    localStorage.removeItem('tce-show-tooltips');
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+    const eraTitle = ROSTER.eras.find((era) => era.id === spirit.eraId)!.title;
+    const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+
+    // The scene owns one shared manager and the settings panel exposes the
+    // standard Tooltips toggle now that cards carry a tooltip.
+    expect(scene.tooltipManager).toBeTruthy();
+
+    face.emit('pointerover', { worldX: 100, worldY: 100 });
+
+    const node = tooltipNode();
+    expect(node).toBeTruthy();
+    expect(node!.style.display).toBe('block');
+
+    const shown = flatten(node!.textContent);
+    expect(shown).toContain(spirit.name);
+    expect(shown).toContain(flatten(spirit.dateRange.label));
+    expect(shown).toContain(flatten(eraTitle));
+    expect(shown).toContain(`Strength: ${spirit.strength}`);
+    expect(shown).toContain(flatten(spirit.summary));
+
+    // Leaving the card dismisses the same tooltip — no second surface.
+    face.emit('pointerout');
+    expect(node!.style.display).toBe('none');
+    expect(document.querySelectorAll('body > div').length).toBeGreaterThan(0);
+  });
+
+  it('AC3 — the Settings "Tooltips" toggle suppresses the card tooltip', async () => {
+    // Pre-seed the preference the settings panel loads at construction: with
+    // tooltips OFF the manager must stay hidden on hover.
+    localStorage.setItem('tce-show-tooltips', 'false');
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+
+    expect(scene.settingsPanel.showTooltips).toBe(false);
+    face.emit('pointerover', { worldX: 100, worldY: 100 });
+
+    const node = tooltipNode();
+    expect(node).toBeTruthy();
+    expect(node!.style.display).toBe('none');
+    face.emit('pointerout');
   });
 });

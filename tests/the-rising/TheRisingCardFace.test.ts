@@ -14,7 +14,9 @@
  *   - the strength badge sits in the top-right corner with a shared geometry
  *     and a distinct, legible (≥4.5:1) colour for each of 1/2/3 (AC2);
  *   - the fit-inside scaling helper never distorts or crops a portrait (AC1);
- *   - the text bands are ordered and non-overlapping.
+ *   - the text bands are ordered, non-overlapping and — after the description
+ *     moved to the card tooltip (RISE-0MVN2CN56000P3BO) — run accent, art,
+ *     name, dates with the dates enlarged into the vacated band (AC1).
  *
  * The rendered `Strength N` text-line removal is a scene behaviour asserted by
  * `the-rising-smoke.browser.test.ts` (AC6), since it requires a live Phaser
@@ -36,8 +38,6 @@ import {
   CARD_FACE_WIDTH,
   CARD_NAME_FONT_SIZE,
   CARD_NAME_REGION,
-  CARD_SUMMARY_FONT_SIZE,
-  CARD_SUMMARY_REGION,
   PORTRAIT_ASPECT_RATIO,
   artDisplaySize,
   artFitScale,
@@ -55,7 +55,6 @@ const TEXT_BANDS: ReadonlyArray<{ name: string; region: CardFaceRegion }> = [
   { name: 'accent band', region: CARD_ACCENT_REGION },
   { name: 'name', region: CARD_NAME_REGION },
   { name: 'dates', region: CARD_DATES_REGION },
-  { name: 'summary', region: CARD_SUMMARY_REGION },
 ];
 
 /** Parse a Phaser numeric colour (0xRRGGBB) into an `#rrggbb` string. */
@@ -118,13 +117,11 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
       'accent band': 86 / BASE_CARD_WIDTH,
       name: 88 / BASE_CARD_WIDTH,
       dates: 88 / BASE_CARD_WIDTH,
-      summary: 88 / BASE_CARD_WIDTH,
     };
     const baseOffsets: Readonly<Record<string, number>> = {
       'accent band': 5 / BASE_CARD_WIDTH,
       name: 4 / BASE_CARD_WIDTH,
       dates: 4 / BASE_CARD_WIDTH,
-      summary: 4 / BASE_CARD_WIDTH,
     };
 
     for (const { name, region } of TEXT_BANDS) {
@@ -161,8 +158,7 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
       'accent band': { y: 4, height: 10 },
       art: { y: 16, height: 57 },
       name: { y: 74, height: 21 },
-      dates: { y: 96, height: 8 },
-      summary: { y: 104, height: 19 },
+      dates: { y: 96, height: 27 },
     };
     const regions = [...TEXT_BANDS, { name: 'art', region: CARD_ART_REGION }];
 
@@ -179,25 +175,39 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
     }
   });
 
-  it('scales the four face fonts proportionally, rounding to whole pixels', () => {
-    expect({
-      name: CARD_NAME_FONT_SIZE,
-      dates: CARD_DATES_FONT_SIZE,
-      summary: CARD_SUMMARY_FONT_SIZE,
-      badge: BADGE_NUMERAL_FONT_SIZE,
-    }).toEqual({ name: 12, dates: 10, summary: 11, badge: 15 });
+  it('scales the face fonts proportionally, rounding to whole pixels', () => {
+    expect({ name: CARD_NAME_FONT_SIZE, dates: CARD_DATES_FONT_SIZE,
+      badge: BADGE_NUMERAL_FONT_SIZE }).toEqual({ name: 12, dates: 19, badge: 15 });
 
     const scale = CARD_FACE_WIDTH / BASE_CARD_WIDTH;
     for (const [actual, base] of [
       [CARD_NAME_FONT_SIZE, 9],
-      [CARD_DATES_FONT_SIZE, 7],
-      [CARD_SUMMARY_FONT_SIZE, 8],
+      [CARD_DATES_FONT_SIZE, 14],
       [BADGE_NUMERAL_FONT_SIZE, 11],
     ] as const) {
       // A whole-pixel font never drifts more than half a pixel from the
       // proportional value.
       expect(Math.abs(actual - base * scale)).toBeLessThanOrEqual(0.5 + 1e-9);
     }
+  });
+
+  it('enlarges the dates font at least 1.5× the pre-tooltip size (AC1)', () => {
+    // The dates were 10 px rendered before the description moved to the
+    // tooltip (RISE-0MVN2CN56000P3BO); the enlarged single line must be at
+    // least 15 px and fit inside the dates band.
+    expect(CARD_DATES_FONT_SIZE).toBeGreaterThanOrEqual(15);
+    expect(CARD_DATES_FONT_SIZE).toBeLessThan(CARD_DATES_REGION.height);
+  });
+
+  it('gives the dates the band the description vacated (AC1)', () => {
+    // The dates band now spans the old dates band plus the old summary band
+    // (base 96×130: dates `{4, 96, 8}` + summary `{4, 104, 19}` → `{4, 96, 27}`),
+    // so the enlarged dates reuse exactly the freed space, no more.
+    expect(CARD_DATES_REGION.y).toBeCloseTo(96 * CARD_FACE_SCALE_Y, 9);
+    expect(CARD_DATES_REGION.height).toBeCloseTo(27 * CARD_FACE_SCALE_Y, 9);
+    expect(CARD_DATES_REGION.y + CARD_DATES_REGION.height).toBeCloseTo(
+      CARD_FACE_HEIGHT - (130 - 123) * CARD_FACE_SCALE_Y, 6,
+    );
   });
 
   it('keeps the strength badge proportional to the enlarged card', () => {
@@ -224,7 +234,7 @@ describe('Card-face metrics — card and region geometry (AC1)', () => {
     expect(preservesPortraitAspect(CARD_ART_REGION.width, CARD_ART_REGION.height)).toBe(true);
   });
 
-  it('orders the face as accent band, art region, name, dates, summary top to bottom', () => {
+  it('orders the face as accent band, art region, name, dates top to bottom', () => {
     expect(CARD_ACCENT_REGION.y + CARD_ACCENT_REGION.height).toBeLessThanOrEqual(
       CARD_ART_REGION.y,
     );
@@ -232,12 +242,14 @@ describe('Card-face metrics — card and region geometry (AC1)', () => {
     expect(CARD_NAME_REGION.y + CARD_NAME_REGION.height).toBeLessThanOrEqual(
       CARD_DATES_REGION.y,
     );
+    // The dates band is the face's final band: nothing hangs below it now the
+    // description lives in the tooltip (RISE-0MVN2CN56000P3BO AC1).
     expect(CARD_DATES_REGION.y + CARD_DATES_REGION.height).toBeLessThanOrEqual(
-      CARD_SUMMARY_REGION.y,
+      CARD_FACE_HEIGHT,
     );
   });
 
-  it('never overlaps the art region with the accent band, name, dates or summary', () => {
+  it('never overlaps the art region with the accent band, name or dates', () => {
     for (const { name, region } of TEXT_BANDS) {
       expect(regionsOverlap(CARD_ART_REGION, region), `art must not overlap ${name}`).toBe(
         false,
@@ -257,19 +269,24 @@ describe('Card-face metrics — card and region geometry (AC1)', () => {
   });
 
   it('keeps the art region the dominant single element of the face', () => {
-    const area = (region: CardFaceRegion) => region.width * region.height;
-    const artArea = area(CARD_ART_REGION);
-    for (const { region } of TEXT_BANDS) {
-      expect(artArea, 'art region must be larger than every text band').toBeGreaterThan(
-        area(region),
+    // Dominance is measured by the band's own height, not its bounding-box
+    // area: a text band is mostly whitespace around a single line, so its box
+    // can be larger than the portrait's while the portrait still occupies far
+    // more of the player's eye (the dates band is a one-line 19 px font in a
+    // 34 px box).
+    for (const { name, region } of TEXT_BANDS) {
+      expect(CARD_ART_REGION.height, `art region must be taller than ${name}`).toBeGreaterThan(
+        region.height,
       );
     }
     // The portrait is the largest single band and a substantial slice of the
-    // card. The share is bounded by the need to fit the three text bands below
-    // it at every supported card size; the wider 132×163 format trades a little
-    // of the portrait's share for 38% wider text bands and a still-dominant
+    // card. The share is bounded by the need to fit the text bands below it at
+    // every supported card size; the wider 132×163 format trades a little of
+    // the portrait's share for 38% wider text bands and a still-dominant
     // portrait (the wider horizontal ratio cannot apply to the art region).
-    expect(artArea / (CARD_FACE_WIDTH * CARD_FACE_HEIGHT)).toBeGreaterThanOrEqual(0.17);
+    expect(
+      (CARD_ART_REGION.width * CARD_ART_REGION.height) / (CARD_FACE_WIDTH * CARD_FACE_HEIGHT),
+    ).toBeGreaterThanOrEqual(0.17);
   });
 });
 

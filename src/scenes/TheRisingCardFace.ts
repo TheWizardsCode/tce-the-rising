@@ -14,11 +14,14 @@
  * the centre-relative coordinates Phaser containers expect via
  * {@link regionCentre}.
  *
- * Card-face composition, top to bottom:
+ * Card-face composition, top to bottom (description moved to the card
+ * tooltip, RISE-0MVN2CN56000P3BO):
  *
- *   accent band → portrait art region → name → dates → summary
+ *   accent band → portrait art region → name → dates
  *
- * with the strength badge overlaid in the top-right corner.
+ * with the strength badge overlaid in the top-right corner. The description
+ * (`summary`) no longer paints on the face — it lives in the card tooltip —
+ * and the freed band is spent on a larger, single-line dates band.
  *
  * **Enlarged card size (RISE-0MVHAIMRX009TANS).** The face is rendered at
  * **132×163** logical pixels — the wider portrait format chosen by the
@@ -28,7 +31,7 @@
  * bottom of the 1280×720 viewport, which left the screen's side margins — over
  * half of every card row's width — unused. The wider card spends that space:
  * ≈0.810 aspect (still portrait), rows still fit with a 7% HUD band and ~5 px
- * inter-row gaps, and the name/dates/summary bands are 38% wider.
+ * inter-row gaps, and the name/dates bands are 38% wider.
  *
  * The original design was 96×130; every metric below is declared at that base
  * size and scaled, so a future resize stays a small change:
@@ -40,8 +43,9 @@
  *     ratio *exactly* (52.66 × 71.47) and stays centred in the wider face. The
  *     horizontal ratio cannot apply to it: it would outgrow the vertical band
  *     between the accent band and the name band;
- *   - the four font sizes round to whole pixels: name **12**, dates **10**,
- *     summary **11**, badge numeral **15**.
+ *   - the three face font sizes round to whole pixels: name **12**,
+ *     dates **19**, badge numeral **15**. (The 11 px summary font is gone
+ *     with the description band that moved to the tooltip.)
  *
  * @module src/scenes/TheRisingCardFace
  */
@@ -145,20 +149,19 @@ export const CARD_NAME_REGION: CardFaceRegion = scaleRegion({
   height: 21,
 });
 
-/** The dates band, immediately below the name (base: `{4, 96, 88, 8}`). */
+/**
+ * The dates band, immediately below the name.
+ *
+ * Occupies the band the description used to (base: `{4, 96, 88, 27}` — the
+ * old 8 px dates band plus the 19 px summary band it absorbed when the
+ * description moved to the tooltip, RISE-0MVN2CN56000P3BO), so the larger
+ * single-line dates have room without shrinking the name band.
+ */
 export const CARD_DATES_REGION: CardFaceRegion = scaleRegion({
   x: 4,
   y: 96,
   width: 88,
-  height: 8,
-});
-
-/** The summary band, filling the remaining space to the bottom inset (base: `{4, 104, 88, 19}`). */
-export const CARD_SUMMARY_REGION: CardFaceRegion = scaleRegion({
-  x: 4,
-  y: 104,
-  width: 88,
-  height: 19,
+  height: 27,
 });
 
 /** Radius of the circular strength badge, in card-local pixels (base: 9). */
@@ -223,17 +226,18 @@ export const CARD_NAME_FONT_SIZE = Math.round(9 * CARD_FACE_SCALE_X);
 /** Maximum rendered lines for the figure name (long names wrap, then clamp). */
 export const CARD_NAME_MAX_LINES = 2;
 
-/** Font size (px) of the dates on the face (7 px at the base size). */
-export const CARD_DATES_FONT_SIZE = Math.round(7 * CARD_FACE_SCALE_X);
+/**
+ * Font size (px) of the dates on the face (14 px at the base size).
+ *
+ * Enlarged from 7 px base / 10 px rendered to 14 px base / 19 px rendered —
+ * 1.9× the previous rendered size — using the band the description vacated
+ * (RISE-0MVN2CN56000P3BO AC1): the dates are what the timeline mechanic
+ * hangs on, so they get the headline treatment.
+ */
+export const CARD_DATES_FONT_SIZE = Math.round(14 * CARD_FACE_SCALE_X);
 
 /** Maximum rendered lines for the dates (a single dated range). */
 export const CARD_DATES_MAX_LINES = 1;
-
-/** Font size (px) of the summary on the face (8 px at the base size). */
-export const CARD_SUMMARY_FONT_SIZE = Math.round(8 * CARD_FACE_SCALE_X);
-
-/** Maximum rendered lines for the summary (keeps it inside the card). */
-export const CARD_SUMMARY_MAX_LINES = 2;
 
 /** Font size (px) of the badge numeral (11 px at the base size). */
 export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);

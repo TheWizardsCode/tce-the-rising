@@ -343,7 +343,9 @@ describe('TheRisingScene smoke', () => {
     expect(revealed.getByName(`adversary-card-back-${adversaryId}`)).toBeNull();
     expect(revealed.getByName(`card-name-${adversaryId}`)).toBeTruthy();
     expect(revealed.getByName(`card-dates-${adversaryId}`)).toBeTruthy();
-    expect(revealed.getByName(`card-summary-${adversaryId}`)).toBeTruthy();
+    // The description band moved to the card tooltip (RISE-0MVN2CN56000P3BO):
+    // the face must NOT paint a summary text object any more.
+    expect(revealed.getByName(`card-summary-${adversaryId}`)).toBeNull();
     expect(revealed.getByName(`strength-badge-group-${adversaryId}`)).toBeTruthy();
 
     const boardAfter = renderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
