@@ -1436,6 +1436,8 @@ const ASENATH = 'asenath-nicholson';
 const HENRY_II = 'henry-ii';
 /** Ruaidrí Ua Conchobair (b. 1116, d. 1198) and Henry II overlap 1151–1186. */
 const RUAIDRI = 'ruaidri-ua-conchobair';
+/** Cathal Crobhdearg (b. 1153, d. 1224) and Henry II overlap 1171–1189. */
+const CATHAL = 'cathal-crobhdearg';
 
 /** A state with a controlled hand and a shipped adversary card at a slot. */
 function stateWithShippedAdversaryAt(
@@ -1468,6 +1470,19 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
     // Ruaidrí (1116–1198) and Henry II (1133–1189) share 1151–1186.
     const state = stateWithShippedAdversaryAt(1, HENRY_II, [RUAIDRI]);
     expect(canPlaceFromHand(state, RUAIDRI, 1).legal).toBe(true);
+  });
+
+  it('allows a player play into a contemporary slot the face-off would lose', () => {
+    // Cathal Crobhdearg (strength 2, 1153–1224) could have met Henry II
+    // (strength 3, 1133–1189) — their adult windows overlap 1171–1189 — so the
+    // slot is contestable. The player's resolved total (2, no chronological
+    // bonus) is the weaker one, and the play is still legal: win-first is an
+    // **adversary AI** policy (RISE-0MVLKAMKJ0014Y8R AC5), never a player rule.
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [CATHAL]);
+    const henry = shippedAdversary(HENRY_II);
+    const cathal = shippedSpirit(CATHAL);
+    expect(cathal.strength).toBeLessThan(henry.strength);
+    expect(canPlaceFromHand(state, CATHAL, 1).legal).toBe(true);
   });
 
   it('allows a player play into an uncontested slot', () => {

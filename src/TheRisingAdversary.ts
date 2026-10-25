@@ -510,10 +510,12 @@ export function adversaryDecision(
   // round immediately instead), so a grace state always has a placement.
   if (state.phase === 'grace') {
     // The grace turn is a single final action and drawing is illegal there
-    // (placement-only). Ordered placement can leave the grace hand with no
-    // legal slot at all; the single final action is then the **discard**, which
-    // resolves the round rather than stalling the match
-    // (RISE-0MVLFNI8I004PK1B AC4 / RISE-0MVLJDY46000S9I7 AC5).
+    // (placement-only). Coexistence plus ordered placement can leave the grace
+    // hand with no legal slot at all; the single final action then resolves the
+    // round **with no placement**, through the existing grace discard
+    // transition (RISE-0MVLFNI8I004PK1B AC3/AC4) — the same end the empty-hand
+    // grace path reaches, with no new phase and no draw
+    // (RISE-0MVLKAMKJ0014Y8R AC3).
     return hasLegalOrderedAdversaryPlacement(state, options) ? 'place' : 'discard';
   }
   if (freeAdversarySlots(state).length === 0) {
@@ -733,14 +735,24 @@ export function adversaryChooseDiscard(
  *
  * The win-first rule is unchanged: whenever an **ordered-legal** placement in a
  * free slot would win its face-off, the adversary plays the **winning set** —
- * and only when no placement can win does it fall back to the no-win set
- * (avoiding Losing slots unless every free slot loses), restricted to
- * ordered-legal candidates (RISE-0MVLJDVY600636W9 AC2/AC3). Inside each set
- * the candidates are ranked by the weighted timeline score
+ * and only when no placement can win does it fall back to the no-win ladder,
+ * restricted to ordered-legal candidates (RISE-0MVLJDVY600636W9 AC2/AC3). The
+ * ladder's rungs are explicit and consulted in order, a rung being exhausted
+ * before the next is considered (RISE-0MVLKAMKJ0014Y8R AC2):
+ *
+ * 1. an ordered-legal **coexisting winning** placement (a fight it can win);
+ * 2. an ordered-legal placement into an **uncontested** slot (nothing to lose
+ *    there);
+ * 3. an ordered-legal **coexisting losing** placement (a possible fight it
+ *    would lose — the last legal rung).
+ *
+ * A non-coexisting contested slot is never a rung: such a contest is
+ * historically impossible, so the policy does not rank it at all. Inside each
+ * rung the candidates are ranked by the weighted timeline score
  * {@link scoreTimelinePlacement} first, then the existing face-off margin
- * (winning set) or strength (fallback), then the lowest slot index, then the
- * earliest death year, then hand order — fully deterministic for a given state
- * (and therefore for a given seed).
+ * (winning rung) or strength (fallback rungs), then the lowest slot index, then
+ * the earliest death year, then hand order — fully deterministic for a given
+ * state (and therefore for a given seed).
  *
  * Returns `null` when the adversary side is already full or no hand card has
  * an ordered-legal placement (the caller's discard escape handles that case —
@@ -776,14 +788,21 @@ export function adversaryChoosePlacement(
     return { adversaryId: bestWin.evaluation.adversaryId, slotIndex: bestWin.evaluation.slotIndex };
   }
 
-  // AC1/AC4: no winning placement. Prefer a free slot with no player card
-  // (nothing to lose there); only when every free slot faces a player card it
-  // cannot beat does the old strongest-card-into-lowest-free-slot escape apply.
-  // Candidates are ranked by the same timeline score, then strength,
-  // restricted to ordered-legal placements: an illegal slot is never chosen
-  // even when it is the only safe one (RISE-0MVLJDVY600636W9 AC2/AC3).
-  const safeSlots = freeSlots.filter(
+  // AC2 fallback ladder, in rung order: no winning placement, so an
+  // **uncontested** free slot (nothing to lose there) outranks a
+  // **coexisting contested** free slot (a losing face-off is the last legal
+  // rung). A rung is exhausted before the next one is consulted, so a
+  // higher-scoring losing slot can never outrank an uncontested slot; inside a
+  // rung the existing timeline score, strength, slot and hand tie-breaks still
+  // decide. Candidates are restricted to ordered-legal placements, and a
+  // non-coexisting contested slot is not a rung at all — `rankLegalIn` drops it
+  // because `evaluateAdversaryPlacement` reports `coexisting: false`
+  // (RISE-0MVLJDVY600636W9 AC2/AC3, RISE-0MVLKAMKJ0014Y8R AC2).
+  const uncontestedSlots = freeSlots.filter(
     (slot) => (state.board[slot]?.player ?? null) === null,
+  );
+  const contestedSlots = freeSlots.filter(
+    (slot) => (state.board[slot]?.player ?? null) !== null,
   );
   const rankLegalIn = (slots: readonly number[]): RankedPlacement | null => {
     let best: RankedPlacement | null = null;
@@ -807,12 +826,10 @@ export function adversaryChoosePlacement(
     }
     return best;
   };
-  let bestFallback = rankLegalIn(safeSlots.length > 0 ? safeSlots : freeSlots);
-  if (bestFallback === null && safeSlots.length > 0) {
-    // No safe slot holds an ordered-legal placement — rank the contested slots
-    // too before conceding to discard.
-    bestFallback = rankLegalIn(freeSlots);
-  }
+  // Rung 1 (uncontested) is fully resolved first, then rung 2 (coexisting
+  // contested); only when neither holds an ordered-legal, coexisting placement
+  // does the unknown-card escape below apply.
+  const bestFallback = rankLegalIn(uncontestedSlots) ?? rankLegalIn(contestedSlots);
   if (bestFallback !== null) {
     return {
       adversaryId: bestFallback.evaluation.adversaryId,
@@ -1132,9 +1149,13 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
  * placement and no draw is legal), the turn discards the deterministic
  * lowest-strength hand card to the adversary's face-up pile. During the
- * `grace` phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2), so the
- * forced placement resolves the round. **The clock never moves here** — the
- * confirmed death-date clock advances only when a board resolves
+ * `grace` phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2): a legal
+ * placement resolves the round, and when coexisting/ordered placement leaves no
+ * legal slot the grace turn resolves the round **with no placement** via that
+ * same discard transition (RISE-0MVLKAMKJ0014Y8R AC3) — no new state phase is
+ * introduced, and the result mirrors the empty-hand resolution end state. **The
+ * clock never moves here** — the confirmed death-date clock advances only when a
+ * board resolves
  * ({@link ./TheRisingClock.advanceClockToLatestWinning}), so
  * `close` is always `null`.
  */

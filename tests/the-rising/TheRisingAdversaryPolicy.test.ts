@@ -31,6 +31,7 @@ import {
   adversaryDecision,
   evaluateAdversaryPlacement,
   playAdversaryRound,
+  scoreTimelinePlacement,
 } from '../../src/TheRisingAdversary';
 import { canPlaceInOrder, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import { runHeadlessMatch } from './risingMatchHarness';
@@ -1000,6 +1001,37 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     });
   });
 
+  it('keeps an uncontested slot ahead of a better-scoring coexisting losing slot', () => {
+    // Clock 1600 → bands 1600–1663–1726–1789–1852–1916. Gerard Lake (d. 1808)
+    // falls in band 3, so a contest in slot 3 would score the best date fit on
+    // the whole board. Slot 3 holds Wolfe Tone (strength 3, 1763–1798): the two
+    // could have met (adult windows 1762–1808 and 1781–1798 overlap), but Lake
+    // (strength 2) loses the face-off. The ladder consults the uncontested rung
+    // **first**, so the better-scoring losing slot is never chosen — the pick is
+    // the best uncontested slot, slot 2 (band 2).
+    const state: RisingState = {
+      ...policyState({
+        board: boardWith([[3, { player: 'wolfe-tone' }]]),
+        hand: ['gerard-lake'],
+      }),
+      clock: 1600,
+    };
+
+    expect(evaluateAdversaryPlacement(state, 3, 'gerard-lake')).toMatchObject({
+      coexisting: true,
+      losing: true,
+    });
+    const losingScore = scoreTimelinePlacement(state, 3, 'gerard-lake');
+    const uncontestedScore = scoreTimelinePlacement(state, 2, 'gerard-lake');
+    expect(losingScore!.score).toBeGreaterThan(uncontestedScore!.score);
+
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'gerard-lake',
+      slotIndex: 2,
+    });
+  });
+
   it('resolves the round with no placement when the grace turn has no legal placement', () => {
     // The adversary row is wedged (Gerard Lake d. 1808 at slot 0, Strongbow
     // d. 1176 at slot 4), so no hand card has a legal ordered slot between them,
@@ -1025,12 +1057,16 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     // A draw would be legal in a normal phase, but grace is placement-only.
     expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
     expect(adversaryChoosePlacement(state)).toBeNull();
-    expect(adversaryDecision(state)).not.toBe('draw');
+    // Grace never draws: the single final action is the existing grace discard
+    // transition (the escape added by RISE-0MVLFNI8I004PK1B), which resolves the
+    // round with no placement — no new phase is introduced.
+    expect(adversaryDecision(state)).toBe('discard');
 
     const round = playAdversaryRound(state);
     expect(round.result.legal).toBe(true);
-    expect(round.decision).not.toBe('draw');
+    expect(round.decision).toBe('discard');
     expect(round.draw).toBeNull();
+    expect(round.discard?.discarded).toBe('henry-ii');
     expect(round.play.adversaryId).toBeNull();
     expect(round.play.slotIndex).toBeNull();
     // No card reached the board: the round resolved with no placement.

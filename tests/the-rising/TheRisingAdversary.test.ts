@@ -346,3 +346,29 @@ describe('The Rising — adversary coexistence policy', () => {
     expect(playAdversaryRound(state).play.slotIndex).not.toBe(0);
   });
 });
+
+describe('The Rising — the adversary policy is renderer-free (AC5)', () => {
+  it('evaluates and chooses a placement without a DOM', () => {
+    // The policy is pure: it reads the state and the shipped content only, so it
+    // answers in a DOM-free environment (the unit project) with no renderer
+    // involvement (RISE-0MVLKAMKJ0014Y8R AC5).
+    expect(typeof document).toBe('undefined');
+    expect(typeof window).toBe('undefined');
+
+    const base = adversarySession([], { adversaryHand: ['henry-ii'] });
+    const state: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? { ...slot, player: { spiritId: 'aoife-mac-murrough', eraId: 'era', year: 1145 } }
+          : slot,
+      ),
+    };
+
+    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.winning).toBe(true);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 0,
+    });
+  });
+});
