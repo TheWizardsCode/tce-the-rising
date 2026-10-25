@@ -59,6 +59,21 @@ import {
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
 
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+// This suite is the `latestDeath` regression gate: the shipped mechanic
+// defaults to `progressiveFaceOff`, so pin every scene/controller-driven test
+// here to the legacy cadence it was written against (RISE-0MVM8CS9S004ADDS).
+beforeEach(() => {
+  setProgressionMechanicOverride('latestDeath');
+});
+afterEach(() => {
+  resetProgressionMechanicOverride();
+});
+
 const EARLIEST = 'diarmait-mac-murchada';
 const MIDDLE = 'ruaidri-ua-conchobair';
 const LATEST = 'aoife-mac-murrough';
@@ -672,6 +687,60 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     renderer.clearFaceOffIndications();
     expect(renderer.getFaceOffIndications().size).toBe(0);
     expect(view.container.active).toBe(false);
+  });
+
+  it('AC1 — the renderer presents the slot-0 both-card award and the timeline shift distinctly, then clears both', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer as unknown as {
+      showBothCardVpIndication(
+        slotIndex: number,
+        side: 'player' | 'adversary',
+        ownStrengthVp: number,
+      ): {
+        container: Phaser.GameObjects.Container;
+        label: Phaser.GameObjects.Text;
+        vpBadge: Phaser.GameObjects.Text;
+      } | undefined;
+      getBothCardVpIndications(): ReadonlyMap<number, unknown>;
+      showTimelineShiftIndication(): {
+        container: Phaser.GameObjects.Container;
+        label: Phaser.GameObjects.Text;
+      };
+      getTimelineShiftIndication(): { container: Phaser.GameObjects.Container } | null;
+      clearFaceOffIndications(): void;
+    };
+
+    // The both-card award is a distinct panel: a BOTH CARDS caption carrying
+    // the winner's own-card VP (never the combined face-off total).
+    const bothCard = renderer.showBothCardVpIndication(0, 'player', 3);
+    expect(bothCard).toBeDefined();
+    if (!bothCard) return;
+    expect(bothCard.label.text).toBe('BOTH CARDS');
+    expect(bothCard.vpBadge.text).toBe('+3 VP');
+    expect(bothCard.container.name).toBe('both-card-vp-indicator-0');
+    expect(bothCard.label.name).toBe('both-card-vp-label-0');
+    expect(bothCard.vpBadge.name).toBe('both-card-vp-badge-0');
+    expect(
+      (bothCard.container.getData('bothCardVp') as { gainedVp: number } | null)?.gainedVp,
+    ).toBe(3);
+
+    // The timeline shift is named on its own banner; a second presentation
+    // replaces the banner instead of stacking a second one.
+    const firstShift = renderer.showTimelineShiftIndication();
+    expect(firstShift.container.name).toBe('timeline-shift-indicator');
+    expect(firstShift.label.text).toBe('Timeline shifts left');
+    expect(firstShift.label.name).toBe('timeline-shift-label');
+    const secondShift = renderer.showTimelineShiftIndication();
+    expect(firstShift.container.active).toBe(false);
+    expect(renderer.getTimelineShiftIndication()).not.toBeNull();
+    expect(secondShift.container.active).toBe(true);
+
+    // One clear settles every resolution overlay (no lingering sprites).
+    renderer.clearFaceOffIndications();
+    expect(renderer.getBothCardVpIndications().size).toBe(0);
+    expect(renderer.getTimelineShiftIndication()).toBeNull();
+    expect(bothCard.container.active).toBe(false);
+    expect(secondShift.container.active).toBe(false);
   });
 
   it('AC1 — the painted indication mirrors the pure resolveBoardFaceOffs data (totals incl. +1 bonus, winner, +N VP)', async () => {

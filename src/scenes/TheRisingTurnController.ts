@@ -57,15 +57,23 @@ import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
   boardFillStatus,
+  evaluateProgressiveEndCondition,
   loopBoardToStateBoard,
   resolveBoardFaceOffs,
   resolveFillTriggeredBoard,
+  resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardFaceOffResolution,
   type BoardSide,
   type FillTriggeredResolution,
+  type ImmediateFaceOffResolution,
+  type ImmediateFaceOffStep,
+  type ImmediatePlacement,
   type LoopBoard,
+  type ProgressiveEndConditionEvaluation,
+  type SlotFaceOff,
 } from '../TheRisingRules';
+import { getProgressionMechanic } from '../TheRisingProgression';
 import {
   advanceClockToLatestWinning,
   isConfirmedGameOver,
@@ -82,10 +90,12 @@ import { drawCard } from '../TheRisingEconomy';
 import { beginAdversaryTurn, playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
 import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W, RISING_SPIRIT_BG, RISING_ADVERSARY_BG,
-  TheRisingRenderer, type AutoWinIndicationView, type FaceOffIndicationView
+  TheRisingRenderer, type AutoWinIndicationView, type BothCardVpIndicationView, type FaceOffIndicationView
 } from './TheRisingRenderer';
 import {
   attackBeatOffset,
+  cascadeReleaseOffset,
+  cascadeStepOffset,
   splitBeatOffset,
   RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_RELEASE_OFFSET,
@@ -94,6 +104,7 @@ import {
   RISING_END_ROUND_TOTALS_OFFSET,
   RISING_REVEAL_LANDING_GAP,
   type RisingCardTarget,
+  type TimelineShiftCardMove,
   type TheRisingAnimator,
 } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
@@ -170,6 +181,21 @@ export interface DeferredLoser {
   readonly label: string;
   /** The half-card fill colour (the loser's own palette). */
   readonly halfColour: number;
+}
+
+/**
+ * The settled outcome of one `progressiveFaceOff` action
+ * (RISE-0MVM8CS9S004ADDS).
+ */
+interface ProgressiveCascade {
+  /** The state with the cascade folded in (and the round normalized). */
+  readonly next: RisingState;
+  /** The pure per-step resolution (the presentation and transcript input). */
+  readonly resolution: ImmediateFaceOffResolution;
+  /** The end-condition evaluation after the action. */
+  readonly evaluation: ProgressiveEndConditionEvaluation;
+  /** Whether the match ended (the state is `game-over`). */
+  readonly over: boolean;
 }
 
 /** Options accepted by {@link TheRisingTurnController}. */
@@ -260,6 +286,15 @@ export class TheRisingTurnController {
    * board resolves with unopposed auto-wins.
    */
   public lastFillResolution: FillTriggeredResolution | null = null;
+
+  /**
+   * The most recent **immediate** (`progressiveFaceOff`) resolution, or
+   * `null` before the first and under `latestDeath`.
+   *
+   * Written whenever a placement forms a contested slot and the cascade
+   * resolves; carries the ordered per-step records the presentation replays.
+   */
+  public lastImmediateResolution: ImmediateFaceOffResolution | null = null;
 
   /**
    * Whether the gated end-of-round presentation is currently playing (AC3).
@@ -546,6 +581,19 @@ export class TheRisingTurnController {
     this.drawPresentationActive = true;
     this.animateDeal(drawn.spirit.id, source, () => {
       this.drawPresentationActive = false;
+      // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): a draw can push the
+      // drawing side's hand to the cap while the opponent holds the last slot,
+      // so the end condition is re-evaluated after the draw settles.
+      if (this.isProgressiveMechanic()) {
+        const checked = this.applyProgressiveEndCheck(drawn.state);
+        this.applyState(checked.state);
+        if (checked.over) {
+          this.finishProgressiveGame(checked.state);
+          return;
+        }
+        this.notifyTurnSettled(checked.state, checked.state.phase);
+        return;
+      }
       this.notifyTurnSettled(drawn.state, drawn.state.phase);
     });
     return legalAction();
@@ -726,6 +774,22 @@ export class TheRisingTurnController {
     this.uiPhase = 'idle';
     this.transcript?.recordDiscard(state.turn, 'player', spirit.id);
 
+    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): a discard cannot resolve a
+    // contest, so the action simply settles (minus the legacy grace /
+    // board-resolution phases) and the end condition is re-evaluated.
+    if (this.isProgressiveMechanic()) {
+      const checked = this.applyProgressiveEndCheck(discarded.state);
+      this.undoRedo.execute(
+        new DiscardSpiritCommand(this, state, checked.state, spirit.id),
+      );
+      if (checked.over) {
+        this.finishProgressiveGame(checked.state);
+      } else {
+        this.notifyTurnSettled(checked.state, checked.state.phase);
+      }
+      return legalAction();
+    }
+
     // A grace-turn discard is the no-legal-placement escape that ends the
     // round: the state machine resolves the round immediately, so the discard
     // and the fill-triggered resolution are committed as one compound undo
@@ -777,6 +841,38 @@ export class TheRisingTurnController {
 
     this.selectedHandIndex = null;
     this.uiPhase = 'idle';
+
+    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): the placement may contest a
+    // slot immediately — resolve the cascade, fold it into one undo step and
+    // present it beat by beat. The legacy fill → grace → resolve → clock →
+    // sweep flow is never entered on this path.
+    if (this.isProgressiveMechanic()) {
+      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+      const cascade = this.resolveProgressiveCascade(
+        played.state,
+        { side: 'player', slotIndex },
+        'player-play',
+      );
+      this.recordProgressiveTranscript(state.turn, played.state, cascade, 'player-play');
+      // One undo step: the placement plus every cascade fold. The placement
+      // flight is skipped when a step resolved, because the cascade owns the
+      // motion (the placed card may itself be removed or shifted).
+      this.undoRedo.execute(new PlaceSpiritCommand(
+        this,
+        state,
+        cascade.next,
+        spirit.id,
+        cascade.resolution.steps.length === 0 ? source : undefined,
+      ));
+      this.presentProgressiveCascade(played.state, cascade, () => {
+        if (cascade.over) {
+          this.finishProgressiveGame(cascade.next);
+          return;
+        }
+        this.notifyTurnSettled(cascade.next, cascade.next.phase);
+      });
+      return legalAction();
+    }
 
     // A play that fills the shared board — or resolves through the grace
     // turn's fill trigger (one side full, RISE-0MVCG55LR0095AJJ) — is
@@ -1504,6 +1600,12 @@ export class TheRisingTurnController {
       };
     }
     const state = this.getState();
+    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): the adversary's placement
+    // can contest a slot immediately, so its round runs through the immediate
+    // cascade instead of the grace/board-resolution pipeline.
+    if (this.isProgressiveMechanic()) {
+      return this.startProgressiveAdversaryTurn();
+    }
     // Grace is placement-only for **both** sides (RISE-0MVCG55LR0095AJJ AC2):
     // when the player fills its side first the adversary takes one final
     // placement before the round resolves. The pure adversary policy's grace
@@ -1619,6 +1721,351 @@ export class TheRisingTurnController {
         result.close.clock.step,
       );
     }
+  }
+
+  // ── progressiveFaceOff immediate cascade (RISE-0MVM8CS9S004ADDS) ──
+  //
+  // Under `progressiveFaceOff` a contested slot resolves the moment it forms
+  // and a slot-0 resolution clears both cards, shifts the timeline left and
+  // cascades. The controller owns the loop wiring: it folds the pure rules
+  // resolution into the state, evaluates the new end condition after every
+  // action, records the transcript synchronously (so reduce-motion or skipped
+  // animation can never lose an event, AC5) and replays the per-step
+  // presentation on the existing beat cadence (AC2). `latestDeath` never enters
+  // any of this — its fill/grace/resolve/clock/sweep flow is unchanged.
+
+  /** Whether the resolved progression mechanic is the immediate face-off cadence. */
+  private isProgressiveMechanic(): boolean {
+    return getProgressionMechanic() === 'progressiveFaceOff';
+  }
+
+  /**
+   * Resolve the immediate contests a placement formed and settle the round.
+   *
+   * The pure rules layer ({@link resolveImmediateFaceOffs}) decides every step;
+   * the controller only folds the per-step records into the state through the
+   * additive `resolve-slot` / `shift-timeline` events (the rules state settles
+   * immediately). After the cascade the new end condition is evaluated
+   * ({@link evaluateProgressiveEndCondition}): when it holds the state settles
+   * to `game-over`, otherwise the legacy grace / board-resolution phases are
+   * bypassed and the round returns to `idle` — a full side simply cannot place
+   * more, and the match continues until the end condition.
+   */
+  private resolveProgressiveCascade(
+    placedState: RisingState,
+    placement: ImmediatePlacement,
+    direction: 'player-play' | 'adversary-play',
+  ): ProgressiveCascade {
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(placedState),
+      placement,
+    );
+    let next = placedState;
+    for (const step of resolution.steps) {
+      const resolved = transition(next, { type: 'resolve-slot', direction, resolution: step });
+      if (!resolved.result.legal) break;
+      next = resolved.state;
+      if (step.shifted) {
+        const shifted = transition(next, { type: 'shift-timeline' });
+        if (!shifted.result.legal) break;
+        next = shifted.state;
+      }
+    }
+    const evaluation = evaluateProgressiveEndCondition(next);
+    if (evaluation.over) {
+      return {
+        next: { ...next, phase: 'game-over', gameOver: true },
+        resolution,
+        evaluation,
+        over: true,
+      };
+    }
+    return { next: this.settleProgressivePhase(next), resolution, evaluation, over: false };
+  }
+
+  /**
+   * Normalize the legacy round phases out of the `progressiveFaceOff` loop.
+   *
+   * A placement (or discard) can leave the pure state in `grace` / `discard` /
+   * `place` because the v4 machine still models the retired end-of-board
+   * cadence. Under the conveyor mechanic there is no grace turn and no
+   * board-resolution round: the action simply settles back to `idle` so the
+   * other side may act. The clock is never touched (bypassed, not corrupted).
+   */
+  private settleProgressivePhase(state: RisingState): RisingState {
+    let next = state;
+    if (next.phase === 'grace' || next.phase === 'board-resolution') {
+      next = { ...next, phase: 'idle' };
+    }
+    if (next.phase === 'draw' || next.phase === 'place' || next.phase === 'discard') {
+      const ended = transition(next, { type: 'end-turn' });
+      if (ended.result.legal) return ended.state;
+    }
+    return next;
+  }
+
+  /**
+   * Evaluate the `progressiveFaceOff` end condition after a non-cascade action
+   * (a draw or a discard) and settle the round. A draw can push the drawing
+   * side's hand to the cap while the opponent holds the last slot, so this runs
+   * after **every** action (AC5 of the parent mechanic).
+   */
+  private applyProgressiveEndCheck(state: RisingState): {
+    readonly state: RisingState;
+    readonly over: boolean;
+    readonly evaluation: ProgressiveEndConditionEvaluation;
+  } {
+    const evaluation = evaluateProgressiveEndCondition(state);
+    if (evaluation.over) {
+      return {
+        state: { ...state, phase: 'game-over', gameOver: true },
+        over: true,
+        evaluation,
+      };
+    }
+    return { state: this.settleProgressivePhase(state), over: false, evaluation };
+  }
+
+  /**
+   * Record a cascade's transcript synchronously (AC3/AC5).
+   *
+   * Called when the rules state settles — before any presentation beat is
+   * scheduled — so reducing motion, skipping animations or a missing
+   * renderer/animator all still leave a complete transcript (AC5).
+   */
+  private recordProgressiveTranscript(
+    turn: number,
+    placedState: RisingState,
+    cascade: ProgressiveCascade,
+    direction: 'player-play' | 'adversary-play',
+  ): void {
+    if (cascade.resolution.steps.length === 0) return;
+    this.transcript?.recordImmediateResolution(turn, cascade.resolution, {
+      direction,
+      startingPlayerVp: placedState.playerVp,
+      startingAdversaryVp: placedState.adversaryVp,
+      clock: placedState.clock,
+    });
+  }
+
+  /**
+   * Present a settled cascade beat by beat (AC1/AC2).
+   *
+   * The rules state and the transcript are already settled; this only paints:
+   * one lurch of the timeline on the commit tick (the surviving cards slide
+   * from their pre-cascade slots to their post-shift slots), then one fight
+   * beat per resolved step on the existing per-slot cadence
+   * ({@link cascadeStepOffset}) with the slot-0 both-card indication and VP
+   * pop. Under reduced motion every beat lands on the same tick and the slide
+   * snaps (AC5); the gate releases on the derived final beat.
+   */
+  private presentProgressiveCascade(
+    beforeCascade: RisingState,
+    cascade: ProgressiveCascade,
+    onContinue: () => void,
+  ): void {
+    this.lastImmediateResolution = cascade.resolution;
+    const steps = cascade.resolution.steps;
+    if (steps.length === 0) {
+      onContinue();
+      return;
+    }
+
+    this.resolutionSequenceActive = true;
+    this.deferResolutionContinuation(onContinue);
+
+    if (steps.some((step) => step.shifted)) {
+      this.renderer.showTimelineShiftIndication();
+      this.slideTimelineShift(beforeCascade, cascade.next);
+    }
+
+    steps.forEach((step, index) => {
+      this.scheduleResolutionBeat(cascadeStepOffset(index), () => {
+        this.paintCascadeStep(step, cascade.next);
+      });
+    });
+
+    this.scheduleResolutionBeat(cascadeReleaseOffset(steps.length), () => {
+      this.renderer.clearFaceOffIndications();
+      this.resolutionSequenceActive = false;
+      const continuation = this.pendingResolutionContinuation;
+      this.pendingResolutionContinuation = null;
+      continuation?.();
+      this.onResolutionSequenceReleased?.();
+    });
+  }
+
+  /**
+   * Paint one cascade step: the face-off indication, the slot-0 both-card
+   * indication and the fight beat (AC1).
+   *
+   * The attacker sprite is resolved against the **settled** board by card id
+   * (a later shift may have moved or removed the winner), so a removed winner
+   * simply skips the attack travel while its indication and VP award still
+   * present. Presentation only: no rules state is touched.
+   */
+  private paintCascadeStep(step: ImmediateFaceOffStep, settled: RisingState): void {
+    const battle: SlotFaceOff = {
+      slotIndex: step.slotIndex,
+      playerId: step.playerId,
+      adversaryId: step.adversaryId,
+      playerStrength: step.playerStrength,
+      adversaryStrength: step.adversaryStrength,
+      playerBonus: step.playerBonus,
+      adversaryBonus: step.adversaryBonus,
+      playerTotal: step.playerTotal,
+      adversaryTotal: step.adversaryTotal,
+      tie: step.tie,
+      winner: step.winner,
+      loser: step.loser,
+      loserCardId: step.loserCardId,
+      playerVp: step.playerVp,
+      adversaryVp: step.adversaryVp,
+    };
+    const indication = this.renderer.showFaceOffIndication(battle);
+    if (indication) {
+      this.animator.revealFaceOffIndication(indication.container);
+    }
+
+    let bothCard: BothCardVpIndicationView | undefined;
+    if (step.bothCardVp) {
+      bothCard = this.renderer.showBothCardVpIndication(
+        step.slotIndex,
+        step.winner,
+        step.ownStrengthVp,
+      );
+      if (bothCard) {
+        this.animator.revealFaceOffIndication(bothCard.container);
+      }
+    }
+
+    const winnerId = step.winner === 'player' ? step.playerId : step.adversaryId;
+    const winnerSlot = settled.board.findIndex((slot) =>
+      step.winner === 'player'
+        ? slot.player?.spiritId === winnerId
+        : slot.adversary?.adversaryId === winnerId,
+    );
+    const attacker = winnerSlot >= 0
+      ? this.renderer.findBoardCard(step.winner, winnerSlot)
+      : undefined;
+    const slotCentre = this.renderer.boardSlots()[step.slotIndex];
+    const target = slotCentre
+      ? {
+          x: slotCentre.x,
+          y: slotCentre.y + (step.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+        }
+      : undefined;
+    this.animator.playCascadeStep({
+      stepIndex: 0,
+      winnerSide: step.winner,
+      bothCardVp: step.ownStrengthVp,
+      ...(attacker ? { attacker: attacker as unknown as RisingCardTarget } : {}),
+      ...(target ? { target } : {}),
+      ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
+    });
+  }
+
+  /**
+   * Slide every surviving board card one slot left after a slot-0 shift
+   * (AC1).
+   *
+   * The settled board was already repainted, so each surviving card's sprite
+   * sits at its post-shift slot; its pre-cascade slot comes from the state the
+   * cascade started from, which is where the slide starts. Cards that did not
+   * move (including the newly placed one when its slot was untouched by the
+   * shift) are left resting.
+   */
+  private slideTimelineShift(beforeCascade: RisingState, settled: RisingState): void {
+    const oldSlots = new Map<string, number>();
+    beforeCascade.board.forEach((slot, index) => {
+      if (slot.player) oldSlots.set(`player:${slot.player.spiritId}`, index);
+      if (slot.adversary) oldSlots.set(`adversary:${slot.adversary.adversaryId}`, index);
+    });
+    const slotCentres = this.renderer.boardSlots();
+    const moves: TimelineShiftCardMove[] = [];
+    settled.board.forEach((slot, index) => {
+      const entries: Array<{ side: BoardSide; id: string }> = [];
+      if (slot.player) entries.push({ side: 'player', id: slot.player.spiritId });
+      if (slot.adversary) entries.push({ side: 'adversary', id: slot.adversary.adversaryId });
+      for (const entry of entries) {
+        const oldSlot = oldSlots.get(`${entry.side}:${entry.id}`);
+        if (oldSlot === undefined || oldSlot === index) continue;
+        const sprite = this.renderer.findBoardCard(entry.side, index);
+        const from = slotCentres[oldSlot];
+        if (!sprite || !from) continue;
+        moves.push({
+          target: sprite as unknown as RisingCardTarget,
+          from: {
+            x: from.x,
+            y: from.y + (entry.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+          },
+          to: { x: sprite.x, y: sprite.y },
+        });
+      }
+    });
+    this.animator.shiftTimelineCards(moves);
+  }
+
+  /**
+   * Record and present the end of a `progressiveFaceOff` match (AC1).
+   *
+   * Reuses the existing game-over/transcript surface: the `game-end` event and
+   * the finalized result are recorded (synchronously, so the transcript can
+   * never lose the ending), the win/loss sting plays and `onGameEnd` raises the
+   * modal (whose copy comes from {@link risingEndStateCopy}).
+   */
+  private finishProgressiveGame(state: RisingState): void {
+    this.transcript?.recordGameEnd(state);
+    this.transcript?.finalize(this.transcript.buildResult(state));
+    this.animator.playGameResult(state.playerVp >= state.adversaryVp ? 'won' : 'lost');
+    this.onGameEnd?.(state);
+  }
+
+  /**
+   * Run one adversary round under `progressiveFaceOff` (AC6 support).
+   *
+   * The adversary plays through the same deterministic policy; when its
+   * placement contests a slot the immediate cascade resolves and presents
+   * exactly like the player's. A draw or discard only settles the round and
+   * re-evaluates the end condition. No grace turn, board resolution, clock
+   * advance or sweep is ever entered.
+   */
+  private startProgressiveAdversaryTurn(): AdversaryRoundResult {
+    const before = this.getState();
+    const state = this.settleProgressivePhase(before);
+    if (state !== before) this.applyState(state);
+    const result = playAdversaryRound(state);
+    if (!result.result.legal) {
+      return result;
+    }
+    if (result.play.adversaryId !== null && result.play.slotIndex !== null) {
+      const cascade = this.resolveProgressiveCascade(
+        result.state,
+        { side: 'adversary', slotIndex: result.play.slotIndex },
+        'adversary-play',
+      );
+      this.applyState(cascade.next);
+      this.recordAdversaryRound(result);
+      this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
+      this.presentProgressiveCascade(result.state, cascade, () => {
+        if (cascade.over) {
+          this.finishProgressiveGame(cascade.next);
+          return;
+        }
+        this.onRoundCompleted?.(cascade.next);
+      });
+      return { ...result, state: cascade.next };
+    }
+    const checked = this.applyProgressiveEndCheck(result.state);
+    this.applyState(checked.state);
+    this.recordAdversaryRound(result);
+    this.animateAdversaryDraw(result);
+    if (checked.over) {
+      this.finishProgressiveGame(checked.state);
+    } else {
+      this.onRoundCompleted?.(checked.state);
+    }
+    return { ...result, state: checked.state };
   }
 
   // ── Undo / redo ──────────────────────────────────────────

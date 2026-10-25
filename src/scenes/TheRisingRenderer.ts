@@ -39,6 +39,8 @@ import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingCo
 import type { RisingState } from '../TheRisingState';
 import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
+import { evaluateProgressiveEndCondition } from '../TheRisingRules';
+import { getProgressionMechanic, type ProgressionMechanic } from '../TheRisingProgression';
 import {
   boardSlotCentres,
   type TheRisingLayout,
@@ -139,6 +141,29 @@ const FALLBACK_ERA_COLOR = 0x8899aa;
 /** Accent colour of an adversary card's era/accent band (a hostile crimson). */
 export const RISING_ADVERSARY_ACCENT = 0x8f3b3b;
 
+/**
+ * Label painted on a slot-0 both-card VP indication
+ * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC1).
+ *
+ * Under the conveyor mechanic the slot-0 winner scores **both** cards — its
+ * own as well as the loser's. The indication says so explicitly so the award
+ * reads as distinct from a normal face-off (which scores only the loser).
+ */
+export const RISING_BOTH_CARD_VP_LABEL = 'BOTH CARDS';
+
+/**
+ * Accent colour of the both-card VP indication (a cool cyan, deliberately
+ * distinct from the gold face-off winner highlight so players can tell the
+ * slot-0 award apart at a glance).
+ */
+export const RISING_BOTH_CARD_VP_COLOUR = 0x7ad7f0;
+
+/**
+ * Label painted on the timeline-shift banner when slot 0 resolves and the
+ * board slides one slot towards the present (AC1).
+ */
+export const RISING_TIMELINE_SHIFT_LABEL = 'Timeline shifts left';
+
 /** Background colour of a spirit card face. */
 export const RISING_SPIRIT_BG = 0x1b2130;
 
@@ -214,6 +239,41 @@ export interface AutoWinIndicationView {
   readonly label: Phaser.GameObjects.Text;
   /** The `+N VP` award badge (`auto-win-vp-badge-<slot>`). */
   readonly vpBadge: Phaser.GameObjects.Text;
+}
+
+/**
+ * The display objects of one painted slot-0 both-card VP indication
+ * (`progressiveFaceOff`, AC1).
+ *
+ * A slot-0 resolution scores the winner for both cards, so the indication is
+ * deliberately distinct from a normal face-off panel: a `BOTH CARDS` caption
+ * plus the winner's `+N VP` award on a cyan backdrop. Every part is named so
+ * tests can locate it via `getByName`.
+ */
+export interface BothCardVpIndicationView {
+  /** The board slot this both-card award belongs to (always slot 0). */
+  readonly slotIndex: number;
+  /** The winning side (the side that scored both cards). */
+  readonly side: BoardSide;
+  /** The container holding the whole indication (named `both-card-vp-indicator-<slot>`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The `BOTH CARDS` caption (`both-card-vp-label-<slot>`). */
+  readonly label: Phaser.GameObjects.Text;
+  /** The `+N VP` award badge (`both-card-vp-badge-<slot>`). */
+  readonly vpBadge: Phaser.GameObjects.Text;
+}
+
+/**
+ * The display objects of the timeline-shift banner (AC1).
+ *
+ * Painted while a slot-0 conveyor shift is presented; cleared with the rest of
+ * the resolution overlays so no display object outlives the beat (AC5).
+ */
+export interface TimelineShiftIndicationView {
+  /** The container holding the banner (named `timeline-shift-indicator`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The banner label (`timeline-shift-label`). */
+  readonly label: Phaser.GameObjects.Text;
 }
 
 /**
@@ -337,6 +397,10 @@ export class TheRisingRenderer {
   private boardSprites: BoardCardSprite[] = [];
   /** Painted per-slot resolution indications, keyed by board slot (AC1). */
   private faceOffIndications = new Map<number, FaceOffIndicationView | AutoWinIndicationView>();
+  /** Slot-0 both-card VP indications (`progressiveFaceOff`, AC1). */
+  private bothCardVpIndications = new Map<number, BothCardVpIndicationView>();
+  /** The live timeline-shift banner, or `null` when no shift is presented. */
+  private timelineShiftIndication: TimelineShiftIndicationView | null = null;
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
@@ -1313,14 +1377,153 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint a visible slot-0 both-card VP indication (`progressiveFaceOff`, AC1).
+   *
+   * A slot-0 resolution scores the winner for **both** cards, so this panel is
+   * deliberately distinct from a normal face-off indication: a cyan backdrop, a
+   * `BOTH CARDS` caption and the winner's own-card `+N VP` award. Presentation
+   * only — it is driven by the rules-computed `ownStrengthVp` / step data and
+   * never mutates state.
+   *
+   * @returns the painted view, or `undefined` when the slot centre is missing.
+   */
+  showBothCardVpIndication(
+    slotIndex: number,
+    side: BoardSide,
+    ownStrengthVp: number,
+  ): BothCardVpIndicationView | undefined {
+    const centre = this.boardSlotPosition(slotIndex);
+    const container = this.scene.add.container(centre.x, centre.y);
+    container.setName(`both-card-vp-indicator-${slotIndex}`);
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('bothCardVp', {
+      won: true,
+      gainedVp: ownStrengthVp,
+      slotIndex,
+      side,
+    });
+
+    const backdrop = this.scene.add.rectangle(
+      0,
+      0,
+      104,
+      46,
+      RISING_BOTH_CARD_VP_COLOUR,
+      0.24,
+    );
+    backdrop.setName(`both-card-vp-backdrop-${slotIndex}`);
+    container.add(backdrop);
+
+    const label = this.scene.add
+      .text(0, -10, RISING_BOTH_CARD_VP_LABEL, {
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: side === 'player' ? '#88ff88' : '#ff8888',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    label.setName(`both-card-vp-label-${slotIndex}`);
+    container.add(label);
+
+    const vpBadge = this.scene.add
+      .text(0, 12, `+${ownStrengthVp} VP`, {
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#7ad7f0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    vpBadge.setName(`both-card-vp-badge-${slotIndex}`);
+    container.add(vpBadge);
+
+    const view: BothCardVpIndicationView = {
+      slotIndex,
+      side,
+      container,
+      label,
+      vpBadge,
+    };
+    this.bothCardVpIndications.set(slotIndex, view);
+    return view;
+  }
+
+  /** The painted slot-0 both-card VP indications, keyed by board slot (AC1). */
+  getBothCardVpIndications(): ReadonlyMap<number, BothCardVpIndicationView> {
+    return this.bothCardVpIndications;
+  }
+
+  /**
+   * Paint the timeline-shift banner for a slot-0 conveyor shift (AC1).
+   *
+   * The cards themselves are slid one slot left by the animator; this banner
+   * names the movement so the lurch reads even if a card's travel is hard to
+   * follow. A second call while a banner is live replaces it (never stacks).
+   */
+  showTimelineShiftIndication(): TimelineShiftIndicationView {
+    this.clearTimelineShiftIndication();
+    const centre = this.boardSlotPosition(0);
+    const container = this.scene.add.container(centre.x, centre.y - 96);
+    container.setName('timeline-shift-indicator');
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('timelineShift', { shifted: true });
+
+    const backdrop = this.scene.add.rectangle(
+      0,
+      0,
+      152,
+      26,
+      RISING_FACE_OFF_BACKDROP_COLOR,
+      0.88,
+    );
+    backdrop.setName('timeline-shift-backdrop');
+    container.add(backdrop);
+
+    const label = this.scene.add
+      .text(0, 0, RISING_TIMELINE_SHIFT_LABEL, {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#7ad7f0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    label.setName('timeline-shift-label');
+    container.add(label);
+
+    const view: TimelineShiftIndicationView = { container, label };
+    this.timelineShiftIndication = view;
+    return view;
+  }
+
+  /** The live timeline-shift banner, or `null` (AC1). */
+  getTimelineShiftIndication(): TimelineShiftIndicationView | null {
+    return this.timelineShiftIndication;
+  }
+
+  /** Remove the timeline-shift banner, if one is painted. */
+  clearTimelineShiftIndication(): void {
+    if (!this.timelineShiftIndication) return;
+    this.timelineShiftIndication.container.destroy(true);
+    this.timelineShiftIndication = null;
+  }
+
+  /**
    * Remove every painted resolution indication (AC5: no lingering sprites once
    * the resolution presentation settles).
+   *
+   * Covers the end-of-round face-off / auto-win panels **and** the
+   * `progressiveFaceOff` both-card and timeline-shift overlays, so a single
+   * clear settles any resolution presentation.
    */
   clearFaceOffIndications(): void {
     for (const view of this.faceOffIndications.values()) {
       view.container.destroy(true);
     }
     this.faceOffIndications.clear();
+    for (const view of this.bothCardVpIndications.values()) {
+      view.container.destroy(true);
+    }
+    this.bothCardVpIndications.clear();
+    this.clearTimelineShiftIndication();
   }
 
   /** The painted resolution indications, keyed by board slot. */
@@ -1375,6 +1578,7 @@ export class TheRisingRenderer {
 
   /** Destroy every display object owned by the renderer. */
   destroy(): void {
+    this.clearFaceOffIndications();
     this.clearBoard();
     this.drawDeckPile.destroy();
     this.adversaryDeckPile.destroy();
@@ -1386,4 +1590,35 @@ export class TheRisingRenderer {
     this.clockText.destroy();
     this.adversaryVpText.destroy();
   }
+}
+
+/**
+ * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
+ *
+ * The two progression mechanics end differently, so the modal's detail line
+ * must say which end happened: under `latestDeath` the Rising clock reaches its
+ * final year, while under `progressiveFaceOff` a side occupies the last
+ * (rightmost) slot and the opponent can neither draw nor play. The copy is a
+ * pure function of the settled state and the mechanic — presentation only, it
+ * reads the pure end-condition evaluation rather than recomputing any rule.
+ *
+ * @param state    - the settled (game-over) state.
+ * @param mechanic - the progression mechanic to word the copy for (defaults to
+ *                   the single resolved runtime flag).
+ */
+export function risingEndStateCopy(
+  state: RisingState,
+  mechanic: ProgressionMechanic = getProgressionMechanic(),
+): string {
+  if (mechanic !== 'progressiveFaceOff') {
+    return `The Rising reaches ${state.clock}.`;
+  }
+  const evaluation = evaluateProgressiveEndCondition(state);
+  if (evaluation.occupyingSide === 'player') {
+    return 'Your timeline holds the last slot — the adversary could neither draw nor play.';
+  }
+  if (evaluation.occupyingSide === 'adversary') {
+    return 'The adversary holds the last slot — you could neither draw nor play.';
+  }
+  return 'The timeline reaches the present.';
 }

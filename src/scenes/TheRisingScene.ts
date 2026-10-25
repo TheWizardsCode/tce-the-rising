@@ -45,6 +45,7 @@ import {
   TheRisingRenderer,
   RISING_CARD_H,
   RISING_CARD_W,
+  risingEndStateCopy,
 } from './TheRisingRenderer';
 import { TheRisingAnimator } from './TheRisingAnimator';
 import {
@@ -483,7 +484,7 @@ export class TheRisingScene extends CardGameScene {
       .setOrigin(0.5, 0.5);
     container.add(title);
     const detail = this.add
-      .text(0, 20, `The Rising reaches ${state.clock}.`, {
+      .text(0, 20, risingEndStateCopy(state), {
         fontSize: '18px',
         color: '#e8e2d0',
         fontFamily: FONT_FAMILY,

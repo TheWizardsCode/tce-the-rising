@@ -1248,6 +1248,11 @@ export interface ImmediateFaceOffStep {
   /** Whether the slot-0 both-card scoring rule applied (the winner scored its
    * own card's strength as well). */
   readonly bothCardVp: boolean;
+  /** Victory points the winner gained for **its own** card on a slot-0
+   * both-card resolution (`0` on every non-slot-0 step). Exposed so the
+   * transcript and the renderer can present the both-card award without
+   * re-deriving the scoring rule. */
+  readonly ownStrengthVp: number;
   /** Every card id removed from the board this step (both slot-0 cards on a
    * slot-0 resolution, the losing card otherwise). */
   readonly removedCardIds: readonly string[];
@@ -1359,6 +1364,7 @@ function resolveImmediateSlot(
       playerVp,
       adversaryVp,
       bothCardVp: shiftTimeline,
+      ownStrengthVp: shiftTimeline ? ownStrengthVp : 0,
       removedCardIds,
       shifted: shiftTimeline,
     },

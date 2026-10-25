@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
 import {
   evaluateVpOutcome,
@@ -47,6 +47,22 @@ import {
   RISING_ADVERSARY_BG,
   RISING_BOARD_CARD_OFFSET,
 } from '../../src/scenes/TheRisingRenderer';
+
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+// This suite is the `latestDeath` regression gate: the shipped mechanic
+// defaults to `progressiveFaceOff`, so pin every controller-driven test here
+// to the legacy cadence it was written against (RISE-0MVM8CS9S004ADDS). The
+// progressive loop has its own dedicated suite.
+beforeEach(() => {
+  setProgressionMechanicOverride('latestDeath');
+});
+afterEach(() => {
+  resetProgressionMechanicOverride();
+});
 
 // Three real spirits, all in the Norman-Lordship chapter, in canonical deck
 // order so draws are deterministic.

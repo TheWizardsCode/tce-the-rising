@@ -58,10 +58,19 @@ import {
   RISING_FLIP_DURATION,
   RISING_DEAL_FLIP_MS,
   TheRisingAnimator,
+  RISING_CASCADE_HOLD,
+  RISING_CASCADE_STEP_INTERVAL,
   attackBeatOffset,
+  cascadeReleaseOffset,
+  cascadeShiftOffset,
+  cascadeStepOffset,
   pairBeatFits,
   splitBeatOffset,
 } from '../../src/scenes/TheRisingAnimator';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
 
@@ -1044,5 +1053,184 @@ describe('split and dissolve beat (AC3)', () => {
       );
       expect(attackBeatOffset(slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(revealOffset);
     }
+  });
+});
+
+// ── progressiveFaceOff cascade (RISE-0MVM8CS9S004ADDS AC2) ─────────────
+//
+// Under the conveyor mechanic a placement can resolve several face-offs in
+// one action. Each step is presented through the existing fight beat and the
+// existing per-slot cadence — never as a jump-cut — and the timeline shift
+// slides the surviving cards one slot left. Under `latestDeath` both entry
+// points are no-ops that still complete, so a caller can use them
+// unconditionally without stalling its sequencing.
+
+describe('progressiveFaceOff cascade presentation (AC2)', () => {
+  beforeEach(() => {
+    mocks.popTextOrIcon.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('paces each cascade step through the existing per-slot cadence and releases after the shift', () => {
+    // The step cadence reuses the end-of-round per-slot interval, so a
+    // multi-step cascade cannot drift onto a new timeline.
+    expect(RISING_CASCADE_STEP_INTERVAL).toBe(RISING_END_ROUND_SLOT_REVEAL_INTERVAL);
+    expect(cascadeStepOffset(0)).toBe(0);
+    expect(cascadeStepOffset(1)).toBe(RISING_CASCADE_STEP_INTERVAL);
+    expect(cascadeStepOffset(3)).toBe(3 * RISING_CASCADE_STEP_INTERVAL);
+
+    // The shift slide starts after the last step's beat, and the gate releases
+    // after the slide has landed plus the read hold.
+    expect(cascadeShiftOffset(1)).toBe(RISING_CASCADE_STEP_INTERVAL);
+    expect(cascadeShiftOffset(2)).toBe(2 * RISING_CASCADE_STEP_INTERVAL);
+    expect(cascadeReleaseOffset(2)).toBe(
+      cascadeShiftOffset(2) + RISING_ANIM_DURATION + RISING_CASCADE_HOLD,
+    );
+    expect(cascadeReleaseOffset(0)).toBe(
+      cascadeShiftOffset(1) + RISING_ANIM_DURATION + RISING_CASCADE_HOLD,
+    );
+  });
+
+  it('plays a cascade step as a fight beat and pops the slot-0 both-card award', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    const attacker = { x: 200, y: 360 };
+
+    animator.playCascadeStep({
+      stepIndex: 0,
+      attacker: attacker as never,
+      target: { x: 200, y: 230 },
+      winnerSide: 'player',
+      bothCardVp: 3,
+      vpAt: { x: 40, y: 500 },
+      onComplete,
+    });
+
+    // The step reuses the existing lunge beat (one tween toward the loser)...
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const lunge = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
+    expect(lunge).toMatchObject({ duration: RISING_ATTACK_LUNGE_DURATION });
+    // ...and the both-card own-strength award pops for the winning side.
+    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
+    const pop = mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>;
+    expect(pop.label).toBe('Player +3 VP');
+    expect(pop.x).toBe(40);
+    expect(pop.y).toBe(500);
+  });
+
+  it('presents only the both-card award for a slot-0 winner with no surviving sprite', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+
+    // A slot-0 winner leaves the board with the shift, so the controller has
+    // no attacker sprite to lunge; the award must still present and complete.
+    animator.playCascadeStep({
+      stepIndex: 1,
+      winnerSide: 'adversary',
+      bothCardVp: 2,
+      vpAt: { x: 40, y: 500 },
+      onComplete,
+    });
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
+    expect((mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>).label)
+      .toBe('Adversary +2 VP');
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a no-op under latestDeath but still completes the beat', () => {
+    setProgressionMechanicOverride('latestDeath');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+
+    animator.playCascadeStep({
+      stepIndex: 0,
+      attacker: { x: 0, y: 0 } as never,
+      target: { x: 1, y: 1 },
+      winnerSide: 'player',
+      bothCardVp: 4,
+      onComplete,
+    });
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('slides every surviving card one slot left after a shift', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const first = { x: 100, y: 300 };
+    const second = { x: 200, y: 300 };
+
+    animator.shiftTimelineCards(
+      [
+        { target: first as never, from: { x: 0, y: 300 }, to: { x: 100, y: 300 } },
+        { target: second as never, from: { x: 100, y: 300 }, to: { x: 200, y: 300 } },
+      ],
+      onComplete,
+    );
+
+    // Each card is placed at its pre-shift resting spot and tweened to its
+    // post-shift spot over the existing placement duration.
+    expect(first).toMatchObject({ x: 0, y: 300 });
+    expect(second).toMatchObject({ x: 100, y: 300 });
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const move = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(move).toMatchObject({ x: 100, y: 300, duration: RISING_ANIM_DURATION });
+    // The completion fires once every card has landed.
+    [...scene.tweens.add.mock.calls].forEach(([options]) => {
+      (options as { onComplete?: () => void }).onComplete?.();
+    });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps the shift under reduced motion with no travel (AC5)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const card = { x: 0, y: 0 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 10, y: 20 }, to: { x: 30, y: 40 } }],
+      onComplete,
+    );
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(card).toMatchObject({ x: 30, y: 40 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a no-op under latestDeath for the shift too', () => {
+    setProgressionMechanicOverride('latestDeath');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const card = { x: 5, y: 5 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 0, y: 0 }, to: { x: 10, y: 10 } }],
+      onComplete,
+    );
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(card).toMatchObject({ x: 5, y: 5 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

@@ -22,6 +22,8 @@ import { dealCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
 import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
 import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH } from './TheRisingConstants';
+import type { BoardSide } from '../TheRisingOrdering';
+import { getProgressionMechanic } from '../TheRisingProgression';
 
 /** Duration (ms) of the deal/place animations. */
 export const RISING_ANIM_DURATION = 380;
@@ -262,6 +264,60 @@ export function splitBeatOffset(slotIndex: number): number {
 /** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
 export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 800;
 
+// ── progressiveFaceOff cascade (RISE-0MVM8CS9S004ADDS, AC2) ──
+//
+// Under `progressiveFaceOff` every contested slot resolves the moment it
+// forms, and a slot-0 resolution clears both cards and shifts the timeline —
+// possibly cascading. Each cascade step is sequenced through the **existing**
+// per-slot cadence the gated end-of-round reveal already owns
+// (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a multi-step cascade plays
+// out beat by beat instead of as a single jump-cut, and the sequence total is
+// a derived constant browser and unit tests can await. Under `latestDeath`
+// {@link TheRisingAnimator.playCascadeStep} and
+// {@link TheRisingAnimator.shiftTimelineCards} are no-ops (they still invoke
+// their completion callbacks so a caller that skips animation never drops a
+// transcript event).
+
+/** Interval (ms) between successive cascade step presentations. */
+export const RISING_CASCADE_STEP_INTERVAL = RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
+
+/** Hold (ms) after the last cascade step's shift before the gate releases. */
+export const RISING_CASCADE_HOLD = RISING_END_ROUND_REVEAL_HOLD;
+
+/**
+ * Offset (ms) from the cascade commit to `stepIndex`'s presentation beat.
+ *
+ * The first step is presented immediately (the placement already landed);
+ * each following step waits one per-slot interval so the cascade reads as
+ * successive beats.
+ */
+export function cascadeStepOffset(stepIndex: number): number {
+  return Math.max(0, stepIndex) * RISING_CASCADE_STEP_INTERVAL;
+}
+
+/** Offset (ms) from the cascade commit to the timeline shift slide. */
+export function cascadeShiftOffset(stepCount: number): number {
+  return cascadeStepOffset(Math.max(1, stepCount));
+}
+
+/** Total (ms) of a cascade presentation — the controller's gate-release offset. */
+export function cascadeReleaseOffset(stepCount: number): number {
+  return (
+    cascadeShiftOffset(stepCount)
+    + RISING_ANIM_DURATION
+    + RISING_CASCADE_HOLD
+  );
+}
+
+/**
+ * Reduced-motion cascade total (ms).
+ *
+ * Every beat snaps instantly — no travel and no inter-beat pause — so, like
+ * the end-of-round sequence, the visual total collapses to zero while the SFX
+ * and completion callbacks still fire in order (AC5).
+ */
+export const RISING_CASCADE_REDUCED_MS = 0;
+
 /** Hold (ms) after the clock/VP pops before the gated continuations release. */
 export const RISING_END_ROUND_TOTALS_HOLD = 800;
 
@@ -413,6 +469,49 @@ export interface AttackCardOptions {
   readonly target: { x: number; y: number };
   /** Called once the winner is back at rest and the stroke is destroyed. */
   readonly onComplete?: () => void;
+}
+
+/**
+ * One cascade step's presentation (RISE-0MVM8CS9S004ADDS AC2).
+ *
+ * A step is the winning card's attack beat plus, on a slot-0 both-card
+ * resolution, the winner's own-card VP pop. The timeline shift itself is
+ * presented by {@link TheRisingAnimator.shiftTimelineCards} after the last
+ * step so the whole timeline lurches left once, as a unit (not per step).
+ */
+export interface CascadeStepOptions {
+  /** 0-based index of the step in the cascade (for the beat cadence). */
+  readonly stepIndex: number;
+  /**
+   * The winning card that lunges and slashes, when it still has a live board
+   * sprite. A slot-0 winner leaves the board with the shift, so the attack
+   * travel is skipped for it and only the VP award presents.
+   */
+  readonly attacker?: RisingCardTarget;
+  /** The losing card's centre (the strike point), when available. */
+  readonly target?: { x: number; y: number };
+  /** The winning side (colours the both-card VP pop). */
+  readonly winnerSide: BoardSide;
+  /**
+   * The extra victory points the winner scored for its **own** card (the
+   * slot-0 both-card rule); `0` on a non-slot-0 step, which suppresses the
+   * pop.
+   */
+  readonly bothCardVp: number;
+  /** Where the both-card `+N VP` pop appears (defaults to no pop when absent). */
+  readonly vpAt?: { x: number; y: number };
+  /** Called once the step's beat completes (or immediately under reduced motion). */
+  readonly onComplete?: () => void;
+}
+
+/** One surviving card's slide after a slot-0 conveyor shift. */
+export interface TimelineShiftCardMove {
+  /** The card display object to slide. */
+  readonly target: RisingCardTarget;
+  /** The card's pre-shift resting position. */
+  readonly from: { x: number; y: number };
+  /** The card's post-shift resting position. */
+  readonly to: { x: number; y: number };
 }
 
 /**
@@ -851,6 +950,89 @@ export class TheRisingAnimator {
         });
       },
     });
+  }
+
+  /**
+   * Present one step of a `progressiveFaceOff` cascade (AC2).
+   *
+   * Reuses the existing fight beat ({@link TheRisingAnimator.attackCard}) so a
+   * cascade step reads exactly like an end-of-round pair and — on a slot-0
+   * both-card resolution — pops the winner's own-card VP alongside it. The
+   * controller schedules one call per step at {@link cascadeStepOffset}, so a
+   * multi-step cascade plays out beat by beat instead of as a jump-cut.
+   *
+   * **No-op under `latestDeath`** (AC2): the progression mechanic is read from
+   * the single resolver, and nothing is tweened. The completion callback is
+   * still invoked so a caller never stalls its own sequencing. Under reduced
+   * motion the beat snaps and the impact SFX still plays (the outcome is
+   * audible, only travel is skipped — the existing reduced-motion contract).
+   */
+  playCascadeStep(options: CascadeStepOptions): void {
+    if (getProgressionMechanic() !== 'progressiveFaceOff') {
+      options.onComplete?.();
+      return;
+    }
+    if (options.bothCardVp > 0) {
+      this.popVp(options.bothCardVp, options.winnerSide, options.vpAt);
+    }
+    if (!options.attacker || !options.target) {
+      // A slot-0 winner leaves the board with the shift, so there is no card
+      // left to lunge: the both-card indication and VP award carry the step.
+      options.onComplete?.();
+      return;
+    }
+    this.attackCard({
+      attacker: options.attacker,
+      target: options.target,
+      ...(options.onComplete ? { onComplete: options.onComplete } : {}),
+    });
+  }
+
+  /**
+   * Slide every surviving board card one slot towards the present after a
+   * slot-0 conveyor shift (AC1/AC2).
+   *
+   * The caller captures each card's pre-shift and post-shift resting positions
+   * (the renderer repaints the shifted board before this runs), so the move is
+   * presentation only: the card is placed back at {@link TimelineShiftCardMove.from}
+   * and tweened to {@link TimelineShiftCardMove.to} over the existing placement
+   * duration. Under reduced motion every card snaps to its destination with no
+   * travel. No-op under `latestDeath`; the completion callback still fires.
+   */
+  shiftTimelineCards(
+    moves: readonly TimelineShiftCardMove[],
+    onComplete?: () => void,
+  ): void {
+    if (getProgressionMechanic() !== 'progressiveFaceOff' || moves.length === 0) {
+      onComplete?.();
+      return;
+    }
+    if (this.reducedMotion) {
+      for (const move of moves) {
+        move.target.x = move.to.x;
+        move.target.y = move.to.y;
+      }
+      onComplete?.();
+      return;
+    }
+    let remaining = moves.length;
+    for (const move of moves) {
+      move.target.x = move.from.x;
+      move.target.y = move.from.y;
+      this.scene.tweens.add({
+        targets: move.target as unknown as object,
+        x: move.to.x,
+        y: move.to.y,
+        duration: RISING_ANIM_DURATION,
+        ease: 'Sine.inOut',
+        onComplete: () => {
+          remaining -= 1;
+          if (remaining === 0) {
+            onComplete?.();
+          }
+        },
+      });
+    }
   }
 
   /**
