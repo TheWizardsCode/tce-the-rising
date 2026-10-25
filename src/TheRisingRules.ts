@@ -51,6 +51,7 @@ import {
   isValidSlotIndex,
   transition,
   type BoardSlot,
+  type FaceOffDirection,
   type RisingState,
   type SpiritPlacement,
 } from './TheRisingState';
@@ -1313,7 +1314,16 @@ function resolveImmediateSlot(
   const adversaryVp =
     faceOff.adversaryVp + (faceOff.winner === 'adversary' ? ownStrengthVp : 0);
 
-  const survivors = board.cards.filter((card) => !removed.has(card.cardId));
+  const survivors = board.cards.filter((card) => {
+    // Side-scoped removal (RISE-0MVNABLJG000FLRQ): a `spiritId` only clears
+    // player-side cards, an `adversaryId` only adversary-side cards. The two
+    // namespaces share ids (`james-butler-ormond` is both), so filtering on
+    // the raw id could wipe the other side's same-named card elsewhere.
+    if (card.side === 'player') {
+      return !(removed.has(faceOff.playerId) && card.cardId === faceOff.playerId);
+    }
+    return !(removed.has(faceOff.adversaryId) && card.cardId === faceOff.adversaryId);
+  });
   const next: LoopBoard = {
     cards: shiftTimeline
       ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - 1 }))
@@ -1424,6 +1434,84 @@ export function resolveImmediateFaceOffs(
     cascadeSteps,
     cascadeTerminated: !isContestedSlot(current, 0),
   };
+}
+
+/**
+ * The outcome of folding a decided immediate resolution into a state.
+ *
+ * `applied` is the number of per-step records folded into the state (an
+ * unsigned integer); `rejected` is `null` when every step folded and otherwise
+ * the first step the state machine refused. A fold is **all-or-nothing**: when
+ * a step is rejected the input state is returned untouched, so a caller can
+ * never leave the board half-resolved (the exact failure mode that made
+ * removed cards come back — RISE-0MVNABLJG000FLRQ).
+ */
+export interface ImmediateResolutionFold {
+  /** The folded state (the input state itself when nothing was applied). */
+  readonly state: RisingState;
+  /** How many steps the state machine accepted (`0` when none could fold). */
+  readonly applied: number;
+  /** The first rejected step's structured reason, or `null` when all folded. */
+  readonly rejected: {
+    readonly index: number;
+    readonly reason: string;
+  } | null;
+}
+
+/**
+ * Fold a decided immediate resolution into the state, one event per step.
+ *
+ * This is the **single composition** of the two halves of the immediate
+ * cadence: the pure rules resolution ({@link resolveImmediateFaceOffs}) decides
+ * the ordered steps from a `LoopBoard`, and the state machine's additive
+ * `resolve-slot` / `shift-timeline` events apply them to a `RisingState`
+ * (removals, VP and the slot-0 left shift). A caller drives the game with one
+ * call instead of replaying the step records by hand, so the fold cannot
+ * silently drop a step or leave a removed card on the board — the state is
+ * either fully resolved or untouched (RISE-0MVNABLJG000FLRQ).
+ *
+ * The state's phase is deliberately left unchanged: the cadence is an event
+ * inside an existing phase, and normalising the legacy round phases is the
+ * caller's (turn-controller) concern.
+ */
+export function foldImmediateResolution(
+  state: RisingState,
+  resolution: ImmediateFaceOffResolution,
+  direction: FaceOffDirection,
+): ImmediateResolutionFold {
+  let next = state;
+  let applied = 0;
+
+  for (const [index, step] of resolution.steps.entries()) {
+    const resolved = transition(next, {
+      type: 'resolve-slot',
+      direction,
+      resolution: step,
+    });
+    if (!resolved.result.legal) {
+      return {
+        state,
+        applied,
+        rejected: { index, reason: resolved.result.reason ?? 'rejected' },
+      };
+    }
+    next = resolved.state;
+    applied += 1;
+
+    if (step.shifted) {
+      const shifted = transition(next, { type: 'shift-timeline' });
+      if (!shifted.result.legal) {
+        return {
+          state,
+          applied,
+          rejected: { index, reason: shifted.result.reason ?? 'rejected' },
+        };
+      }
+      next = shifted.state;
+    }
+  }
+
+  return { state: next, applied, rejected: null };
 }
 
 // ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────

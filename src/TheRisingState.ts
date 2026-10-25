@@ -988,12 +988,28 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           `An immediate face-off removes exactly the losing card "${expectedLoserId}".`,
         );
       }
+      // The removal is **side-scoped**: a `spiritId` clears player slots and an
+      // `adversaryId` clears adversary slots. The two namespaces share ids —
+      // `james-butler-ormond` is both a spirit and an adversary — so a removal
+      // keyed on the raw id would also wipe the other side's same-named card
+      // on an unrelated slot (RISE-0MVNABLJG000FLRQ).
+      const playerSideRemoved = removed.has(resolution.playerId);
+      const adversarySideRemoved = removed.has(resolution.adversaryId);
       return accept({
         ...state,
         board: state.board.map((slot) => ({
-          player: slot.player && removed.has(slot.player.spiritId) ? null : slot.player,
+          player:
+            slot.player &&
+            playerSideRemoved &&
+            slot.player.spiritId === resolution.playerId
+              ? null
+              : slot.player,
           adversary:
-            slot.adversary && removed.has(slot.adversary.adversaryId) ? null : slot.adversary,
+            slot.adversary &&
+            adversarySideRemoved &&
+            slot.adversary.adversaryId === resolution.adversaryId
+              ? null
+              : slot.adversary,
         })),
         playerVp: state.playerVp + resolution.playerVp,
         adversaryVp: state.adversaryVp + resolution.adversaryVp,
