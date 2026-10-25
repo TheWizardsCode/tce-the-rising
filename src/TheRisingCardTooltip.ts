@@ -106,12 +106,26 @@ export function breakTooltipToken(token: string, maxChars: number): readonly str
 }
 
 /**
+ * The longest break-aligned head of `token` that fits in `room` characters.
+ *
+ * Returns `''` when the first `room` characters hold no break character — a
+ * partial path segment is never stranded at the end of a line.
+ */
+function breakAlignedHead(token: string, room: number): string {
+  if (room <= 0) return '';
+  if (token.length <= room) return token;
+  const cut = lastBreakIndex(token, room);
+  return cut > 0 ? token.slice(0, cut) : '';
+}
+
+/**
  * Wrap plain text to the tooltip's width budget, returning the produced lines.
  *
  * Explicit `\n` boundaries are preserved as paragraph breaks; runs of
  * whitespace collapse; a token longer than one line breaks at URL characters
- * (see {@link breakTooltipToken}). No returned line exceeds the character
- * budget implied by the width.
+ * (see {@link breakTooltipToken}), filling what is left of the current line
+ * first so a label such as `Portrait URL:` is never left on a line of its own.
+ * No returned line exceeds the character budget implied by the width.
  */
 export function wrapTooltipText(
   text: string,
@@ -122,22 +136,41 @@ export function wrapTooltipText(
   for (const paragraph of text.split('\n')) {
     const words = paragraph.split(/\s+/).filter((word) => word.length > 0);
     let current = '';
-    for (const word of words) {
-      const segments = breakTooltipToken(word, maxChars);
-      segments.forEach((segment, index) => {
-        const needsSpace = current.length > 0 && index === 0;
-        if (needsSpace && current.length + 1 + segment.length <= maxChars) {
-          current += ` ${segment}`;
-        } else if (!needsSpace && current.length + segment.length <= maxChars) {
-          current += segment;
-        } else if (current.length > 0) {
-          lines.push(current);
-          current = segment;
-        } else {
-          current = segment;
+
+    const placeWord = (word: string): void => {
+      // Case 1: the word fits on the current line.
+      if (current.length > 0 && current.length + 1 + word.length <= maxChars) {
+        current += ` ${word}`;
+        return;
+      }
+      // Case 2: the word fits a line of its own.
+      if (word.length <= maxChars) {
+        if (current.length > 0) lines.push(current);
+        current = word;
+        return;
+      }
+      // Case 3: the word is longer than a whole line — break it at URL
+      // characters, but spend what is left of the current line first.
+      let rest = word;
+      if (current.length > 0) {
+        const head = breakAlignedHead(rest, maxChars - current.length - 1);
+        if (head.length > 0) {
+          current += ` ${head}`;
+          rest = rest.slice(head.length);
         }
-      });
-    }
+        lines.push(current);
+        current = '';
+      }
+      while (rest.length > maxChars) {
+        const cut = lastBreakIndex(rest, maxChars);
+        const splitAt = cut > 0 ? cut : maxChars;
+        lines.push(rest.slice(0, splitAt));
+        rest = rest.slice(splitAt);
+      }
+      current = rest;
+    };
+
+    for (const word of words) placeWord(word);
     if (current.length > 0) lines.push(current);
   }
   return lines;
@@ -211,7 +244,9 @@ export function cardTooltipLines(
     `Strength: ${source.strength}`,
     source.summary,
   ];
-  if (extraLines.length > 0) lines.push(...extraLines);
+  // A blank separator keeps an appended block (the portrait attribution) from
+  // reading as part of the description.
+  if (extraLines.length > 0) lines.push('', ...extraLines);
   return lines;
 }
 

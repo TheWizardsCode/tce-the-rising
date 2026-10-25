@@ -30,6 +30,14 @@ without cropping or distortion. The current deck holds 66 spirits and
   `npm run prepare:portraits` (`src/TheRisingEmblem.ts`), so they are
   reproducible and free of third-party licensing risk.
 
+**This credit is shown in-game.** Hovering (or pressing and holding, on touch)
+any spirit or adversary card opens the card tooltip, whose last block is the
+disposition below for that card — `Source:`, `Author:`, `Licence:` and
+`Portrait URL:` — derived at runtime from `src/data/portraits.json`
+(`src/TheRisingAttribution.ts`). Emblem cards show their explicit in-house CC0
+credit there too. Because the game reads the manifest directly, the table below
+and the in-game credit cannot drift: re-sourcing a portrait updates both.
+
 | Card id | Side | Kind | Asset | Source | Author | Licence |
 |---------|------|------|-------|--------|--------|---------|
 | `diarmait-mac-murchada` | spirit | portrait | `spirit-diarmait-mac-murchada.png` | Wikimedia Commons (after Richard Caton Woodville Jr.) | Richard Caton Woodville Jr. | Public domain |

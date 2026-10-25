@@ -66,7 +66,8 @@ import {
   toCardRelative,
   type StrengthValue,
 } from './TheRisingCardFace';
-import { portraitTextureKey } from '../TheRisingPortraits';
+import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
+import { portraitAttribution } from '../TheRisingAttribution';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
@@ -947,16 +948,22 @@ export class TheRisingRenderer {
    *
    * The description vacated the face (RISE-0MVN2CN56000P3BO) and is shown
    * here next to every other fact about the card: name, dates, era, strength.
+   * The portrait's **attribution block** is appended from the manifest
+   * (RISE-0MVN32I6U009KUQU), so the credit a player reads is always the record
+   * in `src/data/portraits.json` — re-sourcing a portrait needs no code change.
    * The composition is renderer-free ({@link cardTooltipContent}) so its
    * wrapping is unit-tested without Phaser; this method only resolves the era
-   * title and feeds it in.
+   * title and the manifest entry and feeds them in.
    */
   private cardTooltipText(card: Spirit | Adversary): string {
     const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
+    const side: PortraitSide = 'testimonies' in card ? 'spirit' : 'adversary';
+    const attribution = portraitAttribution(card.id, side);
     return cardTooltipContent(
       'testimonies' in card
         ? spiritTooltipSource(card, eraTitle)
         : adversaryTooltipSource(card, eraTitle),
+      attribution?.lines ?? [],
     );
   }
 

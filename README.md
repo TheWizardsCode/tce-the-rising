@@ -324,7 +324,11 @@ game-specific notes:
   no suitable public-domain likeness exists. The artwork is displayed
   fit-inside the portrait region without cropping or distortion, and each
   asset's source, author and licence is recorded in
-  [`public/assets/CREDITS.md`](public/assets/CREDITS.md). The shared card back
+  [`public/assets/CREDITS.md`](public/assets/CREDITS.md) **and shown in the
+  game**: every card tooltip ends with that card's `Source:`, `Author:`,
+  `Licence:` and `Portrait URL:` lines, derived at runtime from the manifest by
+  `src/TheRisingAttribution.ts` (emblem cards show their in-house CC0 credit
+  there too). The shared card back
   is preloaded during the scene's `preload()` through the core library's shared
   card-asset helper (`preloadCardAssets`, at the rising card size) and still
   governs the animated draw overlay and the face-down adversary hand; the

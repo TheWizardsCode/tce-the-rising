@@ -55,6 +55,7 @@ import {
 } from '../../src/scenes/TheRisingAnimator';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import { CARD_DATES_FONT_SIZE } from '../../src/scenes/TheRisingCardFace';
+import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
 import {
   RISING_BOARD_CARD_OFFSET,
   RISING_BOTH_CARD_VP_LABEL,
@@ -3289,6 +3290,51 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     face.emit('pointerout');
     expect(node!.style.display).toBe('none');
     expect(document.querySelectorAll('body > div').length).toBeGreaterThan(0);
+  });
+
+  it('AC1/AC2/AC4 — the tooltip carries the manifest-derived attribution for a sourced portrait and an emblem', async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    /** Put one card in the player's hand, hover it and return the tooltip text. */
+    function tooltipTextForCard(cardId: string): string {
+      const state: RisingState = { ...scene.risingState, hand: [cardId] };
+      scene.risingState = state;
+      renderer.setState(state);
+      renderer.refreshAll();
+
+      const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+      face.emit('pointerover', { worldX: 100, worldY: 100 });
+      const node = tooltipNode();
+      expect(node).toBeTruthy();
+      expect(node!.style.display).toBe('block');
+      const text = flatten(node!.textContent);
+      face.emit('pointerout');
+      expect(node!.style.display).toBe('none');
+      return text;
+    }
+
+    // An in-house emblem card: the explicit CC0 credit is never blank.
+    const emblemEntry = PORTRAIT_MANIFEST.entries.find(
+      (entry) => entry.kind === 'emblem' && entry.side === 'spirit',
+    )!;
+    const emblemText = tooltipTextForCard(emblemEntry.cardId);
+    expect(emblemText).toContain(`Source: ${emblemEntry.source}`);
+    expect(emblemText).toContain(`Author: ${emblemEntry.author}`);
+    expect(emblemText).toContain(`Licence: ${emblemEntry.licence}`);
+
+    // A sourced portrait: every credit value matches its manifest entry, and
+    // the complete sourceUrl reaches the player (rendered as text, never
+    // dropped — the DOM overlay is non-interactive).
+    const portraitEntry = PORTRAIT_MANIFEST.entries.find(
+      (entry) => entry.kind === 'portrait' && entry.side === 'spirit',
+    )!;
+    const portraitText = tooltipTextForCard(portraitEntry.cardId);
+    expect(portraitText).toContain(`Source: ${flatten(portraitEntry.source)}`);
+    expect(portraitText).toContain(`Author: ${flatten(portraitEntry.author)}`);
+    expect(portraitText).toContain(`Licence: ${flatten(portraitEntry.licence)}`);
+    expect(portraitText.replace(/\s+/g, '')).toContain(portraitEntry.sourceUrl);
   });
 
   it('AC3 — the Settings "Tooltips" toggle suppresses the card tooltip', async () => {
