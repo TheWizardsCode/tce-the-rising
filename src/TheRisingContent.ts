@@ -18,6 +18,15 @@
  * - {@link selectSpirits} performs the seeded, reproducible subset draw used
  *   by demo and headless runs.
  *
+ * **Birth-year semantics.** Every dated figure carries a {@link DateRange}
+ * whose `from` is the birth year — the documented year of birth, or an
+ * estimate flagged by `birthEstimated` and shown circa-marked in the label —
+ * and whose `to` is the death year. {@link adultWindow} and
+ * {@link lifetimesOverlap} derive the adult window
+ * `birth + 18` → `min(birth + 70, death)` (boundary years inclusive) that the
+ * symmetric coexistence gate in the rules and state layers consumes
+ * (RISE-0MVLFQGU7002K8KY).
+ *
  * @module TheRisingContent
  */
 

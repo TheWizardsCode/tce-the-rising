@@ -496,6 +496,62 @@ describe('TheRisingScene smoke', () => {
     }
   });
 
+  /**
+   * RISE-0MVLKANYR001KJF8 AC1 — estimated birth years render circa-marked on
+   * both card faces. Finghin Mac Carthaigh (spirit) and John FitzGerald
+   * (adversary) both carry the estimated-birth label `c. 1211–1261`; the face
+   * prints the figure's `dateRange.label` verbatim, so the circa marker the
+   * content carries is exactly what the player sees on either side of a slot.
+   */
+  it('renders the circa-marked date label on both a spirit face and an adversary face', async () => {
+    const scene = await bootScene();
+
+    const spiritId = 'finghin-mac-carthaigh';
+    const adversaryId = 'john-fitzgerald-desmond';
+    const spirit = ROSTER.spirits.find((figure) => figure.id === spiritId);
+    const adversary = ADVERSARIES.find((figure) => figure.id === adversaryId);
+    expect(spirit?.dateRange.label).toBe('c. 1211–1261');
+    expect(adversary?.dateRange.label).toBe('c. 1211–1261');
+
+    const state: RisingState = {
+      ...createInitialState({ seed: 'smoke-circa-dates' }),
+      hand: [spiritId],
+      board: Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
+        player: null,
+        adversary: index === 0 ? { adversaryId, eraId: adversary!.eraId } : null,
+      })),
+    };
+    scene.risingState = state;
+    scene.boardRenderer.setState(state);
+    scene.boardRenderer.refreshAll();
+
+    // The spirit face in the player's hand shows the circa label verbatim.
+    const spiritFace = scene.boardRenderer.handView
+      .getSprites()
+      .find((sprite) => sprite.name === `hand-spirit-${spiritId}`) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(spiritFace).toBeTruthy();
+    const spiritDates = spiritFace!.getByName(`card-dates-${spiritId}`) as
+      | Phaser.GameObjects.Text
+      | null;
+    expect(spiritDates).toBeTruthy();
+    expect(spiritDates!.text).toBe('c. 1211–1261');
+    expect(spiritDates!.text.startsWith('c. ')).toBe(true);
+
+    // The adversary face on the board shows the same circa label.
+    const adversaryFace = scene.boardRenderer.findBoardCard('adversary', 0) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    expect(adversaryFace).toBeTruthy();
+    const adversaryDates = adversaryFace!.getByName(`card-dates-${adversaryId}`) as
+      | Phaser.GameObjects.Text
+      | null;
+    expect(adversaryDates).toBeTruthy();
+    expect(adversaryDates!.text).toBe('c. 1211–1261');
+    expect(adversaryDates!.text.startsWith('c. ')).toBe(true);
+  });
+
   it('guards an asset-less run by generating a placeholder for any missing portrait texture', async () => {
     const scene = await bootScene();
 
@@ -671,6 +727,11 @@ describe('TheRisingScene smoke', () => {
     expect(rendered).toMatch(/discard pile/i);
     expect(rendered).toMatch(/consumes your turn/i);
     expect(rendered).not.toMatch(/placement is free/i);
+    // ...and the contemporary-only contest rule reaches the panel too, with
+    // the adversary's win-first restraint (RISE-0MVLKANYR001KJF8).
+    expect(rendered).toMatch(/contemporar/i);
+    expect(rendered).toMatch(/could never have met/i);
+    expect(rendered).toMatch(/boundary year/i);
   });
 });
 

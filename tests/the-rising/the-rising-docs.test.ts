@@ -76,3 +76,67 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(README).not.toMatch(/any free slot/i);
   });
 });
+
+/**
+ * The contemporary-only contest rule (RISE-0MVLKANYR001KJF8 AC3).
+ *
+ * The README is the maintained rules reference outside the game, so it must
+ * state the rule the code enforces: birth-year semantics (the `dateRange.from`
+ * birth year, circa-marked when estimated), the **symmetric** coexistence gate
+ * with the inclusive `birth + 18` → `min(birth + 70, death)` adult windows, and
+ * the **void-slot legacy guard** that resolves an impossible pair without a
+ * battle, VP or removal.
+ */
+describe('README contemporary-contest copy (RISE-0MVLKANYR001KJF8)', () => {
+  it('defines the adult window and its inclusive boundaries', () => {
+    const contest = section('Who may contest a slot');
+
+    expect(contest).toMatch(/adult lifetime/);
+    expect(contest).toMatch(/birth \+ 18/);
+    expect(contest).toMatch(/min\(birth \+ 70, death\)/);
+    expect(contest).toMatch(/inclusive/);
+    expect(contest).toMatch(/boundary year/);
+    expect(contest).toMatch(/died before turning eighteen/);
+  });
+
+  it('states the symmetric legality gate for both sides', () => {
+    const contest = section('Who may contest a slot');
+
+    expect(contest).toMatch(/symmetric/);
+    expect(contest).toMatch(/canplacefromhand/);
+    expect(contest).toMatch(/adversary-play/);
+    // The player is free to contest any contemporary slot; the win-first rule
+    // belongs to the adversary alone.
+    expect(contest).toMatch(/player may contest any slot/);
+    expect(contest).toMatch(/win or lose/);
+  });
+
+  it('states that the adversary never contests a non-contemporary slot', () => {
+    const adversary = section('The adversary');
+    expect(adversary).toMatch(/contemporary-only\s+contest/);
+    expect(adversary).toMatch(/never plays into a slot whose occupant it could\s+never have met/);
+    expect(adversary).toMatch(/prefers a slot it would win against a contemporary/);
+    expect(adversary).toMatch(/empty\s+\(uncontested\) slot/);
+    expect(adversary).toMatch(/would lose\s+against a contemporary/);
+  });
+
+  it('documents birth-year semantics and the circa-marked label', () => {
+    const contest = section('Who may contest a slot');
+
+    expect(contest).toMatch(/birth-year semantics/);
+    expect(contest).toMatch(/daterange\.from/);
+    expect(contest).toMatch(/birthestimated/);
+    expect(contest).toMatch(/c\. 1211–1261/);
+    expect(contest).toMatch(/daterange\.label/);
+  });
+
+  it('documents the void-slot legacy guard', () => {
+    const contest = section('Who may contest a slot');
+
+    expect(contest).toMatch(/void/);
+    expect(contest).toMatch(/legacy save/);
+    expect(contest).toMatch(/no battle/);
+    expect(contest).toMatch(/no victory points/);
+    expect(contest).toMatch(/neither card removed/);
+  });
+});

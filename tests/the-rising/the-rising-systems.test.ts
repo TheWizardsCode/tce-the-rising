@@ -23,7 +23,7 @@ import {
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER, ADVERSARIES, type Adversary } from '../../src/TheRisingContent';
+import { ROSTER, ADVERSARIES, ADULT_AGE_MIN, ADULT_AGE_MAX, type Adversary } from '../../src/TheRisingContent';
 import { drawCard } from '../../src/TheRisingEconomy';
 import {
   DEFAULT_CLOCK_BAND_YEARS,
@@ -567,6 +567,68 @@ describe('The Rising — help content (AC6)', () => {
     expect(lower).toMatch(/grace turn/);
     expect(lower).toMatch(/drawing is not allowed/);
     expect(lower).toMatch(/grace discard ends the round/);
+  });
+
+  it('documents the contemporary-only contest rule in every rules section (RISE-0MVLKANYR001KJF8 AC2)', () => {
+    const sections = buildRisingHelpSections();
+    const bodies = new Map(sections.map((section) => [section.heading, section.body ?? '']));
+
+    const rulesSections = [
+      'How to Play',
+      'Features',
+      'Controls',
+      'Win / Loss Conditions',
+      'Usage Example',
+      'Test Plan',
+    ];
+
+    for (const heading of rulesSections) {
+      const body = bodies.get(heading);
+      expect(body, `${heading} must exist`).toBeDefined();
+      const lower = body!.toLowerCase();
+      // Every rules section states the contemporary-only rule...
+      expect(lower, `${heading} must state contemporaries`).toMatch(/contemporar/);
+      // ...with the live adult-window bounds (interpolated, never hard-coded)...
+      expect(lower, `${heading} adult-window lower bound`).toMatch(/birth \+ 18/);
+      expect(lower, `${heading} adult-window upper bound`).toMatch(
+        /min\(birth \+ 70, death\)|birth year plus 70/,
+      );
+      // ...and that a shared boundary year counts as an overlap.
+      expect(lower, `${heading} boundary years`).toMatch(/boundary year/);
+      // ...and that the adversary only contests a winnable contemporary slot.
+      expect(lower, `${heading} adversary never met`).toMatch(
+        /could never have met|only contests a slot it can win/,
+      );
+    }
+  });
+
+  it('interpolates the adult-age bounds from the live content constants', () => {
+    const values = defaultRisingHelpValues();
+    expect(values.adultAgeMin).toBe(ADULT_AGE_MIN);
+    expect(values.adultAgeMax).toBe(ADULT_AGE_MAX);
+    expect({ min: ADULT_AGE_MIN, max: ADULT_AGE_MAX }).toEqual({ min: 18, max: 70 });
+
+    const allText = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n');
+    expect(allText).toContain('birth + 18');
+    expect(allText).toContain('min(birth + 70, death)');
+    expect(allText).not.toMatch(/\{\{adultAge\w+\}\}/);
+  });
+
+  it('documents the adversary contest ladder and the player freedom', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n')
+      .toLowerCase();
+
+    // A winnable contemporary slot outranks an empty slot, which outranks a
+    // losing contemporary slot (RISE-0MVLKAMKJ0014Y8R).
+    expect(text).toMatch(/would win against a contemporary/);
+    expect(text).toMatch(/empty \(uncontested\) slot/);
+    expect(text).toMatch(/would lose against a contemporary/);
+    // The player is not bound by the win-first rule, only by coexistence.
+    expect(text).toMatch(/yours to contest, whether you would win it or lose it/);
   });
 
   it('retires the Memory/conversation and canonical-bonus vocabulary', () => {

@@ -16,12 +16,23 @@
  *    When ordered placement leaves no legal slot the **discard** action is
  *    the escape hatch (RISE-0MVLJDX0J0070QXV): it consumes the turn and the
  *    side draws again on its next turn.
+ *    **Coexistence (RISE-0MVLFQGU7002K8KY).** A contested slot is legal only
+ *    when the two figures could have been alive at the same time — their
+ *    adult windows `[birth + 18, min(birth + 70, death)]` intersecting,
+ *    boundary years inclusive, via {@link mayContestFigures} — and the gate
+ *    is symmetric: it applies to the player's `canPlaceFromHand` and the
+ *    state machine's `adversary-play` transition alike. An uncontested slot
+ *    stays legal for either side; the AI's win-first rule is never part of
+ *    legality.
  * 2. **Face-offs** — battles are resolved at the **end of a round** via
  *    {@link resolveBoardFaceOffs} (a fully full board) or, when one side
  *    filled all five slots first, the fill-triggered
  *    {@link resolveFillTriggeredBoard} (contested slots face off, unopposed
  *    cards auto-win their own strength); this module keeps the pure
- *    single-slot {@link resolveFaceOff} for legacy callers.
+ *    single-slot {@link resolveFaceOff} for legacy callers. A contested pair
+ *    that could not have coexisted (a legacy save or hand-built board
+ *    predating the coexistence gate) resolves **void** — no battle, no
+ *    victory points and no removal — as the defensive legacy guard.
  * 3. **Outcome** — at the end of the match the side with the most VP wins
  *    ({@link evaluateConfirmedMatchOutcome}; tie = player).
  *

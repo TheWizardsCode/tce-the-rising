@@ -27,6 +27,16 @@
  *   cards whose death date precedes the clock are swept away. The game ends
  *   when the clock reaches 1916 or a draw deck is exhausted; most VP wins.
  *
+ * **Symmetric coexistence gate (RISE-0MVLFQGU7002K8KY).** A slot may only be
+ * contested by two figures who could have been alive at the same time: their
+ * adult windows `[birth + 18, min(birth + 70, death)]` must intersect, with a
+ * shared boundary year counting as an overlap ({@link mayContestFigures}).
+ * The `adversary-play` transition enforces the same gate as the player's
+ * placement ({@link adversaryCoexistenceRejection}), so neither side can
+ * contest an impossible pair, and the gate never applies the AI's win rule.
+ * The defensive void guard in {@link ./TheRisingRules.resolveBoardFaceOffs}
+ * covers a legacy save or hand-built board that predates the rule.
+ *
  * Transitions are driven by {@link RisingEvent}s through the pure
  * {@link transition} reducer. Invalid transitions are rejected with a
  * structured {@link LegalityResult} and leave the state untouched.

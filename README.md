@@ -40,7 +40,13 @@ the conquest — so every countered spirit faces the power that opposed it
 rather than a figure who fought alongside it. In play the adversary holds a
 hand under the same five-card cap, draws for free from its own seeded deck,
 and places by a documented deterministic policy under the same
-**ordered-placement** rule. Its hand is **hidden information**: held cards
+**ordered-placement** rule. It also applies the same **contemporary-only
+contest** gate as the player: it never plays into a slot whose occupant it could
+never have met, even when its strength would win the face-off. Inside that
+limit it prefers a slot it would win against a contemporary, then an empty
+(uncontested) slot, and only when nothing better is legal a slot it would lose
+against a contemporary — the player faces no such win-first restraint. Its hand
+is **hidden information**: held cards
 render face-down (the shared card back) and are revealed only once played to
 the shared board. Dev builds add a session-only "Reveal AI Cards" entry to the
 Settings panel's Debug Tools section so the hand can be inspected while
@@ -94,12 +100,14 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    board then resolves even though that side is not full. When the same
    placement fills both sides, the round resolves directly with no grace turn.
 6. **Board resolution** — each slot resolves: a **contested** slot's two cards
-   compare **total strength** — base strength plus the **+1 chronological
-   bonus** when a card sits in date order beside its same-side neighbours — the
-   higher total wins (a tie is a player win), the winner's side **scores the
-   loser's strength** in victory points, and the losing card is removed; a slot
-   holding a card on **only one side** is an **automatic win** for that side,
-   scoring the winning card's **own strength** in victory points.
+   (only contemporaries may contest a slot — see
+   [Who may contest a slot](#who-may-contest-a-slot)) compare **total
+   strength** — base strength plus the **+1 chronological bonus** when a card
+   sits in date order beside its same-side neighbours — the higher total wins
+   (a tie is a player win), the winner's side **scores the loser's strength**
+   in victory points, and the losing card is removed; a slot holding a card on
+   **only one side** is an **automatic win** for that side, scoring the winning
+   card's **own strength** in victory points.
 7. **Clock and sweep** — the **Rising clock** advances towards the latest winning
    card's death date (never backwards), by **at most 300 years per board**
    (`CONFIRMED_CLOCK_MAX_STEP_YEARS`) and **clamped at 1916**
@@ -107,6 +115,43 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    the Rising. Every board card whose death date is before the clock is swept
    away. The next board then begins with the remaining cards and the hands kept
    as they are.
+
+### Who may contest a slot
+
+A slot may only be **contested** by two figures who could have been alive at
+the same time. Each figure's **adult lifetime** is the inclusive window from
+`birth + 18` to `min(birth + 70, death)` — eighteen to seventy years old, cut
+short at death — and two lifetimes count as overlapping when they share even a
+single year, the `birth + 18` and `min(birth + 70, death)` boundary years
+included. A figure who died before turning eighteen has an empty window and can
+never contest a slot.
+
+The rule is **symmetric**: it gates the player's `canPlaceFromHand` and the
+adversary's `adversary-play` transition alike, and both sides refuse an
+impossible contest with the same reader-facing reason. It decides only whether
+the pair could have met, never who would win — the player may contest any slot
+whose occupant they could have met, win or lose. The adversary additionally
+never plays into a slot whose occupant it could never have met, even when its
+strength would win the face-off; inside that limit it prefers a slot it would
+win against a contemporary, then an empty (uncontested) slot, and only when
+nothing better is legal a slot it would lose against a contemporary.
+
+**Birth-year semantics.** A card's `dateRange.from` is its birth year — the
+figure's documented year of birth, or a flagged estimate — and `dateRange.to`
+is its death year. An estimated birth is always displayed circa-marked (a
+`c. ` prefix on the card face, e.g. `c. 1211–1261`), and the `birthEstimated`
+flag and the label must agree in both directions, so a guess is never presented
+as a record and a record is never hedged as a guess. The card face renders
+`dateRange.label` as authored on both spirit and adversary faces, so the circa
+marker the data carries is exactly what the player sees.
+
+**Void-slot legacy guard.** The placement gates make a non-contemporary
+contest unplayable in normal play, but board resolution still defends against a
+legacy save or a hand-built board that predates the rule: a contested pair that
+could not have coexisted resolves as **void** — no battle, no victory points to
+either side and neither card removed — and it feeds neither the winners nor the
+death-date clock. A board card without a birth year (a legacy or synthetic
+fixture) cannot be proven impossible, so it is treated as contestable.
 
 ### Victory and defeat
 

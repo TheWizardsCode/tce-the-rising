@@ -21,6 +21,19 @@
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
  *
+ * **Contemporary-only contests (RISE-0MVLFQGU7002K8KY,
+ * RISE-0MVLKAMKJ0014Y8R).** A slot may only be contested by two figures who
+ * could have been alive at the same time — their adult lifetimes
+ * `[birth + 18, min(birth + 70, death)]` overlapping, boundary years
+ * inclusive. The policy never ranks a non-coexisting contest: it never plays
+ * into a slot whose occupant it could never have met, even when its strength
+ * would win the face-off, and the fallback ladder prefers a slot it would win
+ * against a contemporary, then an empty slot, and only when nothing better is
+ * legal a slot it would lose against a contemporary. The placement gate in
+ * {@link ./TheRisingState}'s `adversary-play` transition enforces the same
+ * rule, so the policy cannot return a slot the transition would reject. The
+ * player faces no win-first restraint, only the same coexistence gate.
+ *
  * Placement is scored by the **end-of-board** resolution in
  * {@link ./TheRisingRules.resolveBoardFaceOffs}, which resolves every slot for
  * both sides and can award the adversary the match. The adversary never earns

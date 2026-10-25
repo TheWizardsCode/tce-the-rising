@@ -8,7 +8,20 @@
  * equal years allowed, illegal slots not highlighted) and the **discard**
  * escape hatch (consumes the turn, face-up discard pile, draw again next turn,
  * legal during the grace turn where it ends the round)
- * (RISE-0MVLJE04R001BR4G). Dynamic values (the clock years and the face-off
+ * (RISE-0MVLJE04R001BR4G).
+ *
+ * The copy also states the **contemporary-only contest** rule
+ * (RISE-0MVLFQGU7002K8KY, RISE-0MVLKAMKJ0014Y8R): a slot may only be
+ * contested by two figures whose adult lifetimes — `birth + 18` to
+ * `min(birth + 70, death)`, overlapping with boundary years inclusive — could
+ * have overlapped, and the adversary only contests a slot it can win against a
+ * contemporary (it never plays into a slot whose occupant it could never have
+ * met, even when it would win). The copy deliberately describes no rule the
+ * code does not enforce, so every claim stays in lockstep with the placement
+ * gates in {@link ./TheRisingRules} and the state machine's `adversary-play`
+ * transition.
+ *
+ * Dynamic values (the clock years and the face-off
  * victory-point constant) are interpolated from the live rules constants so
  * the help never drifts from the implementation — the retired Memory/Insight
  * values are gone with the confirmed core loop (RISE-0MV75X0CS0059QL1).
@@ -22,6 +35,7 @@
 
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
+import { ADULT_AGE_MAX, ADULT_AGE_MIN } from './TheRisingContent';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 
@@ -29,7 +43,8 @@ import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
  * The dynamic values interpolated into the help copy.
  *
  * The Memory/Insight economy is retired by the confirmed core loop (AC2), so
- * the only live values are the clock years and the face-off VP constant.
+ * the only live values are the clock years, the face-off VP constant and the
+ * adult-age bounds of the contemporary-only contest rule (RISE-0MVLFQGU7002K8KY).
  */
 export interface RisingHelpValues {
   /** The starting clock year. */
@@ -38,6 +53,10 @@ export interface RisingHelpValues {
   readonly finalYear: number;
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
+  /** Youngest age at which a figure can contest a slot ({@link ADULT_AGE_MIN}). */
+  readonly adultAgeMin: number;
+  /** Oldest age at which a figure can contest a slot ({@link ADULT_AGE_MAX}). */
+  readonly adultAgeMax: number;
 }
 
 /** A raw help section as authored in `help-content.json`. */
@@ -58,6 +77,8 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     startYear: RISING_START_YEAR,
     finalYear: RISING_FINAL_YEAR,
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
+    adultAgeMin: ADULT_AGE_MIN,
+    adultAgeMax: ADULT_AGE_MAX,
   };
 }
 
