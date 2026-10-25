@@ -754,33 +754,132 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(renderer.getFaceOffIndications().size).toBe(0);
   });
 
-  it('AC2 — winning cards fly to the winning side\'s VP counter and shrink away, leaving no board sprites for the resolved board', async () => {
+  it('AC1/AC2/AC7 — the VP flight flies a disposable ghost, so every surviving winner keeps a live board sprite (RISE-0MVNPPH0L006M86F)', async () => {
     const scene = await bootScene();
     setBoardState(scene);
     const renderer = scene.boardRenderer as unknown as {
       playerVpText: { x: number; y: number; text: string };
       adversaryVpText: { x: number; y: number; text: string };
-      findBoardCard(side: 'player' | 'adversary', slot: number): unknown;
+      findBoardCard(
+        side: 'player' | 'adversary',
+        slot: number,
+      ): Phaser.GameObjects.Container | undefined;
     };
-    const playerVpX = renderer.playerVpText.x;
-    const adversaryVpX = renderer.adversaryVpText.x;
+    const animator = scene.turnController.animator as unknown as {
+      flyToVpCounter(
+        target: Phaser.GameObjects.Container,
+        destination: { x: number; y: number },
+        onComplete?: () => void,
+      ): void;
+    };
+    const adversaryVpBefore = scene.risingState.adversaryVp;
+
+    // Record what the flight is handed and land each flight at once (the
+    // travel itself is animator-unit-tested). The observation runs *inside*
+    // the flight call, so it sees the board before any later repaint can
+    // mask a destroyed survivor.
+    const flights: Array<{
+      side: 'player' | 'adversary';
+      slot: number;
+      counterX: number;
+      survivorLive: boolean;
+      survivorIsFlightTarget: boolean;
+      ghostDestroyedOnLanding: boolean;
+    }> = [];
+    const flightSpy = vi
+      .spyOn(animator, 'flyToVpCounter')
+      .mockImplementation((target, destination, onComplete) => {
+        const side = target.getData('vpFlightSide') as 'player' | 'adversary';
+        const slot = Number(target.getData('vpFlightSlot'));
+        const survivor = renderer.findBoardCard(side, slot);
+        onComplete?.();
+        flights.push({
+          side,
+          slot,
+          counterX: destination.x,
+          survivorLive: Boolean(survivor && survivor.active && survivor.visible),
+          survivorIsFlightTarget: survivor === target,
+          ghostDestroyedOnLanding: target.active === false,
+        });
+      });
 
     scene.turnController.handleHandCardClick(0);
     const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
     expect(placed.legal).toBe(true);
 
-    // The resolution reference the animator flew: the winner of each slot
-    // flies to its own side's VP counter (player columns 0–3, adversary 4).
-    const resolution = scene.turnController.lastResolution;
-    expect(resolution?.faceOffs.length).toBe(BOARD_SLOT_COUNT);
-    const playerWins = resolution?.faceOffs.filter((b) => b.winner === 'player') ?? [];
-    const adversaryWins = resolution?.faceOffs.filter((b) => b.winner === 'adversary') ?? [];
-    // Slot 4 is the sole adversary win in this fixture (see boardAwaitingFinalPlay).
-    expect(playerWins.length).toBe(BOARD_SLOT_COUNT - 1);
-    expect(adversaryWins.length).toBe(1);
-    // The VP counters reflect the award once the incoming cards land (AC3):
-    // ties score nothing for the player, the slot-4 adversary win scores 1.
-    expect(scene.risingState.adversaryVp).toBeGreaterThan(0);
+    // The four player winners (slots 0–3) fly; slot 4's adversary winner is
+    // swept by the death clock, so it has no card left on the board to fly
+    // (AC3: only genuinely removed cards leave).
+    await waitUntil(() => flights.length >= BOARD_SLOT_COUNT - 1);
+    flightSpy.mockRestore();
+
+    expect(flights.map((flight) => flight.slot)).toEqual([0, 1, 2, 3]);
+    for (const flight of flights) {
+      // The flourish is intact (AC2): each winner's card travels to its own
+      // side's VP counter …
+      expect(flight.side).toBe('player');
+      expect(flight.counterX).toBe(renderer.playerVpText.x);
+      // … as a disposable copy, never the surviving board sprite (AC1): the
+      // copy shrinks away on landing while the survivor stays live.
+      expect(flight.survivorIsFlightTarget).toBe(false);
+      expect(flight.survivorLive).toBe(true);
+      expect(flight.ghostDestroyedOnLanding).toBe(true);
+    }
+
+    // VP is still clearly awarded by the resolution: the slot-4 adversary win
+    // scores the player's base strength (cathal-crobhdearg is strength 2).
+    expect(scene.risingState.adversaryVp).toBe(adversaryVpBefore + 2);
+
+    // Once the whole sequence settles, the surviving winners are still on the
+    // board — none of them left at the end of the round (AC4: they never
+    // re-appear because they never left).
+    await waitForRoundSequence();
+    for (const slot of [0, 1, 2, 3]) {
+      const survivor = renderer.findBoardCard('player', slot);
+      expect(survivor?.active).toBe(true);
+      expect(survivor?.getData('cardId')).toBe(MIDDLE);
+    }
+  });
+
+  it('AC4 — the board between rounds is exactly the settled state: no survivor missing, nothing removed re-appears (RISE-0MVNPPH0L006M86F)', async () => {
+    const scene = await bootScene();
+    setBoardState(scene);
+    const renderer = scene.boardRenderer as unknown as {
+      findBoardCard(
+        side: 'player' | 'adversary',
+        slot: number,
+      ): Phaser.GameObjects.Container | undefined;
+    };
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+    await waitForRoundSequence();
+
+    // The auto adversary round's placement is the first board action after
+    // the resolution and repaints the board. What the player reads now is
+    // exactly the settled state: one live sprite per occupied side/slot and
+    // none for a slot the state holds empty — so no survivor is missing and
+    // nothing the resolution removed has been reintroduced.
+    const state = scene.risingState;
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const playerPlacement = state.board[slot]?.player ?? null;
+      const playerSprite = renderer.findBoardCard('player', slot);
+      if (playerPlacement) {
+        expect(playerSprite?.active).toBe(true);
+        expect(playerSprite?.getData('cardId')).toBe(playerPlacement.spiritId);
+      } else {
+        expect(playerSprite).toBeUndefined();
+      }
+      const adversaryPlacement = state.board[slot]?.adversary ?? null;
+      const adversarySprite = renderer.findBoardCard('adversary', slot);
+      if (adversaryPlacement) {
+        expect(adversarySprite?.active).toBe(true);
+        expect(adversarySprite?.getData('cardId')).toBe(adversaryPlacement.adversaryId);
+      } else {
+        expect(adversarySprite).toBeUndefined();
+      }
+    }
   });
 
   it('AC1 — the resolution presentation runs reveal → flight → settle with VP counters reflecting the award (sequenced controller)', async () => {
@@ -1256,6 +1355,66 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     localStorage.removeItem('tce-ui-reduced-motion');
   });
 
+  it('AC5 — under reduced motion the collapsed VP flight still never destroys a surviving winner (RISE-0MVNPPH0L006M86F)', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    const animator = scene.turnController.animator as unknown as {
+      reducedMotion: boolean;
+      flyToVpCounter(
+        target: Phaser.GameObjects.Container,
+        destination: { x: number; y: number },
+        onComplete?: () => void,
+      ): void;
+    };
+    expect(animator.reducedMotion).toBe(true);
+    const renderer = scene.boardRenderer as unknown as {
+      findBoardCard(
+        side: 'player' | 'adversary',
+        slot: number,
+      ): Phaser.GameObjects.Container | undefined;
+    };
+    setBoardState(scene);
+
+    // Call through to the real reduced-motion flight (it snaps the copy away
+    // on the same tick) and check the survivor the instant it has landed.
+    const checks: Array<{
+      slot: number;
+      survivorLive: boolean;
+      ghostDestroyed: boolean;
+    }> = [];
+    const originalFly = animator.flyToVpCounter;
+    const flightSpy = vi
+      .spyOn(animator, 'flyToVpCounter')
+      .mockImplementation((target, destination, onComplete) => {
+        // Read the copy's identity before the real reduced-motion flight
+        // destroys it, then let the real path run.
+        const side = target.getData('vpFlightSide') as 'player' | 'adversary';
+        const slot = Number(target.getData('vpFlightSlot'));
+        originalFly.call(animator, target, destination, onComplete);
+        const survivor = renderer.findBoardCard(side, slot);
+        checks.push({
+          slot,
+          survivorLive: Boolean(survivor && survivor.active && survivor.visible),
+          ghostDestroyed: target.active === false,
+        });
+      });
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+    flightSpy.mockRestore();
+    localStorage.removeItem('tce-ui-reduced-motion');
+
+    // Every beat collapsed onto the resolution tick, so every flight has
+    // already landed: the disposable copies are gone and each flying winner's
+    // board sprite survived the instant flight.
+    expect(checks.map((check) => check.slot)).toEqual([0, 1, 2, 3]);
+    for (const check of checks) {
+      expect(check.survivorLive).toBe(true);
+      expect(check.ghostDestroyed).toBe(true);
+    }
+  });
+
   it('AC3 — decks running out ends the match with the game-over modal', async () => {
     const scene = await bootScene();
     setBoardState(scene, { drawDeck: [], adversaryDeck: [] });
@@ -1589,6 +1748,73 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
       'adversary',
       autoWinSlot?.adversaryVp,
     );
+  });
+
+  it('AC1 — the unopposed auto-win winner keeps its board sprite: the fill-triggered VP flight is a copy too (RISE-0MVNPPH0L006M86F)', async () => {
+    const scene = await bootScene();
+    setGraceState(scene);
+    const renderer = scene.boardRenderer as unknown as {
+      findBoardCard(
+        side: 'player' | 'adversary',
+        slot: number,
+      ): Phaser.GameObjects.Container | undefined;
+    };
+    const animator = scene.turnController.animator as unknown as {
+      flyToVpCounter(
+        target: Phaser.GameObjects.Container,
+        destination: { x: number; y: number },
+        onComplete?: () => void,
+      ): void;
+    };
+
+    // Land every flight at once and observe the board from inside the flight
+    // call, before the next repaint can mask a destroyed auto-win survivor.
+    const flights: Array<{
+      side: 'player' | 'adversary';
+      slot: number;
+      survivorLive: boolean;
+      ghostDestroyed: boolean;
+    }> = [];
+    const flightSpy = vi
+      .spyOn(animator, 'flyToVpCounter')
+      .mockImplementation((target, _destination, onComplete) => {
+        const side = target.getData('vpFlightSide') as 'player' | 'adversary';
+        const slot = Number(target.getData('vpFlightSlot'));
+        const survivor = renderer.findBoardCard(side, slot);
+        onComplete?.();
+        flights.push({
+          side,
+          slot,
+          survivorLive: Boolean(survivor && survivor.active && survivor.visible),
+          ghostDestroyed: target.active === false,
+        });
+      });
+
+    scene.turnController.handleHandCardClick(0);
+    const placed = scene.turnController.handleBoardSlotClick(3);
+    expect(placed.legal).toBe(true);
+
+    // The fill-triggered resolution flies the unopposed auto-win slot too;
+    // wait for that flight to be handed to the animator.
+    const autoWinSlotIndex = BOARD_SLOT_COUNT - 1;
+    const observed = await waitForCondition(
+      () =>
+        flights.some(
+          (flight) =>
+            flight.side === 'adversary' && flight.slot === autoWinSlotIndex,
+        ),
+      SCENE_WAIT_WALL_LIMIT_MS,
+    );
+    flightSpy.mockRestore();
+    expect(observed).toBe(true);
+
+    // The auto-win card stays on the board: only the disposable copy flew and
+    // was destroyed on landing (AC1 for an unopposed slot).
+    const autoWinFlight = flights.find(
+      (flight) => flight.side === 'adversary' && flight.slot === autoWinSlotIndex,
+    );
+    expect(autoWinFlight?.survivorLive).toBe(true);
+    expect(autoWinFlight?.ghostDestroyed).toBe(true);
   });
 
   /**

@@ -366,11 +366,17 @@ lands on the same fixed total, `RISING_END_ROUND_TOTAL_MS`:
   flight (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`), giving it a little
   extra room.
 - **Flight** — once every slot has revealed and held, the winning cards clear
-  their indication overlays, fly to their side's VP counter and shrink to
-  nothing as they arrive (whoosh, `sfx-float-in-whoosh`).
+  their indication overlays and a **copy** of each winner flies to its side's
+  VP counter, shrinking to nothing as it arrives (whoosh,
+  `sfx-float-in-whoosh`). The copy is disposable: a winner **stays in play**,
+  so its board card is never consumed by the flight and remains visible at
+  its slot afterwards.
 - **Settle** — the landing tick (`sfx-land-tick`) plays, the clock/VP pops
-  report the award and the new clock, and no board-card sprites for the
-  resolved board remain. The death-date clock advance and the sweep of
+  report the award and the new clock, and the flight copies are gone. Only
+  the cards the resolution genuinely removed (contested losers, and
+  dead-before-the-clock cards under the death-date clock) have left the
+  board; every surviving card — each face-off winner and each unopposed
+  auto-win — is still on it. The death-date clock advance and the sweep of
   dead-before-the-clock cards commit with the resolution itself.
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge,

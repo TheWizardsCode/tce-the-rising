@@ -1268,7 +1268,8 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Fly each slot's winning card into its side's VP counter (AC2).
+   * Fly a **copy** of each slot's winning card into its side's VP counter
+   * (AC2).
    *
    * Launched by the gated end-of-round timeline once every slot reveal has
    * landed and held; the flight's own reveal→flight gap then starts the travel
@@ -1277,24 +1278,29 @@ export class TheRisingTurnController {
    * flight itself is presentation only: the rules state and the VP totals
    * were settled by {@link applyBoardResolution} before this runs — the
    * losers' split/dissolve already played at each pair's beat and the VP
-   * counter reflecting the award (AC3) are independent of the animation. The
-   * winning sprite is destroyed on landing so no board-card sprites linger
-   * once the sequence completes (AC4).
+   * counter reflecting the award (AC3) are independent of the animation.
    *
-   * Reduced motion snaps the card invisible immediately (`flyToVpCounter`);
-   * both the reveal and the flight use fixed durations so tests can await
-   * the sequence deterministically (AC5).
+   * **The board card is never consumed.** A face-off winner stays in play
+   * (`RisingState.board` keeps it), so the flight animates a disposable copy
+   * built by {@link TheRisingRenderer.createVpFlightGhost} and destroys only
+   * that copy on landing; the survivor stays visible at its slot for the rest
+   * of the match instead of vanishing at the end of the round and being
+   * repainted by the next placement (RISE-0MVNPPH0L006M86F AC1/AC2/AC4). A
+   * winner with no card left on the board — the death sweep removed it — has
+   * no copy to fly and nothing extra to tidy (AC3).
+   *
+   * Reduced motion snaps the copy invisible immediately (`flyToVpCounter`),
+   * so the survivor is never destroyed on that path either (AC5); both the
+   * reveal and the flight use fixed durations so tests can await the sequence
+   * deterministically.
    */
   private flyWinningCardsToVpCounters(
     resolution: BoardFaceOffResolution | FillTriggeredResolution,
   ): void {
-    // Capture the winning card sprites synchronously: the resolved board was
-    // repainted when the resolution committed, and the gated timeline holds
-    // the auto adversary round back until the final beat, so a late sprite
-    // lookup would still target the resolved board's cards. Animating the
-    // captured objects is safe either way — Phaser tweens on destroyed
-    // targets are no-ops, while a board that persists (e.g. game over) flies
-    // correctly.
+    // Capture the winning slots synchronously from the resolution data: the
+    // resolved board was repainted when the resolution committed, and the
+    // gated timeline holds the auto adversary round back until the final beat,
+    // so the copies are built from the settled board either way.
     const winners: { winner: BoardSide; slotIndex: number }[] = [];
     if (TheRisingTurnController.isFullResolution(resolution)) {
       for (const battle of resolution.faceOffs) {
@@ -1309,29 +1315,24 @@ export class TheRisingTurnController {
         }
       }
     }
-    const flights: { sprite: ReturnType<TheRisingRenderer['findBoardCard']>; counter: { x: number; y: number } }[] = [];
-    for (const entry of winners) {
-      const sprite = this.renderer.findBoardCard(entry.winner, entry.slotIndex);
-      if (!sprite) continue;
-      const counter =
-        entry.winner === 'player'
-          ? this.renderer.playerVpText
-          : this.renderer.adversaryVpText;
-      flights.push({ sprite, counter: { x: counter.x, y: counter.y } });
-    }
     // Present the flight: under reduced motion snap/hide immediately (AC1,
     // the reduced-motion feature) — no travel, no tween, no reveal gap; under
-    // full motion wait for the reveal, then fly each captured sprite to its
-    // VP counter (AC2 full-motion path).
+    // full motion wait for the reveal, then fly each copy to its VP counter
+    // (AC2 full-motion path). The copy is built here rather than up front so
+    // no duplicate card sits on the board while the reveals are still landing.
     const fly = (): void => {
-      for (const flight of flights) {
-        const sprite = flight.sprite;
-        if (!sprite) continue;
+      for (const entry of winners) {
+        const ghost = this.renderer.createVpFlightGhost(entry.winner, entry.slotIndex);
+        if (!ghost) continue;
+        const counter =
+          entry.winner === 'player'
+            ? this.renderer.playerVpText
+            : this.renderer.adversaryVpText;
         this.animator.flyToVpCounter(
-          sprite as unknown as RisingCardTarget,
-          flight.counter,
+          ghost as unknown as RisingCardTarget,
+          { x: counter.x, y: counter.y },
           () => {
-            sprite.destroy();
+            ghost.destroy();
           },
         );
       }

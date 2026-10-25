@@ -541,6 +541,66 @@ export class TheRisingRenderer {
     return this.boardSlotPositions;
   }
 
+  /**
+   * Build a disposable **copy** of a board card for the winning-card VP flight
+   * (RISE-0MVNPPH0L006M86F AC1/AC2).
+   *
+   * A face-off winner **stays in play** — `RisingState.board` keeps it — so the
+   * flight that celebrates its victory must not consume the board card: an
+   * animated sprite that is destroyed on landing would leave the presentation
+   * disagreeing with the settled state, and the survivor would only reappear
+   * when the next placement repaints the board. The flight therefore animates
+   * this untracked copy, which the caller destroys on landing, while the real
+   * board card stays live at its slot.
+   *
+   * The copy is deliberately **not** pushed into {@link boardSprites}, so a
+   * repaint never destroys it mid-flight and {@link findBoardCard} keeps
+   * reporting only real board cards. It is non-interactive (it must never
+   * swallow a pointer intended for the board), painted above the resolved
+   * board at {@link RISING_FACE_OFF_DEPTH}, and carries `vpFlightSide` /
+   * `vpFlightSlot` data plus the name `vp-flight-ghost-<side>-<slot>` so the
+   * flight is inspectable.
+   *
+   * @returns the disposable copy, or `undefined` when that side holds no card
+   * at the slot in the rendered state — e.g. a winner that the death sweep
+   * removed. Then there is nothing to fly, and nothing extra to tidy up.
+   */
+  createVpFlightGhost(
+    side: BoardSide,
+    slotIndex: number,
+  ): Phaser.GameObjects.Container | undefined {
+    const boardSlot = this.state.board[slotIndex];
+    if (!boardSlot) return undefined;
+    const centre = this.boardSlotPosition(slotIndex);
+    let ghost: Phaser.GameObjects.Container;
+    if (side === 'player') {
+      const placement = boardSlot.player;
+      const spirit = placement ? this.rosterById.get(placement.spiritId) : undefined;
+      if (!spirit) return undefined;
+      ghost = this.renderSpiritFace('board', spirit);
+      ghost.setPosition(centre.x, centre.y + RISING_BOARD_CARD_OFFSET);
+      ghost.setData('cardId', spirit.id);
+    } else {
+      const placement = boardSlot.adversary;
+      const adversary = placement
+        ? this.adversaryById.get(placement.adversaryId)
+        : undefined;
+      if (!adversary) return undefined;
+      ghost = this.renderAdversaryFace(adversary);
+      ghost.setPosition(centre.x, centre.y - RISING_BOARD_CARD_OFFSET);
+      ghost.setData('cardId', adversary.id);
+    }
+    ghost.setName(`vp-flight-ghost-${side}-${slotIndex}`);
+    ghost.setData('boardSide', side);
+    ghost.setData('boardSlot', slotIndex);
+    ghost.setData('vpFlightSide', side);
+    ghost.setData('vpFlightSlot', slotIndex);
+    ghost.setDepth(RISING_FACE_OFF_DEPTH);
+    ghost.disableInteractive();
+    this.scene.add.existing(ghost);
+    return ghost;
+  }
+
   // ── Construction helpers ────────────────────────────────
 
   private createHudText(
