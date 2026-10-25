@@ -31,6 +31,16 @@ import {
   type HeadlessMatchSummary,
 } from './risingMatchHarness';
 
+/**
+ * The legacy mechanic, pinned explicitly.
+ *
+ * The harness's default is the build-resolved mechanic (which is
+ * `progressiveFaceOff` unless a build sets the flag), so every cadence test
+ * that asserts the clock-driven `latestDeath` figures opts in here. The
+ * per-mechanic comparison lives in `TheRisingMechanicCadence.test.ts`.
+ */
+const LEGACY_LATEST_DEATH = { mechanic: 'latestDeath' } as const;
+
 /** A deterministic batch of seeds for the sweep. */
 const SWEEP_SEEDS = Array.from({ length: 250 }, (_, index) => `rising-sweep-${index}`);
 
@@ -38,7 +48,7 @@ const SWEEP_SEEDS = Array.from({ length: 250 }, (_, index) => `rising-sweep-${in
 const CLEAN_END_REASONS = ['clock-1916', 'deck-exhausted'] as const;
 
 function runSweep(): HeadlessMatchSummary[] {
-  return SWEEP_SEEDS.map((seed) => runHeadlessMatch(seed));
+  return SWEEP_SEEDS.map((seed) => runHeadlessMatch(seed, LEGACY_LATEST_DEATH));
 }
 
 describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
@@ -72,7 +82,9 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
 
   it('is fully deterministic: the same seed yields the same match', () => {
     for (const seed of SWEEP_SEEDS.slice(0, 40)) {
-      expect(runHeadlessMatch(seed)).toEqual(runHeadlessMatch(seed));
+      expect(runHeadlessMatch(seed, LEGACY_LATEST_DEATH)).toEqual(
+        runHeadlessMatch(seed, LEGACY_LATEST_DEATH),
+      );
     }
   });
 
@@ -94,6 +106,7 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
     // deck exhaustion, before the clock can reach 1916, without deadlocking.
     const shortDeck = ['diarmait-mac-murchada', 'ruaidri-ua-conchobair', 'aoife-mac-murrough', 'art-macmurrough-kavanagh'];
     const summary = runHeadlessMatch('short-deck', {
+      ...LEGACY_LATEST_DEATH,
       drawDeck: shortDeck,
       startingHand: shortDeck.slice(0, 2),
     });
@@ -144,6 +157,7 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       overrides: Partial<HeadlessMatchSummary> & Pick<HeadlessMatchSummary, 'seed'>,
     ): HeadlessMatchSummary => ({
       gameOver: true,
+      mechanic: 'latestDeath',
       endReason: 'clock-1916',
       boardsResolved: 1,
       turns: 10,
@@ -151,6 +165,8 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       playerVp: 5,
       adversaryVp: 3,
       cardsRemoved: 6,
+      immediateFaceOffs: 0,
+      timelineShifts: 0,
       outcome: { winner: 'player', tie: false, playerVp: 5, adversaryVp: 3 },
       illegalTransitions: [],
       maskedStalls: [],
@@ -189,6 +205,7 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
     ]);
 
     expect(cadence.matches).toBe(5);
+    expect(cadence.mechanic).toBe('latestDeath');
     expect(cadence.averageBoards).toBe(2);
     expect(cadence.medianBoards).toBe(2);
     expect(cadence.endReasons['clock-1916']).toBe(3);
@@ -210,11 +227,22 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
   it('reports zeros for an empty batch instead of NaN', () => {
     expect(summariseCadence([])).toEqual({
       matches: 0,
+      mechanic: 'none',
       averageBoards: 0,
       medianBoards: 0,
-      endReasons: { 'clock-1916': 0, 'deck-exhausted': 0, 'masked-stall': 0, stuck: 0, 'turn-cap': 0 },
+      endReasons: {
+        'clock-1916': 0,
+        'last-slot': 0,
+        'deck-exhausted': 0,
+        'masked-stall': 0,
+        stuck: 0,
+        'turn-cap': 0,
+      },
       clockCapMatches: 0,
+      lastSlotMatches: 0,
       deckExhaustedMatches: 0,
+      averageImmediateFaceOffs: 0,
+      averageTimelineShifts: 0,
       overshootMatches: 0,
       overshootRate: 0,
       rawOvershootMatches: 0,
@@ -291,7 +319,7 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     // a draw-or-discard cycle — the discard escape (RISE-0MVLJDY46000S9I7)
     // must be what keeps the match moving, so the final discard pile is
     // non-empty and no masked stall is recorded.
-    const summary = runHeadlessMatch('rising-sweep-45');
+    const summary = runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH);
     expect(summary.maskedStalls).toEqual([]);
     expect(summary.illegalTransitions).toEqual([]);
     expect(summary.discards.player).toBeGreaterThan(0);
@@ -309,7 +337,7 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     // the adversary discard pile grew. Under the coexistence gate the match
     // now ends on deck exhaustion rather than at the 1916 cap; either end is a
     // rule-driven end (RISE-0MVMX5GFK000AFFQ records the cadence drift).
-    const summary = runHeadlessMatch('rising-sweep-211');
+    const summary = runHeadlessMatch('rising-sweep-211', LEGACY_LATEST_DEATH);
     expect(summary.maskedStalls).toEqual([]);
     expect(summary.illegalTransitions).toEqual([]);
     expect(summary.discards.adversary).toBeGreaterThan(0);
@@ -317,22 +345,22 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   });
 
   it('reports no masked stalls for a dead-end-free seed', () => {
-    expect(runHeadlessMatch('rising-sweep-0').maskedStalls).toEqual([]);
+    expect(runHeadlessMatch('rising-sweep-0', LEGACY_LATEST_DEATH).maskedStalls).toEqual([]);
     // ...and neither does a seed whose player side never fills up.
-    expect(runHeadlessMatch('rising-sweep-2').maskedStalls).toEqual([]);
+    expect(runHeadlessMatch('rising-sweep-2', LEGACY_LATEST_DEATH).maskedStalls).toEqual([]);
   });
 
   it('is deterministic: the same seed yields the same masked stalls and discards', () => {
-    expect(runHeadlessMatch('rising-sweep-45').maskedStalls).toEqual(
-      runHeadlessMatch('rising-sweep-45').maskedStalls,
+    expect(runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).maskedStalls).toEqual(
+      runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).maskedStalls,
     );
-    expect(runHeadlessMatch('rising-sweep-45').discards).toEqual(
-      runHeadlessMatch('rising-sweep-45').discards,
+    expect(runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).discards).toEqual(
+      runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).discards,
     );
   });
 
   it('the committed 250-seed sweep reports **zero** masked stalls and zero `stuck` outcomes (AC1/AC7)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS);
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, LEGACY_LATEST_DEATH);
     expect(sweep.matches).toBe(SWEEP_SEEDS.length);
     expect(sweep.seeds).toEqual([...SWEEP_SEEDS]);
     // Every former stall seed (35 pre-change, including every side-full pass)
@@ -369,7 +397,7 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   });
 
   it('aggregates the clock and victory-point cadence in the sweep summary', () => {
-    const sweep = runHeadlessSweep(sweepSeeds(10));
+    const sweep = runHeadlessSweep(sweepSeeds(10), LEGACY_LATEST_DEATH);
     expect(sweep.matches).toBe(10);
     // Two of these ten seeds end at the 1916 clock cap; eight end on deck
     // exhaustion at their last resolved board (the lowest is 1169 — a match
@@ -423,8 +451,8 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   });
 
   it('is deterministic: the same seeds yield the same sweep summary', () => {
-    expect(runHeadlessSweep(SWEEP_SEEDS.slice(0, 20))).toEqual(
-      runHeadlessSweep(SWEEP_SEEDS.slice(0, 20)),
+    expect(runHeadlessSweep(SWEEP_SEEDS.slice(0, 20), LEGACY_LATEST_DEATH)).toEqual(
+      runHeadlessSweep(SWEEP_SEEDS.slice(0, 20), LEGACY_LATEST_DEATH),
     );
   });
 });

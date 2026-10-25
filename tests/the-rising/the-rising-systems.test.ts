@@ -1388,7 +1388,12 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
 describe('The Rising — the match still reaches 1916 with no observed soft-lock (RISE-0MVLKAP9O002SLNV, AC3)', () => {
   it('reaches the 1916 clock end in the committed seed batch', () => {
     const seeds = sweepSeeds(10);
-    const summaries = seeds.map((seed) => runHeadlessMatch(seed));
+    // The 1916 clock cap is a `latestDeath` property: the harness now defaults
+    // to the build-resolved mechanic (`progressiveFaceOff`), so this latestDeath
+    // reachability check pins the legacy mechanic explicitly.
+    const summaries = seeds.map((seed) =>
+      runHeadlessMatch(seed, { mechanic: 'latestDeath' }),
+    );
     // Every seed ends on a rule-driven end: no masked stall (a side with no
     // legal action at all), no rejected transition, no turn-cap — i.e. no
     // observed soft-lock anywhere in the batch.
@@ -1411,7 +1416,10 @@ describe('The Rising — the match still reaches 1916 with no observed soft-lock
     // batch also plays through the maxTurns window without a masked stall, so
     // the no-soft-lock claim holds mid-match, not just at the end.
     for (const seed of seeds) {
-      const capped = runHeadlessMatch(seed, { maxTurns: 5 });
+      const capped = runHeadlessMatch(seed, {
+        mechanic: 'latestDeath',
+        maxTurns: 5,
+      });
       expect(capped.maskedStalls, `seed ${seed} (5-turn prefix)`).toEqual([]);
     }
   });

@@ -55,11 +55,18 @@ import {
 } from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
+  evaluateProgressiveEndCondition,
+  foldImmediateResolution,
   loopBoardToStateBoard,
   mayContestFigures,
   resolveBoardFaceOffs,
+  resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
+import {
+  getProgressionMechanic,
+  type ProgressionMechanic,
+} from '../../src/TheRisingProgression';
 import {
   advanceClockToLatestWinning,
   evaluateConfirmedMatchOutcome,
@@ -74,12 +81,17 @@ import type { Seed } from '../../src/TheRisingContent';
  * Why a headless match stopped.
  *
  * The taxonomy distinguishes the **rule-driven ends** (`clock-1916`,
- * `deck-exhausted`, i.e. the `game-over` outcomes) from the two **no-legal-end**
- * reports (`masked-stall`, `turn-cap`) and from the internal hard-fail
- * (`stuck`). Only the rule-driven ends are a legitimate way for a match to stop.
+ * `last-slot`, `deck-exhausted`, i.e. the `game-over` outcomes) from the two
+ * **no-legal-end** reports (`masked-stall`, `turn-cap`) and from the internal
+ * hard-fail (`stuck`). Only the rule-driven ends are a legitimate way for a
+ * match to stop.
  */
 export type HeadlessEndReason =
-  | 'clock-1916'    /** The clock reached {@link RISING_FINAL_YEAR} after a board resolved. */
+  | 'clock-1916'    /** The clock reached {@link RISING_FINAL_YEAR} after a board resolved
+                    (`latestDeath` only). */
+  | 'last-slot'     /** One side occupies the last slot while the opposing side is at
+                    the hand cap with no legal placement — the
+                    `progressiveFaceOff` end condition (`evaluateProgressiveEndCondition`). */
   | 'deck-exhausted' /** A draw deck ran out: the match ends by the confirmed
                     "deck runs out" rule (a side has cards left to place but no
                     deck left to draw from). */
@@ -146,6 +158,8 @@ export interface AdversaryPlacementRecord {
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
   readonly seed: Seed;
+  /** The progression mechanic the match was played under. */
+  readonly mechanic: ProgressionMechanic;
   /** Whether the match reached a terminal end (the `game-over` phase, or a
    * rule end such as deck exhaustion where the player has no legal action). */
   readonly gameOver: boolean;
@@ -169,6 +183,17 @@ export interface HeadlessMatchSummary {
   readonly adversaryVp: number;
   /** Total board cards removed by face-off losers + the death sweep. */
   readonly cardsRemoved: number;
+  /**
+   * How many immediate face-off steps resolved during the match — the
+   * `progressiveFaceOff` cadence. Zero under `latestDeath`, whose face-offs run
+   * inside the end-of-board resolution instead.
+   */
+  readonly immediateFaceOffs: number;
+  /**
+   * How many slot-0 conveyor shifts ran (one per slot-0 cascade step). Zero
+   * under `latestDeath`, which has no timeline shift.
+   */
+  readonly timelineShifts: number;
   /** The confirmed match outcome (most VP wins; a tie is a player win). */
   readonly outcome: ConfirmedMatchOutcome;
   /** Every illegal transition encountered (empty on a clean match). */
@@ -225,6 +250,15 @@ export interface HeadlessMatchOptions {
   readonly adversaryDeck?: readonly string[];
   /** Explicit adversary starting hand (defaults to the first hand of the deck). */
   readonly adversaryHand?: readonly string[];
+  /**
+   * The progression mechanic to play (RISE-0MVM8CU5F00909WK).
+   *
+   * Defaults to the build-resolved mechanic (`getProgressionMechanic()`), so a
+   * sweep measures the mechanic the build actually plays unless a caller asks
+   * for the other one. An explicit value is how a test pins the legacy
+   * `latestDeath` cadence regardless of the build default.
+   */
+  readonly mechanic?: ProgressionMechanic;
 }
 
 /**
@@ -505,7 +539,7 @@ function endReasonOf(state: RisingState): HeadlessEndReason {
 }
 
 /**
- * Play one complete headless match for `seed`.
+ * Play one complete `latestDeath` headless match for `seed`.
  *
  * The loop mirrors the interactive round: one player action followed by one
  * adversary round; whichever fills the shared board triggers the end-of-board
@@ -514,7 +548,7 @@ function endReasonOf(state: RisingState): HeadlessEndReason {
  * loop is bounded by `maxTurns`, so a genuine deadlock is reported as
  * `'stuck'`/`'turn-cap'` rather than hanging.
  */
-export function runHeadlessMatch(
+function runLatestDeathMatch(
   seed: Seed,
   options: HeadlessMatchOptions = {},
 ): HeadlessMatchSummary {
@@ -761,6 +795,7 @@ export function runHeadlessMatch(
 
   return {
     seed,
+    mechanic: 'latestDeath',
     gameOver: state.gameOver || endReason === 'clock-1916' || endReason === 'deck-exhausted',
     endReason,
     boardsResolved,
@@ -779,7 +814,342 @@ export function runHeadlessMatch(
     },
     latestWinningDeathYear,
     clockSteps,
+    immediateFaceOffs: 0,
+    timelineShifts: 0,
   };
+}
+
+/**
+ * Settle the legacy round phases out of the `progressiveFaceOff` loop.
+ *
+ * Mirrors `TheRisingTurnController.settleProgressivePhase`: the v4 machine still
+ * models the retired end-of-board cadence, so a placement or discard can leave
+ * the shell in `grace` / `board-resolution` / `draw` / `place` / `discard`. The
+ * conveyor mechanic has no grace turn and no board-resolution round, so those
+ * phases are normalised back to `idle` and the clock is never touched.
+ *
+ * Returns `null` when an `end-turn` is rejected (recorded as an illegal
+ * transition), so a caller can fail the match loudly instead of hanging.
+ */
+function settleProgressivePhase(
+  state: RisingState,
+  illegalTransitions: string[],
+): RisingState | null {
+  let next = state;
+  if (next.phase === 'grace' || next.phase === 'board-resolution') {
+    next = { ...next, phase: 'idle' };
+  }
+  if (next.phase === 'draw' || next.phase === 'place' || next.phase === 'discard') {
+    const ended = transition(next, { type: 'end-turn' });
+    if (!ended.result.legal) {
+      illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
+      return null;
+    }
+    next = ended.state;
+  }
+  return next;
+}
+
+/**
+ * Apply the `progressiveFaceOff` end condition after an action.
+ *
+ * The predicate is the production one ({@link evaluateProgressiveEndCondition}),
+ * so the harness cannot disagree with the turn controller about when the
+ * conveyor mechanic ends: one side occupies the last slot and the opposing side
+ * is at {@link HAND_CAP} with no legal placement. The draw deck is deliberately
+ * ignored, as the rule requires.
+ */
+function checkProgressiveEnd(state: RisingState): {
+  readonly state: RisingState;
+  readonly over: boolean;
+} {
+  const evaluation = evaluateProgressiveEndCondition(state);
+  if (evaluation.over) {
+    return { state: { ...state, phase: 'game-over', gameOver: true }, over: true };
+  }
+  return { state, over: false };
+}
+
+/**
+ * Play one complete `progressiveFaceOff` headless match for `seed`.
+ *
+ * The loop mirrors `TheRisingTurnController`'s conveyor cadence: one player
+ * action (draw / place / discard) followed by one adversary round. A placement
+ * that forms a contested slot resolves **immediately** through the production
+ * {@link resolveImmediateFaceOffs} and {@link foldImmediateResolution}, and the
+ * end condition is evaluated after every action. The death-date clock, the
+ * grace turn, the end-of-board resolution and the sweep are never entered — the
+ * clock stays on its start year and `boardsResolved` / `clockSteps` stay empty,
+ * which is exactly what makes the two mechanics comparable on turn count and
+ * face-off/shift cadence instead of on clock pacing.
+ */
+function runProgressiveMatch(
+  seed: Seed,
+  options: HeadlessMatchOptions = {},
+): HeadlessMatchSummary {
+  const maxTurns = options.maxTurns ?? 2000;
+  let state = createInitialState({
+    seed,
+    ...(options.drawDeck !== undefined ? { drawDeck: options.drawDeck } : {}),
+    ...(options.startingHand !== undefined ? { startingHand: options.startingHand } : {}),
+    ...(options.adversaryDeck !== undefined ? { adversaryDeck: options.adversaryDeck } : {}),
+    ...(options.adversaryHand !== undefined ? { adversaryHand: options.adversaryHand } : {}),
+  });
+  const illegalTransitions: string[] = [];
+  const maskedStalls: MaskedStallRecord[] = [];
+  const adversaryPlacements: AdversaryPlacementRecord[] = [];
+  let immediateFaceOffs = 0;
+  let timelineShifts = 0;
+  let cardsRemoved = 0;
+  let endReason: HeadlessEndReason = 'turn-cap';
+  let guard = 0;
+
+  /**
+   * Resolve the immediate contests a committed placement formed and fold every
+   * step into the state. Returns `null` on a rejected fold, which is an
+   * internal hard-fail — the fold is all-or-nothing, so the state is untouched.
+   */
+  const applyCascade = (
+    placedState: RisingState,
+    side: 'player' | 'adversary',
+    slotIndex: number,
+  ): RisingState | null => {
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(placedState), {
+      side,
+      slotIndex,
+    });
+    const fold = foldImmediateResolution(
+      placedState,
+      resolution,
+      side === 'player' ? 'player-play' : 'adversary-play',
+    );
+    if (fold.rejected !== null) {
+      illegalTransitions.push(
+        `immediate fold rejected at step ${fold.rejected.index}: ${fold.rejected.reason}`,
+      );
+      return null;
+    }
+    immediateFaceOffs += resolution.steps.length;
+    timelineShifts += resolution.steps.filter((step) => step.shifted).length;
+    cardsRemoved += resolution.steps.reduce(
+      (total, step) => total + step.removedCardIds.length,
+      0,
+    );
+    return fold.state;
+  };
+
+  while (guard < maxTurns) {
+    guard += 1;
+
+    // ── Player action: draw, place or discard (one action) ──
+    const decision = playerDecision(state);
+    if (decision === 'stuck') {
+      // The hand and the deck are both spent: no card is left to draw, place or
+      // discard. The clock never ends this mechanic, so the only honest report
+      // is deck exhaustion — the same rule-end the interactive loop reaches.
+      endReason = 'deck-exhausted';
+      break;
+    }
+    if (decision === 'draw') {
+      const drawn = drawCard(state);
+      if (!drawn.result.legal) {
+        illegalTransitions.push(`player draw rejected: ${drawn.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      state = drawn.state;
+    } else if (decision === 'discard') {
+      const spiritId = playerDiscardChoice(state);
+      const discarded = transition(state, { type: 'discard-spirit', spiritId });
+      if (!discarded.result.legal) {
+        illegalTransitions.push(
+          `player discard rejected: ${discarded.result.reason ?? 'unknown'}`,
+        );
+        endReason = 'stuck';
+        break;
+      }
+      state = discarded.state;
+    } else {
+      const choice = playerOrderedChoice(state);
+      if (choice === null) {
+        maskedStalls.push({ side: 'player', turn: state.turn, clock: state.clock });
+        endReason = 'masked-stall';
+        break;
+      }
+      const placed = transition(state, {
+        type: 'place-spirit',
+        slotIndex: choice.slotIndex,
+        placement: placementFor(choice.spiritId),
+      });
+      if (!placed.result.legal) {
+        illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      const cascaded = applyCascade(placed.state, 'player', choice.slotIndex);
+      if (cascaded === null) {
+        endReason = 'stuck';
+        break;
+      }
+      state = cascaded;
+    }
+
+    // The end condition is evaluated after **every** action (parent AC5).
+    const checked = checkProgressiveEnd(state);
+    state = checked.state;
+    if (checked.over) {
+      endReason = 'last-slot';
+      break;
+    }
+    const settledPlayer = settleProgressivePhase(state, illegalTransitions);
+    if (settledPlayer === null) {
+      endReason = 'stuck';
+      break;
+    }
+    state = settledPlayer;
+
+    // ── Adversary round: one deterministic draw, place or discard ──
+    const adversaryTurnState = state;
+    const round = playAdversaryRound(state);
+    if (!round.result.legal) {
+      if (adversarySideFull(round.state)) {
+        // A full adversary side has no placement; drawing or discarding is the
+        // legal action (the same escape the latestDeath path uses).
+        if (canDraw(state.adversaryHand, state.adversaryDeck).legal) {
+          const draw = adversaryDraw(state);
+          if (!draw.result.legal) {
+            illegalTransitions.push(
+              `adversary draw rejected: ${draw.result.reason ?? 'unknown'}`,
+            );
+            endReason = 'stuck';
+            break;
+          }
+          state = draw.state;
+        } else if (state.adversaryHand.length > 0) {
+          const discard = adversaryDiscardCard(state);
+          if (!discard.result.legal) {
+            illegalTransitions.push(
+              `adversary discard rejected: ${discard.result.reason ?? 'unknown'}`,
+            );
+            endReason = 'stuck';
+            break;
+          }
+          state = discard.state;
+        } else {
+          endReason = 'deck-exhausted';
+          break;
+        }
+        const roundEnd = checkProgressiveEnd(state);
+        state = roundEnd.state;
+        if (roundEnd.over) {
+          endReason = 'last-slot';
+          break;
+        }
+        const settledRound = settleProgressivePhase(state, illegalTransitions);
+        if (settledRound === null) {
+          endReason = 'stuck';
+          break;
+        }
+        state = settledRound;
+        continue;
+      }
+      if (state.adversaryHand.length === 0 && state.adversaryDeck.length === 0) {
+        endReason = 'deck-exhausted';
+        break;
+      }
+      illegalTransitions.push(`adversary round rejected: ${round.result.reason ?? 'unknown'}`);
+      endReason = 'stuck';
+      break;
+    }
+    state = round.state;
+
+    // Record the placement (and its coexistence verdict) exactly as the
+    // latestDeath path does, so the whole-match invariant tests can read it.
+    if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
+      const slotIndex = round.play.slotIndex;
+      const adversaryId = round.play.adversaryId;
+      const spiritId = adversaryTurnState.board[slotIndex]?.player?.spiritId ?? null;
+      const evaluation = evaluateAdversaryPlacement(
+        adversaryTurnState,
+        slotIndex,
+        adversaryId,
+      );
+      adversaryPlacements.push({
+        slotIndex,
+        adversaryId,
+        spiritId,
+        contested: spiritId !== null,
+        coexisting: evaluation?.coexisting ?? false,
+      });
+      const cascaded = applyCascade(state, 'adversary', slotIndex);
+      if (cascaded === null) {
+        endReason = 'stuck';
+        break;
+      }
+      state = cascaded;
+    }
+
+    const roundEnd = checkProgressiveEnd(state);
+    state = roundEnd.state;
+    if (roundEnd.over) {
+      endReason = 'last-slot';
+      break;
+    }
+    const settled = settleProgressivePhase(state, illegalTransitions);
+    if (settled === null) {
+      endReason = 'stuck';
+      break;
+    }
+    state = settled;
+  }
+
+  return {
+    seed,
+    mechanic: 'progressiveFaceOff',
+    gameOver:
+      state.gameOver
+      || endReason === 'last-slot'
+      || endReason === 'deck-exhausted',
+    endReason,
+    boardsResolved: 0,
+    turns: state.turn,
+    clock: state.clock,
+    playerVp: state.playerVp,
+    adversaryVp: state.adversaryVp,
+    cardsRemoved,
+    outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
+    illegalTransitions,
+    maskedStalls,
+    adversaryPlacements,
+    discards: {
+      player: state.playerDiscard.length,
+      adversary: state.adversaryDiscard.length,
+    },
+    latestWinningDeathYear: state.clock,
+    clockSteps: [],
+    immediateFaceOffs,
+    timelineShifts,
+  };
+}
+
+/**
+ * Play one complete headless match for `seed` under either progression
+ * mechanic (RISE-0MVM8CU5F00909WK).
+ *
+ * The switch is explicit and defaults to the build-resolved mechanic
+ * ({@link getProgressionMechanic}), so a sweep measures what the build ships
+ * unless the caller asks for the other mechanic. `latestDeath` keeps the
+ * documented clock cadence; `progressiveFaceOff` drives the immediate cascade
+ * and the last-slot end condition.
+ */
+export function runHeadlessMatch(
+  seed: Seed,
+  options: HeadlessMatchOptions = {},
+): HeadlessMatchSummary {
+  const mechanic = options.mechanic ?? getProgressionMechanic();
+  return mechanic === 'latestDeath'
+    ? runLatestDeathMatch(seed, options)
+    : runProgressiveMatch(seed, options);
 }
 
 /**
@@ -802,6 +1172,12 @@ export function runHeadlessMatch(
 export interface CadenceSummary {
   /** How many matches were aggregated. */
   readonly matches: number;
+  /**
+   * The mechanic the aggregated matches played, `'mixed'` when a batch spans
+   * both mechanics and `'none'` for an empty batch. A sweep is normally one
+   * mechanic, so this labels the cadence it reports.
+   */
+  readonly mechanic: ProgressionMechanic | 'mixed' | 'none';
   /** Mean boards resolved per match. */
   readonly averageBoards: number;
   /** Median boards resolved per match. */
@@ -810,8 +1186,14 @@ export interface CadenceSummary {
   readonly endReasons: Readonly<Record<HeadlessEndReason, number>>;
   /** Matches that ended at the 1916 clock cap. */
   readonly clockCapMatches: number;
+  /** Matches that ended by the `progressiveFaceOff` last-slot condition. */
+  readonly lastSlotMatches: number;
   /** Matches that ended by deck exhaustion. */
   readonly deckExhaustedMatches: number;
+  /** Mean immediate face-off steps per match (the `progressiveFaceOff` cadence; 0 under `latestDeath`). */
+  readonly averageImmediateFaceOffs: number;
+  /** Mean slot-0 timeline shifts per match (the `progressiveFaceOff` cadence; 0 under `latestDeath`). */
+  readonly averageTimelineShifts: number;
   /** Matches whose **stored end clock** is after 1916 (the balance target). */
   readonly overshootMatches: number;
   /** Share of matches whose stored end clock is after 1916, in `[0, 1]`. */
@@ -852,6 +1234,7 @@ export function summariseCadence(
   const steps = summaries.flatMap((summary) => [...summary.clockSteps]).sort((a, b) => a - b);
   const endReasons: Record<HeadlessEndReason, number> = {
     'clock-1916': 0,
+    'last-slot': 0,
     'deck-exhausted': 0,
     'masked-stall': 0,
     stuck: 0,
@@ -860,6 +1243,13 @@ export function summariseCadence(
   for (const summary of summaries) {
     endReasons[summary.endReason] += 1;
   }
+  const mechanics = new Set(summaries.map((summary) => summary.mechanic));
+  const mechanic: ProgressionMechanic | 'mixed' | 'none' =
+    mechanics.size === 0 ? 'none' : mechanics.size === 1 ? [...mechanics][0]! : 'mixed';
+  const meanOf = (values: readonly number[]): number =>
+    values.length === 0
+      ? 0
+      : round(values.reduce((total, value) => total + value, 0) / values.length);
   const overshootMatches = summaries.filter(
     (summary) => summary.clock > RISING_FINAL_YEAR,
   ).length;
@@ -876,11 +1266,15 @@ export function summariseCadence(
 
   return {
     matches,
+    mechanic,
     averageBoards: matches === 0 ? 0 : round(boards.reduce((total, count) => total + count, 0) / matches),
     medianBoards: round(medianBoards),
     endReasons,
     clockCapMatches: endReasons['clock-1916'],
+    lastSlotMatches: endReasons['last-slot'],
     deckExhaustedMatches: endReasons['deck-exhausted'],
+    averageImmediateFaceOffs: meanOf(summaries.map((summary) => summary.immediateFaceOffs)),
+    averageTimelineShifts: meanOf(summaries.map((summary) => summary.timelineShifts)),
     overshootMatches,
     overshootRate: matches === 0 ? 0 : round(overshootMatches / matches),
     rawOvershootMatches,
