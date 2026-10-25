@@ -21,10 +21,16 @@
  * gates in {@link ./TheRisingRules} and the state machine's `adversary-play`
  * transition.
  *
- * Dynamic values (the clock years and the face-off
- * victory-point constant) are interpolated from the live rules constants so
+ * Dynamic values (the clock years, the face-off
+ * victory-point constant, the board slot count, the hand cap and the active
+ * progression mechanic) are interpolated from the live rules constants so
  * the help never drifts from the implementation — the retired Memory/Insight
  * values are gone with the confirmed core loop (RISE-0MV75X0CS0059QL1).
+ *
+ * The **Progression Mechanics** section documents both build-time mechanics
+ * (`latestDeath` and `progressiveFaceOff`) and names the mechanic the current
+ * build resolves (RISE-0MVM8CU5F00909WK), so the copy states only behaviour the
+ * build can actually play.
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and
@@ -36,15 +42,26 @@
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
 import { ADULT_AGE_MAX, ADULT_AGE_MIN } from './TheRisingContent';
-import { RISING_FINAL_YEAR, RISING_START_YEAR } from './TheRisingState';
+import {
+  BOARD_SLOT_COUNT,
+  HAND_CAP,
+  RISING_FINAL_YEAR,
+  RISING_START_YEAR,
+} from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
+import {
+  getProgressionMechanic,
+  type ProgressionMechanic,
+} from './TheRisingProgression';
 
 /**
  * The dynamic values interpolated into the help copy.
  *
  * The Memory/Insight economy is retired by the confirmed core loop (AC2), so
- * the only live values are the clock years, the face-off VP constant and the
- * adult-age bounds of the contemporary-only contest rule (RISE-0MVLFQGU7002K8KY).
+ * the live values are the clock years, the face-off VP constant, the adult-age
+ * bounds of the contemporary-only contest rule (RISE-0MVLFQGU7002K8KY), the
+ * board slot count and hand cap the progression copy quotes, and the resolved
+ * progression mechanic (RISE-0MVM8CU5F00909WK).
  */
 export interface RisingHelpValues {
   /** The starting clock year. */
@@ -57,7 +74,16 @@ export interface RisingHelpValues {
   readonly adultAgeMin: number;
   /** Oldest age at which a figure can contest a slot ({@link ADULT_AGE_MAX}). */
   readonly adultAgeMax: number;
+  /** Slots on the shared timeline board ({@link BOARD_SLOT_COUNT}). */
+  readonly boardSlotCount: number;
+  /** Cards a hand may hold ({@link HAND_CAP}). */
+  readonly handCap: number;
+  /** The progression mechanic this build plays (the resolved build-time flag). */
+  readonly progressionMechanic: ProgressionMechanic;
 }
+
+/** A value that can be interpolated into the help copy. */
+type HelpValue = number | string;
 
 /** A raw help section as authored in `help-content.json`. */
 interface RawHelpSection {
@@ -79,17 +105,22 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
     adultAgeMin: ADULT_AGE_MIN,
     adultAgeMax: ADULT_AGE_MAX,
+    boardSlotCount: BOARD_SLOT_COUNT,
+    handCap: HAND_CAP,
+    progressionMechanic: getProgressionMechanic(),
   };
 }
 
 /**
  * Replace `{{key}}` placeholders in `text` with the supplied values.
  *
- * Unknown placeholders are left untouched, so adding a value later is safe.
+ * Values may be numbers or strings (the active progression mechanic is a
+ * string), so the copy can name the mechanic this build plays. Unknown
+ * placeholders are left untouched, so adding a value later is safe.
  */
 export function interpolateHelpText(
   text: string,
-  values: Partial<Record<keyof RisingHelpValues, number>>,
+  values: Partial<Record<keyof RisingHelpValues, HelpValue>>,
 ): string {
   return text.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
     const value = values[key as keyof RisingHelpValues];

@@ -473,6 +473,7 @@ describe('The Rising — help content (AC6)', () => {
   it('exposes the Gym-pattern sections plus the game-specific rules', () => {
     expect(THERISING_HELP_HEADINGS).toEqual([
       'How to Play',
+      'Progression Mechanics',
       'Saving and Resuming',
       'Features',
       'Controls',
