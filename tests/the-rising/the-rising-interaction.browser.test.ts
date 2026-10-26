@@ -61,8 +61,10 @@ import {
   RISING_BOTH_CARD_VP_LABEL,
   RISING_FACE_OFF_DEPTH,
   RISING_TIMELINE_SHIFT_LABEL,
+  risingEndStateCopy,
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
+import { GAME_H, GAME_W } from '@ui/constants';
 
 import {
   resetProgressionMechanicOverride,
@@ -536,6 +538,24 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       () => !scene.turnController.isResolutionSequencePlaying,
       SCENE_WAIT_WALL_LIMIT_MS,
     );
+  }
+
+  /** Dispatch a native DOM click (mousedown + mouseup) at scene coordinates. */
+  async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
   }
 
   /**
@@ -1517,6 +1537,175 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
     expect(scene.gameOverOverlay?.visible).toBe(true);
   });
+
+  // ── Centred game-over modal acceptance specs (RISE-0MVOIYA7M005Q5VK) ──
+  //
+  // Pins the producer's centred-modal requirements as red, expected-failure
+  // specs before the implementation slice (RISE-0MVOIYNGK007FGO8) reworks
+  // `handleGameOver` to render through the shared centred overlay. Each spec
+  // drives the real gated end-of-round sequence to a visible game-over modal
+  // (reusing `setBoardState` + `waitForRoundSequence`) and asserts observable
+  // geometry and interactivity — never implementation shape.
+  //
+  // Repo precedent: the autosave/resume acceptance-test slice
+  // (RISE-0MV5QQZDD00112QN) pinned its specs with `it.fails` — Vitest's
+  // strict expected-failure (the analogue of pytest's `xfail(strict)`) — so
+  // the suite stays green while the specs are red for the right reason. F2
+  // (RISE-0MVOIYNGK007FGO8) flips these to plain `it` and makes them pass.
+
+  /**
+   * Every game object inside the modal's public root (`gameOverOverlay`),
+   * depth-first. The backdrop, box, copy and any action controls must live
+   * under this root so the specs can assert on them wherever the modal nests
+   * them (a bare container today, the shared overlay's objects after the
+   * implementation slice).
+   */
+  function overlayContents(scene: TheRisingScene): Phaser.GameObjects.GameObject[] {
+    const pending: Phaser.GameObjects.GameObject[] = scene.gameOverOverlay
+      ? [scene.gameOverOverlay]
+      : [];
+    const found: Phaser.GameObjects.GameObject[] = [];
+    while (pending.length > 0) {
+      const node = pending.pop() as Phaser.GameObjects.GameObject;
+      found.push(node);
+      const children = (node as unknown as { list?: Phaser.GameObjects.GameObject[] }).list;
+      if (Array.isArray(children)) pending.push(...children);
+    }
+    return found;
+  }
+
+  /** The overlay's text elements (title, detail, totals and action labels). */
+  function overlayTexts(scene: TheRisingScene): Phaser.GameObjects.Text[] {
+    return overlayContents(scene).filter(
+      (object): object is Phaser.GameObjects.Text =>
+        object instanceof Phaser.GameObjects.Text,
+    );
+  }
+
+  /** The overlay's rectangles (the full-viewport backdrop and any dialog box). */
+  function overlayBoxes(scene: TheRisingScene): Phaser.GameObjects.Rectangle[] {
+    return overlayContents(scene).filter(
+      (object): object is Phaser.GameObjects.Rectangle =>
+        object instanceof Phaser.GameObjects.Rectangle,
+    );
+  }
+
+  it.fails(
+    'AC1 (parent) — the game-over backdrop and box sit centred on the viewport with all copy inside it',
+    async () => {
+      const scene = await bootScene();
+      setBoardState(scene, { drawDeck: [], adversaryDeck: [] });
+      scene.turnController.handleHandCardClick(0);
+      expect(scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1).legal).toBe(true);
+
+      // The gated end-of-round sequence must release before the modal shows.
+      await waitForRoundSequence();
+      expect(scene.gameOverOverlay?.visible).toBe(true);
+
+      const boxes = overlayBoxes(scene);
+      expect(boxes.length).toBeGreaterThan(0);
+
+      // The full-viewport backdrop is centred: its centre equals the logical
+      // viewport centre GAME_W/2, GAME_H/2 (today the container is at the
+      // scene origin (0, 0), so the rectangle's centre is (0, 0) — red).
+      const backdrop = boxes.reduce((largest, box) =>
+        box.displayWidth * box.displayHeight >
+          (largest?.displayWidth ?? 0) * (largest?.displayHeight ?? 0)
+          ? box
+          : (largest as Phaser.GameObjects.Rectangle),
+      boxes[0]);
+      expect(backdrop.displayWidth).toBeCloseTo(GAME_W, 0);
+      expect(backdrop.displayHeight).toBeCloseTo(GAME_H, 0);
+      // Phaser 4's `getBounds()` returns a plain {x, y, width, height}
+      // rectangle object (no geometry helpers), so compute the centre
+      // directly.
+      const backdropBounds = backdrop.getBounds();
+      const backdropCentre = {
+        x: backdropBounds.x + backdropBounds.width / 2,
+        y: backdropBounds.y + backdropBounds.height / 2,
+      };
+      expect(backdropCentre.x).toBeCloseTo(GAME_W / 2, 0);
+      expect(backdropCentre.y).toBeCloseTo(GAME_H / 2, 0);
+
+      // Any dialog panel under the copy is centred too.
+      for (const panel of boxes.filter(
+        (box) => box !== backdrop && box.displayWidth >= 100,
+      )) {
+        const panelBounds = panel.getBounds();
+        const panelCentre = {
+          x: panelBounds.x + panelBounds.width / 2,
+          y: panelBounds.y + panelBounds.height / 2,
+        };
+        expect(panelCentre.x).toBeCloseTo(GAME_W / 2, 0);
+        expect(panelCentre.y).toBeCloseTo(GAME_H / 2, 0);
+      }
+
+      // The title, detail and VP-total text are fully inside the 1280×720
+      // visible area (today the title sits at y = -60, above the top edge —
+      // red).
+      const texts = overlayTexts(scene);
+      expect(texts.length).toBeGreaterThanOrEqual(3);
+      for (const text of texts) {
+        const bounds = text.getBounds();
+        expect(bounds.left).toBeGreaterThanOrEqual(0);
+        expect(bounds.top).toBeGreaterThanOrEqual(0);
+        expect(bounds.right).toBeLessThanOrEqual(GAME_W);
+        expect(bounds.bottom).toBeLessThanOrEqual(GAME_H);
+      }
+
+      // The copy is the end-state result: the end-state detail and both VP
+      // totals are displayed.
+      const shown = texts.map((text) => text.text).join('\n');
+      expect(shown).toContain(risingEndStateCopy(scene.risingState));
+      expect(shown).toMatch(/VP/i);
+      expect(shown).toContain(String(scene.risingState.playerVp));
+      expect(shown).toContain(String(scene.risingState.adversaryVp));
+    },
+  );
+
+  it.fails(
+    'AC2 (parent) — the game-over modal offers a visible, hit-testable [ Play Again ] / [ Menu ] action',
+    async () => {
+      const scene = await bootScene();
+      setBoardState(scene, { drawDeck: [], adversaryDeck: [] });
+      scene.turnController.handleHandCardClick(0);
+      expect(scene.turnController.handleBoardSlotClick(BOARD_SLOT_COUNT - 1).legal).toBe(true);
+
+      await waitForRoundSequence();
+      expect(scene.gameOverOverlay?.visible).toBe(true);
+
+      // At least one of [ Play Again ] / [ Menu ] is rendered and interactive
+      // (today the modal has no action controls at all — red).
+      const actionLabel = /\[?\s*(play again|menu)\s*\]?/i;
+      const actions = overlayTexts(scene).filter(
+        (text) => actionLabel.test(text.text) && text.input?.enabled === true,
+      );
+      expect(actions.length).toBeGreaterThan(0);
+
+      for (const action of actions) {
+        // The control is fully on-screen.
+        const bounds = action.getBounds();
+        expect(bounds.left).toBeGreaterThanOrEqual(0);
+        expect(bounds.top).toBeGreaterThanOrEqual(0);
+        expect(bounds.right).toBeLessThanOrEqual(GAME_W);
+        expect(bounds.bottom).toBeLessThanOrEqual(GAME_H);
+
+        // A real DOM pointer event on the control reaches it without error.
+        let reached = 0;
+        action.on('pointerdown', () => {
+          reached += 1;
+        });
+        let dispatchError: unknown = null;
+        try {
+          await dispatchClick(scene, bounds.centerX, bounds.centerY);
+        } catch (error) {
+          dispatchError = error;
+        }
+        expect(dispatchError).toBeNull();
+        expect(reached).toBeGreaterThan(0);
+      }
+    },
+  );
 
   it('AC4 — one undo reverses the compound board resolution, restoring board, VP and clock exactly', async () => {
     const scene = await bootScene();
