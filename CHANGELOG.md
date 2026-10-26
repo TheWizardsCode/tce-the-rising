@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.1.22 (2026-10-26)
+> **Release focus:** This release focuses on making the card game clearer and more historically consistent, with larger, more readable cards, colour-coded decks, and a shared timeline that enforces chronological placement and limits face-offs to figures who could have been alive at the same time. It also adds 44 new spirit cards and rival adversaries spanning 1169–1916, and reworks battles and end-of-round results into step-by-step duels so every face-off and VP gain is easy to follow.
+### Features
+- Card dates are now bigger and easier to read, with full card details in a hover or press-and-hold tooltip. (RISE-0MVN2CN56000P3BO)
+- Face-offs now only happen between figures who could have been alive at the same time. (RISE-0MVLFQGU7002K8KY)
+- Cards must now fit the shared timeline, so the board never shows out-of-order dates. (RISE-0MVNZXRMZ001EZTC)
+- End-of-round results now play out step by step so you can follow every face-off and VP gain. (RISE-0MVCFXSLO003GV6K)
+- Cards must now be placed in chronological order, and you can discard a card if no legal spot exists. (RISE-0MVLFNI8I004PK1B)
+- Each side now has its own colour-coded deck, with a cleaner, balanced board. (RISE-0MVHAMUKD004NWQY)
+- Face-off sound effects are now documented consistently for future games. (RISE-0MVBUSQUR006LPVP)
+- 44 new spirit cards now span the full 1169–1916 timeline for a richer, more varied deck. (RISE-0MVEX1Y9I0008QSK)
+- Your draw deck now sits beside the timeline and your hand is centred for a cleaner board. (RISE-0MVCFNWSA003UOXS)
+- 44 new historical rivals join the deck, giving every spirit its own adversary. (RISE-0MVGJ5Q9J0002I5Q)
+- Cards now show character portraits and a colour-coded strength badge, making face-offs easier to read at a glance. (RISE-0MVCFPMU7003X3L9)
+- The adversary's hand is now hidden until cards are played, keeping the game fair. (RISE-0MVCFSM9B0019M8L)
+- Drawn cards now fly from the deck to your hand and flip face-up on landing. (RISE-0MVCFRD8I007Z1W3)
+- Card battles now play out as duels: winners slash, losers split and dissolve. (RISE-0MVFQPKVH006QOK2)
+- Matches now last longer, and the Rising clock never reads past 1916. (RISE-0MVK049JA002FAIX)
+- Cards are now much larger, so names, dates and summaries are easier to read at a glance. (RISE-0MVHAIMRX009TANS)
+### Bug Fixes
+- Face-offs now remove only the correct side's cards, so unrelated characters no longer vanish. (RISE-0MVNQGY2Y003K446)
+- The Draw Deck now shows a proper card back instead of a green missing-art box. (RISE-0MV96JYWF009318D)
+### Other
+- The clock now advances at a fairer pace, so late-era cards no longer jump straight to the end. (RISE-0MVJZB2HT00239HH)
+- Matches now last longer and end by running out of cards instead of the clock. (RISE-0MVB9KHH5008WFVX)
+
 ## v0.1.21 (2026-10-19)
 > **Release focus:** This release introduces a complete card-battle loop for The Rising, with a smarter AI adversary that plays cards in historical order, competes for timeline slots, and races the player to victory points before 1916. It also adds persistent saves with resume support, clearer face-off feedback and rules, and a dedicated project space for the game.
 ### Features
