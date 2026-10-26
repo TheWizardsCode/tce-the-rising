@@ -4,8 +4,10 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. The copy states
- * the **ordered-placement** rule (non-decreasing death years per side, gaps and
- * equal years allowed, illegal slots not highlighted) and the **discard**
+ * the **ordered-placement** rule on the **shared timeline** (non-decreasing
+ * death years across the whole board — player *and* adversary cards, so either
+ * side's cards constrain a placement — with gaps and equal years allowed and
+ * illegal slots not highlighted) and the **discard**
  * escape hatch (consumes the turn, face-up discard pile, draw again next turn,
  * legal during the grace turn where it ends the round)
  * (RISE-0MVLJE04R001BR4G).

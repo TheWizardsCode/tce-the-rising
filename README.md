@@ -13,11 +13,12 @@ speak to someone who listens, but you do not face the Rising alone. An active
 five-slot board** with you. Both sides begin with a **hand of three** cards
 (cap five) and take a single **draw, play or discard** action each turn;
 placement is **ordered** — a card may only be played where its death year keeps
-that side's occupied slots in **non-decreasing order left → right** — and the
-**discard** action is the escape hatch when no card in hand can be placed in
-order. A round ends as soon as one side fills all five of its timeline slots —
-the other side takes one final **placement-only grace turn** (its single action
-is an ordered placement or a discard), then every slot resolves: contested
+the **whole shared timeline**, player **and** adversary cards together, in
+**non-decreasing order left → right** — and the **discard** action is the escape
+hatch when no card in hand can be placed in order. A round ends as soon as one
+side fills all five of its timeline slots — the other side takes one final
+**placement-only grace turn** (its single action is an ordered placement or a
+discard), then every slot resolves: contested
 slots in a **face-off**, a slot holding a single card as an automatic win for
 its side. The **Rising clock** advances towards the latest winning card's death
 date — never backwards, by **at most 300 years per board**, and **clamped at
@@ -72,15 +73,19 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    below the cap of five (a hand at five must play or discard before it can
    draw again).
 2. **Play** — select a hand card and click (or drag it onto) a **highlighted
-   slot on your side of the shared board**. Placement is **ordered**: a card may
-   only be played where its death year keeps your occupied slots in
-   **non-decreasing order left → right**. Empty slots (gaps) and equal death
-   years are allowed, the adversary's row never constrains your placement, and
-   existing cards are never re-sorted. A slot that would place the card out of
-   order is **not highlighted**, and a click or drop there is rejected with a
-   reason naming the card that blocks it. Clicking the selected card again
-   **deselects** it (a legal no-op) and returns you to the draw action, so you
-   can change your mind mid-turn.
+   slot on your side of the shared board**. Placement is **ordered** on the
+   **shared timeline**: a card may only be played where its death year keeps the
+   **whole board** in **non-decreasing order left → right** — later than (or
+   equal to) every card to its left and earlier than (or equal to) every card to
+   its right, **whichever side placed them**, so the adversary's cards constrain
+   your placement exactly as yours constrain its. Empty slots (gaps) and equal
+   death years are allowed, a card already in the target slot is a contest pair
+   (gated by the [contemporary rule](#who-may-contest-a-slot), not by ordering),
+   and existing cards are never re-sorted. A slot that would place the card out
+   of order is **not highlighted**, and a click or drop there is rejected with a
+   reason naming the card that blocks it — from either side of the board.
+   Clicking the selected card again **deselects** it (a legal no-op) and returns
+   you to the draw action, so you can change your mind mid-turn.
 3. **Discard** — select a hand card and click your **discard pile** (beside your
    deck), or drag the card onto it, to discard it. Discarding **consumes your
    turn**: the card moves face-up to your discard pile, where it stays — it is

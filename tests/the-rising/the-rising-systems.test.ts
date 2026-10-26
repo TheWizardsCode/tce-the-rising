@@ -549,8 +549,11 @@ describe('The Rising — help content (AC6)', () => {
       .join('\n');
     const lower = text.toLowerCase();
 
-    // Ordered placement: non-decreasing per side, gaps and equal years legal.
+    // Ordered placement: the shared timeline stays non-decreasing, with either
+    // side's cards constraining a placement; gaps and equal years legal.
     expect(lower).toMatch(/non-decreasing order left to right/);
+    expect(lower).toMatch(/shared timeline/);
+    expect(lower).not.toMatch(/adversary's row never constrains/);
     expect(lower).toMatch(/empty slots/);
     expect(lower).toMatch(/equal death years/);
     // The highlight behaviour: an illegal slot is not offered and is rejected.
