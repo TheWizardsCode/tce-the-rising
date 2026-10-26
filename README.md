@@ -176,6 +176,39 @@ The shared board's card faces span seven era chapters, from the Norman landing
 (1169) to the Road to the Rising (1913–1916), and the roster deliberately mixes
 Gaelic, Old English and Anglo-Irish figures across communities.
 
+### End-of-match dialog
+
+When the match ends — the clock reaching 1916 after a board resolves, or either
+draw deck running out (including the "the adversary could neither draw nor
+play" dead end) — the result is presented in a **dialog centred on the game
+viewport**. The dialog appears only after the final beat of the gated
+end-of-round sequence finishes, so the deciding face-offs and the VP flight
+stay readable first (see [Face-off resolution feedback](#face-off-resolution-feedback)).
+
+It is built from the shared engine overlay (`createGameOverOverlay`) rather
+than a game-local layout: a full-viewport, input-blocking backdrop, a box
+centred on the 1280×720 logical viewport, a **Victory** or **Defeat** title,
+the settled end-state copy (`risingEndStateCopy`) with both sides' final
+victory-point totals, and two actions that sit fully on-screen and reachable
+inside the box:
+
+- **[ Play Again ]** — starts a fresh match immediately. It does so in every
+  mode, including from a replay-mode end-of-match dialog, and the finished
+  session's checkpoint has already been cleared, so the new match is never
+  offered a resume of the game that just ended.
+- **[ Menu ]** — returns to the game selector.
+
+Both actions are ordinary interactive overlay buttons: they respond to a
+pointer (mouse, pen or touch) with the hand cursor and hover styling of the
+shared overlay button, and they can be reached without reloading the page.
+
+The dialog is **presentation-only**: the outcome is already decided by
+`evaluateConfirmedMatchOutcome`, and its copy and totals are read from the
+settled state, so no rules or scoring run twice. It is mounted under the HUD's
+container, so it renders above the board and the HUD controls, and it adds no
+animation variants of its own — the shared overlay is static, so reduced-motion
+play is unaffected.
+
 ### Saving and resuming
 
 The game saves automatically after **every state-changing card action** —
