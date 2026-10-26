@@ -265,27 +265,41 @@ describe('TheRisingRules — ordered-placement predicate (AC1/AC3)', () => {
     ['a slot index beyond the board is illegal', [figureToBoardCard(A, 'player', 0)], 5, B.dateRange.to, false],
   ] as const)('returns %s → %s (table, AC3)', (_scenario, cards, slotIndex, candidateYear, legal) => {
     const board: LoopBoard = { cards: [...cards] };
-    expect(canPlaceInOrder(board, 'player', slotIndex, candidateYear)).toBe(legal);
+    expect(canPlaceInOrder(board, slotIndex, candidateYear)).toBe(legal);
   });
 
-  it('ignores the adversary row entirely (per-side constraint)', () => {
-    // The adversary row is everywhere, out of order and older than the
-    // candidate — it never constrains the player side.
+  it('counts the other side’s cards too (shared-timeline constraint)', () => {
+    // The adversary row is older than the candidate and sits to its right:
+    // under the shared-timeline rule that is a violation (the player-side
+    // cards alone would leave the slot legal).
     const board: LoopBoard = {
       cards: [
         figureToBoardCard(ADV_A, 'adversary', 0), // dies 1210
         figureToBoardCard(ADV_B, 'adversary', 1), // dies 1250
-        figureToBoardCard(ADV_A, 'adversary', 3),
       ],
     };
-    expect(canPlaceInOrder(board, 'player', 2, C.dateRange.to)).toBe(true);
+    expect(canPlaceInOrder(board, 2, A.dateRange.to)).toBe(false);
+    expect(findOrderingViolations(board, 2, A.dateRange.to)).toEqual([
+      { slotIndex: 0, deathYear: ADV_A.dateRange.to, side: 'left' },
+      { slotIndex: 1, deathYear: ADV_B.dateRange.to, side: 'left' },
+    ]);
   });
 
-  it('reports the constraining neighbour slot and year per side', () => {
+  it('reports the constraining neighbour slot, year and direction', () => {
     const board: LoopBoard = { cards: [figureToBoardCard(D, 'player', 0)] };
-    const violations = findOrderingViolations(board, 'player', 1, A.dateRange.to);
+    const violations = findOrderingViolations(board, 1, A.dateRange.to);
     expect(violations).toEqual([{ slotIndex: 0, deathYear: D.dateRange.to, side: 'left' }]);
-    expect(canPlaceInOrder(board, 'player', 1, A.dateRange.to)).toBe(false);
+    expect(canPlaceInOrder(board, 1, A.dateRange.to)).toBe(false);
+  });
+
+  it('rejects a candidate whose right-hand neighbour is an earlier-dated adversary card', () => {
+    const board: LoopBoard = {
+      cards: [figureToBoardCard(ADV_A, 'adversary', 3)], // dies 1210
+    };
+    expect(findOrderingViolations(board, 2, C.dateRange.to)).toEqual([
+      { slotIndex: 3, deathYear: ADV_A.dateRange.to, side: 'right' },
+    ]);
+    expect(canPlaceInOrder(board, 2, C.dateRange.to)).toBe(false);
   });
 });
 
@@ -303,35 +317,35 @@ describe('TheRisingRules — ordered-placement predicate (AC1/AC3)', () => {
 
 describe('TheRisingRules — ordering invariants the shared rule must keep', () => {
   it.each([
-    // [scenario, board, side, slot, candidate year, legal]
+    // [scenario, board, slot, candidate year, legal]
     ['equal death years stay legal with the other side present',
       [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_A, 'adversary', 2)],
-      'player' as BoardSide, 1, A.dateRange.to, true],
-    ['equal death years stay legal for the adversary side',
+      1, A.dateRange.to, true],
+    ['a later candidate between two sides stays legal',
       [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_B, 'adversary', 3)],
-      'adversary' as BoardSide, 1, 1210, true],
+      1, 1210, true],
     ['a gap stays legal with the other side present',
       [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_B, 'adversary', 2), figureToBoardCard(C, 'player', 3)],
-      'player' as BoardSide, 1, B.dateRange.to, true],
+      1, B.dateRange.to, true],
     ['the slot-0 edge stays legal with the other side present',
       [figureToBoardCard(ADV_A, 'adversary', 1), figureToBoardCard(B, 'player', 2)],
-      'player' as BoardSide, 0, A.dateRange.to, true],
+      0, A.dateRange.to, true],
     ['the slot-4 edge stays legal with the other side present',
       [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_A, 'adversary', 2)],
-      'player' as BoardSide, 4, C.dateRange.to, true],
-    ['an empty board accepts any slot', [], 'player' as BoardSide, 2, B.dateRange.to, true],
+      4, C.dateRange.to, true],
+    ['an empty board accepts any slot', [], 2, B.dateRange.to, true],
     ['a single placed card accepts an earlier candidate',
       [figureToBoardCard(ADV_B, 'adversary', 3)],
-      'player' as BoardSide, 0, A.dateRange.to, true],
+      0, A.dateRange.to, true],
     ['a single placed card accepts a later candidate',
       [figureToBoardCard(A, 'player', 0)],
-      'player' as BoardSide, 2, B.dateRange.to, true],
-    ['a negative slot stays illegal', [], 'player' as BoardSide, -1, B.dateRange.to, false],
-    ['a slot past the board edge stays illegal', [], 'player' as BoardSide, BOARD_SLOT_COUNT, B.dateRange.to, false],
-    ['a non-integer slot stays illegal', [], 'player' as BoardSide, 1.5, B.dateRange.to, false],
-  ] as const)('keeps %s → legal = %s', (_scenario, cards, side, slotIndex, candidateYear, legal) => {
+      2, B.dateRange.to, true],
+    ['a negative slot stays illegal', [], -1, B.dateRange.to, false],
+    ['a slot past the board edge stays illegal', [], BOARD_SLOT_COUNT, B.dateRange.to, false],
+    ['a non-integer slot stays illegal', [], 1.5, B.dateRange.to, false],
+  ] as const)('keeps %s → legal = %s', (_scenario, cards, slotIndex, candidateYear, legal) => {
     const board: LoopBoard = { cards: [...cards] };
-    expect(canPlaceInOrder(board, side, slotIndex, candidateYear)).toBe(legal);
+    expect(canPlaceInOrder(board, slotIndex, candidateYear)).toBe(legal);
   });
 
   it('reports no ordering violation for the candidate’s own slot on the player side', () => {
@@ -346,8 +360,8 @@ describe('TheRisingRules — ordering invariants the shared rule must keep', () 
         figureToBoardCard(E, 'player', 4),
       ],
     };
-    expect(findOrderingViolations(board, 'player', 2, B.dateRange.to)).toEqual([]);
-    expect(canPlaceInOrder(board, 'player', 2, B.dateRange.to)).toBe(true);
+    expect(findOrderingViolations(board, 2, B.dateRange.to)).toEqual([]);
+    expect(canPlaceInOrder(board, 2, B.dateRange.to)).toBe(true);
   });
 
   it('reports no ordering violation for the candidate’s own slot on the adversary side', () => {
@@ -361,8 +375,8 @@ describe('TheRisingRules — ordering invariants the shared rule must keep', () 
         figureToBoardCard(E, 'player', 4),
       ],
     };
-    expect(findOrderingViolations(board, 'adversary', 2, 1210)).toEqual([]);
-    expect(canPlaceInOrder(board, 'adversary', 2, 1210)).toBe(true);
+    expect(findOrderingViolations(board, 2, 1210)).toEqual([]);
+    expect(canPlaceInOrder(board, 2, 1210)).toBe(true);
   });
 });
 
@@ -567,6 +581,67 @@ describe('TheRisingRules — canPlaceFromHand keeps the shared-timeline invarian
       'strongbow',
     );
     expect(canPlaceFromHand(state, 'aoife-mac-murrough', 2, SHIPPED_ROSTER).legal).toBe(true);
+  });
+});
+
+// ── Cross-side ordering rejections at the player gate (AC1) ──
+//
+// The shared rule makes the adversary's cards constrain the player's placement
+// too: the candidate must be ≥ every card to its left and ≤ every card to its
+// right across **both** sides (parent RISE-0MVNZXRMZ001EZTC). Death years:
+// A=1140, B=1240, C=1340, D=1440, E=1540; strongbow 1176, thomas-de-clare
+// 1287, gerard-lake 1808.
+
+/** The death year of a shipped adversary (cross-side fixtures use shipped ids). */
+function shippedAdversaryDeathYear(adversaryId: string): number {
+  const found = SHIPPED_ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!found) {
+    throw new Error(`unknown shipped adversary "${adversaryId}"`);
+  }
+  return found.dateRange.to;
+}
+
+describe('TheRisingRules — canPlaceFromHand rejects cross-side anachronisms', () => {
+  it('rejects a candidate left of an adversary card that died later', () => {
+    // Thomas de Clare (d. 1287) in slot 0; the dead-1140 candidate A in slot 1
+    // would read 1287 → 1140 across the shared timeline.
+    const state = withAdversaryAt(playState(['a']), 0, 'thomas-de-clare');
+    const result = canPlaceFromHand(state, A, 1, ROSTER);
+
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toMatch(/timeline must stay in order/);
+    expect(rejectionReason(result)).toMatch(/slot 0/);
+    expect(rejectionReason(result)).toMatch(String(shippedAdversaryDeathYear('thomas-de-clare')));
+  });
+
+  it('rejects a candidate right of an adversary card that died earlier', () => {
+    // Strongbow (d. 1176) in slot 4; the dead-1440 candidate D in slot 3 would
+    // read 1440 → 1176 across the shared timeline.
+    const state = withAdversaryAt(playState(['d']), 4, 'strongbow');
+    const result = canPlaceFromHand(state, D, 3, ROSTER);
+
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toMatch(/timeline must stay in order/);
+    expect(rejectionReason(result)).toMatch(/slot 4/);
+  });
+
+  it('rejects a candidate squeezed between player and adversary cards', () => {
+    // Adversary Gerard Lake (d. 1808) left in slot 0 and player A (d. 1140)
+    // right in slot 3: no death year satisfies both sides.
+    const state = withAdversaryAt(placedState([{ slot: 3, spirit: A }], ['b']), 0, 'gerard-lake');
+    for (const slotIndex of [1, 2] as const) {
+      const result = canPlaceFromHand(state, B, slotIndex, ROSTER);
+      expect(result.legal, `slot ${slotIndex}`).toBe(false);
+    }
+  });
+
+  it('leaves applyPlay unchanged when the placement is cross-side out of order', () => {
+    const state = withAdversaryAt(playState(['a']), 0, 'thomas-de-clare');
+    const played = applyPlay(state, A, 1, ROSTER);
+
+    expect(played.result.legal).toBe(false);
+    expect(played.state).toBe(state);
+    expect(played.placement).toBeNull();
   });
 });
 

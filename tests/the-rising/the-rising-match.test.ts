@@ -330,14 +330,15 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   });
 
   it('a full adversary side also escapes through a draw-or-discard, not a pass (AC1)', () => {
-    // rising-sweep-211 fills the adversary side for several turns while the
-    // player keeps playing; the pre-change harness passed for it (7 adversarial
-    // masked stalls). The adversary's legal action is a draw while one is
-    // legal and the discard at the cap — so the sweep reports zero stalls and
-    // the adversary discard pile grew. Under the coexistence gate the match
-    // now ends on deck exhaustion rather than at the 1916 cap; either end is a
-    // rule-driven end (RISE-0MVMX5GFK000AFFQ records the cadence drift).
-    const summary = runHeadlessMatch('rising-sweep-211', LEGACY_LATEST_DEATH);
+    // rising-sweep-3's adversary discards 31 times (every time the shared
+    // timeline leaves it with no ordered legal slot) while the player keeps
+    // playing; the pre-change harness passed for the old stall seeds (7
+    // adversarial masked stalls). The adversary's legal action is a draw while
+    // one is legal and the discard at the cap — so the sweep reports zero
+    // stalls and the adversary discard pile grew. The match ends on the 1916
+    // clock cap under the shared-timeline rule (RISE-0MVNZXRMZ001EZTC); either
+    // rule-driven end is accepted here.
+    const summary = runHeadlessMatch('rising-sweep-3', LEGACY_LATEST_DEATH);
     expect(summary.maskedStalls).toEqual([]);
     expect(summary.illegalTransitions).toEqual([]);
     expect(summary.discards.adversary).toBeGreaterThan(0);
@@ -399,19 +400,21 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   it('aggregates the clock and victory-point cadence in the sweep summary', () => {
     const sweep = runHeadlessSweep(sweepSeeds(10), LEGACY_LATEST_DEATH);
     expect(sweep.matches).toBe(10);
-    // Two of these ten seeds end at the 1916 clock cap; eight end on deck
+    // Six of these ten seeds now end at the 1916 clock cap and four on deck
     // exhaustion at their last resolved board (the lowest is 1169 — a match
-    // that never completed a board under the coexistence gate). The figures
-    // are the seeded, deterministic baseline for the current rules; the drift
-    // from the pre-coexistence split is recorded in RISE-0MVMX5GFK000AFFQ.
+    // that never completed a board). The stricter shared-timeline rule
+    // (RISE-0MVNZXRMZ001EZTC) pushes matches to the clock cap, so the median
+    // end clock is the cap itself. The figures are the seeded, deterministic
+    // baseline for the current rules; the drift from per-side ordering is the
+    // balance signal this slice records for the sweep item.
     expect(sweep.endClock).toEqual({
       min: RISING_START_YEAR,
-      median: RISING_START_YEAR,
+      median: RISING_FINAL_YEAR,
       max: RISING_FINAL_YEAR,
-      average: 1423,
+      average: 1777.9,
     });
-    expect(sweep.cadence.endReasons['clock-1916']).toBe(2);
-    expect(sweep.cadence.endReasons['deck-exhausted']).toBe(8);
+    expect(sweep.cadence.endReasons['clock-1916']).toBe(6);
+    expect(sweep.cadence.endReasons['deck-exhausted']).toBe(4);
     const meanVp =
       sweep.summaries.reduce((total, summary) => total + summary.playerVp, 0) / sweep.matches;
     expect(sweep.victoryPoints.playerAverage).toBeCloseTo(meanVp, 2);

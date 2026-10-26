@@ -1,19 +1,24 @@
 /**
- * The Rising — ordered-placement predicate (RISE-0MVLFNI8I004PK1B).
+ * The Rising — ordered-placement predicate (RISE-0MVLFNI8I004PK1B;
+ * shared-timeline scope RISE-0MVNZXRMZ001EZTC).
  *
  * The single source of truth for the chronological-placement rule: a card may
- * only be placed where its death year keeps the **same-side** occupied row of
- * the shared five-slot board in **non-decreasing order left → right**. Gaps
- * (empty slots) and equal death years are legal; the other side's cards never
- * constrain a placement; an invalid slot index is illegal.
+ * only be placed where its death year keeps the **combined** shared five-slot
+ * timeline — player **and** adversary cards — in **non-decreasing order
+ * left → right**. The candidate must be ≥ every card in the slots to its left
+ * and ≤ every card in the slots to its right, whichever side placed them. Gaps
+ * (empty slots) and equal death years are legal; a card already occupying the
+ * candidate slot does not constrain it (that is a contest pair, gated by the
+ * coexistence rule, not by ordering); an invalid slot index is illegal.
  *
- * The predicate is pure and renderer-free. The rules layer
- * ({@link ./TheRisingRules}) re-exports everything for its public API; the
- * state machine ({@link ./TheRisingState}) enforces the same rule in the
- * `adversary-play` transition; the adversary policy
- * ({@link ./TheRisingAdversary}) and the headless harness filter candidates
- * with it — so UI highlights, drag-drop validation, the AI and the tests all
- * share exactly one implementation.
+ * The predicate is pure and renderer-free, and it takes no `side` argument:
+ * the board it is handed **is** the timeline, so every caller must decide
+ * which projection it feeds. The rules layer ({@link ./TheRisingRules})
+ * re-exports everything for its public API; the state machine
+ * ({@link ./TheRisingState}) enforces the same rule in the `adversary-play`
+ * transition; the adversary policy ({@link ./TheRisingAdversary}) and the
+ * headless harness filter candidates with it — so UI highlights, drag-drop
+ * validation, the AI and the tests all share exactly one implementation.
  *
  * @module TheRisingOrdering
  */
@@ -194,12 +199,13 @@ export function boardSideAt(
 }
 
 /**
- * A same-side card that blocks a candidate placement.
+ * A card that blocks a candidate placement.
  *
  * `side` tells which side of the candidate slot the constraining card sits
  * on: a **left** card that died **later** than the candidate, or a **right**
- * card that died **earlier** than the candidate, would break the row's
- * non-decreasing left → right order.
+ * card that died **earlier** than the candidate, would break the shared
+ * timeline's non-decreasing left → right order. The card may belong to either
+ * side of the board.
  */
 export interface OrderingViolation {
   /** The board slot of the constraining card. */
@@ -211,17 +217,19 @@ export interface OrderingViolation {
 }
 
 /**
- * Every same-side card that the candidate placement would put out of order.
+ * Every card — either side — that the candidate placement would put out of
+ * order.
  *
- * The resulting same-side occupied row (existing cards plus the candidate at
- * `slotIndex`) must be **non-decreasing** left → right; gaps and equal death
- * years are legal. Every violating card is reported, in slot order, so the
- * caller can name the constraining neighbour(s) and year(s). An invalid slot
- * index reports no violations ({@link canPlaceInOrder} then rejects it).
+ * The resulting occupied timeline (existing cards plus the candidate at
+ * `slotIndex`) must be **non-decreasing** left → right across the whole
+ * board; gaps and equal death years are legal, and a card in the candidate's
+ * own slot is ignored (a contest pair is gated by coexistence, not ordering).
+ * Every violating card is reported, in slot order, so the caller can name the
+ * constraining neighbour(s) and year(s). An invalid slot index reports no
+ * violations ({@link canPlaceInOrder} then rejects it).
  */
 export function findOrderingViolations(
   board: LoopBoard,
-  side: BoardSide,
   slotIndex: number,
   candidateDeathYear: number,
 ): readonly OrderingViolation[] {
@@ -230,7 +238,7 @@ export function findOrderingViolations(
   }
   const violations: OrderingViolation[] = [];
   for (const card of board.cards) {
-    if (card.side !== side || card.slotIndex === slotIndex) {
+    if (card.slotIndex === slotIndex) {
       continue;
     }
     if (card.slotIndex < slotIndex && card.deathYear > candidateDeathYear) {
@@ -244,27 +252,31 @@ export function findOrderingViolations(
 
 /**
  * Whether placing a card with `candidateDeathYear` at `slotIndex` keeps the
- * side's occupied row in **non-decreasing** death-year order left → right.
+ * **shared timeline** — player and adversary cards together — in
+ * **non-decreasing** death-year order left → right.
  *
  * Pure, deterministic and renderer-free. Gaps (empty slots), equal death
- * years, an empty side and a single placed card are all legal; an invalid
- * slot index is illegal; the other side's cards never constrain the result.
+ * years, an empty board and a single placed card are all legal; an invalid
+ * slot index is illegal; a card in the candidate's own slot never constrains
+ * the placement.
  *
- * @param board               The flat board to check against.
- * @param side                The side whose row must stay ordered.
+ * The function takes no side: the board handed in **is** the timeline the
+ * player reads, so a caller passing a one-sided projection gets a one-sided
+ * rule by construction rather than by a flag it might forget.
+ *
+ * @param board               The combined board to check against.
  * @param slotIndex           The candidate slot.
  * @param candidateDeathYear  The death year of the candidate card.
  */
 export function canPlaceInOrder(
   board: LoopBoard,
-  side: BoardSide,
   slotIndex: number,
   candidateDeathYear: number,
 ): boolean {
   if (!isValidSlotIndex(slotIndex)) {
     return false;
   }
-  return findOrderingViolations(board, side, slotIndex, candidateDeathYear).length === 0;
+  return findOrderingViolations(board, slotIndex, candidateDeathYear).length === 0;
 }
 
 /**
@@ -273,7 +285,8 @@ export function canPlaceInOrder(
  * Shared by the rules layer ({@link ./TheRisingRules.canPlaceFromHand}) and
  * the pure state machine's `adversary-play` transition so both sides refuse an
  * out-of-order play with identical, actionable copy that names the
- * constraining neighbour slot(s) and death year(s).
+ * constraining neighbour slot(s) and death year(s) — whichever side of the
+ * board the constraining card belongs to.
  *
  * @param violations The blocking cards from {@link findOrderingViolations}.
  * @param card       The candidate card's display name.

@@ -13,10 +13,11 @@
  *   **draws** (free, no resources), **places** a card onto the board or
  *   **discards** one hand card to its face-up discard pile (the escape hatch
  *   when ordered placement leaves no legal slot). Placement is **ordered**:
- *   a card may only be played where its death year keeps that side's occupied
- *   slots in non-decreasing order left → right ({@link ./TheRisingOrdering};
- *   the `adversary-play` transition below rejects an out-of-order play with a
- *   readable `LegalityResult`, exactly like an occupied slot). A round ends as
+ *   a card may only be played where its death year keeps the **combined**
+ *   occupied timeline — player *and* adversary cards — in non-decreasing order
+ *   left → right ({@link ./TheRisingOrdering}; the `adversary-play` transition
+ *   below rejects an out-of-order play with a readable `LegalityResult`,
+ *   exactly like an occupied slot). A round ends as
  *   soon as **one side fills all five of its slots**: the
  *   opponent takes one final placement-only `grace` turn, then the board
  *   resolves (contested slots face off, unopposed cards auto-win); when a
@@ -467,27 +468,38 @@ export function isAdversarySlotFree(board: readonly BoardSlot[], slotIndex: numb
 }
 
 /**
- * The adversary-side cards of a board, as the flat {@link LoopBoard} the
- * ordering predicate consumes (RISE-0MVLJDVY600636W9).
+ * The state's board as the flat {@link LoopBoard} the shared ordering predicate
+ * consumes — **both sides**, so the predicate sees the timeline the player
+ * reads (RISE-0MVNZXRMZ001EZTC).
  *
- * Death years are resolved through the shipped adversary deck. A card whose id
- * is outside the deck cannot contribute a death year, so it is skipped — the
- * same tolerance the rules layer applies to unknown roster ids.
+ * Player spirits are resolved through the shipped {@link ROSTER} and adversary
+ * cards through the shipped {@link ADVERSARIES}; the rules layer's
+ * `stateBoardToLoopBoard` is deliberately **not** imported here (it would be a
+ * rules → state → rules cycle), so this mirrors its semantics locally. A card
+ * whose id is outside its roster/deck cannot contribute a death year, so it is
+ * skipped — the same tolerance the rules layer applies.
  */
-function adversaryOrderingBoard(board: readonly BoardSlot[]): LoopBoard {
+function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
   const cards: BoardCard[] = [];
   board.forEach((slot, slotIndex) => {
+    const spiritId = slot.player?.spiritId;
+    if (spiritId) {
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slotIndex));
+    }
     const adversaryId = slot.adversary?.adversaryId;
-    if (!adversaryId) return;
-    const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
-    if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slotIndex));
+    if (adversaryId) {
+      const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slotIndex));
+    }
   });
   return { cards };
 }
 
 /**
  * The readable rejection reason when an adversary placement would break the
- * adversary's own left → right chronology, or `null` when it is ordered-legal.
+ * **shared timeline** chronology — player and adversary cards together — or
+ * `null` when it is ordered-legal (RISE-0MVNZXRMZ001EZTC).
  *
  * Used by the `adversary-play` transition so a direct (AI, harness or UI) play
  * can never commit an out-of-order card; the candidate's death year comes from
@@ -503,8 +515,7 @@ function adversaryOrderingRejection(
     return null;
   }
   const violations = findOrderingViolations(
-    adversaryOrderingBoard(board),
-    'adversary',
+    orderingBoard(board),
     slotIndex,
     deathYear(adversary),
   );
@@ -866,10 +877,12 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (coexistenceRejection !== null) {
         return reject(state, coexistenceRejection);
       }
-      // Ordered placement (RISE-0MVLJDVY600636W9, AC1): the adversary obeys
-      // the same per-side non-decreasing death-year rule as the player. The
-      // predicate is the shared one from {@link ./TheRisingOrdering}, so the
-      // pure transition, canPlaceFromHand and the AI policy cannot drift.
+      // Ordered placement (RISE-0MVLJDVY600636W9, AC1; shared-timeline scope
+      // RISE-0MVNZXRMZ001EZTC): the adversary obeys the same non-decreasing
+      // death-year rule as the player, and the rule reads the **combined**
+      // board — either side's cards constrain the slot. The predicate is the
+      // shared one from {@link ./TheRisingOrdering}, so the pure transition,
+      // canPlaceFromHand and the AI policy cannot drift.
       const orderingRejection = adversaryOrderingRejection(state.board, event.slotIndex, placement.adversaryId);
       if (orderingRejection !== null) {
         return reject(state, orderingRejection);

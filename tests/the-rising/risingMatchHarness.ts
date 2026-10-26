@@ -381,7 +381,7 @@ function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
       if (!mayContestSlot(state, spiritId, slotIndex)) {
         continue;
       }
-      if (year === null || canPlaceInOrder(board, 'player', slotIndex, year)) {
+      if (year === null || canPlaceInOrder(board, slotIndex, year)) {
         return true;
       }
     }
@@ -431,7 +431,7 @@ function playerOrderedChoice(state: RisingState): { spiritId: string; slotIndex:
       if (!mayContestSlot(state, card.spiritId, slotIndex)) {
         continue;
       }
-      if (card.year === null || canPlaceInOrder(board, 'player', slotIndex, card.year)) {
+      if (card.year === null || canPlaceInOrder(board, slotIndex, card.year)) {
         return { spiritId: card.spiritId, slotIndex };
       }
     }

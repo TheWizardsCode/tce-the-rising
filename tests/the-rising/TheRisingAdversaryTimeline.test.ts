@@ -489,15 +489,19 @@ describe('The Rising — the win-first policy is unchanged (AC6)', () => {
   });
 
   it('still never draws during the placement-only grace turn', () => {
+    // The player's full row is chronological on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC) — 1171, 1188, 1198, 1219, 1224 — so Henry II
+    // (d. 1189) still has an ordered-legal slot (slot 1) and the placement-only
+    // grace decision is `place`, never a draw.
     const state: RisingState = {
       ...timelineState({
         clock: 1700,
         board: boardWith([
-          [0, { player: 'ruaidri-ua-conchobair' }],
-          [1, { player: 'diarmait-mac-murchada' }],
-          [2, { player: 'aoife-mac-murrough' }],
-          [3, { player: 'cathal-crobhdearg' }],
-          [4, { player: 'john-de-courcy' }],
+          [0, { player: 'diarmait-mac-murchada' }],
+          [1, { player: 'aoife-mac-murrough' }],
+          [2, { player: 'ruaidri-ua-conchobair' }],
+          [3, { player: 'john-de-courcy' }],
+          [4, { player: 'cathal-crobhdearg' }],
         ]),
         hand: ['henry-ii'],
         deck: ['strongbow'],
@@ -512,27 +516,31 @@ describe('The Rising — the win-first policy is unchanged (AC6)', () => {
 
 describe('The Rising — timeline scoring only sees legal placements (AC4)', () => {
   it('does not score a contested slot whose two figures could never have met', () => {
-    // Asenath Nicholson (1792–1855) holds slot 0 and Ruaidrí (1116–1198) slot 2
+    // Asenath Nicholson (1792–1855) holds slot 4 and Ruaidrí (1116–1198) slot 2
     // at clock 1700. Henry II (1133–1189) could have met Ruaidrí but never
-    // Asenath, so slot 0 is not a candidate at all: the date-band scorer
+    // Asenath, so slot 4 is not a candidate at all: the date-band scorer
     // reports no score for it and the ranking can only pick a legal slot.
+    // Asenath (d. 1855) sits to the right of the free slots so Henry II
+    // (d. 1189) remains ordered-legal on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC).
     const state = timelineState({
       clock: 1700,
       board: boardWith([
-        [0, { player: 'asenath-nicholson' }],
         [2, { player: 'ruaidri-ua-conchobair' }],
+        [4, { player: 'asenath-nicholson' }],
       ]),
       hand: ['henry-ii'],
     });
 
-    expect(scoreTimelinePlacement(state, 0, 'henry-ii')).toBeNull();
+    expect(scoreTimelinePlacement(state, 4, 'henry-ii')).toBeNull();
     expect(scoreTimelinePlacement(state, 2, 'henry-ii')).not.toBeNull();
 
     const choice = adversaryChoosePlacement(state);
     expect(choice).not.toBeNull();
-    // Slots 1, 3 and 4 are uncontested; the non-coexisting slot 0 is never
+    // Slots 0-3 are unchecked or coexisting; the non-coexisting slot 4 is never
     // selected, whatever its date-band fit.
-    expect([1, 3, 4]).toContain(choice!.slotIndex);
+    expect([0, 1, 2, 3]).toContain(choice!.slotIndex);
+    expect(choice!.slotIndex).not.toBe(4);
   });
 });
 

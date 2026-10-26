@@ -6,13 +6,15 @@
  * helpers from {@link ./TheRisingState} with the content roster to answer:
  *
  * 1. **Legality** — may a spirit be played from hand to a shared-board slot?
- *    Placement is **ordered** (RISE-0MVLFNI8I004PK1B): a card may be
- *    played to any slot whose death year keeps the side's occupied row in
- *    **non-decreasing order left → right** (gaps and equal death years are
- *    legal; the adversary row never constrains a placement). The per-side
- *    timelines and the Memory/Insight/conversation economy are retired by
- *    the confirmed core loop (RISE-0MV75X0CS0059QL1, AC2); the ordering
- *    rule gates new placements only — existing boards are never re-sorted.
+ *    Placement is **ordered** (RISE-0MVLFNI8I004PK1B), and the rule is the
+ *    **shared timeline** (RISE-0MVNZXRMZ001EZTC): a card may be played to any
+ *    slot whose death year keeps the **combined** board — player *and*
+ *    adversary cards — in **non-decreasing order left → right** (gaps and
+ *    equal death years are legal; a card in the candidate slot itself never
+ *    constrains). The per-side timelines and the Memory/Insight/conversation
+ *    economy are retired by the confirmed core loop (RISE-0MV75X0CS0059QL1,
+ *    AC2); the ordering rule gates new placements only — existing boards are
+ *    never re-sorted.
  *    When ordered placement leaves no legal slot the **discard** action is
  *    the escape hatch (RISE-0MVLJDX0J0070QXV): it consumes the turn and the
  *    side draws again on its next turn.
@@ -94,16 +96,17 @@ export const FACE_OFF_VP_PER_STRENGTH = 1;
  * Whether `spirit` may be played from hand to board `slotIndex`.
  *
  * Ordered placement on the confirmed shared board
- * (RISE-0MVLFNI8I004PK1B): a play is legal only while the state is in a
- * place-legal phase (`idle`, `place` or the placement-only `grace` phase —
- * one action per turn, mirroring the v4 state machine), the slot must be one
- * of the five board slots, the player must hold the spirit, the spirit must
- * not already sit on the board, no player card may already occupy the slot,
- * **and** the placement must keep the player's occupied row in
- * **non-decreasing death-year order left → right** ({@link canPlaceInOrder}).
- * An adversary card never constrains the chronological ordering — battles
- * resolve at the end of the round (when a side fills its five slots or the
- * board is fully full), and the ordering rule never re-sorts existing cards.
+ * (RISE-0MVLFNI8I004PK1B; shared-timeline scope RISE-0MVNZXRMZ001EZTC): a
+ * play is legal only while the state is in a place-legal phase (`idle`,
+ * `place` or the placement-only `grace` phase — one action per turn, mirroring
+ * the v4 state machine), the slot must be one of the five board slots, the
+ * player must hold the spirit, the spirit must not already sit on the board,
+ * no player card may already occupy the slot, **and** the placement must keep
+ * the **combined** timeline — player and adversary cards together — in
+ * **non-decreasing death-year order left → right** ({@link canPlaceInOrder},
+ * fed the combined board from {@link stateBoardToLoopBoard}). The ordering
+ * rule never re-sorts or retroactively rejects an existing card: it gates new
+ * placements only.
  *
  * **Coexistence (RISE-0MVLFQGU7002K8KY).** A contested slot is legal only when
  * the candidate and the adversary card already there could have been alive at
@@ -150,13 +153,14 @@ export function canPlaceFromHand(
       );
     }
   }
-  // Ordered placement: the death year must keep the player's occupied row
-  // non-decreasing left → right (RISE-0MVLFNI8I004PK1B). Gaps and equal
-  // death years are legal; the adversary row is ignored; existing cards are
-  // never re-sorted — the constraint gates new placements only.
+  // Ordered placement: the death year must keep the **combined** timeline
+  // (player and adversary cards) non-decreasing left → right
+  // (RISE-0MVLFNI8I004PK1B; shared-timeline scope RISE-0MVNZXRMZ001EZTC).
+  // Gaps and equal death years are legal; the candidate's own slot is exempt
+  // (a contest pair is gated by coexistence, above); existing cards are never
+  // re-sorted — the constraint gates new placements only.
   const violations = findOrderingViolations(
-    { cards: playerOrderingCards(state, roster) },
-    'player',
+    stateBoardToLoopBoard(state, roster),
     slotIndex,
     deathYear(spirit),
   );
@@ -166,29 +170,6 @@ export function canPlaceFromHand(
     );
   }
   return legalAction();
-}
-
-/**
- * The player-side cards of a state's board, resolved through `roster`.
- *
- * Mirrors {@link stateBoardToLoopBoard} but honours the caller-supplied
- * roster (so custom-roster tests exercise the ordering predicate with the
- * same figures they place). Unknown ids are skipped: a card outside the
- * roster cannot contribute a death year, so it is left out of the ordering
- * check.
- */
-function playerOrderingCards(
-  state: RisingState,
-  roster: Roster,
-): readonly BoardCard[] {
-  const cards: BoardCard[] = [];
-  state.board.forEach((slot, slotIndex) => {
-    const spiritId = slot.player?.spiritId;
-    if (!spiritId) return;
-    const spirit = roster.spirits.find((candidate) => candidate.id === spiritId);
-    if (spirit) cards.push(figureToBoardCard(spirit, 'player', slotIndex));
-  });
-  return cards;
 }
 
 /** Whether a board slot is free of player cards (adversary cards do not block). */
@@ -304,10 +285,11 @@ export interface PlayResult {
 /**
  * Validate and commit a play of a hand card to a free slot.
  *
- * Ordered placement (RISE-0MVLFNI8I004PK1B): the play must keep the
- * player's occupied row in non-decreasing death-year order left → right
- * (via {@link canPlaceFromHand}); an out-of-order play is rejected and the
- * state is returned untouched. The placement awards Insight
+ * Ordered placement (RISE-0MVLFNI8I004PK1B; shared-timeline scope
+ * RISE-0MVNZXRMZ001EZTC): the play must keep the **combined** timeline —
+ * player and adversary cards together — in non-decreasing death-year order
+ * left → right (via {@link canPlaceFromHand}); an out-of-order play is
+ * rejected and the state is returned untouched. The placement awards Insight
  * ({@link scorePlacement}) and, when an adversary card occupies the slot,
  * resolves the face-off: the loser is removed from its side's timeline and
  * the winner's side scores the loser's strength in victory points. A legal
@@ -1611,9 +1593,9 @@ function sideFreeSlots(state: RisingState, side: BoardSide): readonly number[] {
 /**
  * Whether `side` has any legal placement for any card in its hand.
  *
- * Mirrors the two placement gates exactly: the chronological ordering rule
- * ({@link canPlaceInOrder}) **and** the coexistence rule
- * ({@link mayContestFigures}) must both allow the placement. A hand card
+ * Mirrors the two placement gates exactly: the shared-timeline ordering rule
+ * ({@link canPlaceInOrder}, fed the combined board) **and** the coexistence
+ * rule ({@link mayContestFigures}) must both allow the placement. A hand card
  * outside the supplied roster/deck has no resolvable lifespan, so it is
  * treated as placeable (the same defensive convention the placement gates and
  * {@link ./TheRisingAdversary.hasLegalOrderedAdversaryPlacement} use).
@@ -1645,7 +1627,7 @@ function sideHasLegalPlacement(
       if (!mayContestFigures(figure, opposing)) {
         continue;
       }
-      if (canPlaceInOrder(board, side, slotIndex, deathYear(figure))) {
+      if (canPlaceInOrder(board, slotIndex, deathYear(figure))) {
         return true;
       }
     }

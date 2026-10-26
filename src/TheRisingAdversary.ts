@@ -687,10 +687,13 @@ function freeAdversarySlots(state: RisingState): readonly number[] {
  *
  * Delegates to the shared ordering predicate ({@link canPlaceInOrder}) on the
  * pre-play board, so the policy's candidate filter, the `adversary-play`
- * transition and the player's `canPlaceFromHand` agree by construction. A card
- * outside the supplied deck has no known death year and is therefore
- * unconstrained (matching the legacy strongest-into-lowest-free-slot escape —
- * the state machine rejects it later only if the shipped deck knows it).
+ * transition and the player's `canPlaceFromHand` agree by construction. The
+ * board is the **combined** projection ({@link stateBoardToLoopBoard}), so the
+ * adversary respects the shared timeline exactly as the player does
+ * (RISE-0MVNZXRMZ001EZTC). A card outside the supplied deck has no known death
+ * year and is therefore unconstrained (matching the legacy
+ * strongest-into-lowest-free-slot escape — the state machine rejects it later
+ * only if the shipped deck knows it).
  */
 function isOrderedLegalPlacement(
   state: RisingState,
@@ -705,7 +708,6 @@ function isOrderedLegalPlacement(
   }
   return canPlaceInOrder(
     stateBoardToLoopBoard(state),
-    'adversary',
     slotIndex,
     deathYear(adversary),
   );
@@ -745,8 +747,9 @@ function winningPlacements(
  * (RISE-0MVLJDY46000S9I7 AC5).
  *
  * A placement is legal-ordered when the slot is free on the adversary side
- * **and** placing the card there keeps the adversary's own row in
- * non-decreasing death-year order left → right ({@link canPlaceInOrder} — the
+ * **and** placing the card there keeps the **shared timeline** — player and
+ * adversary cards together — in non-decreasing death-year order left → right
+ * ({@link canPlaceInOrder} on the combined {@link stateBoardToLoopBoard} — the
  * shared ordering predicate, so the discard gate and the player's highlights
  * agree). A hand card outside the supplied deck has no known death year, so
  * it is treated as placeable (the legacy strongest-into-lowest-free-slot
@@ -772,7 +775,7 @@ export function hasLegalOrderedAdversaryPlacement(
       if (!adversary) {
         return true;
       }
-      if (!canPlaceInOrder(board, 'adversary', slotIndex, deathYear(adversary))) {
+      if (!canPlaceInOrder(board, slotIndex, deathYear(adversary))) {
         continue;
       }
       const spiritId = state.board[slotIndex]?.player?.spiritId;

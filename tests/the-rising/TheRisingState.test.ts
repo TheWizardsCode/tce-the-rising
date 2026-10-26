@@ -432,19 +432,100 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
     expect(played.state.board[2]?.adversary?.adversaryId).toBe('henry-ii');
   });
 
-  it('ignores the player row: only the adversary’s own order constrains the play', () => {
-    // The player row is deliberately out of order (a later-dated card left of
-    // an earlier one); the adversary has no cards on the board, so any slot is
-    // ordered-legal for it.
-    const state = playerAt(playerAt(createInitialState({ adversaryHand: ['henry-ii'] }), 'wolfe-tone', 0), 'diarmait-mac-murchada', 2);
-    const played = transition(state, {
+  it('rejects a play left of a player card that died later (shared timeline)', () => {
+    // The shared timeline reads left → right across both sides, so Wolfe Tone
+    // (d. 1798) in slot 0 and Henry II (d. 1189) in slot 1 would be an
+    // anachronism even though the adversary's own row is empty
+    // (RISE-0MVNZXRMZ001EZTC).
+    const state = playerAt(
+      createInitialState({ adversaryHand: ['henry-ii'] }),
+      'wolfe-tone',
+      0,
+    );
+    const rejected = transition(state, {
       type: 'adversary-play',
       slotIndex: 1,
       placement: adversaryPlacement('henry-ii'),
     });
 
+    expect(rejected.result.legal).toBe(false);
+    expect(rejected.state).toBe(state);
+    const reason = rejected.result.legal ? '' : rejected.result.reason;
+    expect(reason).toMatch(/timeline must stay in order/);
+    expect(reason).toMatch(/slot 0/);
+    expect(reason).toMatch(/1798/);
+  });
+
+  it('rejects a play right of a player card that died earlier (shared timeline)', () => {
+    // Diarmait Mac Murchada (d. 1171) in slot 3; King John (d. 1216) in slot 2
+    // would read 1216 → 1171 across the shared timeline.
+    const state = playerAt(
+      createInitialState({ adversaryHand: ['king-john'] }),
+      'diarmait-mac-murchada',
+      3,
+    );
+    const rejected = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement('king-john'),
+    });
+
+    expect(rejected.result.legal).toBe(false);
+    expect(rejected.state).toBe(state);
+    const reason = rejected.result.legal ? '' : rejected.result.reason;
+    expect(reason).toMatch(/timeline must stay in order/);
+    expect(reason).toMatch(/slot 3/);
+  });
+
+  it('accepts equal death years and gaps across the shared timeline', () => {
+    // John de Courcy (d. 1219) and William Marshal (d. 1219) share a death
+    // year: equal years never break the order, on one side or across sides.
+    const equalYears = playerAt(
+      createInitialState({ adversaryHand: ['william-marshal'] }),
+      'john-de-courcy',
+      1,
+    );
+    const adjacentEqual = transition(equalYears, {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement('william-marshal'),
+    });
+    expect(adjacentEqual.result.legal).toBe(true);
+    expect(adjacentEqual.state.board[2]?.adversary?.adversaryId).toBe('william-marshal');
+
+    // Diarmait Mac Murchada (d. 1171) in slot 0, Henry II (d. 1189) into slot 2:
+    // the empty slot 1 is a legal gap across the shared timeline.
+    const gapped = playerAt(
+      createInitialState({ adversaryHand: ['henry-ii'] }),
+      'diarmait-mac-murchada',
+      0,
+    );
+    const acrossGap = transition(gapped, {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement('henry-ii'),
+    });
+    expect(acrossGap.result.legal).toBe(true);
+    expect(acrossGap.state.board[2]?.adversary?.adversaryId).toBe('henry-ii');
+  });
+
+  it('exempts a same-slot player occupant from the shared-timeline order', () => {
+    // John de Courcy (d. 1219) occupies slot 2; Henry II (d. 1189) contests it.
+    // The own-slot occupant never constrains (a coexistence-gated contest
+    // pair) — the two adult windows overlap, so the play is legal.
+    const state = playerAt(
+      createInitialState({ adversaryHand: ['henry-ii'] }),
+      'john-de-courcy',
+      2,
+    );
+    const played = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement('henry-ii'),
+    });
+
     expect(played.result.legal).toBe(true);
-    expect(played.state.board[1]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(played.state.board[2]?.adversary?.adversaryId).toBe('henry-ii');
   });
 });
 
@@ -1473,25 +1554,30 @@ describe('TheRisingState — every reachable state has an action (RISE-0MVLJDZ3H
 describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5VY AC2)', () => {
   it('resolves the player grace turn through the discard when no ordered placement is legal', () => {
     // Build a reachable state: the player's row is built at slots 1/3/4
-    // (1176, 1188, 1188 — non-decreasing) and the adversary then fills its
-    // whole side, which triggers the player's single grace turn.
+    // (1188, 1243, 1326 — non-decreasing on the shared timeline) and the
+    // adversary then fills its whole side, which triggers the player's single
+    // grace turn. The shared ordering rule (RISE-0MVNZXRMZ001EZTC) means the
+    // adversary's slot-by-slot placements must each keep the combined board
+    // non-decreasing — the row leaves a widening window so strongbow (1176),
+    // henry-ii (1189), william-de-burgh (1206), king-john (1216) and
+    // thomas-de-clare (1287) fill left → right in order.
     let state = createInitialState({
-      startingHand: ['richard-de-clare-strongbow', 'aoife-mac-murrough', 'ruaidri-ua-conchobair', 'john-de-courcy', 'cathal-crobhdearg'],
-      adversaryHand: ['henry-ii', 'william-de-burgh', 'king-john', 'strongbow', 'william-marshal'],
+      startingHand: ['aoife-mac-murrough', 'hugh-de-lacy', 'richard-de-burgh', 'cathal-crobhdearg', 'john-de-courcy'],
+      adversaryHand: ['henry-ii', 'william-de-burgh', 'king-john', 'strongbow', 'thomas-de-clare'],
       drawDeck: [],
       adversaryDeck: [],
     });
     const playerSlots: ReadonlyArray<readonly [number, string]> = [
-      [1, 'richard-de-clare-strongbow'], // 1176
-      [3, 'aoife-mac-murrough'], // 1188
-      [4, 'cathal-crobhdearg'], // 1224
+      [1, 'aoife-mac-murrough'], // 1188
+      [3, 'hugh-de-lacy'], // 1243
+      [4, 'richard-de-burgh'], // 1326
     ];
     const adversaryPlays: ReadonlyArray<readonly [number, string]> = [
       [0, 'strongbow'], // 1176
       [1, 'henry-ii'], // 1189
       [2, 'william-de-burgh'], // 1206
       [3, 'king-john'], // 1216
-      [4, 'william-marshal'], // 1219
+      [4, 'thomas-de-clare'], // 1287
     ];
     for (const [slot, spiritId] of playerSlots) {
       state = transition(state, {
@@ -1511,11 +1597,12 @@ describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5V
     expect(grace.phase).toBe('grace');
     expect(isSideFull(grace.board, 'adversary')).toBe(true);
 
-    // The player's only free slots are 0 and 2; what remains of the hand (both
-    // cards die after 1188) reverses the row at slot 0 (right neighbour 1176)
-    // and overshoots the [1176, 1188] window at slot 2 — no ordered placement
-    // is legal.
-    expect(grace.hand).toEqual(['ruaidri-ua-conchobair', 'john-de-courcy']);
+    // The player's only free slots are 0 and 2; what remains of the hand (cathal
+    // d. 1224 and john-de-courcy d. 1219) reverses the row at slot 0 (right
+    // neighbour 1188 at slot 1) and overshoots the [1189, 1216] window at slot 2
+    // (king-john d. 1216 sits right of it) — no ordered placement is legal on the
+    // shared timeline (RISE-0MVNZXRMZ001EZTC).
+    expect(grace.hand).toEqual(['cathal-crobhdearg', 'john-de-courcy']);
     for (const spiritId of grace.hand) {
       expect(canPlaceFromHand(grace, spiritId, 0).legal).toBe(false);
       expect(canPlaceFromHand(grace, spiritId, 2).legal).toBe(false);
@@ -1526,11 +1613,11 @@ describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5V
     // instead of stalling it.
     const discarded = transition(grace, {
       type: 'discard-spirit',
-      spiritId: 'ruaidri-ua-conchobair',
+      spiritId: 'cathal-crobhdearg',
     });
     expect(discarded.result.legal).toBe(true);
     expect(discarded.state.phase).toBe('board-resolution');
-    expect(discarded.state.playerDiscard).toEqual(['ruaidri-ua-conchobair']);
+    expect(discarded.state.playerDiscard).toEqual(['cathal-crobhdearg']);
   });
 
   it('resolves the adversary grace turn through the discard when no ordered placement is legal', () => {
@@ -1964,7 +2051,11 @@ describe('TheRisingState — adversary coexistence gate (AC2)', () => {
 
   it('accepts an uncontested slot on an otherwise occupied board', () => {
     const base = createInitialState({ adversaryHand: [ADVERSARY_ID] });
-    const state = playerAt(base, NON_CONTEMPORARY_SPIRIT, 0);
+    // Asenath (d. 1855) sits at slot 2, **right** of the candidate, so Henry II
+    // (d. 1189) stays ordered-legal on the shared timeline at slot 1
+    // (RISE-0MVNZXRMZ001EZTC); a later-dated card to its left would leave no
+    // legal slot at all.
+    const state = playerAt(base, NON_CONTEMPORARY_SPIRIT, 2);
     const result = transition(state, {
       type: 'adversary-play',
       slotIndex: 1,

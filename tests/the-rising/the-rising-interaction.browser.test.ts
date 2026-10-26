@@ -579,7 +579,13 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
 
   it('AC3 — filling the board resolves every slot: ties are player wins, VP = loser strength, clock is monotonic', async () => {
     const scene = await bootScene();
-    const before = setBoardState(scene);
+    // The adversary hand holds a card that died after the surviving player row
+    // (thomas-de-clare d. 1287, right of ruaidri d. 1198), so its post-round
+    // placement is legal on the **shared** timeline
+    // (RISE-0MVNZXRMZ001EZTC); henry-ii (d. 1189) could only be discarded there.
+    const before = setBoardState(scene, {
+      adversaryHand: ['thomas-de-clare', 'henry-ii', 'henry-ii', 'henry-ii', 'henry-ii'],
+    });
     const playerVpBefore = before.playerVp;
     const adversaryVpBefore = before.adversaryVp;
 
@@ -621,7 +627,9 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // no player card yet (4).
     await waitForRoundSequence();
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary?.adversaryId).toBe(
+      'thomas-de-clare',
+    );
     expect(scene.risingState.board[0]?.adversary).toBeNull();
 
     // Ties score nothing; only the adversary's slot-4 win scores (loser base
@@ -1697,11 +1705,12 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
 
   /**
    * A board one player grace placement away from a **fill-triggered**
-   * resolution: the adversary side is fully full (henry-ii 3/1189 in every
-   * slot), the player side holds three cards (EARLIEST 1/1171 in slots 0-2,
-   * rewritten chronologically for RISE-0MVLJDUTM006NQIL AC6 so the grace play
-   * of LATEST d. 1188 into slot 3 keeps the row non-decreasing) and one hand
-   * card. The player's grace placement at slot 3 leaves slot 4
+   * resolution: the adversary side is fully full (strongbow 2/1176 in slots
+   * 0-2 and henry-ii 3/1189 in slots 3-4), the player side holds three cards
+   * (EARLIEST 1/1171 in slots 0-2, rewritten chronologically for
+   * RISE-0MVLJDUTM006NQIL AC6 so the grace play of LATEST d. 1188 into slot 3
+   * keeps the **shared** timeline non-decreasing) and one hand card. The
+   * player's grace placement at slot 3 leaves slot 4
    * **adversary-unopposed**, so the fill-triggered resolution auto-wins it.
    */
   function graceBoard(): BoardSlot[] {
@@ -1709,12 +1718,18 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       slots.push({
         // EARLIEST (d. 1171) so the grace play of LATEST (d. 1188) into slot 3
-        // keeps the player row non-decreasing (RISE-0MVLJDUTM006NQIL, AC6).
+        // keeps the shared timeline non-decreasing: strongbow (d. 1176) sits
+        // left of the candidate and henry-ii (d. 1189) right of it
+        // (RISE-0MVLJDUTM006NQIL, AC6; shared timeline
+        // RISE-0MVNZXRMZ001EZTC).
         player:
           slot < 3
             ? { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 }
             : null,
-        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+        adversary:
+          slot < 3
+            ? { adversaryId: 'strongbow', eraId: 'norman-lordship' }
+            : { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
       });
     }
     return slots;
@@ -1903,7 +1918,14 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     const slots: BoardSlot[] = [];
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       slots.push({
-        player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 },
+        // MIDDLE (d. 1198) fills slots 0-3 and john-de-courcy (d. 1219) holds
+        // slot 4, so the shared timeline stays non-decreasing and the forced
+        // grace play of william-de-burgh (d. 1206) into slot 3 is ordered-legal
+        // left of john-de-courcy (RISE-0MVNZXRMZ001EZTC).
+        player:
+          slot < BOARD_SLOT_COUNT - 1
+            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
+            : { spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 },
         adversary:
           slot < 3
             ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
@@ -2786,11 +2808,12 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
    * Slot 0 holds only the adversary (strongbow, strength 2); slot 1 is empty,
    * so the shift leaves slot 0 uncontested and the cascade stops after one
    * step. Slot 2 holds a player card (cathal-crobhdearg, d. 1224) and slot 4 an
-   * adversary card (henry-ii), so the shift is visible — both move one slot
-   * left and slot 4 empties. The hand card ruaidri-ua-conchobair (strength 3,
-   * d. 1198) is ordered-legal at slot 0 left of cathal and contemporary with
-   * strongbow (their adult windows overlap), so the slot is contestable and the
-   * player wins it 3–2.
+   * adversary card (king-john, d. 1216), so the shift is visible — both move one
+   * slot left and slot 4 empties. The hand card ruaidri-ua-conchobair (strength
+   * 3, d. 1198) is ordered-legal at slot 0: it stays left of cathal (d. 1224)
+   * **and** king-john (d. 1216) on the shared timeline, and it is contemporary
+   * with strongbow (their adult windows overlap), so the slot is contestable
+   * and the player wins it 3–2.
    *
    * The adversary hand is empty and its deck seeded, so the auto round that
    * follows the presentation draws and leaves the board untouched.
@@ -2805,7 +2828,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
         adversary: null,
       },
       empty,
-      { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } },
+      { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } },
     ];
   }
 
@@ -2867,7 +2890,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(step.playerVp).toBe(5); // strongbow's strength 2 + ruaidri's own 3
     expect(scene.risingState.board[0]).toEqual({ player: null, adversary: null });
     expect(scene.risingState.board[1]?.player?.spiritId).toBe('cathal-crobhdearg');
-    expect(scene.risingState.board[3]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(scene.risingState.board[3]?.adversary?.adversaryId).toBe('king-john');
     expect(scene.risingState.board[4]).toEqual({ player: null, adversary: null });
     expect(scene.risingState.playerVp - before.playerVp).toBe(step.playerVp);
     // The clock is bypassed under this mechanic, never advanced.
@@ -3090,7 +3113,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
           { player: null, adversary: null },
           { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } },
           { player: null, adversary: null },
-          { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } },
+          { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } },
         ],
       }),
     );
@@ -3116,7 +3139,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(scene.risingState.board[2]?.adversary).toBeNull();
     expect(scene.risingState.playerVp - before.playerVp).toBe(2);
     // Nothing moved: the card in slot 4 is still in slot 4 (no conveyor shift).
-    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('king-john');
     expect(renderer.findBoardCard('adversary', 4)).toBeTruthy();
 
     // The transcript keeps the plain immediate-face-off source and adds no
@@ -3160,7 +3183,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(scene.risingState.board[0]?.player?.spiritId).toBe(MIDDLE);
     expect(scene.risingState.board[0]?.adversary?.adversaryId).toBe('strongbow');
     expect(scene.risingState.board[2]?.player?.spiritId).toBe('cathal-crobhdearg');
-    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('king-john');
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
 
     // No cascade presentation and no progressive transcript vocabulary.

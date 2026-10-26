@@ -596,10 +596,14 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     const base = cascadeState();
     // The player holds the last slot (and shares it, so the player has
     // precedence). The adversary's hand is at the cap and every free adversary
-    // slot is blocked by the ordered-placement rule (a later-dated card sits to
-    // the left of an earlier-dated one), so it can neither draw nor play. The
-    // player's placement into the free slot 1 contests nothing, so the action
-    // settles straight into the new end condition — no clock, no sweep.
+    // slot is blocked by the shared-timeline ordered-placement rule: Thomas de
+    // Clare (d. 1287) sits at slot 0, so any card to its right must die at or
+    // after 1287 — and every card in the adversary's cap-sized hand dies
+    // earlier. It can neither draw nor play. The player's placement of Edward
+    // Bruce (d. 1318, right of Thomas and left of Richard de Burgh d. 1326)
+    // into the free slot 1 contests nothing and stays ordered-legal, so the
+    // action settles straight into the new end condition — no clock, no sweep
+    // (RISE-0MVNZXRMZ001EZTC).
     const stuck: RisingState = {
       ...base,
       board: base.board.map((_slot, index) => {
@@ -608,13 +612,13 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
         }
         if (index === BOARD_SLOT_COUNT - 1) {
           return {
-            player: { spiritId: 'cathal-crobhdearg', eraId: 'gaelic', year: 1153 },
-            adversary: { adversaryId: 'henry-ii', eraId: 'norman' },
+            player: { spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 },
+            adversary: { adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' },
           };
         }
         return { player: null, adversary: null };
       }),
-      hand: ['diarmait-mac-murchada'],
+      hand: ['edward-bruce'],
       adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
       playerVp: 1,
       adversaryVp: 4,

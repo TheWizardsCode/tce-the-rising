@@ -324,26 +324,32 @@ describe('The Rising — adversary coexistence policy', () => {
   });
 
   it('never selects a non-coexisting contested slot when an uncontested slot exists', () => {
-    // Slot 0 holds a figure Henry II could never have met; slot 1 is free.
-    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 0);
+    // Slot 4 holds a figure Henry II could never have met; slot 0 is free. The
+    // non-coexisting occupant sits to the right of the free slot so Henry II
+    // (d. 1189) stays ordered-legal on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC): a later-dated adversary slot to its left would
+    // leave it with no legal slot at all.
+    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 4);
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 1 });
+    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 0 });
   });
 
   it('does not let a stronger placement win a slot the two figures could never have shared', () => {
     // Henry II (strength 3) would out-total Asenath Nicholson (strength 1), but
     // their adult windows (1151–1189 and 1810–1855) never overlap, so the slot
     // is not contestable: the strength advantage is irrelevant and the gate —
-    // not the totals — decides it.
-    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 0);
-    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii')!;
+    // not the totals — decides it. The non-coexisting occupant sits at slot 4
+    // (right of the free slots) so the adversary still has an ordered-legal
+    // placement on the shared timeline (RISE-0MVNZXRMZ001EZTC).
+    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 4);
+    const evaluation = evaluateAdversaryPlacement(state, 4, 'henry-ii')!;
     expect(evaluation.adversaryTotal).toBeGreaterThan(evaluation.playerTotal!);
     expect(evaluation).toMatchObject({ coexisting: false, winning: false, losing: false });
 
     // The deck is empty, so the policy must place — but never into that slot.
     expect(adversaryDecision(state)).toBe('place');
-    expect(adversaryChoosePlacement(state)?.slotIndex).not.toBe(0);
-    expect(playAdversaryRound(state).play.slotIndex).not.toBe(0);
+    expect(adversaryChoosePlacement(state)?.slotIndex).not.toBe(4);
+    expect(playAdversaryRound(state).play.slotIndex).not.toBe(4);
   });
 });
 

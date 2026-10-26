@@ -132,7 +132,7 @@ function allPlacements(state: RisingState) {
   return freeSlots(state).flatMap((slotIndex) =>
     heldCards(state).flatMap((adversaryId) => {
       const card = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
-      if (card && !canPlaceInOrder(board, 'adversary', slotIndex, deathYear(card))) {
+      if (card && !canPlaceInOrder(board, slotIndex, deathYear(card))) {
         return [];
       }
       const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId);
@@ -151,20 +151,22 @@ const hasNonLosingPlacement = (state: RisingState): boolean =>
 
 describe('The Rising — adversary never plays a losing face-off by choice', () => {
   it('prefers a slot with no opposing card over a slot the face-off would lose', () => {
-    // Slot 0 holds Ruaidrí (strength 3); Henry II (strength 3) only ties, and a
-    // tie is a player win, so slot 0 loses. Every other slot is empty of a
+    // Slot 4 holds Ruaidrí (strength 3); Henry II (strength 3) only ties, and a
+    // tie is a player win, so slot 4 loses. Every other slot is empty of a
     // player card — no face-off, nothing to lose. The deck is empty, so the
-    // adversary cannot draw and must place.
+    // adversary cannot draw and must place. The losing contest sits at slot 4
+    // (right of the free slots) so Henry II (d. 1189) stays ordered-legal on
+    // the shared timeline (RISE-0MVNZXRMZ001EZTC).
     const state = policyState({
-      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
+      board: boardWith([[4, { player: 'ruaidri-ua-conchobair' }]]),
       hand: ['henry-ii'],
     });
 
     expect(adversaryDecision(state)).toBe('place');
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 1 });
+    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 0 });
     // ... and the slot it refused is indeed a losing one.
-    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.losing).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 4, 'henry-ii')?.losing).toBe(true);
   });
 
   it('plays into a losing slot only when every free slot loses', () => {
@@ -203,14 +205,16 @@ describe('The Rising — adversary never plays a losing face-off by choice', () 
 
 describe('The Rising — adversary plays a winning placement instead of drawing', () => {
   it('plays the winnable slot immediately even though drawing is legal', () => {
-    // Slot 0: Ruaidrí (3) ties Henry II (3) → a player win, so it is a losing
+    // Slot 0: Strongbow (3) ties Henry II (3) → a player win, so it is a losing
     // placement. Slot 1 is empty of player cards. Slot 2: Cathal (2, d. 1224)
     // loses to Henry II (3) → a winning placement, and the two could have met
-    // (their adult windows overlap 1171–1189). A draw is legal, but AC2 says
+    // (their adult windows overlap 1171–1189). Strongbow (d. 1176) sits left of
+    // the candidate so the win is ordered-legal on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC). A draw is legal, but AC2 says
     // the winning play is taken at once.
     const state = policyState({
       board: boardWith([
-        [0, { player: 'ruaidri-ua-conchobair' }],
+        [0, { player: 'richard-de-clare-strongbow' }],
         [2, { player: 'cathal-crobhdearg' }],
       ]),
       hand: ['henry-ii'],
@@ -387,19 +391,20 @@ describe('The Rising — confirmed invariants under the face-off policy', () => 
     // The player side is fully occupied by weak cards; the adversary fills its
     // side over five rounds from a seeded deck. Every placement must win its
     // face-off, or — when it cannot — the board must offer no non-losing,
-    // coexisting option at all and no draw (AC1/AC4). The player row is a set
-    // of broad modern lifespans so a contemporaneous slot exists for the
-    // adversary's cards.
+    // coexisting option at all and no draw (AC1/AC4). The player row is
+    // **chronological on the shared timeline** (RISE-0MVNZXRMZ001EZTC): a later
+    // card left of an earlier one would leave no adversary slot legal, so the
+    // row spans early to modern eras with a living window in each band.
     for (const seed of ['policy-seed-a', 'policy-seed-b', 'policy-seed-c']) {
       const base = createInitialState({ seed });
       let state: RisingState = {
         ...base,
         board: boardWith([
-          [0, { player: 'lady-augusta-gregory' }],
-          [1, { player: 'wb-yeats' }],
-          [2, { player: 'eva-gore-booth' }],
-          [3, { player: 'maud-gonne' }],
-          [4, { player: 'constance-markievicz' }],
+          [0, { player: 'richard-de-clare-strongbow' }], // d. 1176
+          [1, { player: 'ruaidri-ua-conchobair' }], // d. 1198
+          [2, { player: 'john-de-courcy' }], // d. 1219
+          [3, { player: 'richard-de-burgh' }], // d. 1326
+          [4, { player: 'robert-emmet' }], // d. 1803
         ]),
       };
 
@@ -494,19 +499,20 @@ describe('The Rising — confirmed invariants under the face-off policy', () => 
 
 describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', () => {
   it('forces a placement on the grace turn even though a draw would be legal', () => {
-    // The player filled its side first (five 12th-century spirits, all
-    // contemporaneous with Henry II); the adversary still holds a free slot. A
-    // draw is legal — the hand is below the cap and the deck holds a card —
-    // but grace is placement-only: the policy never chooses `draw`, and the
-    // single final placement resolves the round.
+    // The player filled its side first with five 12th-century spirits, ordered
+    // chronologically on the shared timeline (RISE-0MVNZXRMZ001EZTC) so Henry
+    // II (d. 1189) still has a legal slot; the adversary still holds a free
+    // slot. A draw is legal — the hand is below the cap and the deck holds a
+    // card — but grace is placement-only: the policy never chooses `draw`, and
+    // the single final placement resolves the round.
     const state: RisingState = {
       ...policyState({
         board: boardWith([
-          [0, { player: 'ruaidri-ua-conchobair' }],
-          [1, { player: 'diarmait-mac-murchada' }],
-          [2, { player: 'aoife-mac-murrough' }],
-          [3, { player: 'cathal-crobhdearg' }],
-          [4, { player: 'john-de-courcy' }],
+          [0, { player: 'diarmait-mac-murchada' }],
+          [1, { player: 'aoife-mac-murrough' }],
+          [2, { player: 'ruaidri-ua-conchobair' }],
+          [3, { player: 'john-de-courcy' }],
+          [4, { player: 'cathal-crobhdearg' }],
         ]),
         hand: ['henry-ii'],
         deck: ['strongbow'],
@@ -555,20 +561,23 @@ describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', 
   });
 
   it('keeps the deterministic winning placement during grace (AC5)', () => {
-    // Aoife (strength 1, d. 1188) sits at slot 2 between Ruaidrí cards, so the
-    // player's +1 bonus does not apply there; Henry II (strength 3, no
-    // adversary neighbour → no +1 bonus) wins slot 2 outright, and the two
-    // could have met (their adult windows overlap 1163–1188). The same
-    // win-aware choice the policy makes everywhere is kept under grace, and the
-    // same state yields the same decision and placement.
+    // Aoife (strength 1, d. 1188) sits at slot 2 between Strongbow (d. 1176)
+    // on its left and Ruaidrí (d. 1198) on its right. That row is now
+    // chronological on the shared timeline (RISE-0MVNZXRMZ001EZTC), so Aoife
+    // also earns the player's +1 chronological bonus — total 2 — but Henry II
+    // (strength 3, no adversary neighbour → no +1 bonus) still wins slot 2
+    // outright, and the two could have met (their adult windows overlap
+    // 1163–1188). The same win-aware choice the policy makes everywhere is
+    // kept under grace, and the same state yields the same decision and
+    // placement.
     const state: RisingState = {
       ...policyState({
         board: boardWith([
-          [0, { player: 'ruaidri-ua-conchobair' }],
-          [1, { player: 'ruaidri-ua-conchobair' }],
+          [0, { player: 'richard-de-clare-strongbow' }],
+          [1, { player: 'richard-de-clare-strongbow' }],
           [2, { player: 'aoife-mac-murrough' }],
           [3, { player: 'ruaidri-ua-conchobair' }],
-          [4, { player: 'ruaidri-ua-conchobair' }],
+          [4, { player: 'john-de-courcy' }],
         ]),
         hand: ['henry-ii', 'robert-walpole'],
       }),
@@ -577,7 +586,7 @@ describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', 
 
     expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')).toMatchObject({
       adversaryTotal: 3,
-      playerTotal: 1,
+      playerTotal: 2,
       winning: true,
     });
     expect(adversaryDecision(state)).toBe(adversaryDecision(state));
@@ -789,7 +798,6 @@ function isOrderedPlacement(
 ): boolean {
   return canPlaceInOrder(
     stateBoardToLoopBoard(state),
-    'adversary',
     slotIndex,
     adversaryDeathYear(adversaryId),
   );
@@ -800,11 +808,13 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
     // Raymond (strength 3, d. 1185) beats Aoife (1) in slots 0 and 3 — the two
     // could have met (adult windows overlap 1163–1185) — but Strongbow
     // (d. 1176) already holds slot 2: slot 0 would put 1185 left of 1176 —
-    // illegal — while slot 3 keeps the row non-decreasing. The win exists only
-    // in order, so the policy must play slot 3, never slot 0.
+    // illegal — while slot 3 keeps the **shared** timeline non-decreasing
+    // (Diarmait d. 1171 sits left of it at slot 0). The win exists only in
+    // order, so the policy must play slot 3, never slot 0
+    // (RISE-0MVNZXRMZ001EZTC).
     const state = policyState({
       board: boardWith([
-        [0, { player: 'aoife-mac-murrough' }],
+        [0, { player: 'diarmait-mac-murchada' }],
         [2, { adversary: 'strongbow' }],
         [3, { player: 'aoife-mac-murrough' }],
       ]),
@@ -1034,63 +1044,34 @@ describe('The Rising — the win-first ranking is pinned across the shared-timel
 
 describe('The Rising — the coexistence gate shapes the fallback order (AC2)', () => {
   it('ranks a coexisting win above an uncontested slot and a coexisting loss', () => {
-    // Slot 0: Asenath Nicholson (1792–1855) — never contemporary with Henry II,
+    // Slot 4: Asenath Nicholson (1792–1855) — never contemporary with Henry II,
     //         so not contestable at all (not a rung on the ladder).
     // Slot 1: free — the uncontested rung.
-    // Slot 2: Ruaidrí (strength 3) — contemporary, but only ties Henry II, so a
-    //         losing slot.
-    // Slot 3: Aoife (strength 1) — contemporary and beaten: the winning rung.
+    // Slot 0: Strongbow (strength 3) — contemporary, but only ties Henry II, so
+    //         a losing slot.
+    // Slot 2: Aoife (strength 1) — contemporary and beaten: the winning rung.
+    // Every card left of the winning slot dies at or before 1189 and Asenath
+    // sits to its right, so the win is ordered-legal on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC).
     const state = policyState({
       board: boardWith([
-        [0, { player: 'asenath-nicholson' }],
-        [2, { player: 'ruaidri-ua-conchobair' }],
-        [3, { player: 'aoife-mac-murrough' }],
-      ]),
-      hand: ['henry-ii'],
-    });
-
-    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.coexisting).toBe(false);
-    expect(evaluateAdversaryPlacement(state, 1, 'henry-ii')).toMatchObject({
-      coexisting: true,
-      winning: false,
-      losing: false,
-    });
-    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')?.losing).toBe(true);
-    expect(evaluateAdversaryPlacement(state, 3, 'henry-ii')?.winning).toBe(true);
-
-    // The winning rung outranks both the uncontested slot and the losing slot.
-    expect(adversaryDecision(state)).toBe('place');
-    expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
-      slotIndex: 3,
-    });
-  });
-
-  it('never selects a non-coexisting contested slot, even when it is the only strength win', () => {
-    // Every slot is contested. Slots 0, 1, 3 and 4 hold Asenath Nicholson
-    // (strength 1) whom Henry II (strength 3) could never have met; slot 2 holds
-    // Ruaidrí (strength 3) — contemporary, and only a tie for Henry. The
-    // strength advantage in four slots is not an option, so the only legal rung
-    // left is the coexisting (losing) slot 2.
-    const state = policyState({
-      board: boardWith([
-        [0, { player: 'asenath-nicholson' }],
-        [1, { player: 'asenath-nicholson' }],
-        [2, { player: 'ruaidri-ua-conchobair' }],
-        [3, { player: 'asenath-nicholson' }],
+        [0, { player: 'richard-de-clare-strongbow' }],
+        [2, { player: 'aoife-mac-murrough' }],
         [4, { player: 'asenath-nicholson' }],
       ]),
       hand: ['henry-ii'],
     });
 
-    const impossible = evaluateAdversaryPlacement(state, 0, 'henry-ii')!;
-    expect(impossible.adversaryTotal).toBeGreaterThan(impossible.playerTotal!);
-    expect(impossible).toMatchObject({ coexisting: false, winning: false, losing: false });
-    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 4, 'henry-ii')?.coexisting).toBe(false);
+    expect(evaluateAdversaryPlacement(state, 1, 'henry-ii')).toMatchObject({
       coexisting: true,
-      losing: true,
+      winning: false,
+      losing: false,
     });
+    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.losing).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')?.winning).toBe(true);
 
+    // The winning rung outranks both the uncontested slot and the losing slot.
     expect(adversaryDecision(state)).toBe('place');
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'henry-ii',
@@ -1098,17 +1079,56 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     });
   });
 
+  it('never selects a non-coexisting contested slot, even when it is the only strength win', () => {
+    // Every slot is contested. Slots 1-4 hold Asenath Nicholson (strength 1)
+    // whom Henry II (strength 3) could never have met; slot 0 holds Ruaidrí
+    // (strength 3) — contemporary, and only a tie for Henry. The strength
+    // advantage in four slots is not an option, so the only legal rung left is
+    // the coexisting (losing) slot 0. Ruaidrí (d. 1198) sits at slot 0 so the
+    // shared timeline stays left-to-right ordered for Henry (d. 1189)
+    // (RISE-0MVNZXRMZ001EZTC); a later-dated Asenath at slot 0 would leave no
+    // ordered-legal slot at all.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'ruaidri-ua-conchobair' }],
+        [1, { player: 'asenath-nicholson' }],
+        [2, { player: 'asenath-nicholson' }],
+        [3, { player: 'asenath-nicholson' }],
+        [4, { player: 'asenath-nicholson' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const impossible = evaluateAdversaryPlacement(state, 1, 'henry-ii')!;
+    expect(impossible.adversaryTotal).toBeGreaterThan(impossible.playerTotal!);
+    expect(impossible).toMatchObject({ coexisting: false, winning: false, losing: false });
+    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')).toMatchObject({
+      coexisting: true,
+      losing: true,
+    });
+
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 0,
+    });
+  });
+
   it('keeps an uncontested slot ahead of a better-scoring coexisting losing slot', () => {
     // Clock 1600 → bands 1600–1663–1726–1789–1852–1916. Gerard Lake (d. 1808)
     // falls in band 3, so a contest in slot 3 would score the best date fit on
-    // the whole board. Slot 3 holds Wolfe Tone (strength 3, 1763–1798): the two
-    // could have met (adult windows 1762–1808 and 1781–1798 overlap), but Lake
-    // (strength 2) loses the face-off. The ladder consults the uncontested rung
-    // **first**, so the better-scoring losing slot is never chosen — the pick is
-    // the best uncontested slot, slot 2 (band 2).
+    // the whole board. Slot 3 holds Michael Dwyer (strength 2, 1772–1825): the
+    // two could have met (adult windows 1762–1808 and 1790–1825 overlap), but
+    // Lake (strength 2) only ties — a player win — so it is a losing slot. The
+    // ladder consults the uncontested rung **first**, so the better-scoring
+    // losing slot is never chosen — the pick is the best uncontested slot,
+    // slot 2 (band 2). Dwyer died after Lake, so the shared timeline keeps the
+    // earlier-dated candidate to his left (RISE-0MVNZXRMZ001EZTC); an
+    // earlier-dying Wolfe Tone there would make the uncontested slots to its
+    // left ordered-illegal.
     const state: RisingState = {
       ...policyState({
-        board: boardWith([[3, { player: 'wolfe-tone' }]]),
+        board: boardWith([[3, { player: 'michael-dwyer' }]]),
         hand: ['gerard-lake'],
       }),
       clock: 1600,
