@@ -10,8 +10,15 @@
  *
  *   A **shared board of 5 slots** — at most one card per side per slot.
  *   Each side starts with a 3-card hand (cap 5). Each turn a side either
- *   **draws** (free, no resources) or **places** a card onto the board.
- *   A round ends as soon as **one side fills all five of its slots**: the
+ *   **draws** (free, no resources), **places** a card onto the board or
+ *   **discards** one hand card to its face-up discard pile (the escape hatch
+ *   when ordered placement leaves no legal slot). Placement is **ordered**:
+ *   a card may only be played where its death year keeps the **combined**
+ *   occupied timeline — player *and* adversary cards — in non-decreasing order
+ *   left → right ({@link ./TheRisingOrdering}; the `adversary-play` transition
+ *   below rejects an out-of-order play with a readable `LegalityResult`,
+ *   exactly like an occupied slot). A round ends as
+ *   soon as **one side fills all five of its slots**: the
  *   opponent takes one final placement-only `grace` turn, then the board
  *   resolves (contested slots face off, unopposed cards auto-win); when a
  *   placement fills **both** sides the board resolves directly with no grace
@@ -20,6 +27,16 @@
  *   cards are removed. The clock advances to the latest winning death date;
  *   cards whose death date precedes the clock are swept away. The game ends
  *   when the clock reaches 1916 or a draw deck is exhausted; most VP wins.
+ *
+ * **Symmetric coexistence gate (RISE-0MVLFQGU7002K8KY).** A slot may only be
+ * contested by two figures who could have been alive at the same time: their
+ * adult windows `[birth + 18, min(birth + 70, death)]` must intersect, with a
+ * shared boundary year counting as an overlap ({@link mayContestFigures}).
+ * The `adversary-play` transition enforces the same gate as the player's
+ * placement ({@link adversaryCoexistenceRejection}), so neither side can
+ * contest an impossible pair, and the gate never applies the AI's win rule.
+ * The defensive void guard in {@link ./TheRisingRules.resolveBoardFaceOffs}
+ * covers a legacy save or hand-built board that predates the rule.
  *
  * Transitions are driven by {@link RisingEvent}s through the pure
  * {@link transition} reducer. Invalid transitions are rejected with a
@@ -33,6 +50,7 @@ import { createSeededRng } from '@core-engine/SeededRng';
 import {
   ADVERSARIES,
   ROSTER,
+  deathYear,
   seedToNumber,
   type AdversaryDeck,
   type Roster,
@@ -40,6 +58,16 @@ import {
 } from './TheRisingContent';
 import type { LegalityResult } from '@rule-engine';
 import { illegalAction, legalAction } from '@rule-engine';
+import {
+  describeCoexistenceRejection,
+  describeOrderingViolations,
+  figureToBoardCard,
+  mayContestFigures,
+  findOrderingViolations,
+  type BoardCard,
+  type BoardSide,
+  type LoopBoard,
+} from './TheRisingOrdering';
 
 /**
  * Version tag persisted alongside a serialised state.
@@ -58,6 +86,27 @@ import { illegalAction, legalAction } from '@rule-engine';
  * independently, so existing v4 payloads without `grace` still load
  * unchanged. A v5 clean break is only a fallback if the guard could not
  * express the additive extension.
+ *
+ * The discard action (RISE-0MVLJDX0J0070QXV) is another **additive** extension
+ * — no bump (`4` stays): the `discard` phase joins the union, and the two
+ * face-up discard piles (`playerDiscard` / `adversaryDiscard`) are optional
+ * payload fields that {@link deserializeRisingState} defaults to empty
+ * arrays, so a v4 save written before the discard piles still loads and
+ * round-trips unchanged. The structure guard accepts them; the loader
+ * normalises their absence.
+ *
+ * The immediate-resolution cadence (under `progressiveFaceOff`,
+ * RISE-0MVM8CQ6B002KMAZ) is another **additive** extension — **no bump (`4`
+ * stays)**. It adds two events to {@link RisingEvent} (`resolve-slot`,
+ * `shift-timeline`) and **no new persisted field and no new phase**: events
+ * are not part of the wire format, the resolved board/VP/`lastFaceOff` are
+ * expressed entirely with existing fields, and the cadence runs inside the
+ * existing phases (`place`, `draw`, …) rather than needing a phase of its own
+ * (adding one would change the documented phase list — a `latestDeath`
+ * observable this item must leave untouched). The structural guard therefore
+ * accepts every payload it accepted before, so there is no clean break and no
+ * `TheRisingSaveLoad` migration hook is due. A v5 clean break remains the
+ * fallback only if a future mechanic can no longer be expressed additively.
  */
 export const RISING_STATE_VERSION = 4;
 
@@ -66,6 +115,7 @@ export type RisingPhase =
   | 'idle'            /** Session start / between rounds. */
   | 'draw'            /** A card was drawn from the deck into a hand. */
   | 'place'           /** A card was placed on the shared board. */
+  | 'discard'         /** A hand card was discarded to its side's face-up discard pile (escape hatch when no legal placement exists, RISE-0MVLJDX0J0070QXV). */
   | 'grace'           /** One side filled all five slots; the opponent takes a single final placement before the round resolves (side-full end-of-round trigger, RISE-0MVCG55LR0095AJJ). */
   | 'board-resolution' /** Board is full; face-offs resolve before the next round. */
   | 'game-over';      /** Clock reached 1916 or a draw deck was exhausted. */
@@ -75,6 +125,7 @@ export const RISING_PHASES: readonly RisingPhase[] = [
   'idle',
   'draw',
   'place',
+  'discard',
   'grace',
   'board-resolution',
   'game-over',
@@ -136,12 +187,21 @@ export interface BoardSlot {
   readonly adversary: AdversaryPlacement | null;
 }
 
+/** Which play triggered a face-off. */
+export type FaceOffDirection = 'player-play' | 'adversary-play';
+
 /**
  * A resolved board face-off: the two battling cards and their outcome.
  *
  * Written to {@link RisingState.lastFaceOff} whenever a face-off resolves so
  * the scene can animate the winner/loser and the VP pop, and so checkpoints
  * restore the most recent battle exactly.
+ *
+ * Under the immediate-resolution cadence (`progressiveFaceOff`) a slot-0
+ * resolution removes **both** slot-0 cards — the winner's card leaves because
+ * of the conveyor shift, not because it lost — but `loserRemoved` still names
+ * the battle loser; the winner's departure is expressed by the
+ * {@link SlotResolution} record the `shift-timeline` event follows.
  */
 export interface FaceOffRecord {
   /** The board slot the battle took place at. */
@@ -167,7 +227,51 @@ export interface FaceOffRecord {
   /** The victory points the adversary gained from the winner's scoring rule. */
   readonly adversaryVp: number;
   /** Which play triggered the face-off. */
-  readonly direction: 'player-play' | 'adversary-play';
+  readonly direction: FaceOffDirection;
+}
+
+/**
+ * The outcome of one immediate slot resolution (`progressiveFaceOff`).
+ *
+ * Carried by the `resolve-slot` event and produced by the rules layer
+ * (`ImmediateFaceOffStep` in {@link ./TheRisingRules}), which satisfies this
+ * interface structurally — the state module cannot import the rules layer
+ * (that would be a cycle), so the fold input is declared here and the
+ * resolution arithmetic stays with the rules. The reducer applies the removals and VP
+ * deltas verbatim (validating them structurally: every removed card must be on
+ * the contested slot, the loser must be the losing side's card, a shift is
+ * only ever a slot-0 both-card resolution) and `shift-timeline` performs the
+ * left shift the record calls for.
+ */
+export interface SlotResolution {
+  /** The board slot that resolved. */
+  readonly slotIndex: number;
+  /** The player's spirit id in the battle. */
+  readonly playerId: string;
+  /** The adversary id in the battle. */
+  readonly adversaryId: string;
+  /** The player's base strength (before the chronological bonus). */
+  readonly playerStrength: number;
+  /** The player's chronological bonus (+1 / 0). */
+  readonly playerBonus: number;
+  /** The player's total strength (base + bonus). */
+  readonly playerTotal: number;
+  /** The adversary's total strength. */
+  readonly adversaryTotal: number;
+  /** The winning side (a tie is a player win). */
+  readonly winner: BoardSide;
+  /** The removed losing card's id. */
+  readonly loserCardId: string;
+  /** Victory points the player gains this step (includes both-card VP at slot 0). */
+  readonly playerVp: number;
+  /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
+  readonly adversaryVp: number;
+  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own card too). */
+  readonly bothCardVp: boolean;
+  /** Every card id this step removes from the board (both slot-0 cards on a shift). */
+  readonly removedCardIds: readonly string[];
+  /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
+  readonly shifted: boolean;
 }
 
 /** The complete, serialisable game state. */
@@ -186,6 +290,8 @@ export interface RisingState {
   readonly drawDeck: readonly string[];
   /** Player spirit ids currently held in hand (starting hand plus draws). */
   readonly hand: readonly string[];
+  /** Player spirit ids discarded from hand to the face-up discard pile (never reshuffled, never counted as deck exhaustion, RISE-0MVLJDX0J0070QXV). */
+  readonly playerDiscard: readonly string[];
   /** The shared board: exactly {@link BOARD_SLOT_COUNT} slots. */
   readonly board: readonly BoardSlot[];
   /** Player spirit ids sent to the Clouded recovery area. */
@@ -198,6 +304,8 @@ export interface RisingState {
   readonly adversaryDeck: readonly string[];
   /** Adversary ids currently held in hand. */
   readonly adversaryHand: readonly string[];
+  /** Adversary ids discarded from hand to the adversary's face-up discard pile (never reshuffled, never counted as deck exhaustion, RISE-0MVLJDX0J0070QXV). */
+  readonly adversaryDiscard: readonly string[];
   /** The adversary that played this round (front of the deck at play time). */
   readonly activeAdversaryId: string | null;
   /** Player victory points accrued from winning face-offs. */
@@ -270,12 +378,14 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     turn: 0,
     drawDeck: remainingDeck,
     hand: [...startingHand],
+    playerDiscard: [],
     board: Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: null, adversary: null })),
     cloudedSpiritIds: [],
     lastPlacedSpiritId: null,
     lastFaceOff: null,
     adversaryDeck: remainingAdversaryDeck,
     adversaryHand,
+    adversaryDiscard: [],
     activeAdversaryId: null,
     playerVp: 0,
     adversaryVp: 0,
@@ -357,6 +467,101 @@ export function isAdversarySlotFree(board: readonly BoardSlot[], slotIndex: numb
   return isValidSlotIndex(slotIndex) && (board[slotIndex]?.adversary ?? null) === null;
 }
 
+/**
+ * The state's board as the flat {@link LoopBoard} the shared ordering predicate
+ * consumes — **both sides**, so the predicate sees the timeline the player
+ * reads (RISE-0MVNZXRMZ001EZTC).
+ *
+ * Player spirits are resolved through the shipped {@link ROSTER} and adversary
+ * cards through the shipped {@link ADVERSARIES}; the rules layer's
+ * `stateBoardToLoopBoard` is deliberately **not** imported here (it would be a
+ * rules → state → rules cycle), so this mirrors its semantics locally. A card
+ * whose id is outside its roster/deck cannot contribute a death year, so it is
+ * skipped — the same tolerance the rules layer applies.
+ */
+function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
+  const cards: BoardCard[] = [];
+  board.forEach((slot, slotIndex) => {
+    const spiritId = slot.player?.spiritId;
+    if (spiritId) {
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slotIndex));
+    }
+    const adversaryId = slot.adversary?.adversaryId;
+    if (adversaryId) {
+      const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slotIndex));
+    }
+  });
+  return { cards };
+}
+
+/**
+ * The readable rejection reason when an adversary placement would break the
+ * **shared timeline** chronology — player and adversary cards together — or
+ * `null` when it is ordered-legal (RISE-0MVNZXRMZ001EZTC).
+ *
+ * Used by the `adversary-play` transition so a direct (AI, harness or UI) play
+ * can never commit an out-of-order card; the candidate's death year comes from
+ * the shipped deck (an unknown id is treated as unconstrained).
+ */
+function adversaryOrderingRejection(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  adversaryId: string,
+): string | null {
+  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!adversary) {
+    return null;
+  }
+  const violations = findOrderingViolations(
+    orderingBoard(board),
+    slotIndex,
+    deathYear(adversary),
+  );
+  if (violations.length === 0) {
+    return null;
+  }
+  return describeOrderingViolations(
+    violations,
+    adversary.name,
+    deathYear(adversary),
+    slotIndex,
+  );
+}
+
+/**
+ * The readable rejection reason when an adversary placement would contest a
+ * slot held by a player card it could never have been alive alongside, or
+ * `null` when the pair is contemporary (or either figure is unknown to the
+ * resolvable rosters).
+ *
+ * Applies the symmetric coexistence rule to the `adversary-play` transition
+ * (RISE-0MVLFQGU7002K8KY): both sides must respect it, and an uncontested slot
+ * is always legal. The AI's win rule is **not** enforced here — only whether
+ * the two figures could have met.
+ */
+function adversaryCoexistenceRejection(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  adversaryId: string,
+): string | null {
+  const spiritId = board[slotIndex]?.player?.spiritId;
+  if (!spiritId) {
+    return null;
+  }
+  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+  if (!adversary || mayContestFigures(adversary, spirit)) {
+    return null;
+  }
+  return describeCoexistenceRejection(
+    adversary.name,
+    spirit?.name ?? spiritId,
+    slotIndex,
+  );
+}
+
 // ── Confirmed core loop: free draw (RISE-0MV75X0CS0059QL1) ──
 
 /**
@@ -411,13 +616,28 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
 
 // ── State machine ───────────────────────────────────────────
 
-/** Events that drive the phase state machine. */
+/**
+ * Events that drive the phase state machine.
+ *
+ * {@link `resolve-slot`} and {@link `shift-timeline`} are the additive
+ * `progressiveFaceOff` cadence (RISE-0MVM8CQ6B002KMAZ): a contested slot
+ * resolves the moment it is formed, and a resolved slot 0 clears both cards
+ * and shifts the timeline one slot towards the present. `resolve-slot` folds
+ * the rules-computed {@link SlotResolution} into the state (removals, VP,
+ * `lastFaceOff`); `shift-timeline` performs the left shift the record called
+ * for. A cascade is the pair repeated until slot 0 is uncontested or empty.
+ * `latestDeath` never emits either event, so its behaviour is untouched.
+ */
 export type RisingEvent =
   | { readonly type: 'draw' }
   | { readonly type: 'place-spirit'; readonly slotIndex: number; readonly placement: SpiritPlacement }
+  | { readonly type: 'discard-spirit'; readonly spiritId: string }
   | { readonly type: 'adversary-play'; readonly slotIndex: number; readonly placement: AdversaryPlacement }
+  | { readonly type: 'adversary-discard'; readonly adversaryId: string }
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-board' }
+  | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
+  | { readonly type: 'shift-timeline' }
   | { readonly type: 'end-game' };
 
 /** The outcome of applying a {@link RisingEvent}. */
@@ -461,6 +681,13 @@ export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'advers
 }
 
 /**
+ * Whether a value is a non-negative whole-number of victory points.
+ */
+function isVpAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/**
  * Apply a game event to the state machine.
  *
  * Pure: never mutates `state`; returns the next state and a structured
@@ -469,9 +696,15 @@ export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'advers
  *
  * Turn flow: `idle` → `draw` (card into hand) or `place` (card onto the board,
  * player or adversary). A side takes one action per turn; `end-turn` settles
- * the phase back to `idle`. When the last slot fills, the state enters
- * `board-resolution`; `resolve-board` settles the round back to `idle`.
- * `end-game` transitions to the terminal `game-over` phase.
+ * the phase back to `idle`. A side may also **discard** one hand card at any
+ * time (`idle`, `place` or the `grace` turn) via `discard-spirit` /
+ * `adversary-discard` (RISE-0MVLJDX0J0070QXV): the turn becomes
+ * draw-or-play-or-discard, the card moves to that side's face-up discard pile
+ * (never reshuffled, never counted as deck exhaustion) and the phase becomes
+ * `discard` until `end-turn` settles it — or `board-resolution` when the
+ * discard was the single grace-turn action. When the last slot fills, the
+ * state enters `board-resolution`; `resolve-board` settles the round back to
+ * `idle`. `end-game` transitions to the terminal `game-over` phase.
  *
  * Side-full end-of-round trigger (RISE-0MVCG55LR0095AJJ): when a placement
  * fills all five slots of one side while the other side still has a free
@@ -480,6 +713,15 @@ export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'advers
  * both sides keeps the existing `board-resolution` path with no grace turn;
  * when the opponent has nothing to place (empty hand) the round resolves
  * immediately with no grace action.
+ *
+ * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
+ * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
+ * VP, `lastFaceOff`) into the state, and `shift-timeline` slides the
+ * timeline one slot towards the present after a slot-0 resolution cleared
+ * both slot-0 cards. Both events are legal in every non-terminal phase — the
+ * cadence is never coupled to the `grace`/`board-resolution` round structure,
+ * which the `progressiveFaceOff` turn controller bypasses — and leave the
+ * phase unchanged, so the caller continues with the other side.
  */
 export function transition(state: RisingState, event: RisingEvent): TransitionResult {
   switch (event.type) {
@@ -563,6 +805,44 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       return accept(next);
     }
 
+    case 'discard-spirit': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
+        return reject(state, `Cannot discard while in phase "${state.phase}".`);
+      }
+      if (!state.hand.includes(event.spiritId)) {
+        return reject(state, `Spirit "${event.spiritId}" is not in hand.`);
+      }
+      return accept({
+        ...state,
+        // The grace turn's single final action always ends the round.
+        phase: state.phase === 'grace' ? 'board-resolution' : 'discard',
+        hand: state.hand.filter((id) => id !== event.spiritId),
+        playerDiscard: [...state.playerDiscard, event.spiritId],
+      });
+    }
+
+    case 'adversary-discard': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
+        return reject(state, `Cannot discard while in phase "${state.phase}".`);
+      }
+      if (!state.adversaryHand.includes(event.adversaryId)) {
+        return reject(state, `Adversary "${event.adversaryId}" is not in hand.`);
+      }
+      return accept({
+        ...state,
+        // The grace turn's single final action always ends the round.
+        phase: state.phase === 'grace' ? 'board-resolution' : 'discard',
+        adversaryHand: state.adversaryHand.filter((id) => id !== event.adversaryId),
+        adversaryDiscard: [...state.adversaryDiscard, event.adversaryId],
+      });
+    }
+
     case 'adversary-play': {
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
@@ -585,6 +865,27 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       if (!isAdversarySlotFree(state.board, event.slotIndex)) {
         return reject(state, `Board slot ${event.slotIndex} already holds an adversary card.`);
+      }
+      // Symmetric coexistence (RISE-0MVLFQGU7002K8KY): the adversary may not
+      // contest a slot held by a card it could never have been alive
+      // alongside. An uncontested slot stays legal.
+      const coexistenceRejection = adversaryCoexistenceRejection(
+        state.board,
+        event.slotIndex,
+        placement.adversaryId,
+      );
+      if (coexistenceRejection !== null) {
+        return reject(state, coexistenceRejection);
+      }
+      // Ordered placement (RISE-0MVLJDVY600636W9, AC1; shared-timeline scope
+      // RISE-0MVNZXRMZ001EZTC): the adversary obeys the same non-decreasing
+      // death-year rule as the player, and the rule reads the **combined**
+      // board — either side's cards constrain the slot. The predicate is the
+      // shared one from {@link ./TheRisingOrdering}, so the pure transition,
+      // canPlaceFromHand and the AI policy cannot drift.
+      const orderingRejection = adversaryOrderingRejection(state.board, event.slotIndex, placement.adversaryId);
+      if (orderingRejection !== null) {
+        return reject(state, orderingRejection);
       }
       const board = state.board.map((slot, index) =>
         index === event.slotIndex ? { ...slot, adversary: placement } : slot,
@@ -619,7 +920,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
     }
 
     case 'end-turn': {
-      if (state.phase !== 'draw' && state.phase !== 'place') {
+      if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
         return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
       }
       return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
@@ -630,6 +931,146 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         return reject(state, `Cannot resolve the board while in phase "${state.phase}".`);
       }
       return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
+    }
+
+    case 'resolve-slot': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      const { resolution } = event;
+      if (!isValidSlotIndex(resolution.slotIndex)) {
+        return reject(state, `Slot ${resolution.slotIndex} is not a valid board slot.`);
+      }
+      const playerCard = playerAtSlot(state.board, resolution.slotIndex);
+      const adversaryCard = adversaryAtSlot(state.board, resolution.slotIndex);
+      if (playerCard === null || adversaryCard === null) {
+        return reject(
+          state,
+          `Board slot ${resolution.slotIndex} is not contested: an immediate face-off needs a card from both sides.`,
+        );
+      }
+      if (resolution.winner !== 'player' && resolution.winner !== 'adversary') {
+        return reject(state, `Immediate face-off winner "${String(resolution.winner)}" is not one of the two sides.`);
+      }
+      if (resolution.playerId !== playerCard.spiritId) {
+        return reject(
+          state,
+          `Immediate face-off player card "${resolution.playerId}" does not match the board's player card at slot ${resolution.slotIndex}.`,
+        );
+      }
+      if (resolution.adversaryId !== adversaryCard.adversaryId) {
+        return reject(
+          state,
+          `Immediate face-off adversary card "${resolution.adversaryId}" does not match the board's adversary card at slot ${resolution.slotIndex}.`,
+        );
+      }
+      const loserSide: BoardSide = resolution.winner === 'player' ? 'adversary' : 'player';
+      const expectedLoserId =
+        loserSide === 'player' ? playerCard.spiritId : adversaryCard.adversaryId;
+      if (
+        !isVpAmount(resolution.playerVp) ||
+        !isVpAmount(resolution.adversaryVp) ||
+        !Number.isFinite(resolution.playerStrength) ||
+        !Number.isFinite(resolution.playerBonus) ||
+        !Number.isFinite(resolution.playerTotal) ||
+        !Number.isFinite(resolution.adversaryTotal)
+      ) {
+        return reject(state, 'Immediate face-off VP must be a non-negative whole number and strengths must be finite.');
+      }
+      if (resolution.bothCardVp && !resolution.shifted) {
+        return reject(state, 'Both-card VP is only scored by a slot-0 shift resolution.');
+      }
+      if (resolution.shifted && (!resolution.bothCardVp || resolution.slotIndex !== 0)) {
+        return reject(state, 'Only a slot-0 both-card resolution shifts the timeline.');
+      }
+      // The removals are checked structurally so a persisted resolution can
+      // never clear a card the rules did not actually remove: the loser must be
+      // the losing side's card, a slot-0 shift clears exactly the two cards in
+      // the resolving slot, and every other step clears exactly the loser.
+      if (resolution.loserCardId !== expectedLoserId) {
+        return reject(
+          state,
+          `The losing card "${resolution.loserCardId}" is not on the losing side of slot ${resolution.slotIndex}.`,
+        );
+      }
+      const removed = new Set(resolution.removedCardIds);
+      if (resolution.shifted) {
+        if (
+          removed.size !== 2 ||
+          !removed.has(playerCard.spiritId) ||
+          !removed.has(adversaryCard.adversaryId)
+        ) {
+          return reject(
+            state,
+            `A slot-0 shift removes both cards in slot ${resolution.slotIndex}, and nothing else.`,
+          );
+        }
+      } else if (removed.size !== 1 || !removed.has(expectedLoserId)) {
+        return reject(
+          state,
+          `An immediate face-off removes exactly the losing card "${expectedLoserId}".`,
+        );
+      }
+      // The removal is **side-scoped**: a `spiritId` clears player slots and an
+      // `adversaryId` clears adversary slots. The two namespaces share ids —
+      // `james-butler-ormond` is both a spirit and an adversary — so a removal
+      // keyed on the raw id would also wipe the other side's same-named card
+      // on an unrelated slot (RISE-0MVNABLJG000FLRQ).
+      const playerSideRemoved = removed.has(resolution.playerId);
+      const adversarySideRemoved = removed.has(resolution.adversaryId);
+      return accept({
+        ...state,
+        board: state.board.map((slot) => ({
+          player:
+            slot.player &&
+            playerSideRemoved &&
+            slot.player.spiritId === resolution.playerId
+              ? null
+              : slot.player,
+          adversary:
+            slot.adversary &&
+            adversarySideRemoved &&
+            slot.adversary.adversaryId === resolution.adversaryId
+              ? null
+              : slot.adversary,
+        })),
+        playerVp: state.playerVp + resolution.playerVp,
+        adversaryVp: state.adversaryVp + resolution.adversaryVp,
+        lastFaceOff: {
+          slotIndex: resolution.slotIndex,
+          spiritId: resolution.playerId,
+          adversaryId: resolution.adversaryId,
+          spiritStrength: resolution.playerStrength,
+          placementBonus: resolution.playerBonus,
+          playerTotal: resolution.playerTotal,
+          adversaryTotal: resolution.adversaryTotal,
+          playerWon: resolution.winner === 'player',
+          loserRemoved:
+            resolution.winner === 'player' ? 'adversary' : 'player',
+          playerVp: resolution.playerVp,
+          adversaryVp: resolution.adversaryVp,
+          direction: event.direction,
+        },
+        // The cadence is an event inside an existing phase: the phase is
+        // deliberately left unchanged so the outer loop continues with the
+        // other side's action.
+      });
+    }
+
+    case 'shift-timeline': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (playerAtSlot(state.board, 0) !== null || adversaryAtSlot(state.board, 0) !== null) {
+        return reject(
+          state,
+          'The timeline only shifts into an empty slot 0; resolve the slot-0 face-off first.',
+        );
+      }
+      return accept({
+        ...state,
+        board: [...state.board.slice(1), { player: null, adversary: null }],
+      });
     }
 
     case 'end-game': {
@@ -715,14 +1156,21 @@ function isFaceOffRecord(value: unknown): value is FaceOffRecord {
 }
 
 /**
- * Structural type guard for a deserialised {@link RisingState}.
- *
- * The retired v3 fields are a structural break: any payload carrying the v2
- * Spirit Row market, the v3 per-side timelines, the removed Memory/Insight/
- * conversation fields, or the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
- * must not load silently (AC2/AC4).
+ * A deserialised payload's shape: every {@link RisingState} field, except that
+ * the two additive discard piles may be absent (a v4 save written before the
+ * discard action, RISE-0MVLJDX0J0070QXV).
  */
-export function isRisingState(value: unknown): value is RisingState {
+type RisingStatePayload = Omit<RisingState, 'playerDiscard' | 'adversaryDiscard'> &
+  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard'>>;
+
+/**
+ * Structural guard for a {@link RisingStatePayload}.
+ *
+ * The two discard piles are additive v4 fields: they must be string arrays
+ * when present, and may be absent in a payload written before the discard
+ * action landed. {@link isRisingState} additionally requires them.
+ */
+function isRisingStatePayload(value: unknown): value is RisingStatePayload {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
@@ -752,6 +1200,7 @@ export function isRisingState(value: unknown): value is RisingState {
     typeof state.turn === 'number' &&
     isStringArray(state.drawDeck) &&
     isStringArray(state.hand) &&
+    (state.playerDiscard === undefined || isStringArray(state.playerDiscard)) &&
     Array.isArray(state.board) &&
     state.board.length === BOARD_SLOT_COUNT &&
     state.board.every(isBoardSlot) &&
@@ -760,10 +1209,31 @@ export function isRisingState(value: unknown): value is RisingState {
     (state.lastFaceOff === null || isFaceOffRecord(state.lastFaceOff)) &&
     isStringArray(state.adversaryDeck) &&
     isStringArray(state.adversaryHand) &&
+    (state.adversaryDiscard === undefined || isStringArray(state.adversaryDiscard)) &&
     (state.activeAdversaryId === null || typeof state.activeAdversaryId === 'string') &&
     typeof state.playerVp === 'number' &&
     typeof state.adversaryVp === 'number' &&
     typeof state.gameOver === 'boolean'
+  );
+}
+
+/**
+ * Structural type guard for a deserialised {@link RisingState}.
+ *
+ * The retired v3 fields are a structural break: any payload carrying the v2
+ * Spirit Row market, the v3 per-side timelines, the removed Memory/Insight/
+ * conversation fields, or the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
+ * must not load silently (AC2/AC4).
+ *
+ * Both discard piles are required here: an additive v4 payload written before
+ * the discard action omits them and is normalised by
+ * {@link deserializeRisingState} instead of satisfying this guard.
+ */
+export function isRisingState(value: unknown): value is RisingState {
+  return (
+    isRisingStatePayload(value) &&
+    value.playerDiscard !== undefined &&
+    value.adversaryDiscard !== undefined
   );
 }
 
@@ -775,8 +1245,12 @@ export function serializeRisingState(state: RisingState): string {
 /**
  * Parse a serialised state.
  *
+ * A v4 payload written before the discard piles were introduced (the additive
+ * extension above) omits them; it loads with empty-array defaults and then
+ * round-trips unchanged. Any other structural mismatch is rejected.
+ *
  * @throws {Error} When the payload is not valid JSON or fails the structural
- *   {@link isRisingState} guard.
+ *   {@link isRisingState} shape guard.
  */
 export function deserializeRisingState(serialized: string): RisingState {
   let parsed: unknown;
@@ -785,8 +1259,12 @@ export function deserializeRisingState(serialized: string): RisingState {
   } catch {
     throw new Error('Invalid Rising state: not valid JSON.');
   }
-  if (!isRisingState(parsed)) {
+  if (!isRisingStatePayload(parsed)) {
     throw new Error('Invalid Rising state: structure does not match RisingState.');
   }
-  return parsed;
+  return {
+    ...parsed,
+    playerDiscard: [...(parsed.playerDiscard ?? [])],
+    adversaryDiscard: [...(parsed.adversaryDiscard ?? [])],
+  };
 }

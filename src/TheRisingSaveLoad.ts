@@ -13,6 +13,13 @@
  * payload written by an incompatible schema instead of silently corrupting a
  * session.
  *
+ * The immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ)
+ * adds only events (`resolve-slot` / `shift-timeline`) and no persisted field,
+ * so it needs **no schema change**: `RISING_STATE_VERSION` stays `4` and v4
+ * payloads — including states that have lived through a timeline shift — keep
+ * loading unchanged. A v5 clean break (and a `migrate` hook) is deliberately
+ * absent; the state module records that decision and its reasoning.
+ *
  * @module src/TheRisingSaveLoad
  */
 

@@ -1,0 +1,643 @@
+/**
+ * `progressiveFaceOff` presentation surface (RISE-0MVM8CS9S004ADDS, AC1–AC5).
+ *
+ * Covers the three pieces the conveyor mechanic added to the presentation
+ * layer, and their wiring through the turn controller:
+ *
+ *   - **Transcript vocabulary (AC3)** — the `immediate-face-off`,
+ *     `both-card-vp` and `timeline-shift` events, the `vp-awarded` source
+ *     extension and the compatibility of the existing single-source event
+ *     shape.
+ *   - **Renderer copy (AC1)** — the end-state copy for the new end condition
+ *     and the labels that distinguish the both-card award and the shift.
+ *   - **Controller cascade (AC1/AC2/AC5)** — a slot-0 placement resolves, the
+ *     timeline shifts and the cascade plays beat by beat; under reduced motion
+ *     the whole sequence collapses to one tick while the transcript stays
+ *     complete (no lost events).
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// The controller/renderer/animator modules import Phaser and the shared `@ui`
+// primitives, which cannot load in the Node unit project. Mock them exactly as
+// the existing controller integration suite does: the pure rules and the
+// transcript stay real, and only inert display primitives are stubbed.
+vi.mock('phaser', () => ({ default: {} }));
+vi.mock('@ui', () => ({
+  createDragDropManager: vi.fn(() => ({
+    registerDraggable: vi.fn(),
+    registerDropZone: vi.fn(),
+    unregisterDraggable: vi.fn(),
+    unregisterDropZone: vi.fn(),
+    destroy: vi.fn(),
+  })),
+}));
+
+import {
+  BOARD_SLOT_COUNT,
+  HAND_CAP,
+  createInitialState,
+  type BoardSlot,
+  type RisingState,
+} from '../../src/TheRisingState';
+import {
+  resolveImmediateFaceOffs,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import {
+  TheRisingTranscriptRecorder,
+  type TheRisingTranscriptEvent,
+} from '../../src/TheRisingTranscript';
+import {
+  RISING_BOTH_CARD_VP_LABEL,
+  RISING_TIMELINE_SHIFT_LABEL,
+  risingEndStateCopy,
+} from '../../src/scenes/TheRisingRenderer';
+import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+/** A board card literal for the pure immediate-resolution resolver. */
+function card(
+  cardId: string,
+  side: 'player' | 'adversary',
+  slotIndex: number,
+  strength: number,
+  deathYear: number,
+): LoopBoard['cards'][number] {
+  // A shared birth year keeps every fixture pair inside one adult window, so
+  // the coexistence rule never voids the contest (that rule has its own suite).
+  return { cardId, side, slotIndex, strength, deathYear, birthYear: 1000 };
+}
+
+function board(cards: LoopBoard['cards']): LoopBoard {
+  return { cards };
+}
+
+/** A round-trip-safe transcript event list for assertions. */
+function eventTypes(events: readonly TheRisingTranscriptEvent[]): string[] {
+  return events.map((event) => event.type);
+}
+
+// ── AC3: transcript vocabulary ─────────────────────────────
+
+describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
+  it('records the slot-0 both-card resolution, its award and the timeline shift', () => {
+    // The player's card (strength 3) contests an adversary (strength 1) in
+    // slot 0: the winner scores both cards, both leave and the timeline
+    // shifts one slot left.
+    const resolution = resolveImmediateFaceOffs(
+      board([card('p0', 'player', 0, 3, 1100), card('a0', 'adversary', 0, 1, 1200)]),
+      { side: 'player', slotIndex: 0 },
+    );
+    const state = createInitialState({ seed: 'progressive-transcript' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'player-play',
+      startingPlayerVp: 2,
+      startingAdversaryVp: 5,
+      clock: state.clock,
+    });
+
+    expect(eventTypes(recorder.getTranscript().events)).toEqual([
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+    const [faceOff, award, bothCard, shift] = recorder.getTranscript().events as [
+      TheRisingTranscriptEvent & { [key: string]: unknown },
+      TheRisingTranscriptEvent & { [key: string]: unknown },
+      TheRisingTranscriptEvent & { [key: string]: unknown },
+      TheRisingTranscriptEvent & { [key: string]: unknown },
+    ];
+
+    // The immediate face-off carries the battle and its slot-0 nature.
+    expect(faceOff).toMatchObject({
+      type: 'immediate-face-off',
+      slotIndex: 0,
+      spiritId: 'p0',
+      adversaryId: 'a0',
+      playerWon: true,
+      loser: 'adversary',
+      loserCardId: 'a0',
+      bothCardVp: true,
+      shifted: true,
+      cascadeStep: 0,
+      direction: 'player-play',
+    });
+
+    // The award keeps the existing single-source shape — only the source grew.
+    expect(Object.keys(award).sort()).toEqual(
+      ['adversaryVpTotal', 'amount', 'clock', 'playerVpTotal', 'side', 'source', 'turn', 'type'],
+    );
+    expect(award).toMatchObject({
+      type: 'vp-awarded',
+      side: 'player',
+      amount: 4, // loser strength 1 + own strength 3
+      source: 'slot-0-both-card',
+      playerVpTotal: 6, // 2 starting + 4
+      adversaryVpTotal: 5,
+      clock: state.clock,
+    });
+
+    // The both-card detail names both scored cards and the own-card award.
+    expect(bothCard).toMatchObject({
+      type: 'both-card-vp',
+      slotIndex: 0,
+      side: 'player',
+      winnerCardId: 'p0',
+      loserCardId: 'a0',
+      ownStrengthVp: 3,
+      playerVpTotal: 6,
+      adversaryVpTotal: 5,
+      cascadeStep: 0,
+    });
+
+    // The shift records the cleared slot-0 cards and the vacated last slot.
+    expect(shift).toMatchObject({
+      type: 'timeline-shift',
+      cascadeStep: 0,
+      clearedCardIds: ['p0', 'a0'],
+      vacatedSlot: BOARD_SLOT_COUNT - 1,
+      cascaded: false,
+    });
+  });
+
+  it('records a non-slot-0 step with the immediate-face-off source and no shift', () => {
+    const resolution = resolveImmediateFaceOffs(
+      board([card('p2', 'player', 2, 3, 1100), card('a2', 'adversary', 2, 1, 1200)]),
+      { side: 'player', slotIndex: 2 },
+    );
+    const state = createInitialState({ seed: 'progressive-transcript-nonzero' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'adversary-play',
+      startingPlayerVp: 0,
+      startingAdversaryVp: 0,
+      clock: state.clock,
+    });
+
+    expect(eventTypes(recorder.getTranscript().events)).toEqual([
+      'immediate-face-off',
+      'vp-awarded',
+    ]);
+    expect(recorder.getTranscript().events[0]).toMatchObject({
+      type: 'immediate-face-off',
+      slotIndex: 2,
+      bothCardVp: false,
+      shifted: false,
+      direction: 'adversary-play',
+    });
+    expect(recorder.getTranscript().events[1]).toMatchObject({
+      type: 'vp-awarded',
+      source: 'immediate-face-off',
+      amount: 1, // loser strength only — no both-card rule off slot 0
+    });
+  });
+
+  it('records every step of a two-step slot-0 cascade in order', () => {
+    // Two contested slot-0/1 pairs: the first resolution clears slot 0, the
+    // shift re-contests slot 0 and the cascade resolves again.
+    const resolution = resolveImmediateFaceOffs(
+      board([
+        card('p0', 'player', 0, 3, 1100),
+        card('a0', 'adversary', 0, 1, 1200),
+        card('p1', 'player', 1, 3, 1100),
+        card('a1', 'adversary', 1, 1, 1200),
+      ]),
+      { side: 'player', slotIndex: 0 },
+    );
+    expect(resolution.steps).toHaveLength(2);
+    const state = createInitialState({ seed: 'progressive-transcript-cascade' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'player-play',
+      startingPlayerVp: 0,
+      startingAdversaryVp: 0,
+      clock: state.clock,
+    });
+
+    expect(eventTypes(recorder.getTranscript().events)).toEqual([
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+    const events = recorder.getTranscript().events;
+    expect(events[0]).toMatchObject({ type: 'immediate-face-off', cascadeStep: 0, bothCardVp: true });
+    // The first shift reports that another step follows; the last does not.
+    expect(events[3]).toMatchObject({ type: 'timeline-shift', cascaded: true });
+    expect(events[7]).toMatchObject({ type: 'timeline-shift', cascaded: false });
+    // The running totals accumulate across the cascade.
+    expect(events[4]).toMatchObject({ cascadeStep: 1 });
+    expect(events[6]).toMatchObject({ cascadeStep: 1 });
+  });
+
+  it('keeps recording the pre-existing single-source VP awards unchanged', () => {
+    const state = createInitialState({ seed: 'progressive-vp-compat' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    recorder.recordVpAwarded(state.turn, 'adversary', 2, 1, 3, 'face-off', state.clock);
+    recorder.recordVpAwarded(state.turn, 'player', 1, 2, 3, 'adversary-play', state.clock);
+
+    const events = recorder.getTranscript().events;
+    expect(events[0]).toMatchObject({ type: 'vp-awarded', source: 'face-off' });
+    expect(events[1]).toMatchObject({ type: 'vp-awarded', source: 'adversary-play' });
+  });
+});
+
+// ── AC1: end-state copy and indication labels ──────────────
+
+describe('progressiveFaceOff end-state copy (AC1)', () => {
+  it('words the latestDeath end from the clock, unchanged', () => {
+    const state = { ...createInitialState({ seed: 'copy-latest' }), clock: 1916 };
+    expect(risingEndStateCopy(state, 'latestDeath')).toBe('The Rising reaches 1916.');
+  });
+
+  it('words the progressive end from the last-slot occupancy', () => {
+    const state = endStateWith('player');
+    expect(risingEndStateCopy(state, 'progressiveFaceOff')).toBe(
+      'Your timeline holds the last slot — the adversary could neither draw nor play.',
+    );
+    expect(risingEndStateCopy(endStateWith('adversary'), 'progressiveFaceOff')).toBe(
+      'The adversary holds the last slot — you could neither draw nor play.',
+    );
+  });
+
+  it('falls back to neutral copy when neither side holds the last slot', () => {
+    const state = createInitialState({ seed: 'copy-neutral' });
+    expect(risingEndStateCopy(state, 'progressiveFaceOff')).toBe(
+      'The timeline reaches the present.',
+    );
+  });
+
+  it('names the both-card award and the shift distinctly from a normal face-off', () => {
+    expect(RISING_BOTH_CARD_VP_LABEL).toBe('BOTH CARDS');
+    expect(RISING_TIMELINE_SHIFT_LABEL).toBe('Timeline shifts left');
+  });
+});
+
+/**
+ * A settled `progressiveFaceOff` end state: `occupant` holds the last slot and
+ * the other side's hand is at the cap with its own row full (so it has no
+ * legal placement).
+ */
+function endStateWith(occupant: 'player' | 'adversary'): RisingState {
+  const base = createInitialState({
+    seed: `copy-${occupant}`,
+    startingHand: [],
+    drawDeck: [],
+    adversaryHand: [],
+    adversaryDeck: [],
+  });
+  const player = (index: number): BoardSlot['player'] => ({
+    spiritId: ROSTER.spirits[index]?.id ?? 'unknown',
+    eraId: 'era',
+    year: 1100,
+  });
+  const adversary = (index: number): BoardSlot['adversary'] => ({
+    adversaryId: ADVERSARIES[index]?.id ?? 'unknown',
+    eraId: 'era',
+  });
+  // Every slot is contested except that only the occupant holds the last one
+  // (player-first precedence otherwise makes the player the occupant).
+  const board = base.board.map((_slot, index) => ({
+    player: index === BOARD_SLOT_COUNT - 1 && occupant === 'adversary' ? null : player(index),
+    adversary: adversary(index),
+  }));
+  return {
+    ...base,
+    board,
+    hand: ROSTER.spirits.slice(0, HAND_CAP).map((spirit) => spirit.id),
+    adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversaryCard) => adversaryCard.id),
+    gameOver: true,
+    phase: 'game-over',
+  };
+}
+
+// ── AC1/AC2/AC5: controller cascade ────────────────────────
+
+interface FakeBeat {
+  readonly offset: number;
+  readonly fn: () => void;
+}
+
+/**
+ * A controller harness with a fake scene/renderer/animator: beats are captured
+ * so a test can fire them in order (full motion) or observe that reduced motion
+ * already fired them (all on the commit tick).
+ */
+function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
+  let current = initial;
+  const beats: FakeBeat[] = [];
+  const renderer = {
+    setState: vi.fn(),
+    refreshAll: vi.fn(),
+    refreshHud: vi.fn(),
+    getLayout: () => ({
+      drawDeck: { center: { x: 0, y: 0 } },
+      discard: { center: { x: 0, y: 0 } },
+      adversaryDeck: { center: { x: 0, y: 0 } },
+      adversaryDiscard: { center: { x: 0, y: 0 } },
+      hand: { center: { x: 0, y: 0 } },
+      adversaryHand: { center: { x: 0, y: 0 } },
+    }),
+    boardSlots: () =>
+      Array.from({ length: BOARD_SLOT_COUNT }, (_slotCentre, index) => ({ x: index * 100, y: 300 })),
+    handView: {
+      setSelectionLift: vi.fn(),
+      setSelected: vi.fn(),
+      getBasePosition: () => ({ x: 0, y: 0 }),
+      getSprites: () => [],
+    },
+    findSpiritSprite: () => undefined,
+    findAdversarySprite: () => undefined,
+    showSpiritCardBack: vi.fn(),
+    showSpiritFace: vi.fn(),
+    findBoardCard: () => undefined,
+    detachBoardCard: () => undefined,
+    setBoardFaceOffMarker: vi.fn(),
+    showFaceOffIndication: () => undefined,
+    showBothCardVpIndication: () => undefined,
+    showTimelineShiftIndication: vi.fn(() => ({ container: {}, label: {} })),
+    clearFaceOffIndications: vi.fn(),
+    clockText: { x: 0, y: 0, text: '' },
+    playerVpText: { x: 0, y: 0, text: '' },
+    adversaryVpText: { x: 0, y: 0, text: '' },
+    setBoardSlotHighlights: vi.fn(),
+    clearBoardSlotHighlights: vi.fn(),
+  };
+  const animator = {
+    reducedMotion,
+    dealFromMarket: vi.fn(),
+    dealAdversaryCard: vi.fn(),
+    placeOnBoard: vi.fn(),
+    sweepCard: vi.fn(),
+    rejectPlacement: vi.fn(),
+    playFaceOffSfxSequence: vi.fn(),
+    revealFaceOffIndication: vi.fn(),
+    flyToVpCounter: vi.fn(),
+    popClockAdvance: vi.fn(),
+    popVp: vi.fn(),
+    playGameResult: vi.fn(),
+    splitAndDissolveCard: vi.fn(),
+    playCascadeStep: vi.fn(),
+    shiftTimelineCards: vi.fn(),
+  };
+  const scene = {
+    time: {
+      delayedCall: vi.fn((offset: number, fn: () => void) => {
+        beats.push({ offset, fn });
+      }),
+    },
+    tweens: { add: vi.fn() },
+    add: {
+      zone: () => ({
+        setInteractive: vi.fn().mockReturnThis(),
+        setRectangleDropZone: vi.fn().mockReturnThis(),
+        setName: vi.fn().mockReturnThis(),
+        on: vi.fn().mockReturnThis(),
+        destroy: vi.fn(),
+      }),
+    },
+  } as never;
+  const onSpiritTurnSettled = vi.fn();
+  const onRoundCompleted = vi.fn();
+  const onGameEnd = vi.fn();
+  const onResolutionSequenceReleased = vi.fn();
+  const transcript = new TheRisingTranscriptRecorder(initial);
+  const controller = new TheRisingTurnController({
+    scene,
+    renderer: renderer as never,
+    animator: animator as never,
+    getState: () => current,
+    setState: (next) => {
+      current = next;
+    },
+    onSpiritTurnSettled,
+    onRoundCompleted,
+    onGameEnd,
+    onResolutionSequenceReleased,
+    transcript,
+  });
+
+  return {
+    controller,
+    renderer,
+    animator,
+    transcript,
+    beats,
+    onSpiritTurnSettled,
+    onRoundCompleted,
+    onGameEnd,
+    onResolutionSequenceReleased,
+    get current(): RisingState {
+      return current;
+    },
+    fireBeats: (): void => {
+      for (const beat of beats.splice(0)) beat.fn();
+    },
+  };
+}
+
+/**
+ * A state where playing `diarmait-mac-murchada` into slot 0 contests the
+ * adversary's `henry-ii`, clears both cards and shifts the contested pair in
+ * slot 1 into slot 0 — a two-step cascade.
+ */
+function cascadeState(): RisingState {
+  const base = createInitialState({
+    seed: 'progressive-cascade',
+    drawDeck: ['diarmait-mac-murchada'],
+    startingHand: [],
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+  const board: BoardSlot[] = base.board.map((_slot, index) => {
+    if (index === 0) {
+      return { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman' } };
+    }
+    if (index === 1) {
+      return {
+        player: { spiritId: 'ruaidri-ua-conchobair', eraId: 'gaelic', year: 1116 },
+        adversary: { adversaryId: 'william-de-burgh', eraId: 'norman' },
+      };
+    }
+    return { player: null, adversary: null };
+  });
+  return { ...base, board, hand: ['diarmait-mac-murchada'], playerVp: 0, adversaryVp: 0 };
+}
+
+function placeAtSlotZero(harness: ReturnType<typeof makeProgressiveHarness>): void {
+  expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+  expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+}
+
+describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('resolves the slot-0 cascade, gates input and records the full transcript', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(cascadeState());
+    placeAtSlotZero(harness);
+
+    // The rules settled immediately: both slot-0 battles resolved, both cards
+    // left the board twice and the timeline shifted twice.
+    const resolution = harness.controller.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(2);
+    expect(harness.current.board.every((slot) => slot.player === null && slot.adversary === null))
+      .toBe(true);
+    // The settled totals are exactly the rules resolution's deltas — the
+    // controller only folds the pure result in.
+    expect(harness.current.playerVp).toBe(resolution?.playerVpGained);
+    expect(harness.current.adversaryVp).toBe(resolution?.adversaryVpGained);
+
+    // The transcript is complete before any presentation beat lands (AC5).
+    expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+
+    // The gate holds player input until the release beat.
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(false);
+    // The shift was presented at commit and each step got its own beat.
+    expect(harness.renderer.showTimelineShiftIndication).toHaveBeenCalledTimes(1);
+    expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
+    expect(harness.beats.map((beat) => beat.offset)).toEqual([
+      0, // step 0
+      800, // step 1
+      2 * 800 + 380 + 700, // release
+    ]);
+
+    harness.fireBeats();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(2);
+    expect(harness.renderer.clearFaceOffIndications).toHaveBeenCalledTimes(1);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+    expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(1);
+  });
+
+  it('produces the same complete transcript under reduced motion with no beats (AC5)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(cascadeState(), true);
+    placeAtSlotZero(harness);
+
+    // Every beat landed on the commit tick: no scheduled calls, the gate is
+    // already open and the turn has been handed on.
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+
+    // Reduce motion loses no events: the same complete transcript.
+    expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+  });
+
+  it('leaves the latestDeath flow untouched (no cascade, no immediate transcription)', () => {
+    setProgressionMechanicOverride('latestDeath');
+    const harness = makeProgressiveHarness(cascadeState());
+    placeAtSlotZero(harness);
+
+    expect(harness.controller.lastImmediateResolution).toBeNull();
+    const types = eventTypes(harness.transcript.getTranscript().events);
+    expect(types).not.toContain('immediate-face-off');
+    expect(types).not.toContain('timeline-shift');
+    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
+    expect(harness.animator.shiftTimelineCards).not.toHaveBeenCalled();
+  });
+
+  it('restores the whole cascade as one undo step', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const before = cascadeState();
+    const harness = makeProgressiveHarness(before);
+    placeAtSlotZero(harness);
+    harness.fireBeats();
+
+    expect(harness.controller.undo()).toBe(true);
+    // Undo restores the board, hand and VP exactly — the placement and every
+    // cascade fold were committed as a single undo step.
+    expect(harness.current.board).toEqual(before.board);
+    expect(harness.current.hand).toEqual(before.hand);
+    expect(harness.current.playerVp).toBe(before.playerVp);
+    expect(harness.current.adversaryVp).toBe(before.adversaryVp);
+  });
+
+  it('ends the match on the progressive end condition and surfaces the game end (AC1)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const base = cascadeState();
+    // The player holds the last slot (and shares it, so the player has
+    // precedence). The adversary's hand is at the cap and every free adversary
+    // slot is blocked by the shared-timeline ordered-placement rule: Thomas de
+    // Clare (d. 1287) sits at slot 0, so any card to its right must die at or
+    // after 1287 — and every card in the adversary's cap-sized hand dies
+    // earlier. It can neither draw nor play. The player's placement of Edward
+    // Bruce (d. 1318, right of Thomas and left of Richard de Burgh d. 1326)
+    // into the free slot 1 contests nothing and stays ordered-legal, so the
+    // action settles straight into the new end condition — no clock, no sweep
+    // (RISE-0MVNZXRMZ001EZTC).
+    const stuck: RisingState = {
+      ...base,
+      board: base.board.map((_slot, index) => {
+        if (index === 0) {
+          return { player: null, adversary: { adversaryId: 'thomas-de-clare', eraId: 'norman' } };
+        }
+        if (index === BOARD_SLOT_COUNT - 1) {
+          return {
+            player: { spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 },
+            adversary: { adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' },
+          };
+        }
+        return { player: null, adversary: null };
+      }),
+      hand: ['edward-bruce'],
+      adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
+      playerVp: 1,
+      adversaryVp: 4,
+    };
+    const harness = makeProgressiveHarness(stuck);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(1).legal).toBe(true);
+
+    // The end condition held after the action, so the match settled to the
+    // existing game-over surface: terminal state, game-end transcript event and
+    // the modal callback (whose copy the renderer supplies).
+    expect(harness.current.gameOver).toBe(true);
+    expect(harness.current.phase).toBe('game-over');
+    expect(harness.onGameEnd).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
+    expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
+    expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
+    // The clock stayed bypassed: no advance and no death sweep.
+    expect(harness.current.clock).toBe(stuck.clock);
+  });
+});

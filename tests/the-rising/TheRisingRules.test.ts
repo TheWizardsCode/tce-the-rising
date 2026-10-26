@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { LegalityResult } from '@rule-engine';
 import type {
   Adversary,
   AdversaryDeck,
@@ -7,10 +8,16 @@ import type {
   Roster,
   Spirit,
 } from '../../src/TheRisingContent';
+import { ADVERSARIES as SHIPPED_ADVERSARIES, ROSTER as SHIPPED_ROSTER } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  HAND_CAP,
   RISING_FINAL_YEAR,
+  RISING_STATE_VERSION,
   createInitialState,
+  deserializeRisingState,
+  isRisingState,
+  serializeRisingState,
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
@@ -21,7 +28,10 @@ import {
   boardCardAt,
   boardFillStatus,
   canPlaceFromHand,
+  canPlaceInOrder,
   evaluateChronologicalBonus,
+  evaluateProgressiveEndCondition,
+  findOrderingViolations,
   evaluateVpOutcome,
   figureToBoardCard,
   isBoardFull,
@@ -29,11 +39,14 @@ import {
   resolveBoardFaceOffs,
   resolveFaceOff,
   resolveFillTriggeredBoard,
+  resolveImmediateFaceOffs,
+  stateBoardToLoopBoard,
   type BoardCard,
   type BoardSide,
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import {
+  CONFIRMED_CLOCK_MAX_STEP_YEARS,
   advanceClockToLatestWinning,
 } from '../../src/TheRisingClock';
 
@@ -60,6 +73,9 @@ const B = spirit('b', 'era-1', 1200, 2);
 const C = spirit('c', 'era-1', 1300, 3);
 const D = spirit('d', 'era-2', 1400, 1);
 const E = spirit('e', 'era-2', 1500, 2);
+// J shares A's death year (dateRange.to = 1140) so the equal-years path can
+// be exercised through canPlaceFromHand without the duplicate-card rejection.
+const J = spirit('j', 'era-1', 1100, 1);
 
 const ERA_1: Era = {
   id: 'era-1',
@@ -79,7 +95,7 @@ const ERA_2: Era = {
   spiritIds: ['d', 'e'],
 };
 
-const ROSTER: Roster = { eras: [ERA_1, ERA_2], spirits: [A, B, C, D, E] };
+const ROSTER: Roster = { eras: [ERA_1, ERA_2], spirits: [A, B, C, D, E, J] };
 
 // Canonical layout: a=0 (era-1), b=1 (era-1), c=2 (era-1), d=3 (era-2), e=4 (era-2).
 
@@ -138,6 +154,20 @@ function stateWithPlayerAt(slotIndex: number, overrides: Partial<RisingState> = 
   };
 }
 
+/** Set (or overwrite) the adversary's card at a slot of an existing state. */
+function withAdversaryAt(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+): RisingState {
+  const board = state.board.map((slot, index) =>
+    index === slotIndex
+      ? { ...slot, adversary: { adversaryId, eraId: 'era-1' } }
+      : slot,
+  );
+  return { ...state, board };
+}
+
 /** A state with the adversary's card placed at a board slot. */
 function stateWithAdversaryAt(slotIndex: number, adversaryId: string, overrides: Partial<RisingState> = {}): RisingState {
   const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
@@ -156,23 +186,25 @@ function stateWithAdversaryAt(slotIndex: number, adversaryId: string, overrides:
 // ── AC2: death-year board cards (canonical layout retired) ──
 
 describe('TheRisingRules — death-year board cards (AC2)', () => {
-  it('builds a board card from a spirit with its strength and death year', () => {
+  it('builds a board card from a spirit with its strength, death year and birth year', () => {
     expect(figureToBoardCard(A, 'player', 0)).toEqual({
       cardId: 'a',
       side: 'player',
       slotIndex: 0,
       strength: A.strength,
       deathYear: A.dateRange.to,
+      birthYear: A.dateRange.from,
     });
   });
 
-  it('builds a board card from an adversary with its strength and death year', () => {
+  it('builds a board card from an adversary with its strength, death year and birth year', () => {
     expect(figureToBoardCard(ADV_A, 'adversary', 3)).toEqual({
       cardId: 'adv-a',
       side: 'adversary',
       slotIndex: 3,
       strength: ADV_A.strength,
       deathYear: ADV_A.dateRange.to,
+      birthYear: ADV_A.dateRange.from,
     });
   });
 
@@ -188,10 +220,171 @@ describe('TheRisingRules — death-year board cards (AC2)', () => {
   });
 });
 
-// ── Free placement legality (confirmed core loop, AC2) ────
+// ── Ordered-placement predicate (RISE-0MVLJDUTM006NQIL, AC1/AC3) ──
 
-describe('TheRisingRules — free placement (AC2)', () => {
-  it('permits playing a hand card at any free board slot', () => {
+/** Build a state from explicit same-side player placements (in slot order). */
+function placedState(
+  placements: ReadonlyArray<{ slot: number; spirit: Spirit }>,
+  hand: string[],
+): RisingState {
+  const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: hand });
+  const board = base.board.map((slot, index) => {
+    const placed = placements.find((candidate) => candidate.slot === index);
+    return placed
+      ? {
+          ...slot,
+          player: { spiritId: placed.spirit.id, eraId: placed.spirit.eraId, year: placed.spirit.dateRange.from },
+        }
+      : slot;
+  });
+  return { ...base, board };
+}
+
+/** Narrow a rejected {@link LegalityResult} to its reason (tests assert `!legal` first). */
+function rejectionReason(result: LegalityResult): string {
+  if (result.legal) {
+    throw new Error('expected an illegal LegalityResult');
+  }
+  return result.reason;
+}
+
+describe('TheRisingRules — ordered-placement predicate (AC1/AC3)', () => {
+  // Death years: A.to = 1140, B.to = 1240, C.to = 1340, D.to = 1440, E.to = 1540.
+  it.each([
+    // [scenario, existing player cards, candidate slot, candidate death year, legal]
+    ['left neighbour year greater than candidate', [figureToBoardCard(D, 'player', 0)], 1, A.dateRange.to, false],
+    ['right neighbour year less than candidate', [figureToBoardCard(A, 'player', 2)], 1, B.dateRange.to, false],
+    ['both neighbours constrain', [figureToBoardCard(D, 'player', 0), figureToBoardCard(A, 'player', 2)], 1, B.dateRange.to, false],
+    ['a gap between occupied slots is legal when order holds', [figureToBoardCard(A, 'player', 0), figureToBoardCard(C, 'player', 3)], 2, B.dateRange.to, true],
+    ['equal death years are legal', [figureToBoardCard(A, 'player', 0), figureToBoardCard(A, 'player', 1)], 2, A.dateRange.to, true],
+    ['an empty side is legal', [], 2, B.dateRange.to, true],
+    ['a single placed card leaves a later candidate legal', [figureToBoardCard(B, 'player', 1)], 2, C.dateRange.to, true],
+    ['the first (leftmost) slot is legal when order holds', [figureToBoardCard(B, 'player', 1), figureToBoardCard(C, 'player', 3)], 0, A.dateRange.to, true],
+    ['the last (rightmost) slot is legal when order holds', [figureToBoardCard(B, 'player', 1)], 4, C.dateRange.to, true],
+    ['an invalid slot index is illegal', [figureToBoardCard(A, 'player', 0)], -1, B.dateRange.to, false],
+    ['a slot index beyond the board is illegal', [figureToBoardCard(A, 'player', 0)], 5, B.dateRange.to, false],
+  ] as const)('returns %s → %s (table, AC3)', (_scenario, cards, slotIndex, candidateYear, legal) => {
+    const board: LoopBoard = { cards: [...cards] };
+    expect(canPlaceInOrder(board, slotIndex, candidateYear)).toBe(legal);
+  });
+
+  it('counts the other side’s cards too (shared-timeline constraint)', () => {
+    // The adversary row is older than the candidate and sits to its right:
+    // under the shared-timeline rule that is a violation (the player-side
+    // cards alone would leave the slot legal).
+    const board: LoopBoard = {
+      cards: [
+        figureToBoardCard(ADV_A, 'adversary', 0), // dies 1210
+        figureToBoardCard(ADV_B, 'adversary', 1), // dies 1250
+      ],
+    };
+    expect(canPlaceInOrder(board, 2, A.dateRange.to)).toBe(false);
+    expect(findOrderingViolations(board, 2, A.dateRange.to)).toEqual([
+      { slotIndex: 0, deathYear: ADV_A.dateRange.to, side: 'left' },
+      { slotIndex: 1, deathYear: ADV_B.dateRange.to, side: 'left' },
+    ]);
+  });
+
+  it('reports the constraining neighbour slot, year and direction', () => {
+    const board: LoopBoard = { cards: [figureToBoardCard(D, 'player', 0)] };
+    const violations = findOrderingViolations(board, 1, A.dateRange.to);
+    expect(violations).toEqual([{ slotIndex: 0, deathYear: D.dateRange.to, side: 'left' }]);
+    expect(canPlaceInOrder(board, 1, A.dateRange.to)).toBe(false);
+  });
+
+  it('rejects a candidate whose right-hand neighbour is an earlier-dated adversary card', () => {
+    const board: LoopBoard = {
+      cards: [figureToBoardCard(ADV_A, 'adversary', 3)], // dies 1210
+    };
+    expect(findOrderingViolations(board, 2, C.dateRange.to)).toEqual([
+      { slotIndex: 3, deathYear: ADV_A.dateRange.to, side: 'right' },
+    ]);
+    expect(canPlaceInOrder(board, 2, C.dateRange.to)).toBe(false);
+  });
+});
+
+// ── Ordering invariants the shared rule must keep (RISE-0MVO0U5IY006RX0F) ──
+//
+// Every case here is legal under the current per-side rule AND under the
+// combined five-slot timeline the shared rule introduces (parent
+// RISE-0MVNZXRMZ001EZTC), so it lands green today and then guards the
+// widening. Fixtures therefore keep the combined board (player + adversary
+// cards) in non-decreasing death-year order left → right; the only illegal
+// cases are invalid slot indices, which both rules reject.
+//
+// Death years: A/J=1140, B=1240, C=1340, D=1440, E=1540, ADV_A=1210,
+// ADV_B=1250.
+
+describe('TheRisingRules — ordering invariants the shared rule must keep', () => {
+  it.each([
+    // [scenario, board, slot, candidate year, legal]
+    ['equal death years stay legal with the other side present',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_A, 'adversary', 2)],
+      1, A.dateRange.to, true],
+    ['a later candidate between two sides stays legal',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_B, 'adversary', 3)],
+      1, 1210, true],
+    ['a gap stays legal with the other side present',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_B, 'adversary', 2), figureToBoardCard(C, 'player', 3)],
+      1, B.dateRange.to, true],
+    ['the slot-0 edge stays legal with the other side present',
+      [figureToBoardCard(ADV_A, 'adversary', 1), figureToBoardCard(B, 'player', 2)],
+      0, A.dateRange.to, true],
+    ['the slot-4 edge stays legal with the other side present',
+      [figureToBoardCard(A, 'player', 0), figureToBoardCard(ADV_A, 'adversary', 2)],
+      4, C.dateRange.to, true],
+    ['an empty board accepts any slot', [], 2, B.dateRange.to, true],
+    ['a single placed card accepts an earlier candidate',
+      [figureToBoardCard(ADV_B, 'adversary', 3)],
+      0, A.dateRange.to, true],
+    ['a single placed card accepts a later candidate',
+      [figureToBoardCard(A, 'player', 0)],
+      2, B.dateRange.to, true],
+    ['a negative slot stays illegal', [], -1, B.dateRange.to, false],
+    ['a slot past the board edge stays illegal', [], BOARD_SLOT_COUNT, B.dateRange.to, false],
+    ['a non-integer slot stays illegal', [], 1.5, B.dateRange.to, false],
+  ] as const)('keeps %s → legal = %s', (_scenario, cards, slotIndex, candidateYear, legal) => {
+    const board: LoopBoard = { cards: [...cards] };
+    expect(canPlaceInOrder(board, slotIndex, candidateYear)).toBe(legal);
+  });
+
+  it('reports no ordering violation for the candidate’s own slot on the player side', () => {
+    // The adversary already occupies the candidate slot (dies 1210). The
+    // dead-1240 player candidate would sit out of order on a pure combined
+    // read, but the own-slot occupant is exempt: the contest pair is gated by
+    // the coexistence rule (mayContestFigures), never the ordering predicate.
+    const board: LoopBoard = {
+      cards: [
+        figureToBoardCard(A, 'player', 0),
+        figureToBoardCard(ADV_A, 'adversary', 2),
+        figureToBoardCard(E, 'player', 4),
+      ],
+    };
+    expect(findOrderingViolations(board, 2, B.dateRange.to)).toEqual([]);
+    expect(canPlaceInOrder(board, 2, B.dateRange.to)).toBe(true);
+  });
+
+  it('reports no ordering violation for the candidate’s own slot on the adversary side', () => {
+    // The player already occupies the candidate slot (dies 1240, LATER than
+    // the dead-1210 adversary candidate). Other-slot cards keep the combined
+    // board consistent, and the own-slot occupant is exempt on this side too.
+    const board: LoopBoard = {
+      cards: [
+        figureToBoardCard(A, 'player', 0),
+        figureToBoardCard(B, 'player', 2),
+        figureToBoardCard(E, 'player', 4),
+      ],
+    };
+    expect(findOrderingViolations(board, 2, 1210)).toEqual([]);
+    expect(canPlaceInOrder(board, 2, 1210)).toBe(true);
+  });
+});
+
+// ── Ordered placement legality (confirmed core loop, AC1/AC2) ────
+
+
+describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', () => {
+  it('permits an in-order play at any free board slot', () => {
     const state = playState(['a']);
     expect(canPlaceFromHand(state, A, 0, ROSTER).legal).toBe(true);
     expect(canPlaceFromHand(state, A, 4, ROSTER).legal).toBe(true);
@@ -199,7 +392,9 @@ describe('TheRisingRules — free placement (AC2)', () => {
 
   it('rejects a slot already occupied by a player card', () => {
     const state = stateWithPlayerAt(0, { hand: ['b'] });
-    expect(canPlaceFromHand(state, B, 0, ROSTER).legal).toBe(false);
+    const result = canPlaceFromHand(state, B, 0, ROSTER);
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toMatch(/occupied/);
   });
 
   it('adversary-occupied slots are legal targets (face-off positions)', () => {
@@ -232,9 +427,226 @@ describe('TheRisingRules — free placement (AC2)', () => {
       }
     }
   });
+
+  it('rejects a play that would put a card right of a later-dying neighbour, naming the neighbour slot and year', () => {
+    const state = placedState([{ slot: 0, spirit: D }], [A.id]); // D dies 1440; A dies 1140
+    const result = canPlaceFromHand(state, A, 1, ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 0');
+    expect(reason).toContain(String(D.dateRange.to));
+    expect(reason).toContain('later than');
+  });
+
+  it('rejects a play that would put a card left of an earlier-dying neighbour, naming the neighbour slot and year', () => {
+    const state = placedState([{ slot: 3, spirit: A }], [B.id]); // A dies 1140; B dies 1240
+    const result = canPlaceFromHand(state, B, 1, ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 3');
+    expect(reason).toContain(String(A.dateRange.to));
+    expect(reason).toContain('earlier than');
+  });
+
+  it('names both constraining neighbours and their years when both sides violate', () => {
+    const state = placedState([{ slot: 0, spirit: D }, { slot: 4, spirit: A }], [B.id]);
+    const result = canPlaceFromHand(state, B, 2, ROSTER); // resulting row [1440, 1240, 1140]
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 0');
+    expect(reason).toContain(String(D.dateRange.to));
+    expect(reason).toContain('slot 4');
+    expect(reason).toContain(String(A.dateRange.to));
+  });
+
+  it('allows a gap between occupied slots and equal death years', () => {
+    const gap = placedState([{ slot: 0, spirit: A }, { slot: 3, spirit: C }], [B.id]);
+    expect(canPlaceFromHand(gap, B, 2, ROSTER).legal).toBe(true);
+    // J dies in 1140, equal to slot 0's A (1140): equal death years are legal.
+    const equal = placedState([{ slot: 0, spirit: A }], [J.id]);
+    expect(canPlaceFromHand(equal, J, 1, ROSTER).legal).toBe(true);
+  });
+
+  it('allows the first and last slots when the resulting row stays in order', () => {
+    const first = placedState([{ slot: 1, spirit: B }, { slot: 3, spirit: C }], [A.id]);
+    expect(canPlaceFromHand(first, A, 0, ROSTER).legal).toBe(true);
+    const last = placedState([{ slot: 1, spirit: A }], [C.id]);
+    expect(canPlaceFromHand(last, C, 4, ROSTER).legal).toBe(true);
+  });
+
+  it('never lets the adversary row constrain a player placement', () => {
+    const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [A.id] });
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? slot
+        : { ...slot, adversary: { adversaryId: index === 1 ? 'adv-b' : 'adv-a', eraId: 'era-1' } },
+    );
+    const state: RisingState = { ...base, board };
+    // The adversary side is everywhere and much later than the candidate;
+    // the player side is empty apart from the candidate, so the play is legal.
+    expect(canPlaceFromHand(state, A, 2, ROSTER).legal).toBe(true);
+  });
+
+  it('never re-sorts existing cards on a rejected play', () => {
+    const state = placedState([{ slot: 0, spirit: D }, { slot: 2, spirit: E }], [A.id]);
+    const before = structuredClone(state.board);
+    const result = canPlaceFromHand(state, A, 3, ROSTER);
+    expect(result.legal).toBe(false);
+    expect(state.board).toEqual(before);
+  });
+
+  it('applyPlay rejects an out-of-order play and leaves the state untouched', () => {
+    const state = placedState([{ slot: 0, spirit: D }], [A.id]);
+    const result = applyPlay(state, A, 1, ROSTER);
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+    expect(state.board[0]?.player?.spiritId).toBe('d');
+  });
+
+  it('applyPlay still commits an in-order play onto the shared board', () => {
+    const state = placedState([{ slot: 1, spirit: B }], [C.id]);
+    const { state: next, result } = applyPlay(state, C, 2, ROSTER);
+    expect(result.legal).toBe(true);
+    expect(next.board[2]?.player?.spiritId).toBe('c');
+  });
+});
+
+// ── Player-gate invariants the shared rule must keep (RISE-0MVO0U5IY006RX0F) ──
+//
+// The same invariants at the `canPlaceFromHand` player gate. Every legal case
+// keeps the combined board (player + adversary cards) in non-decreasing order
+// left → right, so it passes today and must keep passing when the gate feeds
+// the predicate the combined board. Cross-side fixtures use shipped adversary
+// ids so the combined projection resolves their death years.
+
+describe('TheRisingRules — canPlaceFromHand keeps the shared-timeline invariants', () => {
+  it('keeps equal death years legal across sides', () => {
+    // A and J both die 1140; the adversary's Strongbow (d. 1176) holds slot 2.
+    const state = withAdversaryAt(placedState([{ slot: 0, spirit: A }], ['j']), 2, 'strongbow');
+    expect(canPlaceFromHand(state, J, 1, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps a gap legal with the other side present', () => {
+    // A (1140) in slot 0, Strongbow (1176) in slot 1, C (1340) in slot 3: the
+    // empty slot 2 is a legal gap for B (1240) — 1140→1176→1240→1340.
+    const state = withAdversaryAt(placedState([{ slot: 0, spirit: A }, { slot: 3, spirit: C }], ['b']), 1, 'strongbow');
+    expect(canPlaceFromHand(state, B, 2, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps the slot-0 edge legal with the other side present', () => {
+    // Candidate A (1140) into slot 0 with Strongbow (1176) and B (1240) right.
+    const state = withAdversaryAt(placedState([{ slot: 2, spirit: B }], ['a']), 1, 'strongbow');
+    expect(canPlaceFromHand(state, A, 0, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps the slot-4 edge legal with the other side present', () => {
+    // Candidate E (1540) into slot 4 right of A (1140) and Strongbow (1176).
+    const state = withAdversaryAt(
+      placedState([{ slot: 0, spirit: A }], ['e']),
+      1,
+      'strongbow',
+    );
+    expect(canPlaceFromHand(state, E, 4, ROSTER).legal).toBe(true);
+  });
+
+  it('accepts a placement on an empty board and beyond a single placed card', () => {
+    // Empty board: every slot is legal.
+    const empty = playState(['a']);
+    expect(canPlaceFromHand(empty, A, 0, ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(empty, A, 2, ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(empty, A, 4, ROSTER).legal).toBe(true);
+
+    // A single placed card (Strongbow, 1176) leaves both edges legal.
+    const single = withAdversaryAt(playState(['a', 'e']), 2, 'strongbow');
+    expect(canPlaceFromHand(single, A, 0, ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(single, E, 4, ROSTER).legal).toBe(true);
+  });
+
+  it('keeps invalid slot indices illegal at the player gate', () => {
+    const state = playState(['a']);
+    for (const slotIndex of [-1, BOARD_SLOT_COUNT, 1.5] as const) {
+      const result = canPlaceFromHand(state, A, slotIndex, ROSTER);
+      expect(result.legal, `slot ${slotIndex}`).toBe(false);
+      expect(rejectionReason(result), `slot ${slotIndex}`).toMatch(/not a valid board slot/);
+    }
+  });
+
+  it('keeps a same-slot contest pair legal at the player gate (own-slot exemption)', () => {
+    // Strongbow already occupies slot 2 (d. 1176); Aoife (d. 1188) is played
+    // into the same slot — the contest pair is gated by coexistence (the two
+    // adult windows overlap), and the ordering predicate never sees it.
+    const state = withAdversaryAt(
+      createInitialState({ roster: SHIPPED_ROSTER, drawDeck: [], startingHand: ['aoife-mac-murrough'] }),
+      2,
+      'strongbow',
+    );
+    expect(canPlaceFromHand(state, 'aoife-mac-murrough', 2, SHIPPED_ROSTER).legal).toBe(true);
+  });
+});
+
+// ── Cross-side ordering rejections at the player gate (AC1) ──
+//
+// The shared rule makes the adversary's cards constrain the player's placement
+// too: the candidate must be ≥ every card to its left and ≤ every card to its
+// right across **both** sides (parent RISE-0MVNZXRMZ001EZTC). Death years:
+// A=1140, B=1240, C=1340, D=1440, E=1540; strongbow 1176, thomas-de-clare
+// 1287, gerard-lake 1808.
+
+/** The death year of a shipped adversary (cross-side fixtures use shipped ids). */
+function shippedAdversaryDeathYear(adversaryId: string): number {
+  const found = SHIPPED_ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!found) {
+    throw new Error(`unknown shipped adversary "${adversaryId}"`);
+  }
+  return found.dateRange.to;
+}
+
+describe('TheRisingRules — canPlaceFromHand rejects cross-side anachronisms', () => {
+  it('rejects a candidate left of an adversary card that died later', () => {
+    // Thomas de Clare (d. 1287) in slot 0; the dead-1140 candidate A in slot 1
+    // would read 1287 → 1140 across the shared timeline.
+    const state = withAdversaryAt(playState(['a']), 0, 'thomas-de-clare');
+    const result = canPlaceFromHand(state, A, 1, ROSTER);
+
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toMatch(/timeline must stay in order/);
+    expect(rejectionReason(result)).toMatch(/slot 0/);
+    expect(rejectionReason(result)).toMatch(String(shippedAdversaryDeathYear('thomas-de-clare')));
+  });
+
+  it('rejects a candidate right of an adversary card that died earlier', () => {
+    // Strongbow (d. 1176) in slot 4; the dead-1440 candidate D in slot 3 would
+    // read 1440 → 1176 across the shared timeline.
+    const state = withAdversaryAt(playState(['d']), 4, 'strongbow');
+    const result = canPlaceFromHand(state, D, 3, ROSTER);
+
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toMatch(/timeline must stay in order/);
+    expect(rejectionReason(result)).toMatch(/slot 4/);
+  });
+
+  it('rejects a candidate squeezed between player and adversary cards', () => {
+    // Adversary Gerard Lake (d. 1808) left in slot 0 and player A (d. 1140)
+    // right in slot 3: no death year satisfies both sides.
+    const state = withAdversaryAt(placedState([{ slot: 3, spirit: A }], ['b']), 0, 'gerard-lake');
+    for (const slotIndex of [1, 2] as const) {
+      const result = canPlaceFromHand(state, B, slotIndex, ROSTER);
+      expect(result.legal, `slot ${slotIndex}`).toBe(false);
+    }
+  });
+
+  it('leaves applyPlay unchanged when the placement is cross-side out of order', () => {
+    const state = withAdversaryAt(playState(['a']), 0, 'thomas-de-clare');
+    const played = applyPlay(state, A, 1, ROSTER);
+
+    expect(played.result.legal).toBe(false);
+    expect(played.state).toBe(state);
+    expect(played.placement).toBeNull();
+  });
 });
 
 // ── AC3: face-offs ──────────────────────────────────────────
+
 
 describe('TheRisingRules — face-off resolution (AC3)', () => {
   it('the higher strength wins; the winner scores the loser strength in VP', () => {
@@ -759,8 +1171,12 @@ describe('TheRisingRules — fill-triggered resolution: unopposed auto-win (AC3)
     expect(resolution.removedCardIds).toEqual([]);
     expect(resolution.swept.cards).toHaveLength(BOARD_SLOT_COUNT);
     // The unopposed cards count as winning cards: the death-date clock
-    // advances to their latest (monotonic) death year.
-    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1500);
+    // advances towards their latest (monotonic) death year, capped at one
+    // CONFIRMED_CLOCK_MAX_STEP_YEARS step (300y) per board — 1169 + 300 = 1469.
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(
+      1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    );
+    // …never backwards from an older clock (monotonic, no step at all).
     expect(advanceClockToLatestWinning(1600, resolution.winningDeathYears)).toBe(1600);
   });
 
@@ -772,7 +1188,10 @@ describe('TheRisingRules — fill-triggered resolution: unopposed auto-win (AC3)
     expect(resolution.adversaryVpGained).toBe(14);
     expect(resolution.playerVpGained).toBe(0);
     expect(resolution.winningDeathYears).toEqual([1300, 1400, 1500, 1600, 1700]);
-    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(1700);
+    // The 531-year leap to 1700 binds on the 300-year step cap: 1169 + 300.
+    expect(advanceClockToLatestWinning(1169, resolution.winningDeathYears)).toBe(
+      1169 + CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    );
   });
 
   it('composes contested wins with unopposed auto-wins on a mixed board', () => {
@@ -964,5 +1383,876 @@ describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (
     }));
     const state = { ...base, board };
     expect(isTimelineComplete(state)).toBe(isTimelineComplete(state));
+  });
+});
+
+// ── Immediate face-off + slot-0 both-card VP (progressiveFaceOff, AC2/AC3) ──
+//
+// Parent RISE-0MVLFZZDM006YXPI AC2/AC3 (this item RISE-0MVM8COXM005KSX4): under
+// the `progressiveFaceOff` progression mechanic a contested slot resolves the
+// **moment** both sides occupy it. `resolveImmediateFaceOffs` takes a board
+// plus a just-completed placement, resolves the contest the placement formed,
+// scores slot 0 with the both-card rule (winner additionally scores its own
+// strength, both slot-0 cards leave, the timeline shifts n -> n-1 and slot 4
+// empties) and cascades until slot 0 is uncontested or empty. The existing
+// `latestDeath` helpers are untouched — their suites below are the regression
+// gate.
+
+describe('TheRisingRules — immediate contested placement (AC2)', () => {
+  it('resolves a contested slot the moment both sides occupy it', () => {
+    // Player places at slot 0 onto an adversary card: the winner clears the
+    // slot, scoring the loser strength (and its own at slot 0).
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+
+    expect(resolution.playerVpGained).toBe((1 + 3) * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0]!;
+    expect(step.slotIndex).toBe(0);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(step.loserCardId).toBe('a0');
+    expect(step.bothCardVp).toBe(true);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual([]);
+  });
+
+  it('applies the +1 chronological bonus to the slot totals', () => {
+    // Player at slot 0 has an in-order player neighbour at slot 1, so the
+    // +1 bonus applies; the adversary has no neighbour and no bonus. The
+    // bonus flips a 2-vs-2 tie into a player win.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('p1', 'player', 1, 2, 1200),
+      boardCard('a0', 'adversary', 0, 2, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.playerTotal).toBe(3); // 2 + 1
+    expect(step.adversaryTotal).toBe(2);
+    expect(step.tie).toBe(false);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+  });
+
+  it('treats a tie as a player win, removing the adversary card', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('a0', 'adversary', 0, 2, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('a non-zero tie is a player win with no loser-strength VP (existing tie rule)', () => {
+    // Slots 1 and 3 are empty, so neither side earns the +1 chronological
+    // bonus: 3 vs 3 is a genuine tie. The existing end-of-board arithmetic
+    // (F6 AC2) scores no loser-strength VP on a tie, but the loser's card
+    // still leaves and the winner's card stays.
+    const fixture = board([
+      boardCard('p2', 'player', 2, 3, 1100),
+      boardCard('a2', 'adversary', 2, 3, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect(step.bothCardVp).toBe(false);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p2']);
+  });
+
+  it('resolves a contested non-zero slot without shifting or own-strength scoring', () => {
+    const fixture = board([
+      boardCard('p2', 'player', 2, 3, 1100),
+      boardCard('a2', 'adversary', 2, 1, 1200),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+    const step = resolution.steps[0]!;
+    expect(step.slotIndex).toBe(2);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(step.bothCardVp).toBe(false);
+    expect(step.shifted).toBe(false);
+    expect(step.playerVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH); // loser strength only
+    // The winner card remains at slot 2; the loser card is removed.
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p2']);
+  });
+
+  it('scores the adversary when it wins, by loser strength', () => {
+    const fixture = board([
+      boardCard('p2', 'player', 2, 1, 1100),
+      boardCard('a2', 'adversary', 2, 3, 1200),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'adversary', slotIndex: 2 });
+    expect(resolution.adversaryVpGained).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['a2']);
+  });
+
+  it('returns no steps when the placement forms no contest', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.steps).toEqual([]);
+    expect(resolution.board).toBe(fixture);
+  });
+
+  it('is deterministic: the same board and placement give an identical result', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+    ]);
+    const first = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const second = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(second).toEqual(first);
+  });
+
+  it('never mutates its input board', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+    ]);
+    const before = JSON.parse(JSON.stringify(fixture));
+    resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(JSON.parse(JSON.stringify(fixture))).toEqual(before);
+  });
+});
+
+describe('TheRisingRules — slot-0 both-card VP and shift (AC3)', () => {
+  it('scores the winner its own strength as well, and both slot-0 cards leave', () => {
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000), // no player bonus for slot 0 (1000 < 1100)
+      boardCard('a2', 'adversary', 2, 2, 1400),
+      boardCard('p3', 'player', 3, 2, 1000),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.slotIndex).toBe(0);
+    expect(step.bothCardVp).toBe(true);
+    // Winner (player) scores the loser strength (1) plus its own strength (3).
+    expect(step.playerVp).toBe((1 + 3) * FACE_OFF_VP_PER_STRENGTH);
+    expect([...step.removedCardIds].sort()).toEqual(['a0', 'p0']);
+    expect(resolution.playerVpGained).toBe(4 * FACE_OFF_VP_PER_STRENGTH);
+
+    // Both slot-0 cards leave; remaining cards shift n -> n-1; slot 4 empties.
+    const byCardId = new Map(resolution.board.cards.map((card) => [card.cardId, card]));
+    expect(byCardId.get('p1')?.slotIndex).toBe(0);
+    expect(byCardId.get('a2')?.slotIndex).toBe(1);
+    expect(byCardId.get('p3')?.slotIndex).toBe(2);
+    expect(resolution.board.cards.some((card) => card.slotIndex === 4)).toBe(false);
+  });
+
+  it('scores the adversary both cards when it wins slot 0', () => {
+    const fixture = board([
+      boardCard('a0', 'adversary', 0, 3, 1200),
+      boardCard('p0', 'player', 0, 1, 1100),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(resolution.adversaryVpGained).toBe((1 + 3) * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('a slot-0 tie wins the player its own strength (loser strength is zero on a tie)', () => {
+    // Player 3 at slot 0 with no bonus (neighbour at 1 dies earlier) vs
+    // adversary 3 with no bonus: a genuine tie, a player win.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 3, 1300),
+      boardCard('p1', 'player', 1, 3, 1000), // earlier death: no player bonus
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.winner).toBe('player');
+    // Both-card VP: own strength 3; the loser's strength scores 0 on a tie.
+    expect(step.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+  });
+});
+
+describe('TheRisingRules — slot-0 cascade (AC4)', () => {
+  it('resolves a newly contested slot 0 formed by the shift within the same call', () => {
+    // Slot 0 resolves (player wins 3 v 1, both leave); the shift brings the
+    // slot-1 pair onto slot 0, which is contested again and resolves in the
+    // same call (second step). The cascade then leaves slot 0 empty.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+      boardCard('a1', 'adversary', 1, 1, 1300),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+
+    expect(resolution.steps).toHaveLength(2);
+    expect(resolution.steps.map((step) => step.slotIndex)).toEqual([0, 0]);
+    // Step 1: p0 (3) beats a0 (1) with both-card VP (1 + 3).
+    expect(resolution.steps[0]?.playerVp).toBe(4 * FACE_OFF_VP_PER_STRENGTH);
+    // Step 2: p1 (2) beats a1 (1) with both-card VP (1 + 2).
+    expect(resolution.steps[1]?.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVpGained).toBe(7 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('stops as soon as slot 0 is uncontested or empty', () => {
+    // Slot 0 resolves; the shift brings only a single player card onto slot 0
+    // (no adversary card), so the cascade stops after one step.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(resolution.steps).toHaveLength(1);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p1']);
+  });
+
+  it('is bounded by BOARD_SLOT_COUNT cascade steps and asserts termination', () => {
+    // A stacked board where every slot is contested: each step removes two
+    // slot-0 cards and shifts, which re-contests slot 0 each time. With five
+    // pairs the cascade runs exactly BOARD_SLOT_COUNT steps and empties the
+    // board — the termination guard is asserted and the bound is respected.
+    const cards: BoardCard[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      cards.push(boardCard(`p${slot}`, 'player', slot, 3, 1500 - slot * 100));
+      cards.push(boardCard(`a${slot}`, 'adversary', slot, 1, 1400 - slot * 100));
+    }
+    const resolution = resolveImmediateFaceOffs(board(cards), { side: 'player', slotIndex: 0 });
+    expect(resolution.cascadeSteps).toBeLessThanOrEqual(BOARD_SLOT_COUNT);
+    expect(resolution.steps).toHaveLength(BOARD_SLOT_COUNT);
+    expect(resolution.cascadeTerminated).toBe(true);
+    expect(resolution.board.cards).toEqual([]);
+    // Five slot-0 both-card wins: player scores 1 + 3 = 4 each time.
+    expect(resolution.playerVpGained).toBe(BOARD_SLOT_COUNT * 4 * FACE_OFF_VP_PER_STRENGTH);
+  });
+});
+
+// ── Symmetric coexistence legality and void resolution ──────
+//
+// Parent RISE-0MVLFQGU7002K8KY (AC "Placement legality is symmetric" and
+// "Non-coexisting face-offs can never score"): a slot may only be contested by
+// two figures who could have been alive at the same time, and a legacy board
+// holding an impossible pair resolves that slot as **void**. These specs are
+// built from shipped figures — the actual birth/death years the rule reads.
+
+/** A shipped spirit by id (the coexistence rule reads its real date range). */
+function shippedSpirit(id: string): Spirit {
+  const found = SHIPPED_ROSTER.spirits.find((candidate) => candidate.id === id);
+  if (!found) {
+    throw new Error(`unknown shipped spirit "${id}"`);
+  }
+  return found;
+}
+
+/** A shipped adversary by id (the coexistence rule reads its real date range). */
+function shippedAdversary(id: string): Adversary {
+  const found = SHIPPED_ADVERSARIES.find((candidate) => candidate.id === id);
+  if (!found) {
+    throw new Error(`unknown shipped adversary "${id}"`);
+  }
+  return found;
+}
+
+/**
+ * Asenath Nicholson (b. 1792, d. 1855) and Henry II (b. 1133, d. 1189) could
+ * never have been alive at the same time.
+ */
+const ASENATH = 'asenath-nicholson';
+const HENRY_II = 'henry-ii';
+/** Ruaidrí Ua Conchobair (b. 1116, d. 1198) and Henry II overlap 1151–1186. */
+const RUAIDRI = 'ruaidri-ua-conchobair';
+/** Cathal Crobhdearg (b. 1153, d. 1224) and Henry II overlap 1171–1189. */
+const CATHAL = 'cathal-crobhdearg';
+
+/** A state with a controlled hand and a shipped adversary card at a slot. */
+function stateWithShippedAdversaryAt(
+  slotIndex: number,
+  adversaryId: string,
+  hand: string[],
+): RisingState {
+  const base = createInitialState({ drawDeck: [], startingHand: hand });
+  const adversary = shippedAdversary(adversaryId);
+  const board = base.board.map((slot, index) =>
+    index === slotIndex
+      ? { ...slot, adversary: { adversaryId: adversary.id, eraId: adversary.eraId } }
+      : slot,
+  );
+  return { ...base, board };
+}
+
+describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
+  it('rejects a player play into a slot held by a non-contemporary adversary', () => {
+    // Asenath Nicholson (1792–1855) may not contest Henry II's (1133–1189) slot.
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [ASENATH]);
+    const result = canPlaceFromHand(state, ASENATH, 1);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('Henry II');
+    expect(reason).toContain('alive at the same time');
+  });
+
+  it('allows a player play into a slot held by a contemporary adversary', () => {
+    // Ruaidrí (1116–1198) and Henry II (1133–1189) share 1151–1186.
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [RUAIDRI]);
+    expect(canPlaceFromHand(state, RUAIDRI, 1).legal).toBe(true);
+  });
+
+  it('allows a player play into a contemporary slot the face-off would lose', () => {
+    // Cathal Crobhdearg (strength 2, 1153–1224) could have met Henry II
+    // (strength 3, 1133–1189) — their adult windows overlap 1171–1189 — so the
+    // slot is contestable. The player's resolved total (2, no chronological
+    // bonus) is the weaker one, and the play is still legal: win-first is an
+    // **adversary AI** policy (RISE-0MVLKAMKJ0014Y8R AC5), never a player rule.
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [CATHAL]);
+    const henry = shippedAdversary(HENRY_II);
+    const cathal = shippedSpirit(CATHAL);
+    expect(cathal.strength).toBeLessThan(henry.strength);
+    expect(canPlaceFromHand(state, CATHAL, 1).legal).toBe(true);
+  });
+
+  it('allows a player play into an uncontested slot', () => {
+    const state = createInitialState({ drawDeck: [], startingHand: [ASENATH] });
+    expect(canPlaceFromHand(state, ASENATH, 2).legal).toBe(true);
+  });
+
+  it('leaves the slot-level ordering checks untouched on a contemporary slot', () => {
+    // Grace O'Malley (d. 1603) sits left of slot 1, so Ruaidrí (d. 1198) there
+    // would reverse the row. Henry II at slot 1 is contemporary with Ruaidrí,
+    // so the coexistence gate passes and the ordering rule still rejects.
+    const base = createInitialState({ drawDeck: [], startingHand: [RUAIDRI] });
+    const grace = shippedSpirit('grace-omalley');
+    const henry = shippedAdversary(HENRY_II);
+    const board = base.board.map((slot, index) => {
+      if (index === 0) {
+        return {
+          ...slot,
+          player: { spiritId: grace.id, eraId: grace.eraId, year: grace.dateRange.from },
+        };
+      }
+      if (index === 1) {
+        return { ...slot, adversary: { adversaryId: henry.id, eraId: henry.eraId } };
+      }
+      return slot;
+    });
+    const result = canPlaceFromHand({ ...base, board }, RUAIDRI, 1);
+    expect(result.legal).toBe(false);
+    expect(rejectionReason(result)).toContain('later than');
+  });
+
+  it('leaves the state untouched when the coexistence gate rejects', () => {
+    const state = stateWithShippedAdversaryAt(1, HENRY_II, [ASENATH]);
+    const before = structuredClone(state);
+    canPlaceFromHand(state, ASENATH, 1);
+    expect(state).toEqual(before);
+  });
+
+  it('reads each figure\'s own dates when a spirit and an adversary share an id', () => {
+    // `james-butler-ormond` is both a 14th-century spirit (the 3rd Earl,
+    // d. 1405) and a 17th-century adversary (the 1st Duke, d. 1688). Daibhidh
+    // Ó Bruadair (b. 1625, d. 1698) and the **1st Duke** could have met
+    // (adult windows overlap 1643–1680), so the slot is legal even though the
+    // 3rd Earl's dates do not overlap. An id-indexed lookup would have read
+    // the spirit first and wrongly rejected the play.
+    const ORMOND = 'james-butler-ormond';
+    const OBRIADAIR = 'daibhidh-o-bruadair';
+    const state = stateWithShippedAdversaryAt(1, ORMOND, [OBRIADAIR]);
+    expect(canPlaceFromHand(state, OBRIADAIR, 1).legal).toBe(true);
+  });
+});
+
+describe('TheRisingRules — BoardCard birth year (AC3)', () => {
+  it('carries the figure birth year from the shipped date range', () => {
+    const ruaidri = shippedSpirit(RUAIDRI);
+    const henry = shippedAdversary(HENRY_II);
+    expect(figureToBoardCard(ruaidri, 'player', 0)).toMatchObject({
+      cardId: RUAIDRI,
+      birthYear: ruaidri.dateRange.from,
+      deathYear: ruaidri.dateRange.to,
+      strength: ruaidri.strength,
+    });
+    expect(figureToBoardCard(henry, 'adversary', 0)).toMatchObject({
+      cardId: HENRY_II,
+      birthYear: henry.dateRange.from,
+      deathYear: henry.dateRange.to,
+      strength: henry.strength,
+    });
+  });
+
+  it('keeps the birth year strictly before the death year for every shipped figure', () => {
+    for (const figure of [...SHIPPED_ROSTER.spirits, ...SHIPPED_ADVERSARIES]) {
+      const card = figureToBoardCard(figure, 'player', 0);
+      expect(card.birthYear).toBe(figure.dateRange.from);
+      expect(card.birthYear).toBeLessThan(card.deathYear);
+    }
+  });
+});
+
+/**
+ * A full board's per-slot (spirit, adversary) pairs: slot 0 is the void pair
+ * (Asenath Nicholson, 1792–1855, against Henry II, 1133–1189) and the rest are
+ * contemporary.
+ */
+const VOID_BOARD_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  [ASENATH, HENRY_II],                     // void: 1792–1855 vs 1133–1189
+  [RUAIDRI, 'strongbow'],                  // 1134–1186 vs 1148–1176
+  ['diarmait-mac-murchada', 'raymond-fitzgerald'], // 1128–1171 vs 1158–1185
+  ['cathal-crobhdearg', 'king-john'],      // 1171–1223 vs 1184–1216
+  ['john-de-courcy', 'william-de-burgh'],  // 1168–1219 vs 1178–1206
+];
+
+/**
+ * A full board (both sides in every slot) whose slot 0 holds a provably
+ * non-coexisting pair and whose remaining slots hold contemporary pairs.
+ */
+function voidBoard(): LoopBoard {
+  const cards: BoardCard[] = [];
+  VOID_BOARD_PAIRS.forEach(([spiritId, adversaryId], slotIndex) => {
+    cards.push(figureToBoardCard(shippedSpirit(spiritId), 'player', slotIndex));
+    cards.push(figureToBoardCard(shippedAdversary(adversaryId), 'adversary', slotIndex));
+  });
+  return { cards };
+}
+
+/**
+ * A legacy {@link RisingState} whose full board mirrors {@link voidBoard} —
+ * slot 0 holds the impossible pair a pre-coexistence checkpoint could contain.
+ */
+function legacyCheckpointState(): RisingState {
+  const base = createInitialState({ drawDeck: [], startingHand: [] });
+  const board = base.board.map((_slot, slotIndex) => {
+    const [spiritId, adversaryId] = VOID_BOARD_PAIRS[slotIndex];
+    const spirit = shippedSpirit(spiritId);
+    const adversary = shippedAdversary(adversaryId);
+    return {
+      player: { spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from },
+      adversary: { adversaryId: adversary.id, eraId: adversary.eraId },
+    };
+  });
+  return { ...base, board };
+}
+
+describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () => {
+  it('resolves the impossible slot as void: no battle, no VP, no removal', () => {
+    const resolution = resolveBoardFaceOffs(voidBoard());
+    // Slot 0 holds both cards but is never fought.
+    expect(resolution.faceOffs.map((faceOff) => faceOff.slotIndex)).toEqual([1, 2, 3, 4]);
+    expect(resolution.faceOffs.some((faceOff) => faceOff.playerId === ASENATH)).toBe(false);
+    expect(resolution.faceOffs.some((faceOff) => faceOff.adversaryId === HENRY_II)).toBe(false);
+    // Neither side scores the void slot...
+    expect(resolution.playerVpGained).toBe(
+      resolution.faceOffs.reduce((sum, faceOff) => sum + faceOff.playerVp, 0),
+    );
+    expect(resolution.adversaryVpGained).toBe(
+      resolution.faceOffs.reduce((sum, faceOff) => sum + faceOff.adversaryVp, 0),
+    );
+    // ...and neither card is removed from the board.
+    expect(resolution.removedCardIds).not.toContain(ASENATH);
+    expect(resolution.removedCardIds).not.toContain(HENRY_II);
+    expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(
+      expect.arrayContaining([ASENATH, HENRY_II]),
+    );
+    // The void slot never feeds the death-date clock's winning death years.
+    expect(resolution.winningDeathYears).not.toContain(1855);
+    expect(resolution.winningDeathYears).not.toContain(1189);
+    expect(resolution.voidedSlots).toEqual([0]);
+  });
+
+  it('still resolves a contemporary slot on the same board normally', () => {
+    const resolution = resolveBoardFaceOffs(voidBoard());
+    const contemporary = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 1);
+    expect(contemporary).toBeDefined();
+    expect(contemporary?.playerId).toBe(RUAIDRI);
+    expect(contemporary?.adversaryId).toBe('strongbow');
+    // Ruaidrí (strength 3) outmatches Strongbow (2) with no chronological
+    // bonus on either side, so the player takes the slot and its VP.
+    expect(contemporary?.winner).toBe('player');
+    expect(contemporary?.playerVp).toBe(shippedAdversary('strongbow').strength);
+  });
+
+  it('is deterministic and does not mutate the board', () => {
+    const fixture = voidBoard();
+    const before = structuredClone(fixture);
+    expect(resolveBoardFaceOffs(fixture)).toEqual(resolveBoardFaceOffs(fixture));
+    expect(fixture).toEqual(before);
+  });
+
+  it('treats a pair whose lifespan cannot be proven impossible as contestable', () => {
+    // Hand-built fixture cards carry no birth year, so the void guard cannot
+    // prove impossibility: the legacy board resolves exactly as before.
+    const resolution = resolveBoardFaceOffs(board([
+      boardCard('p0', 'player', 0, 3, 1140),
+      boardCard('a0', 'adversary', 0, 2, 1210),
+    ]));
+    expect(resolution.faceOffs).toHaveLength(1);
+    expect(resolution.voidedSlots).toEqual([]);
+    expect(resolution.removedCardIds).toEqual(['a0']);
+  });
+});
+
+/** A player-side-full board (all five slots) with only two adversary cards. */
+function voidSideFullBoard(): LoopBoard {
+  const full = voidBoard();
+  return {
+    cards: full.cards.filter(
+      (card) => card.side === 'player' || card.slotIndex <= 1,
+    ),
+  };
+}
+
+describe('TheRisingRules — fill-triggered void resolution (AC4)', () => {
+  it('voids an impossible contested slot instead of auto-winning it', () => {
+    const resolution = resolveFillTriggeredBoard(voidSideFullBoard());
+    const voidSlot = resolution.slots[0];
+    expect(voidSlot).toMatchObject({
+      slotIndex: 0,
+      contested: true,
+      void: true,
+      winner: null,
+      loser: null,
+      loserCardId: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      winningDeathYear: null,
+    });
+    expect(resolution.voidedSlots).toEqual([0]);
+    // No VP and no removal for the impossible pair...
+    expect(resolution.removedCardIds).not.toContain(ASENATH);
+    expect(resolution.removedCardIds).not.toContain(HENRY_II);
+    expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(
+      expect.arrayContaining([ASENATH, HENRY_II]),
+    );
+    expect(resolution.winningDeathYears).not.toContain(1855);
+  });
+
+  it('resolves the contemporary contested slot and the unopposed slots normally', () => {
+    const resolution = resolveFillTriggeredBoard(voidSideFullBoard());
+    const contemporary = resolution.slots[1];
+    expect(contemporary).toMatchObject({ slotIndex: 1, contested: true, void: false });
+    expect(contemporary?.winner).toBe('player');
+    // Slots 2–4 hold a player card only: they auto-win for the player.
+    for (const slotIndex of [2, 3, 4]) {
+      expect(resolution.slots[slotIndex]).toMatchObject({
+        contested: false,
+        void: false,
+        winner: 'player',
+      });
+    }
+    expect(resolution.playerVpGained).toBe(
+      resolution.slots.reduce((sum, slot) => sum + slot.playerVp, 0),
+    );
+    expect(resolution.adversaryVpGained).toBe(
+      resolution.slots.reduce((sum, slot) => sum + slot.adversaryVp, 0),
+    );
+  });
+});
+
+// ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────
+//
+// Parent RISE-0MVLFZZDM006YXPI AC5 (this item RISE-0MVM8CLK000259CH). Under
+// `progressiveFaceOff` there is no death-date clock and no end-of-board
+// resolution, so the match ends on a different trigger: one side **occupies the
+// last (rightmost) slot** and the opposing side **cannot draw or play** — its
+// hand is at `HAND_CAP` (so it cannot draw) and it has no legal placement. The
+// draw deck need not be empty, and the unchanged outcome rule applies: most VP
+// wins, a tie is a player win.
+//
+// `evaluateProgressiveEndCondition` is the pure, renderer-free predicate the
+// `progressiveFaceOff` turn controller evaluates after each action. These tests
+// pin each clause (last-slot occupancy, hand cap, legal placement, deck
+// independence, outcome) and the "not over" counterparts.
+
+/** Roster with high-death board spirits and low-death hand spirits. */
+const END_ROSTER: Roster = {
+  eras: [ERA_1, ERA_2],
+  spirits: [
+    spirit('hi-0', 'era-2', 1500, 1), // death 1540
+    spirit('hi-1', 'era-2', 1560, 1), // death 1600
+    spirit('hi-2', 'era-2', 1620, 1), // death 1660
+    spirit('hi-3', 'era-2', 1680, 1), // death 1720
+    spirit('lo-0', 'era-1', 1100, 2), // death 1140
+    spirit('lo-1', 'era-1', 1120, 2), // death 1160
+    spirit('lo-2', 'era-1', 1140, 2), // death 1180
+    spirit('lo-3', 'era-1', 1160, 2), // death 1200
+    spirit('lo-4', 'era-1', 1180, 2), // death 1220
+  ],
+};
+
+const endAdversary = (
+  id: string,
+  from: number,
+  to: number,
+  strength: AdversaryStrength = 2,
+): Adversary => adversary(id, 'era-1', from, to, strength, 'lo-0');
+
+const END_LATE = [
+  endAdversary('end-late-0', 1500, 1560),
+  endAdversary('end-late-1', 1560, 1620),
+  endAdversary('end-late-2', 1620, 1680),
+  endAdversary('end-late-3', 1680, 1740),
+];
+const END_EARLY = [
+  endAdversary('end-early-0', 1100, 1140),
+  endAdversary('end-early-1', 1120, 1160),
+  endAdversary('end-early-2', 1140, 1180),
+  endAdversary('end-early-3', 1160, 1200),
+  endAdversary('end-early-4', 1180, 1220),
+];
+const END_FILL = [
+  endAdversary('end-fill-0', 860, 900),
+  endAdversary('end-fill-1', 880, 920),
+  endAdversary('end-fill-2', 900, 940),
+  endAdversary('end-fill-3', 920, 960),
+];
+const END_EXTRA = endAdversary('end-extra', 1000, 1040);
+const END_DECK: AdversaryDeck = [...END_LATE, ...END_EARLY, ...END_FILL, END_EXTRA];
+const END_OPTIONS = { roster: END_ROSTER, adversaryDeck: END_DECK } as const;
+
+type EndBoardEntry = readonly ['player' | 'adversary', number, string];
+
+/** A state with an explicit board/hand/deck, resolved through the END fixtures. */
+function endState(config: {
+  board?: readonly EndBoardEntry[];
+  hand?: readonly string[];
+  adversaryHand?: readonly string[];
+  drawDeck?: readonly string[];
+  adversaryDeck?: readonly string[];
+  playerVp?: number;
+  adversaryVp?: number;
+}): RisingState {
+  const base = createInitialState({
+    roster: END_ROSTER,
+    startingHand: [],
+    drawDeck: [],
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+  const board = base.board.map((slot, index) => {
+    const placed = (config.board ?? []).filter(([, slotIndex]) => slotIndex === index);
+    if (placed.length === 0) {
+      return slot;
+    }
+    let next = { ...slot };
+    for (const [side, , id] of placed) {
+      if (side === 'player') {
+        const candidate = END_ROSTER.spirits.find((entrySpirit) => entrySpirit.id === id);
+        if (!candidate) throw new Error(`Unknown end-fixture spirit ${id}`);
+        next = {
+          ...next,
+          player: { spiritId: id, eraId: candidate.eraId, year: candidate.dateRange.from },
+        };
+      } else {
+        next = { ...next, adversary: { adversaryId: id, eraId: 'era-1' } };
+      }
+    }
+    return next;
+  });
+  return {
+    ...base,
+    board,
+    hand: [...(config.hand ?? [])],
+    adversaryHand: [...(config.adversaryHand ?? [])],
+    drawDeck: [...(config.drawDeck ?? [])],
+    adversaryDeck: [...(config.adversaryDeck ?? [])],
+    playerVp: config.playerVp ?? 0,
+    adversaryVp: config.adversaryVp ?? 0,
+  };
+}
+
+/** The player occupies slot 4; the full adversary hand has no legal placement. */
+function playerOccupiesLastSlot(): RisingState {
+  return endState({
+    // Player card in the last slot; adversary row 0..3 dies well after every
+    // hand card, so slot 4 is the only free adversary slot and every hand card
+    // would reverse the row there.
+    board: [
+      ['player', 4, 'lo-4'],
+      ['adversary', 0, 'end-late-0'],
+      ['adversary', 1, 'end-late-1'],
+      ['adversary', 2, 'end-late-2'],
+      ['adversary', 3, 'end-late-3'],
+    ],
+    adversaryHand: END_EARLY.map((card) => card.id),
+    // The draw deck is deliberately non-empty: a progressive match can end
+    // with cards still in the deck.
+    adversaryDeck: [END_EXTRA.id],
+    playerVp: 5,
+    adversaryVp: 3,
+  });
+}
+
+describe('TheRisingRules — progressive end condition (AC5)', () => {
+  it('ends the match when a side occupies the last slot and the opponent is at the hand cap with no legal placement', () => {
+    const state = playerOccupiesLastSlot();
+    expect(state.adversaryHand).toHaveLength(HAND_CAP);
+
+    const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
+
+    expect(evaluation.occupyingSide).toBe('player');
+    expect(evaluation.unableSide).toBe('adversary');
+    expect(evaluation.handAtCap).toBe(true);
+    expect(evaluation.hasLegalPlacement).toBe(false);
+    expect(evaluation.over).toBe(true);
+  });
+
+  it('ends the match even when the deck is not empty (deck exhaustion is not the trigger)', () => {
+    const state = playerOccupiesLastSlot();
+    expect(state.adversaryDeck.length).toBeGreaterThan(0);
+
+    expect(evaluateProgressiveEndCondition(state, END_OPTIONS).over).toBe(true);
+  });
+
+  it('ends the match when the adversary occupies the last slot and the player is at the hand cap with no legal placement', () => {
+    const state = endState({
+      board: [
+        ['adversary', 4, 'end-late-0'],
+        ['player', 0, 'hi-0'],
+        ['player', 1, 'hi-1'],
+        ['player', 2, 'hi-2'],
+        ['player', 3, 'hi-3'],
+      ],
+      hand: ['lo-0', 'lo-1', 'lo-2', 'lo-3', 'lo-4'],
+      drawDeck: [END_EXTRA.id],
+      playerVp: 2,
+      adversaryVp: 6,
+    });
+
+    const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
+
+    expect(evaluation.occupyingSide).toBe('adversary');
+    expect(evaluation.unableSide).toBe('player');
+    expect(evaluation.handAtCap).toBe(true);
+    expect(evaluation.hasLegalPlacement).toBe(false);
+    expect(evaluation.over).toBe(true);
+  });
+
+  it('does not end the match when the opposing hand is below the cap', () => {
+    const state = playerOccupiesLastSlot();
+    const belowCap: RisingState = { ...state, adversaryHand: state.adversaryHand.slice(0, HAND_CAP - 1) };
+
+    const evaluation = evaluateProgressiveEndCondition(belowCap, END_OPTIONS);
+    expect(evaluation.occupyingSide).toBe('player');
+    expect(evaluation.handAtCap).toBe(false);
+    expect(evaluation.over).toBe(false);
+  });
+
+  it('does not end the match when the opposing side still has a legal placement', () => {
+    // Adversary row 0..3 dies early, so the in-order, coexisting hand card
+    // `end-early-4` (death 1220) can still be placed in the last free slot 4.
+    const state = endState({
+      board: [
+        ['player', 4, 'lo-4'],
+        ['adversary', 0, 'end-early-0'],
+        ['adversary', 1, 'end-early-1'],
+        ['adversary', 2, 'end-early-2'],
+        ['adversary', 3, 'end-early-3'],
+      ],
+      adversaryHand: ['end-early-4', ...END_FILL.map((card) => card.id)],
+      adversaryDeck: [END_EXTRA.id],
+    });
+    expect(state.adversaryHand).toHaveLength(HAND_CAP);
+
+    const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
+    expect(evaluation.handAtCap).toBe(true);
+    expect(evaluation.hasLegalPlacement).toBe(true);
+    expect(evaluation.over).toBe(false);
+  });
+
+  it('does not end the match when neither side occupies the last slot', () => {
+    const state = endState({
+      board: [['player', 3, 'lo-4']],
+      adversaryHand: END_EARLY.map((card) => card.id),
+      adversaryDeck: [END_EXTRA.id],
+    });
+
+    const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
+    expect(evaluation.occupyingSide).toBeNull();
+    expect(evaluation.unableSide).toBeNull();
+    expect(evaluation.over).toBe(false);
+  });
+
+  it('applies the unchanged outcome rule: most VP wins, a tie is a player win', () => {
+    const base = playerOccupiesLastSlot();
+
+    const playerAhead = evaluateProgressiveEndCondition(
+      { ...base, playerVp: 7, adversaryVp: 2 },
+      END_OPTIONS,
+    );
+    expect(playerAhead.outcome).toEqual({ winner: 'player', tie: false, playerVp: 7, adversaryVp: 2 });
+
+    const adversaryAhead = evaluateProgressiveEndCondition(
+      { ...base, playerVp: 2, adversaryVp: 7 },
+      END_OPTIONS,
+    );
+    expect(adversaryAhead.outcome).toEqual({ winner: 'adversary', tie: false, playerVp: 2, adversaryVp: 7 });
+
+    const tied = evaluateProgressiveEndCondition(
+      { ...base, playerVp: 4, adversaryVp: 4 },
+      END_OPTIONS,
+    );
+    expect(tied.outcome).toEqual({ winner: 'player', tie: true, playerVp: 4, adversaryVp: 4 });
+  });
+
+  it('is deterministic: the same state and roster give an identical evaluation', () => {
+    const state = playerOccupiesLastSlot();
+    expect(evaluateProgressiveEndCondition(state, END_OPTIONS)).toEqual(
+      evaluateProgressiveEndCondition(state, END_OPTIONS),
+    );
+  });
+});
+
+// ── Legacy checkpoint with a non-coexisting pair (AC5) ──────
+//
+// Parent RISE-0MVLFQGU7002K8KY (AC "No RISING_STATE_VERSION bump"): the rule
+// reads its birth/death dates from the existing `BoardSlot` placements, so the
+// board shape is unchanged and a v4 checkpoint written before the rule existed
+// still loads — the void guard then protects the impossible pair at resolution.
+
+describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)', () => {
+  it('round-trips a v4 checkpoint holding a non-coexisting pair (no version bump)', () => {
+    const state = legacyCheckpointState();
+    const serialised = serializeRisingState(state);
+    // No schema break: the payload still carries the v4 version and the slot
+    // shape is still exactly `{ player, adversary }` (BoardSlot unchanged).
+    expect(RISING_STATE_VERSION).toBe(4);
+    expect(JSON.parse(serialised).version).toBe(4);
+    for (const slot of state.board) {
+      expect(Object.keys(slot).sort()).toEqual(['adversary', 'player']);
+    }
+
+    const restored = deserializeRisingState(serialised);
+    expect(isRisingState(restored)).toBe(true);
+    expect(restored).toEqual(state);
+    expect(restored.board[0].player?.spiritId).toBe(ASENATH);
+    expect(restored.board[0].adversary?.adversaryId).toBe(HENRY_II);
+  });
+
+  it('voids the restored legacy pair at resolution', () => {
+    // The checkpoint holds the impossible pair; the defensive void guard is
+    // what stops the slot scoring, because the placement gates never ran on it.
+    const restored = deserializeRisingState(serializeRisingState(legacyCheckpointState()));
+    const resolution = resolveBoardFaceOffs(stateBoardToLoopBoard(restored));
+
+    expect(resolution.voidedSlots).toEqual([0]);
+    expect(resolution.faceOffs.map((faceOff) => faceOff.slotIndex)).toEqual([1, 2, 3, 4]);
+    expect(resolution.removedCardIds).not.toContain(ASENATH);
+    expect(resolution.removedCardIds).not.toContain(HENRY_II);
+    expect(resolution.winningDeathYears).not.toContain(1855);
+    expect(resolution.winningDeathYears).not.toContain(1189);
   });
 });

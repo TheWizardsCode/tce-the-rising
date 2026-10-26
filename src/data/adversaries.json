@@ -4,241 +4,1130 @@
     "name": "Henry II of England",
     "commonName": "Henry Plantagenet",
     "eraId": "norman-lordship",
-    "dateRange": { "from": 1169, "to": 1189, "label": "1169–1189" },
+    "dateRange": {
+      "from": 1133,
+      "to": 1189,
+      "label": "1133–1189"
+    },
     "strength": 3,
     "summary": "Angevin king whose expedition of 1171 claimed Ireland for his sons and received the submissions of the Irish kings.",
     "counterSpiritId": "ruaidri-ua-conchobair",
-    "primaryReference": { "id": "new-history-ireland-2" }
+    "primaryReference": {
+      "id": "new-history-ireland-2"
+    }
+  },
+  {
+    "id": "william-de-burgh",
+    "name": "William de Burgh",
+    "commonName": "William Burke",
+    "eraId": "norman-lordship",
+    "dateRange": {
+      "from": 1160,
+      "to": 1206,
+      "label": "c. 1160–1206",
+      "birthEstimated": true
+    },
+    "strength": 3,
+    "summary": "Anglo-Norman lord of Connacht whose rise checked the ambitions of the conquerors of Ulster.",
+    "counterSpiritId": "john-de-courcy",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "king-john",
+    "name": "John, King of England",
+    "commonName": "John Lackland",
+    "eraId": "norman-lordship",
+    "dateRange": {
+      "from": 1166,
+      "to": 1216,
+      "label": "1166–1216"
+    },
+    "strength": 3,
+    "summary": "Angevin king who took the submissions of the Irish kings in 1210 and reissued the lordship's charters on his own terms.",
+    "counterSpiritId": "cathal-crobhdearg",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "maurice-fitzgerald-offaly",
+    "name": "Maurice FitzGerald, 2nd Lord of Offaly",
+    "commonName": "Maurice FitzMaurice",
+    "eraId": "norman-lordship",
+    "dateRange": {
+      "from": 1194,
+      "to": 1257,
+      "label": "c. 1194–1257",
+      "birthEstimated": true
+    },
+    "strength": 2,
+    "summary": "Anglo-Norman justiciar whose lordship of Offaly pressed the conquest into the midland and Ulster marches.",
+    "counterSpiritId": "hugh-de-lacy",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "john-fitzgerald-desmond",
+    "name": "John FitzGerald, 1st Earl of Desmond",
+    "commonName": "John FitzThomas",
+    "eraId": "norman-lordship",
+    "dateRange": {
+      "from": 1211,
+      "to": 1261,
+      "label": "c. 1211–1261",
+      "birthEstimated": true
+    },
+    "strength": 2,
+    "summary": "Norman lord of Desmond who fell at Callann, ending the FitzGerald bid for the far southwest.",
+    "counterSpiritId": "finghin-mac-carthaigh",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "thomas-de-clare",
+    "name": "Thomas de Clare, Lord of Thomond",
+    "commonName": "Thomas de Clare",
+    "eraId": "norman-lordship",
+    "dateRange": {
+      "from": 1245,
+      "to": 1287,
+      "label": "c. 1245–1287",
+      "birthEstimated": true
+    },
+    "strength": 2,
+    "summary": "Anglo-Norman grantee of Thomond whose settlement wars carried the lordship into the Shannon country.",
+    "counterSpiritId": "richard-de-burgh",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "strongbow",
     "name": "Richard de Clare, 2nd Earl of Pembroke",
     "commonName": "Strongbow",
     "eraId": "norman-lordship",
-    "dateRange": { "from": 1169, "to": 1176, "label": "1169–1176" },
+    "dateRange": {
+      "from": 1130,
+      "to": 1176,
+      "label": "c. 1130–1176",
+      "birthEstimated": true
+    },
     "strength": 2,
     "summary": "Norman lord whose armed intervention restored Diarmait and secured the lordship of Leinster for himself.",
     "counterSpiritId": "diarmait-mac-murchada",
-    "primaryReference": { "id": "flanagan-anglo-norman" }
+    "primaryReference": {
+      "id": "flanagan-anglo-norman"
+    }
   },
   {
     "id": "william-marshal",
     "name": "William Marshal, 1st Earl of Pembroke",
     "commonName": "The Marshal",
     "eraId": "norman-lordship",
-    "dateRange": { "from": 1169, "to": 1219, "label": "1169–1219" },
+    "dateRange": {
+      "from": 1146,
+      "to": 1219,
+      "label": "c. 1146/7–1219",
+      "birthEstimated": true
+    },
     "strength": 2,
     "summary": "Anglo-Norman magnate who married Aoife's heir and carried the Leinster claim into the Marshal dynasty.",
     "counterSpiritId": "aoife-mac-murrough",
-    "primaryReference": { "id": "dib" }
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "raymond-fitzgerald",
+    "name": "Raymond FitzGerald",
+    "commonName": "Raymond le Gros",
+    "eraId": "norman-lordship",
+    "dateRange": {
+      "from": 1140,
+      "to": 1185,
+      "label": "c. 1140–1185",
+      "birthEstimated": true
+    },
+    "strength": 3,
+    "summary": "Norman constable whose defence of Dublin and campaigns in Munster secured the infant lordship of Leinster.",
+    "counterSpiritId": "richard-de-clare-strongbow",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "richard-ii",
     "name": "Richard II of England",
     "commonName": "Richard of Bordeaux",
     "eraId": "gaelic-resurgence",
-    "dateRange": { "from": 1367, "to": 1400, "label": "1367–1400" },
+    "dateRange": {
+      "from": 1367,
+      "to": 1400,
+      "label": "1367–1400"
+    },
     "strength": 3,
     "summary": "English king whose two expeditions of the 1390s sought to break the Gaelic recovery in Leinster.",
     "counterSpiritId": "art-macmurrough-kavanagh",
-    "primaryReference": { "id": "oxford-companion-irish-history" }
+    "primaryReference": {
+      "id": "oxford-companion-irish-history"
+    }
+  },
+  {
+    "id": "john-de-bermingham",
+    "name": "John de Bermingham, 1st Earl of Louth",
+    "commonName": "John de Bermingham",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1279,
+      "to": 1329,
+      "label": "c. 1279–1329",
+      "birthEstimated": true
+    },
+    "strength": 3,
+    "summary": "Anglo-Irish lord who shattered Edward Bruce's host at Faughart in 1318.",
+    "counterSpiritId": "edward-bruce",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "gerald-fitzgerald-desmond",
+    "name": "Gerald FitzGerald, 3rd Earl of Desmond",
+    "commonName": "Gerald the Poet",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1335,
+      "to": 1398,
+      "label": "1335–1398"
+    },
+    "strength": 2,
+    "summary": "Gaelicised earl of Desmond whose feuds and raids bound and vexed the Butler earldom.",
+    "counterSpiritId": "james-butler-ormond",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "thomas-butler-7th-ormond",
+    "name": "Thomas Butler, 7th Earl of Ormond",
+    "commonName": "Thomas Butler",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1426,
+      "to": 1515,
+      "label": "1426–1515"
+    },
+    "strength": 2,
+    "summary": "Earl of Ormond and rival of Kildare, whose long power balanced the FitzGerald ascendancy.",
+    "counterSpiritId": "gearaid-mor-fitzgerald",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "thomas-cromwell",
+    "name": "Thomas Cromwell",
+    "commonName": "Thomas Cromwell",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1485,
+      "to": 1540,
+      "label": "c. 1485–1540",
+      "birthEstimated": true
+    },
+    "strength": 3,
+    "summary": "Henry VIII's minister who used Silken Thomas's rising to pull down the house of Kildare.",
+    "counterSpiritId": "silken-thomas",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-john-perrot",
+    "name": "Sir John Perrot",
+    "commonName": "John Perrot",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1528,
+      "to": 1592,
+      "label": "1528–1592"
+    },
+    "strength": 2,
+    "summary": "Lord deputy of Ireland whose campaigns against the Gaelic lords were haunted by Rathlin.",
+    "counterSpiritId": "sorley-boy-macdonnell",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-henry-sidney",
+    "name": "Sir Henry Sidney",
+    "commonName": "Henry Sidney",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1529,
+      "to": 1586,
+      "label": "1529–1586"
+    },
+    "strength": 2,
+    "summary": "Three-times lord deputy whose Ulster campaigns wore down the kingship of the O'Neills.",
+    "counterSpiritId": "shane-oneill",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "robert-devereux-essex",
+    "name": "Robert Devereux, 2nd Earl of Essex",
+    "commonName": "Lord Essex",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1565,
+      "to": 1601,
+      "label": "1565–1601"
+    },
+    "strength": 3,
+    "summary": "The queen's favourite whose term in Ireland found the Gaelic lords of Leinster still unbroken.",
+    "counterSpiritId": "fiach-mchugh-obyrne",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-henry-docwra",
+    "name": "Sir Henry Docwra",
+    "commonName": "Henry Docwra",
+    "eraId": "gaelic-resurgence",
+    "dateRange": {
+      "from": 1564,
+      "to": 1631,
+      "label": "1564–1631"
+    },
+    "strength": 2,
+    "summary": "English commander who planted a garrison at Derry to open a second front in Ulster.",
+    "counterSpiritId": "hugh-roe-odonnell",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "sir-richard-bingham",
     "name": "Sir Richard Bingham",
     "commonName": "Richard Bingham",
     "eraId": "gaelic-resurgence",
-    "dateRange": { "from": 1528, "to": 1599, "label": "1528–1599" },
+    "dateRange": {
+      "from": 1528,
+      "to": 1599,
+      "label": "1528–1599"
+    },
     "strength": 2,
     "summary": "Governor of Connacht whose garrisons and exactions pressed the O'Malley lordship of Mayo.",
     "counterSpiritId": "grace-omalley",
-    "primaryReference": { "id": "chambers-grace-omalley" }
+    "primaryReference": {
+      "id": "chambers-grace-omalley"
+    }
   },
   {
     "id": "charles-blount-mountjoy",
     "name": "Charles Blount, 8th Baron Mountjoy",
     "commonName": "Lord Mountjoy",
     "eraId": "gaelic-resurgence",
-    "dateRange": { "from": 1563, "to": 1606, "label": "1563–1606" },
+    "dateRange": {
+      "from": 1563,
+      "to": 1606,
+      "label": "1563–1606"
+    },
     "strength": 3,
     "summary": "Elizabethan commander whose Ulster campaign closed the Nine Years' War at Kinsale and Mellifont.",
     "counterSpiritId": "hugh-oneill",
-    "primaryReference": { "id": "morgan-tyrones-rebellion" }
+    "primaryReference": {
+      "id": "morgan-tyrones-rebellion"
+    }
   },
   {
     "id": "arthur-chichester",
     "name": "Arthur Chichester, 1st Baron Chichester",
     "commonName": "Lord Chichester",
     "eraId": "plantation-cromwell",
-    "dateRange": { "from": 1563, "to": 1625, "label": "1563–1625" },
+    "dateRange": {
+      "from": 1563,
+      "to": 1625,
+      "label": "1563–1625"
+    },
     "strength": 2,
     "summary": "Lord Deputy whose Ulster policy followed the Flight of the Earls with forfeiture and plantation.",
     "counterSpiritId": "rory-odonnell",
-    "primaryReference": { "id": "new-history-ireland-3" }
+    "primaryReference": {
+      "id": "new-history-ireland-3"
+    }
+  },
+  {
+    "id": "james-ussher",
+    "name": "James Ussher",
+    "commonName": "James Ussher",
+    "eraId": "plantation-cromwell",
+    "dateRange": {
+      "from": 1581,
+      "to": 1656,
+      "label": "1581–1656"
+    },
+    "strength": 1,
+    "summary": "Archbishop of Armagh and antiquary whose Protestant scholarship answered the Irish historians.",
+    "counterSpiritId": "geoffrey-keating",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "james-butler-ormond",
+    "name": "James Butler, 1st Duke of Ormond",
+    "commonName": "the Great Duke of Ormond",
+    "eraId": "plantation-cromwell",
+    "dateRange": {
+      "from": 1610,
+      "to": 1688,
+      "label": "1610–1688"
+    },
+    "strength": 2,
+    "summary": "Royalist lord lieutenant who fought the confederates of 1641-49 and returned with the Restoration.",
+    "counterSpiritId": "felim-oneill-kinard",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "murrough-obrien-inchiquin",
+    "name": "Murrough O'Brien, 1st Earl of Inchiquin",
+    "commonName": "Murrough of the Burnings",
+    "eraId": "plantation-cromwell",
+    "dateRange": {
+      "from": 1614,
+      "to": 1674,
+      "label": "1614–1674"
+    },
+    "strength": 3,
+    "summary": "Protestant O'Brien of Thomond whose campaigns of the 1640s earned him his nickname and his fortune.",
+    "counterSpiritId": "maire-rua-obrien",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-james-ware",
+    "name": "Sir James Ware",
+    "commonName": "James Ware",
+    "eraId": "plantation-cromwell",
+    "dateRange": {
+      "from": 1594,
+      "to": 1666,
+      "label": "1594–1666"
+    },
+    "strength": 1,
+    "summary": "Dublin antiquary who collected and printed the Irish annals the wars had scattered.",
+    "counterSpiritId": "dubhaltach-mac-fhirbhisigh",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "frederick-schomberg",
+    "name": "Frederick Schomberg, 1st Duke of Schomberg",
+    "commonName": "Marshal Schomberg",
+    "eraId": "plantation-cromwell",
+    "dateRange": {
+      "from": 1615,
+      "to": 1690,
+      "label": "1615–1690"
+    },
+    "strength": 3,
+    "summary": "Williamite general killed at the Boyne while leading the invasion that broke Tyrconnell's Ireland.",
+    "counterSpiritId": "richard-talbot-tyrconnell",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-william-petty",
+    "name": "Sir William Petty",
+    "commonName": "William Petty",
+    "eraId": "plantation-cromwell",
+    "dateRange": {
+      "from": 1623,
+      "to": 1687,
+      "label": "1623–1687"
+    },
+    "strength": 2,
+    "summary": "Surveyor of the Down Survey who measured the land conquest Ó Bruadair lamented in verse.",
+    "counterSpiritId": "daibhidh-o-bruadair",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "oliver-cromwell",
     "name": "Oliver Cromwell",
     "commonName": "Lord Protector",
     "eraId": "plantation-cromwell",
-    "dateRange": { "from": 1599, "to": 1658, "label": "1599–1658" },
+    "dateRange": {
+      "from": 1599,
+      "to": 1658,
+      "label": "1599–1658"
+    },
     "strength": 3,
     "summary": "Parliamentarian commander whose Irish campaign of 1649–52 broke the Confederate and royalist cause.",
     "counterSpiritId": "owen-roe-oneill",
-    "primaryReference": { "id": "new-history-ireland-3" }
+    "primaryReference": {
+      "id": "new-history-ireland-3"
+    }
   },
   {
     "id": "william-iii",
     "name": "William III of Orange",
     "commonName": "William of Orange",
     "eraId": "plantation-cromwell",
-    "dateRange": { "from": 1650, "to": 1702, "label": "1650–1702" },
+    "dateRange": {
+      "from": 1650,
+      "to": 1702,
+      "label": "1650–1702"
+    },
     "strength": 3,
     "summary": "Williamite king whose armies won the Boyne and besieged Jacobite Limerick to its surrender.",
     "counterSpiritId": "patrick-sarsfield",
-    "primaryReference": { "id": "simms-jacobite-ireland" }
+    "primaryReference": {
+      "id": "simms-jacobite-ireland"
+    }
   },
   {
     "id": "robert-walpole",
     "name": "Robert Walpole, 1st Earl of Orford",
     "commonName": "Sir Robert Walpole",
     "eraId": "penal-united-irishmen",
-    "dateRange": { "from": 1676, "to": 1745, "label": "1676–1745" },
+    "dateRange": {
+      "from": 1676,
+      "to": 1745,
+      "label": "1676–1745"
+    },
     "strength": 1,
     "summary": "Whig minister whose patent and Irish policy Swift attacked in the Drapier's Letters.",
     "counterSpiritId": "jonathan-swift",
-    "primaryReference": { "id": "damrosch-swift" }
+    "primaryReference": {
+      "id": "damrosch-swift"
+    }
+  },
+  {
+    "id": "hugh-boulter",
+    "name": "Hugh Boulter, Archbishop of Armagh",
+    "commonName": "Hugh Boulter",
+    "eraId": "penal-united-irishmen",
+    "dateRange": {
+      "from": 1672,
+      "to": 1742,
+      "label": "1672–1742"
+    },
+    "strength": 1,
+    "summary": "Primate of All Ireland who wrote the penal policy of the age in letters home.",
+    "counterSpiritId": "turlough-ocarolan",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "william-king-dublin",
+    "name": "William King, Archbishop of Dublin",
+    "commonName": "William King",
+    "eraId": "penal-united-irishmen",
+    "dateRange": {
+      "from": 1650,
+      "to": 1729,
+      "label": "1650–1729"
+    },
+    "strength": 1,
+    "summary": "Protestant archbishop whose writings stamped the resentments of the penal age.",
+    "counterSpiritId": "aogan-o-rahaille",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "john-beresford",
+    "name": "John Beresford",
+    "commonName": "John Beresford",
+    "eraId": "penal-united-irishmen",
+    "dateRange": {
+      "from": 1738,
+      "to": 1805,
+      "label": "1738–1805"
+    },
+    "strength": 2,
+    "summary": "Ascendancy politician and revenue chief whose power crowd the Age of the Penal Laws.",
+    "counterSpiritId": "art-o-laoghaire",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "john-hely-hutchinson",
+    "name": "John Hely-Hutchinson",
+    "commonName": "John Hely-Hutchinson",
+    "eraId": "penal-united-irishmen",
+    "dateRange": {
+      "from": 1724,
+      "to": 1794,
+      "label": "1724–1794"
+    },
+    "strength": 1,
+    "summary": "Provost of Trinity and place-hunting politician of the Protestant ascendancy.",
+    "counterSpiritId": "eibhlin-dubh-ni-chonaill",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "frederick-hervey-bristol",
+    "name": "Frederick Hervey, 4th Earl of Bristol",
+    "commonName": "the Earl-Bishop",
+    "eraId": "penal-united-irishmen",
+    "dateRange": {
+      "from": 1730,
+      "to": 1803,
+      "label": "1730–1803"
+    },
+    "strength": 2,
+    "summary": "Eccentric bishop of Derry whose lavish world stood far from the world of Clare that Merriman sang.",
+    "counterSpiritId": "brian-merriman",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-john-moore",
+    "name": "Sir John Moore",
+    "commonName": "John Moore",
+    "eraId": "penal-united-irishmen",
+    "dateRange": {
+      "from": 1761,
+      "to": 1809,
+      "label": "1761–1809"
+    },
+    "strength": 2,
+    "summary": "General who cut the Wexford rebels down after Vinegar Hill and went on to Corunna.",
+    "counterSpiritId": "father-john-murphy",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "charles-cornwallis",
     "name": "Charles Cornwallis, 1st Marquess Cornwallis",
     "commonName": "Lord Cornwallis",
     "eraId": "penal-united-irishmen",
-    "dateRange": { "from": 1738, "to": 1805, "label": "1738–1805" },
+    "dateRange": {
+      "from": 1738,
+      "to": 1805,
+      "label": "1738–1805"
+    },
     "strength": 2,
     "summary": "Lord Lieutenant who commanded the government forces and the courts-martial of 1798.",
     "counterSpiritId": "lord-edward-fitzgerald",
-    "primaryReference": { "id": "curtin-united-irishmen" }
+    "primaryReference": {
+      "id": "curtin-united-irishmen"
+    }
   },
   {
     "id": "gerard-lake",
     "name": "Gerard Lake, 1st Viscount Lake",
     "commonName": "General Lake",
     "eraId": "penal-united-irishmen",
-    "dateRange": { "from": 1744, "to": 1808, "label": "1744–1808" },
+    "dateRange": {
+      "from": 1744,
+      "to": 1808,
+      "label": "1744–1808"
+    },
     "strength": 2,
     "summary": "General whose disarmament of Ulster and repression of 1798 struck at the United Irishmen.",
     "counterSpiritId": "wolfe-tone",
-    "primaryReference": { "id": "elliott-wolfe-tone" }
+    "primaryReference": {
+      "id": "elliott-wolfe-tone"
+    }
   },
   {
     "id": "duke-of-wellington",
     "name": "Arthur Wellesley, 1st Duke of Wellington",
     "commonName": "The Duke of Wellington",
     "eraId": "union-emancipation-famine",
-    "dateRange": { "from": 1769, "to": 1852, "label": "1769–1852" },
+    "dateRange": {
+      "from": 1769,
+      "to": 1852,
+      "label": "1769–1852"
+    },
     "strength": 2,
     "summary": "Prime Minister who conceded Catholic Emancipation under pressure but resisted repeal of the Union.",
     "counterSpiritId": "daniel-oconnell",
-    "primaryReference": { "id": "macdonagh-oconnell" }
+    "primaryReference": {
+      "id": "macdonagh-oconnell"
+    }
+  },
+  {
+    "id": "thomas-judkin-fitzgerald",
+    "name": "Sir Thomas Judkin-Fitzgerald",
+    "commonName": "Thomas Judkin-Fitzgerald",
+    "eraId": "union-emancipation-famine",
+    "dateRange": {
+      "from": 1754,
+      "to": 1810,
+      "label": "1754–1810"
+    },
+    "strength": 1,
+    "summary": "High sheriff of Tipperary whose terror of 1798 earned him the noose and the nickname Flogging.",
+    "counterSpiritId": "michael-dwyer",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "william-wickham",
+    "name": "William Wickham",
+    "commonName": "William Wickham",
+    "eraId": "union-emancipation-famine",
+    "dateRange": {
+      "from": 1761,
+      "to": 1840,
+      "label": "1761–1840"
+    },
+    "strength": 2,
+    "summary": "Chief secretary whose spies and informers unravelled the conspiracy of 1803.",
+    "counterSpiritId": "robert-emmet",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "henry-charles-sirr",
+    "name": "Henry Charles Sirr",
+    "commonName": "Major Sirr",
+    "eraId": "union-emancipation-famine",
+    "dateRange": {
+      "from": 1764,
+      "to": 1841,
+      "label": "1764–1841"
+    },
+    "strength": 1,
+    "summary": "Town major of Dublin whose agents and cells crushed the rebellion of 1803.",
+    "counterSpiritId": "anne-devlin",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "earl-clarendon-4th",
+    "name": "George Villiers, 4th Earl of Clarendon",
+    "commonName": "Lord Clarendon",
+    "eraId": "union-emancipation-famine",
+    "dateRange": {
+      "from": 1800,
+      "to": 1870,
+      "label": "1800–1870"
+    },
+    "strength": 2,
+    "summary": "Lord lieutenant who hunted the rebels of 1848 through the south of Ireland.",
+    "counterSpiritId": "william-smith-obrien",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-robert-peel",
+    "name": "Sir Robert Peel",
+    "commonName": "Robert Peel",
+    "eraId": "union-emancipation-famine",
+    "dateRange": {
+      "from": 1788,
+      "to": 1850,
+      "label": "1788–1850"
+    },
+    "strength": 3,
+    "summary": "Prime minister whose famine relief policy Lalor held up as the proof of Ireland's subjection.",
+    "counterSpiritId": "james-fintan-lalor",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-george-grey",
+    "name": "Sir George Grey, 2nd Baronet",
+    "commonName": "George Grey",
+    "eraId": "union-emancipation-famine",
+    "dateRange": {
+      "from": 1799,
+      "to": 1882,
+      "label": "1799–1882"
+    },
+    "strength": 2,
+    "summary": "Home Secretary whose suspension of habeas corpus carried the government's coercion of Young Ireland.",
+    "counterSpiritId": "john-mitchel",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "william-monsell-emly",
+    "name": "William Monsell, 1st Baron Emly",
+    "commonName": "William Monsell",
+    "eraId": "union-emancipation-famine",
+    "dateRange": {
+      "from": 1812,
+      "to": 1894,
+      "label": "1812–1894"
+    },
+    "strength": 1,
+    "summary": "Limerick MP and poor-law commissioner whose policy words stood against Aylward's charities.",
+    "counterSpiritId": "margaret-aylward",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "charles-trevelyan",
     "name": "Sir Charles Trevelyan, 1st Baronet",
     "commonName": "Charles Trevelyan",
     "eraId": "union-emancipation-famine",
-    "dateRange": { "from": 1807, "to": 1886, "label": "1807–1886" },
+    "dateRange": {
+      "from": 1807,
+      "to": 1886,
+      "label": "1807–1886"
+    },
     "strength": 2,
     "summary": "Treasury official whose administration of famine relief was later condemned as inadequate.",
     "counterSpiritId": "asenath-nicholson",
-    "primaryReference": { "id": "kinealy-great-calamity" }
+    "primaryReference": {
+      "id": "kinealy-great-calamity"
+    }
   },
   {
     "id": "lord-john-russell",
     "name": "Lord John Russell, 1st Earl Russell",
     "commonName": "Lord John Russell",
     "eraId": "union-emancipation-famine",
-    "dateRange": { "from": 1792, "to": 1878, "label": "1792–1878" },
+    "dateRange": {
+      "from": 1792,
+      "to": 1878,
+      "label": "1792–1878"
+    },
     "strength": 1,
     "summary": "Prime Minister during the Famine whose government suppressed the Young Ireland press and rising.",
     "counterSpiritId": "thomas-davis",
-    "primaryReference": { "id": "new-history-ireland-5" }
+    "primaryReference": {
+      "id": "new-history-ireland-5"
+    }
   },
   {
     "id": "archbishop-cullen",
     "name": "Paul Cullen, Archbishop of Dublin",
     "commonName": "Cardinal Cullen",
     "eraId": "fenians-land-war-home-rule",
-    "dateRange": { "from": 1803, "to": 1878, "label": "1803–1878" },
+    "dateRange": {
+      "from": 1803,
+      "to": 1878,
+      "label": "1803–1878"
+    },
     "strength": 1,
     "summary": "Archbishop of Dublin who condemned the oath-bound brotherhood and the Fenian movement.",
     "counterSpiritId": "james-stephens",
-    "primaryReference": { "id": "comerford-fenians" }
+    "primaryReference": {
+      "id": "comerford-fenians"
+    }
+  },
+  {
+    "id": "william-ewart-gladstone",
+    "name": "William Ewart Gladstone",
+    "commonName": "Gladstone",
+    "eraId": "fenians-land-war-home-rule",
+    "dateRange": {
+      "from": 1809,
+      "to": 1898,
+      "label": "1809–1898"
+    },
+    "strength": 3,
+    "summary": "Prime minister who answered the Fenian scare with disestablishment and amnesty.",
+    "counterSpiritId": "john-omahony",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "earl-carlisle-7th",
+    "name": "George Howard, 7th Earl of Carlisle",
+    "commonName": "Lord Carlisle",
+    "eraId": "fenians-land-war-home-rule",
+    "dateRange": {
+      "from": 1802,
+      "to": 1864,
+      "label": "1802–1864"
+    },
+    "strength": 2,
+    "summary": "Lord lieutenant of Ireland in the Young Ireland years and uncle to Gladstone's cabinet.",
+    "counterSpiritId": "thomas-francis-meagher",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "lord-salisbury",
+    "name": "Robert Gascoyne-Cecil, 3rd Marquess of Salisbury",
+    "commonName": "Lord Salisbury",
+    "eraId": "fenians-land-war-home-rule",
+    "dateRange": {
+      "from": 1830,
+      "to": 1903,
+      "label": "1830–1903"
+    },
+    "strength": 2,
+    "summary": "Conservative prime minister whose coercion acts answered the Fenian and the Land League.",
+    "counterSpiritId": "jeremiah-odonovan-rossa",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-william-harcourt",
+    "name": "Sir William Harcourt",
+    "commonName": "William Harcourt",
+    "eraId": "fenians-land-war-home-rule",
+    "dateRange": {
+      "from": 1827,
+      "to": 1904,
+      "label": "1827–1904"
+    },
+    "strength": 2,
+    "summary": "Home Secretary and Chancellor who enforced coercion and land prosecutions through the Plan of Campaign.",
+    "counterSpiritId": "john-devoy",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "duke-devonshire-8th",
+    "name": "Spencer Cavendish, 8th Duke of Devonshire",
+    "commonName": "Lord Hartington",
+    "eraId": "fenians-land-war-home-rule",
+    "dateRange": {
+      "from": 1833,
+      "to": 1908,
+      "label": "1833–1908"
+    },
+    "strength": 2,
+    "summary": "Whig leader who faced down the Land League and the Ladies' Land League in the Commons.",
+    "counterSpiritId": "fanny-parnell",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "arthur-balfour",
+    "name": "Arthur Balfour",
+    "commonName": "Arthur Balfour",
+    "eraId": "fenians-land-war-home-rule",
+    "dateRange": {
+      "from": 1848,
+      "to": 1916,
+      "label": "1848–1916"
+    },
+    "strength": 3,
+    "summary": "Chief Secretary whose Crimes Act and coercion earned him the name 'Bloody Balfour' during the Land War.",
+    "counterSpiritId": "anna-parnell",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "lord-clanricarde",
     "name": "Hubert de Burgh-Canning, 2nd Marquess of Clanricarde",
     "commonName": "Lord Clanricarde",
     "eraId": "fenians-land-war-home-rule",
-    "dateRange": { "from": 1832, "to": 1916, "label": "1832–1916" },
+    "dateRange": {
+      "from": 1832,
+      "to": 1916,
+      "label": "1832–1916"
+    },
     "strength": 3,
     "summary": "Mayo landlord whose evictions helped provoke the Land League and the Plan of Campaign.",
     "counterSpiritId": "michael-davitt",
-    "primaryReference": { "id": "jordan-land-popular-politics" }
+    "primaryReference": {
+      "id": "jordan-land-popular-politics"
+    }
   },
   {
     "id": "timothy-healy",
     "name": "Timothy Michael Healy",
     "commonName": "Tim Healy",
     "eraId": "fenians-land-war-home-rule",
-    "dateRange": { "from": 1855, "to": 1916, "label": "1855–1916" },
+    "dateRange": {
+      "from": 1855,
+      "to": 1916,
+      "label": "1855–1916"
+    },
     "strength": 1,
     "summary": "Nationalist MP whose attack on Parnell split the Home Rule party after the divorce case.",
     "counterSpiritId": "charles-stewart-parnell",
-    "primaryReference": { "id": "lyons-parnell" }
+    "primaryReference": {
+      "id": "lyons-parnell"
+    }
   },
   {
     "id": "edward-carson",
     "name": "Edward Carson, Baron Carson",
     "commonName": "Sir Edward Carson",
     "eraId": "fenians-land-war-home-rule",
-    "dateRange": { "from": 1854, "to": 1916, "label": "1854–1916" },
+    "dateRange": {
+      "from": 1854,
+      "to": 1916,
+      "label": "1854–1916"
+    },
     "strength": 2,
     "summary": "Unionist leader who organised Ulster's resistance to Home Rule and armed opposition to it.",
     "counterSpiritId": "maud-gonne",
-    "primaryReference": { "id": "new-history-ireland-6" }
+    "primaryReference": {
+      "id": "new-history-ireland-6"
+    }
   },
   {
     "id": "william-martin-murphy",
     "name": "William Martin Murphy",
     "commonName": "William Martin Murphy",
     "eraId": "road-to-the-rising",
-    "dateRange": { "from": 1844, "to": 1916, "label": "1844–1916" },
+    "dateRange": {
+      "from": 1845,
+      "to": 1916,
+      "label": "1845–1916"
+    },
     "strength": 2,
     "summary": "Dublin employer whose 1913 lockout set the workers against the city's commercial interest.",
     "counterSpiritId": "james-connolly",
-    "primaryReference": { "id": "nevin-connolly" }
+    "primaryReference": {
+      "id": "nevin-connolly"
+    }
+  },
+  {
+    "id": "george-wyndham",
+    "name": "George Wyndham",
+    "commonName": "George Wyndham",
+    "eraId": "road-to-the-rising",
+    "dateRange": {
+      "from": 1863,
+      "to": 1913,
+      "label": "1863–1913"
+    },
+    "strength": 2,
+    "summary": "Chief Secretary whose 1903 Land Act used Treasury money to finish the landlords' settlement on their terms.",
+    "counterSpiritId": "lady-augusta-gregory",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "lord-dunraven",
+    "name": "Windham Wyndham-Quin, 4th Earl of Dunraven",
+    "commonName": "Lord Dunraven",
+    "eraId": "road-to-the-rising",
+    "dateRange": {
+      "from": 1841,
+      "to": 1916,
+      "label": "1841–1916"
+    },
+    "strength": 2,
+    "summary": "Unionist landlord who brokered the 1902 Land Conference to settle the land question on the owners' terms.",
+    "counterSpiritId": "wb-yeats",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "augustine-birrell",
+    "name": "Augustine Birrell",
+    "commonName": "Augustine Birrell",
+    "eraId": "road-to-the-rising",
+    "dateRange": {
+      "from": 1850,
+      "to": 1916,
+      "label": "1850–1916"
+    },
+    "strength": 1,
+    "summary": "Chief secretary who passed the Irish universities and the National Insurance but missed the Volunteers.",
+    "counterSpiritId": "eva-gore-booth",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-basil-thomson",
+    "name": "Sir Basil Thomson",
+    "commonName": "Basil Thomson",
+    "eraId": "road-to-the-rising",
+    "dateRange": {
+      "from": 1861,
+      "to": 1916,
+      "label": "1861–1916"
+    },
+    "strength": 2,
+    "summary": "Head of Special Branch who interrogated Casement and bound Ireland behind the black diaries.",
+    "counterSpiritId": "roger-casement",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
+    "id": "sir-george-askwith",
+    "name": "Sir George Askwith",
+    "commonName": "George Askwith",
+    "eraId": "road-to-the-rising",
+    "dateRange": {
+      "from": 1861,
+      "to": 1916,
+      "label": "1861–1916"
+    },
+    "strength": 1,
+    "summary": "Government arbitrator whose 1913 board of trade inquiry tried in vain to end the lockout.",
+    "counterSpiritId": "james-larkin",
+    "primaryReference": {
+      "id": "dib"
+    }
   },
   {
     "id": "general-john-maxwell",
     "name": "General Sir John Grenfell Maxwell",
     "commonName": "General Maxwell",
     "eraId": "road-to-the-rising",
-    "dateRange": { "from": 1859, "to": 1916, "label": "1859–1916" },
+    "dateRange": {
+      "from": 1859,
+      "to": 1916,
+      "label": "1859–1916"
+    },
     "strength": 3,
     "summary": "General who commanded the crown forces during Easter Week and signed the execution orders.",
     "counterSpiritId": "patrick-pearse",
-    "primaryReference": { "id": "mcgarry-the-rising" }
+    "primaryReference": {
+      "id": "mcgarry-the-rising"
+    }
   },
   {
     "id": "john-redmond",
     "name": "John Redmond",
     "commonName": "John Redmond",
     "eraId": "road-to-the-rising",
-    "dateRange": { "from": 1856, "to": 1916, "label": "1856–1916" },
+    "dateRange": {
+      "from": 1856,
+      "to": 1916,
+      "label": "1856–1916"
+    },
     "strength": 1,
     "summary": "Home Rule leader whose call to enlist in the Great War divided nationalist Ireland.",
     "counterSpiritId": "constance-markievicz",
-    "primaryReference": { "id": "townshend-easter-1916" }
+    "primaryReference": {
+      "id": "townshend-easter-1916"
+    }
   }
 ]

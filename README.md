@@ -11,28 +11,51 @@ You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
-(cap five), take a single **draw-or-play** action each turn, and a round ends
-as soon as one side fills all five of its timeline slots — the other side
-takes one final **placement-only grace turn**, then every slot resolves:
-contested slots in a **face-off**, a slot holding a single card as an
-automatic win for its side. The **Rising clock** advances to the latest
-winning card's death date; the side with the most **victory points** when the
-clock reaches 1916 (or a deck runs out) wins.
+(cap five) and take a single **draw, play or discard** action each turn;
+placement is **ordered** — a card may only be played where its death year keeps
+the **whole shared timeline**, player **and** adversary cards together, in
+**non-decreasing order left → right** — and the **discard** action is the escape
+hatch when no card in hand can be placed in order. A round ends as soon as one
+side fills all five of its timeline slots — the other side takes one final
+**placement-only grace turn** (its single action is an ordered placement or a
+discard), then every slot resolves: contested
+slots in a **face-off**, a slot holding a single card as an automatic win for
+its side. The **Rising clock** advances towards the latest winning card's death
+date — never backwards, by **at most 300 years per board**, and **clamped at
+1916**; the side with the most **victory points** when the clock reaches 1916
+(or a deck runs out) wins.
 
 ## The game
 
 ### The adversary
 
-`src/data/adversaries.json` ships **22 adversaries** — one per spirit, grouped
-across the same seven era chapters (three per era, four in *Fenians, the Land
-War & Home Rule*) — each with a **strength** of 1–3 and a documented date range
+`src/data/adversaries.json` ships **66 adversaries** — one per spirit, grouped
+across the same seven era chapters in chronological order — each with a
+**strength** of 1–3 and a documented date range
 inside 1169–1916. Every adversary cites a resolvable source, and a pure
 `validateAdversaries` enforces the 1:1 bijection between adversaries and
-spirits. In play the adversary holds a hand under the same five-card cap,
-draws for free from its own seeded deck, and places by a documented
-deterministic policy. It keeps the win-first rule (it never passes over a
-winning placement, and draws only while no placement can win and a draw is
-legal), and inside that rule it reads the five slots as a timeline running
+spirits. Each adversary is drawn from the occupation's side — Norman and
+English invaders, lords deputy, Cromwellian and Williamite commanders, and the
+Hanoverian and Victorian administrators, churchmen and informers who upheld
+the conquest — so every countered spirit faces the power that opposed it
+rather than a figure who fought alongside it. In play the adversary holds a
+hand under the same five-card cap, draws for free from its own seeded deck,
+and places by a documented deterministic policy under the same
+**ordered-placement** rule. It also applies the same **contemporary-only
+contest** gate as the player: it never plays into a slot whose occupant it could
+never have met, even when its strength would win the face-off. Inside that
+limit it prefers a slot it would win against a contemporary, then an empty
+(uncontested) slot, and only when nothing better is legal a slot it would lose
+against a contemporary — the player faces no such win-first restraint. Its hand
+is **hidden information**: held cards
+render face-down (the shared card back) and are revealed only once played to
+the shared board. Dev builds add a session-only "Reveal AI Cards" entry to the
+Settings panel's Debug Tools section so the hand can be inspected while
+debugging; production builds omit it. It keeps the win-first rule (it never
+passes over a winning placement, draws only while no placement can win and a
+draw is legal, and **discards** its lowest-strength hand card only when no hand
+card has a legal ordered placement and no draw is legal), and inside that rule
+it reads the five slots as a timeline running
 from the current Rising Clock year to 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
 (so its +1 chronological bonus is not thrown away), and it treats blocking as a
@@ -43,36 +66,97 @@ constants that balance tooling can override without touching policy code.
 
 ### Core loop
 
-Each turn is a single decision — **draw** or **play**:
+Each turn is a single decision — **draw**, **play** or **discard**:
 
 1. **Draw** — click the **draw deck** to draw the front card into your hand for
    free. Drawing is gated only by the deck holding a card and your hand being
-   below the cap of five (a hand at five must play before it can draw again).
-2. **Play** — select a hand card and click (or drag it onto) **any free slot on
-   your side of the shared board**. Placement is free: play onto any of the five
-   slots that does not already hold a player card. Clicking the selected card
-   again **deselects** it (a legal no-op) and returns you to the draw action,
-   so you can change your mind mid-turn and draw instead of being forced to
-   play.
-3. **Adversary turn** — after your action settles, the adversary draws or plays
-   by its deterministic policy, obeying the same hand cap.
-4. **Side full** — a round ends as soon as **one side fills all five of its
+   below the cap of five (a hand at five must play or discard before it can
+   draw again).
+2. **Play** — select a hand card and click (or drag it onto) a **highlighted
+   slot on your side of the shared board**. Placement is **ordered** on the
+   **shared timeline**: a card may only be played where its death year keeps the
+   **whole board** in **non-decreasing order left → right** — later than (or
+   equal to) every card to its left and earlier than (or equal to) every card to
+   its right, **whichever side placed them**, so the adversary's cards constrain
+   your placement exactly as yours constrain its. Empty slots (gaps) and equal
+   death years are allowed, a card already in the target slot is a contest pair
+   (gated by the [contemporary rule](#who-may-contest-a-slot), not by ordering),
+   and existing cards are never re-sorted. A slot that would place the card out
+   of order is **not highlighted**, and a click or drop there is rejected with a
+   reason naming the card that blocks it — from either side of the board.
+   Clicking the selected card again **deselects** it (a legal no-op) and returns
+   you to the draw action, so you can change your mind mid-turn.
+3. **Discard** — select a hand card and click your **discard pile** (beside your
+   deck), or drag the card onto it, to discard it. Discarding **consumes your
+   turn**: the card moves face-up to your discard pile, where it stays — it is
+   never reshuffled into the deck and never counts towards deck exhaustion — so
+   your next turn can draw normally, including after discarding from the hand
+   cap. The discard is the escape hatch when no card in hand can be placed in
+   order.
+4. **Adversary turn** — after your action settles, the adversary draws, plays or
+   discards by its deterministic policy, obeying the same hand cap and the same
+   ordered-placement rule; it discards only when no hand card has a legal
+   ordered placement and no draw is legal.
+5. **Side full** — a round ends as soon as **one side fills all five of its
    timeline slots** while the other side still has a free slot. The opponent
    takes one final **placement-only grace turn** — drawing is rejected during
-   it — and the board then resolves even though that side is not full. When the
-   same placement fills both sides, the round resolves directly with no grace
-   turn.
-5. **Board resolution** — each slot resolves: a **contested** slot's two cards
-   compare **total strength** — base strength plus the **+1 chronological
-   bonus** when a card sits in date order beside its same-side neighbours — the
-   higher total wins (a tie is a player win), the winner's side **scores the
-   loser's strength** in victory points, and the losing card is removed; a slot
-   holding a card on **only one side** is an **automatic win** for that side,
-   scoring the winning card's **own strength** in victory points.
-6. **Clock and sweep** — the **Rising clock** advances to the latest winning
-   card's death date (never backwards), and every board card whose death date is
-   before the clock is swept away. The next board then begins with the hands
-   kept as they are.
+   it, and its single final action is an ordered placement or a discard (a
+   grace discard ends the round exactly as a grace placement does) — and the
+   board then resolves even though that side is not full. When the same
+   placement fills both sides, the round resolves directly with no grace turn.
+6. **Board resolution** — each slot resolves: a **contested** slot's two cards
+   (only contemporaries may contest a slot — see
+   [Who may contest a slot](#who-may-contest-a-slot)) compare **total
+   strength** — base strength plus the **+1 chronological bonus** when a card
+   sits in date order beside its same-side neighbours — the higher total wins
+   (a tie is a player win), the winner's side **scores the loser's strength**
+   in victory points, and the losing card is removed; a slot holding a card on
+   **only one side** is an **automatic win** for that side, scoring the winning
+   card's **own strength** in victory points.
+7. **Clock and sweep** — the **Rising clock** advances towards the latest winning
+   card's death date (never backwards), by **at most 300 years per board**
+   (`CONFIRMED_CLOCK_MAX_STEP_YEARS`) and **clamped at 1916**
+   (`RISING_FINAL_YEAR`), so a stored clock is never recorded after the end of
+   the Rising. Every board card whose death date is before the clock is swept
+   away. The next board then begins with the remaining cards and the hands kept
+   as they are.
+
+### Who may contest a slot
+
+A slot may only be **contested** by two figures who could have been alive at
+the same time. Each figure's **adult lifetime** is the inclusive window from
+`birth + 18` to `min(birth + 70, death)` — eighteen to seventy years old, cut
+short at death — and two lifetimes count as overlapping when they share even a
+single year, the `birth + 18` and `min(birth + 70, death)` boundary years
+included. A figure who died before turning eighteen has an empty window and can
+never contest a slot.
+
+The rule is **symmetric**: it gates the player's `canPlaceFromHand` and the
+adversary's `adversary-play` transition alike, and both sides refuse an
+impossible contest with the same reader-facing reason. It decides only whether
+the pair could have met, never who would win — the player may contest any slot
+whose occupant they could have met, win or lose. The adversary additionally
+never plays into a slot whose occupant it could never have met, even when its
+strength would win the face-off; inside that limit it prefers a slot it would
+win against a contemporary, then an empty (uncontested) slot, and only when
+nothing better is legal a slot it would lose against a contemporary.
+
+**Birth-year semantics.** A card's `dateRange.from` is its birth year — the
+figure's documented year of birth, or a flagged estimate — and `dateRange.to`
+is its death year. An estimated birth is always displayed circa-marked (a
+`c. ` prefix on the card face, e.g. `c. 1211–1261`), and the `birthEstimated`
+flag and the label must agree in both directions, so a guess is never presented
+as a record and a record is never hedged as a guess. The card face renders
+`dateRange.label` as authored on both spirit and adversary faces, so the circa
+marker the data carries is exactly what the player sees.
+
+**Void-slot legacy guard.** The placement gates make a non-contemporary
+contest unplayable in normal play, but board resolution still defends against a
+legacy save or a hand-built board that predates the rule: a contested pair that
+could not have coexisted resolves as **void** — no battle, no victory points to
+either side and neither card removed — and it feeds neither the winners nor the
+death-date clock. A board card without a birth year (a legacy or synthetic
+fixture) cannot be proven impossible, so it is treated as contestable.
 
 ### Victory and defeat
 
@@ -95,8 +179,9 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 ### Saving and resuming
 
 The game saves automatically after **every state-changing card action** —
-drawing, playing, an adversary play, a grace placement or a board resolution
-(face-offs and auto-wins), and undo/redo — to a single local save slot. Saves
+drawing, playing, discarding, an adversary play or discard, a grace placement
+or a board resolution (face-offs and auto-wins), and undo/redo — to a single
+local save slot. Saves
 are fire-and-forget: a storage failure never interrupts play, so closing the
 tab never loses your progress.
 
@@ -165,6 +250,39 @@ npm run preview
 The `./core` submodule is pinned to a specific engine commit; update it with
 `git submodule update --remote core` only as part of a deliberate engine bump.
 
+### Build-time gameplay configuration
+
+Two different concerns are configured at build time:
+
+| File | Decides |
+|------|---------|
+| `configs/game.json` | **Which** games a build composes (the single-game preset, read by the game-discovery plugin). |
+| Vite environment variables | **How** a game plays, when the choice must not change at runtime. |
+
+Gameplay switches that must be identical for every player of a build are Vite
+variables, baked into the bundle and read once at startup by a typed resolver
+in `src/`. They have no Settings Panel entry and no persisted user preference —
+changing one requires a new build:
+
+| Variable | Values | Default |
+|----------|--------|---------|
+| `VITE_RISING_PROGRESSION_MECHANIC` | `latestDeath`, `progressiveFaceOff` | `progressiveFaceOff` |
+
+`latestDeath` is the clock-driven loop described above; `progressiveFaceOff`
+resolves contested slots immediately and moves the timeline left (see
+`src/TheRisingProgression.ts` and the rules layer). Set the variable in the
+environment or in a `.env`/`.env.local` file before building or serving:
+
+```bash
+VITE_RISING_PROGRESSION_MECHANIC=latestDeath npm run build
+npm run dev     # .env.local is picked up by Vite in dev too
+```
+
+The variable is parsed by `src/TheRisingProgression.ts` only. An unset, blank
+or unrecognised value falls back to `progressiveFaceOff` and reports one
+diagnostic; parsing never throws, so a mis-typed build still runs the default
+mechanic.
+
 ## Project layout
 
 | Path | Purpose |
@@ -172,34 +290,94 @@ The `./core` submodule is pinned to a specific engine commit; update it with
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
-| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, strongest-first placement). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board, including the shared five-slot board, both hands and both VP totals. |
+| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, ordered placement and stuck-only discard). |
+| `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands, both VP totals and the clock. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
-| `src/data/adversaries.json` | Machine-readable adversary deck (22 cards, 1:1 with the spirits). |
+| `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
 | `tests/` | Vitest unit and browser suites. |
 | `public/assets/` | Audio and thumbnail assets bundled into the build. |
 | `configs/game.json` | The single-game preset (Gym + 1916: The Rising). |
 | `core/` | Git submodule pointing at the Tableau Card Engine. |
 
+## Card animations
+
+The scene's animator (`src/scenes/TheRisingAnimator.ts`) drives every
+player-facing card action with the shared engine movement helpers
+(`dealCard`, `placeCard`) so movement is both visible and audible. Two
+game-specific notes:
+
+- **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
+  its hand slot and then flips **face-up in place** (the reveal), while the
+  adversary's drawn card flies face-down with no reveal. The flip is a
+  container-safe `scaleX` close/open tween (spirit/adversary cards are custom
+  `Container`s with no `setTexture()` component, so the Image/Sprite-only
+  shared `flipCard` helper cannot be used); its midpoint callback swaps the
+  visible face. Durations are exported as `RISING_FLIP_DURATION` and the
+  derived `RISING_DEAL_FLIP_MS`.
+- **Reduced motion** — the draw and reveal settle instantly (the card lands
+  face-up with no overlay and no tweens) while the deal/reveal SFX still play
+  in order; the animator plays them itself because the core helper's
+  reduced-motion branch is silent.
+
 ## Assets and attribution
 
-- **Card art** — spirit cards render over the project's canonical card back
-  plus procedurally drawn text labels; the game ships no bespoke card
-  illustrations and no third-party artwork.
+- **Card art** — every spirit and adversary card face carries a dedicated
+  140×190 portrait resolved from `src/data/portraits.json`: a sourced
+  public-domain historical likeness, or an original in-house CC0 emblem where
+  no suitable public-domain likeness exists. The artwork is displayed
+  fit-inside the portrait region without cropping or distortion, and each
+  asset's source, author and licence is recorded in
+  [`public/assets/CREDITS.md`](public/assets/CREDITS.md) **and shown in the
+  game**: every card tooltip ends with that card's `Source:`, `Author:`,
+  `Licence:` and `Portrait URL:` lines, derived at runtime from the manifest by
+  `src/TheRisingAttribution.ts` (emblem cards show their in-house CC0 credit
+  there too). The shared card back
+  is preloaded during the scene's `preload()` through the core library's shared
+  card-asset helper (`preloadCardAssets`, at the rising card size) and still
+  governs the animated draw overlay and the face-down adversary hand; the
+  player's selected card design is honoured there, while the two visible draw
+  piles use game-specific CC0 backs (green player
+  `assets/games/the-rising/card-back-player.svg`, orange adversary
+  `assets/games/the-rising/card-back-adversary.svg`) loaded by the scene. The
+  core `ensureCardTextureFallbacks`, the game's `ensureDeckBackFallbacks` and
+  the game's own `ensurePortraitTextureFallbacks` helpers cover runs where the
+  artwork cannot be fetched (headless tests, asset-less distributions). The
+  deck counts are shown as bare numerals — there are no band captions.
+- **Card faces and strength badge** — spirit and adversary faces share one
+  132×163 px layout (the wider portrait format chosen by the producer in
+  2026-10-24: it spends the 1280×720 screen's previously empty side margins
+  and still fits the three stacked card rows), top to bottom: an era
+  accent band, the portrait region, the name and the dates. Every
+  inner region and font scales proportionally with the card (see
+  `src/scenes/TheRisingCardFace.ts`). The character description no longer
+  paints on the face: hovering (or pressing and holding, on touch) a card
+  shows a tooltip with all the information about that card — name, dates,
+  era, strength and description — via the engine's shared tooltip
+  (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the Tooltips
+  toggle in Settings). Strength is shown as a circular badge in
+  the top-right corner containing only the numeral: **1** on green, **2** on
+  amber and **3** on crimson, with a numeral/background contrast of at least
+  4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
   `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
-  SFX are copies of the shared default set; the three face-off resolution SFX
-  (`sfx-face-off-reveal`, `sfx-float-in-whoosh`, `sfx-land-tick`) are
-  ToneForge-generated and committed as WAV assets.
+  SFX are copies of the shared default set; the four face-off resolution SFX
+  (`sfx-slash-impact`, `sfx-face-off-reveal`, `sfx-float-in-whoosh`,
+  `sfx-land-tick`) are ToneForge-generated and committed as WAV assets.
 
 ### Regenerating the face-off SFX
 
-The three face-off resolution sounds are generated deterministically with the
+The four face-off resolution sounds are generated deterministically with the
 ToneForge CLI (`tf generate`, pinned recipes and seeds) so the committed WAVs
 are reproducible:
 
 ```bash
+# Slash/impact — played when the winning card's slash lands on the loser
+# (the per-pair attack beat)
+tf generate --recipe card-combo-hit --seed 45 \
+  --output public/assets/audio/the-rising/slash-impact.wav
+
 # Face-off reveal/impact — played at the start of board resolution
 tf generate --recipe card-treasure-reveal --seed 42 \
   --output public/assets/audio/the-rising/face-off-reveal.wav
@@ -220,26 +398,52 @@ played only through `SoundManager`/`safePlaySound`.
 ### Face-off resolution feedback
 
 When the shared board resolves — whether both sides filled every slot or one
-side filled first (the fill-triggered end-of-round) — each slot's outcome is
-presented as an ordered sequence of **reveal → flight → settle**:
+side filled first (the fill-triggered end-of-round) — each contested slot is
+presented in slot order as a **slash → split/dissolve → indication reveal**
+beat. The total sequence length is unchanged: the whole gated sequence still
+lands on the same fixed total, `RISING_END_ROUND_TOTAL_MS`:
 
-- **Reveal** — each battling slot paints a visible comparison: both sides'
-  total strength (base + the +1 chronological bonus), a divider, the winning
-  side highlighted, and a `+N VP` badge on the winner. An unopposed slot that
-  auto-wins paints a compact `AUTO WIN` badge with its `+N VP` award instead.
-  This replaces the old invisible data-only `faceOff` marker, so the outcome is
-  legible at a glance. The reveal/impact SFX fires here.
-- **Flight** — the winning card flies from its slot to its side's VP counter
-  and shrinks to nothing as it arrives (whoosh); the losing card shrinks in
-  place and disappears.
-- **Settle** — the landing tick plays, the VP counter reflects the award, the
-  death-date clock advances, and the board is swept (any later sweep). No
-  board-card sprites for the resolved board remain.
+- **Slash** — each contested pair gets one fight beat: the winning card
+  lunges at the losing card, a bright slash stroke crosses the loser (the
+  `sfx-slash-impact` hit fires), and the winner withdraws to its rest
+  position. The loser is **not** swept instantly — it survives the resolution
+  repaint so it can be cut in its own pair's beat. An unopposed slot that
+  auto-wins has no loser to strike, so it gets no beat and paints a compact
+  `AUTO WIN` badge with its `+N VP` award instead.
+- **Split/dissolve** — once the slash lands, the losing card splits into two
+  halves along the cut; they separate, both fade out and the loser is
+  destroyed, so the hit visibly takes the card off the board.
+- **Indication reveal** — the slot's face-off panel scales in to show the
+  contest: both sides' total strength (base + the +1 chronological bonus), a
+  divider, the winning side highlighted and a `+N VP` badge on the winner;
+  the reveal sting (`sfx-face-off-reveal`) fires when the first panel
+  reveals. Each pair's beat ends exactly as its panel reveals, so the panel
+  backdrop never covers the hit, and a fight plus its split/dissolve stays
+  inside the existing per-slot interval
+  (`RISING_END_ROUND_PAIR_BEAT_BUDGET`) — the sequence never grows to make
+  room for it. The final pair may also borrow the read hold before the VP
+  flight (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`), giving it a little
+  extra room.
+- **Flight** — once every slot has revealed and held, the winning cards clear
+  their indication overlays and a **copy** of each winner flies to its side's
+  VP counter, shrinking to nothing as it arrives (whoosh,
+  `sfx-float-in-whoosh`). The copy is disposable: a winner **stays in play**,
+  so its board card is never consumed by the flight and remains visible at
+  its slot afterwards.
+- **Settle** — the landing tick (`sfx-land-tick`) plays, the clock/VP pops
+  report the award and the new clock, and the flight copies are gone. Only
+  the cards the resolution genuinely removed (contested losers, and
+  dead-before-the-clock cards under the death-date clock) have left the
+  board; every surviving card — each face-off winner and each unopposed
+  auto-win — is still on it. The death-date clock advance and the sweep of
+  dead-before-the-clock cards commit with the resolution itself.
 
-With **reduced motion** enabled the resolution is instantaneous — cards snap
-or hide without travel — but every SFX beat (reveal, whoosh, tick) still
-plays, so the outcome is never lost. All presentation is fire-and-forget on
-`SoundManager`/`safePlaySound` paths and never mutates rules state, so
+With **reduced motion** enabled the resolution is instantaneous — no lunge,
+no slash stroke, no split travel and no dissolve tween: the winner does not
+move, each loser disappears immediately, and every beat collapses to the
+same tick. Every SFX beat (slash/impact, reveal, whoosh, tick) still plays
+in order, so the outcome is never lost. All presentation is fire-and-forget
+on `SoundManager`/`safePlaySound` paths and never mutates rules state, so
 undo/redo (`ResolveBoardCommand`) replays deterministically.
 - **Thumbnail** — `public/assets/games/the-rising/thumbnail.png` is an in-house
   placeholder.

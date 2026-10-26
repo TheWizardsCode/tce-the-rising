@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
 import {
   evaluateVpOutcome,
   resolveBoardFaceOffs,
+  type FillTriggeredResolution,
 } from '../../src/TheRisingRules';
 import {
   BOARD_SLOT_COUNT,
@@ -33,7 +34,35 @@ vi.mock('@ui', () => ({
 }));
 
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
-import { RISING_END_ROUND_RELEASE_OFFSET } from '../../src/scenes/TheRisingAnimator';
+import {
+  RISING_ATTACK_BEAT_DURATION,
+  RISING_END_ROUND_RELEASE_OFFSET,
+  RISING_END_ROUND_REVEAL_OFFSET,
+  RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+  RISING_SPLIT_AND_DISSOLVE_DURATION,
+  attackBeatOffset,
+  splitBeatOffset,
+} from '../../src/scenes/TheRisingAnimator';
+import {
+  RISING_ADVERSARY_BG,
+  RISING_BOARD_CARD_OFFSET,
+} from '../../src/scenes/TheRisingRenderer';
+
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+// This suite is the `latestDeath` regression gate: the shipped mechanic
+// defaults to `progressiveFaceOff`, so pin every controller-driven test here
+// to the legacy cadence it was written against (RISE-0MVM8CS9S004ADDS). The
+// progressive loop has its own dedicated suite.
+beforeEach(() => {
+  setProgressionMechanicOverride('latestDeath');
+});
+afterEach(() => {
+  resetProgressionMechanicOverride();
+});
 
 // Three real spirits, all in the Norman-Lordship chapter, in canonical deck
 // order so draws are deterministic.
@@ -228,7 +257,14 @@ describe('The Rising — confirmed board resolution honest check (AC3)', () => {
  * plus the gate surface (`isResolutionSequencePlaying`, undo/redo).
  */
 describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
-  /** A board one play away from full: slots 0–3 hold both sides, slot 4 stands open for the player. */
+  /**
+   * A board one play away from full: slots 0–3 hold both sides, slot 4 stands
+   * open for the player. The final hand card is `cathal-crobhdearg`
+   * (d. 1224), which is ordered-legal to the right of the Ruaidrí row and
+   * **contemporaneous** with Henry II — their adult windows overlap
+   * 1171–1189 — so the final play may contest the slot under the coexistence
+   * rule (RISE-0MVLFQGU7002K8KY).
+   */
   function boardAwaitingFinalPlay(): BoardSlot[] {
     const slots: BoardSlot[] = [];
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
@@ -291,7 +327,14 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         setState: vi.fn(),
         refreshAll: vi.fn(),
         refreshHud: vi.fn(),
-        getLayout: () => ({ drawDeck: { center: { x: 0, y: 0 } }, hand: { center: { x: 0, y: 0 } } }),
+        getLayout: () => ({
+          drawDeck: { center: { x: 0, y: 0 } },
+          discard: { center: { x: 0, y: 0 } },
+          adversaryDeck: { center: { x: 0, y: 0 } },
+          adversaryDiscard: { center: { x: 0, y: 0 } },
+          hand: { center: { x: 0, y: 0 } },
+          adversaryHand: { center: { x: 0, y: 0 } },
+        }),
         boardSlots: () => boardAwaitingFinalPlay().map(() => ({ x: 0, y: 0 })),
         handView: {
           setSelectionLift: vi.fn(),
@@ -300,7 +343,14 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
           getSprites: () => [],
         },
         findSpiritSprite: () => undefined,
+        findAdversarySprite: () => undefined,
+        showSpiritCardBack: vi.fn(),
+        showSpiritFace: vi.fn(),
         findBoardCard: () => undefined,
+        createVpFlightGhost: () => undefined,
+        // No tracked sprites in this harness: the detach seam reports the
+        // loser as already gone, so the pair keeps the panel-only presentation.
+        detachBoardCard: () => undefined,
         setBoardFaceOffMarker: vi.fn(),
         showFaceOffIndication: () => undefined,
         clearFaceOffIndications: vi.fn(),
@@ -313,6 +363,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
       animator: {
         reducedMotion: false,
         dealFromMarket: vi.fn(),
+        dealAdversaryCard: vi.fn(),
         placeOnBoard: vi.fn(),
         sweepCard: vi.fn(),
         rejectPlacement: vi.fn(),
@@ -322,6 +373,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         popClockAdvance: vi.fn(),
         popVp: vi.fn(),
         playGameResult: vi.fn(),
+        splitAndDissolveCard: vi.fn(),
       } as never,
       getState: () => current,
       setState: (next) => { current = next; },
@@ -355,7 +407,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC1/AC4 — the final play holds the adversary turn, input and undo/redo until the release beat', () => {
     const harness = makeHarness(sessionState({
-      hand: [LATEST],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -398,7 +450,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC2 — a match-ending resolution defers the game-over modal until the final beat', () => {
     const harness = makeHarness(sessionState({
-      hand: [LATEST],
+      hand: ['cathal-crobhdearg'],
       // Both decks out: the resolution is match-ending (`isConfirmedGameOver`).
       drawDeck: [],
       adversaryDeck: [],
@@ -504,7 +556,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 
   it('AC4 — a redo of the compound resolution re-arms the gate and replays deterministically', () => {
     const harness = makeHarness(sessionState({
-      hand: [LATEST],
+      hand: ['cathal-crobhdearg'],
       drawDeck: ['beded-the-stammerer'],
       adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
       adversaryHand: ['henry-ii', 'strongbow'],
@@ -530,5 +582,630 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
     // undo/redo re-enable works on a redo too (AC4/Q1A).
     expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
     expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── Attack beats (RISE-0MVFSARH7009U5P9, AC1/AC2/AC9/AC11) ─
+
+describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () => {
+  /** The five board-slot centres the fake renderer reports. */
+  const SLOT_CENTRES = Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => ({
+    x: 120 + slot * 240,
+    y: 300,
+  }));
+
+  /**
+   * The same shape as the scene-gating fixture, for the attack-beat harness:
+   * every slot is contested by a contemporaneous pair once the ordered-legal,
+   * contemporaneous `cathal-crobhdearg` fills slot 4
+   * (RISE-0MVLFQGU7002K8KY), so the resolution produces five face-offs.
+   */
+  function boardAwaitingAttack(): BoardSlot[] {
+    const slots: BoardSlot[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      slots.push({
+        player:
+          slot < BOARD_SLOT_COUNT - 1
+            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
+            : null,
+        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+      });
+    }
+    return slots;
+  }
+
+  interface AttackHarness {
+    controller: TheRisingTurnController;
+    /** Every scheduled beat with its offset, in registration order. */
+    beats: Array<{ offset: number; fn: () => void }>;
+    attackCard: ReturnType<typeof vi.fn>;
+    splitAndDissolveCard: ReturnType<typeof vi.fn>;
+    playFaceOffSfxSequence: ReturnType<typeof vi.fn>;
+    sweepCard: ReturnType<typeof vi.fn>;
+    /** The board sprite the renderer currently *tracks* for a side/slot. */
+    findBoardCard: (
+      side: 'player' | 'adversary',
+      slotIndex: number,
+    ) => AttackBoardSprite | undefined;
+    /** Detach a tracked board sprite (as the real renderer seam does). */
+    detachBoardCard: (
+      side: 'player' | 'adversary',
+      slotIndex: number,
+    ) => AttackBoardSprite | undefined;
+    /** The rules state the harness tracks — what the settled state looks like. */
+    current: RisingState;
+  }
+
+  /** The board sprite the fake renderer reports for a side/slot. */
+  interface AttackBoardSprite {
+    x: number;
+    y: number;
+    side: 'player' | 'adversary';
+    slotIndex: number;
+    /** Records the hide applied when the loser's split begins. */
+    setAlpha: ReturnType<typeof vi.fn>;
+    /** Records the destruction the caller performs at the end of a beat. */
+    destroy: ReturnType<typeof vi.fn>;
+  }
+
+  /**
+   * A turn-controller harness that captures every scheduled beat with its
+   * offset and returns a distinct board sprite per side/slot, so the attack
+   * and split/dissolve beats can be asserted exactly: one per contested slot,
+   * in slot order, at the composed offset, issued against the winner's sprite
+   * and the loser's detached container.
+   *
+   * The fake renderer models the real detach seam: every board sprite is
+   * tracked up front, `detachBoardCard` removes it from the tracked set (so a
+   * repaint's `clearBoard` would no longer see it), and `findBoardCard` only
+   * reports tracked sprites.
+   */
+  function makeAttackHarness(
+    state: RisingState,
+    options: { reducedMotion?: boolean } = {},
+  ): AttackHarness {
+    const beats: Array<{ offset: number; fn: () => void }> = [];
+    const attackCard = vi.fn();
+    const splitAndDissolveCard = vi.fn();
+    const sweepCard = vi.fn();
+    const playFaceOffSfxSequence = vi.fn();
+    // One stable sprite per side/slot so the scheduled attacker and the
+    // asserted lookup are the same object (identity check).
+    const sprites = new Map<string, AttackBoardSprite>();
+    const makeSprite = (
+      side: 'player' | 'adversary',
+      slotIndex: number,
+    ): AttackBoardSprite => ({
+      x: SLOT_CENTRES[slotIndex].x,
+      y:
+        SLOT_CENTRES[slotIndex].y +
+        (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+      side,
+      slotIndex,
+      setAlpha: vi.fn(),
+      destroy: vi.fn(),
+    });
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      for (const side of ['player', 'adversary'] as const) {
+        sprites.set(`${side}:${slot}`, makeSprite(side, slot));
+      }
+    }
+    const findBoardCard = (
+      side: 'player' | 'adversary',
+      slotIndex: number,
+    ): AttackBoardSprite | undefined => sprites.get(`${side}:${slotIndex}`);
+    const detachBoardCard = (
+      side: 'player' | 'adversary',
+      slotIndex: number,
+    ): AttackBoardSprite | undefined => {
+      const key = `${side}:${slotIndex}`;
+      const sprite = sprites.get(key);
+      if (sprite) sprites.delete(key);
+      return sprite;
+    };
+
+    let current = state;
+    const controller = new TheRisingTurnController({
+      scene: {
+        time: {
+          delayedCall: (offset: number, fn: () => void) => {
+            beats.push({ offset, fn });
+            return { remove: vi.fn() };
+          },
+        },
+        add: {
+          zone: () => ({
+            setInteractive: vi.fn().mockReturnThis(),
+            setRectangleDropZone: vi.fn().mockReturnThis(),
+            setName: vi.fn().mockReturnThis(),
+            on: vi.fn().mockReturnThis(),
+            destroy: vi.fn(),
+          }),
+        },
+      } as never,
+      renderer: {
+        setState: vi.fn(),
+        refreshAll: vi.fn(),
+        refreshHud: vi.fn(),
+        getLayout: () => ({
+          drawDeck: { center: { x: 0, y: 0 } },
+          discard: { center: { x: 0, y: 0 } },
+          adversaryDeck: { center: { x: 0, y: 0 } },
+          adversaryDiscard: { center: { x: 0, y: 0 } },
+          hand: { center: { x: 0, y: 0 } },
+          adversaryHand: { center: { x: 0, y: 0 } },
+        }),
+        boardSlots: () => SLOT_CENTRES,
+        handView: {
+          setSelectionLift: vi.fn(),
+          setSelected: vi.fn(),
+          getBasePosition: () => ({ x: 0, y: 0 }),
+          getSprites: () => [],
+        },
+        findSpiritSprite: () => undefined,
+        findBoardCard,
+        createVpFlightGhost: () => undefined,
+        detachBoardCard,
+        setBoardFaceOffMarker: vi.fn(),
+        showFaceOffIndication: () => undefined,
+        showAutoWinIndication: () => undefined,
+        clearFaceOffIndications: vi.fn(),
+        clockText: { x: 0, y: 0, text: '' },
+        playerVpText: { x: 0, y: 0, text: '' },
+        adversaryVpText: { x: 0, y: 0, text: '' },
+        setBoardSlotHighlights: vi.fn(),
+        clearBoardSlotHighlights: vi.fn(),
+      } as never,
+      animator: {
+        reducedMotion: options.reducedMotion ?? false,
+        dealFromMarket: vi.fn(),
+        placeOnBoard: vi.fn(),
+        sweepCard,
+        rejectPlacement: vi.fn(),
+        playFaceOffSfxSequence,
+        revealFaceOffIndication: vi.fn(),
+        flyToVpCounter: vi.fn(),
+        popClockAdvance: vi.fn(),
+        popVp: vi.fn(),
+        playGameResult: vi.fn(),
+        attackCard,
+        splitAndDissolveCard,
+      } as never,
+      getState: () => current,
+      setState: (next) => { current = next; },
+    });
+
+    return {
+      controller,
+      get current(): RisingState { return current; },
+      beats,
+      attackCard,
+      splitAndDissolveCard,
+      playFaceOffSfxSequence,
+      sweepCard,
+      findBoardCard,
+      detachBoardCard,
+    };
+  }
+
+  /** Fire the captured beats whose offset is an attack beat. */
+  function fireAttackBeats(harness: AttackHarness): void {
+    const resolution = harness.controller.lastResolution;
+    const slotIndexes = resolution
+      ? resolution.faceOffs.map((battle) => battle.slotIndex)
+      : [0];
+    const attackOffsets = new Set(slotIndexes.map((slotIndex) => attackBeatOffset(slotIndex)));
+    for (const beat of harness.beats) {
+      if (attackOffsets.has(beat.offset)) beat.fn();
+    }
+  }
+
+  it('AC1 — schedules one attack beat per contested slot, in slot order, ending at each slot reveal', () => {
+    const harness = makeAttackHarness(sessionState({
+      hand: ['cathal-crobhdearg'],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingAttack(),
+    }));
+    const selected = harness.controller.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    const placed = harness.controller.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(placed.legal).toBe(true);
+
+    const resolution = harness.controller.lastResolution!;
+    expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
+
+    // One beat per contested slot: the attack offsets appear exactly once each,
+    // in ascending slot order, and each beat ends when its slot reveals.
+    const orderedSlots = resolution.faceOffs
+      .map((battle) => battle.slotIndex)
+      .sort((a, b) => a - b);
+    const attackOffsets = harness.beats
+      .map((beat) => beat.offset)
+      .filter((offset) => orderedSlots.some((slotIndex) => offset === attackBeatOffset(slotIndex)));
+    expect(attackOffsets).toEqual(orderedSlots.map((slotIndex) => attackBeatOffset(slotIndex)));
+    for (const slotIndex of orderedSlots) {
+      expect(attackBeatOffset(slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(
+        RISING_END_ROUND_REVEAL_OFFSET +
+          slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+      );
+    }
+
+    // Firing the attack beats issues one attack per pair, in slot order,
+    // against the winner's board sprite and aimed at the loser's card centre.
+    fireAttackBeats(harness);
+    expect(harness.attackCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    const calls = harness.attackCard.mock.calls as unknown as Array<[
+      { attacker: { side: string; slotIndex: number }; target: { x: number; y: number } },
+    ]>;
+    calls.forEach(([options], index) => {
+      const slotIndex = orderedSlots[index];
+      const battle = resolution.faceOffs.find((b) => b.slotIndex === slotIndex)!;
+      expect(options.attacker).toBe(harness.findBoardCard(battle.winner, slotIndex));
+      const centre = SLOT_CENTRES[slotIndex];
+      expect(options.target).toEqual({
+        x: centre.x,
+        y:
+          centre.y +
+          (battle.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+      });
+    });
+  });
+
+  it('AC9 — an unopposed auto-win slot gets no attack beat (fill-triggered resolution)', () => {
+    const harness = makeAttackHarness(sessionState());
+    const before = sessionState();
+    // Slot 0 is contested; slot 1 is an unopposed player auto-win (no loser).
+    const fillResolution: FillTriggeredResolution = {
+      slots: [
+        {
+          slotIndex: 0, contested: true, void: false, winner: 'player', loser: 'adversary',
+          loserCardId: 'a0', playerTotal: 5, adversaryTotal: 3, tie: false,
+          playerVp: 2, adversaryVp: 0, winningDeathYear: 1200,
+        },
+        {
+          slotIndex: 1, contested: false, void: false, winner: 'player', loser: null,
+          loserCardId: null, playerTotal: null, adversaryTotal: null, tie: false,
+          playerVp: 3, adversaryVp: 0, winningDeathYear: 1210,
+        },
+      ],
+      playerVpGained: 5,
+      adversaryVpGained: 0,
+      winningDeathYears: [1200, 1210],
+      removedCardIds: ['a0'],
+      voidedSlots: [],
+      swept: { cards: [] },
+    };
+
+    harness.controller.applyBoardResolution(before, before, fillResolution);
+
+    // Only the contested slot schedules a beat — the auto-win keeps its badge
+    // and its VP fly-in, never a fight.
+    const attackOffsets = harness.beats
+      .map((beat) => beat.offset)
+      .filter((offset) => offset === attackBeatOffset(0));
+    expect(attackOffsets).toEqual([attackBeatOffset(0)]);
+    fireAttackBeats(harness);
+    expect(harness.attackCard).toHaveBeenCalledTimes(1);
+    const options = harness.attackCard.mock.calls[0][0] as {
+      attacker: { slotIndex: number };
+      target: { x: number; y: number };
+    };
+    expect(options.attacker.slotIndex).toBe(0);
+    // The loser in this contested pair is the adversary, which renders at
+    // the slot centre minus the board card offset (the player renders plus).
+    expect(options.target).toEqual({
+      x: SLOT_CENTRES[0].x,
+      y: SLOT_CENTRES[0].y - RISING_BOARD_CARD_OFFSET,
+    });
+  });
+
+  it('AC11 — under reduced motion the attack plays before the face-off reveal sequence', () => {
+    const harness = makeAttackHarness(sessionState({
+      hand: ['cathal-crobhdearg'],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingAttack(),
+    }), { reducedMotion: true });
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+
+    // Every beat collapses onto the resolution tick: one attack per contested
+    // slot fires synchronously and each attack call is ordered before the
+    // reveal SFX sequence.
+    expect(harness.attackCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    expect(harness.playFaceOffSfxSequence).toHaveBeenCalledTimes(1);
+    const attacks = harness.attackCard.mock.invocationCallOrder;
+    const reveal = harness.playFaceOffSfxSequence.mock.invocationCallOrder[0];
+    for (const order of attacks) {
+      expect(order).toBeLessThan(reveal);
+    }
+  });
+  // ── Loser survives the repaint, then splits and dissolves
+  //    (RISE-0MVFSAUCT004YMMO, AC3/AC4/AC6/AC8/AC10) ──────────
+  //
+  // The contested losing card is detached from the renderer's tracked board
+  // sprites before the resolution repaint, so it survives to its own pair's
+  // beat; the split/dissolve there is its death animation and replaces the
+  // immediate pre-sequence sweep. Clock-swept cards (no pair) keep today's
+  // immediate sweep.
+
+  /** A fill-triggered resolution whose only contested pair is slot 0. */
+  function contestedSlotZeroResolution(): FillTriggeredResolution {
+    return {
+      slots: [
+        {
+          slotIndex: 0, contested: true, void: false, winner: 'player', loser: 'adversary',
+          loserCardId: 'henry-ii', playerTotal: 5, adversaryTotal: 3, tie: false,
+          playerVp: 2, adversaryVp: 0, winningDeathYear: 1200,
+        },
+        {
+          slotIndex: 1, contested: false, void: false, winner: 'player', loser: null,
+          loserCardId: null, playerTotal: null, adversaryTotal: null, tie: false,
+          playerVp: 3, adversaryVp: 0, winningDeathYear: 1210,
+        },
+      ],
+      playerVpGained: 5,
+      adversaryVpGained: 0,
+      winningDeathYears: [1200, 1210],
+      removedCardIds: ['henry-ii'],
+      voidedSlots: [],
+      swept: { cards: [] },
+    };
+  }
+
+  it('AC4 — detaches each contested loser before the repaint and splits it at its own beat', () => {
+    const before = sessionState({ board: boardAwaitingAttack() });
+    const harness = makeAttackHarness(before);
+    // The losing adversary's tracked board sprite, as the repaint would have
+    // destroyed it before this change.
+    const loserSprite = harness.findBoardCard('adversary', 0)!;
+    expect(loserSprite).toBeDefined();
+
+    harness.controller.applyBoardResolution(before, before, contestedSlotZeroResolution());
+
+    // The loser was detached from the tracked set (so `clearBoard` skips it)…
+    expect(harness.findBoardCard('adversary', 0)).toBeUndefined();
+    // …and it was NOT swept at sequence start (its split is now its death).
+    expect(harness.sweepCard).not.toHaveBeenCalledWith(loserSprite);
+
+    // One split/dissolve beat is scheduled at the pair's split offset — after
+    // its slash, before that slot's panel reveal.
+    const splitBeats = harness.beats.filter((beat) => beat.offset === splitBeatOffset(0));
+    expect(splitBeats).toHaveLength(1);
+    expect(splitBeatOffset(0)).toBeGreaterThan(attackBeatOffset(0));
+    expect(splitBeatOffset(0) + RISING_SPLIT_AND_DISSOLVE_DURATION).toBeLessThanOrEqual(
+      RISING_END_ROUND_REVEAL_OFFSET,
+    );
+
+    // Firing the beat splits the very sprite that survived the repaint, at
+    // the loser's own card centre, carrying its label and palette.
+    expect(harness.splitAndDissolveCard).not.toHaveBeenCalled();
+    splitBeats[0].fn();
+    expect(harness.splitAndDissolveCard).toHaveBeenCalledTimes(1);
+    const split = harness.splitAndDissolveCard.mock.calls[0][0] as {
+      target: unknown;
+      centre: { x: number; y: number };
+      label: string;
+      halfColour: number;
+    };
+    expect(split.target).toBe(loserSprite);
+    expect(split.centre).toEqual({
+      x: SLOT_CENTRES[0].x,
+      y: SLOT_CENTRES[0].y - RISING_BOARD_CARD_OFFSET,
+    });
+    expect(split.label).toContain('Henry II');
+    expect(split.halfColour).toBe(RISING_ADVERSARY_BG);
+
+    // The pair's attack beat still fires against the winner before the split.
+    const attackBeats = harness.beats.filter(
+      (beat) => beat.offset === attackBeatOffset(0),
+    );
+    expect(attackBeats).toHaveLength(1);
+    attackBeats[0].fn();
+    expect(harness.attackCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC4 — a loser with no tracked sprite degrades to the panel-only presentation and never throws', () => {
+    const before = sessionState({ board: boardAwaitingAttack() });
+    const harness = makeAttackHarness(before);
+    // The loser's sprite is already gone (graceful degradation).
+    harness.detachBoardCard('adversary', 0);
+
+    expect(() =>
+      harness.controller.applyBoardResolution(before, before, contestedSlotZeroResolution()),
+    ).not.toThrow();
+
+    // No split is scheduled for the missing loser…
+    expect(harness.splitAndDissolveCard).not.toHaveBeenCalled();
+    expect(harness.beats.some((beat) => beat.offset === splitBeatOffset(0))).toBe(false);
+    // …and the pair's attack still plays (today's indication-only outcome).
+    const attackBeats = harness.beats.filter(
+      (beat) => beat.offset === attackBeatOffset(0),
+    );
+    expect(attackBeats).toHaveLength(1);
+    attackBeats[0].fn();
+    expect(harness.attackCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC10 — a clock-swept card (no pair) keeps the immediate sweep and is never split', () => {
+    // Slot 2 holds a unique adversary ('strongbow') that the death-date clock
+    // sweeps; it is not part of any contested pair.
+    const board = boardAwaitingAttack();
+    board[2] = {
+      player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 },
+      adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+    };
+    const before = sessionState({ board });
+    const after: RisingState = {
+      ...before,
+      board: before.board.map((slot, index) =>
+        index === 2 ? { ...slot, adversary: null } : slot,
+      ),
+    };
+    const harness = makeAttackHarness(before);
+    const sweptSprite = harness.findBoardCard('adversary', 2)!;
+
+    harness.controller.applyBoardResolution(before, after, contestedSlotZeroResolution());
+
+    // The clock-swept card is swept immediately, exactly as today…
+    expect(harness.sweepCard).toHaveBeenCalledWith(sweptSprite);
+    // …it is not detached, and no split beat is scheduled for its slot.
+    expect(harness.detachBoardCard('adversary', 2)).toBeDefined();
+    expect(harness.beats.some((beat) => beat.offset === splitBeatOffset(2))).toBe(false);
+    expect(harness.splitAndDissolveCard).not.toHaveBeenCalled();
+  });
+
+  it('AC8 — under reduced motion the loser is split (and destroyed) on the resolution tick, with no scheduled beat', () => {
+    const before = sessionState({ board: boardAwaitingAttack() });
+    const harness = makeAttackHarness(before, { reducedMotion: true });
+
+    harness.controller.applyBoardResolution(before, before, contestedSlotZeroResolution());
+
+    // Every beat collapses onto the resolution tick: the loser's split is
+    // applied synchronously (the animator snaps it hidden and destroyed under
+    // reduced motion — AC8) and nothing is scheduled.
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.splitAndDissolveCard).toHaveBeenCalledTimes(1);
+    expect(harness.findBoardCard('adversary', 0)).toBeUndefined();
+  });
+
+  it('AC6 — presentation only: the settled state is applied verbatim and the rules input is untouched', () => {
+    const before = sessionState({ board: boardAwaitingAttack() });
+    const beforeSnapshot = structuredClone(before);
+    const after: RisingState = {
+      ...before,
+      playerVp: before.playerVp + 5,
+      clock: 1210,
+      phase: 'idle',
+      board: before.board.map((slot) => ({ ...slot })),
+    };
+    const harness = makeAttackHarness(before);
+
+    harness.controller.applyBoardResolution(before, after, contestedSlotZeroResolution());
+
+    // The settled VP, clock, board, hands and end state are exactly the state
+    // the rules layer produced — the fight beats only animate it.
+    expect(harness.current).toBe(after);
+    expect(harness.current.playerVp).toBe(before.playerVp + 5);
+    expect(harness.current.clock).toBe(1210);
+    expect(harness.current.board).toEqual(after.board);
+    expect(harness.current.hand).toEqual(before.hand);
+    expect(harness.current.gameOver).toBe(before.gameOver);
+    // The rules input was never mutated by the presentation.
+    expect(before).toEqual(beforeSnapshot);
+  });
+
+  it('a redo mid-sequence neither double-sweeps nor leaks the deferred loser', () => {
+    const before = sessionState({ board: boardAwaitingAttack() });
+    const harness = makeAttackHarness(before);
+
+    harness.controller.applyBoardResolution(before, before, contestedSlotZeroResolution());
+    // A second resolution while the gate is held settles the visuals only.
+    harness.controller.applyBoardResolution(before, before, contestedSlotZeroResolution());
+
+    // The loser was captured once, so exactly one split beat exists and no
+    // extra split was issued by the second commit.
+    const splitBeats = harness.beats.filter((beat) => beat.offset === splitBeatOffset(0));
+    expect(splitBeats).toHaveLength(1);
+    expect(harness.splitAndDissolveCard).not.toHaveBeenCalled();
+    expect(harness.sweepCard).not.toHaveBeenCalled();
+
+    // Firing the beat splits the loser exactly once.
+    splitBeats[0].fn();
+    expect(harness.splitAndDissolveCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC7 — the fight beats never release the gate: only the release beat does', () => {
+    const harness = makeAttackHarness(sessionState({
+      hand: ['cathal-crobhdearg'],
+      drawDeck: ['beded-the-stammerer'],
+      adversaryDeck: ['robert-fitzstephen', 'henry-ii'],
+      adversaryHand: ['henry-ii', 'strongbow'],
+      board: boardAwaitingAttack(),
+    }));
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(BOARD_SLOT_COUNT - 1);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    // The gated release is the derived final beat, and every fight beat (the
+    // pair's attack and its split/dissolve) lands strictly inside the window
+    // before it (AC7 — no test-side hardcoded timing).
+    const offsets = harness.beats.map((beat) => beat.offset);
+    expect(offsets).toContain(RISING_END_ROUND_RELEASE_OFFSET);
+    expect(Math.max(...offsets)).toBe(RISING_END_ROUND_RELEASE_OFFSET);
+    const resolution = harness.controller.lastResolution!;
+    expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
+    for (const battle of resolution.faceOffs) {
+      expect(attackBeatOffset(battle.slotIndex)).toBeLessThan(
+        RISING_END_ROUND_RELEASE_OFFSET,
+      );
+      expect(
+        splitBeatOffset(battle.slotIndex) + RISING_SPLIT_AND_DISSOLVE_DURATION,
+      ).toBeLessThanOrEqual(RISING_END_ROUND_RELEASE_OFFSET);
+    }
+
+    // Playing the whole fight (every non-release beat, in offset order) still
+    // leaves the round held: the fight never releases the continuation.
+    for (const beat of [...harness.beats].sort((a, b) => a.offset - b.offset)) {
+      if (beat.offset === RISING_END_ROUND_RELEASE_OFFSET) continue;
+      beat.fn();
+    }
+    expect(harness.attackCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    expect(harness.splitAndDissolveCard).toHaveBeenCalledTimes(BOARD_SLOT_COUNT);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    // Only the release beat at the derived offset settles the round.
+    const releaseBeats = harness.beats.filter(
+      (beat) => beat.offset === RISING_END_ROUND_RELEASE_OFFSET,
+    );
+    expect(releaseBeats).toHaveLength(1);
+    releaseBeats[0].fn();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('AC8/AC6 — reduced motion settles the identical end state as full motion', () => {
+    const before = sessionState({ board: boardAwaitingAttack() });
+    const after: RisingState = {
+      ...before,
+      playerVp: before.playerVp + 5,
+      clock: 1210,
+      phase: 'idle',
+      board: before.board.map((slot) => ({ ...slot })),
+    };
+    const fullMotion = makeAttackHarness(before);
+    const reduced = makeAttackHarness(before, { reducedMotion: true });
+
+    fullMotion.controller.applyBoardResolution(
+      before,
+      after,
+      contestedSlotZeroResolution(),
+    );
+    for (const beat of [...fullMotion.beats].sort((a, b) => a.offset - b.offset)) {
+      beat.fn();
+    }
+
+    reduced.controller.applyBoardResolution(
+      before,
+      after,
+      contestedSlotZeroResolution(),
+    );
+
+    // Both presentations settle exactly the same rules state: the fight beats
+    // animate it and never mutate it, and reduced motion only removes travel
+    // (AC6/AC8).
+    expect(fullMotion.current).toBe(after);
+    expect(reduced.current).toBe(after);
+    expect(reduced.current).toEqual(fullMotion.current);
+    expect(reduced.current.playerVp).toBe(before.playerVp + 5);
+    expect(reduced.current.clock).toBe(1210);
+    expect(reduced.current.board).toEqual(after.board);
+    // The fight still plays in both modes — reduced motion collapses the
+    // beats onto the resolution tick instead of scheduling them.
+    expect(reduced.attackCard).toHaveBeenCalledTimes(1);
+    expect(reduced.splitAndDissolveCard).toHaveBeenCalledTimes(1);
+    expect(reduced.beats).toHaveLength(0);
   });
 });

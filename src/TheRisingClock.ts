@@ -6,8 +6,12 @@
  * {@link RISING_FINAL_YEAR} (1916).
  *
  * **Confirmed death-date clock (RISE-0MV9MDSIY005AE92).** After a board
- * resolves, the clock is set to the **latest winning-card death date**, never
- * decreasing (monotonic — {@link advanceClockToLatestWinning}), every board
+ * resolves, the clock advances towards the **latest winning-card death date**,
+ * never decreasing (monotonic), by **at most
+ * {@link CONFIRMED_CLOCK_MAX_STEP_YEARS} years per board** and **clamped at
+ * {@link RISING_FINAL_YEAR}** — so the stored clock is never recorded after
+ * 1916 ({@link advanceClockToLatestWinning}, retuned by
+ * RISE-0MVKU0ULC004MH6X). Every board
  * card whose death date is **strictly earlier** than the clock is swept away
  * (a card at the clock's year stays — {@link sweepBoardByClock}), the match
  * ends once the clock reaches 1916 after a board resolves or a draw deck runs
@@ -174,19 +178,46 @@ export function turnsUntilClockExpiry(state: RisingState, options: ClockOptions 
 export const CONFIRMED_CLOCK_START_YEAR = RISING_START_YEAR;
 
 /**
- * Advance the confirmed clock to the **latest winning-card death date**,
- * monotonically (never decreases) — AC1.
+ * The maximum number of years the confirmed clock advances per resolved board
+ * (RISE-0MVKU0ULC004MH6X, RISE-0MVJZB2HT00239HH lever (a)).
  *
- * `next = max(currentClock, latest of winningDeathYears)`: losing cards' and
- * older boards' death dates can never move the clock backwards. When nothing
- * was won the clock is unchanged.
+ * **Why 300?** It is ≈40% of the 747-year span ({@link RISING_CLOCK_SPAN_YEARS}),
+ * so reaching {@link RISING_FINAL_YEAR} (1916) takes a structural minimum of
+ * **three boards** — single-board matches are eliminated by construction rather
+ * than by luck. It binds on the 48% of measured board resolutions that advance
+ * more than 300 years (1,009/2,103 in the 1,000-seed cadence sweep) while
+ * leaving the median advance (139 years) untouched. A larger cap (e.g. 600) was
+ * rejected: it would leave two-board matches possible and bind on almost the
+ * same number of resolutions without guaranteeing the cadence target.
+ *
+ * Retuning the cap is a one-constant change; the rule shape is unchanged.
+ */
+export const CONFIRMED_CLOCK_MAX_STEP_YEARS = 300;
+
+/**
+ * Advance the confirmed clock towards the **latest winning-card death date**,
+ * monotonically (never decreases), by at most
+ * {@link CONFIRMED_CLOCK_MAX_STEP_YEARS} years per call, and **clamped at
+ * {@link RISING_FINAL_YEAR}** — AC1.
+ *
+ * `next = min(max(currentClock, latest of winningDeathYears),
+ * currentClock + CONFIRMED_CLOCK_MAX_STEP_YEARS, RISING_FINAL_YEAR)`: losing
+ * cards' and older boards' death dates can never move the clock backwards, a
+ * large leap is capped at one step, and the stored clock is never recorded
+ * after 1916. When nothing was won the clock is unchanged (the cap and clamp
+ * never engage).
  */
 export function advanceClockToLatestWinning(
   currentClock: number,
   winningDeathYears: readonly number[],
 ): number {
-  const latest = winningDeathYears.length > 0 ? Math.max(...winningDeathYears) : currentClock;
-  return Math.max(currentClock, latest);
+  if (winningDeathYears.length === 0) {
+    return currentClock;
+  }
+  const latest = Math.max(...winningDeathYears);
+  const advanced = Math.max(currentClock, latest);
+  const capped = Math.min(advanced, currentClock + CONFIRMED_CLOCK_MAX_STEP_YEARS);
+  return Math.min(capped, RISING_FINAL_YEAR);
 }
 
 /**

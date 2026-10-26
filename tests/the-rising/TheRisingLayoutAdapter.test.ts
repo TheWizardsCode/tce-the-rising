@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
   THE_RISING_LAYOUT,
   THE_RISING_VIEWPORT,
+  boardSlotCentres,
   createTheRisingLayout,
   parseTheRisingLayout,
   resolveAdversaryHandAnchor,
@@ -21,11 +22,40 @@ import {
   resolveHandAnchor,
   resolveDrawDeckAnchor,
   resolveAdversaryDeckAnchor,
+  resolveDiscardAnchor,
+  resolveAdversaryDiscardAnchor,
   resolveAnchor,
   resolveZoneBounds,
 } from '../../src/scenes/TheRisingLayoutAdapter';
+import {
+  CARD_BOARD_STACK_OFFSET_RATIO,
+  CARD_FACE_HEIGHT,
+  CARD_FACE_WIDTH,
+} from '../../src/scenes/TheRisingCardFace';
 
 const VIEWPORT = { width: 1280, height: 720 };
+
+/** The rendered card width (`CARD_FACE_WIDTH` / `RISING_CARD_W`). */
+const CARD_WIDTH = CARD_FACE_WIDTH;
+/** The rendered card height (`CARD_FACE_HEIGHT` / `RISING_CARD_H`). */
+const CARD_HEIGHT = CARD_FACE_HEIGHT;
+/** Horizontal gap between cards (`RISING_CARD_GAP` in the renderer). */
+const CARD_GAP = 10;
+/** Hand-row card spacing (`RISING_CARD_W + RISING_CARD_GAP`). */
+const HAND_STEP = CARD_WIDTH + CARD_GAP;
+/** Half the vertical span of a board slot's two stacked cards. */
+const BOARD_STACK_HALF = CARD_HEIGHT / 2 + CARD_HEIGHT * CARD_BOARD_STACK_OFFSET_RATIO;
+const SLOT_COUNT = 5;
+
+/** The right edge of an optional-field rectangle. */
+function rectRight(rect: { x?: number; width?: number }): number {
+  return (rect.x ?? 0) + (rect.width ?? 0);
+}
+
+/** The bottom edge of an optional-field rectangle. */
+function rectBottom(rect: { y?: number; height?: number }): number {
+  return (rect.y ?? 0) + (rect.height ?? 0);
+}
 
 describe('TheRisingLayoutAdapter', () => {
   it('parses the shipped layout document', () => {
@@ -37,6 +67,10 @@ describe('TheRisingLayoutAdapter', () => {
     expect(zoneNames).toContain('adversaryHand');
     expect(zoneNames).toContain('adversaryDeck');
     expect(zoneNames).toContain('hand');
+    // The discard slice (RISE-0MVLJDY46000S9I7 AC1): both per-side discard
+    // piles ship as first-class zones.
+    expect(zoneNames).toContain('discard');
+    expect(zoneNames).toContain('adversaryDiscard');
     // Retired zones never ship (AC4): no conversation overlay, no
     // timeline/adversary-row bands, no separate memory/insight anchors.
     expect(zoneNames).not.toContain('conversationOverlay');
@@ -91,11 +125,135 @@ describe('TheRisingLayoutAdapter', () => {
     }
   });
 
-  it('resolves both draw-deck piles', () => {
+  it('resolves both draw-deck piles into one left-hand column, player below adversary', () => {
     const player = resolveDrawDeckAnchor('center', VIEWPORT);
     const adversary = resolveAdversaryDeckAnchor('center', VIEWPORT);
     expect(player.x).toBeGreaterThan(0);
-    expect(adversary.x).toBeGreaterThan(player.x);
+    // The two piles share the deck column ...
+    expect(Math.abs(adversary.x - player.x)).toBeLessThanOrEqual(2);
+    // ... with the adversary pile at the top and the player pile at the bottom.
+    expect(player.y).toBeGreaterThan(adversary.y);
+  });
+
+  it('places the player draw deck in the bottom-left corner, level with the lowered player hand', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+
+    // The deck has left the timeline row and sits in the bottom-left corner.
+    expect(layout.drawDeck.center.x).toBeLessThan(0.15 * VIEWPORT.width);
+    expect(layout.drawDeck.center.x).toBeGreaterThan(0);
+    expect(layout.drawDeck.center.y).toBeGreaterThan(0.75 * VIEWPORT.height);
+    expect(layout.drawDeck.center.y).toBeLessThan(VIEWPORT.height);
+
+    // The player hand sits at the deck's height; its horizontal centre is
+    // unchanged.
+    expect(Math.abs(layout.hand.center.y - layout.drawDeck.center.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(layout.hand.center.x - VIEWPORT.width / 2)).toBeLessThanOrEqual(2);
+  });
+
+  it('adds a second adversary deck in the player deck column, level with the adversary hand', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+
+    // Same column as the player deck (a shared left-hand deck column).
+    expect(Math.abs(layout.adversaryDeck.center.x - layout.drawDeck.center.x)).toBeLessThanOrEqual(2);
+    // Vertically level with the adversary hand's centre line.
+    expect(Math.abs(layout.adversaryDeck.center.y - layout.adversaryHand.center.y)).toBeLessThanOrEqual(2);
+    // ... which stays at the top of the board, clear of the HUD band.
+    expect(layout.adversaryDeck.center.y).toBeLessThan(layout.board.center.y);
+  });
+
+  it('centres the timeline row equidistant between the two hand centre lines', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const midpoint = (layout.adversaryHand.center.y + layout.hand.center.y) / 2;
+
+    expect(Math.abs(layout.board.center.y - midpoint)).toBeLessThanOrEqual(1);
+    // The shared board really is between the hands.
+    expect(layout.board.center.y).toBeGreaterThan(layout.adversaryHand.center.y);
+    expect(layout.board.center.y).toBeLessThan(layout.hand.center.y);
+  });
+
+  it('keeps the deck column clear of the timeline row', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+    expect(slots).toHaveLength(SLOT_COUNT);
+
+    const slot0LeftEdge = slots[0].x - CARD_WIDTH / 2;
+    expect(layout.drawDeck.center.x + CARD_WIDTH / 2 + 8).toBeLessThan(slot0LeftEdge);
+    // The board row stays inside its own band, right of the deck column.
+    expect(slot0LeftEdge).toBeGreaterThanOrEqual(layout.board.bounds.x ?? 0);
+  });
+
+  it('removes the four band-caption anchor entries from the layout document', () => {
+    // AC4: the "Draw Deck", "Adversary Hand", "Shared Board" and "Your Hand"
+    // captions are gone, so their layout anchors go with them.
+    for (const zone of ['adversaryHand', 'board', 'drawDeck', 'hand']) {
+      expect(THE_RISING_LAYOUT.zones[zone]?.anchors?.label).toBeUndefined();
+    }
+  });
+
+  it('seats five enlarged slots with an even gap inside the board band', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+
+    for (let slot = 1; slot < slots.length; slot += 1) {
+      expect(slots[slot].x).toBeGreaterThan(slots[slot - 1].x);
+      const edgeGap = slots[slot].x - slots[slot - 1].x - CARD_WIDTH;
+      expect(edgeGap).toBeGreaterThanOrEqual(CARD_GAP - 2);
+      expect(edgeGap).toBeLessThanOrEqual(CARD_GAP + 4);
+      // No overlap between adjacent slot rectangles.
+      expect(slots[slot].x - CARD_WIDTH / 2).toBeGreaterThan(slots[slot - 1].x + CARD_WIDTH / 2);
+    }
+
+    const rowLeft = slots[0].x - CARD_WIDTH / 2;
+    const rowRight = slots[slots.length - 1].x + CARD_WIDTH / 2;
+    expect(rowLeft).toBeGreaterThanOrEqual(layout.board.bounds.x ?? 0);
+    expect(rowRight).toBeLessThanOrEqual(rectRight(layout.board.bounds));
+
+    // The row really uses the wide board band: five enlarged slots span more
+    // than the retired 540 px envelope (AC4).
+    expect(rowRight - rowLeft).toBeGreaterThanOrEqual(600);
+    // ... and starts clear of the player's draw-deck pile.
+    expect(rowLeft).toBeGreaterThanOrEqual(layout.drawDeck.center.x + CARD_WIDTH / 2 + 8);
+  });
+
+  it('gives both hand rows the full band width and centres them on the viewport', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const idealCapRow = (SLOT_COUNT - 1) * HAND_STEP + CARD_WIDTH;
+
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      expect(band.bounds.x).toBe(0);
+      expect(band.bounds.width).toBeCloseTo(VIEWPORT.width, 5);
+      expect(Math.abs(band.center.x - VIEWPORT.width / 2)).toBeLessThanOrEqual(2);
+      // A full five-card hand never compresses against the wider band.
+      expect(band.maxWidth).toBeGreaterThanOrEqual(idealCapRow);
+    }
+  });
+
+  it('collapses an empty slot count to a single centre-half position', () => {
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const [only] = boardSlotCentres(layout.board, 0);
+    expect(only.x).toBeCloseTo((layout.board.left.x + layout.board.right.x) / 2, 5);
+    expect(only.y).toBe(layout.board.center.y);
+  });
+
+  it('keeps the same relative arrangement on a custom viewport', () => {
+    const wide = { width: 1920, height: 1080 };
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
+    const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+
+    // The deck/hand/adversary-deck arrangement is viewport-relative, not
+    // fixed pixels: the deck stays in the bottom-left corner and the two
+    // hands keep their relative vertical order at any size.
+    expect(layout.drawDeck.center.x).toBeLessThan(0.15 * wide.width);
+    expect(layout.drawDeck.center.y).toBeGreaterThan(0.75 * wide.height);
+    expect(Math.abs(layout.hand.center.y - layout.drawDeck.center.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(layout.adversaryDeck.center.x - layout.drawDeck.center.x)).toBeLessThanOrEqual(2);
+    expect(slots[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(layout.board.bounds.x);
+    expect(slots[slots.length - 1].x + CARD_WIDTH / 2).toBeLessThanOrEqual(
+      rectRight(layout.board.bounds),
+    );
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      expect(Math.abs(band.center.x - wide.width / 2)).toBeLessThanOrEqual(2);
+    }
   });
 
   it('falls back to a viewport-relative point for an unknown zone', () => {
@@ -129,7 +287,7 @@ describe('TheRisingLayoutAdapter', () => {
     }
 
     // Vertical order: HUD, then the adversary hand, then the shared board, then
-    // the player hand (with the draw deck beside it at the bottom).
+    // the player hand (with the player deck in the bottom-left corner).
     expect(layout.adversaryHand.center.y).toBeLessThan(layout.board.center.y);
     expect(layout.board.center.y).toBeLessThan(layout.hand.center.y);
     expect(layout.hand.center.y).toBeLessThan(VIEWPORT.height);
@@ -145,5 +303,193 @@ describe('TheRisingLayoutAdapter', () => {
     expect(layout.board.left.x).toBeLessThan(layout.board.right.x);
     // The shipped canonical viewport is exported unchanged for callers.
     expect(THE_RISING_VIEWPORT).toEqual({ width: 1280, height: 720 });
+  });
+});
+
+describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+  const hudBottom = rectBottom(resolveZoneBounds('hud', VIEWPORT));
+
+  /** The vertical extent of each card row, from the resolved anchors. */
+  function cardRows(): ReadonlyArray<{ name: string; top: number; bottom: number }> {
+    return [
+      {
+        name: 'adversary hand',
+        top: layout.adversaryHand.center.y - CARD_HEIGHT / 2,
+        bottom: layout.adversaryHand.center.y + CARD_HEIGHT / 2,
+      },
+      {
+        name: 'shared board',
+        top: layout.board.center.y - BOARD_STACK_HALF,
+        bottom: layout.board.center.y + BOARD_STACK_HALF,
+      },
+      {
+        name: 'player hand',
+        top: layout.hand.center.y - CARD_HEIGHT / 2,
+        bottom: layout.hand.center.y + CARD_HEIGHT / 2,
+      },
+    ];
+  }
+
+  it('fits the rows below a re-derived 7% HUD band whose text does not move', () => {
+    // The HUD band shrank so the enlarged rows fit; the HUD anchors (and so
+    // every HUD text item) stay on their original 5% centre line.
+    expect(hudBottom).toBeCloseTo(0.07 * VIEWPORT.height, 6);
+    expect(layout.hud.playerVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
+    expect(layout.hud.clock.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
+    expect(layout.hud.adversaryVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
+  });
+
+  it('seats all three card rows between the HUD band and the viewport bottom', () => {
+    for (const row of cardRows()) {
+      expect(row.top, `${row.name} top clears the HUD`).toBeGreaterThanOrEqual(hudBottom);
+      expect(row.bottom, `${row.name} bottom stays on screen`).toBeLessThanOrEqual(
+        VIEWPORT.height,
+      );
+    }
+
+    // The board row is exactly two card heights tall: both cards of a slot are
+    // fully visible and exactly touching, so no vertical space is spent on a
+    // gap inside the stack (the tightest stack that hides no content).
+    const boardRow = cardRows()[1];
+    expect(boardRow.bottom - boardRow.top).toBeCloseTo(2 * CARD_HEIGHT, 6);
+  });
+
+  it('leaves a clear vertical gap between adjacent card rows', () => {
+    const rows = cardRows();
+    for (let index = 1; index < rows.length; index += 1) {
+      const gap = rows[index].top - rows[index - 1].bottom;
+      expect(gap, `${rows[index - 1].name} → ${rows[index].name} gap`).toBeGreaterThanOrEqual(4);
+      expect(gap, `${rows[index - 1].name} → ${rows[index].name} gap`).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it('keeps the draw-deck pile clear of the HUD and inside its band', () => {
+    expect(layout.drawDeck.center.y - CARD_HEIGHT / 2).toBeGreaterThanOrEqual(hudBottom);
+    expect(layout.drawDeck.center.y + CARD_HEIGHT / 2).toBeLessThanOrEqual(VIEWPORT.height);
+    expect(layout.drawDeck.center.x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(
+      layout.drawDeck.bounds.x,
+    );
+    expect(layout.drawDeck.center.x + CARD_WIDTH / 2).toBeLessThanOrEqual(
+      rectRight(layout.drawDeck.bounds),
+    );
+  });
+
+  it('keeps the adversary-deck band large enough for an enlarged card clear of the HUD', () => {
+    const { center, bounds } = layout.adversaryDeck;
+    expect(center.y - CARD_HEIGHT / 2).toBeGreaterThanOrEqual(hudBottom);
+    expect(center.y + CARD_HEIGHT / 2).toBeLessThanOrEqual(VIEWPORT.height);
+    expect(center.x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(bounds.x);
+    expect(center.x + CARD_WIDTH / 2).toBeLessThanOrEqual(rectRight(bounds));
+    expect(center.y - CARD_HEIGHT / 2).toBeGreaterThanOrEqual(bounds.y);
+    expect(center.y + CARD_HEIGHT / 2).toBeLessThanOrEqual(rectBottom(bounds));
+  });
+
+  it('keeps a full five-card hand row inside the viewport', () => {
+    const rowWidth = (SLOT_COUNT - 1) * HAND_STEP + CARD_WIDTH;
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      expect(band.center.x - rowWidth / 2).toBeGreaterThanOrEqual(0);
+      expect(band.center.x + rowWidth / 2).toBeLessThanOrEqual(VIEWPORT.width);
+    }
+  });
+});
+
+// ── Discard piles (RISE-0MVLJDY46000S9I7 AC1) ─────────────────
+//
+// The discard slice adds a face-up discard pile per side: `discard` beside the
+// player draw deck and `adversaryDiscard` beside the adversary draw deck. Both
+// must be required zones in the shipped document, resolve from the document's
+// anchors (never hard-coded pixels) and degrade to a viewport-relative anchor
+// when a zone is missing.
+
+describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+
+  it('lists both discard zones as required zones in the shipped document', () => {
+    expect(THE_RISING_LAYOUT.requiredZones).toContain('discard');
+    expect(THE_RISING_LAYOUT.requiredZones).toContain('adversaryDiscard');
+  });
+
+  it('positions both discard piles from the layout document beside their draw decks', () => {
+    const playerDiscard = resolveDiscardAnchor('center', VIEWPORT);
+    const adversaryDiscard = resolveAdversaryDiscardAnchor('center', VIEWPORT);
+
+    // Each pile sits to the right of its own draw deck, in the same row: the
+    // player pair at the bottom edge, the adversary pair at the top. The
+    // 0.17 column clears the widened hand row's first card (RISE-0MVHAIMRX009TANS
+    // widened the 96:130 face into the 132×163 format).
+    expect(playerDiscard).toEqual({ x: 0.17 * VIEWPORT.width, y: 0.88 * VIEWPORT.height });
+    expect(adversaryDiscard).toEqual({
+      x: 0.17 * VIEWPORT.width,
+      y: 0.1861 * VIEWPORT.height,
+    });
+
+    // Each pile sits to the right of its own draw deck, in the same row: the
+    // player pair at the bottom edge, the adversary pair at the top.
+    expect(playerDiscard.x).toBeGreaterThan(layout.drawDeck.center.x);
+    expect(playerDiscard.y).toBeCloseTo(layout.drawDeck.center.y, 5);
+    expect(adversaryDiscard.x).toBeGreaterThan(layout.adversaryDeck.center.x);
+    expect(adversaryDiscard.y).toBeCloseTo(layout.adversaryDeck.center.y, 5);
+  });
+
+  it('composes the discard piles into the resolved layout', () => {
+    expect(layout.discard.center).toEqual(resolveDiscardAnchor('center', VIEWPORT));
+    expect(layout.discard.bounds.width).toBeGreaterThan(0);
+    expect(layout.adversaryDiscard.center).toEqual(
+      resolveAdversaryDiscardAnchor('center', VIEWPORT),
+    );
+    expect(layout.adversaryDiscard.bounds.width).toBeGreaterThan(0);
+
+    // The discard piles never collide with a draw deck (the two are drawn as
+    // separate, readable piles, not stacked on top of each other).
+    expect(layout.discard.center.x - CARD_WIDTH / 2).toBeGreaterThan(
+      layout.drawDeck.center.x + CARD_WIDTH / 2,
+    );
+    expect(layout.adversaryDiscard.center.x - CARD_WIDTH / 2).toBeGreaterThan(
+      layout.adversaryDeck.center.x + CARD_WIDTH / 2,
+    );
+  });
+
+  it('scales both discard piles with the viewport (no hard-coded pixels)', () => {
+    const wide = { width: 1920, height: 1080 };
+    const wideLayout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
+    expect(wideLayout.discard.center).toEqual({
+      x: 0.17 * wide.width,
+      y: 0.88 * wide.height,
+    });
+    expect(wideLayout.adversaryDiscard.center).toEqual({
+      x: 0.17 * wide.width,
+      y: 0.1861 * wide.height,
+    });
+  });
+
+  it('falls back to a viewport-relative anchor when a discard zone is missing', () => {
+    // A document that predates the discard zones still resolves both piles:
+    // the adapter's fallback anchors keep the piles beside their draw decks.
+    const zones: Record<string, (typeof THE_RISING_LAYOUT.zones)[string]> = {
+      ...THE_RISING_LAYOUT.zones,
+    };
+    delete zones.discard;
+    delete zones.adversaryDiscard;
+    const stripped = { ...THE_RISING_LAYOUT, zones, requiredZones: [] };
+
+    const player = resolveAnchor('discard', 'center', VIEWPORT, stripped);
+    const adversary = resolveAnchor('adversaryDiscard', 'center', VIEWPORT, stripped);
+    expect(player).toEqual({
+      x: 0.17 * VIEWPORT.width,
+      y: 0.88 * VIEWPORT.height,
+    });
+    expect(adversary).toEqual({
+      x: 0.17 * VIEWPORT.width,
+      y: 0.1861 * VIEWPORT.height,
+    });
+
+    // The fallback bounds stay on screen and card-sized-or-larger.
+    for (const zone of ['discard', 'adversaryDiscard']) {
+      const bounds = resolveZoneBounds(zone, VIEWPORT, stripped);
+      expect(bounds.x).toBe(0);
+      expect(bounds.width).toBe(VIEWPORT.width);
+      expect(bounds.height).toBeGreaterThan(0);
+    }
   });
 });
