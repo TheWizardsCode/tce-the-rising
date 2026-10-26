@@ -8,27 +8,75 @@
  *     Memory/Insight economy is gone, AC4);
  *   - the **shared 5-slot board** — each slot holds at most one player card and
  *     one adversary card, rendered offset above/below the slot centre;
- *   - the player's draw deck as a pile and the player's hand through the shared
- *     `HandView`;
- *   - the adversary's hand through a second `HandView` (the confirmed loop has
- *     no per-side timeline).
+ *   - the player's draw deck as a pile in the bottom-left corner and the
+ *     player's hand through the shared `HandView`;
+ *   - the adversary's draw deck as a second pile (orange back) at the left
+ *     edge level with its hand;
+ *   - each side's **face-up discard pile** beside its draw deck
+ *     (RISE-0MVLJDY46000S9I7 AC2), painted through the shared `PileView` from
+ *     `state.playerDiscard` / `state.adversaryDiscard` — the top discarded
+ *     card's portrait is shown face-up, never a card back;
+ *   - the adversary's hand through a second `HandView` (face-down by default;
+ *     the dev-only "Reveal AI Cards" debug tool flips it for inspection);
+ *     the confirmed loop has no per-side timeline.
  *
  * Positioning comes entirely from {@link TheRisingLayout} (resolved from the
  * SLL document) — no hard-coded pixel positions. The old timeline/market
- * bands, the Clouded pile and the conversation overlay are retired (AC4).
+ * bands, the four band captions, the Clouded pile and the conversation
+ * overlay are retired (AC4): deck counts render as bare numerals.
  *
  * @module src/scenes/TheRisingRenderer
  */
 
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
+import type { TooltipManager } from '@ui';
 import type { Card } from '@card-system/Card';
+import {
+  RISING_ADVERSARY_BACK_KEY,
+  RISING_PLAYER_BACK_KEY,
+} from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
 import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
-import type { TheRisingLayout } from './TheRisingLayoutAdapter';
+import { evaluateProgressiveEndCondition } from '../TheRisingRules';
+import { getProgressionMechanic, type ProgressionMechanic } from '../TheRisingProgression';
 import {
+  boardSlotCentres,
+  type TheRisingLayout,
+} from './TheRisingLayoutAdapter';
+import {
+  BADGE_CENTRE,
+  BADGE_COLOURS,
+  BADGE_NUMERAL_COLOURS,
+  BADGE_NUMERAL_FONT_SIZE,
+  BADGE_RADIUS,
+  CARD_ACCENT_REGION,
+  CARD_ART_REGION,
+  CARD_BOARD_STACK_OFFSET_RATIO,
+  CARD_DATES_FONT_SIZE,
+  CARD_DATES_REGION,
+  CARD_DATES_MAX_LINES,
+  CARD_NAME_FONT_SIZE,
+  CARD_NAME_MAX_LINES,
+  CARD_NAME_REGION,
+  artFitScale,
+  regionCentre,
+  toCardRelative,
+  type StrengthValue,
+} from './TheRisingCardFace';
+import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
+import { portraitAttribution } from '../TheRisingAttribution';
+import {
+  adversaryTooltipSource,
+  cardTooltipContent,
+  spiritTooltipSource,
+} from '../TheRisingCardTooltip';
+import {
+  RISING_CARD_H,
+  RISING_CARD_W,
+  RISING_FACE_OFF_DEPTH,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
   RISING_SLOT_FILL_COLOR,
@@ -41,8 +89,14 @@ import {
   RISING_SLOT_STROKE_WIDTH,
 } from './TheRisingConstants';
 
-/** Depth of the per-slot face-off indication overlay (above the board cards). */
-export const RISING_FACE_OFF_DEPTH = 20;
+/**
+ * Depth of the per-slot face-off indication overlay (above the board cards).
+ *
+ * Defined in {@link ./TheRisingConstants} so the card animations (slash stroke)
+ * can share it without importing this renderer; re-exported here for the
+ * renderer's public surface.
+ */
+export { RISING_FACE_OFF_DEPTH };
 
 /** Winner highlight colour for a face-off indication (a warm gold). */
 export const RISING_FACE_OFF_WINNER_COLOR = 0xf5c542;
@@ -53,17 +107,27 @@ export const RISING_FACE_OFF_DIVIDER_COLOR = 0xb9a97f;
 /** Backdrop colour of a face-off indication panel. */
 export const RISING_FACE_OFF_BACKDROP_COLOR = 0x0e1320;
 
-/** Width of a rendered spirit card, in logical pixels. */
-export const RISING_CARD_W = 96;
+/**
+ * Width of a rendered spirit card, in logical pixels.
+ *
+ * Defined in {@link ./TheRisingConstants} so card animations can share the
+ * geometry without importing this renderer; re-exported for the renderer's
+ * public surface.
+ */
+export { RISING_CARD_W };
 
-/** Height of a rendered spirit card, in logical pixels. */
-export const RISING_CARD_H = 130;
+/**
+ * Height of a rendered spirit card, in logical pixels.
+ *
+ * Re-exported from {@link ./TheRisingConstants} (see {@link RISING_CARD_W}).
+ */
+export { RISING_CARD_H };
 
 /** Horizontal gap between spirit cards in a row, in logical pixels. */
 export const RISING_CARD_GAP = 10;
 
 /** Vertical offset of a card from its board slot centre. */
-export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * 0.55;
+export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * CARD_BOARD_STACK_OFFSET_RATIO;
 
 /** Era accent colours, keyed by era id (falls back to a neutral slate). */
 export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
@@ -78,8 +142,34 @@ export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
 
 const FALLBACK_ERA_COLOR = 0x8899aa;
 
-/** Accent colour of an adversary card's strength band (a hostile crimson). */
+/** Accent colour of an adversary card's era/accent band (a hostile crimson). */
 export const RISING_ADVERSARY_ACCENT = 0x8f3b3b;
+
+/**
+ * Label painted on a slot-0 both-card VP indication
+ * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC1).
+ *
+ * Under the conveyor mechanic the slot-0 winner scores **both** cards — its
+ * own as well as the loser's. The indication says so explicitly so the award
+ * reads as distinct from a normal face-off (which scores only the loser).
+ */
+export const RISING_BOTH_CARD_VP_LABEL = 'BOTH CARDS';
+
+/**
+ * Accent colour of the both-card VP indication (a cool cyan, deliberately
+ * distinct from the gold face-off winner highlight so players can tell the
+ * slot-0 award apart at a glance).
+ */
+export const RISING_BOTH_CARD_VP_COLOUR = 0x7ad7f0;
+
+/**
+ * Label painted on the timeline-shift banner when slot 0 resolves and the
+ * board slides one slot towards the present (AC1).
+ */
+export const RISING_TIMELINE_SHIFT_LABEL = 'Timeline shifts left';
+
+/** Background colour of a spirit card face. */
+export const RISING_SPIRIT_BG = 0x1b2130;
 
 /** Background colour of an adversary card face. */
 export const RISING_ADVERSARY_BG = 0x2a1b1b;
@@ -156,6 +246,41 @@ export interface AutoWinIndicationView {
 }
 
 /**
+ * The display objects of one painted slot-0 both-card VP indication
+ * (`progressiveFaceOff`, AC1).
+ *
+ * A slot-0 resolution scores the winner for both cards, so the indication is
+ * deliberately distinct from a normal face-off panel: a `BOTH CARDS` caption
+ * plus the winner's `+N VP` award on a cyan backdrop. Every part is named so
+ * tests can locate it via `getByName`.
+ */
+export interface BothCardVpIndicationView {
+  /** The board slot this both-card award belongs to (always slot 0). */
+  readonly slotIndex: number;
+  /** The winning side (the side that scored both cards). */
+  readonly side: BoardSide;
+  /** The container holding the whole indication (named `both-card-vp-indicator-<slot>`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The `BOTH CARDS` caption (`both-card-vp-label-<slot>`). */
+  readonly label: Phaser.GameObjects.Text;
+  /** The `+N VP` award badge (`both-card-vp-badge-<slot>`). */
+  readonly vpBadge: Phaser.GameObjects.Text;
+}
+
+/**
+ * The display objects of the timeline-shift banner (AC1).
+ *
+ * Painted while a slot-0 conveyor shift is presented; cleared with the rest of
+ * the resolution overlays so no display object outlives the beat (AC5).
+ */
+export interface TimelineShiftIndicationView {
+  /** The container holding the banner (named `timeline-shift-indicator`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The banner label (`timeline-shift-label`). */
+  readonly label: Phaser.GameObjects.Text;
+}
+
+/**
  * The display objects of one painted per-slot face-off indication (AC1).
  *
  * Every part is named so tests can locate it via `getByName` (AC3).
@@ -185,8 +310,25 @@ export interface FaceOffIndicationView {
  * in {@link destroy}.
  */
 export class TheRisingRenderer {
-  /** The player's spirit draw deck (pile of remaining cards). */
+  /** The player's spirit draw deck (pile of remaining cards, green back). */
   public readonly drawDeckPile: PileView;
+  /** The adversary's draw deck (pile of remaining cards, orange back). */
+  public readonly adversaryDeckPile: PileView;
+  /**
+   * The player's **face-up** discard pile (RISE-0MVLJDY46000S9I7 AC2).
+   *
+   * Sits beside the player draw deck, driven by `state.playerDiscard`; the
+   * top card's portrait is painted face-up (never a card back) and the count
+   * repaints on every state change that moves a card into the pile.
+   */
+  public readonly playerDiscardPile: PileView;
+  /**
+   * The adversary's **face-up** discard pile (AC2).
+   *
+   * Rendered beside the adversary draw deck, driven by `state.adversaryDiscard`;
+   * the adversary's discards stay visible to the player (public information).
+   */
+  public readonly adversaryDiscardPile: PileView;
   /** Cards held in the player's hand (starting hand plus draws). */
   public readonly handView: HandView;
   /** Cards held in the adversary's hand (cap {@link HAND_CAP}). */
@@ -199,60 +341,143 @@ export class TheRisingRenderer {
   /** HUD: the adversary's victory-point total. */
   public readonly adversaryVpText: Phaser.GameObjects.Text;
 
-  /** Section labels for each band. */
-  public readonly drawLabel: Phaser.GameObjects.Text;
-  public readonly adversaryHandLabel: Phaser.GameObjects.Text;
-  public readonly boardLabel: Phaser.GameObjects.Text;
-  public readonly handLabel: Phaser.GameObjects.Text;
-
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
+  /** Era chapter titles, keyed by era id, for the card tooltip. */
+  private readonly eraTitleById: ReadonlyMap<string, string>;
   private readonly drawDeckModel = new SpiritPileModel();
+  private readonly adversaryDeckModel = new SpiritPileModel();
+  private readonly playerDiscardModel = new SpiritPileModel();
+  private readonly adversaryDiscardModel = new SpiritPileModel();
+  /**
+   * Whether the adversary's hand renders face-down (shared card back).
+   *
+   * Defaults to `true`: the adversary's hand is hidden information, so the
+   * shared board is the only public face (RISE-0MVCFSM9B0019M8L AC1). The
+   * dev-only "Reveal AI Cards" debug tool flips this at runtime; the flag is
+   * never persisted and resets to `true` with every fresh renderer.
+   */
+  private _adversaryFacesHidden = true;
+
+  /**
+   * Whether the adversary's hand is currently rendered face-down (true) or
+   * face-up (false). Read by the debug tool's live description and tests.
+   */
+  get adversaryFacesHidden(): boolean {
+    return this._adversaryFacesHidden;
+  }
+
+  /**
+   * Set the adversary-hand rendering mode and repaint the row in place.
+   *
+   * Only the adversary-hand row is rebuilt; the draw deck, player hand, board
+   * and HUD are untouched (RISE-0MVCFSM9B0019M8L: presentation-only change).
+   *
+   * @param hidden `true` renders face-down (default), `false` reveals the faces.
+   */
+  setAdversaryFacesHidden(hidden: boolean): void {
+    if (hidden === this._adversaryFacesHidden) return;
+    this._adversaryFacesHidden = hidden;
+    this.adversaryHandView.setCards(
+      this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
+    );
+  }
+
   /**
    * Visible board-slot placeholders, in slot-index order.
    *
    * One card-sized outlined rectangle per shared-board slot, painted behind the
-   * two cards of each slot to advertise the free-placement targets.
+   * two cards of each slot to advertise the placement targets.
    */
   private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
+  /**
+   * On-screen centres of the shared board slots, derived once from the layout.
+   *
+   * The board band's `left`/`right` anchors mark the row envelope; see
+   * {@link boardSlotCentres} for the spacing contract.
+   */
+  private readonly boardSlotPositions: readonly { x: number; y: number }[];
   /** Every rendered board card, per side/slot. */
   private boardSprites: BoardCardSprite[] = [];
   /** Painted per-slot resolution indications, keyed by board slot (AC1). */
   private faceOffIndications = new Map<number, FaceOffIndicationView | AutoWinIndicationView>();
+  /** Slot-0 both-card VP indications (`progressiveFaceOff`, AC1). */
+  private bothCardVpIndications = new Map<number, BothCardVpIndicationView>();
+  /** The live timeline-shift banner, or `null` when no shift is presented. */
+  private timelineShiftIndication: TimelineShiftIndicationView | null = null;
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
     this.scene = scene;
     this.state = state;
     this.layout = layout;
+    this.boardSlotPositions = boardSlotCentres(layout.board, BOARD_SLOT_COUNT);
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
-
-    this.drawLabel = this.createBandLabel(layout.drawDeck.label, 'Draw Deck');
-    this.adversaryHandLabel = this.createBandLabel(layout.adversaryHand.label, 'Adversary Hand');
-    this.boardLabel = this.createBandLabel(layout.board.label, 'Shared Board');
-    this.handLabel = this.createBandLabel(layout.hand.label, 'Your Hand');
+    this.eraTitleById = new Map(ROSTER.eras.map((era) => [era.id, era.title]));
 
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.clockText = this.createHudText(layout.hud.clock, 'rising-clock', 0.5);
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
 
+    // The player pile paints the game's green back and a bare-numeral count
+    // (the "Draw Deck" caption is gone, AC4). The texture is registered during
+    // the scene's `preload()`; the scene's create-guard covers asset-less
+    // runs.
     this.drawDeckPile = new PileView(scene, {
       x: layout.drawDeck.center.x,
       y: layout.drawDeck.center.y,
-      label: 'Draw Deck',
       countColor: '#b9a97f',
-      cardTextureFn: () => 'card_back',
+      emptyTexture: RISING_PLAYER_BACK_KEY,
+      cardTextureFn: () => RISING_PLAYER_BACK_KEY,
     });
     this.drawDeckPile.setPile(this.drawDeckModel);
+
+    // A second visible pile for the adversary deck, at the same column as the
+    // player deck and level with the adversary hand, with the orange back and
+    // its own live bare-numeral count (AC2/AC3).
+    this.adversaryDeckPile = new PileView(scene, {
+      x: layout.adversaryDeck.center.x,
+      y: layout.adversaryDeck.center.y,
+      countColor: '#b9a97f',
+      emptyTexture: RISING_ADVERSARY_BACK_KEY,
+      cardTextureFn: () => RISING_ADVERSARY_BACK_KEY,
+    });
+    this.adversaryDeckPile.setPile(this.adversaryDeckModel);
+
+    // The player's face-up discard pile sits beside the player draw deck
+    // (RISE-0MVLJDY46000S9I7 AC2). Its top card paints the discarded spirit's
+    // portrait — face-up — so a player can always read what was discarded;
+    // an empty pile shows the ghosted green back.
+    this.playerDiscardPile = new PileView(scene, {
+      x: layout.discard.center.x,
+      y: layout.discard.center.y,
+      countColor: '#b9a97f',
+      emptyTexture: RISING_PLAYER_BACK_KEY,
+      cardTextureFn: (top) => this.resolveDiscardTopTexture(String(top), 'spirit'),
+    });
+    this.playerDiscardPile.setPile(this.playerDiscardModel);
+
+    // The adversary's face-up discard pile beside its draw deck: the same
+    // PileView treatment, resolving the adversary portrait as the top face.
+    this.adversaryDiscardPile = new PileView(scene, {
+      x: layout.adversaryDiscard.center.x,
+      y: layout.adversaryDiscard.center.y,
+      countColor: '#b9a97f',
+      emptyTexture: RISING_ADVERSARY_BACK_KEY,
+      cardTextureFn: (top) => this.resolveDiscardTopTexture(String(top), 'adversary'),
+    });
+    this.adversaryDiscardPile.setPile(this.adversaryDiscardModel);
 
     this.handView = this.createRow(layout.hand, (card) =>
       this.renderSpiritFace('hand', card as unknown as Spirit),
     );
     this.adversaryHandView = this.createRow(layout.adversaryHand, (card) =>
-      this.renderAdversaryFace(card as unknown as Adversary),
+      this._adversaryFacesHidden
+        ? this.renderAdversaryCardBack(card as unknown as Adversary)
+        : this.renderAdversaryFace(card as unknown as Adversary),
     );
 
     this.refreshAll();
@@ -305,31 +530,149 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Present a spirit hand card face-down by lazily adding a shared `card_back`
+   * overlay over its painted face (RISE-0MVCFRD8I007Z1W3).
+   *
+   * Spirit faces are painted directly on the container (no face-down state),
+   * so the drawn card is shown face-down during its flight by adding a
+   * card-sized `card_back` image on top. The overlay is named
+   * `card-back-overlay-<spiritId>` so unit/browser tests can locate it, and it
+   * is removed by {@link showSpiritFace} at the reveal flip's midpoint. A
+   * repaint (`refreshAll`) rebuilds the whole container, so a stale overlay
+   * can never outlive its card.
+   */
+  showSpiritCardBack(container: Phaser.GameObjects.Container, spiritId: string): void {
+    if (container.getByName(`card-back-overlay-${spiritId}`)) return;
+    const back = this.scene.add.image(0, 0, 'card_back');
+    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    back.setName(`card-back-overlay-${spiritId}`);
+    container.add(back);
+  }
+
+  /**
+   * Present a spirit card face-up again, removing the face-down overlay (the
+   * reveal flip's midpoint swap).
+   */
+  showSpiritFace(container: Phaser.GameObjects.Container, spiritId: string): void {
+    const overlay = container.getByName(`card-back-overlay-${spiritId}`);
+    if (overlay) overlay.destroy();
+  }
+
+  /**
+   * Return the rendered display object for an adversary card in its hand, or
+   * `undefined` when the adversary is not currently rendered there.
+   *
+   * Adversary-hand containers keep the `adversary-<id>` name in both modes
+   * (face-down card back and revealed face), so the lookup works regardless
+   * of the `adversaryFacesHidden` flag (RISE-0MVCFRD8I007Z1W3 AC3).
+   */
+  findAdversarySprite(
+    adversaryId: string,
+  ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
+    const name = `adversary-${adversaryId}`;
+    return (
+      this.adversaryHandView.getSprites() as Array<
+        Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
+      >
+    ).find((sprite) => sprite.name === name);
+  }
+
+  /**
+   * Detach a board card from the tracked sprite set without destroying it
+   * (RISE-0MVFSAUCT004YMMO AC4).
+   *
+   * Removes the card from {@link boardSprites} so a subsequent repaint
+   * (`clearBoard` inside {@link rebuildBoard}) does **not** destroy it, and
+   * returns the container for the caller (the turn controller) to keep
+   * animating. A card detached this way is, once its animation is done,
+   * destroyed by the caller — the renderer never re-tracks it.
+   *
+   * @returns the detached container, or `undefined` when the slot is empty on
+   * that side.
+   */
+  detachBoardCard(
+    side: BoardSide,
+    slotIndex: number,
+  ): Phaser.GameObjects.Container | undefined {
+    const index = this.boardSprites.findIndex(
+      (candidate) => candidate.side === side && candidate.slotIndex === slotIndex,
+    );
+    if (index < 0) return undefined;
+    const [entry] = this.boardSprites.splice(index, 1);
+    return entry.sprite;
+  }
+
+  /**
    * The centres of the five shared board slots, in slot order.
    *
    * Exposed for tests and as the drop-target anchors for the turn controller's
    * drag wiring.
    */
   boardSlots(): readonly { x: number; y: number }[] {
-    const centres: { x: number; y: number }[] = [];
-    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      centres.push(this.boardSlotPosition(slot));
+    return this.boardSlotPositions;
+  }
+
+  /**
+   * Build a disposable **copy** of a board card for the winning-card VP flight
+   * (RISE-0MVNPPH0L006M86F AC1/AC2).
+   *
+   * A face-off winner **stays in play** — `RisingState.board` keeps it — so the
+   * flight that celebrates its victory must not consume the board card: an
+   * animated sprite that is destroyed on landing would leave the presentation
+   * disagreeing with the settled state, and the survivor would only reappear
+   * when the next placement repaints the board. The flight therefore animates
+   * this untracked copy, which the caller destroys on landing, while the real
+   * board card stays live at its slot.
+   *
+   * The copy is deliberately **not** pushed into {@link boardSprites}, so a
+   * repaint never destroys it mid-flight and {@link findBoardCard} keeps
+   * reporting only real board cards. It is non-interactive (it must never
+   * swallow a pointer intended for the board), painted above the resolved
+   * board at {@link RISING_FACE_OFF_DEPTH}, and carries `vpFlightSide` /
+   * `vpFlightSlot` data plus the name `vp-flight-ghost-<side>-<slot>` so the
+   * flight is inspectable.
+   *
+   * @returns the disposable copy, or `undefined` when that side holds no card
+   * at the slot in the rendered state — e.g. a winner that the death sweep
+   * removed. Then there is nothing to fly, and nothing extra to tidy up.
+   */
+  createVpFlightGhost(
+    side: BoardSide,
+    slotIndex: number,
+  ): Phaser.GameObjects.Container | undefined {
+    const boardSlot = this.state.board[slotIndex];
+    if (!boardSlot) return undefined;
+    const centre = this.boardSlotPosition(slotIndex);
+    let ghost: Phaser.GameObjects.Container;
+    if (side === 'player') {
+      const placement = boardSlot.player;
+      const spirit = placement ? this.rosterById.get(placement.spiritId) : undefined;
+      if (!spirit) return undefined;
+      ghost = this.renderSpiritFace('board', spirit);
+      ghost.setPosition(centre.x, centre.y + RISING_BOARD_CARD_OFFSET);
+      ghost.setData('cardId', spirit.id);
+    } else {
+      const placement = boardSlot.adversary;
+      const adversary = placement
+        ? this.adversaryById.get(placement.adversaryId)
+        : undefined;
+      if (!adversary) return undefined;
+      ghost = this.renderAdversaryFace(adversary);
+      ghost.setPosition(centre.x, centre.y - RISING_BOARD_CARD_OFFSET);
+      ghost.setData('cardId', adversary.id);
     }
-    return centres;
+    ghost.setName(`vp-flight-ghost-${side}-${slotIndex}`);
+    ghost.setData('boardSide', side);
+    ghost.setData('boardSlot', slotIndex);
+    ghost.setData('vpFlightSide', side);
+    ghost.setData('vpFlightSlot', slotIndex);
+    ghost.setDepth(RISING_FACE_OFF_DEPTH);
+    ghost.disableInteractive();
+    this.scene.add.existing(ghost);
+    return ghost;
   }
 
   // ── Construction helpers ────────────────────────────────
-
-  private createBandLabel(point: { x: number; y: number }, text: string): Phaser.GameObjects.Text {
-    return this.scene.add
-      .text(point.x, point.y, text, {
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#b9a97f',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0, 0.5);
-  }
 
   private createHudText(
     point: { x: number; y: number },
@@ -369,10 +712,13 @@ export class TheRisingRenderer {
   /**
    * Paint a spirit card face as a self-contained container.
    *
-   * The container is positioned by `HandView` (hand) or by the board slot
-   * placement (board); its children are laid out relative to the card centre so
-   * no absolute screen positions are used. A strength band is shown so the
-   * player can judge face-offs.
+   * The face is built from the shared {@link CARD_*_REGION} metrics, in order:
+   * the era accent band, the dedicated portrait art region, the name and the
+   * (enlarged) dates. The description (`summary`) moved to the card tooltip
+   * (RISE-0MVN2CN56000P3BO), and `Strength N` is gone — strength now lives in
+   * the badge. The container is positioned by `HandView` (hand) or by the board
+   * slot placement (board), so its children use card-centre-relative
+   * coordinates and no absolute screen positions are used.
    */
   private renderSpiritFace(
     zone: 'hand' | 'board',
@@ -386,62 +732,73 @@ export class TheRisingRenderer {
       Phaser.Geom.Rectangle.Contains,
     );
 
-    const halfH = RISING_CARD_H / 2;
-
-    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, 0x1b2130);
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, RISING_SPIRIT_BG);
     bg.setStrokeStyle(2, 0x3b455c);
+    bg.setName(`card-face-bg-${spirit.id}`);
     container.add(bg);
 
-    const accent = this.scene.add.rectangle(
-      0,
-      -halfH + 10,
-      RISING_CARD_W - 10,
-      12,
-      RISING_ERA_COLORS[spirit.eraId] ?? FALLBACK_ERA_COLOR,
+    container.add(
+      this.createAccentBand(
+        spirit.id,
+        RISING_ERA_COLORS[spirit.eraId] ?? FALLBACK_ERA_COLOR,
+      ),
     );
-    container.add(accent);
+    container.add(this.createPortrait(spirit.id, 'spirit'));
+    container.add(
+      this.createFaceText(
+        `card-name-${spirit.id}`,
+        CARD_NAME_REGION,
+        spirit.name,
+        CARD_NAME_FONT_SIZE,
+        '#f2ecd9',
+        true,
+        CARD_NAME_MAX_LINES,
+      ),
+    );
+    container.add(
+      this.createFaceText(
+        `card-dates-${spirit.id}`,
+        CARD_DATES_REGION,
+        spirit.dateRange.label,
+        CARD_DATES_FONT_SIZE,
+        '#9fb0c8',
+        false,
+        CARD_DATES_MAX_LINES,
+      ),
+    );
+    container.add(this.createStrengthBadge(spirit.strength, spirit.id));
 
-    const name = this.scene.add
-      .text(0, -halfH + 30, spirit.name, {
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#f2ecd9',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(name);
+    this.attachCardTooltip(container, () => this.cardTooltipText(spirit));
 
-    const strength = this.scene.add
-      .text(0, -halfH + 50, `Strength ${spirit.strength}`, {
-        fontSize: '9px',
-        fontStyle: 'bold',
-        color: '#cfa3f2',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(strength);
+    return container;
+  }
 
-    const dates = this.scene.add
-      .text(0, -halfH + 64, spirit.dateRange.label, {
-        fontSize: '9px',
-        color: '#9fb0c8',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(dates);
+  /**
+   * Paint an adversary card back as a self-contained container.
+   *
+   * Reuses the shared `card_back` texture (already registered by
+   * `preloadCardAssets` — the draw-deck `PileView` paints it), fitted to the
+   * exact card size so every adversary-hand slot shows the same card back.
+   * No face text (name / dates / summary / strength) is painted, so a player
+   * cannot read the adversary's hand. The container keeps the
+   * `adversary-<id>` name and the same interactive rectangle as the face, so
+   * the draw-animation item's planned `findAdversarySprite` lookup
+   * (RISE-0MVCFRD8I007Z1W3) keeps working.
+   */
+  private renderAdversaryCardBack(adversary: Adversary): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(`adversary-${adversary.id}`);
 
-    const summary = this.scene.add
-      .text(0, halfH - 44, spirit.summary, {
-        fontSize: '8px',
-        color: '#c7cdd8',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(summary);
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+
+    const back = this.scene.add.image(0, 0, 'card_back');
+    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    back.setOrigin(0.5);
+    back.setName(`adversary-card-back-${adversary.id}`);
+    container.add(back);
 
     return container;
   }
@@ -449,9 +806,11 @@ export class TheRisingRenderer {
   /**
    * Paint an adversary card face as a self-contained container.
    *
-   * Adversary cards share the spirit card's geometry but use a hostile crimson
-   * palette and a strength band, so the player can tell the growing threat
-   * apart from their own spirits at a glance.
+   * The adversary face shares the spirit face's exact layout metrics, the
+   * same strength-badge geometry and colour mapping and the same tooltip, but
+   * uses the hostile crimson palette so the player can tell the growing
+   * threat apart from their own spirits at a glance. `Strength N` text is
+   * gone and the description lives in the tooltip.
    */
   private renderAdversaryFace(adversary: Adversary): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
@@ -462,64 +821,222 @@ export class TheRisingRenderer {
       Phaser.Geom.Rectangle.Contains,
     );
 
-    const halfH = RISING_CARD_H / 2;
-
     const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, RISING_ADVERSARY_BG);
     bg.setStrokeStyle(2, RISING_ADVERSARY_BORDER);
+    bg.setName(`card-face-bg-${adversary.id}`);
     container.add(bg);
 
-    const accent = this.scene.add.rectangle(
-      0,
-      -halfH + 10,
-      RISING_CARD_W - 10,
-      12,
-      RISING_ADVERSARY_ACCENT,
+    container.add(this.createAccentBand(adversary.id, RISING_ADVERSARY_ACCENT));
+    container.add(this.createPortrait(adversary.id, 'adversary'));
+    container.add(
+      this.createFaceText(
+        `card-name-${adversary.id}`,
+        CARD_NAME_REGION,
+        adversary.name,
+        CARD_NAME_FONT_SIZE,
+        '#f2d9d9',
+        true,
+        CARD_NAME_MAX_LINES,
+      ),
     );
-    container.add(accent);
+    container.add(
+      this.createFaceText(
+        `card-dates-${adversary.id}`,
+        CARD_DATES_REGION,
+        adversary.dateRange.label,
+        CARD_DATES_FONT_SIZE,
+        '#c8a0a0',
+        false,
+        CARD_DATES_MAX_LINES,
+      ),
+    );
+    container.add(this.createStrengthBadge(adversary.strength, adversary.id));
 
-    const name = this.scene.add
-      .text(0, -halfH + 26, adversary.name, {
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#f2d9d9',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(name);
-
-    const strength = this.scene.add
-      .text(0, -halfH + 58, `Strength ${adversary.strength}`, {
-        fontSize: '9px',
-        fontStyle: 'bold',
-        color: '#e0a0a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(strength);
-
-    const dates = this.scene.add
-      .text(0, -halfH + 74, adversary.dateRange.label, {
-        fontSize: '9px',
-        color: '#c8a0a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0);
-    container.add(dates);
-
-    const summary = this.scene.add
-      .text(0, halfH - 40, adversary.summary, {
-        fontSize: '8px',
-        color: '#d8c7c7',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-      })
-      .setOrigin(0.5, 0);
-    container.add(summary);
+    this.attachCardTooltip(container, () => this.cardTooltipText(adversary));
 
     return container;
+  }
+
+  /**
+   * Paint the era/accent band from the shared accent region.
+   *
+   * Named `card-accent-<id>` so tests can locate it, and positioned from
+   * {@link CARD_ACCENT_REGION} so every face shares the band geometry.
+   */
+  private createAccentBand(cardId: string, colour: number): Phaser.GameObjects.Rectangle {
+    const centre = toCardRelative(regionCentre(CARD_ACCENT_REGION));
+    const band = this.scene.add.rectangle(
+      centre.x,
+      centre.y,
+      CARD_ACCENT_REGION.width,
+      CARD_ACCENT_REGION.height,
+      colour,
+    );
+    band.setName(`card-accent-${cardId}`);
+    return band;
+  }
+
+  /**
+   * Paint the card's portrait in the shared art region.
+   *
+   * When the per-card portrait texture has been preloaded (`portrait-<id>`) the
+   * image is scaled fit-inside the shared art region, preserving its 140:190
+   * portrait aspect ratio without cropping or stretching. Before the loading
+   * slice preloads the textures (or in an asset-less run) a neutral placeholder
+   * fills the same region, so a face never paints Phaser's `__MISSING` texture.
+   */
+  private createPortrait(
+    cardId: string,
+    side: 'spirit' | 'adversary',
+  ): Phaser.GameObjects.GameObject {
+    const centre = toCardRelative(regionCentre(CARD_ART_REGION));
+    const textureKey = portraitTextureKey(cardId, side);
+
+    if (this.scene.textures.exists(textureKey)) {
+      const image = this.scene.add.image(centre.x, centre.y, textureKey);
+      const frame = this.scene.textures.get(textureKey).get();
+      image.setScale(artFitScale(frame.width, frame.height));
+      image.setName(`card-portrait-${cardId}`);
+      return image;
+    }
+
+    const placeholder = this.scene.add.rectangle(
+      centre.x,
+      centre.y,
+      CARD_ART_REGION.width,
+      CARD_ART_REGION.height,
+      0x2a3242,
+    );
+    placeholder.setStrokeStyle(1, 0x4a5570);
+    placeholder.setName(`card-portrait-${cardId}`);
+    return placeholder;
+  }
+
+  /**
+   * Paint a reflowed text band from a shared region.
+   *
+   * The text is top-centre anchored inside its region and wraps to the region
+   * width, so the name, dates and summary never spill into the art region or
+   * off the card.
+   */
+  private createFaceText(
+    name: string,
+    region: { x: number; y: number; width: number },
+    text: string,
+    fontSize: number,
+    colour: string,
+    bold: boolean,
+    maxLines: number,
+  ): Phaser.GameObjects.Text {
+    const label = this.scene.add
+      .text(0, region.y - RISING_CARD_H / 2, text, {
+        fontSize: `${fontSize}px`,
+        fontStyle: bold ? 'bold' : 'normal',
+        color: colour,
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: region.width },
+        maxLines,
+      })
+      .setOrigin(0.5, 0);
+    label.setName(name);
+    return label;
+  }
+
+  /**
+   * Compose the card tooltip text for a spirit or adversary card.
+   *
+   * The description vacated the face (RISE-0MVN2CN56000P3BO) and is shown
+   * here next to every other fact about the card: name, dates, era, strength.
+   * The portrait's **attribution block** is appended from the manifest
+   * (RISE-0MVN32I6U009KUQU), so the credit a player reads is always the record
+   * in `src/data/portraits.json` — re-sourcing a portrait needs no code change.
+   * The composition is renderer-free ({@link cardTooltipContent}) so its
+   * wrapping is unit-tested without Phaser; this method only resolves the era
+   * title and the manifest entry and feeds them in.
+   */
+  private cardTooltipText(card: Spirit | Adversary): string {
+    const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
+    const side: PortraitSide = 'testimonies' in card ? 'spirit' : 'adversary';
+    const attribution = portraitAttribution(card.id, side);
+    return cardTooltipContent(
+      'testimonies' in card
+        ? spiritTooltipSource(card, eraTitle)
+        : adversaryTooltipSource(card, eraTitle),
+      attribution?.lines ?? [],
+    );
+  }
+
+  /**
+   * Attach the shared card tooltip to an interactive card container.
+   *
+   * Pointer devices: the tooltip shows on hover and hides on leaving the
+   * card. Touch: it shows while the finger is held down (Phaser emits
+   * `pointerover` on touch-down and `pointerout` on touch-up) and a tap
+   * still settles as a play without flashing a second surface. Content is
+   * rebuilt lazily per event so it always reflects the live card.
+   *
+   * Consumes the scene's shared {@link TooltipManager} (DOM overlay) — never
+   * a second tooltip mechanism — and silently no-ops when the scene has not
+   * created one (e.g. replay mode).
+   */
+  private attachCardTooltip(
+    container: Phaser.GameObjects.Container,
+    buildContent: () => string,
+  ): void {
+    const manager = this.tooltipManager();
+    if (!manager) return;
+    container.on('pointerover', (pointer: Phaser.Input.Pointer) => {
+      if (!pointer) return;
+      manager.show(buildContent(), pointer.worldX, pointer.worldY);
+    });
+    container.on('pointerout', () => manager.hide());
+  }
+
+  /** The scene's shared tooltip manager, when one exists. */
+  private tooltipManager(): TooltipManager | undefined {
+    // The scene exposes the manager as an optional field; the renderer stays
+    // decoupled from the concrete scene type so replay/test scenes without a
+    // manager keep working.
+    return (this.scene as unknown as { tooltipManager?: TooltipManager }).tooltipManager;
+  }
+
+  /**
+   * Paint the circular strength badge from the shared badge metrics.
+   *
+   * The badge contains only the numeral (1–3) on a value-specific background
+   * colour shared by both faces. The badge circle and its numeral are named
+   * (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit and browser
+   * tests can locate them.
+   */
+  private createStrengthBadge(
+    strength: StrengthValue,
+    cardId: string,
+  ): Phaser.GameObjects.Container {
+    const centre = toCardRelative(BADGE_CENTRE);
+
+    const badge = this.scene.add.circle(
+      centre.x,
+      centre.y,
+      BADGE_RADIUS,
+      BADGE_COLOURS[strength],
+    );
+    badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    badge.setName(`strength-badge-${cardId}`);
+
+    const numeral = this.scene.add
+      .text(centre.x, centre.y, String(strength), {
+        fontSize: `${BADGE_NUMERAL_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: BADGE_NUMERAL_COLOURS[strength],
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    numeral.setName(`strength-badge-numeral-${cardId}`);
+
+    const group = this.scene.add.container(0, 0, [badge, numeral]);
+    group.setName(`strength-badge-group-${cardId}`);
+    return group;
   }
 
   // ── Refresh ─────────────────────────────────────────────
@@ -528,6 +1045,14 @@ export class TheRisingRenderer {
   refreshAll(): void {
     this.drawDeckModel.setSpirits(this.state.drawDeck);
     this.drawDeckPile.update();
+    this.adversaryDeckModel.setSpirits(this.state.adversaryDeck);
+    this.adversaryDeckPile.update();
+    // AC2: the per-side discard piles repaint with every state change that
+    // moves a card into a discard pile (and back out again on undo/redo).
+    this.playerDiscardModel.setSpirits(this.state.playerDiscard);
+    this.refreshDiscardPile(this.playerDiscardPile);
+    this.adversaryDiscardModel.setSpirits(this.state.adversaryDiscard);
+    this.refreshDiscardPile(this.adversaryDiscardPile);
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
     this.adversaryHandView.setCards(
       this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
@@ -558,20 +1083,47 @@ export class TheRisingRenderer {
       .filter((adversary): adversary is Adversary => adversary !== undefined);
   }
 
+  /**
+   * Repaint one discard pile and keep its sprite at the shared card size.
+   *
+   * The top card paints a portrait texture (140×190), while the empty-state
+   * back is card-sized; re-applying the display size after `update()` keeps
+   * both states the same on-screen footprint (a pile never jumps size when a
+   * card lands on it, and never spills over the neighbouring draw pile).
+   */
+  private refreshDiscardPile(pile: PileView): void {
+    pile.update();
+    pile.getSprite().setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+  }
+
+  /**
+   * The face-up texture for a discard pile's top card: the card's portrait,
+   * or the side's back when the portrait texture is unavailable (a headless
+   * or partially-loaded run — the pile then degrades to a back, never
+   * Phaser's `__MISSING` placeholder).
+   */
+  private resolveDiscardTopTexture(cardId: string, side: 'spirit' | 'adversary'): string {
+    const key = portraitTextureKey(cardId, side);
+    if (this.scene.textures.exists(key)) {
+      return key;
+    }
+    return side === 'spirit' ? RISING_PLAYER_BACK_KEY : RISING_ADVERSARY_BACK_KEY;
+  }
+
   // ── Shared board (confirmed loop) ────────────────────────
 
   /**
    * The on-screen centre of board slot `slot` (between the two stacked cards).
+   *
+   * Falls back to the last computed position for out-of-range indices so the
+   * legacy `BOARD_SLOT_COUNT === 1` edge case still resolves sensibly.
    */
   private boardSlotPosition(slot: number): { x: number; y: number } {
-    const left = this.layout.board.left.x;
-    const right = this.layout.board.right.x;
-    const span = Math.max(1, right - left);
-    const position = BOARD_SLOT_COUNT <= 1 ? 0.5 : (slot + 0.5) / BOARD_SLOT_COUNT;
-    return {
-      x: left + span * position,
-      y: this.layout.board.center.y,
-    };
+    return (
+      this.boardSlotPositions[slot] ??
+      this.boardSlotPositions[this.boardSlotPositions.length - 1] ??
+      { x: this.layout.board.center.x, y: this.layout.board.center.y }
+    );
   }
 
   /**
@@ -873,14 +1425,153 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint a visible slot-0 both-card VP indication (`progressiveFaceOff`, AC1).
+   *
+   * A slot-0 resolution scores the winner for **both** cards, so this panel is
+   * deliberately distinct from a normal face-off indication: a cyan backdrop, a
+   * `BOTH CARDS` caption and the winner's own-card `+N VP` award. Presentation
+   * only — it is driven by the rules-computed `ownStrengthVp` / step data and
+   * never mutates state.
+   *
+   * @returns the painted view, or `undefined` when the slot centre is missing.
+   */
+  showBothCardVpIndication(
+    slotIndex: number,
+    side: BoardSide,
+    ownStrengthVp: number,
+  ): BothCardVpIndicationView | undefined {
+    const centre = this.boardSlotPosition(slotIndex);
+    const container = this.scene.add.container(centre.x, centre.y);
+    container.setName(`both-card-vp-indicator-${slotIndex}`);
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('bothCardVp', {
+      won: true,
+      gainedVp: ownStrengthVp,
+      slotIndex,
+      side,
+    });
+
+    const backdrop = this.scene.add.rectangle(
+      0,
+      0,
+      104,
+      46,
+      RISING_BOTH_CARD_VP_COLOUR,
+      0.24,
+    );
+    backdrop.setName(`both-card-vp-backdrop-${slotIndex}`);
+    container.add(backdrop);
+
+    const label = this.scene.add
+      .text(0, -10, RISING_BOTH_CARD_VP_LABEL, {
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: side === 'player' ? '#88ff88' : '#ff8888',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    label.setName(`both-card-vp-label-${slotIndex}`);
+    container.add(label);
+
+    const vpBadge = this.scene.add
+      .text(0, 12, `+${ownStrengthVp} VP`, {
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#7ad7f0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    vpBadge.setName(`both-card-vp-badge-${slotIndex}`);
+    container.add(vpBadge);
+
+    const view: BothCardVpIndicationView = {
+      slotIndex,
+      side,
+      container,
+      label,
+      vpBadge,
+    };
+    this.bothCardVpIndications.set(slotIndex, view);
+    return view;
+  }
+
+  /** The painted slot-0 both-card VP indications, keyed by board slot (AC1). */
+  getBothCardVpIndications(): ReadonlyMap<number, BothCardVpIndicationView> {
+    return this.bothCardVpIndications;
+  }
+
+  /**
+   * Paint the timeline-shift banner for a slot-0 conveyor shift (AC1).
+   *
+   * The cards themselves are slid one slot left by the animator; this banner
+   * names the movement so the lurch reads even if a card's travel is hard to
+   * follow. A second call while a banner is live replaces it (never stacks).
+   */
+  showTimelineShiftIndication(): TimelineShiftIndicationView {
+    this.clearTimelineShiftIndication();
+    const centre = this.boardSlotPosition(0);
+    const container = this.scene.add.container(centre.x, centre.y - 96);
+    container.setName('timeline-shift-indicator');
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('timelineShift', { shifted: true });
+
+    const backdrop = this.scene.add.rectangle(
+      0,
+      0,
+      152,
+      26,
+      RISING_FACE_OFF_BACKDROP_COLOR,
+      0.88,
+    );
+    backdrop.setName('timeline-shift-backdrop');
+    container.add(backdrop);
+
+    const label = this.scene.add
+      .text(0, 0, RISING_TIMELINE_SHIFT_LABEL, {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#7ad7f0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    label.setName('timeline-shift-label');
+    container.add(label);
+
+    const view: TimelineShiftIndicationView = { container, label };
+    this.timelineShiftIndication = view;
+    return view;
+  }
+
+  /** The live timeline-shift banner, or `null` (AC1). */
+  getTimelineShiftIndication(): TimelineShiftIndicationView | null {
+    return this.timelineShiftIndication;
+  }
+
+  /** Remove the timeline-shift banner, if one is painted. */
+  clearTimelineShiftIndication(): void {
+    if (!this.timelineShiftIndication) return;
+    this.timelineShiftIndication.container.destroy(true);
+    this.timelineShiftIndication = null;
+  }
+
+  /**
    * Remove every painted resolution indication (AC5: no lingering sprites once
    * the resolution presentation settles).
+   *
+   * Covers the end-of-round face-off / auto-win panels **and** the
+   * `progressiveFaceOff` both-card and timeline-shift overlays, so a single
+   * clear settles any resolution presentation.
    */
   clearFaceOffIndications(): void {
     for (const view of this.faceOffIndications.values()) {
       view.container.destroy(true);
     }
     this.faceOffIndications.clear();
+    for (const view of this.bothCardVpIndications.values()) {
+      view.container.destroy(true);
+    }
+    this.bothCardVpIndications.clear();
+    this.clearTimelineShiftIndication();
   }
 
   /** The painted resolution indications, keyed by board slot. */
@@ -935,16 +1626,47 @@ export class TheRisingRenderer {
 
   /** Destroy every display object owned by the renderer. */
   destroy(): void {
+    this.clearFaceOffIndications();
     this.clearBoard();
     this.drawDeckPile.destroy();
+    this.adversaryDeckPile.destroy();
+    this.playerDiscardPile.destroy();
+    this.adversaryDiscardPile.destroy();
     this.handView.destroy();
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();
     this.clockText.destroy();
     this.adversaryVpText.destroy();
-    this.drawLabel.destroy();
-    this.adversaryHandLabel.destroy();
-    this.boardLabel.destroy();
-    this.handLabel.destroy();
   }
+}
+
+/**
+ * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
+ *
+ * The two progression mechanics end differently, so the modal's detail line
+ * must say which end happened: under `latestDeath` the Rising clock reaches its
+ * final year, while under `progressiveFaceOff` a side occupies the last
+ * (rightmost) slot and the opponent can neither draw nor play. The copy is a
+ * pure function of the settled state and the mechanic — presentation only, it
+ * reads the pure end-condition evaluation rather than recomputing any rule.
+ *
+ * @param state    - the settled (game-over) state.
+ * @param mechanic - the progression mechanic to word the copy for (defaults to
+ *                   the single resolved runtime flag).
+ */
+export function risingEndStateCopy(
+  state: RisingState,
+  mechanic: ProgressionMechanic = getProgressionMechanic(),
+): string {
+  if (mechanic !== 'progressiveFaceOff') {
+    return `The Rising reaches ${state.clock}.`;
+  }
+  const evaluation = evaluateProgressiveEndCondition(state);
+  if (evaluation.occupyingSide === 'player') {
+    return 'Your timeline holds the last slot — the adversary could neither draw nor play.';
+  }
+  if (evaluation.occupyingSide === 'adversary') {
+    return 'The adversary holds the last slot — you could neither draw nor play.';
+  }
+  return 'The timeline reaches the present.';
 }

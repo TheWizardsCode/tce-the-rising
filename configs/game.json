@@ -1,5 +1,5 @@
 {
-  "$comment": "Single-game preset for tce-the-rising (F4 / CG-0MTRO72W5003ECAK). Gym is core-owned and always present; exactly one game is selected.",
+  "$comment": "Single-game preset for tce-the-rising (F4 / CG-0MTRO72W5003ECAK). Gym is core-owned and always present; exactly one game is selected. This preset selects WHICH games a build composes. Gameplay configuration that must not change at runtime - e.g. VITE_RISING_PROGRESSION_MECHANIC - is a Vite environment variable baked into the bundle at build time instead; see the README section 'Build-time gameplay configuration' and src/TheRisingProgression.ts.",
   "games": [
     {
       "id": "the-rising",

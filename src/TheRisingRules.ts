@@ -1,22 +1,40 @@
 /**
- * 1916: The Rising — free placement, placement bonuses, face-offs and
+ * 1916: The Rising — ordered placement, placement bonuses, face-offs and
  * win/loss.
  *
  * The rules layer is pure and renderer-free. It composes the pure board
  * helpers from {@link ./TheRisingState} with the content roster to answer:
  *
  * 1. **Legality** — may a spirit be played from hand to a shared-board slot?
- *    Placement is **free**: any of the five board slots is legal as long
- *    as a player card does not already occupy it. The chronological-order
- *    constraint, the per-side timelines and the Memory/Insight/conversation
- *    economy are all retired by the confirmed core loop
- *    (RISE-0MV75X0CS0059QL1, AC2).
+ *    Placement is **ordered** (RISE-0MVLFNI8I004PK1B), and the rule is the
+ *    **shared timeline** (RISE-0MVNZXRMZ001EZTC): a card may be played to any
+ *    slot whose death year keeps the **combined** board — player *and*
+ *    adversary cards — in **non-decreasing order left → right** (gaps and
+ *    equal death years are legal; a card in the candidate slot itself never
+ *    constrains). The per-side timelines and the Memory/Insight/conversation
+ *    economy are retired by the confirmed core loop (RISE-0MV75X0CS0059QL1,
+ *    AC2); the ordering rule gates new placements only — existing boards are
+ *    never re-sorted.
+ *    When ordered placement leaves no legal slot the **discard** action is
+ *    the escape hatch (RISE-0MVLJDX0J0070QXV): it consumes the turn and the
+ *    side draws again on its next turn.
+ *    **Coexistence (RISE-0MVLFQGU7002K8KY).** A contested slot is legal only
+ *    when the two figures could have been alive at the same time — their
+ *    adult windows `[birth + 18, min(birth + 70, death)]` intersecting,
+ *    boundary years inclusive, via {@link mayContestFigures} — and the gate
+ *    is symmetric: it applies to the player's `canPlaceFromHand` and the
+ *    state machine's `adversary-play` transition alike. An uncontested slot
+ *    stays legal for either side; the AI's win-first rule is never part of
+ *    legality.
  * 2. **Face-offs** — battles are resolved at the **end of a round** via
  *    {@link resolveBoardFaceOffs} (a fully full board) or, when one side
  *    filled all five slots first, the fill-triggered
  *    {@link resolveFillTriggeredBoard} (contested slots face off, unopposed
  *    cards auto-win their own strength); this module keeps the pure
- *    single-slot {@link resolveFaceOff} for legacy callers.
+ *    single-slot {@link resolveFaceOff} for legacy callers. A contested pair
+ *    that could not have coexisted (a legacy save or hand-built board
+ *    predating the coexistence gate) resolves **void** — no battle, no
+ *    victory points and no removal — as the defensive legacy guard.
  * 3. **Outcome** — at the end of the match the side with the most VP wins
  *    ({@link evaluateConfirmedMatchOutcome}; tie = player).
  *
@@ -38,14 +56,19 @@ import {
 } from './TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  HAND_CAP,
   RISING_FINAL_YEAR,
+  isAdversarySlotFree,
   isSideFull as isStateSideFull,
+  isSlotFree,
   isValidSlotIndex,
   transition,
   type BoardSlot,
+  type FaceOffDirection,
   type RisingState,
   type SpiritPlacement,
 } from './TheRisingState';
+import { evaluateConfirmedMatchOutcome, type ConfirmedMatchOutcome } from './TheRisingClock';
 
 /**
  * Insight awarded for any correct placement.
@@ -67,19 +90,29 @@ export const ERA_COMPLETION_BONUS = 0;
 /** Victory points the winning side scores per point of the loser's strength. */
 export const FACE_OFF_VP_PER_STRENGTH = 1;
 
-// ── Free-placement legality (confirmed core loop, AC2) ─────
+// ── Ordered-placement legality (RISE-0MVLFNI8I004PK1B) ─────
 
 /**
  * Whether `spirit` may be played from hand to board `slotIndex`.
  *
- * Free placement on the confirmed shared board: a play is legal only while
- * the state is in a place-legal phase (`idle`, `place` or the placement-only
- * `grace` phase — one action per turn, mirroring the v4 state machine), the
- * slot must be one of the five board slots, the player must hold the spirit,
- * the spirit must not already sit on the board, and no player card may
- * already occupy the slot. An adversary card never blocks a player placement
- * — battles resolve at the end of the round (when a side fills its five
- * slots or the board is fully full).
+ * Ordered placement on the confirmed shared board
+ * (RISE-0MVLFNI8I004PK1B; shared-timeline scope RISE-0MVNZXRMZ001EZTC): a
+ * play is legal only while the state is in a place-legal phase (`idle`,
+ * `place` or the placement-only `grace` phase — one action per turn, mirroring
+ * the v4 state machine), the slot must be one of the five board slots, the
+ * player must hold the spirit, the spirit must not already sit on the board,
+ * no player card may already occupy the slot, **and** the placement must keep
+ * the **combined** timeline — player and adversary cards together — in
+ * **non-decreasing death-year order left → right** ({@link canPlaceInOrder},
+ * fed the combined board from {@link stateBoardToLoopBoard}). The ordering
+ * rule never re-sorts or retroactively rejects an existing card: it gates new
+ * placements only.
+ *
+ * **Coexistence (RISE-0MVLFQGU7002K8KY).** A contested slot is legal only when
+ * the candidate and the adversary card already there could have been alive at
+ * the same time (`[birth + 18, min(birth + 70, death)]` adult windows
+ * intersecting — {@link mayContestFigures}). An uncontested slot stays legal
+ * for either side; the AI's win rule is **not** applied to the player.
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -108,6 +141,33 @@ export function canPlaceFromHand(
   }
   if (!isSlotFreeForPlayer(state.board, slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
+  }
+  const opposing = state.board[slotIndex]?.adversary ?? null;
+  if (opposing) {
+    const adversary = ADVERSARIES.find(
+      (candidate) => candidate.id === opposing.adversaryId,
+    );
+    if (adversary && !mayContestFigures(spirit, adversary)) {
+      return illegalAction(
+        describeCoexistenceRejection(spirit.name, adversary.name, slotIndex),
+      );
+    }
+  }
+  // Ordered placement: the death year must keep the **combined** timeline
+  // (player and adversary cards) non-decreasing left → right
+  // (RISE-0MVLFNI8I004PK1B; shared-timeline scope RISE-0MVNZXRMZ001EZTC).
+  // Gaps and equal death years are legal; the candidate's own slot is exempt
+  // (a contest pair is gated by coexistence, above); existing cards are never
+  // re-sorted — the constraint gates new placements only.
+  const violations = findOrderingViolations(
+    stateBoardToLoopBoard(state, roster),
+    slotIndex,
+    deathYear(spirit),
+  );
+  if (violations.length > 0) {
+    return illegalAction(
+      describeOrderingViolations(violations, spirit.name, deathYear(spirit), slotIndex),
+    );
   }
   return legalAction();
 }
@@ -225,7 +285,11 @@ export interface PlayResult {
 /**
  * Validate and commit a play of a hand card to a free slot.
  *
- * Free placement at any free slot. The placement awards Insight
+ * Ordered placement (RISE-0MVLFNI8I004PK1B; shared-timeline scope
+ * RISE-0MVNZXRMZ001EZTC): the play must keep the **combined** timeline —
+ * player and adversary cards together — in non-decreasing death-year order
+ * left → right (via {@link canPlaceFromHand}); an out-of-order play is
+ * rejected and the state is returned untouched. The placement awards Insight
  * ({@link scorePlacement}) and, when an adversary card occupies the slot,
  * resolves the face-off: the loser is removed from its side's timeline and
  * the winner's side scores the loser's strength in victory points. A legal
@@ -477,80 +541,46 @@ export function isTimelineComplete(state: RisingState): boolean {
 export const CHRONOLOGICAL_BONUS = 1;
 
 /** Which side of the shared board a card belongs to. */
-export type BoardSide = 'player' | 'adversary';
 
 /**
- * A card committed to a slot of the confirmed shared board.
+ * Re-export the shared board vocabulary and the chronological ordering
+ * predicate from {@link ./TheRisingOrdering}.
  *
- * `deathYear` is the card's death date (`dateRange.to`), the key the
- * chronological bonus and the clock operate on.
+ * The predicate lives in its own module so the pure state machine
+ * (`adversary-play`) and the adversary policy can share exactly the same
+ * implementation as `canPlaceFromHand` without an import cycle
+ * (RISE-0MVLJDVY600636W9).
  */
-export interface BoardCard {
-  /** The spirit or adversary id. */
-  readonly cardId: string;
-  /** Which side the card sits on. */
-  readonly side: BoardSide;
-  /** The board slot the card occupies (`0`…{@link BOARD_SLOT_COUNT}−1). */
-  readonly slotIndex: number;
-  /** Base strength in a face-off (`1`–`3`). */
-  readonly strength: number;
-  /** The card's death year. */
-  readonly deathYear: number;
-}
+import {
+  boardCardAt,
+  boardCardsCoexist,
+  boardSideAt,
+  canPlaceInOrder,
+  describeCoexistenceRejection,
+  describeOrderingViolations,
+  figureToBoardCard,
+  mayContestFigures,
+  findOrderingViolations,
+  type BoardCard,
+  type BoardSide,
+  type LoopBoard,
+} from './TheRisingOrdering';
 
-/**
- * The confirmed shared board: a flat set of {@link BoardCard}s, at most one
- * card per side per slot.
- */
-export interface LoopBoard {
-  readonly cards: readonly BoardCard[];
-}
-
-/**
- * Produce a {@link BoardCard} for a roster figure (spirit or adversary) at a
- * board slot.
- *
- * The card's death year is the figure's `dateRange.to` via
- * {@link deathYear} — the value the chronological +1 bonus and the
- * death-date clock operate on (RISE-0MV75X0CS0059QL1; F3 AC1).
- *
- * @param figure    The spirit or adversary to commit to the board.
- * @param side      Which side of the board the card sits on.
- * @param slotIndex The board slot the card occupies.
- */
-export function figureToBoardCard(
-  figure: Spirit | Adversary,
-  side: BoardSide,
-  slotIndex: number,
-): BoardCard {
-  return {
-    cardId: figure.id,
-    side,
-    slotIndex,
-    strength: figure.strength,
-    deathYear: deathYear(figure),
-  };
-}
-
-/** The card at `(side, slotIndex)`, or `undefined` when the slot is empty on that side. */
-export function boardCardAt(
-  board: LoopBoard,
-  side: BoardSide,
-  slotIndex: number,
-): BoardCard | undefined {
-  return board.cards.find(
-    (card) => card.side === side && card.slotIndex === slotIndex,
-  );
-}
-
-/** Whether a side has placed a card at `slotIndex`. */
-export function boardSideAt(
-  board: LoopBoard,
-  side: BoardSide,
-  slotIndex: number,
-): boolean {
-  return boardCardAt(board, side, slotIndex) !== undefined;
-}
+export {
+  boardCardAt,
+  boardCardsCoexist,
+  boardSideAt,
+  canPlaceInOrder,
+  describeCoexistenceRejection,
+  describeOrderingViolations,
+  figureToBoardCard,
+  mayContestFigures,
+  findOrderingViolations,
+  type BoardCard,
+  type BoardSide,
+  type LoopBoard,
+  type OrderingViolation,
+} from './TheRisingOrdering';
 
 /**
  * Convert a {@link RisingState}'s per-slot board into the confirmed loop's
@@ -560,19 +590,23 @@ export function boardSideAt(
  * strength or death date, so it is left out of face-off resolution. Pure — the
  * input state is never mutated.
  */
-export function stateBoardToLoopBoard(state: RisingState): LoopBoard {
+export function stateBoardToLoopBoard(
+  state: RisingState,
+  roster: Roster = ROSTER,
+  adversaryDeck: AdversaryDeck = ADVERSARIES,
+): LoopBoard {
   const cards: BoardCard[] = [];
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     const boardSlot = state.board[slot];
     if (!boardSlot) continue;
     if (boardSlot.player) {
-      const spirit = ROSTER.spirits.find(
+      const spirit = roster.spirits.find(
         (candidate) => candidate.id === boardSlot.player?.spiritId,
       );
       if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot));
     }
     if (boardSlot.adversary) {
-      const adversary = ADVERSARIES.find(
+      const adversary = adversaryDeck.find(
         (candidate) => candidate.id === boardSlot.adversary?.adversaryId,
       );
       if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot));
@@ -678,6 +712,10 @@ export function evaluateChronologicalBonus(
   return CHRONOLOGICAL_BONUS;
 }
 
+// ── Ordered placement (RISE-0MVLFNI8I004PK1B) ────────────────────
+// The predicate itself lives in {@link ./TheRisingOrdering} and is
+// re-exported above; `canPlaceFromHand` is its rules-layer entry point.
+
 /**
  * A single resolved slot battle: totals, the winner and the VP delta.
  *
@@ -724,6 +762,17 @@ export interface BoardFaceOffResolution {
   readonly playerVpGained: number;
   /** The adversary's total VP delta from all slots. */
   readonly adversaryVpGained: number;
+  /**
+   * The slots left **void** because the two cards could never have been alive
+   * at the same time (`BoardCard.birthYear` adult windows disjoint).
+   *
+   * A void slot has no battle, awards no victory points to either side and
+   * removes neither card — a defensive net for a legacy save or hand-built
+   * board that predates the symmetric coexistence rule
+   * (RISE-0MVLFQGU7002K8KY). The slots still feed neither the winners nor the
+   * death-date clock's winning death years.
+   */
+  readonly voidedSlots: readonly number[];
   /** The board after removal of the losing cards. */
   readonly swept: LoopBoard;
 }
@@ -737,6 +786,13 @@ export interface BoardFaceOffResolution {
  * removed** from the board (`swept`). Produces an inspectable per-slot record
  * for both directions.
  *
+ * **Void slots (RISE-0MVLFQGU7002K8KY).** A contested slot whose two cards
+ * could not have been alive at the same time is left unresolved: no battle, no
+ * victory points either side, neither card removed (recorded in
+ * {@link BoardFaceOffResolution.voidedSlots}). This is a defensive net for a
+ * legacy save or hand-built board — the placement gates make such a pair
+ * unplayable in normal play.
+ *
  * Pure and deterministic; throws no assumptions about the caller's phase.
  */
 export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
@@ -744,6 +800,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
   const winners: BoardSide[] = [];
   const winningDeathYears: number[] = [];
   const removed: BoardCard[] = [];
+  const voidedSlots: number[] = [];
   let playerVpGained = 0;
   let adversaryVpGained = 0;
 
@@ -753,6 +810,11 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     if (!player || !adversary) {
       // Not a full board: leave this slot unresolved and move on (the caller
       // gates on isBoardFull in practice; this keeps the loop total).
+      continue;
+    }
+    if (!boardCardsCoexist(player, adversary)) {
+      // An impossible contest: void the slot — no battle, no VP, no removal.
+      voidedSlots.push(slot);
       continue;
     }
     const playerBonus = evaluateChronologicalBonus(board, 'player', slot);
@@ -800,6 +862,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     removedCardIds: removed.map((card) => card.cardId),
     playerVpGained,
     adversaryVpGained,
+    voidedSlots,
     swept: {
       cards: board.cards.filter((card) => !removedIds.has(card.cardId)),
     },
@@ -815,6 +878,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
 // re-exported here so callers that resolve the confirmed loop through the
 // rules layer keep a stable public surface.
 export {
+  CONFIRMED_CLOCK_MAX_STEP_YEARS,
   CONFIRMED_CLOCK_START_YEAR,
   advanceClockToLatestWinning,
   evaluateConfirmedMatchOutcome,
@@ -880,9 +944,15 @@ export interface FillTriggeredSlotOutcome {
   readonly slotIndex: number;
   /** Whether both sides occupied the slot (a real battle). */
   readonly contested: boolean;
-  /** The winning side, or `null` when the slot is empty on both sides. */
+  /**
+   * Whether the slot is **void**: both sides hold a card, but the two figures
+   * could never have been alive at the same time, so the slot is not fought
+   * (`winner`, `loser` and both totals are `null`, and no VP is awarded).
+   */
+  readonly void: boolean;
+  /** The winning side, or `null` when the slot is empty on both sides or void. */
   readonly winner: BoardSide | null;
-  /** The losing side, or `null` when the slot was unopposed or empty. */
+  /** The losing side, or `null` when the slot was unopposed, empty or void. */
   readonly loser: BoardSide | null;
   /** The removed (losing) card id, or `null` when nothing was removed. */
   readonly loserCardId: string | null;
@@ -925,6 +995,12 @@ export interface FillTriggeredResolution {
   readonly winningDeathYears: readonly number[];
   /** The ids of every removed card (contested losers only — auto-wins stay). */
   readonly removedCardIds: readonly string[];
+  /**
+   * The slots left void because the two cards could never have been alive at
+   * the same time — no battle, no VP, no removal (see
+   * {@link resolveBoardFaceOffs}).
+   */
+  readonly voidedSlots: readonly number[];
   /** The board after contested losers are removed (unopposed winners stay). */
   readonly swept: LoopBoard;
 }
@@ -940,7 +1016,8 @@ export interface FillTriggeredResolution {
  *   existing end-of-board pipeline — total strength (base + the +1
  *   chronological bonus), the higher total wins, a tie is a player win, the
  *   loser is removed, and the winner's side scores the loser's strength in VP
- *   ({@link resolveBoardFaceOffs}).
+ *   ({@link resolveBoardFaceOffs}). A pair that could not have been alive at
+ *   the same time is **void** instead (no battle, no VP, no removal).
  * - **Unopposed** (a card on only one side): an automatic win for that side —
  *   it scores the winning card's **own** strength in VP at
  *   {@link FACE_OFF_VP_PER_STRENGTH}, and the card counts as a winning card so
@@ -960,6 +1037,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
   );
   const slots: FillTriggeredSlotOutcome[] = [];
   const winningDeathYears: number[] = [];
+  const voidedSlots = new Set(contested.voidedSlots);
   let playerVpGained = contested.playerVpGained;
   let adversaryVpGained = contested.adversaryVpGained;
 
@@ -974,6 +1052,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: true,
+        void: false,
         winner: faceOff.winner,
         loser: faceOff.loser,
         loserCardId: faceOff.loserCardId,
@@ -989,6 +1068,26 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       }
       continue;
     }
+    if (player && adversary) {
+      // Contested but void (the pair could not have coexisted): no battle, no
+      // VP either side, neither card removed.
+      voidedSlots.add(slot);
+      slots.push({
+        slotIndex: slot,
+        contested: true,
+        void: true,
+        winner: null,
+        loser: null,
+        loserCardId: null,
+        playerTotal: null,
+        adversaryTotal: null,
+        tie: false,
+        playerVp: 0,
+        adversaryVp: 0,
+        winningDeathYear: null,
+      });
+      continue;
+    }
     if (player) {
       // Player unopposed: an automatic win for the player scoring the card's
       // own strength.
@@ -998,6 +1097,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: false,
+        void: false,
         winner: 'player',
         loser: null,
         loserCardId: null,
@@ -1017,6 +1117,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: false,
+        void: false,
         winner: 'adversary',
         loser: null,
         loserCardId: null,
@@ -1031,6 +1132,7 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       slots.push({
         slotIndex: slot,
         contested: false,
+        void: false,
         winner: null,
         loser: null,
         loserCardId: null,
@@ -1050,6 +1152,535 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
     adversaryVpGained,
     winningDeathYears,
     removedCardIds: [...contested.removedCardIds],
+    voidedSlots: [...voidedSlots].sort((a, b) => a - b),
     swept: contested.swept,
+  };
+}
+
+// ── Immediate face-off + slot-0 conveyor shift (progressiveFaceOff) ──
+//
+// Parent RISE-0MVLFZZDM006YXPI AC2/AC3. Under the **`progressiveFaceOff`**
+// progression mechanic a contested slot resolves the **moment** both sides
+// occupy it — there is no end-of-board resolution and no grace turn. This
+// additive section is the pure, renderer-free resolver the turn controller
+// drives; the incumbent `latestDeath` helpers above (`resolveFaceOff`,
+// `resolveBoardFaceOffs`, `resolveFillTriggeredBoard`) are untouched, so their
+// behaviour and tests are unchanged.
+//
+// Two rules compose here:
+//
+// 1. **Immediate face-off** — the just-completed placement's contested slot
+//    resolves with the existing arithmetic (base strength + the
+//    {@link evaluateChronologicalBonus} +1, higher total wins, a tie is a
+//    player win, the loser's card leaves, the winner scores the loser's
+//    strength in VP).
+// 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** the
+//    winner additionally scores its **own** card's strength (VP for both
+//    cards, intake Q6 A), **both** slot-0 cards are removed (intake Q7 A), and
+//    the remaining cards shift one slot towards the present (slot *n* → *n*−1,
+//    slot 4 empties). If the shift re-contests slot 0 the resolution cascades
+//    in the same call (intake Q9 A) until slot 0 is uncontested or empty.
+
+/** A just-completed placement that triggers immediate resolution. */
+export interface ImmediatePlacement {
+  /** The side that made the placement. */
+  readonly side: BoardSide;
+  /** The slot the card was placed into. */
+  readonly slotIndex: number;
+}
+
+/**
+ * One resolved step of an immediate resolution.
+ *
+ * Carries the face-off arithmetic (winner, totals, tie) plus the VP awarded,
+ * the cards removed and whether the timeline shifted — the ordered per-step
+ * record the turn controller animates and the transcript logs.
+ */
+export interface ImmediateFaceOffStep {
+  /** The slot that resolved this step. */
+  readonly slotIndex: number;
+  /** The player's spirit id in the battle. */
+  readonly playerId: string;
+  /** The adversary id in the battle. */
+  readonly adversaryId: string;
+  /** The player's base strength (before the chronological bonus). */
+  readonly playerStrength: number;
+  /** The adversary's base strength (before the chronological bonus). */
+  readonly adversaryStrength: number;
+  /** The player's chronological bonus (+1 / 0). */
+  readonly playerBonus: 0 | 1;
+  /** The adversary's chronological bonus (+1 / 0). */
+  readonly adversaryBonus: 0 | 1;
+  /** The player's total strength (base + bonus). */
+  readonly playerTotal: number;
+  /** The adversary's total strength (base + bonus). */
+  readonly adversaryTotal: number;
+  /** Whether the battle was a tie (a tie is a player win). */
+  readonly tie: boolean;
+  /** The winning side. */
+  readonly winner: BoardSide;
+  /** The losing side. */
+  readonly loser: BoardSide;
+  /** The removed losing card's id. */
+  readonly loserCardId: string;
+  /** Victory points the player gains this step (includes both-card VP at slot 0). */
+  readonly playerVp: number;
+  /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
+  readonly adversaryVp: number;
+  /** Whether the slot-0 both-card scoring rule applied (the winner scored its
+   * own card's strength as well). */
+  readonly bothCardVp: boolean;
+  /** Victory points the winner gained for **its own** card on a slot-0
+   * both-card resolution (`0` on every non-slot-0 step). Exposed so the
+   * transcript and the renderer can present the both-card award without
+   * re-deriving the scoring rule. */
+  readonly ownStrengthVp: number;
+  /** Every card id removed from the board this step (both slot-0 cards on a
+   * slot-0 resolution, the losing card otherwise). */
+  readonly removedCardIds: readonly string[];
+  /** Whether the timeline shifted one slot left after this step. */
+  readonly shifted: boolean;
+}
+
+/**
+ * The outcome of resolving the immediate contests a placement formed.
+ *
+ * `board` is the resolved board (the input board itself when nothing
+ * resolved), `playerVpGained` / `adversaryVpGained` are the per-side VP deltas
+ * to add to the totals, and `steps` is the ordered list of per-step records —
+ * one per resolved face-off, in resolution order.
+ */
+export interface ImmediateFaceOffResolution {
+  /** The board after every step's removals and shifts. */
+  readonly board: LoopBoard;
+  /** The player's total VP delta from all steps. */
+  readonly playerVpGained: number;
+  /** The adversary's total VP delta from all steps. */
+  readonly adversaryVpGained: number;
+  /** The ordered per-step records (face-off, VP, removed cards, shift). */
+  readonly steps: readonly ImmediateFaceOffStep[];
+  /** How many slot-0 cascade steps ran (0 when the placement formed no
+   * slot-0 contest). */
+  readonly cascadeSteps: number;
+  /** Whether slot 0 ended the call uncontested or empty — i.e. the cascade
+   * terminated naturally within its {@link BOARD_SLOT_COUNT} bound. */
+  readonly cascadeTerminated: boolean;
+}
+
+/** Whether both sides hold a card in `slotIndex`. */
+function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
+  return (
+    boardCardAt(board, 'player', slotIndex) !== undefined
+    && boardCardAt(board, 'adversary', slotIndex) !== undefined
+  );
+}
+
+/**
+ * Resolve one contested slot and produce the step record plus the next board.
+ *
+ * Reuses {@link resolveBoardFaceOffs} for the arithmetic — the same totals,
+ * tie rule, winner, loser and loser-strength VP as the end-of-board pipeline —
+ * so the immediate path cannot drift from the `latestDeath` path. A slot-0
+ * resolution (`shiftTimeline`) adds the both-card own-strength VP, removes
+ * **both** cards and shifts the remaining timeline one slot left.
+ */
+function resolveImmediateSlot(
+  board: LoopBoard,
+  slotIndex: number,
+  shiftTimeline: boolean,
+): { step: ImmediateFaceOffStep; next: LoopBoard } | null {
+  const faceOff = resolveBoardFaceOffs(board).faceOffs.find(
+    (candidate) => candidate.slotIndex === slotIndex,
+  );
+  if (!faceOff) {
+    return null;
+  }
+
+  const removedCardIds = shiftTimeline
+    ? [faceOff.playerId, faceOff.adversaryId]
+    : [faceOff.loserCardId];
+  const removed = new Set(removedCardIds);
+
+  // Slot 0 scores the winner its **own** card's strength (base strength, not
+  // the bonus-inflated total) in addition to the loser's strength.
+  const ownStrengthVp =
+    shiftTimeline
+      ? (faceOff.winner === 'player' ? faceOff.playerStrength : faceOff.adversaryStrength)
+        * FACE_OFF_VP_PER_STRENGTH
+      : 0;
+  const playerVp = faceOff.playerVp + (faceOff.winner === 'player' ? ownStrengthVp : 0);
+  const adversaryVp =
+    faceOff.adversaryVp + (faceOff.winner === 'adversary' ? ownStrengthVp : 0);
+
+  const survivors = board.cards.filter((card) => {
+    // Side-scoped removal (RISE-0MVNABLJG000FLRQ): a `spiritId` only clears
+    // player-side cards, an `adversaryId` only adversary-side cards. The two
+    // namespaces share ids (`james-butler-ormond` is both), so filtering on
+    // the raw id could wipe the other side's same-named card elsewhere.
+    if (card.side === 'player') {
+      return !(removed.has(faceOff.playerId) && card.cardId === faceOff.playerId);
+    }
+    return !(removed.has(faceOff.adversaryId) && card.cardId === faceOff.adversaryId);
+  });
+  const next: LoopBoard = {
+    cards: shiftTimeline
+      ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - 1 }))
+      : survivors,
+  };
+
+  return {
+    step: {
+      slotIndex,
+      playerId: faceOff.playerId,
+      adversaryId: faceOff.adversaryId,
+      playerStrength: faceOff.playerStrength,
+      adversaryStrength: faceOff.adversaryStrength,
+      playerBonus: faceOff.playerBonus,
+      adversaryBonus: faceOff.adversaryBonus,
+      playerTotal: faceOff.playerTotal,
+      adversaryTotal: faceOff.adversaryTotal,
+      tie: faceOff.tie,
+      winner: faceOff.winner,
+      loser: faceOff.loser,
+      loserCardId: faceOff.loserCardId,
+      playerVp,
+      adversaryVp,
+      bothCardVp: shiftTimeline,
+      ownStrengthVp: shiftTimeline ? ownStrengthVp : 0,
+      removedCardIds,
+      shifted: shiftTimeline,
+    },
+    next,
+  };
+}
+
+/**
+ * Resolve the immediate contests a just-completed placement formed
+ * (`progressiveFaceOff`, AC2/AC3/AC4).
+ *
+ * The `board` is the board **after** the placement was committed; `placement`
+ * names the side and slot it landed in. The function is pure and total:
+ *
+ * - A placement that forms no contest (the slot is not occupied by both sides)
+ *   resolves nothing and returns the input board unchanged.
+ * - A contested **non-zero** slot resolves immediately with the existing
+ *   face-off arithmetic; the loser's card leaves and the winner scores the
+ *   loser's strength. There is no shift. As in the end-of-board pipeline
+ *   (F6 AC2) a **tie** is a player win that removes the adversary card but
+ *   scores no loser-strength VP.
+ * - A contested **slot 0** additionally scores the winner its own card's
+ *   strength, removes **both** slot-0 cards and shifts every remaining card
+ *   one slot left (slot 4 empties). On a slot-0 tie the player wins and scores
+ *   only its own card's strength (no loser-strength VP, as above). The shift
+ *   can re-contest slot 0, which resolves again in the same call — a
+ *   **cascade**.
+ * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
+ *   drains two cards from slot 0, so at most five steps can run on a ten-card
+ *   board. `cascadeTerminated` reports whether slot 0 ended the call
+ *   uncontested or empty within that bound (it always does for a well-formed
+ *   board; the bound is the explicit termination guard).
+ *
+ * Deterministic: the same board and placement always give an identical result.
+ */
+export function resolveImmediateFaceOffs(
+  board: LoopBoard,
+  placement: ImmediatePlacement,
+): ImmediateFaceOffResolution {
+  const steps: ImmediateFaceOffStep[] = [];
+  let playerVpGained = 0;
+  let adversaryVpGained = 0;
+  let current = board;
+
+  const record = (step: ImmediateFaceOffStep, next: LoopBoard): void => {
+    steps.push(step);
+    playerVpGained += step.playerVp;
+    adversaryVpGained += step.adversaryVp;
+    current = next;
+  };
+
+  // A placement only ever forms the contest at its own slot. A contested
+  // **non-zero** slot resolves once: no both-card VP and no shift.
+  if (
+    isValidSlotIndex(placement.slotIndex)
+    && placement.slotIndex !== 0
+    && isContestedSlot(current, placement.slotIndex)
+  ) {
+    const resolved = resolveImmediateSlot(current, placement.slotIndex, false);
+    if (resolved) {
+      record(resolved.step, resolved.next);
+    }
+  }
+
+  // Slot 0 (formed by the placement or by a shift) resolves, shifts, and
+  // cascades until slot 0 is uncontested or empty. The bound is the explicit
+  // termination guard: each step removes two cards, so it can never be
+  // exceeded on a well-formed board.
+  let cascadeSteps = 0;
+  while (cascadeSteps < BOARD_SLOT_COUNT && isContestedSlot(current, 0)) {
+    const resolved = resolveImmediateSlot(current, 0, true);
+    if (!resolved) {
+      break;
+    }
+    record(resolved.step, resolved.next);
+    cascadeSteps += 1;
+  }
+
+  return {
+    board: current,
+    playerVpGained,
+    adversaryVpGained,
+    steps,
+    cascadeSteps,
+    cascadeTerminated: !isContestedSlot(current, 0),
+  };
+}
+
+/**
+ * The outcome of folding a decided immediate resolution into a state.
+ *
+ * `applied` is the number of per-step records folded into the state (an
+ * unsigned integer); `rejected` is `null` when every step folded and otherwise
+ * the first step the state machine refused. A fold is **all-or-nothing**: when
+ * a step is rejected the input state is returned untouched, so a caller can
+ * never leave the board half-resolved (the exact failure mode that made
+ * removed cards come back — RISE-0MVNABLJG000FLRQ).
+ */
+export interface ImmediateResolutionFold {
+  /** The folded state (the input state itself when nothing was applied). */
+  readonly state: RisingState;
+  /** How many steps the state machine accepted (`0` when none could fold). */
+  readonly applied: number;
+  /** The first rejected step's structured reason, or `null` when all folded. */
+  readonly rejected: {
+    readonly index: number;
+    readonly reason: string;
+  } | null;
+}
+
+/**
+ * Fold a decided immediate resolution into the state, one event per step.
+ *
+ * This is the **single composition** of the two halves of the immediate
+ * cadence: the pure rules resolution ({@link resolveImmediateFaceOffs}) decides
+ * the ordered steps from a `LoopBoard`, and the state machine's additive
+ * `resolve-slot` / `shift-timeline` events apply them to a `RisingState`
+ * (removals, VP and the slot-0 left shift). A caller drives the game with one
+ * call instead of replaying the step records by hand, so the fold cannot
+ * silently drop a step or leave a removed card on the board — the state is
+ * either fully resolved or untouched (RISE-0MVNABLJG000FLRQ).
+ *
+ * The state's phase is deliberately left unchanged: the cadence is an event
+ * inside an existing phase, and normalising the legacy round phases is the
+ * caller's (turn-controller) concern.
+ */
+export function foldImmediateResolution(
+  state: RisingState,
+  resolution: ImmediateFaceOffResolution,
+  direction: FaceOffDirection,
+): ImmediateResolutionFold {
+  let next = state;
+  let applied = 0;
+
+  for (const [index, step] of resolution.steps.entries()) {
+    const resolved = transition(next, {
+      type: 'resolve-slot',
+      direction,
+      resolution: step,
+    });
+    if (!resolved.result.legal) {
+      return {
+        state,
+        applied,
+        rejected: { index, reason: resolved.result.reason ?? 'rejected' },
+      };
+    }
+    next = resolved.state;
+    applied += 1;
+
+    if (step.shifted) {
+      const shifted = transition(next, { type: 'shift-timeline' });
+      if (!shifted.result.legal) {
+        return {
+          state,
+          applied,
+          rejected: { index, reason: shifted.result.reason ?? 'rejected' },
+        };
+      }
+      next = shifted.state;
+    }
+  }
+
+  return { state: next, applied, rejected: null };
+}
+
+// ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────
+//
+// Parent RISE-0MVLFZZDM006YXPI AC5. Under **`progressiveFaceOff`** there is no
+// death-date clock and no end-of-board resolution, so the match ends on a
+// different trigger: one side **occupies the last (rightmost) slot** and the
+// opposing side **cannot draw or play** — its hand is at {@link HAND_CAP} (so
+// it cannot draw) and it has **no legal placement** (every hand card is
+// blocked, either by the chronological ordering rule or by the coexistence
+// rule). The draw deck need not be empty. Most victory points win, and a tie
+// is a player win (the unchanged outcome rule).
+//
+// This is the pure, renderer-free predicate the `progressiveFaceOff` turn
+// controller evaluates after each action. It is deliberately additive: it
+// touches no `latestDeath` path and reuses the same ordering/coexistence
+// helpers the placement gates use, so the model cannot drift from the legal
+// actions the player and the adversary can actually take.
+
+/** Options for {@link evaluateProgressiveEndCondition}. */
+export interface ProgressiveEndConditionOptions {
+  /** Roster used to resolve player cards' birth/death years (defaults to {@link ROSTER}). */
+  readonly roster?: Roster;
+  /** Adversary deck used to resolve adversary cards' birth/death years (defaults to {@link ADVERSARIES}). */
+  readonly adversaryDeck?: AdversaryDeck;
+}
+
+/**
+ * The evaluation of the progressive-face-off end condition.
+ *
+ * `over` is the match-ending signal; the remaining fields expose **why** so the
+ * turn controller can report the trigger and the tests can pin each clause.
+ */
+export interface ProgressiveEndConditionEvaluation {
+  /** Whether the end condition holds — the match should end. */
+  readonly over: boolean;
+  /** The side occupying the last (rightmost) slot, or `null` when neither does. */
+  readonly occupyingSide: BoardSide | null;
+  /** The opposing side unable to draw or play, or `null` when no side occupies the last slot. */
+  readonly unableSide: BoardSide | null;
+  /** Whether the unable side's hand is at {@link HAND_CAP} (it cannot draw). */
+  readonly handAtCap: boolean;
+  /** Whether the unable side has any legal placement for any hand card. */
+  readonly hasLegalPlacement: boolean;
+  /** The match outcome if it were to end now (most VP wins; a tie is a player win). */
+  readonly outcome: ConfirmedMatchOutcome;
+}
+
+/** The side occupying the last (rightmost) slot, player-first on a contested slot 4. */
+function lastSlotOccupant(state: RisingState): BoardSide | null {
+  const last = state.board[BOARD_SLOT_COUNT - 1];
+  if (last?.player) {
+    return 'player';
+  }
+  if (last?.adversary) {
+    return 'adversary';
+  }
+  return null;
+}
+
+/** The hand of one side. */
+function sideHand(state: RisingState, side: BoardSide): readonly string[] {
+  return side === 'player' ? state.hand : state.adversaryHand;
+}
+
+/** The free slots of one side (the side's own occupancy only). */
+function sideFreeSlots(state: RisingState, side: BoardSide): readonly number[] {
+  const slots: number[] = [];
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const free = side === 'player'
+      ? isSlotFree(state.board, slot)
+      : isAdversarySlotFree(state.board, slot);
+    if (free) {
+      slots.push(slot);
+    }
+  }
+  return slots;
+}
+
+/**
+ * Whether `side` has any legal placement for any card in its hand.
+ *
+ * Mirrors the two placement gates exactly: the shared-timeline ordering rule
+ * ({@link canPlaceInOrder}, fed the combined board) **and** the coexistence
+ * rule ({@link mayContestFigures}) must both allow the placement. A hand card
+ * outside the supplied roster/deck has no resolvable lifespan, so it is
+ * treated as placeable (the same defensive convention the placement gates and
+ * {@link ./TheRisingAdversary.hasLegalOrderedAdversaryPlacement} use).
+ */
+function sideHasLegalPlacement(
+  state: RisingState,
+  side: BoardSide,
+  board: LoopBoard,
+  roster: Roster,
+  adversaryDeck: AdversaryDeck,
+): boolean {
+  const hand = sideHand(state, side);
+  for (const slotIndex of sideFreeSlots(state, side)) {
+    const opposingId = side === 'player'
+      ? state.board[slotIndex]?.adversary?.adversaryId
+      : state.board[slotIndex]?.player?.spiritId;
+    const opposing = opposingId
+      ? side === 'player'
+        ? adversaryDeck.find((candidate) => candidate.id === opposingId)
+        : roster.spirits.find((candidate) => candidate.id === opposingId)
+      : undefined;
+    for (const cardId of hand) {
+      const figure = side === 'player'
+        ? roster.spirits.find((candidate) => candidate.id === cardId)
+        : adversaryDeck.find((candidate) => candidate.id === cardId);
+      if (!figure) {
+        return true;
+      }
+      if (!mayContestFigures(figure, opposing)) {
+        continue;
+      }
+      if (canPlaceInOrder(board, slotIndex, deathYear(figure))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether the `progressiveFaceOff` match has ended, and why (parent AC5).
+ *
+ * The match ends when one side **occupies the last (rightmost) slot** and the
+ * opposing side cannot draw or play — its hand is at {@link HAND_CAP} and it
+ * has no legal placement. The draw deck is deliberately ignored, so a match
+ * with cards still in the deck can end this way. The outcome is evaluated with
+ * the unchanged rule: most victory points win, a tie is a player win.
+ *
+ * Pure and total: the same state and roster always give the same evaluation,
+ * and an empty/partial board simply reports `over: false`.
+ */
+export function evaluateProgressiveEndCondition(
+  state: RisingState,
+  options: ProgressiveEndConditionOptions = {},
+): ProgressiveEndConditionEvaluation {
+  const roster = options.roster ?? ROSTER;
+  const adversaryDeck = options.adversaryDeck ?? ADVERSARIES;
+  const board = stateBoardToLoopBoard(state, roster, adversaryDeck);
+  const outcome = evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp);
+  const occupyingSide = lastSlotOccupant(state);
+  if (occupyingSide === null) {
+    return {
+      over: false,
+      occupyingSide: null,
+      unableSide: null,
+      handAtCap: false,
+      hasLegalPlacement: true,
+      outcome,
+    };
+  }
+  const unableSide: BoardSide = occupyingSide === 'player' ? 'adversary' : 'player';
+  const handAtCap = sideHand(state, unableSide).length >= HAND_CAP;
+  const hasLegalPlacement = sideHasLegalPlacement(
+    state,
+    unableSide,
+    board,
+    roster,
+    adversaryDeck,
+  );
+  return {
+    over: handAtCap && !hasLegalPlacement,
+    occupyingSide,
+    unableSide,
+    handAtCap,
+    hasLegalPlacement,
+    outcome,
   };
 }

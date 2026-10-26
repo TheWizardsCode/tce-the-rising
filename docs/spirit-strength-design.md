@@ -48,20 +48,53 @@ still pays off at the resolution.
 | road-to-the-rising | Constance Markievicz | 2 | Second-in-command at St Stephen's Green |
 | road-to-the-rising | Patrick Pearse | 3 | The Rising's declared voice and leader |
 
-The 22-spirit roster and 7-era structure are unchanged: only the `strength`
-field and its 1–3 validation were added to the content contract.
-`validateRoster` emits `invalid-spirit-strength` when a value falls outside the
-range. The death year of every spirit and adversary is its `dateRange.to` and
-is exposed by the `deathYear` helper (`src/TheRisingContent.ts`), which feeds
+The authored strength values above are the ones the badge displays. The roster
+and its seven era chapters may grow between releases (the deck has since
+expanded from 22 to 66 spirits); every card still carries an explicit
+`strength` in the validated range 1–3. `validateRoster` emits
+`invalid-spirit-strength` when a value falls outside the range. The death year
+of every spirit and adversary is its `dateRange.to` and is exposed by the
+`deathYear` helper (`src/TheRisingContent.ts`), which feeds
 `BoardCard.deathYear` so the confirmed chronological +1 bonus and the
 death-date clock operate on the authored dates.
+
+## Strength presentation on the card face
+
+The old `Strength N` text line is gone. Every spirit and adversary card face
+now shows strength as a **circular badge in the top-right corner** containing
+only the numeral, on a background colour that differs for each value and is
+shared by both faces:
+
+| Strength | Badge background | Numeral | Contrast ratio |
+|----------|------------------|---------|----------------|
+| 1 (weak) | green `#3f7d4a` | white `#ffffff` | 4.95:1 |
+| 2 (medium) | amber `#b07b1e` | near-black `#1a1200` | 5.04:1 |
+| 3 (strong) | crimson `#9e2f2f` | white `#ffffff` | 7.24:1 |
+
+Each numeral/background pair exceeds the 4.5:1 WCAG contrast threshold, so the
+value stays legible at card size. The badge geometry and the value-to-colour
+mapping live in one pure module, `src/scenes/TheRisingCardFace.ts`
+(`BADGE_RADIUS`, `BADGE_CENTRE`, `BADGE_COLOURS`, `BADGE_NUMERAL_COLOURS`), and
+are shared by the spirit and adversary renderers — a strength value reads the
+same on either side of a face-off. The same module defines the 132×163 face
+(widened from the original 96×130, and then from the 114×154 ceiling of that
+format, so the text is readable at a glance and the card spends the screen's
+unused side margins), its 52.66 × 71.47 portrait region (exactly 140:190,
+scaled by the face's vertical ratio so it stays clear of the text bands), and
+the proportional name/dates bands and fonts (the description moved to the
+card tooltip, RISE-0MVN2CN56000P3BO, freeing its band for an enlarged
+single-line dates read-out).
 
 ## Canonical layout (retired)
 
 The canonical-layout machinery (`buildCanonicalLayout`, `canonicalSlotCount`,
 era-of-slot) and the +2/+1/+0 placement bonus tiers of the original design are
 **removed**. Under the confirmed shared 5-slot board there is no canonical
-position per spirit: placement is free, and at face-off a card compares its
+position per spirit: placement is **ordered** on the **shared timeline** (a card
+may only be played where its death year keeps the whole board — both sides'
+cards — non-decreasing left → right, with gaps and equal death years allowed,
+and a card already in the target slot exempt as a contest pair), and at
+face-off a card compares its
 base strength (the chronological +1 is evaluated per board against the board
 cards' death dates). An era restructure therefore no longer changes any rules
 behaviour — the era chapters remain an authored content grouping only.

@@ -20,9 +20,10 @@ import {
   BOARD_SLOT_COUNT,
   createInitialState,
   isRisingState,
+  transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER, ADVERSARIES, type Adversary } from '../../src/TheRisingContent';
+import { ROSTER, ADVERSARIES, ADULT_AGE_MIN, ADULT_AGE_MAX, type Adversary } from '../../src/TheRisingContent';
 import { drawCard } from '../../src/TheRisingEconomy';
 import {
   DEFAULT_CLOCK_BAND_YEARS,
@@ -64,6 +65,7 @@ import {
 } from '../../src/TheRisingSaveLoad';
 import {
   AdvanceClockCommand,
+  DiscardSpiritCommand,
   PlaceSpiritCommand,
   ResolveBoardCommand,
 } from '../../src/scenes/TheRisingCommands';
@@ -74,6 +76,10 @@ import {
   defaultRisingHelpValues,
   interpolateHelpText,
 } from '../../src/TheRisingHelpContent';
+import {
+  runHeadlessMatch,
+  sweepSeeds,
+} from './risingMatchHarness';
 
 const EARLIEST = 'diarmait-mac-murchada'; // 1110
 const MIDDLE = 'ruaidri-ua-conchobair'; // 1116
@@ -181,9 +187,11 @@ describe('The Rising — transcript recording (AC2)', () => {
   it('finalizes with an end timestamp and result record on a race win', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
     let state = sessionState();
+    // Chronological row (AC6/RISE-0MVLJDUTM006NQIL): EARLIEST (d. 1171),
+    // LATEST (d. 1188), MIDDLE (d. 1198) left → right.
     state = playTurn(state, EARLIEST, 0).after;
-    state = playTurn(state, MIDDLE, 1).after;
-    state = playTurn(state, LATEST, 2).after;
+    state = playTurn(state, LATEST, 1).after;
+    state = playTurn(state, MIDDLE, 2).after;
     state = { ...state, clock: RISING_FINAL_YEAR, playerVp: 7, adversaryVp: 4 };
 
     const evaluation = evaluateVpOutcome(
@@ -280,6 +288,56 @@ describe('The Rising — versioned save/load (AC3)', () => {
     expect(restored.playerVp).toBe(5);
     expect(restored.adversaryVp).toBe(3);
     expect(restored.phase).toBe('board-resolution');
+  });
+
+  it('persists a progressiveFaceOff resolution and timeline shift with no schema change', () => {
+    // The immediate-resolution events (`resolve-slot` / `shift-timeline`, see
+    // RISE-0MVM8CQ6B002KMAZ) add no persisted field — their state shape is the
+    // existing v4 shape — so the schema version stays 4 and a clean break is
+    // NOT due (the item records that decision with its reasoning).
+    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(4);
+    const contested: RisingState = {
+      ...sessionState({ phase: 'place' }),
+      board: sessionState().board.map((slot, index) =>
+        index === 0
+          ? {
+              player: { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+              adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+            }
+          : slot,
+      ),
+    };
+    const resolved = transition(contested, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: {
+        slotIndex: 0,
+        playerId: EARLIEST,
+        adversaryId: 'strongbow',
+        playerStrength: 2,
+        playerBonus: 0,
+        playerTotal: 2,
+        adversaryTotal: 2,
+        winner: 'player',
+        loserCardId: 'strongbow',
+        playerVp: 2,
+        adversaryVp: 0,
+        bothCardVp: true,
+        removedCardIds: [EARLIEST, 'strongbow'],
+        shifted: true,
+      },
+    });
+    expect(resolved.result.legal).toBe(true);
+    const shifted = transition(resolved.state, { type: 'shift-timeline' });
+    expect(shifted.result.legal).toBe(true);
+    expect(shifted.state.playerVp).toBe(2);
+
+    const payload = serializeRisingStateVersioned(shifted.state);
+    expect(payload.schemaVersion).toBe(THERISING_SAVE_SCHEMA_VERSION);
+    const restored = deserializeRisingStateVersioned(payload);
+    expect(restored).toEqual(shifted.state);
+    expect(restored.board[0]).toEqual({ player: null, adversary: null });
+    expect(restored.lastFaceOff).toEqual(shifted.state.lastFaceOff);
   });
 
   it('fails on a schema version mismatch instead of corrupting state', () => {
@@ -415,6 +473,7 @@ describe('The Rising — help content (AC6)', () => {
   it('exposes the Gym-pattern sections plus the game-specific rules', () => {
     expect(THERISING_HELP_HEADINGS).toEqual([
       'How to Play',
+      'Progression Mechanics',
       'Saving and Resuming',
       'Features',
       'Controls',
@@ -481,7 +540,103 @@ describe('The Rising — help content (AC6)', () => {
     )?.body ?? '';
     expect(controls).toMatch(/\[ Draw button \]/);
     expect(controls).toMatch(/for free/i);
-    expect(controls).toMatch(/free board slot/i);
+    expect(controls).toMatch(/shared board|board slot/i);
+  });
+
+  it('documents ordered placement, the discard escape and the grace-turn discard (RISE-0MVLJE04R001BR4G)', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n');
+    const lower = text.toLowerCase();
+
+    // Ordered placement: the shared timeline stays non-decreasing, with either
+    // side's cards constraining a placement; gaps and equal years legal.
+    expect(lower).toMatch(/non-decreasing order left to right/);
+    expect(lower).toMatch(/shared timeline/);
+    expect(lower).not.toMatch(/adversary's row never constrains/);
+    expect(lower).toMatch(/empty slots/);
+    expect(lower).toMatch(/equal death years/);
+    // The highlight behaviour: an illegal slot is not offered and is rejected.
+    expect(lower).toMatch(/not highlighted/);
+    expect(lower).toMatch(/rejected with the reason/);
+    // No stale free-placement claim anywhere in the copy.
+    expect(lower).not.toMatch(/placement is free/);
+    expect(lower).not.toMatch(/free placement/);
+
+    // Discard: consumes the turn, face-up pile, never reshuffled, draw next turn.
+    expect(lower).toMatch(/discard pile/);
+    expect(lower).toMatch(/consumes your turn/);
+    expect(lower).toMatch(/face-up/);
+    expect(lower).toMatch(/never reshuffled/);
+    expect(lower).toMatch(/next turn can draw/);
+
+    // Grace turn: drawing rejected, action is a placement or a discard, and a
+    // grace discard ends the round.
+    expect(lower).toMatch(/grace turn/);
+    expect(lower).toMatch(/drawing is not allowed/);
+    expect(lower).toMatch(/grace discard ends the round/);
+  });
+
+  it('documents the contemporary-only contest rule in every rules section (RISE-0MVLKANYR001KJF8 AC2)', () => {
+    const sections = buildRisingHelpSections();
+    const bodies = new Map(sections.map((section) => [section.heading, section.body ?? '']));
+
+    const rulesSections = [
+      'How to Play',
+      'Features',
+      'Controls',
+      'Win / Loss Conditions',
+      'Usage Example',
+      'Test Plan',
+    ];
+
+    for (const heading of rulesSections) {
+      const body = bodies.get(heading);
+      expect(body, `${heading} must exist`).toBeDefined();
+      const lower = body!.toLowerCase();
+      // Every rules section states the contemporary-only rule...
+      expect(lower, `${heading} must state contemporaries`).toMatch(/contemporar/);
+      // ...with the live adult-window bounds (interpolated, never hard-coded)...
+      expect(lower, `${heading} adult-window lower bound`).toMatch(/birth \+ 18/);
+      expect(lower, `${heading} adult-window upper bound`).toMatch(
+        /min\(birth \+ 70, death\)|birth year plus 70/,
+      );
+      // ...and that a shared boundary year counts as an overlap.
+      expect(lower, `${heading} boundary years`).toMatch(/boundary year/);
+      // ...and that the adversary only contests a winnable contemporary slot.
+      expect(lower, `${heading} adversary never met`).toMatch(
+        /could never have met|only contests a slot it can win/,
+      );
+    }
+  });
+
+  it('interpolates the adult-age bounds from the live content constants', () => {
+    const values = defaultRisingHelpValues();
+    expect(values.adultAgeMin).toBe(ADULT_AGE_MIN);
+    expect(values.adultAgeMax).toBe(ADULT_AGE_MAX);
+    expect({ min: ADULT_AGE_MIN, max: ADULT_AGE_MAX }).toEqual({ min: 18, max: 70 });
+
+    const allText = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n');
+    expect(allText).toContain('birth + 18');
+    expect(allText).toContain('min(birth + 70, death)');
+    expect(allText).not.toMatch(/\{\{adultAge\w+\}\}/);
+  });
+
+  it('documents the adversary contest ladder and the player freedom', () => {
+    const text = buildRisingHelpSections()
+      .map((section) => section.body ?? '')
+      .join('\n')
+      .toLowerCase();
+
+    // A winnable contemporary slot outranks an empty slot, which outranks a
+    // losing contemporary slot (RISE-0MVLKAMKJ0014Y8R).
+    expect(text).toMatch(/would win against a contemporary/);
+    expect(text).toMatch(/empty \(uncontested\) slot/);
+    expect(text).toMatch(/would lose against a contemporary/);
+    // The player is not bound by the win-first rule, only by coexistence.
+    expect(text).toMatch(/yours to contest, whether you would win it or lose it/);
   });
 
   it('retires the Memory/conversation and canonical-bonus vocabulary', () => {
@@ -679,6 +834,122 @@ describe('The Rising — transcript vocabulary', () => {
   });
 });
 
+// ── Discard transcript event (RISE-0MVLJDX0J0070QXV) ────────
+//
+// The discard action is recorded in the same event union as the rest of the
+// turn vocabulary, keeps the side/card/turn (AC5) and is autosaved with the
+// transcript. The discard pile is a separate, face-up pile: it is never
+// reshuffled into the deck and never counts as deck exhaustion.
+
+describe('The Rising — discard transcript event (RISE-0MVLJDX0J0070QXV)', () => {
+  it('records the side, card id and turn of a discard in the event union (AC5)', () => {
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    recorder.recordDiscard(2, 'player', EARLIEST);
+    recorder.recordDiscard(3, 'adversary', 'henry-ii');
+
+    const events = recorder.getTranscript().events;
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ type: 'discard', turn: 2, side: 'player', cardId: EARLIEST });
+    expect(events[1]).toMatchObject({
+      type: 'discard',
+      turn: 3,
+      side: 'adversary',
+      cardId: 'henry-ii',
+    });
+  });
+
+  it('auto-saves a discard with the transcript (AC5)', () => {
+    const save = vi.fn((_gameType: string, _transcript: unknown) => Promise.resolve(null));
+    const store = { save } as unknown as TranscriptStore;
+    const recorder = new TheRisingTranscriptRecorder(sessionState());
+    recorder.attachAutoSave(store);
+
+    recorder.recordDiscard(1, 'player', EARLIEST);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    const transcript = save.mock.calls[0][1] as {
+      events: ReadonlyArray<{ type: string; cardId?: string }>;
+    };
+    expect(transcript.events).toContainEqual(
+      expect.objectContaining({ type: 'discard', cardId: EARLIEST }),
+    );
+  });
+
+  it('AC1 — a discard pile is never reshuffled and is not counted as deck exhaustion', () => {
+    const state = sessionState({
+      hand: [EARLIEST],
+      drawDeck: [MIDDLE, LATEST],
+      adversaryDeck: ['henry-ii', 'strongbow'],
+    });
+    const discarded = transition(state, { type: 'discard-spirit', spiritId: EARLIEST }).state;
+
+    expect(discarded.playerDiscard).toEqual([EARLIEST]);
+    expect(discarded.drawDeck).toEqual(state.drawDeck);
+    expect(discarded.gameOver).toBe(false);
+    // Deck exhaustion reads the draw decks only — the discard pile never counts.
+    expect(
+      isConfirmedGameOver(
+        discarded.clock,
+        discarded.drawDeck.length,
+        discarded.adversaryDeck.length,
+      ),
+    ).toBe(false);
+  });
+});
+
+// ── AC4: DiscardSpiritCommand undo/redo (RISE-0MVLJDY46000S9I7) ──
+//
+// A discard is one reversible undo step: `undo()` restores the hand, the
+// discard pile and the phase exactly, and `redo()` reapplies the discard.
+
+describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
+  function discardFarmer() {
+    const before = sessionState({ hand: [EARLIEST, MIDDLE], drawDeck: [LATEST] });
+    // The settled discard state (the controller commits the discard and its
+    // `end-turn` settle as one step) — see TheRisingTurnController.commitDiscard.
+    const discarded = transition(before, { type: 'discard-spirit', spiritId: EARLIEST }).state;
+    const after = transition(discarded, { type: 'end-turn' }).state;
+    return { before, after };
+  }
+
+  it('restores hand, pile and phase on undo and reapplies on redo', () => {
+    const { before, after } = discardFarmer();
+    expect(after.playerDiscard).toEqual([EARLIEST]);
+    expect(after.hand).toEqual([MIDDLE]);
+
+    const applied: RisingState[] = [];
+    const host = {
+      applyState: (state: RisingState) => applied.push(state),
+      applyStateHudOnly: (state: RisingState) => applied.push(state),
+      animatePlacement: vi.fn(),
+    } as unknown as ConstructorParameters<typeof DiscardSpiritCommand>[0];
+
+    const manager = new UndoRedoManager();
+    manager.execute(new DiscardSpiritCommand(host, before, after, EARLIEST));
+    expect(applied[applied.length - 1]).toEqual(after);
+
+    manager.undo();
+    const undone = applied[applied.length - 1];
+    expect(undone).toEqual(before);
+    expect(undone.hand).toEqual([EARLIEST, MIDDLE]);
+    expect(undone.playerDiscard).toEqual([]);
+    expect(undone.phase).toBe(before.phase);
+
+    manager.redo();
+    const redone = applied[applied.length - 1];
+    expect(redone).toEqual(after);
+    expect(redone.hand).toEqual([MIDDLE]);
+    expect(redone.playerDiscard).toEqual([EARLIEST]);
+  });
+
+  it('records the discard state transitions without touching the draw deck or board', () => {
+    const { before, after } = discardFarmer();
+    expect(after.drawDeck).toEqual(before.drawDeck);
+    expect(after.board).toEqual(before.board);
+    expect(after.clock).toBe(before.clock);
+  });
+});
+
 // ── F1: Autosave and resume acceptance specs ────────────────
 
 describe('The Rising — autosave and resume decision paths (F1 red specs)', () => {
@@ -844,6 +1115,19 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
    * A board one player play away from full (slots 0–3 hold both sides, slot 4
    * holds only the adversary), with the final spirit in hand. The last play
    * fills the board and triggers the compound resolution.
+   *
+   * Chronological player row (RISE-0MVLJDUTM006NQIL, AC6): wolfe-tone (d.
+   * 1798) ≤ daniel-oconnell (d. 1847) ≤ william-smith-obrien (d. 1864) ≤
+   * charles-stewart-parnell (d. 1891) ≤ james-connolly (d. 1916). Slot 1 stays
+   * a strength tie (daniel-oconnell 2 + the +1 bonus = the Duke of Wellington
+   * 2 + the +1 bonus) so the transcript's tie-slot assertions are unchanged: a
+   * player win with no VP.
+   *
+   * Every contested pair is **contemporaneous** (RISE-0MVLFQGU7002K8KY): the
+   * adversary row mirrors the player's century (Gerard Lake d. 1808, the Duke
+   * of Wellington d. 1852, Clarendon d. 1870, Timothy Healy d. 1916, William
+   * Martin Murphy d. 1916), so each slot is contestable and resolves normally
+   * rather than being voided.
    */
   function boardAwaitingFinalPlay(): RisingState {
     return {
@@ -856,17 +1140,17 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
       }),
       phase: 'idle',
       turn: 3,
-      hand: ['grace-omalley'],
+      hand: ['james-connolly'],
       drawDeck: ['hugh-oneill'],
       adversaryDeck: ['richard-ii'],
       playerVp: 2,
       adversaryVp: 1,
       board: [
-        { player: spirit('wolfe-tone'), adversary: adversary('henry-ii') },
-        { player: spirit('daniel-oconnell'), adversary: adversary('strongbow') },
-        { player: spirit('thomas-davis'), adversary: adversary('charles-cornwallis') },
-        { player: spirit('lord-edward-fitzgerald'), adversary: adversary('robert-walpole') },
-        { player: null, adversary: adversary('william-marshal') },
+        { player: spirit('wolfe-tone'), adversary: adversary('gerard-lake') },
+        { player: spirit('daniel-oconnell'), adversary: adversary('duke-of-wellington') },
+        { player: spirit('william-smith-obrien'), adversary: adversary('earl-clarendon-4th') },
+        { player: spirit('charles-stewart-parnell'), adversary: adversary('timothy-healy') },
+        { player: null, adversary: adversary('william-martin-murphy') },
       ],
     };
   }
@@ -945,10 +1229,38 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     ).toThrow(/Invalid Rising state/);
   });
 
+  it('AC5 — a board saved before the ordered-placement rule (out of order) round-trips unchanged', async () => {
+    const store = new SaveLoadStore({ localStoragePrefix: 'v4-save-pre-rule-board' });
+    // A save written before RISE-0MVLJDUTM006NQIL: the player's cards are
+    // deliberately NOT in non-decreasing left → right order (MIDDLE d. 1198
+    // sits left of EARLIEST d. 1171). The rule must not re-sort, migrate or
+    // reject it on load — it gates new placements only.
+    const state = sessionState({
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      board: [
+        { player: spirit(MIDDLE), adversary: adversary('henry-ii') },
+        { player: spirit(EARLIEST), adversary: adversary('strongbow') },
+        { player: spirit('thomas-davis'), adversary: adversary('robert-walpole') },
+        { player: spirit('lord-edward-fitzgerald'), adversary: null },
+        { player: null, adversary: null },
+      ],
+    });
+
+    await saveTurnCheckpoint(store, state);
+    const restored = await loadTurnCheckpoint(store);
+
+    expect(restored).toEqual(state);
+    // The pre-rule placements are untouched: no chronological re-sort and no
+    // migration happened on load.
+    expect(restored?.board).toEqual(state.board);
+    expect(restored?.hand).toEqual(state.hand);
+  });
+
   it('AC3 — records one face-off per slot and the board-swept death sweep for a resolution', () => {
     const recorder = new TheRisingTranscriptRecorder(sessionState());
     const prePlay = boardAwaitingFinalPlay();
-    const played = applyPlay(prePlay, 'grace-omalley', BOARD_SLOT_COUNT - 1);
+    const played = applyPlay(prePlay, 'james-connolly', BOARD_SLOT_COUNT - 1);
     expect(played.result.legal).toBe(true);
     expect(played.state.phase).toBe('board-resolution');
 
@@ -972,7 +1284,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     expect(slot1).toMatchObject({
       type: 'face-off',
       spiritId: 'daniel-oconnell',
-      adversaryId: 'strongbow',
+      adversaryId: 'duke-of-wellington',
       playerWon: true,
       loserRemoved: 'adversary',
       playerVp: 0,
@@ -982,9 +1294,12 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     // death sweep on both sides).
     const sweptEvent = events.find((event) => event.type === 'board-swept');
     expect(sweptEvent).toMatchObject({ type: 'board-swept', clock: after.clock });
+    // The swept cards are exactly those dead before the clock: under the
+    // step-capped rule the clock stops at 1469 (1169 + 300), so every winner
+    // (all dated ≥ 1798) survives — the death sweep is a no-op for this board,
+    // and the event still records the new clock.
     expect(sweptEvent?.sweptCardIds).toEqual(sweptCardIds);
-    expect(sweptEvent?.sweptCardIds.length).toBeGreaterThan(0);
-    expect(sweptEvent?.sweptCardIds).toContain('wolfe-tone'); // dead before the clock
+    expect(sweptEvent?.sweptCardIds.length).toBe(0);
     expect(events.find((event) => event.type === 'clock-advanced')).toMatchObject({
       type: 'clock-advanced',
       newYear: after.clock,
@@ -1029,7 +1344,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
 
   it('AC4 — one undo restores the board, VP and clock exactly across a compound board resolution', () => {
     const prePlay = boardAwaitingFinalPlay();
-    const played = applyPlay(prePlay, 'grace-omalley', BOARD_SLOT_COUNT - 1);
+    const played = applyPlay(prePlay, 'james-connolly', BOARD_SLOT_COUNT - 1);
     expect(played.result.legal).toBe(true);
     expect(played.state.phase).toBe('board-resolution');
     const { after, resolution } = resolveFullBoard(played.state);
@@ -1044,7 +1359,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     } as unknown as ConstructorParameters<typeof ResolveBoardCommand>[0];
 
     const command = new CompoundCommand([
-      new PlaceSpiritCommand(host, prePlay, played.state, 'grace-omalley', undefined),
+      new PlaceSpiritCommand(host, prePlay, played.state, 'james-connolly', undefined),
       new ResolveBoardCommand(host, played.state, after, resolution),
     ]);
 
@@ -1058,6 +1373,59 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     expect(undone.playerVp).toBe(prePlay.playerVp);
     expect(undone.adversaryVp).toBe(prePlay.adversaryVp);
     expect(undone.clock).toBe(prePlay.clock);
+  });
+});
+
+// ── 1916 reachability and soft-lock note ─────────────────────
+
+/**
+ * Systems-level confirmation that the coexisting-only contest gate left the
+ * confirmed core loop finishable (RISE-0MVLKAP9O002SLNV, AC3): with contested
+ * slots rarer the match might grind (no legal placement anywhere → a masked
+ * stall, the soft-lock the producer deferred to RISE-0MVLFNI8I004PK1B), so
+ * this suite pins a seeded batch end-to-end through {@link runHeadlessMatch}.
+ * It deliberately asserts only the reachability/soft-lock property — the
+ * cadence numbers, VP totals and end-reason split are the seeded baseline
+ * pinned by the match sweep and the drift is recorded as a linked follow-up
+ * (RISE-0MVMX5GFK000AFFQ), never tuned here.
+ */
+describe('The Rising — the match still reaches 1916 with no observed soft-lock (RISE-0MVLKAP9O002SLNV, AC3)', () => {
+  it('reaches the 1916 clock end in the committed seed batch', () => {
+    const seeds = sweepSeeds(10);
+    // The 1916 clock cap is a `latestDeath` property: the harness now defaults
+    // to the build-resolved mechanic (`progressiveFaceOff`), so this latestDeath
+    // reachability check pins the legacy mechanic explicitly.
+    const summaries = seeds.map((seed) =>
+      runHeadlessMatch(seed, { mechanic: 'latestDeath' }),
+    );
+    // Every seed ends on a rule-driven end: no masked stall (a side with no
+    // legal action at all), no rejected transition, no turn-cap — i.e. no
+    // observed soft-lock anywhere in the batch.
+    for (const summary of summaries) {
+      expect(summary.illegalTransitions, `seed ${summary.seed}`).toEqual([]);
+      expect(summary.maskedStalls, `seed ${summary.seed}`).toEqual([]);
+      expect(['clock-1916', 'deck-exhausted'], `seed ${summary.seed}`).toContain(
+        summary.endReason,
+      );
+    }
+    // Contested-slot rarity must not have priced the 1916 end out of reach:
+    // the committed 10-seed batch still resolves boards late enough to cap at
+    // the Rising clock (the match sweep pins two of these ten seeds on the
+    // clock cap; this only asserts the end stays reachable).
+    expect(
+      summaries.filter((summary) => summary.endReason === 'clock-1916').length,
+      'no seed reached 1916',
+    ).toBeGreaterThan(0);
+    // Soft-locks are the direct danger of the rarer-contest world: assert the
+    // batch also plays through the maxTurns window without a masked stall, so
+    // the no-soft-lock claim holds mid-match, not just at the end.
+    for (const seed of seeds) {
+      const capped = runHeadlessMatch(seed, {
+        mechanic: 'latestDeath',
+        maxTurns: 5,
+      });
+      expect(capped.maskedStalls, `seed ${seed} (5-turn prefix)`).toEqual([]);
+    }
   });
 });
 

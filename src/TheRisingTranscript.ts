@@ -16,11 +16,20 @@
  *     the clock;
  *   - `clock-advanced` — the Rising clock advanced to the latest winning
  *     death date;
+ *   - `discard` — a hand card was discarded to its side's face-up discard
+ *     pile (the escape hatch when no legal placement exists);
  *   - `adversary-played` — the adversary played its next card under the
  *     deterministic shared-board policy;
  *   - `vp-awarded` — victory points were awarded to the player or adversary;
- *   - `game-end` — the session ended (the clock reached 1916 or a draw deck
- *     ran out; most victory points wins).
+ *   - `immediate-face-off` — one step of a `progressiveFaceOff` cascade
+ *     resolved the moment a placement contested a slot (RISE-0MVM8CS9S004ADDS);
+ *   - `both-card-vp` — a slot-0 resolution scored the winner for **both**
+ *     cards (the conveyor-shift both-card rule);
+ *   - `timeline-shift` — a slot-0 resolution cleared both cards and slid the
+ *     timeline one slot towards the present;
+ *   - `game-end` — the session ended (the clock reached 1916, a draw deck ran
+ *     out, or — under `progressiveFaceOff` — a side held the last slot while
+ *     its opponent could neither draw nor play; most victory points wins).
  *
  * The retired resource vocabulary — `counter`, `wrong-play`,
  * `question-chosen` and `insight-awarded`, plus the conversation/Memory/
@@ -39,11 +48,14 @@ import {
   type BaseTranscript,
   type TranscriptStore,
 } from '@core-engine/transcript';
-import type { BoardSlot, RisingState } from './TheRisingState';
+import type { BoardSlot, FaceOffDirection, RisingState } from './TheRisingState';
+import { BOARD_SLOT_COUNT } from './TheRisingState';
 import {
   evaluateConfirmedMatchOutcome,
   evaluateVpOutcome,
   type BoardFaceOffResolution,
+  type ImmediateFaceOffResolution,
+  type ImmediateFaceOffStep,
   type RisingRaceOutcome,
 } from './TheRisingRules';
 
@@ -68,6 +80,19 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * `counter`/`wrong-play`/`question-chosen`/`insight-awarded` events and the
  * adversary response row are gone; the snapshot carries the shared board,
  * both hands and both decks; VP sources are `adversary-play` and `face-off`.
+ *
+ * The discard action (RISE-0MVLJDX0J0070QXV) adds the `discard` event to the
+ * union **additively** — no bump (`4` stays), mirroring the state's additive
+ * discard fields: the snapshot and result are unchanged, a transcript written
+ * before the discard action simply contains no `discard` events, and the
+ * event is appended only when a discard actually happens.
+ *
+ * The `progressiveFaceOff` presentation surface (RISE-0MVM8CS9S004ADDS) adds
+ * the `immediate-face-off`, `both-card-vp` and `timeline-shift` events and two
+ * `RisingVpSource` values **additively** — again no bump (`4` stays): the
+ * snapshot and result are unchanged, the existing single-source `vp-awarded`
+ * shape is untouched, and a `latestDeath` transcript simply never contains the
+ * new events.
  */
 export const THERISING_TRANSCRIPT_VERSION = 4;
 
@@ -151,6 +176,16 @@ export interface RisingClockAdvancedEvent {
   readonly step: number;
 }
 
+/** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
+export interface RisingDiscardEvent {
+  readonly type: 'discard';
+  readonly turn: number;
+  /** Which side discarded: `player` or `adversary`. */
+  readonly side: 'player' | 'adversary';
+  /** The discarded spirit or adversary card id. */
+  readonly cardId: string;
+}
+
 /** The adversary played its next card to a shared-board slot. */
 export interface RisingAdversaryPlayedEvent {
   readonly type: 'adversary-played';
@@ -167,8 +202,22 @@ export interface RisingAdversaryPlayedEvent {
   readonly clock: number;
 }
 
-/** The source of a victory-point award, for auditability. */
-export type RisingVpSource = 'adversary-play' | 'face-off';
+/**
+ * The source of a victory-point award, for auditability.
+ *
+ * Extended additively by the `progressiveFaceOff` presentation surface
+ * (RISE-0MVM8CS9S004ADDS AC3): `immediate-face-off` marks a face-off that
+ * resolved the moment a placement contested a slot, and `slot-0-both-card`
+ * marks the slot-0 conveyor-shift award (the winner scored **both** cards).
+ * The existing `vp-awarded` event shape is unchanged — only the source union
+ * grows, so transcripts written before the extension stay readable and the
+ * single-source contract holds.
+ */
+export type RisingVpSource =
+  | 'adversary-play'
+  | 'face-off'
+  | 'immediate-face-off'
+  | 'slot-0-both-card';
 
 /** Victory points were awarded to one side. */
 export interface RisingVpAwardedEvent {
@@ -180,6 +229,110 @@ export interface RisingVpAwardedEvent {
   readonly adversaryVpTotal: number;
   readonly source: RisingVpSource;
   readonly clock: number;
+}
+
+/**
+ * One step of an immediate-resolution cascade resolved on placement
+ * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC3).
+ *
+ * A contested slot resolves the moment a placement (or a shift) forms it:
+ * the battle arithmetic, the winning side (a tie is a player win) and the
+ * losing card's departure. A **slot-0** step clears both cards and shifts the
+ * timeline one slot left — the shift itself is recorded separately as a
+ * {@link RisingTimelineShiftEvent} (the `both-card-vp` detail is recorded as
+ * a {@link RisingBothCardVpEvent}). Victory points are recorded through the
+ * existing {@link RisingVpAwardedEvent} with the `immediate-face-off` or
+ * `slot-0-both-card` source, so the single-source `vp-awarded` shape stays
+ * compatible.
+ */
+export interface RisingImmediateFaceOffEvent {
+  readonly type: 'immediate-face-off';
+  readonly turn: number;
+  /** The slot that resolved (always `0` on a shift step). */
+  readonly slotIndex: number;
+  /** The player's spirit id in the battle. */
+  readonly spiritId: string;
+  /** The adversary id in the battle. */
+  readonly adversaryId: string;
+  /** The player's base strength (before the chronological bonus). */
+  readonly spiritStrength: number;
+  /** The adversary's base strength (before the chronological bonus). */
+  readonly adversaryStrength: number;
+  /** The player's chronological bonus (+1 / 0). */
+  readonly placementBonus: number;
+  /** The player's total strength (base + bonus). */
+  readonly playerTotal: number;
+  /** The adversary's total strength (base + bonus). */
+  readonly adversaryTotal: number;
+  /** Whether the battle was a tie (a tie is a player win). */
+  readonly tie: boolean;
+  /** Whether the player won the battle. */
+  readonly playerWon: boolean;
+  /** The losing side (the side whose card left the board). */
+  readonly loser: 'player' | 'adversary';
+  /** The removed losing card's id. */
+  readonly loserCardId: string;
+  /** Whether this step applied the slot-0 both-card scoring rule. */
+  readonly bothCardVp: boolean;
+  /** Whether this step's resolution swept the timeline one slot left. */
+  readonly shifted: boolean;
+  /** The 0-based index of this step inside the cascade. */
+  readonly cascadeStep: number;
+  /** Which play triggered the cascade. */
+  readonly direction: FaceOffDirection;
+}
+
+/**
+ * The slot-0 both-card victory-point award of one cascade step
+ * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC3).
+ *
+ * On a slot-0 resolution the winner scores **its own** card's strength in VP
+ * as well as the loser's — the conveyor-shift detail that makes the slot-0
+ * battle distinct from a normal face-off. The running totals follow the award;
+ * the `vp-awarded` event with source `slot-0-both-card` carries the step's
+ * full amount.
+ */
+export interface RisingBothCardVpEvent {
+  readonly type: 'both-card-vp';
+  readonly turn: number;
+  /** The slot that resolved (always `0` under the both-card rule). */
+  readonly slotIndex: number;
+  /** The winning side (the side whose **own** card also scored). */
+  readonly side: 'player' | 'adversary';
+  /** The winner's own card id (scored for itself). */
+  readonly winnerCardId: string;
+  /** The losing card id (scored for the winner by the loser-strength rule). */
+  readonly loserCardId: string;
+  /** Victory points the winner gained for its own card alone. */
+  readonly ownStrengthVp: number;
+  /** The player's running victory-point total after this step. */
+  readonly playerVpTotal: number;
+  /** The adversary's running victory-point total after this step. */
+  readonly adversaryVpTotal: number;
+  /** The 0-based index of this step inside the cascade. */
+  readonly cascadeStep: number;
+}
+
+/**
+ * A `progressiveFaceOff` conveyor shift: the timeline slid one slot left
+ * (RISE-0MVM8CS9S004ADDS AC3).
+ *
+ * After a slot-0 both-card resolution both cards leave the board and every
+ * remaining card moves one slot towards the present (slot *n* → *n*−1, slot 4
+ * empties). `clearedCardIds` names the two slot-0 cards the resolution
+ * removed; the shift itself vacates the rightmost slot.
+ */
+export interface RisingTimelineShiftEvent {
+  readonly type: 'timeline-shift';
+  readonly turn: number;
+  /** The 0-based index of the cascade step whose resolution shifted. */
+  readonly cascadeStep: number;
+  /** The two slot-0 cards removed by the resolving face-off. */
+  readonly clearedCardIds: readonly string[];
+  /** The slot that emptied as a result of the shift (the pre-shift last slot). */
+  readonly vacatedSlot: number;
+  /** Whether the shift re-contested slot 0 and further steps follow. */
+  readonly cascaded: boolean;
 }
 
 /** The session ended (the clock reached 1916 or a draw deck ran out). */
@@ -202,8 +355,12 @@ export type TheRisingTranscriptEvent =
   | RisingFaceOffEvent
   | RisingBoardSweptEvent
   | RisingClockAdvancedEvent
+  | RisingDiscardEvent
   | RisingAdversaryPlayedEvent
   | RisingVpAwardedEvent
+  | RisingImmediateFaceOffEvent
+  | RisingBothCardVpEvent
+  | RisingTimelineShiftEvent
   | RisingGameEndEvent;
 
 /** The final result recorded when the transcript is finalized. */
@@ -250,7 +407,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
  * The recorder owns a mutable transcript object (the base class's protected
  * field) and exposes typed `record*` helpers. Attach a {@link TranscriptStore}
  * with {@link attachAutoSave} to persist the transcript on every key event — a
- * completed turn (`clock-advanced`) and the finalized game end.
+ * discard, a completed turn (`clock-advanced`) and the finalized game end.
  *
  * The game end is resolved through the canonical match rules
  * ({@link evaluateConfirmedMatchOutcome}, gated by {@link evaluateVpOutcome}):
@@ -261,7 +418,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
 export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisingTranscript> {
   /** Event types that trigger an auto-save (the significant milestones). */
   private static readonly AUTO_SAVE_EVENT_TYPES: ReadonlySet<TheRisingTranscriptEvent['type']> =
-    new Set<TheRisingTranscriptEvent['type']>(['clock-advanced']);
+    new Set<TheRisingTranscriptEvent['type']>(['clock-advanced', 'discard']);
 
   private store: TranscriptStore | null = null;
   private storeGameType: string = THERISING_GAME_TYPE;
@@ -432,6 +589,20 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     }) as RisingClockAdvancedEvent;
   }
 
+  /** Record a discard of one hand card to its side's face-up discard pile. */
+  recordDiscard(
+    turn: number,
+    side: 'player' | 'adversary',
+    cardId: string,
+  ): RisingDiscardEvent {
+    return this.recordEvent({
+      type: 'discard',
+      turn,
+      side,
+      cardId,
+    }) as RisingDiscardEvent;
+  }
+
   /** Record that the adversary played its next card to a shared-board slot. */
   recordAdversaryPlayed(
     turn: number,
@@ -488,6 +659,150 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
     }) as RisingGameEndEvent;
+  }
+
+  // ── progressiveFaceOff immediate-resolution vocabulary (AC3) ─────
+  //
+  // The conveyor-belt cadence records three things per resolved step: the
+  // immediate face-off itself, the slot-0 both-card VP detail, and the
+  // timeline shift. Victory points keep flowing through the existing
+  // single-source `vp-awarded` event (whose `source` union gained
+  // `immediate-face-off` / `slot-0-both-card`), so no consumer of the old
+  // shape has to change.
+
+  /** Record one immediate face-off step of a cascade. */
+  recordImmediateFaceOff(
+    turn: number,
+    step: ImmediateFaceOffStep,
+    cascadeStep: number,
+    direction: FaceOffDirection,
+  ): RisingImmediateFaceOffEvent {
+    return this.recordEvent({
+      type: 'immediate-face-off',
+      turn,
+      slotIndex: step.slotIndex,
+      spiritId: step.playerId,
+      adversaryId: step.adversaryId,
+      spiritStrength: step.playerStrength,
+      adversaryStrength: step.adversaryStrength,
+      placementBonus: step.playerBonus,
+      playerTotal: step.playerTotal,
+      adversaryTotal: step.adversaryTotal,
+      tie: step.tie,
+      playerWon: step.winner === 'player',
+      loser: step.loser,
+      loserCardId: step.loserCardId,
+      bothCardVp: step.bothCardVp,
+      shifted: step.shifted,
+      cascadeStep,
+      direction,
+    }) as RisingImmediateFaceOffEvent;
+  }
+
+  /**
+   * Record the slot-0 both-card VP detail of one cascade step.
+   *
+   * Non-slot-0 steps score only the loser's strength, so they are a no-op and
+   * return `null` — the both-card rule belongs to the conveyor shift alone.
+   */
+  recordBothCardVp(
+    turn: number,
+    step: ImmediateFaceOffStep,
+    cascadeStep: number,
+    playerVpTotal: number,
+    adversaryVpTotal: number,
+  ): RisingBothCardVpEvent | null {
+    if (!step.bothCardVp) return null;
+    return this.recordEvent({
+      type: 'both-card-vp',
+      turn,
+      slotIndex: step.slotIndex,
+      side: step.winner,
+      winnerCardId: step.winner === 'player' ? step.playerId : step.adversaryId,
+      loserCardId: step.loserCardId,
+      ownStrengthVp: step.ownStrengthVp,
+      playerVpTotal,
+      adversaryVpTotal,
+      cascadeStep,
+    }) as RisingBothCardVpEvent;
+  }
+
+  /** Record a slot-0 conveyor shift after a both-card resolution. */
+  recordTimelineShift(
+    turn: number,
+    clearedCardIds: readonly string[],
+    cascadeStep: number,
+    cascaded: boolean,
+  ): RisingTimelineShiftEvent {
+    return this.recordEvent({
+      type: 'timeline-shift',
+      turn,
+      cascadeStep,
+      clearedCardIds: [...clearedCardIds],
+      vacatedSlot: BOARD_SLOT_COUNT - 1,
+      cascaded,
+    }) as RisingTimelineShiftEvent;
+  }
+
+  /**
+   * Record a whole immediate-resolution cascade, step by step (AC3/AC5).
+   *
+   * Emits, in resolution order, one `immediate-face-off`, a single-source
+   * `vp-awarded` for every step (source `immediate-face-off`, or
+   * `slot-0-both-card` on a shift step), the `both-card-vp` detail on a shift
+   * step and the `timeline-shift` itself. The running totals are accumulated
+   * from `startingPlayerVp`/`startingAdversaryVp` so the events can never
+   * disagree with the state the controller settles.
+   *
+   * Presentation-independent: the controller calls this synchronously when a
+   * cascade resolves, so reducing motion or skipping every animation still
+   * leaves a complete transcript (AC5).
+   */
+  recordImmediateResolution(
+    turn: number,
+    resolution: ImmediateFaceOffResolution,
+    options: {
+      /** Which play triggered the cascade. */
+      readonly direction: FaceOffDirection;
+      /** The player's VP total before the cascade. */
+      readonly startingPlayerVp: number;
+      /** The adversary's VP total before the cascade. */
+      readonly startingAdversaryVp: number;
+      /** The Rising clock value stamped onto every award (static under
+       * `progressiveFaceOff` — the clock is bypassed, not advanced). */
+      readonly clock: number;
+    },
+  ): void {
+    let playerVpTotal = options.startingPlayerVp;
+    let adversaryVpTotal = options.startingAdversaryVp;
+    resolution.steps.forEach((step, cascadeStep) => {
+      playerVpTotal += step.playerVp;
+      adversaryVpTotal += step.adversaryVp;
+      this.recordImmediateFaceOff(turn, step, cascadeStep, options.direction);
+      // A tie off slot 0 scores nothing, so no zero-amount award is recorded
+      // (the `immediate-face-off` event above still records the battle).
+      const amount = step.winner === 'player' ? step.playerVp : step.adversaryVp;
+      if (amount > 0) {
+        this.recordVpAwarded(
+          turn,
+          step.winner,
+          amount,
+          playerVpTotal,
+          adversaryVpTotal,
+          step.bothCardVp ? 'slot-0-both-card' : 'immediate-face-off',
+          options.clock,
+        );
+      }
+      this.recordBothCardVp(turn, step, cascadeStep, playerVpTotal, adversaryVpTotal);
+      if (step.shifted) {
+        this.recordTimelineShift(
+          turn,
+          step.removedCardIds,
+          cascadeStep,
+          resolution.steps.length > cascadeStep + 1,
+        );
+      }
+    });
   }
 
   /**

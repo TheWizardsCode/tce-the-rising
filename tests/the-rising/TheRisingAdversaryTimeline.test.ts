@@ -16,7 +16,7 @@
  * `adversaryChoosePlacement`, `adversaryDecision`, `playAdversaryRound`), never
  * an internal ranking helper.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -44,6 +44,24 @@ import {
 } from '../../src/TheRisingRules';
 import { advanceClockToLatestWinning, sweepBoardByClock } from '../../src/TheRisingClock';
 import { runHeadlessMatch } from './risingMatchHarness';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+
+/**
+ * These fixtures assert the **`latestDeath`** timeline cadence (date bands,
+ * the clock-sweep/denial block objectives), so the legacy mechanic is pinned
+ * for the file (RISE-0MVM8CT8O005U24O). The `progressiveFaceOff` objective set
+ * is covered by `TheRisingAdversaryProgressive.test.ts`.
+ */
+beforeEach(() => {
+  setProgressionMechanicOverride('latestDeath');
+});
+
+afterEach(() => {
+  resetProgressionMechanicOverride();
+});
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -256,8 +274,11 @@ describe('The Rising — later-dated cards go into later slots (AC2)', () => {
   it('avoids an exact-band slot when inserting there would reverse its own death years', () => {
     // The adversary holds William III (d. 1702, band 0 at clock 1700) at slot 3.
     // Gerard Lake (d. 1808, band 2) is exact in slot 2 — but inserting there
-    // would make the pair (1808, 1702) decrease. Slot 1 is one band off and
-    // keeps the row non-decreasing (no adjacent pair), so it is chosen.
+    // would place 1808 left of 1702 (and 1808 left of *any* earlier-dated card
+    // to its right), which the **hard** ordered-placement rule rejects
+    // (RISE-0MVLJDVY600636W9 AC1/AC2). The ordered-legal candidates are the
+    // slots right of William III, and the timeline score keeps the
+    // date-fit preference among them: slot 4 wins over slot 5 (out of range).
     const state = timelineState({
       clock: 1700,
       board: boardWith([[3, { adversary: 'william-iii' }]]),
@@ -266,7 +287,7 @@ describe('The Rising — later-dated cards go into later slots (AC2)', () => {
     expect(scoreTimelinePlacement(state, 2, 'gerard-lake')?.orderViolations).toBe(1);
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 1,
+      slotIndex: 4,
     });
   });
 });
@@ -358,24 +379,26 @@ describe('The Rising — blocking is a placement objective, sweep first (AC4)', 
   });
 
   it('prefers a face-off denial over a no-block win of the same margin', () => {
-    // Asenath Nicholson (strength 1, d. 1855) is the only player card, in
-    // slot 2. Both hand cards (strength 3) win there with the same margin and
-    // the same two-band date misfit: Maxwell (d. 1916) beats an earlier-dated
-    // player card (denial), while William III (d. 1702) beats a later-dated one
-    // (no block). The denial must win the tie.
+    // Aoife (strength 1, d. 1188) is the only player card, in slot 2. Both hand
+    // cards (strength 2) win there with the same margin, the same band fit and
+    // the same resolved total, and both could have met her: Strongbow
+    // (d. 1176) beats an earlier-dated card (no block), while William Marshal
+    // (d. 1219) beats a later-dated one (denial). The denial must win the tie.
     const state = timelineState({
       clock: 1700,
-      board: boardWith([[2, { player: 'asenath-nicholson' }]]),
-      hand: ['william-iii', 'general-john-maxwell'],
+      board: boardWith([[2, { player: 'aoife-mac-murrough' }]]),
+      hand: ['strongbow', 'william-marshal'],
     });
 
-    const noBlock = scoreTimelinePlacement(state, 2, 'william-iii');
-    const denial = scoreTimelinePlacement(state, 2, 'general-john-maxwell');
+    const noBlock = scoreTimelinePlacement(state, 2, 'strongbow');
+    const denial = scoreTimelinePlacement(state, 2, 'william-marshal');
     expect(noBlock?.block).toBe('none');
     expect(denial?.block).toBe('faceoff');
+    // The same date fit: the block value alone decides the ranking.
+    expect(denial?.dateFit).toBe(noBlock?.dateFit);
     expect(denial!.score).toBeGreaterThan(noBlock!.score);
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'general-john-maxwell',
+      adversaryId: 'william-marshal',
       slotIndex: 2,
     });
   });
@@ -412,25 +435,29 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
   });
 
   it('parks a late card early for a denial when the block payoff outweighs one band of misfit', () => {
-    // Rory O'Donnell (strength 1, d. 1608) sits at slot 0 (band 0 at clock
+    // Geoffrey Keating (strength 1, d. 1644) sits at slot 0 (band 0 at clock
     // 1600). Mountjoy (d. 1606) is an exact-band, no-block win (0 points);
-    // William III (d. 1702) is one band early but denies an earlier-dated
-    // card, worth more than the single band of misfit, so it is chosen.
+    // the 1st Duke of Ormond (d. 1688) is one band early but denies an
+    // earlier-dated card, worth more than the single band of misfit, so it is
+    // chosen. Both contemporaries of Keating (their adult windows overlap
+    // 1587–1639), and the Duke is the **adversary** of that id — the spirit
+    // sharing the id is a different figure (the rule reads each figure's own
+    // dates).
     const state = timelineState({
       clock: 1600,
-      board: boardWith([[0, { player: 'rory-odonnell' }]]),
-      hand: ['charles-blount-mountjoy', 'william-iii'],
+      board: boardWith([[0, { player: 'geoffrey-keating' }]]),
+      hand: ['charles-blount-mountjoy', 'james-butler-ormond'],
     });
 
     const exact = scoreTimelinePlacement(state, 0, 'charles-blount-mountjoy');
-    const blocking = scoreTimelinePlacement(state, 0, 'william-iii');
+    const blocking = scoreTimelinePlacement(state, 0, 'james-butler-ormond');
     expect(exact?.block).toBe('none');
     expect(exact?.dateFit).toBe(0);
     expect(blocking?.block).toBe('faceoff');
     expect(blocking?.dateFit).toBe(-1);
     expect(blocking!.score).toBeGreaterThan(exact!.score);
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'william-iii',
+      adversaryId: 'james-butler-ormond',
       slotIndex: 0,
     });
 
@@ -447,11 +474,12 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
 
 describe('The Rising — the win-first policy is unchanged (AC6)', () => {
   it('still takes a winning placement instead of drawing', () => {
-    // A winning placement exists (Henry II, 3 vs 1 in slot 2) while a draw is
-    // legal: the policy places, never draws past a win.
+    // A winning placement exists (Henry II, 3 vs Aoife's 1 in slot 2, and the
+    // two could have met) while a draw is legal: the policy places, never
+    // draws past a win.
     const state = timelineState({
       clock: 1700,
-      board: boardWith([[2, { player: 'asenath-nicholson' }]]),
+      board: boardWith([[2, { player: 'aoife-mac-murrough' }]]),
       hand: ['henry-ii'],
       deck: ['strongbow'],
     });
@@ -461,15 +489,19 @@ describe('The Rising — the win-first policy is unchanged (AC6)', () => {
   });
 
   it('still never draws during the placement-only grace turn', () => {
+    // The player's full row is chronological on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC) — 1171, 1188, 1198, 1219, 1224 — so Henry II
+    // (d. 1189) still has an ordered-legal slot (slot 1) and the placement-only
+    // grace decision is `place`, never a draw.
     const state: RisingState = {
       ...timelineState({
         clock: 1700,
         board: boardWith([
-          [0, { player: 'patrick-pearse' }],
-          [1, { player: 'grace-omalley' }],
-          [2, { player: 'hugh-oneill' }],
-          [3, { player: 'owen-roe-oneill' }],
-          [4, { player: 'wolfe-tone' }],
+          [0, { player: 'diarmait-mac-murchada' }],
+          [1, { player: 'aoife-mac-murrough' }],
+          [2, { player: 'ruaidri-ua-conchobair' }],
+          [3, { player: 'john-de-courcy' }],
+          [4, { player: 'cathal-crobhdearg' }],
         ]),
         hand: ['henry-ii'],
         deck: ['strongbow'],
@@ -477,6 +509,38 @@ describe('The Rising — the win-first policy is unchanged (AC6)', () => {
       phase: 'grace',
     };
     expect(adversaryDecision(state)).toBe('place');
+  });
+});
+
+// ── AC4 — timeline scoring only sees legal placements ──────
+
+describe('The Rising — timeline scoring only sees legal placements (AC4)', () => {
+  it('does not score a contested slot whose two figures could never have met', () => {
+    // Asenath Nicholson (1792–1855) holds slot 4 and Ruaidrí (1116–1198) slot 2
+    // at clock 1700. Henry II (1133–1189) could have met Ruaidrí but never
+    // Asenath, so slot 4 is not a candidate at all: the date-band scorer
+    // reports no score for it and the ranking can only pick a legal slot.
+    // Asenath (d. 1855) sits to the right of the free slots so Henry II
+    // (d. 1189) remains ordered-legal on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC).
+    const state = timelineState({
+      clock: 1700,
+      board: boardWith([
+        [2, { player: 'ruaidri-ua-conchobair' }],
+        [4, { player: 'asenath-nicholson' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    expect(scoreTimelinePlacement(state, 4, 'henry-ii')).toBeNull();
+    expect(scoreTimelinePlacement(state, 2, 'henry-ii')).not.toBeNull();
+
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    // Slots 0-3 are unchecked or coexisting; the non-coexisting slot 4 is never
+    // selected, whatever its date-band fit.
+    expect([0, 1, 2, 3]).toContain(choice!.slotIndex);
+    expect(choice!.slotIndex).not.toBe(4);
   });
 });
 

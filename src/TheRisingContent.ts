@@ -18,6 +18,15 @@
  * - {@link selectSpirits} performs the seeded, reproducible subset draw used
  *   by demo and headless runs.
  *
+ * **Birth-year semantics.** Every dated figure carries a {@link DateRange}
+ * whose `from` is the birth year — the documented year of birth, or an
+ * estimate flagged by `birthEstimated` and shown circa-marked in the label —
+ * and whose `to` is the death year. {@link adultWindow} and
+ * {@link lifetimesOverlap} derive the adult window
+ * `birth + 18` → `min(birth + 70, death)` (boundary years inclusive) that the
+ * symmetric coexistence gate in the rules and state layers consumes
+ * (RISE-0MVLFQGU7002K8KY).
+ *
  * @module TheRisingContent
  */
 
@@ -49,6 +58,12 @@ export const MIN_ADVERSARY_STRENGTH = 1;
 
 /** Strongest admissible adversary strength. */
 export const MAX_ADVERSARY_STRENGTH = 3;
+
+/** Youngest age at which a figure could contest a timeline slot (inclusive). */
+export const ADULT_AGE_MIN = 18;
+
+/** Oldest age at which a figure could still contest a timeline slot (inclusive). */
+export const ADULT_AGE_MAX = 70;
 
 /** Spirit strength in a face-off: 1 (weak) to 3 (strong). */
 export type SpiritStrength = 1 | 2 | 3;
@@ -89,12 +104,26 @@ export interface SourceRef {
  * figure's attested active period.
  */
 export interface DateRange {
-  /** Lower bound: birth year, or the start of the documented active period. */
+  /**
+   * Lower bound: the figure's birth year (its documented year of birth, or an
+   * estimate flagged by {@link DateRange.birthEstimated}).
+   */
   readonly from: number;
   /** Upper bound: death year, or the end of the documented active period. */
   readonly to: number;
   /** Human-readable display label, e.g. `c. 1110–1171`. */
   readonly label: string;
+  /**
+   * Whether {@link DateRange.from} is an estimate rather than a documented
+   * birth year. Optional and false by default for documented figures.
+   *
+   * The flag and the display label must agree in both directions: an estimated
+   * birth year is always displayed circa-marked (a `c. ` prefix), and a
+   * circa-marked birth year is always an estimate, so the card never presents
+   * a guess as a record and never hedges a record as a guess. Validation
+   * enforces that agreement.
+   */
+  readonly birthEstimated?: boolean;
 }
 
 /**
@@ -201,6 +230,110 @@ export interface Adversary {
 /** The full adversary deck in authored (pre-shuffle) order. */
 export type AdversaryDeck = readonly Adversary[];
 
+/**
+ * An inclusive window of years in which a figure was old enough to contest a
+ * timeline slot: `[birthYear + ADULT_AGE_MIN, min(birthYear + ADULT_AGE_MAX,
+deathYear)]`.
+ *
+ * `from > to` denotes an empty window — a figure who died before reaching
+ * {@link ADULT_AGE_MIN} could never contest a slot.
+ */
+export interface AdultWindow {
+  /** First year the figure was old enough to contest a slot (inclusive). */
+  readonly from: number;
+  /** Last year the figure was alive and young enough (inclusive). */
+  readonly to: number;
+}
+
+/**
+ * Compute a figure's adult window from its birth and death years.
+ *
+ * Pure and renderer-free. The window is inclusive at both ends, and an empty
+ * window (a death before {@link ADULT_AGE_MIN}) is returned as `from > to`
+ * rather than being hidden, so callers can reason about it explicitly.
+ *
+ * @param birthYear The figure's birth year.
+ * @param deathYear The figure's death year.
+ * @returns The inclusive adult window.
+ */
+export function adultWindowFromYears(birthYear: number, deathYear: number): AdultWindow {
+  return {
+    from: birthYear + ADULT_AGE_MIN,
+    to: Math.min(birthYear + ADULT_AGE_MAX, deathYear),
+  };
+}
+
+/**
+ * Resolve a figure id (spirit or adversary) to the figure itself.
+ *
+ * @returns The matching spirit or adversary, or `undefined` for an unknown id.
+ */
+function findFigure(
+  figureId: string,
+  roster: Roster,
+  deck: AdversaryDeck,
+): Spirit | Adversary | undefined {
+  return (
+    roster.spirits.find((spirit) => spirit.id === figureId) ??
+    deck.find((adversary) => adversary.id === figureId)
+  );
+}
+
+/**
+ * The adult window of a spirit or adversary, looked up by id.
+ *
+ * Deterministic and renderer-free: the same id always yields the same window.
+ * An unknown id returns `null` (never throws), so the rules and AI layers can
+ * treat an unresolvable figure as never coexisting rather than crashing.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns The figure's adult window, or `null` for an unknown id.
+ */
+export function adultWindow(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): AdultWindow | null {
+  const figure = findFigure(figureId, roster, deck);
+  if (!figure) {
+    return null;
+  }
+  return adultWindowFromYears(figure.dateRange.from, figure.dateRange.to);
+}
+
+/**
+ * Whether two figures could have contested the same timeline slot.
+ *
+ * Two figures coexist iff their adult windows intersect, with a shared
+ * boundary year counting as an overlap. Empty windows never coexist. Pure,
+ * deterministic and renderer-free; an unknown figure id yields `false` (never
+ * throws).
+ *
+ * @param figureId   The first spirit or adversary id.
+ * @param otherId    The second spirit or adversary id.
+ * @param roster     The roster to search (defaults to {@link ROSTER}).
+ * @param deck       The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns `true` when the figures' adult windows intersect.
+ */
+export function lifetimesOverlap(
+  figureId: string,
+  otherId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): boolean {
+  const window = adultWindow(figureId, roster, deck);
+  const other = adultWindow(otherId, roster, deck);
+  if (!window || !other) {
+    return false;
+  }
+  if (window.from > window.to || other.from > other.to) {
+    return false;
+  }
+  return window.from <= other.to && other.from <= window.to;
+}
+
 /** A deterministic seed: an integer or a string hashed to one. */
 export type Seed = number | string;
 
@@ -211,6 +344,9 @@ export type RosterErrorCode =
   | 'duplicate-era-id'
   | 'empty-name'
   | 'invalid-date-range'
+  | 'missing-birth-year'
+  | 'empty-adult-window'
+  | 'label-birth-year-mismatch'
   | 'unknown-era'
   | 'unknown-era-spirit'
   | 'spirit-era-mismatch'
@@ -244,6 +380,9 @@ export type AdversaryErrorCode =
   | 'empty-name'
   | 'empty-summary'
   | 'invalid-date-range'
+  | 'missing-birth-year'
+  | 'empty-adult-window'
+  | 'label-birth-year-mismatch'
   | 'date-out-of-range'
   | 'unknown-era'
   | 'missing-primary-reference'
@@ -285,7 +424,17 @@ export const ERAS: readonly Era[] = [
     to: 1300,
     description:
       'From the first Norman landings in Wexford to the consolidation of the English lordship of Ireland.',
-    spiritIds: ['diarmait-mac-murchada', 'ruaidri-ua-conchobair', 'aoife-mac-murrough'],
+    spiritIds: [
+      'diarmait-mac-murchada',
+      'ruaidri-ua-conchobair',
+      'richard-de-clare-strongbow',
+      'aoife-mac-murrough',
+      'john-de-courcy',
+      'cathal-crobhdearg',
+      'hugh-de-lacy',
+      'finghin-mac-carthaigh',
+      'richard-de-burgh',
+    ],
   },
   {
     id: 'gaelic-resurgence',
@@ -294,7 +443,19 @@ export const ERAS: readonly Era[] = [
     to: 1603,
     description:
       'The late-medieval Gaelic recovery and the long Tudor attempt to complete the conquest.',
-    spiritIds: ['art-macmurrough-kavanagh', 'grace-omalley', 'hugh-oneill'],
+    spiritIds: [
+      'edward-bruce',
+      'art-macmurrough-kavanagh',
+      'james-butler-ormond',
+      'gearaid-mor-fitzgerald',
+      'sorley-boy-macdonnell',
+      'silken-thomas',
+      'grace-omalley',
+      'shane-oneill',
+      'fiach-mchugh-obyrne',
+      'hugh-oneill',
+      'hugh-roe-odonnell',
+    ],
   },
   {
     id: 'plantation-cromwell',
@@ -303,7 +464,17 @@ export const ERAS: readonly Era[] = [
     to: 1691,
     description:
       'The Flight of the Earls, the Plantation of Ulster, the 1641 rebellion and the wars of the 1640s, ending at Limerick.',
-    spiritIds: ['rory-odonnell', 'owen-roe-oneill', 'patrick-sarsfield'],
+    spiritIds: [
+      'geoffrey-keating',
+      'rory-odonnell',
+      'owen-roe-oneill',
+      'felim-oneill-kinard',
+      'maire-rua-obrien',
+      'dubhaltach-mac-fhirbhisigh',
+      'daibhidh-o-bruadair',
+      'richard-talbot-tyrconnell',
+      'patrick-sarsfield',
+    ],
   },
   {
     id: 'penal-united-irishmen',
@@ -312,7 +483,17 @@ export const ERAS: readonly Era[] = [
     to: 1798,
     description:
       'The penal era and the rise of the United Irishmen, culminating in the rebellion of 1798.',
-    spiritIds: ['jonathan-swift', 'lord-edward-fitzgerald', 'wolfe-tone'],
+    spiritIds: [
+      'jonathan-swift',
+      'aogan-o-rahaille',
+      'turlough-ocarolan',
+      'eibhlin-dubh-ni-chonaill',
+      'art-o-laoghaire',
+      'brian-merriman',
+      'father-john-murphy',
+      'lord-edward-fitzgerald',
+      'wolfe-tone',
+    ],
   },
   {
     id: 'union-emancipation-famine',
@@ -321,7 +502,18 @@ export const ERAS: readonly Era[] = [
     to: 1870,
     description:
       'The Act of Union, Catholic Emancipation, the Great Famine and the Young Ireland movement.',
-    spiritIds: ['daniel-oconnell', 'asenath-nicholson', 'thomas-davis'],
+    spiritIds: [
+      'michael-dwyer',
+      'daniel-oconnell',
+      'anne-devlin',
+      'robert-emmet',
+      'asenath-nicholson',
+      'william-smith-obrien',
+      'james-fintan-lalor',
+      'margaret-aylward',
+      'thomas-davis',
+      'john-mitchel',
+    ],
   },
   {
     id: 'fenians-land-war-home-rule',
@@ -330,7 +522,18 @@ export const ERAS: readonly Era[] = [
     to: 1913,
     description:
       'The Fenian brotherhood, the Land War and the constitutional struggle for Home Rule.',
-    spiritIds: ['james-stephens', 'michael-davitt', 'charles-stewart-parnell', 'maud-gonne'],
+    spiritIds: [
+      'john-omahony',
+      'thomas-francis-meagher',
+      'james-stephens',
+      'jeremiah-odonovan-rossa',
+      'john-devoy',
+      'charles-stewart-parnell',
+      'michael-davitt',
+      'fanny-parnell',
+      'anna-parnell',
+      'maud-gonne',
+    ],
   },
   {
     id: 'road-to-the-rising',
@@ -339,7 +542,16 @@ export const ERAS: readonly Era[] = [
     to: 1916,
     description:
       'From the Dublin Lockout and the Irish Volunteers to the Easter Rising of 1916.',
-    spiritIds: ['james-connolly', 'constance-markievicz', 'patrick-pearse'],
+    spiritIds: [
+      'lady-augusta-gregory',
+      'roger-casement',
+      'wb-yeats',
+      'constance-markievicz',
+      'james-connolly',
+      'eva-gore-booth',
+      'james-larkin',
+      'patrick-pearse',
+    ],
   },
 ];
 
@@ -355,7 +567,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Diarmait Mac Murchada',
     commonName: 'Dermot MacMurrough',
     eraId: 'norman-lordship',
-    dateRange: { from: 1110, to: 1171, label: 'c. 1110–1171' },
+    dateRange: { from: 1110, to: 1171, label: 'c. 1110–1171', birthEstimated: true },
     summary: 'King of Leinster whose appeal for foreign help began the Norman invasion.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -385,7 +597,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Ruaidrí Ua Conchobair',
     commonName: 'Rory O’Connor',
     eraId: 'norman-lordship',
-    dateRange: { from: 1116, to: 1198, label: 'c. 1116–1198' },
+    dateRange: { from: 1116, to: 1198, label: 'c. 1116–1198', birthEstimated: true },
     summary: 'Last effective High King of Ireland, who contested the Norman advance.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -411,11 +623,42 @@ export const SPIRITS: readonly Spirit[] = [
     ],
   },
   {
+    id: 'richard-de-clare-strongbow',
+    name: 'Richard de Clare, Strongbow',
+    commonName: 'Strongbow',
+    eraId: 'norman-lordship',
+    dateRange: { from: 1130, to: 1176, label: 'c. 1130–1176', birthEstimated: true },
+    summary:
+      'Earl of Pembroke whose 1170 landing won Leinster and opened the Norman lordship of Ireland.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'Why did you cross to Ireland?',
+        answer:
+          'Diarmait Mac Murchada offered me the hand of his daughter Aoife and the succession to his kingdom of Leinster. In 1170 I landed near Waterford with a small army of knights and archers, took the town, and married Aoife to seal the bargain.',
+        source: { id: 'flanagan-anglo-norman' },
+      },
+      {
+        question: 'What did Henry II make of your lordship?',
+        answer:
+          'The king feared that I would build a rival power across the sea. In 1171 he crossed to Ireland with a great host, received the submissions of the Irish kings and of the Norman lords, and kept Dublin and the ports for himself while leaving Leinster to me.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'How did your line end?',
+        answer:
+          'I died in 1176 and was buried in Christ Church in Dublin. My daughter Isabella carried my claim to William Marshal, and through her the lordship of Leinster passed out of my own family.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
     id: 'aoife-mac-murrough',
     name: 'Aoife Mac Murrough',
     commonName: 'Eva of Leinster',
     eraId: 'norman-lordship',
-    dateRange: { from: 1145, to: 1188, label: 'c. 1145–1188' },
+    dateRange: { from: 1145, to: 1188, label: 'c. 1145–1188', birthEstimated: true },
     summary: 'Daughter of Diarmait and wife of Strongbow, a bridge between Gaelic and Norman worlds.',
     primaryReference: { id: 'dib' },
     strength: 1,
@@ -441,13 +684,149 @@ export const SPIRITS: readonly Spirit[] = [
     ],
   },
 
+  {
+    id: 'john-de-courcy',
+    name: 'John de Courcy',
+    commonName: 'John de Courcy',
+    eraId: 'norman-lordship',
+    dateRange: { from: 1150, to: 1219, label: 'c. 1150–1219', birthEstimated: true },
+    summary: 'Anglo-Norman knight who conquered Ulster in a surprise Christmas campaign.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'How did a Norman take Ulster?',
+        answer: 'In 1177 I rode north with a few hundred knights and seized Downpatrick on Christmas Day while the Irish kings feasted. Within a decade I had made all Ulster, from the Mourne to the Bann, my lordship of Courceyland.',
+        source: { id: 'roche-norman-invasion' },
+      },
+      {
+        question: 'What did you build?',
+        answer: 'I raised strongholds at Dundrum and Carrickfergus, and gave lands and churches to the church, so that my conquest would be remembered. My monks and my castles together were the pillars of my power.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'How did the crown treat you?',
+        answer: 'King John feared a prince beyond his reach. In 1203 Hugh de Lacy took my lordship, and I spent years in England and France seeking restitution. I died in 1219, my conquest of Ulster passing to my rivals.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'cathal-crobhdearg',
+    name: 'Cathal Crobhdearg Ua Conchobair',
+    commonName: 'Cathal O\'Connor',
+    eraId: 'norman-lordship',
+    dateRange: { from: 1153, to: 1224, label: '1153–1224' },
+    summary: 'King of Connacht of the red hand, consecrated at Clonmacnoise, who held his kingdom against Norman and Gael alike.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'Why are you called Crobhdearg?',
+        answer: 'I was called \'of the red hand\' for the mark I was said to bear, and the poets sang of a king chosen by God. I was consecrated at Clonmacnoise in 1189, anointing a king of Connacht among the holy sites of the Shannon.',
+        source: { id: 'nicholls-gaelic-recovery' },
+      },
+      {
+        question: 'How did you hold Connacht?',
+        answer: 'I won the kingship against cousins and rivals, and twice lost and regained it. I allied or broke with the Norman lords as I must, and in 1221 I built the castle of Rindown as a watch on the river.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'What do you leave behind?',
+        answer: 'I founded the Cistercian abbey at Knockmoy and died there in 1224, leaving my son Aedh on the throne. The annals remember me as a just lord of Connacht in an age of war.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'hugh-de-lacy',
+    name: 'Hugh de Lacy, Earl of Ulster',
+    commonName: 'Hugh de Lacy',
+    eraId: 'norman-lordship',
+    dateRange: { from: 1176, to: 1243, label: 'c. 1176–1243', birthEstimated: true },
+    summary: 'Earl of Ulster who took the north from John de Courcy and built Carrickfergus to hold it.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did you win Ulster?',
+        answer: 'King John gave me Ulster when my rival John de Courcy lost the crown\'s favour. I took the lordship by sword and charter, built Carrickfergus to command the sea, and ruled the north until I died in 1243.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'Why did the king distrust you?',
+        answer: 'I married the daughter of Ireland\'s last high king and wrote treaties in Gaelic. Writers said I affected an Irish kingship, and the crown watched me closely, yet I held Ulster for half a century.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What did you build in the north?',
+        answer: 'I made Carrickfergus my seat and raised castles and towns to hold the coast, and I endowed the church so that the new lordship would take root in the north.',
+        source: { id: 'roche-norman-invasion' },
+      },
+    ],
+  },
+  {
+    id: 'finghin-mac-carthaigh',
+    name: 'Finghin Mac Carthaigh',
+    commonName: 'Finghin MacCarthy',
+    eraId: 'norman-lordship',
+    dateRange: { from: 1211, to: 1261, label: 'c. 1211–1261', birthEstimated: true },
+    summary: 'King of Desmond whose day at Callann broke the FitzGeralds and saved the kingship of the southwest.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'What did the battle of Callann settle?',
+        answer: 'At Callann in 1261 my kinsmen broke the FitzGerald host and killed John FitzThomas of Desmond. The victory secured the MacCarthy kingship of Desmond and pushed the Norman frontier back toward the coast.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'Who were the MacCarthys of Desmond?',
+        answer: 'We were kings of the southwest, heirs of the Eóganacht, and we fought the Anglo-Norman lords for the lands of Munster. My line kept the title King of Desmond through the wars.',
+        source: { id: 'nicholls-gaelic-recovery' },
+      },
+      {
+        question: 'How did you die?',
+        answer: 'I died in 1261, the annals say, in the very year of our great victory, and my son went on ruling in Desmond. The MacCarthys remained the paramount lords of the southwest for centuries.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'richard-de-burgh',
+    name: 'Richard de Burgh, 2nd Earl of Ulster',
+    commonName: 'The Red Earl',
+    eraId: 'norman-lordship',
+    dateRange: { from: 1259, to: 1326, label: '1259–1326' },
+    summary: 'The Red Earl, greatest lord in Ireland of his age, who met the coming of Edward Bruce.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'Why are you called the Red Earl?',
+        answer: 'The chronicles call me the Red Earl for my hair and my spirit. From my seat at Athassel I ruled the earldom of Ulster and much of Connacht, the greatest lord in Ireland of my time.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'What was your quarrel with Edward Bruce?',
+        answer: 'When Edward Bruce landed to be king of Ireland, I was the chief lord who stood against him for the crown. I fought his Scottish-Irish host and suffered his raids until his death at Faughart in 1318.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'Did your greatness last?',
+        answer: 'I died at Athassel in 1326. My grandson inherited, but the wars with the Bruces and the Scottish raids had broken the resources of my lordship, and the Red Earl\'s age closed with me.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+
   // ── Era 2: Gaelic Resurgence & the Tudor Conquest ─────────────────────
   {
     id: 'art-macmurrough-kavanagh',
     name: 'Art Mac Murrough Kavanagh',
     commonName: 'Art Mór Mac Murchadha',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1357, to: 1417, label: 'c. 1357–1417' },
+    dateRange: { from: 1357, to: 1417, label: 'c. 1357–1417', birthEstimated: true },
     summary: 'King of Leinster who led a powerful Gaelic recovery in the late fourteenth century.',
     primaryReference: { id: 'dib' },
     strength: 2,
@@ -477,7 +856,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Gráinne Ní Mháille',
     commonName: 'Grace O’Malley / Granuaile',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1530, to: 1603, label: 'c. 1530–c. 1603' },
+    dateRange: { from: 1530, to: 1603, label: 'c. 1530–c. 1603', birthEstimated: true },
     summary: 'Sea-captain and chieftain of Connacht who met Elizabeth I.',
     primaryReference: { id: 'chambers-grace-omalley' },
     strength: 3,
@@ -507,7 +886,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Aodh Mór Ó Néill',
     commonName: 'Hugh O’Neill, 2nd Earl of Tyrone',
     eraId: 'gaelic-resurgence',
-    dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616' },
+    dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616', birthEstimated: true },
     summary: "The last great Gaelic lord to challenge Elizabeth's conquest of Ireland.",
     primaryReference: { id: 'morgan-tyrones-rebellion' },
     strength: 3,
@@ -528,6 +907,223 @@ export const SPIRITS: readonly Spirit[] = [
         question: 'What became of you in the end?',
         answer:
           'In 1607 I left Ireland with the earls in the Flight of the Earls and died in Rome in 1616. The conquest was completed after me, but the memory of the great O’Neill endured.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+
+  {
+    id: 'edward-bruce',
+    name: 'Edward Bruce',
+    commonName: 'Edward Bruce',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1280, to: 1318, label: 'c. 1280–1318', birthEstimated: true },
+    summary: 'Scottish prince crowned King of Ireland, who died at Faughart and took the kingship with him.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'Why did you come to Ireland?',
+        answer: 'My brother Robert sent me across the sea in 1315 to open a second front against the English, and the Irish kings of Ulster welcomed me. The next year I was crowned King of Ireland, a title none of my line could keep.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'How did the war go?',
+        answer: 'I took Carrickfergus, routed the Earl of Ulster\'s host and spread famine and want across the island. But in 1318 at Faughart, John de Bermingham\'s army cut me down, and my head was sent to the king of England.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'Why did the Irish follow you?',
+        answer: 'Some gave me the kingship hoping for deliverance from the lordship; others feared Robert and me. The Gaelic annals record a harsh, hungry war, and in the end Ireland paid more than she gained.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+  {
+    id: 'james-butler-ormond',
+    name: 'James Butler, 3rd Earl of Ormond',
+    commonName: 'James Butler',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1359, to: 1405, label: 'c. 1359–1405', birthEstimated: true },
+    summary: 'Justiciar and earl of Ormond who held the south of the lordship against the Gaelic recovery.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'What made an earl of Ormond?',
+        answer: 'My grandfather James inherited the earldom through his mother, and the Butlers rose to rule Tipperary and Kilkenny. I served as justiciar in Ireland and kept the earldom strong against both the Gaels and my rivals.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'How did you serve the crown?',
+        answer: 'I was twice justiciar under Richard II, keeping the peace of the Pale when the Gaelic recovery pressed on it. But my rival Gerald, Earl of Desmond, carried the other half of the war, and our feuds bled the south.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+      {
+        question: 'What did you leave your son?',
+        answer: 'I died in 1405 and my son James became the White Earl, the greatest of my line. I had kept the Butler lands together through forty years of war and change.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'gearaid-mor-fitzgerald',
+    name: 'Gearóid Mór FitzGerald',
+    commonName: 'Gerald the Great',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1456, to: 1513, label: 'c. 1456–1513', birthEstimated: true },
+    summary: 'Eighth Earl of Kildare, uncrowned king of Ireland in all but name, and lord deputy time after time.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'Why were you called the great earl?',
+        answer: 'I was lord deputy of Ireland time after time, and my house of Kildare grew so great that the crown could neither rule without me nor dare to replace me. The world called me Gearóid Mór, Gerald the Great, uncrowned king of Ireland.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'How did you manage the crown?',
+        answer: 'I made myself useful and feared. Henry VII pardoned me twice, and when a Dublin parliament once rebelled against him, I restored his authority while ruling Ireland very much my own way.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+      {
+        question: 'How did you die?',
+        answer: 'I died in 1513 in a skirmish against the O\'More of Leix. They buried me beside my fathers in the abbey at Athy, and my son Garret Óg took the earldom and the war.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'silken-thomas',
+    name: 'Silken Thomas, Lord Offaly',
+    commonName: 'Silken Thomas',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1513, to: 1537, label: '1513–1537' },
+    summary: 'Heir of Kildare who raised the FitzGerald standard against Henry VIII and went to Tyburn for it.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'Why did you take up arms against the king?',
+        answer: 'In 1534, hearing my father had been summoned and might be condemned, I resigned my office in Dublin and declared for the Catholic faith and my house against Henry VIII. They called me Silken Thomas for the fine standards my men carried.',
+        source: { id: 'new-history-ireland-2' },
+      },
+      {
+        question: 'What went wrong?',
+        answer: 'I laid siege to Dublin Castle and burned the towns about the Pale, but guns and cannon soon ended my chivalrous war. After months in the south I surrendered on the crown\'s promise, and was shipped to England in chains.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+      {
+        question: 'What was your end?',
+        answer: 'In 1537 I was hanged, drawn and quartered at Tyburn with five of my uncles. My rebellion destroyed the house of Kildare, which the king had long feared, and ended the FitzGerald ascendancy of the Pale.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'sorley-boy-macdonnell',
+    name: 'Sorley Boy MacDonnell',
+    commonName: 'Sorley Boy MacDonnell',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1505, to: 1590, label: 'c. 1505–1590', birthEstimated: true },
+    summary: 'Gallowglass lord of the North Antrim route who held the crown at bay for forty years.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'How did a Scot come to rule the route?',
+        answer: 'I was of the MacDonnells of Islay, gallowglass warriors from the Isles. I took Dunluce Castle and carved out a lordship on the North Antrim coast that the crown could neither buy nor break.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'How did you survive so long?',
+        answer: 'The lord deputies sent armies against me, and I was twice driven out. But I crossed the sea for new swords, returned, and harried my enemies; after the treaty of 1586 the crown at last accepted my title.',
+        source: { id: 'morgan-tyrones-rebellion' },
+      },
+      {
+        question: 'What drove you in the end?',
+        answer: 'Sir John Perrot promised me protection, yet his men slew my sons and kinsmen at a parley on the island of Rathlin. I swore revenge, and in the end I kept the route for my family, dying at peace in 1590.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'shane-oneill',
+    name: 'Shane O\'Neill',
+    commonName: 'Shane O\'Neill the Proud',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1530, to: 1567, label: 'c. 1530–1567', birthEstimated: true },
+    summary: 'The Proud O\'Neill, who claimed the crown of Ulster and fought queen, earls and Scots alike.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'Why did you quarrel with the earl of Sussex?',
+        answer: 'I claimed the suzerainty of Ulster, which my father had let slip, and would not kneel to the new earl. I told the queen\'s lords that I was no subject of the crown, and I made good my boasts with armies.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'Why was Tyrone burned?',
+        answer: 'I burned all Tyrone rather than leave it to my rivals, and fought the O\'Donnells, the O\'Reillys and the Scots as well as the English. The crown sent armies against me which I beat or bought off for years.',
+        source: { id: 'morgan-tyrones-rebellion' },
+      },
+      {
+        question: 'How did you end?',
+        answer: 'After a defeat in 1566 I looked for help among the Scots MacDonnells, who killed me at Cushendun in 1567 while I sought their friendship. They sent my head to the crown.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'fiach-mchugh-obyrne',
+    name: 'Fiach McHugh O\'Byrne',
+    commonName: 'Fiach O\'Byrne',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1534, to: 1597, label: 'c. 1534–1597', birthEstimated: true },
+    summary: 'Chief of the Wicklow O\'Byrnes, who routed the queen\'s army at Glenmalure.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'How did you trap the queen\'s army at Glenmalure?',
+        answer: 'In 1580 the lord deputy marched into my fastness in Wicklow, and at Glenmalure I drew his soldiers into the glen and cut them down from the woods. It was the worst defeat the crown suffered in Ireland in that war.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'Why could they never take you?',
+        answer: 'My lands were the mountains and the glens, and my people fed and hid me. Sheriffs and soldiers hunted me for years, and I played lord of Leinster my own way, friend to the Kavanaghs and FitzGeralds alike.',
+        source: { id: 'morgan-tyrones-rebellion' },
+      },
+      {
+        question: 'How were you finally caught?',
+        answer: 'In 1597 a bounty was set on my head, and the English took me alive near my own house. They hanged me and my sons in Dublin, ending the free lordship of the O\'Byrnes of Wicklow.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'hugh-roe-odonnell',
+    name: 'Hugh Roe O\'Donnell',
+    commonName: 'Red Hugh O\'Donnell',
+    eraId: 'gaelic-resurgence',
+    dateRange: { from: 1572, to: 1602, label: '1572–1602' },
+    summary: 'Lord of Tyrconnell who escaped the Dublin prisons to lead the Nine Years War, and died in exile at Simancas.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'How did you escape the castle?',
+        answer: 'They held me in Dublin Castle for years to ransom my father\'s lordship. I escaped with Art O\'Neill in 1592, lost our guides in the winter bogs where Art died, and reached the north to claim Tyrconnell.',
+        source: { id: 'morgan-tyrones-rebellion' },
+      },
+      {
+        question: 'How did you wage the Nine Years War?',
+        answer: 'With Hugh O\'Neill I made alliance, brought in the pope\'s help and caught the English at Yellow Ford, where Bagenal\'s army was routed. For years we held Ulster against the strongest armies the crown could send.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'What happened at Kinsale and after?',
+        answer: 'At Kinsale in 1601 we gambled everything and lost, and my brother Rory surrendered Tyrconnell. I sailed for Spain to seek a new army, and died far from home at Simancas in 1602.',
         source: { id: 'dib' },
       },
     ],
@@ -569,7 +1165,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Eoghan Rua Ó Néill',
     commonName: 'Owen Roe O’Neill',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1585, to: 1649, label: 'c. 1585–1649' },
+    dateRange: { from: 1585, to: 1649, label: 'c. 1585–1649', birthEstimated: true },
     summary: 'Commander of the Confederate Ulster army during the wars of the 1640s.',
     primaryReference: { id: 'dib' },
     strength: 3,
@@ -599,7 +1195,7 @@ export const SPIRITS: readonly Spirit[] = [
     name: 'Pádraig Sáirséal',
     commonName: 'Patrick Sarsfield, 1st Earl of Lucan',
     eraId: 'plantation-cromwell',
-    dateRange: { from: 1655, to: 1693, label: 'c. 1655–1693' },
+    dateRange: { from: 1655, to: 1693, label: 'c. 1655–1693', birthEstimated: true },
     summary: 'Jacobite commander at Limerick during the Williamite war.',
     primaryReference: { id: 'simms-jacobite-ireland' },
     strength: 2,
@@ -621,6 +1217,169 @@ export const SPIRITS: readonly Spirit[] = [
         answer:
           'I took service in the French army and fell at the battle of Landen in 1693, not yet forty. The cause I had fought for at home was lost, but Ireland remembered the ride to Ballyneety.',
         source: { id: 'dib' },
+      },
+    ],
+  },
+
+  {
+    id: 'geoffrey-keating',
+    name: 'Geoffrey Keating',
+    commonName: 'Seathrún Céitinn',
+    eraId: 'plantation-cromwell',
+    dateRange: { from: 1569, to: 1644, label: 'c. 1569–c. 1644', birthEstimated: true },
+    summary: 'Priest and historian whose Foras Feasa ar Éirinn gave the Irish their history in their own tongue.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'Why did you write the history of Ireland?',
+        answer: 'I wrote Foras Feasa ar Éirinn to give the Irish their own history in their own language, gathering the annals and poems of the Gael and answering those who denied our lineage. My book carried the memory when wars threatened to erase it.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'Where did you study?',
+        answer: 'I studied for the priesthood in France, at Bordeaux and later at Rheims, after the schools of Ireland were closed to Catholics, and returned to minister in Munster under the persecution of the time.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'Did your book survive you?',
+        answer: 'I died about 1644, but my manuscript travelled Ireland in hundreds of copies and was printed abroad in the next century. English writers mocked it, and still it became the foundation of Irish history and of the nation\'s self-image.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+  {
+    id: 'felim-oneill-kinard',
+    name: 'Felim O\'Neill of Kinard',
+    commonName: 'Sir Phelim O\'Neill',
+    eraId: 'plantation-cromwell',
+    dateRange: { from: 1604, to: 1653, label: '1604–1653' },
+    summary: 'Ulster chief who raised the standard of 1641 and carried the war to the plantation and the scaffold.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'Why did you rise in 1641?',
+        answer: 'I was O\'Neill of Kinard, and I had lost my Ulster estate to the Plantation and the courts. In October 1641 I seized Charlemont and called the northern chiefs to arms, claiming a commission from the king to defend our rights.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'What did the rising become?',
+        answer: 'What began as a rising for land and religion became a sectarian slaughter across Ulster, and thousands died. I took the title of Lord of Tyrone, and I spent the war fighting now with, now against, the confederates.',
+        source: { id: 'ohart-confederate-ireland' },
+      },
+      {
+        question: 'How did you end?',
+        answer: 'Cromwell\'s conquerors hanged me in Dublin in 1653, crying that they executed the author of the great massacre. I was the figurehead of a war that neither my king nor his enemies ever let me win.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'maire-rua-obrien',
+    name: 'Máire Rua O\'Brien, Lady Inchiquin',
+    commonName: 'Máire Rua, Red Mary',
+    eraId: 'plantation-cromwell',
+    dateRange: { from: 1615, to: 1686, label: 'c. 1615–1686', birthEstimated: true },
+    summary: 'Red-haired lady of Leamaneh, remembered for keeping her O\'Brien lands through the wars of Cromwell.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'Were you really the red-haired lady of Leamaneh?',
+        answer: 'I was Máire Rua Ní Bhriain of the O\'Briens of Thomond, married young to Conor O\'Brien of Leamaneh. The stories make me a hard, red-haired mistress who built castles and kept her husband\'s men in iron order.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'What happened to your first husband?',
+        answer: 'Conor O\'Brien served the Confederates and was killed in 1651, and the wars of Cromwell took my castle. I remarried into the Cromwellian garrison to save my lands, which tongues have never ceased to read as treachery.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What do the tales say of you at the castle gates?',
+        answer: 'They tell how I surrendered Leamaneh to the Parliament\'s soldiery and married one of their officers. Whatever the truth, I held land and title through a revolution that destroyed most of my class.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+  {
+    id: 'dubhaltach-mac-fhirbhisigh',
+    name: 'Dubhaltach Mac Fhirbhisigh',
+    commonName: 'Duald MacFirbis',
+    eraId: 'plantation-cromwell',
+    dateRange: { from: 1621, to: 1671, label: 'c. 1621–1671', birthEstimated: true },
+    summary: 'Last of the hereditary historians of the west, who saved the genealogies of Ireland from the ruin of his age.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'Why do you call yourself the last of the historians?',
+        answer: 'My family were the Mic Fhirbhisigh, historians to the kings of the west for generations. I gathered the genealogies of all Ireland and the annals from the oldest books so that the learning of the poets would not die with me.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'How did you live in Cromwell\'s Ireland?',
+        answer: 'I lost my lands in the transplantations and lived poor, writing for patrons like Sir James Ware. Yet I kept copying the genealogies and the laws, preserving whatever the wars had spared.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'How did you die?',
+        answer: 'In 1671 a wandering rogue murdered me on the road near Dunmore, and his crime finished the long line of the hereditary historians. My manuscripts survived to be the foundation of later Irish studies.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+  {
+    id: 'richard-talbot-tyrconnell',
+    name: 'Richard Talbot, 1st Earl of Tyrconnell',
+    commonName: 'Tyrconnell',
+    eraId: 'plantation-cromwell',
+    dateRange: { from: 1630, to: 1691, label: '1630–1691' },
+    summary: 'Jacobite lord deputy who fought and lost for James II and died in Limerick before the treaty.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'How did you rise to rule Ireland?',
+        answer: 'I was the soldier of my king, James II, and in 1687 he made me lord deputy of Ireland to govern as his Catholic viceroy. I filled the army and the offices with Catholics and prepared the kingdom for the Jacobite cause.',
+        source: { id: 'simms-jacobite-ireland' },
+      },
+      {
+        question: 'What did the war of the two kings cost you?',
+        answer: 'When William of Orange took England\'s throne, I stood for James and fought for the Jacobite cause through the war. After the Boyne I held Limerick until the treaty of 1691 gave the Jacobite army its honours and their leaders passports to France.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What became of you?',
+        answer: 'I died in Limerick in August 1691, weeks before the treaty, broken by the war I had carried on my shoulders. My enemies blamed me for all that followed; my cause kept my memory green among the Irish and Jacobite exiles.',
+        source: { id: 'simms-jacobite-ireland' },
+      },
+    ],
+  },
+  {
+    id: 'daibhidh-o-bruadair',
+    name: 'Daibhidh Ó Bruadair',
+    commonName: 'David O\'Bruadair',
+    eraId: 'plantation-cromwell',
+    dateRange: { from: 1625, to: 1698, label: 'c. 1625–1698', birthEstimated: true },
+    summary: 'Jacobite poet who sang the ruin of the Gaelic order through the wars of the century.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'How did a poet survive the conquest?',
+        answer: 'I was a scribe and poet in the old style, serving the Gaelic lords of Munster. After the Cromwellian war the patronage of the poets withered, and I wrote for bread and for memory of the fallen.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'What did you write about the new Ireland?',
+        answer: 'I lampooned the new merchants and lawyers, grieved the flight of the Catholic gentry, and begged in verse for charity I was ashamed to need. My poems are a full register of the age\'s losses and humours.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'How does your work end?',
+        answer: 'I outlived my patrons and my trade, and died at about 1698 in needy obscurity. The manuscripts they preserved carry my sixteen hundred lines of verse across the decline I sang.',
+        source: { id: 'oxford-companion-irish-history' },
       },
     ],
   },
@@ -717,6 +1476,169 @@ export const SPIRITS: readonly Spirit[] = [
     ],
   },
 
+  {
+    id: 'turlough-ocarolan',
+    name: 'Turlough O\'Carolan',
+    commonName: 'Carolan',
+    eraId: 'penal-united-irishmen',
+    dateRange: { from: 1670, to: 1738, label: '1670–1738' },
+    summary: 'Blind harper of the last great age of the Irish harp, whose airs are still played everywhere.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did a blind boy become the harper of Ireland?',
+        answer: 'Smallpox took my sight when I was young, and the MacDermott Roe put a harp in my hands. I travelled Ireland to the great houses, composing airs and quatrains, and every door stood open to Carolan.',
+        source: { id: 'new-history-ireland-4' },
+      },
+      {
+        question: 'What did your music owe the Italian style?',
+        answer: 'Geminiani\'s pupils taught me the ways of the violin, and I mixed the Gaelic airs with the Italian fashion. My concertos and planxties became the showpieces of every harper who followed me.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+      {
+        question: 'How are you remembered?',
+        answer: 'I died in 1738 and the poets wrote that the gentry of Ireland buried me with honour. Three hundred years later my tunes are still played, and I am the last great name of the old harping order.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'aogan-o-rahaille',
+    name: 'Aogán Ó Rathaille',
+    commonName: 'Aodhagán Ó Rathaille',
+    eraId: 'penal-united-irishmen',
+    dateRange: { from: 1670, to: 1728, label: 'c. 1670–1728', birthEstimated: true },
+    summary: 'Master of the aisling, whose visions of a waiting Ireland gave the penal age its saddest poetry.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'How did the conquest shape your poetry?',
+        answer: 'I was Ó Rathaille of Sliabh Luachra, born to the old Catholic lords of Munster. I wrote the aisling, the vision-poem where a woman tells of Ireland\'s sorrow, because in dreams the poets could still see the kings of the Gael rise again.',
+        source: { id: 'new-history-ireland-4' },
+      },
+      {
+        question: 'What is Gile na Gile?',
+        answer: 'My \'Brightness of Brightness\' dreamed of a radiant maiden who promised the return of the Stuarts and the old order. The poem carried all the hope and grief of a dispossessed class in the penal years.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'How did you live and die?',
+        answer: 'I was driven from my lands and lived poor, and the poets say I died of a broken heart in 1728 after my patron died. My verse survived, and later generations crowned me master of the aisling.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+  {
+    id: 'art-o-laoghaire',
+    name: 'Art Ó Laoghaire',
+    commonName: 'Art O\'Leary',
+    eraId: 'penal-united-irishmen',
+    dateRange: { from: 1747, to: 1773, label: '1747–1773' },
+    summary: 'Catholic officer of the Catholic gentry shot dead for his horse, whose widow\'s lament never died.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did you come to be a soldier?',
+        answer: 'I was of the Catholic gentry of Cork, and I took service in the Austrian army, riding with the hussars in Hungary. The law\'s penalties barred my kind at home, but abroad a man of my blood could carry a sword.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'Why did the law hunt you?',
+        answer: 'In 1773 the sheriff of Cork demanded my famous horse under the penal edict, because as a Catholic I could not own one of that price. I refused, killed a man in the pursuit, and was shot dead on the road at Carrignanimma.',
+        source: { id: 'new-history-ireland-4' },
+      },
+      {
+        question: 'What did your widow do?',
+        answer: 'My wife Eibhlín Dubh raised the great lament, the Caoineadh, that has made the story immortal, the cry of a woman of the gentry for the husband torn from her side. Few events of the penal age are more remembered.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+  {
+    id: 'eibhlin-dubh-ni-chonaill',
+    name: 'Eibhlín Dubh Ní Chonaill',
+    commonName: 'Eileen O\'Connell',
+    eraId: 'penal-united-irishmen',
+    dateRange: { from: 1743, to: 1800, label: 'c. 1743–1800', birthEstimated: true },
+    summary: 'Widow of Art Ó Laoghaire and poet of the great Caoineadh, greatest cry in the Irish tongue.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'How did you comfort your dead husband?',
+        answer: 'When I found Art dead I tore my hair and sang the Caoineadh, calling him my friend, my chosen one, and the man of the fine white horse. The lament I made that morning has ever since spoken for widows of the penal age.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What kind of woman were you?',
+        answer: 'I was of the O\'Connells of Derrynane, a family that kept its ways in the west, and I married Art Ó Laoghaire against the custom of the time. I could read and argue and ride, and after his death I fought the courts for his memory.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+      {
+        question: 'Why is your lament so famous?',
+        answer: 'It was kept in the memory of Munster until it was written down and printed, and scholars count it among the greatest elegies in European literature. Through it the penal world speaks to us directly.',
+        source: { id: 'new-history-ireland-4' },
+      },
+    ],
+  },
+  {
+    id: 'brian-merriman',
+    name: 'Brian Merriman',
+    commonName: 'Brian Merriman',
+    eraId: 'penal-united-irishmen',
+    dateRange: { from: 1747, to: 1805, label: 'c. 1747–1805', birthEstimated: true },
+    summary: 'Clare poet whose Midnight Court judged the men of Ireland in the boldest verse of the age.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'What is the Midnight Court?',
+        answer: 'My long poem Cúirt an Mheán Oíche, written about 1780 in Clare Irish, imagines a court of women who judge the men of the country for their failure to marry. It is the boldest comic poem of the age, and it made my name.',
+        source: { id: 'new-history-ireland-4' },
+      },
+      {
+        question: 'Why did such a poem come from the hedge schools?',
+        answer: 'I was born poor and educated in the hedge schools of Clare, and I worked lands of my own by the time I wrote. The world I knew, fairs, weddings, land and lawsuits, walks straight into my verses.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+      {
+        question: 'How did the poem travel?',
+        answer: 'It passed from manuscript to copy and was first printed after my death in 1806. English Ireland mocked it, but Irish Ireland guarded it, and it has been translated again and again as the great comic classic of the language.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'father-john-murphy',
+    name: 'Father John Murphy',
+    commonName: 'Father John Murphy',
+    eraId: 'penal-united-irishmen',
+    dateRange: { from: 1753, to: 1798, label: '1753–1798' },
+    summary: 'Wexford priest who led the rebellion of 1798 from Boolavogue to the fires of Tullow.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did a priest come to lead a rebellion?',
+        answer: 'In May 1798 the people of north Wexford rose, and I went before them at Boolavogue with the banner of the faith. I led the battles of Oulart Hill and Tubberneering and the taking of Enniscorthy and Wexford town.',
+        source: { id: 'curtin-united-irishmen' },
+      },
+      {
+        question: 'What happened after the victories?',
+        answer: 'The crown\'s armies under Lake and Moore broke the rebels at New Ross and Arklow, and my men were cut down by the thousands. I tried to reach the midlands and was taken at Tullow, where the soldiers tried and shot me.',
+        source: { id: 'elliott-wolfe-tone' },
+      },
+      {
+        question: 'How do you live in memory?',
+        answer: 'The ballad of Boolavogue sings that the lakes of the north of Wexford ran red with blood and that I never bowed to the tyrants\' yoke. I died in 1798, and the rising, whatever men may say of it, never quite died with me.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+
   // ── Era 5: Union, Emancipation & the Famine ───────────────────────────
   {
     id: 'daniel-oconnell',
@@ -804,6 +1726,196 @@ export const SPIRITS: readonly Spirit[] = [
         question: 'Your life was short, was it not?',
         answer:
           'I died of scarlet fever in 1845, aged thirty, before the worst of the famine. My friends carried on, and the writers of 1916 took up ideas I had put into verse.',
+        source: { id: 'new-history-ireland-5' },
+      },
+    ],
+  },
+
+  {
+    id: 'michael-dwyer',
+    name: 'Michael Dwyer',
+    commonName: 'Michael Dwyer',
+    eraId: 'union-emancipation-famine',
+    dateRange: { from: 1772, to: 1825, label: '1772–1825' },
+    summary: 'Last of the Wicklow insurgents, who held Glenmalure for years after the rising of 1798 fell.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did you fight in Glenmalure?',
+        answer: 'After 1798 I held the mountains of Wicklow for years with a few hundred men, moving by night and striking where the law did not look. The crown sent soldiers and priests against me, and could not take me.',
+        source: { id: 'curtin-united-irishmen' },
+      },
+      {
+        question: 'Why did you lay down your arms?',
+        answer: 'The rebellion was lost, and my men were dying on the gallows or in the bogs. In 1803 Emmet\'s rising failed and I surrendered on terms, and the government packed me off to Australia rather than hang me.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What became of you in the new world?',
+        answer: 'I was given land in New South Wales and lived there as a farmer until my death in 1825. The songs of Wicklow kept my name, the last rebel of the hills.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+    ],
+  },
+  {
+    id: 'robert-emmet',
+    name: 'Robert Emmet',
+    commonName: 'Robert Emmet',
+    eraId: 'union-emancipation-famine',
+    dateRange: { from: 1778, to: 1803, label: '1778–1803' },
+    summary: 'Young idealist of 1803 whose rising failed in an hour and whose speech lasted two centuries.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'Why did you rise in 1803?',
+        answer: 'I had been part of the United Irishmen and would not let the cause end with 1798. In July 1803 I raised the flag of the Irish Republic in Dublin, urged on by my love for Sarah Curran and my hatred of the union that bound us to England.',
+        source: { id: 'curtin-united-irishmen' },
+      },
+      {
+        question: 'What went wrong that night?',
+        answer: 'The rising failed within hours; my men scattered, the city did not rise with me, and my friend Lord Kilwarden was killed in the streets. I fled to the hills and was caught at Harold\'s Cross a month later.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What did you say at the dock?',
+        answer: 'I asked that my epitaph be written only when my country had taken her place among the nations. Then I was hanged and beheaded in Thomas Street, and the speech flew around the world in print.',
+        source: { id: 'new-history-ireland-5' },
+      },
+    ],
+  },
+  {
+    id: 'anne-devlin',
+    name: 'Anne Devlin',
+    commonName: 'Anne Devlin',
+    eraId: 'union-emancipation-famine',
+    dateRange: { from: 1778, to: 1851, label: '1778–1851' },
+    summary: 'Robert Emmet\'s faithful housekeeper, tortured for her secrets and silent to the last.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'How did you serve Robert Emmet?',
+        answer: 'I kept his rooms and his secrets in Dublin before the rising of 1803, carrying messages between the conspirators while the police watched the streets. When Emmet was taken, I was arrested too.',
+        source: { id: 'curtin-united-irishmen' },
+      },
+      {
+        question: 'What did Major Sirr do to you?',
+        answer: 'He held me in a cell and offered me my freedom for information, then tried other measures, and when I would not speak I was kept in prison and the vengeance fell hard upon my family. I never betrayed the names I knew.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'How did you live afterwards?',
+        answer: 'I was set free in 1806, poor and marked, and I kept my silence all my days. In old age my story was written down, and Ireland learned at last the part a poor woman played in Emmet\'s rebellion.',
+        source: { id: 'new-history-ireland-5' },
+      },
+    ],
+  },
+  {
+    id: 'william-smith-obrien',
+    name: 'William Smith O\'Brien',
+    commonName: 'Smith O\'Brien',
+    eraId: 'union-emancipation-famine',
+    dateRange: { from: 1803, to: 1864, label: '1803–1864' },
+    summary: 'Protestant landlord who raised the tricolour at Ballingarry and ended his days in exile.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did a Protestant landlord become an Irish rebel?',
+        answer: 'I sat at Westminster for the O\'Briens of Thomond, and the famine taught me that repeal could never be won at the table of the union. In 1848 I went to the south to raise the tricolour and the nation itself.',
+        source: { id: 'new-history-ireland-5' },
+      },
+      {
+        question: 'What happened at Ballingarry?',
+        answer: 'At the widow McCormack\'s house in Ballingarry my starving, unarmed force faced the police and the cannon. I rose in rebellion on a Thursday and by Tuesday I was in hiding, later tried and sentenced to die before they transported me.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'How did you treat your exile?',
+        answer: 'I was sent to Van Diemen\'s Land as a ticket-of-leave man, and I would neither give parole nor escape until the wrongs of my people were served. I was freed in 1856 and never returned to Irish politics, dying in Wales in 1864.',
+        source: { id: 'kinealy-great-calamity' },
+      },
+    ],
+  },
+  {
+    id: 'james-fintan-lalor',
+    name: 'James Fintan Lalor',
+    commonName: 'Fintan Lalor',
+    eraId: 'union-emancipation-famine',
+    dateRange: { from: 1807, to: 1849, label: '1807–1849' },
+    summary: 'Sickly pamphleteer whose doctrine of the land became the creed of every later movement.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'What did you believe about the land?',
+        answer: 'I held that the land is the enduring question of Ireland, and that no parliament would serve a people who did not own the ground they worked. I wrote that the land of Ireland for the people of Ireland must be the first and last demand.',
+        source: { id: 'new-history-ireland-5' },
+      },
+      {
+        question: 'How did the famine change your mind?',
+        answer: 'The famine proved my case: a people who did not hold their land could be starved by a bad season and a hard policy. I carried the Young Irelanders toward open revolt, though my side was small and poor.',
+        source: { id: 'kinealy-great-calamity' },
+      },
+      {
+        question: 'How did you die?',
+        answer: 'My health was broken by 1849, and I died before the great Land League that would vindicate my doctrine. But every later movement from the Fenians to the Land War drew its first breath from my pamphlets.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'john-mitchel',
+    name: 'John Mitchel',
+    commonName: 'John Mitchel',
+    eraId: 'union-emancipation-famine',
+    dateRange: { from: 1815, to: 1875, label: '1815–1875' },
+    summary: 'Editor of the United Irishman and convict of the empire, whose Jail Journal became the Bible of separation.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'Why did you call yourself a rebel?',
+        answer: 'I edited the Nation and wrote that Ireland should arm, and I founded the United Irishman to say it plainer. For that paper, and for my words on the famine and the law of the land, the state tried me and sent me to Bermuda and Van Diemen\'s Land.',
+        source: { id: 'new-history-ireland-5' },
+      },
+      {
+        question: 'What is the Jail Journal?',
+        answer: 'On the convict ships and in the penal colonies I kept a journal of the voyage and the world\'s hypocrisy, seeing the empire\'s filling of ships with my countrymen and the East with opium. It became the testament of the separatist tradition.',
+        source: { id: 'kinealy-great-calamity' },
+      },
+      {
+        question: 'What did you do in America?',
+        answer: 'I escaped to America and preached the undying cause, and during the American war I championed the slave states, a stand Ireland could never forgive or forget. I died in 1875 and was buried in the land I never saw freed.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'margaret-aylward',
+    name: 'Margaret Aylward',
+    commonName: 'Margaret Aylward',
+    eraId: 'union-emancipation-famine',
+    dateRange: { from: 1810, to: 1889, label: '1810–1889' },
+    summary: 'Foundress of the Sisters of the Holy Faith, who fed and sheltered the children the famine made orphans.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'Why did you found the Holy Faith sisters?',
+        answer: 'I was a Cork woman of the Catholic poor, and I saw alone on the streets children whom the famine had orphaned. I founded the Ladies of Charity and the Sisters of the Holy Faith to feed, clothe and shelter them, and I would not stint the work.',
+        source: { id: 'kinealy-great-calamity' },
+      },
+      {
+        question: 'What was the Thorpes case?',
+        answer: 'When a Protestant pastor took a foster-child case called Thorpe into the courts, I kept the child out of his hands and was imprisoned for it. The government jailed me for my defiance, and the crowds of Dublin made me a heroine.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'How does your work survive?',
+        answer: 'I died in 1889, but my orphanages and the Holy Faith sisters outlived me, and the poor of the cities long remembered the lady who would not look away. The congregation still bears her name and her work.',
         source: { id: 'new-history-ireland-5' },
       },
     ],
@@ -931,6 +2043,169 @@ export const SPIRITS: readonly Spirit[] = [
     ],
   },
 
+  {
+    id: 'john-omahony',
+    name: 'John O\'Mahony',
+    commonName: 'John O\'Mahony',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1816, to: 1877, label: '1816–1877' },
+    summary: 'Founder of the American Fenians, who gave the old Fianna\'s name to the new brotherhood.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did you found the Fenians?',
+        answer: 'I left Ireland for New York after 1848, and in 1858 I founded the Fenian Brotherhood in America while James Stephens built the IRB at home. We took our name from the Fianna of the old sagas, an army that never died.',
+        source: { id: 'comerford-fenians' },
+      },
+      {
+        question: 'What did you want for Ireland?',
+        answer: 'I planned an armed rising timed with the American war for the union, so that Ireland might strike while England\'s hands were full. The money and the arms moved, but the rising that came in 1867 found us divided and unprepared.',
+        source: { id: 'new-history-ireland-6' },
+      },
+      {
+        question: 'How did you end?',
+        answer: 'I died poor in New York in 1877, and after years of neglect Ireland sent a banner to my grave. The name Fenian I made still speaks for the cause: no rising succeeded, but none was ever quite forgotten.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'thomas-francis-meagher',
+    name: 'Thomas Francis Meagher',
+    commonName: 'Meagher of the Sword',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1823, to: 1867, label: '1823–1867' },
+    summary: 'Young Ireland orator and American brigadier, of the sword and the tricolour, drowned young in the west.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'Why were you called Meagher of the Sword?',
+        answer: 'At the bar I argued that the sword was the great engine of liberty, and the name stuck to me. I was a leader of Young Ireland, and in 1848 I raised the tricolour in Waterford before my trial and my sentence to the hulks.',
+        source: { id: 'new-history-ireland-5' },
+      },
+      {
+        question: 'How did you escape your exile?',
+        answer: 'From Van Diemen\'s Land I fled to America, where I raised the Irish Brigade of the North in the great civil war and led it at Fredericksburg until the brigade lay torn. The war made my name American as well as Irish.',
+        source: { id: 'comerford-fenians' },
+      },
+      {
+        question: 'How did you die?',
+        answer: 'In 1865 the President sent me to govern Montana, and in 1867 I fell from a steamer on the Missouri and drowned, whether by chance or by enemies none could prove. The Irish in America still drank to the Sword and the fame.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'jeremiah-odonovan-rossa',
+    name: 'Jeremiah O\'Donovan Rossa',
+    commonName: 'O\'Donovan Rossa',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1831, to: 1915, label: '1831–1915' },
+    summary: 'Fenian convict who waged war by dynamite from New York and was buried to Pearse\'s oration.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'How did you become a Fenian convict?',
+        answer: 'I was a shopkeeper of Skibbereen who ran the Irish People and the IRB against the crown. In 1865 I was convicted of treason-felony and sentenced to hard labour, and I served years in the English prisons before the amnesty of 1870.',
+        source: { id: 'comerford-fenians' },
+      },
+      {
+        question: 'What did you do from America?',
+        answer: 'In New York I waged a war of journalism and dynamite against the empire that had prisoned me. Gladstone said he hoped the Irish people would not continue to be driven mad by such cranks as Parnell and myself.',
+        source: { id: 'new-history-ireland-6' },
+      },
+      {
+        question: 'How did your funeral become a national day?',
+        answer: 'I died in New York in 1915 and my body was brought home, and at my grave in Glasnevin a young Pearse made the oration that the fools will not forget. Weeks later the Rising came, and men said the old Fenian had called it.',
+        source: { id: 'mcgarry-the-rising' },
+      },
+    ],
+  },
+  {
+    id: 'john-devoy',
+    name: 'John Devoy',
+    commonName: 'John Devoy',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1842, to: 1928, label: '1842–1928' },
+    summary: 'Fenian who escaped prison, rescued the Catalpa prisoners and kept the gun in Irish politics.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'How did you begin?',
+        answer: 'I joined the Fenians in the sixties, was caught and sentenced to penal servitude, and after my release I went to America and bound the Clan na Gael to the home movement. The rescue of the Fenian prisoners from Australia in the Catalpa was my work.',
+        source: { id: 'comerford-fenians' },
+      },
+      {
+        question: 'Why did you back the Easter Rising?',
+        answer: 'I had spent my life turning little committees into an instrument of war, and by 1914 I stood with those who would strike in Dublin itself. I helped send Casement to Germany and arms to the Volunteers, and when the Rising came I defended it from America.',
+        source: { id: 'mcgarry-the-rising' },
+      },
+      {
+        question: 'What did you believe to the last?',
+        answer: 'I believed that only force would free Ireland, and that England\'s war was Ireland\'s opportunity. I died in 1928, after the treaty divided the country and old friends fought, but the Fenian cause had at last been tried in arms.',
+        source: { id: 'new-history-ireland-6' },
+      },
+    ],
+  },
+  {
+    id: 'fanny-parnell',
+    name: 'Fanny Parnell',
+    commonName: 'Fanny Parnell',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1848, to: 1882, label: '1848–1882' },
+    summary: 'Poet of the Land War whose verses held the harvest for Ireland from beyond the sea.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'How did you serve the Land League?',
+        answer: 'I was Charles Stewart Parnell\'s sister, but I was my own voice. My poem Hold the Harvest called on the Irish in America to turn the Land League\'s wrath on the landlords of the famine estates.',
+        source: { id: 'lyons-parnell' },
+      },
+      {
+        question: 'Why did your poetry matter?',
+        answer: 'Writers said my stanza spread through the country like fire, and the Land League printed my verses by the hundred thousand. In a movement of many speakers I wrote the words the crowds remembered.',
+        source: { id: 'jordan-land-popular-politics' },
+      },
+      {
+        question: 'How did you die?',
+        answer: 'I died in New York in 1882, just as my brother\'s star was at its height, and the cause lost a voice it could not replace. My poems stayed in print for the rest of the Land War and after.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'anna-parnell',
+    name: 'Anna Parnell',
+    commonName: 'Anna Parnell',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1852, to: 1911, label: '1852–1911' },
+    summary: 'Founder of the Ladies\' Land League, who wrote the Tale of a Great Sham and walked away.',
+    primaryReference: { id: 'dib' },
+    strength: 2,
+    testimonies: [
+      {
+        question: 'Why did you found the Ladies\' Land League?',
+        answer: 'When the Land League\'s leaders were jailed in 1881, my brother\'s men asked us to hold the movement together. I took over the war against the landlords with the women, and the government found in us enemies it had not counted.',
+        source: { id: 'jordan-land-popular-politics' },
+      },
+      {
+        question: 'What was the great sham?',
+        answer: 'My book The Tale of a Great Sham told how the men\'s leaders used the women and then suppressed the work they had done. I would not be the ornament of a movement that kept me at the margin.',
+        source: { id: 'lyons-parnell' },
+      },
+      {
+        question: 'Why did you turn your back on politics?',
+        answer: 'I lived abroad and away from the cause I had served, and I drowned at sea off Cornwall in 1911. The historians took long to write the Ladies\' Land League back into the story I had told.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+
   // ── Era 7: The Road to the Rising ─────────────────────────────────────
   {
     id: 'james-connolly',
@@ -1022,6 +2297,142 @@ export const SPIRITS: readonly Spirit[] = [
       },
     ],
   },
+  {
+    id: 'lady-augusta-gregory',
+    name: 'Lady Augusta Gregory',
+    commonName: 'Augusta Gregory',
+    eraId: 'road-to-the-rising',
+    dateRange: { from: 1852, to: 1932, label: '1852–1932' },
+    summary: 'Lady of Coole, founder of the Abbey and keeper of the folk memory of Galway.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'How did you begin the Abbey?',
+        answer: 'With W. B. Yeats and Edward Martyn I founded the Irish Literary Theatre and then the Abbey in 1904, and I wrote the one-act plays that filled its early bills. My house at Coole, its woods and its library, was the hearth of the movement.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'Why did folklore matter to you?',
+        answer: 'I walked the roads of Galway gathering the tales and the speech of the people, and set them down in my books. I believed the country was losing its own stories and its own tongue, and I meant to keep what could be kept.',
+        source: { id: 'oxford-companion-irish-history' },
+      },
+      {
+        question: 'How did it all end for you?',
+        answer: 'I lived to see the new Irish state, and died at Coole in 1932, my house later sold and its woods felled. The Abbey still calls her name as one of its founders.',
+        source: { id: 'new-history-ireland-6' },
+      },
+    ],
+  },
+  {
+    id: 'wb-yeats',
+    name: 'W. B. Yeats',
+    commonName: 'William Butler Yeats',
+    eraId: 'road-to-the-rising',
+    dateRange: { from: 1865, to: 1939, label: '1865–1939' },
+    summary: 'Poet who made the Rising rhyme and carried Irish literature to the Nobel Prize.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'Why did you write about the Rising?',
+        answer: 'In September 1913 I had written that romantic Ireland was dead and gone, and the men of Easter proved me wrong. My poems Easter 1916 and the play Cathleen ni Houlihan were my confession of that error.',
+        source: { id: 'mcgarry-the-rising' },
+      },
+      {
+        question: 'What was your part in the national movement?',
+        answer: 'I made the Irish Literary Theatre with Lady Gregory and helped build an Irish culture to match the nation, and I served as a senator of the new state. My art grew from the same root as the political revival even when the two quarrelled.',
+        source: { id: 'townshend-easter-1916' },
+      },
+      {
+        question: 'How did your later life end?',
+        answer: 'I was awarded the Nobel Prize in 1923, and in 1932 I gave up the senatorship I had taken up for the new state. I died at Roquebrune in France in 1939 and was buried at Drumcliff, as I asked, under bare Ben Bulben\'s head.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'eva-gore-booth',
+    name: 'Eva Gore-Booth',
+    commonName: 'Eva Gore-Booth',
+    eraId: 'road-to-the-rising',
+    dateRange: { from: 1870, to: 1926, label: '1870–1926' },
+    summary: 'Poet of Lissadell who gave up the big house for the factory women and the ballot box.',
+    primaryReference: { id: 'dib' },
+    strength: 1,
+    testimonies: [
+      {
+        question: 'Why did you leave Lissadell for the factory slums?',
+        answer: 'My sister Constance took to revolution, and I took a different road: I left the big house to work for the women of the English mills and factories. I fought for their votes and their wages, and for the dignity of the poor of both countries.',
+        source: { id: 'ward-maud-gonne' },
+      },
+      {
+        question: 'What did you write?',
+        answer: 'I wrote poems of the road, of the sea and of the life of the poor, and edited papers that spoke for labour and peace. My work was quieter than my sister\'s, but it was not small.',
+        source: { id: 'new-history-ireland-6' },
+      },
+      {
+        question: 'How are you remembered?',
+        answer: 'I died in 1926, and the poets remembered the girl at Lissadell woven into one of Yeats\'s best-loved poems. Modern readers have restored me as a figure of the women\'s and workers\' movements.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'roger-casement',
+    name: 'Roger Casement',
+    commonName: 'Roger Casement',
+    eraId: 'road-to-the-rising',
+    dateRange: { from: 1864, to: 1916, label: '1864–1916' },
+    summary: 'Consul who exposed the Congo and the Putumayo and died on the scaffold for Ireland.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'How did a British consul become an Irish rebel?',
+        answer: 'I had served the empire as a consul, and my reports on the Congo and the Putumayo exposed the atrocities of those places. The war changed me: Ireland\'s cause came before the crown, and I went to Germany to seek arms for a rising.',
+        source: { id: 'mcgarry-the-rising' },
+      },
+      {
+        question: 'What happened with the arms?',
+        answer: 'The Germans gave me rifles that never reached the coast, and I was captured after the Aud was scuttled in 1916. I was tried for treason for a landing I had, in the end, fought to call off.',
+        source: { id: 'townshend-easter-1916' },
+      },
+      {
+        question: 'How did you defend yourself?',
+        answer: 'At my trial I denied the court\'s right to try me, since the crown had never so much as taxed or governed my countrymen. I was hanged at Pentonville with the best of the Rising, and the black diaries were used to blacken my name, which men still argue over.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+  {
+    id: 'james-larkin',
+    name: 'James Larkin',
+    commonName: 'Big Jim Larkin',
+    eraId: 'road-to-the-rising',
+    dateRange: { from: 1876, to: 1947, label: '1876–1947' },
+    summary: 'Founder of the ITGWU and leader of the Dublin lockout, whose funeral a city stopped to watch.',
+    primaryReference: { id: 'dib' },
+    strength: 3,
+    testimonies: [
+      {
+        question: 'Why did you come to Ireland?',
+        answer: 'I came to organise the unskilled for the new unionism, and in 1908 I founded what became the ITGWU, taking in the labourers and carters the craft unions had forgotten. Employers called me a disturber; the workers called me Big Jim.',
+        source: { id: 'nevin-connolly' },
+      },
+      {
+        question: 'What was the Dublin lockout?',
+        answer: 'In 1913, when we fought for the right to organise, the employers of Dublin locked out their workers and starved them for months. I was jailed and denied bail and hunger-struck, and the city broke only one side of the struggle, but the cause of labour stood.',
+        source: { id: 'mcgarry-the-rising' },
+      },
+      {
+        question: 'How did you end?',
+        answer: 'I spent years in America and came home again in 1923 to lead the workers into harder decades. I died in 1947, and the funeral of tens of thousands showed how deep the movement had grown from the seed we sowed in 1913.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+
 ];
 
 /**
@@ -1049,15 +2460,52 @@ function isNonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/** The circa marker a card's label carries in front of an estimated year. */
+const CIRCA_PREFIX = 'c. ';
+
+/**
+ * Whether `label` opens with `year` at `offset` as a whole number: the year's
+ * digits followed by a non-digit (or the end of the label), so a label such as
+ * `12000–13000` is not mistaken for one displaying the birth year 1200.
+ */
+function labelOpensWithYear(label: string, year: number, offset: number): boolean {
+  const digits = `${year}`;
+  return (
+    label.startsWith(digits, offset) && !/[0-9]/.test(label.charAt(offset + digits.length))
+  );
+}
+
+/**
+ * Whether a card's display label agrees with the figure's birth year: the
+ * label opens with the birth year, optionally behind a `c. ` circa marker, and
+ * that marker agrees with {@link DateRange.birthEstimated} in both directions —
+ * an estimated birth year is always displayed circa-marked, and a circa-marked
+ * birth year is always an estimate.
+ */
+function labelShowsBirthYear(label: string, birthYear: number, estimated: boolean): boolean {
+  if (!isNonEmpty(label)) {
+    return false;
+  }
+  const circaMarked = labelOpensWithYear(label, birthYear, CIRCA_PREFIX.length);
+  if (circaMarked !== estimated) {
+    return false;
+  }
+  return circaMarked || labelOpensWithYear(label, birthYear, 0);
+}
+
 /**
  * Validate a roster against the content contract.
  *
- * Enforces: unique spirit and era ids; non-empty names; sane date ranges;
- * spirits bound to a known era; at least {@link REQUIRED_SPIRITS_PER_ERA}
- * spirits per era listed in non-decreasing chronological order; at least
- * {@link REQUIRED_TESTIMONIES_PER_SPIRIT} testimonies per spirit, each with a
- * question, an answer and a resolvable source citation; a resolvable primary
- * historical reference per spirit.
+ * Enforces: unique spirit and era ids; non-empty names; a birth year strictly
+ * before the death year with a non-empty adult window; a display label that
+ * opens with the birth year (an optional `c. ` prefix that must agree with
+ * {@link DateRange.birthEstimated} in both directions — mandatory for an
+ * estimated birth year, forbidden for a documented one); spirits bound to a
+ * known era; at least
+ * {@link REQUIRED_SPIRITS_PER_ERA} spirits per era listed in non-decreasing
+ * chronological order; at least {@link REQUIRED_TESTIMONIES_PER_SPIRIT}
+ * testimonies per spirit, each with a question, an answer and a resolvable
+ * source citation; a resolvable primary historical reference per spirit.
  *
  * @param roster  The roster to validate (defaults to {@link ROSTER}).
  * @param sources The source table to resolve references against (defaults to
@@ -1111,13 +2559,37 @@ export function validateRoster(
     }
 
     const { from, to } = spirit.dateRange;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from > to || !isNonEmpty(spirit.dateRange.label)) {
+    const hasBirthYear = Number.isFinite(from);
+    if (!hasBirthYear) {
+      pushError(errors, 'missing-birth-year', `Spirit "${spirit.id}" is missing a birth year.`, {
+        spiritId: spirit.id,
+      });
+    }
+    if (!hasBirthYear || !Number.isFinite(to) || from >= to || !isNonEmpty(spirit.dateRange.label)) {
       pushError(
         errors,
         'invalid-date-range',
-        `Spirit "${spirit.id}" has an invalid date range (${from}–${to}).`,
+        `Spirit "${spirit.id}" has an invalid date range (${from}–${to}); a birth year must precede the death year.`,
         { spiritId: spirit.id },
       );
+    } else {
+      if (!labelShowsBirthYear(spirit.dateRange.label, from, spirit.dateRange.birthEstimated === true)) {
+        pushError(
+          errors,
+          'label-birth-year-mismatch',
+          `Spirit "${spirit.id}" label "${spirit.dateRange.label}" does not open with its birth year ${from}, or its \`c. \` prefix disagrees with birthEstimated (the prefix is required for an estimated birth year and forbidden for a documented one).`,
+          { spiritId: spirit.id },
+        );
+      }
+      const window = adultWindowFromYears(from, to);
+      if (window.from > window.to) {
+        pushError(
+          errors,
+          'empty-adult-window',
+          `Spirit "${spirit.id}" died in ${to}, before the adult age of ${ADULT_AGE_MIN}; its adult window is empty.`,
+          { spiritId: spirit.id },
+        );
+      }
     }
 
     if (!eraIds.has(spirit.eraId)) {
@@ -1247,9 +2719,15 @@ function pushAdversaryError(
  * Validate an adversary deck against the content contract.
  *
  * Enforces: a non-empty deck of unique ids; non-empty names and summaries; a
- * valid date range within {@link TIMELINE_START_YEAR}–{@link TIMELINE_END_YEAR};
- * adversaries bound to a known era; a resolvable primary reference; a strength
- * in {@link MIN_ADVERSARY_STRENGTH}–{@link MAX_ADVERSARY_STRENGTH}; and a
+ * birth year strictly before the death year with a non-empty adult window; a
+ * display label that opens with the birth year (an optional `c. ` prefix that
+ * must agree with {@link DateRange.birthEstimated} in both directions —
+ * mandatory for an estimated birth year, forbidden for a documented one); a
+ * death year within
+ * {@link TIMELINE_END_YEAR} (a birth year legitimately precedes the 1169
+ * timeline start); adversaries bound to a known era; a resolvable primary
+ * reference; a strength in
+ * {@link MIN_ADVERSARY_STRENGTH}–{@link MAX_ADVERSARY_STRENGTH}; and a
  * `counterSpiritId` mapping that is a strict bijection onto the supplied
  * spirits (every adversary pairs a distinct spirit, and every spirit is the
  * canonical counter for exactly one adversary).
@@ -1306,20 +2784,45 @@ export function validateAdversaries(
     }
 
     const { from, to } = adversary.dateRange;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from > to || !isNonEmpty(adversary.dateRange.label)) {
+    const hasBirthYear = Number.isFinite(from);
+    if (!hasBirthYear) {
+      pushAdversaryError(errors, 'missing-birth-year', `Adversary "${adversary.id}" is missing a birth year.`, {
+        adversaryId: adversary.id,
+      });
+    }
+    if (!hasBirthYear || !Number.isFinite(to) || from >= to || !isNonEmpty(adversary.dateRange.label)) {
       pushAdversaryError(
         errors,
         'invalid-date-range',
-        `Adversary "${adversary.id}" has an invalid date range (${from}–${to}).`,
+        `Adversary "${adversary.id}" has an invalid date range (${from}–${to}); a birth year must precede the death year.`,
         { adversaryId: adversary.id },
       );
-    } else if (from < TIMELINE_START_YEAR || to > TIMELINE_END_YEAR) {
-      pushAdversaryError(
-        errors,
-        'date-out-of-range',
-        `Adversary "${adversary.id}" date range (${from}–${to}) falls outside ${TIMELINE_START_YEAR}–${TIMELINE_END_YEAR}.`,
-        { adversaryId: adversary.id },
-      );
+    } else {
+      if (!labelShowsBirthYear(adversary.dateRange.label, from, adversary.dateRange.birthEstimated === true)) {
+        pushAdversaryError(
+          errors,
+          'label-birth-year-mismatch',
+          `Adversary "${adversary.id}" label "${adversary.dateRange.label}" does not open with its birth year ${from}, or its \`c. \` prefix disagrees with birthEstimated (the prefix is required for an estimated birth year and forbidden for a documented one).`,
+          { adversaryId: adversary.id },
+        );
+      }
+      const window = adultWindowFromYears(from, to);
+      if (window.from > window.to) {
+        pushAdversaryError(
+          errors,
+          'empty-adult-window',
+          `Adversary "${adversary.id}" died in ${to}, before the adult age of ${ADULT_AGE_MIN}; its adult window is empty.`,
+          { adversaryId: adversary.id },
+        );
+      }
+      if (to > TIMELINE_END_YEAR) {
+        pushAdversaryError(
+          errors,
+          'date-out-of-range',
+          `Adversary "${adversary.id}" death year ${to} falls outside the timeline (ends ${TIMELINE_END_YEAR}).`,
+          { adversaryId: adversary.id },
+        );
+      }
     }
 
     if (!eraIds.has(adversary.eraId)) {

@@ -7,10 +7,17 @@
  *
  *   - the SLL layout adapter ({@link createTheRisingLayout}) resolves every UI
  *     position from `src/layouts/rising.layout.json` — no hardcoded pixels;
- *   - the renderer ({@link TheRisingRenderer}) paints the draw deck, the
- *     timeline, the hand, the Clouded recovery pile and the HUD;
+ *   - the renderer ({@link TheRisingRenderer}) paints the draw deck, the shared
+ *     board, the hand and the HUD;
  *   - the animator ({@link TheRisingAnimator}) animates card movement with
  *     shared SFX and reduced-motion support.
+ *
+ * The shared card art (`card_back`, used by the animated draw overlay and the
+ * adversary hand) is registered during {@link TheRisingScene.preload} through
+ * the core library's card-asset helper; the two visible draw piles paint
+ * game-specific green (player) / orange (adversary) backs loaded from
+ * `assets/games/the-rising/`. No pile ever falls back to Phaser's `__MISSING`
+ * placeholder.
  *
  * The scene is intentionally a *shell*: interaction (placement, drag-and-drop,
  * conversation) is layered on by later phases. It starts a session from a fresh
@@ -26,12 +33,20 @@ import {
   CardGameScene,
   audioPathWithFallback,
 } from '@ui/CardGameScene';
+import {
+  ensureCardTextureFallbacks,
+  preloadCardAssets,
+} from '@ui/CardTextureHelpers';
 import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
-import { FONT_FAMILY, GAME_H, GAME_W } from '@ui/constants';
+import { GAME_H, GAME_W } from '@ui/constants';
+import { TooltipManager, createGameOverOverlay } from '@ui';
 import {
   TheRisingRenderer,
+  RISING_CARD_H,
+  RISING_CARD_W,
+  risingEndStateCopy,
 } from './TheRisingRenderer';
 import { TheRisingAnimator } from './TheRisingAnimator';
 import {
@@ -45,6 +60,14 @@ import {
   THERISING_SFX_KEYS,
 } from './TheRisingConstants';
 import {
+  ensurePortraitTextureFallbacks,
+  preloadPortraitAssets,
+} from './TheRisingPortraitAssets';
+import {
+  ensureDeckBackFallbacks,
+  preloadDeckBackAssets,
+} from './TheRisingDeckAssets';
+import {
   createInitialState,
   type RisingState,
 } from '../TheRisingState';
@@ -56,6 +79,10 @@ import {
   requestRisingClear,
 } from '../TheRisingSaveLoad';
 import { buildRisingHelpSections } from '../TheRisingHelpContent';
+import {
+  buildTheRisingDebugTools,
+  resetRevealAdversaryHandToolState,
+} from './debug/revealAdversaryTool';
 
 /** The scene key used to register and start {@link TheRisingScene}. */
 export const THERISING_SCENE_KEY = 'TheRisingScene';
@@ -98,6 +125,13 @@ export class TheRisingScene extends CardGameScene {
   public animator!: TheRisingAnimator;
   /** The interactive turn controller (clicks, drag-and-drop, undo/redo). */
   public turnController!: TheRisingTurnController;
+  /**
+   * The single card tooltip manager every card face shares
+   * (RISE-0MVN2CN56000P3BO). The renderer attaches it to each card; the
+   * engine's `attachHudTooltipZone` helper reads it from the scene under this
+   * exact name.
+   */
+  public tooltipManager?: TooltipManager;
   /** The transcript recorder for this session. */
   public transcriptRecorder!: TheRisingTranscriptRecorder;
   /** The transcript persistence store. */
@@ -106,7 +140,11 @@ export class TheRisingScene extends CardGameScene {
   public saveStore!: SaveLoadStore;
   /**
    * The game-over modal, or `null` while the match is still in progress
-   * (AC3). Created and shown by {@link handleGameOver}.
+   * (AC3). Created and shown by {@link handleGameOver} as a single
+   * HUD-parented container holding the shared overlay's backdrop, centred
+   * box, title, summary and `[ Play Again ]` / `[ Menu ]` actions
+   * (RISE-0MVOHMQZX0070RPQ), so tests and the scene can observe and dismiss
+   * the whole dialog as one unit.
    */
   public gameOverOverlay: Phaser.GameObjects.Container | null = null;
   /** Whether {@link startSession} has built the current session's objects. */
@@ -117,14 +155,33 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * Load the game's SFX assets.
+   * Load the game's shared card art, deck-back and SFX assets.
    *
-   * Each key is registered against the game-specific audio path with the
+   * The shared card SVGs are registered via the core helper, at the rising
+   * card size, so `card_back` (the animated draw overlay and the adversary
+   * hand) is never Phaser's `__MISSING` green placeholder; the player's
+   * selected card design is honoured by the helper. The two visible draw
+   * piles paint game-specific backs (green player / orange adversary) loaded
+   * here from the game's own asset root.
+   *
+   * Each SFX key is registered against the game-specific audio path with the
    * shared default alongside, so a distribution that omits an optional SFX
    * still resolves the shared fallback. A key that loads nowhere is skipped
    * by `SoundManager` rather than throwing.
    */
   preload(): void {
+    preloadCardAssets(this, RISING_CARD_W, RISING_CARD_H);
+
+    // Load the two game-specific deck backs (green player / orange adversary)
+    // under their own texture keys. The shared, design-selectable `card_back`
+    // stays untouched, so only the two draw piles use the side colours.
+    preloadDeckBackAssets(this, import.meta.env.BASE_URL);
+
+    // Load every spirit/adversary portrait from the manifest under its
+    // side-qualified texture key (`portrait-<side>-<cardId>`). The guard in
+    // `create()` covers an asset-less/headless run.
+    preloadPortraitAssets(this, import.meta.env.BASE_URL);
+
     for (const [name, key] of Object.entries(THERISING_SFX_KEYS)) {
       const file = THERISING_AUDIO_FILES[name as keyof typeof THERISING_SFX_KEYS];
       if (!file) continue;
@@ -147,6 +204,23 @@ export class TheRisingScene extends CardGameScene {
   create(): void {
     // Shared engine setup: event system, HUD container, menu button.
     super.create();
+
+    // Headless/asset-less guard: when the shared card SVGs could not be
+    // fetched (a test harness, or a distribution without the shared assets),
+    // generate lightweight `card_back`/face textures so the draw deck still
+    // paints a card back rather than Phaser's `__MISSING` placeholder. This is
+    // a no-op once `preload()` loaded the real SVG art.
+    ensureCardTextureFallbacks(this, RISING_CARD_W, RISING_CARD_H);
+
+    // Deck-back guard: generate a colour-matched placeholder for either
+    // game-specific pile back that did not load, so a pile never paints
+    // Phaser's `__MISSING` texture. A no-op once the real SVGs are loaded.
+    ensureDeckBackFallbacks(this);
+
+    // Portrait guard: generate a placeholder texture for any portrait key that
+    // did not load (headless/test harness, or a distribution without the
+    // artwork) so no card face paints Phaser's `__MISSING` placeholder.
+    ensurePortraitTextureFallbacks(this);
 
     // Sound system (skipped in replay mode, which renders silently).
     if (!this.replayMode) {
@@ -184,11 +258,26 @@ export class TheRisingScene extends CardGameScene {
 
     // Help and settings panels (skipped in replay mode). The help copy is
     // built from `src/help-content.json` with the live values so the text
-    // never drifts from the rules constants (AC6).
+    // never drifts from the rules constants (AC6). `hasTooltips: true` exposes
+    // the standard Tooltips toggle now that cards carry a tooltip
+    // (RISE-0MVN2CN56000P3BO).
     if (!this.replayMode) {
       this.initHelpPanel(buildRisingHelpSections());
-      this.initSettingsPanel(undefined, undefined, false);
+      // Dev-only Debug Tools (RISE-0MVCFSM9B0019M8L): supplying a custom list
+      // replaces the engine defaults, so the list re-includes the four engine
+      // creators plus the game-side "Reveal AI Cards" toggle. Gated on
+      // `import.meta.env.DEV` so the whole list — and this branch — is
+      // tree-shaken from production bundles.
+      const debugTools = import.meta.env.DEV ? buildTheRisingDebugTools() : [];
+      this.initSettingsPanel(undefined, undefined, true, undefined, debugTools);
     }
+
+    // The single card tooltip every face shares (RISE-0MVN2CN56000P3BO): the
+    // engine's DOM overlay, held by the scene so the renderer can attach it to
+    // each card. Created after the settings panel so the "Tooltips" preference
+    // suppresses it, and outside the replay branch so replay renders tooltips
+    // too (replay has no settings panel; the manager tolerates that).
+    this.tooltipManager = new TooltipManager(this, this.settingsPanel);
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
     // the board immediately (unchanged from before the resume work).
@@ -222,6 +311,10 @@ export class TheRisingScene extends CardGameScene {
       this.transcriptRecorder.attachAutoSave(this.transcriptStore);
     }
 
+    // A new session always starts with the adversary hand hidden: reset the
+    // session-scoped reveal toggle so a fresh/resumed session cannot inherit a
+    // revealed hand from a previous one (RISE-0MVCFSM9B0019M8L AC4).
+    resetRevealAdversaryHandToolState();
     this.boardRenderer = new TheRisingRenderer(this, state, this.risingLayout);
     this.boardRenderer.refreshAll();
 
@@ -337,6 +430,14 @@ export class TheRisingScene extends CardGameScene {
 
   /** Destroy owned display objects and run the shared base cleanup. */
   shutdown(): void {
+    if (this.tooltipManager) {
+      try {
+        this.tooltipManager.destroy();
+      } catch {
+        // The manager may be partially constructed if create() failed.
+      }
+      this.tooltipManager = undefined;
+    }
     if (this.turnController) {
       try {
         this.turnController.destroy();
@@ -390,50 +491,63 @@ export class TheRisingScene extends CardGameScene {
    * Show the game-over modal and clear the finished session's checkpoint
    * (AC3/AC4).
    *
-   * The modal is a HUD-parented container: a semi-transparent backdrop, the
-   * result (win/lose) and the final VP totals. Fired by the turn controller's
-   * game-end finalisation, after the end-of-round autosave, so a finished game
-   * is never re-saved after being cleared. Skipped in replay mode, which must
-   * neither load nor clear the player's checkpoint.
+   * The modal is rendered through the shared, already-centred
+   * {@link createGameOverOverlay}: a full-viewport input-blocking backdrop, a
+   * box centred on the 1280×720 viewport, the result title (win/lose), the
+   * end-state copy ({@link risingEndStateCopy}) with the final VP totals, and
+   * the `[ Play Again ]` / `[ Menu ]` actions. Its objects are mounted under a
+   * single HUD-parented container — the {@link gameOverOverlay} observability
+   * surface — so the whole dialog shares the HUD z-ordering, renders above the
+   * board, and is dismissed as one unit.
+   *
+   * `[ Play Again ]` starts a fresh match in every mode, including from a
+   * replay-mode end-of-match modal (producer decision, 2026-10-26); `[ Menu ]`
+   * returns to the Game Selector. Presentation only: the copy and the VP
+   * totals remain sourced from {@link risingEndStateCopy} and the settled
+   * state.
+   *
+   * Fired by the turn controller's game-end finalisation, after the
+   * end-of-round autosave, so a finished game is never re-saved after being
+   * cleared. Skipped in replay mode, which must neither load nor clear the
+   * player's checkpoint.
    */
   private handleGameOver(state: RisingState): void {
     this.dismissGameOverOverlay();
     const won = state.playerVp >= state.adversaryVp;
-    const container = this.add.container(0, 0).setDepth(2000);
-    const backdrop = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x0a0d14, 0.78).setOrigin(0.5, 0.5);
-    container.add(backdrop);
-    const title = this.add
-      .text(0, -60, won ? 'Victory' : 'Defeat', {
-        fontSize: '44px',
-        fontStyle: 'bold',
-        color: won ? '#88ff88' : '#ff8888',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0.5);
-    container.add(title);
-    const detail = this.add
-      .text(0, 20, `The Rising reaches ${state.clock}.`, {
-        fontSize: '18px',
-        color: '#e8e2d0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0.5);
-    container.add(detail);
-    const totals = this.add
-      .text(0, 70, `Player ${state.playerVp} VP — Adversary ${state.adversaryVp} VP`, {
-        fontSize: '18px',
-        fontStyle: 'bold',
-        color: '#b9a97f',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0.5);
-    container.add(totals);
-    this.gameOverOverlay = container;
+
+    const root = this.add.container(0, 0).setDepth(2000);
+    const overlay = createGameOverOverlay(this, {
+      title: won ? 'Victory' : 'Defeat',
+      titleColor: won ? '#88ff88' : '#ff8888',
+      summaryText: `${risingEndStateCopy(state)}\n\nPlayer ${state.playerVp} VP — Adversary ${state.adversaryVp} VP`,
+      onPlayAgain: () => this.startSession(this.createFreshState()),
+      onMenu: () => this.scene.start('GameSelectorScene'),
+      // Keep the game's dark backdrop tone; the shared component owns the
+      // centring, title, summary and action layout.
+      background: { depth: 10, color: 0x0a0d14, alpha: 0.78 },
+      box: { width: 540, height: 420, color: 0x0a0d14, alpha: 0.9 },
+    });
+
+    // Mount the shared overlay's objects under this one HUD-parented root.
+    // The actions are added last, so they stay above the input-blocking
+    // backdrop (and above the HUD controls created earlier).
+    this.hudContainer.add(root);
+    for (const object of overlay.objects) {
+      root.add(object);
+    }
+
+    this.gameOverOverlay = root;
     this.gameOverOverlay.setVisible(true);
     this.clearFinishedCheckpoint();
   }
 
-  /** Destroy the game-over modal, if any (a new session or shutdown). */
+  /**
+   * Destroy the game-over modal, if any (a new session or shutdown).
+   *
+   * The modal is a single container holding every object the shared overlay
+   * created, so destroying it removes the backdrop, box, copy and actions
+   * together (`Container.exclusive` destroys its children).
+   */
   private dismissGameOverOverlay(): void {
     if (!this.gameOverOverlay) return;
     this.gameOverOverlay.destroy();

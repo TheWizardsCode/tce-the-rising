@@ -10,12 +10,29 @@
  * sides, would be won), otherwise **draw** while a draw is legal, otherwise
  * **place** into the least-bad free slot — a losing slot only when every free
  * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
+ * When no hand card has a **legal ordered placement** and no draw is legal,
+ * the policy **discards** the deterministic lowest-strength hand card instead
+ * ({@link adversaryChooseDiscard} / {@link adversaryDiscardCard},
+ * RISE-0MVLJDY46000S9I7 AC5) so the game never stalls.
  * When the shared board enters the placement-only `grace` phase
  * (RISE-0MVCG55LR0095AJJ), the policy never draws: the single final grace
  * turn is forced to place ({@link adversaryDecision} gates `draw` away) and
  * the round resolves after that placement.
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
+ *
+ * **Contemporary-only contests (RISE-0MVLFQGU7002K8KY,
+ * RISE-0MVLKAMKJ0014Y8R).** A slot may only be contested by two figures who
+ * could have been alive at the same time — their adult lifetimes
+ * `[birth + 18, min(birth + 70, death)]` overlapping, boundary years
+ * inclusive. The policy never ranks a non-coexisting contest: it never plays
+ * into a slot whose occupant it could never have met, even when its strength
+ * would win the face-off, and the fallback ladder prefers a slot it would win
+ * against a contemporary, then an empty slot, and only when nothing better is
+ * legal a slot it would lose against a contemporary. The placement gate in
+ * {@link ./TheRisingState}'s `adversary-play` transition enforces the same
+ * rule, so the policy cannot return a slot the transition would reject. The
+ * player faces no win-first restraint, only the same coexistence gate.
  *
  * Placement is scored by the **end-of-board** resolution in
  * {@link ./TheRisingRules.resolveBoardFaceOffs}, which resolves every slot for
@@ -58,6 +75,18 @@
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
  * tooling and tests can retune the trade-off without touching policy code.
  *
+ * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O).** The build-time flag
+ * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
+ * policy: the policy surface above stays shared and deterministic. Under
+ * `latestDeath` the clock objectives apply (the sweep block and the per-slot
+ * denial). Under `progressiveFaceOff` the clock is inert, so the sweep block is
+ * never earned; instead the score adds **slot-0 contention**
+ * ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or claiming the front earns it,
+ * losing the front that hands the player the both-card bonus costs it) and the
+ * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
+ * one half of the `progressiveFaceOff` end condition). Both new weights are
+ * exported, documented and overridable through {@link AdversaryTurnOptions}.
+ *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
  * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the end-of-board face-off
@@ -98,12 +127,20 @@ import {
 } from './TheRisingClock';
 import {
   boardCardAt,
+  boardCardsCoexist,
+  canPlaceInOrder,
   evaluateChronologicalBonus,
   figureToBoardCard,
+  mayContestFigures,
+  stateBoardToLoopBoard,
   type FaceOffResolution,
   type BoardCard,
   type LoopBoard,
 } from './TheRisingRules';
+import {
+  getProgressionMechanic,
+  type ProgressionMechanic,
+} from './TheRisingProgression';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions extends ClockOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -118,6 +155,17 @@ export interface AdversaryTurnOptions extends ClockOptions {
   readonly blockSweepWeight?: number;
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
   readonly blockFaceoffWeight?: number;
+  /**
+   * Value of a **slot-0** contest or claim under `progressiveFaceOff`
+   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}). Ignored under
+   * `latestDeath`.
+   */
+  readonly slotZeroContestWeight?: number;
+  /**
+   * Value of a placement into the **last** slot under `progressiveFaceOff`
+   * (defaults to {@link LAST_SLOT_PUSH_WEIGHT}). Ignored under `latestDeath`.
+   */
+  readonly lastSlotPushWeight?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -137,6 +185,46 @@ export const DATE_FIT_WEIGHT = 1;
 
 /** Default cost of one adjacent own-order violation (see {@link DATE_FIT_WEIGHT}). */
 export const ORDER_VIOLATION_PENALTY = 2;
+
+/**
+ * Default value of contesting or claiming **slot 0** under `progressiveFaceOff`
+ * (RISE-0MVM8CT8O005U24O).
+ *
+ * Slot 0 is the front of the conveyor: a won contest there scores the winner
+ * **both** cards (the `progressiveFaceOff` both-card rule), clears both cards
+ * and shifts the timeline one step, and a shift can cascade further contests.
+ * The adversary therefore weighs the front in both directions:
+ *
+ * - **Attacking** — a placement into a player-held slot 0 that the adversary
+ *   would win scores +{@link SLOT_ZERO_CONTEST_WEIGHT} (it takes the both-card
+ *   bonus and unblocks the timeline for a possible cascade).
+ * - **Denying** — a placement into slot 0 the adversary would lose (or tie,
+ *   since a tie is a player win) scores −{@link SLOT_ZERO_CONTEST_WEIGHT}: it
+ *   hands the player the both-card bonus and a cascade.
+ * - **Claiming** — a placement into an uncontested slot 0 scores
+ *   +{@link SLOT_ZERO_CONTEST_WEIGHT}: holding the front denies the player the
+ *   same bonus and keeps the pressure on the end condition.
+ *
+ * The clock is inert under `progressiveFaceOff`, so the sweep objective does
+ * not exist on that path: a winning placement's only block component is the
+ * per-slot face-off denial, and {@link BLOCK_SWEEP_WEIGHT} is not consulted.
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const SLOT_ZERO_CONTEST_WEIGHT = 3;
+
+/**
+ * Default value of a placement into the **last (rightmost) slot** under
+ * `progressiveFaceOff` (RISE-0MVM8CT8O005U24O).
+ *
+ * Occupying the last slot is one half of the `progressiveFaceOff` end
+ * condition (the opponent's hand at {@link HAND_CAP} with no legal placement
+ * is the other), so the adversary pushes towards it: a placement there scores
+ * +{@link LAST_SLOT_PUSH_WEIGHT}. Reaching the last slot also denies the player
+ * the condition, so the value is symmetric and deterministic.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const LAST_SLOT_PUSH_WEIGHT = 3;
 
 /** Default value of a winning placement whose death year sweeps a player card (see {@link DATE_FIT_WEIGHT}). */
 export const BLOCK_SWEEP_WEIGHT = 4;
@@ -235,6 +323,12 @@ export interface TimelinePlacementScore {
   readonly block: 'sweep' | 'faceoff' | 'none';
   /** The weighted block value added to the score. */
   readonly blockValue: number;
+  /** The mechanic the score was computed under (from the build-time flag). */
+  readonly mechanic: ProgressionMechanic;
+  /** The weighted slot-0 contest/claim value — zero under `latestDeath`. */
+  readonly slotZeroValue: number;
+  /** The weighted last-slot push value — zero under `latestDeath`. */
+  readonly lastSlotValue: number;
   /** The combined weighted score; higher is better. */
   readonly score: number;
 }
@@ -260,11 +354,27 @@ function ownOrderViolations(board: LoopBoard): number {
 /**
  * Score one hypothetical placement on the adversary's timeline objectives.
  *
- * `score = block value − DATE_FIT_WEIGHT × |date fit| −
- * ORDER_VIOLATION_PENALTY × order violations`, with every weight overridable
- * through {@link AdversaryTurnOptions}. Block value is only earned by a
- * **winning** placement: a lost slot removes nothing and cannot move the clock.
- * Returns `null` for an illegal placement (occupied slot, unknown card).
+ * `score = block value + slot-0 value + last-slot value −
+ * DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order violations`,
+ * with every weight overridable through {@link AdversaryTurnOptions}. The
+ * objective set is selected by the build-time progression mechanic
+ * ({@link getProgressionMechanic}):
+ *
+ * - **`latestDeath`** — the clock block objectives: a **winning** placement
+ *   that advances the sweep past a player card earns {@link BLOCK_SWEEP_WEIGHT}
+ *   and a winning denial of an earlier-dated player card earns
+ *   {@link BLOCK_FACEOFF_WEIGHT}. Block value is only earned by a **winning**
+ *   placement: a lost slot removes nothing and cannot move the clock.
+ * - **`progressiveFaceOff`** — the conveyor objectives: the clock is inert, so
+ *   the sweep block is never earned (only the per-slot face-off denial still
+ *   counts); a slot-0 placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the
+ *   winning/claiming/losing rule, and a placement into the last slot scores
+ *   {@link LAST_SLOT_PUSH_WEIGHT} (RISE-0MVM8CT8O005U24O).
+ *
+ * Returns `null` for an illegal placement (occupied slot, unknown card, or a
+ * contested slot whose two figures could never have been alive at the same
+ * time): a non-coexisting contest is not a candidate the policy may rank, so
+ * the date-band score can never resurrect one (RISE-0MVLFQGU7002K8KY).
  */
 export function scoreTimelinePlacement(
   state: RisingState,
@@ -273,7 +383,7 @@ export function scoreTimelinePlacement(
   options: AdversaryTurnOptions = {},
 ): TimelinePlacementScore | null {
   const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
-  if (!evaluation) {
+  if (!evaluation || !evaluation.coexisting) {
     return null;
   }
   const deck = options.deck ?? ADVERSARIES;
@@ -284,11 +394,17 @@ export function scoreTimelinePlacement(
     return null;
   }
 
+  const mechanic: ProgressionMechanic = getProgressionMechanic();
+  const progressive = mechanic === 'progressiveFaceOff';
   const dateFit = dateFitDistance(state.clock, candidate.deathYear, slotIndex);
   const orderViolations = ownOrderViolations(board);
   const playerCards = board.cards.filter((card) => card.side === 'player');
   const contested = boardCardAt(board, 'player', slotIndex);
+  // Under `progressiveFaceOff` the clock is inert: a winning placement can
+  // never sweep opponent cards, so the sweep block does not exist on that
+  // path. The per-slot face-off denial still counts on both mechanics.
   const sweep =
+    !progressive &&
     evaluation.winning &&
     playerCards.some(
       (card) => card.slotIndex !== slotIndex && card.deathYear < candidate.deathYear,
@@ -296,15 +412,47 @@ export function scoreTimelinePlacement(
   const denial =
     evaluation.winning && contested !== undefined && contested.deathYear < candidate.deathYear;
   const block: TimelinePlacementScore['block'] = sweep ? 'sweep' : denial ? 'faceoff' : 'none';
-  const blockValue =
-    (sweep ? weightOption(options.blockSweepWeight, BLOCK_SWEEP_WEIGHT) : 0) +
-    (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0);
+  const blockValue = progressive
+    ? (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0)
+    : (sweep ? weightOption(options.blockSweepWeight, BLOCK_SWEEP_WEIGHT) : 0) +
+      (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0);
+
+  // Slot-0 contention and the last-slot end-condition push (`progressiveFaceOff`
+  // only). A slot-0 placement wins the front (both-card bonus + cascade), loses
+  // it (the player takes the both-card bonus) or claims it uncontested; the
+  // last slot is the end-condition trigger the adversary pushes towards.
+  let slotZeroValue = 0;
+  let lastSlotValue = 0;
+  if (progressive) {
+    if (slotIndex === 0) {
+      slotZeroValue = contested
+        ? evaluation.winning
+          ? weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT)
+          : -weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT)
+        : weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT);
+    }
+    if (slotIndex === BOARD_SLOT_COUNT - 1) {
+      lastSlotValue = weightOption(options.lastSlotPushWeight, LAST_SLOT_PUSH_WEIGHT);
+    }
+  }
+
   const score =
-    blockValue -
+    blockValue +
+    slotZeroValue +
+    lastSlotValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
     weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations;
 
-  return { dateFit, orderViolations, block, blockValue, score };
+  return {
+    dateFit,
+    orderViolations,
+    block,
+    blockValue,
+    mechanic,
+    slotZeroValue,
+    lastSlotValue,
+    score,
+  };
 }
 
 /**
@@ -339,7 +487,7 @@ export function adversarySlot(
  * any randomness: the same state always yields the same decision, and the
  * seeded deck (F4) drives the hand the draw produces.
  */
-export type AdversaryDecision = 'draw' | 'place';
+export type AdversaryDecision = 'draw' | 'place' | 'discard';
 
 /** What would happen if the adversary placed `adversaryId` at `slotIndex` now. */
 export interface AdversaryPlacementEvaluation {
@@ -352,11 +500,22 @@ export interface AdversaryPlacementEvaluation {
   readonly playerTotal: number | null;
   /** The adversary's resolved total (strength + the +1 chronological bonus). */
   readonly adversaryTotal: number;
+  /**
+   * Whether the candidate and the player card already at the slot could have
+   * been alive at the same time (their adult windows intersect). Always `true`
+   * for an uncontested slot — there is no opponent to meet.
+   *
+   * A non-coexisting slot is not contestable: it is neither `winning` nor
+   * `losing` (RISE-0MVLFQGU7002K8KY).
+   */
+  readonly coexisting: boolean;
   /** Whether the adversary would win the slot's face-off (strictly greater;
-   * a tie is a player win). False when no player card sits at the slot. */
+   * a tie is a player win). False when no player card sits at the slot or the
+   * pair could never have coexisted. */
   readonly winning: boolean;
   /** Whether the adversary would lose the slot's face-off (tie included, since
-   * a tie is a player win). False when no player card sits at the slot. */
+   * a tie is a player win). False when no player card sits at the slot or the
+   * pair could never have coexisted. */
   readonly losing: boolean;
 }
 
@@ -367,6 +526,10 @@ export interface AdversaryPlacementEvaluation {
  * board **as it stands** with the candidate card inserted — the player's card
  * is the one currently sitting at the slot, so a slot with no player card has
  * no face-off (`playerTotal: null`, neither `winning` nor `losing`).
+ *
+ * A contested slot whose two figures could never have been alive at the same
+ * time is not contestable: `coexisting` is `false` and the slot is neither
+ * winning nor losing (RISE-0MVLFQGU7002K8KY).
  *
  * Pure and deterministic: the same state and placement always yield the same
  * evaluation. Returns `null` when the slot is not a free adversary slot or the
@@ -393,14 +556,19 @@ export function evaluateAdversaryPlacement(
 
   const board = loopBoardWithPlacement(state, slotIndex, adversaryId, deck, roster);
   const playerCard = boardCardAt(board, 'player', slotIndex);
+  const candidateCard = boardCardAt(board, 'adversary', slotIndex);
   const playerTotal = playerCard
     ? playerCard.strength + evaluateChronologicalBonus(board, 'player', slotIndex)
     : null;
   const adversaryTotal =
     adversary.strength + evaluateChronologicalBonus(board, 'adversary', slotIndex);
-  const winning = playerTotal !== null && adversaryTotal > playerTotal;
-  const losing = playerTotal !== null && adversaryTotal <= playerTotal;
-  return { slotIndex, adversaryId, playerTotal, adversaryTotal, winning, losing };
+  const coexisting =
+    playerCard && candidateCard ? boardCardsCoexist(candidateCard, playerCard) : true;
+  const winning =
+    coexisting && playerTotal !== null && adversaryTotal > playerTotal;
+  const losing =
+    coexisting && playerTotal !== null && adversaryTotal <= playerTotal;
+  return { slotIndex, adversaryId, playerTotal, adversaryTotal, coexisting, winning, losing };
 }
 
 /**
@@ -459,6 +627,11 @@ function loopBoardWithPlacement(
  * - **Place** when it cannot draw (deck empty or hand at the cap): the
  *   fallback below still avoids Losing slots whenever a non-losing one
  *   exists (AC4).
+ * - **Discard** when no hand card has a **legal ordered placement** at any
+ *   free slot (RISE-0MVLJDY46000S9I7 AC5): the adversary's escape hatch — it
+ *   discards the lowest-strength hand card so a draw is possible again. The
+ *   discard only ever fires when a draw is impossible and placement is
+ *   hopeless, so the win-first/draw cadence is otherwise unchanged.
  * - **Place** during the `grace` phase (RISE-0MVCG55LR0095AJJ AC2): the
  *   single final grace turn is placement-only, so `draw` is never chosen
  *   there even when a draw would otherwise be legal.
@@ -473,7 +646,14 @@ export function adversaryDecision(
   // card. An empty hand never reaches grace (the state machine resolves the
   // round immediately instead), so a grace state always has a placement.
   if (state.phase === 'grace') {
-    return 'place';
+    // The grace turn is a single final action and drawing is illegal there
+    // (placement-only). Coexistence plus ordered placement can leave the grace
+    // hand with no legal slot at all; the single final action then resolves the
+    // round **with no placement**, through the existing grace discard
+    // transition (RISE-0MVLFNI8I004PK1B AC3/AC4) — the same end the empty-hand
+    // grace path reaches, with no new phase and no draw
+    // (RISE-0MVLKAMKJ0014Y8R AC3).
+    return hasLegalOrderedAdversaryPlacement(state, options) ? 'place' : 'discard';
   }
   if (freeAdversarySlots(state).length === 0) {
     return 'place';
@@ -483,6 +663,13 @@ export function adversaryDecision(
   }
   if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
     return 'draw';
+  }
+  // No win, no draw: when no hand card has a legal ordered placement at any
+  // free slot, the side's only progression is to discard (RISE-0MVLJDY46000S9I7
+  // AC5) — the escape hatch that makes a draw legal again. Otherwise the
+  // least-bad placement stands.
+  if (!hasLegalOrderedAdversaryPlacement(state, options)) {
+    return 'discard';
   }
   return 'place';
 }
@@ -495,12 +682,46 @@ function freeAdversarySlots(state: RisingState): readonly number[] {
 }
 
 /**
+ * Whether `adversaryId` may be placed at `slotIndex` under the **ordered
+ * placement** rule (RISE-0MVLJDVY600636W9 AC2/AC3).
+ *
+ * Delegates to the shared ordering predicate ({@link canPlaceInOrder}) on the
+ * pre-play board, so the policy's candidate filter, the `adversary-play`
+ * transition and the player's `canPlaceFromHand` agree by construction. The
+ * board is the **combined** projection ({@link stateBoardToLoopBoard}), so the
+ * adversary respects the shared timeline exactly as the player does
+ * (RISE-0MVNZXRMZ001EZTC). A card outside the supplied deck has no known death
+ * year and is therefore unconstrained (matching the legacy
+ * strongest-into-lowest-free-slot escape — the state machine rejects it later
+ * only if the shipped deck knows it).
+ */
+function isOrderedLegalPlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+  options: AdversaryTurnOptions,
+): boolean {
+  const deck = options.deck ?? ADVERSARIES;
+  const adversary = deck.find((candidate) => candidate.id === adversaryId);
+  if (!adversary) {
+    return true;
+  }
+  return canPlaceInOrder(
+    stateBoardToLoopBoard(state),
+    slotIndex,
+    deathYear(adversary),
+  );
+}
+
+/**
  * Every (free slot, hand card) placement that would win its face-off, in
  * deterministic order (slot ascending, then hand order).
  *
  * Only cards actually held in the hand are considered — a placement must be
  * played from the hand, and an empty hand can never produce a winning play
- * (drawing is preferred then, matching the pre-policy cadence).
+ * (drawing is preferred then, matching the pre-policy cadence). Out-of-order
+ * candidates are dropped here (RISE-0MVLJDVY600636W9 AC2): the policy never
+ * reports a winning slot the transition would reject.
  */
 function winningPlacements(
   state: RisingState,
@@ -509,6 +730,9 @@ function winningPlacements(
   const winners: AdversaryPlacementEvaluation[] = [];
   for (const slotIndex of freeAdversarySlots(state)) {
     for (const adversaryId of state.adversaryHand) {
+      if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+        continue;
+      }
       const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
       if (evaluation?.winning) {
         winners.push(evaluation);
@@ -518,6 +742,59 @@ function winningPlacements(
   return winners;
 }
 
+/**
+ * Whether any hand card has a **legal ordered placement** at any free slot
+ * (RISE-0MVLJDY46000S9I7 AC5).
+ *
+ * A placement is legal-ordered when the slot is free on the adversary side
+ * **and** placing the card there keeps the **shared timeline** — player and
+ * adversary cards together — in non-decreasing death-year order left → right
+ * ({@link canPlaceInOrder} on the combined {@link stateBoardToLoopBoard} — the
+ * shared ordering predicate, so the discard gate and the player's highlights
+ * agree). A hand card outside the supplied deck has no known death year, so
+ * it is treated as placeable (the legacy strongest-into-lowest-free-slot
+ * escape places such cards today) — the discard branch only fires when every
+ * hand card is genuinely unplaceable.
+ */
+export function hasLegalOrderedAdversaryPlacement(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): boolean {
+  // An empty hand has nothing to discard: keep the pre-existing behavior
+  // (the caller falls through to the placement attempt, which reports its
+  // own no-card outcome). The discard branch only fires when there is a hand
+  // card to discard.
+  if (state.adversaryHand.length === 0) {
+    return true;
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const board = stateBoardToLoopBoard(state);
+  for (const slotIndex of freeAdversarySlots(state)) {
+    for (const adversaryId of state.adversaryHand) {
+      const adversary = deck.find((candidate) => candidate.id === adversaryId);
+      if (!adversary) {
+        return true;
+      }
+      if (!canPlaceInOrder(board, slotIndex, deathYear(adversary))) {
+        continue;
+      }
+      const spiritId = state.board[slotIndex]?.player?.spiritId;
+      const spirit = (options.roster ?? ROSTER).spirits.find(
+        (candidate) => candidate.id === spiritId,
+      );
+      if (
+        spirit
+        && !mayContestFigures(adversary, spirit)
+      ) {
+        // A non-coexisting contested slot is never a legal placement
+        // (RISE-0MVLFQGU7002K8KY): keep looking rather than claiming one.
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
 /** The outcome of the adversary drawing a card (F8 AC1). */
 export interface AdversaryDrawResult {
   /** The next state (the original state when the draw was rejected). */
@@ -567,20 +844,60 @@ export interface AdversaryChoice {
 }
 
 /**
+ * The deterministic adversary discard choice (RISE-0MVLJDY46000S9I7 AC5).
+ *
+ * Picks the **lowest-strength** hand card, breaking ties by **hand order**
+ * (the earliest hand card wins) — deterministic for a given state. A card
+ * outside the supplied deck scores strength `0` (matching the legacy
+ * placement escape's unknown-card treatment). Returns `null` when the hand is
+ * empty.
+ */
+export function adversaryChooseDiscard(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): string | null {
+  const deck = options.deck ?? ADVERSARIES;
+  let best: string | null = null;
+  let bestStrength = Number.POSITIVE_INFINITY;
+  for (const adversaryId of state.adversaryHand) {
+    const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
+    if (strength < bestStrength) {
+      best = adversaryId;
+      bestStrength = strength;
+    }
+  }
+  return best;
+}
+
+/**
  * The deterministic placement policy (RISE-0MVBEJ3S8006YFHK AC1/AC2/AC4,
  * refined by RISE-0MVEWCLVV006WN8L AC2/AC3/AC4/AC5).
  *
- * The win-first rule is unchanged: whenever a placement in a free slot would
- * win its face-off, the adversary plays the **winning set** — and only when no
- * placement can win does it fall back to the no-win set (avoiding Losing slots
- * unless every free slot loses). Inside each set the candidates are ranked by
- * the weighted timeline score {@link scoreTimelinePlacement} first, then the
- * existing face-off margin (winning set) or strength (fallback), then the
- * lowest slot index, then the earliest death year, then hand order — fully
- * deterministic for a given state (and therefore for a given seed).
+ * The win-first rule is unchanged: whenever an **ordered-legal** placement in a
+ * free slot would win its face-off, the adversary plays the **winning set** —
+ * and only when no placement can win does it fall back to the no-win ladder,
+ * restricted to ordered-legal candidates (RISE-0MVLJDVY600636W9 AC2/AC3). The
+ * ladder's rungs are explicit and consulted in order, a rung being exhausted
+ * before the next is considered (RISE-0MVLKAMKJ0014Y8R AC2):
  *
- * Returns `null` when the adversary side is already full or no hand card can
- * be matched to the deck.
+ * 1. an ordered-legal **coexisting winning** placement (a fight it can win);
+ * 2. an ordered-legal placement into an **uncontested** slot (nothing to lose
+ *    there);
+ * 3. an ordered-legal **coexisting losing** placement (a possible fight it
+ *    would lose — the last legal rung).
+ *
+ * A non-coexisting contested slot is never a rung: such a contest is
+ * historically impossible, so the policy does not rank it at all. Inside each
+ * rung the candidates are ranked by the weighted timeline score
+ * {@link scoreTimelinePlacement} first, then the existing face-off margin
+ * (winning rung) or strength (fallback rungs), then the lowest slot index, then
+ * the earliest death year, then hand order — fully deterministic for a given
+ * state (and therefore for a given seed).
+ *
+ * Returns `null` when the adversary side is already full or no hand card has
+ * an ordered-legal placement (the caller's discard escape handles that case —
+ * the policy never returns a slot the ordered `adversary-play` transition
+ * would reject).
  */
 export function adversaryChoosePlacement(
   state: RisingState,
@@ -611,30 +928,48 @@ export function adversaryChoosePlacement(
     return { adversaryId: bestWin.evaluation.adversaryId, slotIndex: bestWin.evaluation.slotIndex };
   }
 
-  // AC1/AC4: no winning placement. Prefer a free slot with no player card
-  // (nothing to lose there); only when every free slot faces a player card it
-  // cannot beat does the old strongest-card-into-lowest-free-slot escape apply.
-  // Candidates are ranked by the same timeline score, then strength.
-  const safeSlots = freeSlots.filter(
+  // AC2 fallback ladder, in rung order: no winning placement, so an
+  // **uncontested** free slot (nothing to lose there) outranks a
+  // **coexisting contested** free slot (a losing face-off is the last legal
+  // rung). A rung is exhausted before the next one is consulted, so a
+  // higher-scoring losing slot can never outrank an uncontested slot; inside a
+  // rung the existing timeline score, strength, slot and hand tie-breaks still
+  // decide. Candidates are restricted to ordered-legal placements, and a
+  // non-coexisting contested slot is not a rung at all — `rankLegalIn` drops it
+  // because `evaluateAdversaryPlacement` reports `coexisting: false`
+  // (RISE-0MVLJDVY600636W9 AC2/AC3, RISE-0MVLKAMKJ0014Y8R AC2).
+  const uncontestedSlots = freeSlots.filter(
     (slot) => (state.board[slot]?.player ?? null) === null,
   );
-  const pool = safeSlots.length > 0 ? safeSlots : freeSlots;
-  let bestFallback: RankedPlacement | null = null;
-  for (const slotIndex of pool) {
-    for (const adversaryId of hand) {
-      const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
-      if (!evaluation) {
-        continue;
-      }
-      const ranked = rankPlacement(state, evaluation, handOrder, options);
-      if (ranked === null) {
-        continue;
-      }
-      if (bestFallback === null || isMoreValuable(ranked, bestFallback, 'fallback')) {
-        bestFallback = ranked;
+  const contestedSlots = freeSlots.filter(
+    (slot) => (state.board[slot]?.player ?? null) !== null,
+  );
+  const rankLegalIn = (slots: readonly number[]): RankedPlacement | null => {
+    let best: RankedPlacement | null = null;
+    for (const slotIndex of slots) {
+      for (const adversaryId of hand) {
+        if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+          continue;
+        }
+        const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
+        if (!evaluation || !evaluation.coexisting) {
+          continue;
+        }
+        const ranked = rankPlacement(state, evaluation, handOrder, options);
+        if (ranked === null) {
+          continue;
+        }
+        if (best === null || isMoreValuable(ranked, best, 'fallback')) {
+          best = ranked;
+        }
       }
     }
-  }
+    return best;
+  };
+  // Rung 1 (uncontested) is fully resolved first, then rung 2 (coexisting
+  // contested); only when neither holds an ordered-legal, coexisting placement
+  // does the unknown-card escape below apply.
+  const bestFallback = rankLegalIn(uncontestedSlots) ?? rankLegalIn(contestedSlots);
   if (bestFallback !== null) {
     return {
       adversaryId: bestFallback.evaluation.adversaryId,
@@ -643,18 +978,40 @@ export function adversaryChoosePlacement(
   }
 
   // Legacy escape: hand cards outside the deck cannot be scored (their date
-  // fit is unknown) — keep the strongest-into-lowest-free-slot selection.
-  const slotIndex = pool[0]!;
-  let bestId: string | null = null;
-  let bestStrength = -1;
-  for (const adversaryId of hand) {
-    const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
-    if (strength > bestStrength) {
-      bestStrength = strength;
-      bestId = adversaryId;
+  // fit is unknown, so the ordering filter treats them as unconstrained).
+  // Keep the strongest-into-lowest-free-slot selection, but only over
+  // ordered-legal **contemporaneous** candidates — never an illegal slot
+  // (RISE-0MVLJDVY600636W9 AC2) and never a non-coexisting contested slot
+  // (RISE-0MVLFQGU7002K8KY).
+  for (const slotIndex of freeSlots) {
+    let bestId: string | null = null;
+    let bestStrength = -1;
+    for (const adversaryId of hand) {
+      if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+        continue;
+      }
+      const opponentId = state.board[slotIndex]?.player?.spiritId;
+      const opponent = opponentId
+        ? (options.roster ?? ROSTER).spirits.find((candidate) => candidate.id === opponentId)
+        : undefined;
+      const card = deck.find((candidate) => candidate.id === adversaryId);
+      if (card && opponent && !mayContestFigures(card, opponent)) {
+        // A non-coexisting contested slot is never contestable, and the
+        // strongest-into-lowest-fallback must not route a placement the
+        // `adversary-play` transition would reject.
+        continue;
+      }
+      const strength = card?.strength ?? 0;
+      if (strength > bestStrength) {
+        bestStrength = strength;
+        bestId = adversaryId;
+      }
+    }
+    if (bestId !== null) {
+      return { adversaryId: bestId, slotIndex };
     }
   }
-  return bestId === null ? null : { adversaryId: bestId, slotIndex };
+  return null;
 }
 
 /** A placement ranked by the timeline score plus its documented tie-breaks. */
@@ -812,6 +1169,47 @@ function adversaryEraId(adversaryId: string, deck: AdversaryDeck): string {
   return deck.find((adversary) => adversary.id === adversaryId)?.eraId ?? '';
 }
 
+/**
+ * The outcome of the adversary discarding a hand card (RISE-0MVLJDY46000S9I7
+ * AC5).
+ */
+export interface AdversaryDiscardResult {
+  /** The next state (the original state when the discard was rejected). */
+  readonly state: RisingState;
+  /** Whether the discard was accepted. */
+  readonly result: LegalityResult;
+  /** The adversary card discarded, or `null` when rejected. */
+  readonly discarded: string | null;
+}
+
+/**
+ * Discard the adversary's deterministic lowest-strength hand card to its
+ * face-up discard pile.
+ *
+ * The discard consumes the turn (the state enters the `discard` phase until
+ * `end-turn` settles it). Pure: a rejected discard (empty hand, wrong phase)
+ * returns the original state untouched with a structured
+ * {@link LegalityResult}.
+ */
+export function adversaryDiscardCard(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): AdversaryDiscardResult {
+  const adversaryId = adversaryChooseDiscard(state, options);
+  if (adversaryId === null) {
+    return {
+      state,
+      result: illegalAction('The adversary has no hand card to discard.'),
+      discarded: null,
+    };
+  }
+  const discarded = transition(state, { type: 'adversary-discard', adversaryId });
+  if (!discarded.result.legal) {
+    return { state, result: discarded.result, discarded: null };
+  }
+  return { state: discarded.state, result: legalAction(), discarded: adversaryId };
+}
+
 /** The outcome of closing the adversary turn. */
 export interface AdversaryRoundClose {
   /** The next state (the original state when the round could not close). */
@@ -839,12 +1237,15 @@ export function endAdversaryRound(
 }
 
 /**
- * The outcome of a whole headless adversary turn under the F8 policy.
+ * The outcome of a whole headless adversary turn under the F8 policy
+ * (plus the discard escape, RISE-0MVLJDY46000S9I7 AC5).
  *
  * The turn takes exactly one deterministic action: it either **draws** a card
- * from the adversary's own seeded deck into its hand (free, capped) or
+ * from the adversary's own seeded deck into its hand (free, capped),
  * **places** the strongest hand card at the lowest free board slot (face-offs
- * stay reserved for the end-of-board resolution). The clock never moves here.
+ * stay reserved for the end-of-board resolution), or — when no hand card has
+ * a legal ordered placement and no draw is legal — **discards** the
+ * lowest-strength hand card. The clock never moves here.
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */
@@ -853,12 +1254,14 @@ export interface AdversaryRoundResult {
   readonly result: LegalityResult;
   /** Which deterministic action the policy chose. */
   readonly decision: AdversaryDecision;
-  /** The draw, or `null` when the turn placed instead. */
+  /** The draw, or `null` when the turn placed or discarded instead. */
   readonly draw: AdversaryDrawResult | null;
   /** The adversary play that opened the turn (`adversaryId: null` on a draw). */
   readonly play: AdversaryPlayResult;
   /** The turn's close, or `null` when the turn drew instead of placing. */
   readonly close: AdversaryRoundClose | null;
+  /** The discard, or `null` when the turn drew or placed (RISE-0MVLJDY46000S9I7 AC5). */
+  readonly discard: AdversaryDiscardResult | null;
 }
 
 /** A play-shaped result for a draw turn (no card was placed). */
@@ -882,10 +1285,17 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * of the adversary's seeded deck into its hand. When it says **place**, the
  * adversary commits its winning (or least-bad) placement via
  * {@link beginAdversaryTurn} (face-offs stay reserved for the end-of-board
- * resolution, so a placement never scores on its own). During the `grace`
- * phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2), so the forced
- * placement resolves the round. **The clock never moves here** — the
- * confirmed death-date clock advances only when a board resolves
+ * resolution, so a placement never scores on its own). When it says
+ * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
+ * placement and no draw is legal), the turn discards the deterministic
+ * lowest-strength hand card to the adversary's face-up pile. During the
+ * `grace` phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2): a legal
+ * placement resolves the round, and when coexisting/ordered placement leaves no
+ * legal slot the grace turn resolves the round **with no placement** via that
+ * same discard transition (RISE-0MVLKAMKJ0014Y8R AC3) — no new state phase is
+ * introduced, and the result mirrors the empty-hand resolution end state. **The
+ * clock never moves here** — the confirmed death-date clock advances only when a
+ * board resolves
  * ({@link ./TheRisingClock.advanceClockToLatestWinning}), so
  * `close` is always `null`.
  */
@@ -893,7 +1303,8 @@ export function playAdversaryRound(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryRoundResult {
-  if (adversaryDecision(state, options) === 'draw') {
+  const decision = adversaryDecision(state, options);
+  if (decision === 'draw') {
     const draw = adversaryDraw(state);
     return {
       state: draw.state,
@@ -902,11 +1313,24 @@ export function playAdversaryRound(
       draw,
       play: noAdversaryPlay(draw.state),
       close: null,
+      discard: null,
+    };
+  }
+  if (decision === 'discard') {
+    const discard = adversaryDiscardCard(state, options);
+    return {
+      state: discard.state,
+      result: discard.result,
+      decision: 'discard',
+      draw: null,
+      play: noAdversaryPlay(discard.state),
+      close: null,
+      discard,
     };
   }
   const play = beginAdversaryTurn(state, options);
   if (!play.result.legal) {
-    return { state, result: play.result, decision: 'place', draw: null, play, close: null };
+    return { state, result: play.result, decision: 'place', draw: null, play, close: null, discard: null };
   }
-  return { state: play.state, result: play.result, decision: 'place', draw: null, play, close: null };
+  return { state: play.state, result: play.result, decision: 'place', draw: null, play, close: null, discard: null };
 }
