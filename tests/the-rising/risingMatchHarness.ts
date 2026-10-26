@@ -153,6 +153,21 @@ export interface AdversaryPlacementRecord {
    * seeded whole-match test assert that, rather than inferring it.
    */
   readonly coexisting: boolean;
+  /**
+   * Whether the slot was **ordered-legal on the shared timeline** — the
+   * combined player + adversary board ({@link canPlaceInOrder} on
+   * {@link stateBoardToLoopBoard}) — at the moment the policy chose it, i.e.
+   * exactly the predicate {@link adversaryChoosePlacement} filters candidates
+   * with (RISE-0MVNZXRMZ001EZTC). Always `true` for a card outside the shipped
+   * deck (no known death year — the policy treats it as unconstrained).
+   *
+   * The shared-timeline invariant is that this is `true` for **every** recorded
+   * placement of a whole match: recording the verdict lets a ≥250-seed sweep
+   * assert that every `adversaryChoosePlacement` slot would be accepted by the
+   * `adversary-play` transition, rather than inferring it from the absence of
+   * an illegal transition.
+   */
+  readonly ordered: boolean;
 }
 
 /** A complete, inspectable summary of one headless match. */
@@ -759,12 +774,22 @@ function runLatestDeathMatch(
         slotIndex,
         adversaryId,
       );
+      const placedAdversary = ADVERSARIES.find(
+        (candidate) => candidate.id === adversaryId,
+      );
       adversaryPlacements.push({
         slotIndex,
         adversaryId,
         spiritId,
         contested: spiritId !== null,
         coexisting: evaluation?.coexisting ?? false,
+        ordered:
+          placedAdversary === undefined
+          || canPlaceInOrder(
+            stateBoardToLoopBoard(adversaryTurnState),
+            slotIndex,
+            deathYear(placedAdversary),
+          ),
       });
     }
 
@@ -1075,12 +1100,22 @@ function runProgressiveMatch(
         slotIndex,
         adversaryId,
       );
+      const placedAdversary = ADVERSARIES.find(
+        (candidate) => candidate.id === adversaryId,
+      );
       adversaryPlacements.push({
         slotIndex,
         adversaryId,
         spiritId,
         contested: spiritId !== null,
         coexisting: evaluation?.coexisting ?? false,
+        ordered:
+          placedAdversary === undefined
+          || canPlaceInOrder(
+            stateBoardToLoopBoard(adversaryTurnState),
+            slotIndex,
+            deathYear(placedAdversary),
+          ),
       });
       const cascaded = applyCascade(state, 'adversary', slotIndex);
       if (cascaded === null) {

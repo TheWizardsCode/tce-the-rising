@@ -2451,6 +2451,73 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     expect(scene.risingState.board[0]?.player?.spiritId).toBe(LATEST);
     expect(scene.risingState.hand).not.toContain(LATEST);
   });
+
+  /**
+   * A board where the **adversary's** henry-ii (d. 1189) at slot 2 is the only
+   * blocker: the player row is empty, so per-side ordering would accept every
+   * free slot, but the shared timeline forbids aoife-mac-murrough (d. 1188) to
+   * its right (1188 < 1189). The slots left of the constraining card stay
+   * legal, and the card's own slot stays contestable.
+   */
+  function crossSideBlockedState(): RisingState {
+    const base = sessionState({
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryDeck: ['robert-fitzstephen'],
+      adversaryHand: ['strongbow', 'strongbow', 'strongbow', 'strongbow', 'strongbow'],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? { ...slot, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } }
+        : slot,
+    );
+    return { ...base, board };
+  }
+
+  it('AC4 — a slot blocked only by the other side\u2019s card is omitted from the highlights and its click/drop is rejected with copy naming the constraining card', async () => {
+    const scene = await bootScene();
+    setState(scene, crossSideBlockedState());
+
+    // Aoife (d. 1188) may sit left of Henry II (d. 1189) — slots 0–1 — or
+    // contest the card in its own slot 2, but never right of it (slots 3–4:
+    // 1189 ≤ 1188 fails). The two blocked slots are illegal **only** because of
+    // the adversary's card, so the rule-derived highlight set omits them.
+    const valid = scene.turnController.getValidDropSlots({
+      kind: 'hand',
+      handIndex: 0,
+      spiritId: LATEST,
+    });
+    expect([...valid].sort()).toEqual([0, 1, 2]);
+
+    // A real drag towards the cross-side-blocked slot rejects the drop: the
+    // card stays in hand and the board is untouched.
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const target = scene.boardRenderer.boardSlots()[3];
+    expect(source).toBeTruthy();
+    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.hand).toContain(LATEST);
+
+    // A click on it is rejected with the readable rules reason naming the
+    // constraining card — the adversary's card at slot 2, death year 1189
+    // (the same slot/year convention the RISE-0MVLJDUTM006NQIL copy uses).
+    const selected = scene.turnController.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+    const rejected = scene.turnController.handleBoardSlotClick(3);
+    expect(rejected.legal).toBe(false);
+    const rejectedReason = rejected.legal ? '' : rejected.reason;
+    expect(rejectedReason).toContain('slot 2');
+    expect(rejectedReason).toContain('1189');
+    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.hand).toContain(LATEST);
+
+    // A slot legal across both sides (slot 0, left of the adversary's card)
+    // still highlights and accepts the click placement.
+    const accepted = scene.turnController.handleBoardSlotClick(0);
+    expect(accepted.legal).toBe(true);
+    expect(scene.risingState.board[0]?.player?.spiritId).toBe(LATEST);
+    expect(scene.risingState.hand).not.toContain(LATEST);
+  });
 });
 
 // ── Discard interaction (RISE-0MVLJDY46000S9I7, AC2/AC3/AC6) ──

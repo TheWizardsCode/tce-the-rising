@@ -516,3 +516,39 @@ describe('The Rising — whole-match coexistence invariant (RISE-0MVLKAP9O002SLN
     expect(contested.length, 'contested adversary placements').toBeGreaterThan(0);
   });
 });
+
+/**
+ * The shared-timeline placement invariant
+ * (RISE-0MVO0UEK6001MR8S, AC1/AC3).
+ *
+ * The harness plays **only** predicate-legal placements: every adversary
+ * placement it commits was ordered-legal on the combined player + adversary
+ * board at play time — the same predicate the `adversary-play` transition and
+ * the player's highlights read. A policy that proposed a slot the transition
+ * rejects would surface here, and again as a `stuck` end (the harness never
+ * fudges a turn to keep a match moving). This suite reads the per-placement
+ * verdict the harness recorded and cross-checks it against the pure predicate,
+ * so a record that lied about the board cannot pass either.
+ */
+describe('The Rising — every swept placement obeys the shared timeline (RISE-0MVO0UEK6001MR8S)', () => {
+  it('records an ordered-legal verdict for every adversary placement of the 250-seed sweep', () => {
+    let placements = 0;
+    for (const summary of runSweep()) {
+      const label = `seed ${summary.seed}`;
+      // The harness never records a rejected transition or a fudged turn.
+      expect(summary.illegalTransitions, label).toEqual([]);
+      expect(summary.maskedStalls, label).toEqual([]);
+      expect(summary.endReason, label).not.toBe('stuck');
+      expect(summary.endReason, label).not.toBe('masked-stall');
+      for (const placement of summary.adversaryPlacements) {
+        placements += 1;
+        expect(
+          placement.ordered,
+          `${label} slot ${placement.slotIndex}: ${placement.adversaryId} was out of order`,
+        ).toBe(true);
+      }
+    }
+    // The invariant is not vacuous: the sweep really places adversary cards.
+    expect(placements).toBeGreaterThan(0);
+  });
+});

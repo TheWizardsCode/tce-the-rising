@@ -30,6 +30,7 @@ import {
   adversaryChoosePlacement,
   adversaryDecision,
   evaluateAdversaryPlacement,
+  hasLegalOrderedAdversaryPlacement,
   playAdversaryRound,
   scoreTimelinePlacement,
 } from '../../src/TheRisingAdversary';
@@ -916,6 +917,75 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
     expect(placements).toBeGreaterThan(0);
   });
 
+  // ── The discard gate reads the **shared** timeline (RISE-0MVO0UEK6001MR8S AC2) ──
+  //
+  // `hasLegalOrderedAdversaryPlacement` reads the combined player + adversary
+  // board, so a slot a **per-side** reading would accept (the adversary's own
+  // row is empty) is no escape when the other side's card pins it out of order.
+  // Both fixtures build the same chronological board (diarmait-mac-murchada
+  // d. 1171 alone at slot 4) and differ only in the hand, so the reader is the
+  // only variable: a hand no card of which fits the shared timeline makes the
+  // gate fire (discard), a hand with one placement that does (the cross-side
+  // contest at slot 4) keeps it open (place).
+
+  it('never discards when a globally legal slot exists — the discard gate reports it (AC2)', () => {
+    // diarmait d. 1171 at slot 4; henry-ii (d. 1189) may contest it (the two
+    // were contemporaries, and the own-slot ordering exemption applies), so a
+    // **globally** legal placement exists: the gate stays open even though
+    // every slot 0–3 is per-side legal but shared-illegal (1189 > 1171 must
+    // sit right of the 1171 card, never left of it).
+    const state = policyState({
+      board: boardWith([[4, { player: 'diarmait-mac-murchada' }]]),
+      hand: ['henry-ii'],
+      deck: [],
+    });
+
+    expect(evaluateAdversaryPlacement(state, 4, 'henry-ii')?.coexisting).toBe(true);
+    expect(isOrderedPlacement(state, 4, 'henry-ii')).toBe(true);
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
+
+    // The gate result is not just an internal detail: the adversary places
+    // into the cross-side slot rather than discarding.
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'henry-ii',
+      slotIndex: 4,
+    });
+  });
+
+  it('discards only when every slot the per-side reading accepts is globally illegal (AC2)', () => {
+    // The same chronological board; every hand card now dies after diarmait
+    // and was born after his adult window closed (or is otherwise not
+    // contemporary), so no card can sit left of him (each right-neighbour
+    // violation reads 1171 < the candidate's year) and none can contest slot 4
+    // (the pairs could never have met). The own row is empty — a per-side
+    // reading would accept every slot — yet the shared-timeline gate correctly
+    // reports no legal placement, and the adversary discards rather than
+    // committing an out-of-order card.
+    const state = policyState({
+      board: boardWith([[4, { player: 'diarmait-mac-murchada' }]]),
+      hand: [
+        'william-de-burgh',
+        'robert-walpole',
+        'charles-trevelyan',
+        'charles-cornwallis',
+        'sir-john-moore',
+      ],
+      deck: [],
+    });
+
+    // Every slot 0–3 is ordered-illegal on the shared board (1171 ≤ candidate
+    // fails for each candidate year > 1171) and slot 4's contest is rejected by
+    // coexistence, so there is no globally legal placement anywhere.
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(false);
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    expect(adversaryDecision(state)).toBe('discard');
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.decision).toBe('discard');
+    expect(round.play.adversaryId).toBeNull();
+  });
+
   it('keeps the win-first ranking among ordered-legal candidates (AC3)', () => {
     // Henry II (3) beats Aoife (1, d. 1188 — contemporaneous, adult windows
     // overlap 1163–1189); Gerard Lake (2) could never have met her, so it is
@@ -953,6 +1023,48 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
       adversaryId: 'gerard-lake',
       slotIndex: 3,
     });
+  });
+});
+
+// ── AC1: every chosen slot is accepted across ≥250 seeds ──
+// (RISE-0MVO0UEK6001MR8S). Drive a full match per seed through the public
+// harness (which commits exactly what `adversaryChoosePlacement` returns, via
+// the `adversary-play` transition) and assert every recorded placement was
+// ordered-legal on the **shared** timeline at play time — so the AI never
+// proposes a slot the transition rejects.
+
+describe('The Rising — every chosen placement is accepted across 250 seeds (AC1)', () => {
+  it('for each of 250 seeded matches the adversaryChoosePlacement slot is ordered-legal and accepted', () => {
+    const seeds = Array.from(
+      { length: 250 },
+      (_, index) => `shared-timeline-policy-${index}`,
+    );
+    let placements = 0;
+    for (const seed of seeds) {
+      const match = runHeadlessMatch(seed, { mechanic: 'latestDeath' });
+      // A rejected `adversary-play` would have ended the match `stuck` with a
+      // recorded illegal transition — never the case: every placement the
+      // policy chose was accepted by the transition.
+      expect(match.illegalTransitions, `seed ${seed}`).toEqual([]);
+      expect(match.endReason, `seed ${seed}`).not.toBe('stuck');
+      expect(match.endReason, `seed ${seed}`).not.toBe('masked-stall');
+      // The filter itself: the shared-timeline predicate (the combined board)
+      // accepted the returned slot on the pre-play board, exactly the rule the
+      // `adversary-play` transition enforces.
+      for (const placement of match.adversaryPlacements) {
+        placements += 1;
+        expect(
+          placement.ordered,
+          `seed ${seed}: ${placement.adversaryId}@${placement.slotIndex} was not ordered-legal`,
+        ).toBe(true);
+        expect(
+          placement.coexisting,
+          `seed ${seed}: ${placement.adversaryId}@${placement.slotIndex}`,
+        ).toBe(true);
+      }
+    }
+    // The sweep really exercised ordered placements, not a draw/discard-only run.
+    expect(placements).toBeGreaterThan(0);
   });
 });
 
