@@ -46,7 +46,12 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
 - [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — the
   retained 250-seed committed sweep (the batch the unit suite runs).
 - [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) — the
-  1,000-seed sweep required by the dead-end elimination acceptance criteria.
+  1,000-seed sweep required by the dead-end elimination acceptance criteria,
+  regenerated on the shared-timeline tree.
+- [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md)
+  — the shared-timeline rule's 1,000-seed cadence drift (RISE-0MVO0UT10002J78S):
+  the committed-baseline comparison, the like-for-like attribution against the
+  parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I).
 
 Both directories hold a generated Markdown report and its machine-readable
 JSON twin (`confirmed-clock-cadence.md` / `.json`).
