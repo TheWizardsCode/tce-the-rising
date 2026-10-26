@@ -1540,25 +1540,20 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
 
   // ── Centred game-over modal acceptance specs (RISE-0MVOIYA7M005Q5VK) ──
   //
-  // Pins the producer's centred-modal requirements as red, expected-failure
-  // specs before the implementation slice (RISE-0MVOIYNGK007FGO8) reworks
-  // `handleGameOver` to render through the shared centred overlay. Each spec
-  // drives the real gated end-of-round sequence to a visible game-over modal
-  // (reusing `setBoardState` + `waitForRoundSequence`) and asserts observable
-  // geometry and interactivity — never implementation shape.
-  //
-  // Repo precedent: the autosave/resume acceptance-test slice
-  // (RISE-0MV5QQZDD00112QN) pinned its specs with `it.fails` — Vitest's
-  // strict expected-failure (the analogue of pytest's `xfail(strict)`) — so
-  // the suite stays green while the specs are red for the right reason. F2
-  // (RISE-0MVOIYNGK007FGO8) flips these to plain `it` and makes them pass.
+  // Pins the producer's centred-modal requirements: the specs started life as
+  // red, expected-failure specs (`it.fails`, the autosave/resume precedent
+  // RISE-0MV5QQZDD00112QN) in the test-first slice, and the implementation
+  // slice (RISE-0MVOIYNGK007FGO8) turned them green by rendering the modal
+  // through the shared centred overlay, so they are plain `it` specs now. Each
+  // spec drives the real gated end-of-round sequence to a visible game-over
+  // modal (reusing `setBoardState` + `waitForRoundSequence`) and asserts
+  // observable geometry and interactivity — never implementation shape.
 
   /**
    * Every game object inside the modal's public root (`gameOverOverlay`),
-   * depth-first. The backdrop, box, copy and any action controls must live
-   * under this root so the specs can assert on them wherever the modal nests
-   * them (a bare container today, the shared overlay's objects after the
-   * implementation slice).
+   * depth-first. The shared overlay's backdrop, box, copy and action controls
+   * are mounted under this root, so the specs can assert on them without
+   * depending on how the scene lays them out.
    */
   function overlayContents(scene: TheRisingScene): Phaser.GameObjects.GameObject[] {
     const pending: Phaser.GameObjects.GameObject[] = scene.gameOverOverlay
@@ -1590,7 +1585,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     );
   }
 
-  it.fails(
+  it(
     'AC1 (parent) — the game-over backdrop and box sit centred on the viewport with all copy inside it',
     async () => {
       const scene = await bootScene();
@@ -1606,8 +1601,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       expect(boxes.length).toBeGreaterThan(0);
 
       // The full-viewport backdrop is centred: its centre equals the logical
-      // viewport centre GAME_W/2, GAME_H/2 (today the container is at the
-      // scene origin (0, 0), so the rectangle's centre is (0, 0) — red).
+      // viewport centre GAME_W/2, GAME_H/2.
       const backdrop = boxes.reduce((largest, box) =>
         box.displayWidth * box.displayHeight >
           (largest?.displayWidth ?? 0) * (largest?.displayHeight ?? 0)
@@ -1641,8 +1635,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       }
 
       // The title, detail and VP-total text are fully inside the 1280×720
-      // visible area (today the title sits at y = -60, above the top edge —
-      // red).
+      // visible area.
       const texts = overlayTexts(scene);
       expect(texts.length).toBeGreaterThanOrEqual(3);
       for (const text of texts) {
@@ -1663,7 +1656,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     },
   );
 
-  it.fails(
+  it(
     'AC2 (parent) — the game-over modal offers a visible, hit-testable [ Play Again ] / [ Menu ] action',
     async () => {
       const scene = await bootScene();
@@ -1674,36 +1667,40 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       await waitForRoundSequence();
       expect(scene.gameOverOverlay?.visible).toBe(true);
 
-      // At least one of [ Play Again ] / [ Menu ] is rendered and interactive
-      // (today the modal has no action controls at all — red).
+      // The shared overlay renders both [ Play Again ] and [ Menu ], each a
+      // real interactive control (Phaser input enabled).
       const actionLabel = /\[?\s*(play again|menu)\s*\]?/i;
       const actions = overlayTexts(scene).filter(
         (text) => actionLabel.test(text.text) && text.input?.enabled === true,
       );
       expect(actions.length).toBeGreaterThan(0);
 
+      // Every action is fully on-screen, so a player can always reach one.
       for (const action of actions) {
-        // The control is fully on-screen.
         const bounds = action.getBounds();
         expect(bounds.left).toBeGreaterThanOrEqual(0);
         expect(bounds.top).toBeGreaterThanOrEqual(0);
         expect(bounds.right).toBeLessThanOrEqual(GAME_W);
         expect(bounds.bottom).toBeLessThanOrEqual(GAME_H);
-
-        // A real DOM pointer event on the control reaches it without error.
-        let reached = 0;
-        action.on('pointerdown', () => {
-          reached += 1;
-        });
-        let dispatchError: unknown = null;
-        try {
-          await dispatchClick(scene, bounds.centerX, bounds.centerY);
-        } catch (error) {
-          dispatchError = error;
-        }
-        expect(dispatchError).toBeNull();
-        expect(reached).toBeGreaterThan(0);
       }
+
+      // A real DOM pointer event on [ Play Again ] must reach the control and
+      // start a fresh match (producer decision, 2026-10-26: Play Again always
+      // starts a fresh match, in every mode). Reaching it is proven by the
+      // observable outcome: the modal is dismissed and the scene is no longer
+      // in a finished game.
+      const playAgain = actions.find((action) => /play again/i.test(action.text));
+      expect(playAgain).toBeDefined();
+      const bounds = playAgain!.getBounds();
+      let dispatchError: unknown = null;
+      try {
+        await dispatchClick(scene, bounds.centerX, bounds.centerY);
+      } catch (error) {
+        dispatchError = error;
+      }
+      expect(dispatchError).toBeNull();
+      expect(scene.gameOverOverlay).toBeNull();
+      expect(scene.risingState.gameOver).toBe(false);
     },
   );
 

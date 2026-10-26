@@ -40,8 +40,8 @@ import {
 import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
-import { FONT_FAMILY, GAME_H, GAME_W } from '@ui/constants';
-import { TooltipManager } from '@ui';
+import { GAME_H, GAME_W } from '@ui/constants';
+import { TooltipManager, createGameOverOverlay } from '@ui';
 import {
   TheRisingRenderer,
   RISING_CARD_H,
@@ -140,7 +140,11 @@ export class TheRisingScene extends CardGameScene {
   public saveStore!: SaveLoadStore;
   /**
    * The game-over modal, or `null` while the match is still in progress
-   * (AC3). Created and shown by {@link handleGameOver}.
+   * (AC3). Created and shown by {@link handleGameOver} as a single
+   * HUD-parented container holding the shared overlay's backdrop, centred
+   * box, title, summary and `[ Play Again ]` / `[ Menu ]` actions
+   * (RISE-0MVOHMQZX0070RPQ), so tests and the scene can observe and dismiss
+   * the whole dialog as one unit.
    */
   public gameOverOverlay: Phaser.GameObjects.Container | null = null;
   /** Whether {@link startSession} has built the current session's objects. */
@@ -487,50 +491,63 @@ export class TheRisingScene extends CardGameScene {
    * Show the game-over modal and clear the finished session's checkpoint
    * (AC3/AC4).
    *
-   * The modal is a HUD-parented container: a semi-transparent backdrop, the
-   * result (win/lose) and the final VP totals. Fired by the turn controller's
-   * game-end finalisation, after the end-of-round autosave, so a finished game
-   * is never re-saved after being cleared. Skipped in replay mode, which must
-   * neither load nor clear the player's checkpoint.
+   * The modal is rendered through the shared, already-centred
+   * {@link createGameOverOverlay}: a full-viewport input-blocking backdrop, a
+   * box centred on the 1280×720 viewport, the result title (win/lose), the
+   * end-state copy ({@link risingEndStateCopy}) with the final VP totals, and
+   * the `[ Play Again ]` / `[ Menu ]` actions. Its objects are mounted under a
+   * single HUD-parented container — the {@link gameOverOverlay} observability
+   * surface — so the whole dialog shares the HUD z-ordering, renders above the
+   * board, and is dismissed as one unit.
+   *
+   * `[ Play Again ]` starts a fresh match in every mode, including from a
+   * replay-mode end-of-match modal (producer decision, 2026-10-26); `[ Menu ]`
+   * returns to the Game Selector. Presentation only: the copy and the VP
+   * totals remain sourced from {@link risingEndStateCopy} and the settled
+   * state.
+   *
+   * Fired by the turn controller's game-end finalisation, after the
+   * end-of-round autosave, so a finished game is never re-saved after being
+   * cleared. Skipped in replay mode, which must neither load nor clear the
+   * player's checkpoint.
    */
   private handleGameOver(state: RisingState): void {
     this.dismissGameOverOverlay();
     const won = state.playerVp >= state.adversaryVp;
-    const container = this.add.container(0, 0).setDepth(2000);
-    const backdrop = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x0a0d14, 0.78).setOrigin(0.5, 0.5);
-    container.add(backdrop);
-    const title = this.add
-      .text(0, -60, won ? 'Victory' : 'Defeat', {
-        fontSize: '44px',
-        fontStyle: 'bold',
-        color: won ? '#88ff88' : '#ff8888',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0.5);
-    container.add(title);
-    const detail = this.add
-      .text(0, 20, risingEndStateCopy(state), {
-        fontSize: '18px',
-        color: '#e8e2d0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0.5);
-    container.add(detail);
-    const totals = this.add
-      .text(0, 70, `Player ${state.playerVp} VP — Adversary ${state.adversaryVp} VP`, {
-        fontSize: '18px',
-        fontStyle: 'bold',
-        color: '#b9a97f',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5, 0.5);
-    container.add(totals);
-    this.gameOverOverlay = container;
+
+    const root = this.add.container(0, 0).setDepth(2000);
+    const overlay = createGameOverOverlay(this, {
+      title: won ? 'Victory' : 'Defeat',
+      titleColor: won ? '#88ff88' : '#ff8888',
+      summaryText: `${risingEndStateCopy(state)}\n\nPlayer ${state.playerVp} VP — Adversary ${state.adversaryVp} VP`,
+      onPlayAgain: () => this.startSession(this.createFreshState()),
+      onMenu: () => this.scene.start('GameSelectorScene'),
+      // Keep the game's dark backdrop tone; the shared component owns the
+      // centring, title, summary and action layout.
+      background: { depth: 10, color: 0x0a0d14, alpha: 0.78 },
+      box: { width: 540, height: 420, color: 0x0a0d14, alpha: 0.9 },
+    });
+
+    // Mount the shared overlay's objects under this one HUD-parented root.
+    // The actions are added last, so they stay above the input-blocking
+    // backdrop (and above the HUD controls created earlier).
+    this.hudContainer.add(root);
+    for (const object of overlay.objects) {
+      root.add(object);
+    }
+
+    this.gameOverOverlay = root;
     this.gameOverOverlay.setVisible(true);
     this.clearFinishedCheckpoint();
   }
 
-  /** Destroy the game-over modal, if any (a new session or shutdown). */
+  /**
+   * Destroy the game-over modal, if any (a new session or shutdown).
+   *
+   * The modal is a single container holding every object the shared overlay
+   * created, so destroying it removes the backdrop, box, copy and actions
+   * together (`Container.exclusive` destroys its children).
+   */
   private dismissGameOverOverlay(): void {
     if (!this.gameOverOverlay) return;
     this.gameOverOverlay.destroy();
