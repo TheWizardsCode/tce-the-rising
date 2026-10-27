@@ -453,21 +453,36 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     expect(actors).toMatch(/stacks with/);
     expect(actors).toMatch(/never scores/);
     expect(actors).toMatch(/never removed/);
-    // The effect on the committed baselines is recorded as a note.
+    // The effect on the committed baselines is recorded as a note, split into
+    // pre-support reports and the post-support re-measurement.
     expect(actors).toMatch(/rising-sweep/);
-    expect(actors).toMatch(/predate/);
+    expect(actors).toMatch(/pre-support/);
+    expect(actors).toMatch(/post-support/);
     // The section is lowercased by the reader, so match the id case-insensitively.
     expect(actors).toMatch(/RISE-0MVPWP59I0039SCW/i);
+    // The measured swing is recorded, with its follow-up tuning item.
+    expect(actors).toMatch(/material/);
+    expect(actors).toMatch(/RISE-0MVR5OPTK006V05H/i);
   });
 
-  it('records the pre-support baselines note in the balance evidence README', () => {
-    const note = sectionOf(BALANCE_README, 'Supporting-actors bonus (pre-support baselines)', 2);
+  it('records the pre-support baseline and the post-support re-measurement in the balance evidence README', () => {
+    const note = sectionOf(
+      BALANCE_README,
+      'Supporting-actors bonus — pre-support baseline and post-support re-measurement',
+      2,
+    );
     expect(note).toMatch(/ceil\(sum/);
     expect(note).toMatch(/\+3 per side per slot/);
     expect(note).toMatch(/never scores/);
     expect(note).toMatch(/rising-sweep/);
-    expect(note).toMatch(/predates the bonus/);
+    expect(note).toMatch(/post-support/);
     expect(note).toMatch(/RISE-0MVPWP59I0039SCW/i);
+    // The re-measurement reports are committed in the directory and linked.
+    expect(BALANCE_README).toMatch(/rising-sweep-250-latestDeath-support/);
+    expect(BALANCE_README).toMatch(/rising-sweep-250-progressiveFaceOff-support/);
+    // The swing verdict and its follow-up tuning item are recorded.
+    expect(BALANCE_README).toMatch(/material/);
+    expect(BALANCE_README).toMatch(/RISE-0MVR5OPTK006V05H/i);
   });
 });
 

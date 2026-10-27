@@ -62,7 +62,13 @@ import {
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
+  type BoardFaceOffResolution,
+  type BoardSide,
+  type ImmediateFaceOffStep,
+  type SlotFaceOff,
+  type SupportBonus,
 } from '../../src/TheRisingRules';
+import { TheRisingTranscriptRecorder } from '../../src/TheRisingTranscript';
 import {
   getProgressionMechanic,
   setProgressionMechanicOverride,
@@ -170,6 +176,62 @@ export interface AdversaryPlacementRecord {
   readonly ordered: boolean;
 }
 
+/**
+ * One contested slot's resolution as recorded by a headless match — the shared
+ * per-slot subset of {@link SlotFaceOff} (the end-of-board path) and
+ * {@link ImmediateFaceOffStep} (the immediate `progressiveFaceOff` path).
+ *
+ * Both resolution paths carry the same `<base> + chronological bonus + support
+ * bonus` arithmetic and the same `SlotFaceOff` support read-out
+ * (RISE-0MVPWP59I0039SCW, parent AC5/AC9), so the harness records one shape
+ * for a whole match whichever mechanic played it. `removedCardIds` is the
+ * battle's own removal list (the losing champion, plus the other slot-0 card
+ * on a conveyor shift); `ownStrengthVp` / `bothCardVp` are non-zero/false on
+ * the end-of-board path, which has no slot-0 both-card rule.
+ */
+export interface HarnessFaceOffRecord {
+  /** The board slot that resolved. */
+  readonly slotIndex: number;
+  /** The player champion's card id. */
+  readonly playerId: string;
+  /** The adversary champion's card id. */
+  readonly adversaryId: string;
+  /** The player champion's base strength (before modifiers). */
+  readonly playerStrength: number;
+  /** The adversary champion's base strength (before modifiers). */
+  readonly adversaryStrength: number;
+  /** The player champion's chronological bonus (+1 / 0). */
+  readonly playerBonus: 0 | 1;
+  /** The adversary champion's chronological bonus (+1 / 0). */
+  readonly adversaryBonus: 0 | 1;
+  /** The player champion's support read-out (helper ids, base strengths, bonus). */
+  readonly playerSupport: SupportBonus;
+  /** The adversary champion's support read-out (helper ids, base strengths, bonus). */
+  readonly adversarySupport: SupportBonus;
+  /** `base + chronological bonus + support bonus` for the player. */
+  readonly playerTotal: number;
+  /** `base + chronological bonus + support bonus` for the adversary. */
+  readonly adversaryTotal: number;
+  /** Whether the two totals tie (a tie is a player win). */
+  readonly tie: boolean;
+  /** The winning side. */
+  readonly winner: BoardSide;
+  /** The losing side. */
+  readonly loser: BoardSide;
+  /** The removed (losing) champion's card id. */
+  readonly loserCardId: string;
+  /** Victory points the player gained from this battle. */
+  readonly playerVp: number;
+  /** Victory points the adversary gained from this battle. */
+  readonly adversaryVp: number;
+  /** Every card this battle removed (the slot-0 both-card pair on a shift). */
+  readonly removedCardIds: readonly string[];
+  /** Victory points the winner gained for its **own** card (slot-0 both-card rule). */
+  readonly ownStrengthVp: number;
+  /** Whether the slot-0 both-card scoring rule applied. */
+  readonly bothCardVp: boolean;
+}
+
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
@@ -189,6 +251,15 @@ export interface HeadlessMatchSummary {
    * match the adversary never placed in.
    */
   readonly adversaryPlacements: readonly AdversaryPlacementRecord[];
+  /**
+   * Every contested slot resolved during the match, in resolution order, with
+   * each side's support read-out (helper card ids, base strengths and the
+   * bonus) and the recorded totals — the end-to-end support record the harness
+   * exposes to tests (RISE-0MVPWP59I0039SCW, parent AC5/AC9). Populated from
+   * `SlotFaceOff` under `latestDeath` and from `ImmediateFaceOffStep` under
+   * `progressiveFaceOff`, so both mechanics report the same shape.
+   */
+  readonly faceOffs: readonly HarnessFaceOffRecord[];
   /** Player turns taken (the state machine's `turn` counter). */
   readonly turns: number;
   /** The Rising clock at the end. */
@@ -275,6 +346,16 @@ export interface HeadlessMatchOptions {
    * `latestDeath` cadence regardless of the build default.
    */
   readonly mechanic?: ProgressionMechanic;
+  /**
+   * An optional transcript recorder the harness drives exactly as the turn
+   * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a `latestDeath` board
+   * resolution records its face-offs, death sweep and clock advance, a
+   * `progressiveFaceOff` cascade records its `immediate-face-off` steps (which
+   * carry the support read-out), and a match-ending resolution records the
+   * game end. Left undefined the harness records no transcript, exactly as
+   * before.
+   */
+  readonly transcript?: TheRisingTranscriptRecorder;
 }
 
 /**
@@ -508,12 +589,70 @@ function settleTurn(
 interface BoardResolutionStep {
   readonly state: RisingState;
   readonly gameOver: boolean;
+  /** The full per-slot resolution (the transcript and the E2E record read it). */
+  readonly resolution: BoardFaceOffResolution;
+  /** The ids the **death sweep** removed (face-off losers are excluded). */
+  readonly deathSweptIds: readonly string[];
   /** Cards removed from the board by this resolution (losers + death sweep). */
   readonly cardsRemoved: number;
   /** The raw latest winning-card death year (before the 1916 clamp). */
   readonly latestWinningDeathYear: number;
   /** The clock advance this resolution applied (never negative). */
   readonly clockStep: number;
+}
+
+/** Copy one end-of-board `SlotFaceOff` into the harness's shared record shape. */
+function recordEndOfBoardFaceOff(battle: SlotFaceOff): HarnessFaceOffRecord {
+  return {
+    slotIndex: battle.slotIndex,
+    playerId: battle.playerId,
+    adversaryId: battle.adversaryId,
+    playerStrength: battle.playerStrength,
+    adversaryStrength: battle.adversaryStrength,
+    playerBonus: battle.playerBonus,
+    adversaryBonus: battle.adversaryBonus,
+    playerSupport: battle.playerSupport,
+    adversarySupport: battle.adversarySupport,
+    playerTotal: battle.playerTotal,
+    adversaryTotal: battle.adversaryTotal,
+    tie: battle.tie,
+    winner: battle.winner,
+    loser: battle.loser,
+    loserCardId: battle.loserCardId,
+    playerVp: battle.playerVp,
+    adversaryVp: battle.adversaryVp,
+    // An end-of-board battle removes its own losing champion; there is no
+    // slot-0 both-card rule on this path.
+    removedCardIds: [battle.loserCardId],
+    ownStrengthVp: 0,
+    bothCardVp: false,
+  };
+}
+
+/** Copy one immediate `ImmediateFaceOffStep` into the harness's shared record shape. */
+function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecord {
+  return {
+    slotIndex: step.slotIndex,
+    playerId: step.playerId,
+    adversaryId: step.adversaryId,
+    playerStrength: step.playerStrength,
+    adversaryStrength: step.adversaryStrength,
+    playerBonus: step.playerBonus,
+    adversaryBonus: step.adversaryBonus,
+    playerSupport: step.playerSupport,
+    adversarySupport: step.adversarySupport,
+    playerTotal: step.playerTotal,
+    adversaryTotal: step.adversaryTotal,
+    tie: step.tie,
+    winner: step.winner,
+    loser: step.loser,
+    loserCardId: step.loserCardId,
+    playerVp: step.playerVp,
+    adversaryVp: step.adversaryVp,
+    removedCardIds: step.removedCardIds,
+    ownStrengthVp: step.ownStrengthVp,
+    bothCardVp: step.bothCardVp,
+  };
 }
 
 /**
@@ -532,6 +671,13 @@ function resolveBoard(state: RisingState): BoardResolutionStep {
   const swept = sweepBoardByClock(resolution.swept, clock);
   const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
   const cardsRemoved = loopBoard.cards.length - swept.cards.length;
+  // The death sweep's removals only: the face-off losers left `resolution.swept`
+  // already, so anything missing from `swept` now was dead before the clock.
+  // Key on side + id because the two namespaces share ids.
+  const survivors = new Set(swept.cards.map((card) => `${card.side}:${card.cardId}`));
+  const deathSweptIds = resolution.swept.cards
+    .filter((card) => !survivors.has(`${card.side}:${card.cardId}`))
+    .map((card) => card.cardId);
   return {
     state: {
       ...state,
@@ -543,6 +689,8 @@ function resolveBoard(state: RisingState): BoardResolutionStep {
       gameOver,
     },
     gameOver,
+    resolution,
+    deathSweptIds,
     cardsRemoved,
     latestWinningDeathYear,
     clockStep: clock - state.clock,
@@ -580,11 +728,48 @@ function runLatestDeathMatch(
   const clockSteps: number[] = [];
   const maskedStalls: MaskedStallRecord[] = [];
   const adversaryPlacements: AdversaryPlacementRecord[] = [];
+  const faceOffs: HarnessFaceOffRecord[] = [];
   let latestWinningDeathYear = state.clock;
   let boardsResolved = 0;
   let cardsRemoved = 0;
   let endReason: HeadlessEndReason = 'turn-cap';
   let guard = 0;
+
+  /**
+   * Resolve a full board, folding the step into the match's counters and
+   * records. When a transcript recorder is attached, the same face-off /
+   * death-sweep / clock-advance events the turn controller records are
+   * emitted (RISE-0MVPWP59I0039SCW, parent AC5).
+   */
+  const settleBoard = (
+    previous: RisingState,
+    direction: 'player-play' | 'adversary-play',
+  ): void => {
+    const step = resolveBoard(previous);
+    state = step.state;
+    boardsResolved += 1;
+    cardsRemoved += step.cardsRemoved;
+    clockSteps.push(step.clockStep);
+    latestWinningDeathYear = Math.max(latestWinningDeathYear, step.latestWinningDeathYear);
+    for (const battle of step.resolution.faceOffs) {
+      faceOffs.push(recordEndOfBoardFaceOff(battle));
+    }
+    if (options.transcript) {
+      options.transcript.recordBoardResolution(
+        previous.turn,
+        step.resolution,
+        state.clock,
+        step.deathSweptIds,
+        direction,
+      );
+      options.transcript.recordClockAdvanced(
+        previous.turn,
+        previous.clock,
+        state.clock,
+        step.clockStep,
+      );
+    }
+  };
 
   while (guard < maxTurns) {
     guard += 1;
@@ -670,12 +855,7 @@ function runLatestDeathMatch(
 
     // A player play may fill the board and resolve immediately.
     if (state.phase === 'board-resolution') {
-      const step = resolveBoard(state);
-      state = step.state;
-      boardsResolved += 1;
-      cardsRemoved += step.cardsRemoved;
-      clockSteps.push(step.clockStep);
-      latestWinningDeathYear = Math.max(latestWinningDeathYear, step.latestWinningDeathYear);
+      settleBoard(state, 'player-play');
     }
     if (state.gameOver) {
       endReason = endReasonOf(state);
@@ -794,12 +974,7 @@ function runLatestDeathMatch(
     }
 
     if (state.phase === 'board-resolution') {
-      const step = resolveBoard(state);
-      state = step.state;
-      boardsResolved += 1;
-      cardsRemoved += step.cardsRemoved;
-      clockSteps.push(step.clockStep);
-      latestWinningDeathYear = Math.max(latestWinningDeathYear, step.latestWinningDeathYear);
+      settleBoard(state, 'adversary-play');
     }
     if (state.gameOver) {
       endReason = endReasonOf(state);
@@ -819,6 +994,14 @@ function runLatestDeathMatch(
     state = settled;
   }
 
+  // Mirror the turn controller: a match-ending resolution stamps the game end
+  // and finalizes the transcript (the deck-exhaustion ends that never set
+  // `gameOver` are rule ends, not board resolutions, and record no game-end).
+  if (options.transcript && state.gameOver) {
+    options.transcript.recordGameEnd(state);
+    options.transcript.finalize(options.transcript.buildResult(state));
+  }
+
   return {
     seed,
     mechanic: 'latestDeath',
@@ -834,6 +1017,7 @@ function runLatestDeathMatch(
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
+    faceOffs,
     discards: {
       player: state.playerDiscard.length,
       adversary: state.adversaryDiscard.length,
@@ -924,6 +1108,7 @@ function runProgressiveMatch(
   const illegalTransitions: string[] = [];
   const maskedStalls: MaskedStallRecord[] = [];
   const adversaryPlacements: AdversaryPlacementRecord[] = [];
+  const faceOffs: HarnessFaceOffRecord[] = [];
   let immediateFaceOffs = 0;
   let timelineShifts = 0;
   let cardsRemoved = 0;
@@ -961,6 +1146,24 @@ function runProgressiveMatch(
       (total, step) => total + step.removedCardIds.length,
       0,
     );
+    for (const step of resolution.steps) {
+      faceOffs.push(recordImmediateFaceOff(step));
+    }
+    // Mirror the controller: record the cascade (the support-carrying
+    // `immediate-face-off` events) on the tick the rules settle, before any
+    // presentation.
+    if (options.transcript && resolution.steps.length > 0) {
+      options.transcript.recordImmediateResolution(
+        placedState.turn,
+        resolution,
+        {
+          direction: side === 'player' ? 'player-play' : 'adversary-play',
+          startingPlayerVp: placedState.playerVp,
+          startingAdversaryVp: placedState.adversaryVp,
+          clock: placedState.clock,
+        },
+      );
+    }
     return fold.state;
   };
 
@@ -1139,6 +1342,13 @@ function runProgressiveMatch(
     state = settled;
   }
 
+  // Mirror the turn controller: a match-ending resolution stamps the game end
+  // and finalizes the transcript (RISE-0MVPWP59I0039SCW, parent AC5).
+  if (options.transcript && state.gameOver) {
+    options.transcript.recordGameEnd(state);
+    options.transcript.finalize(options.transcript.buildResult(state));
+  }
+
   return {
     seed,
     mechanic: 'progressiveFaceOff',
@@ -1157,6 +1367,7 @@ function runProgressiveMatch(
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
+    faceOffs,
     discards: {
       player: state.playerDiscard.length,
       adversary: state.adversaryDiscard.length,

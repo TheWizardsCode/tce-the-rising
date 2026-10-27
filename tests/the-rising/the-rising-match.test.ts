@@ -22,12 +22,18 @@ import { describe, expect, it } from 'vitest';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../../src/TheRisingState';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../../src/TheRisingClock';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
-import { mayContestFigures } from '../../src/TheRisingRules';
+import { FACE_OFF_VP_PER_STRENGTH, mayContestFigures } from '../../src/TheRisingRules';
+import { createInitialState } from '../../src/TheRisingState';
+import {
+  TheRisingTranscriptRecorder,
+  type RisingImmediateFaceOffEvent,
+} from '../../src/TheRisingTranscript';
 import {
   runHeadlessMatch,
   runHeadlessSweep,
   summariseCadence,
   sweepSeeds,
+  type HarnessFaceOffRecord,
   type HeadlessMatchSummary,
 } from './risingMatchHarness';
 
@@ -171,6 +177,7 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
       illegalTransitions: [],
       maskedStalls: [],
       adversaryPlacements: [],
+      faceOffs: [],
       discards: { player: 0, adversary: 0 },
       latestWinningDeathYear: RISING_FINAL_YEAR,
       clockSteps: [RISING_FINAL_YEAR - RISING_START_YEAR],
@@ -550,5 +557,225 @@ describe('The Rising — every swept placement obeys the shared timeline (RISE-0
     }
     // The invariant is not vacuous: the sweep really places adversary cards.
     expect(placements).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * The supporting-actors end-to-end verification
+ * (RISE-0MVPWP59I0039SCW — the parent epic's slice 7).
+ *
+ * The resolver-level support arithmetic, eligibility, void and auto-win
+ * safety are pinned by `TheRisingRules.test.ts` (AC1/AC2) and
+ * `TheRisingRules.support-invariants.test.ts` (AC4/AC7), and the presentation
+ * read-out by `TheRisingSupportTuckPresentation.test.ts` (AC6). This suite
+ * proves the feature **composes end to end** through the same public
+ * primitives the interactive turn controller drives:
+ *
+ * - the harness records every contested slot's resolution with the per-side
+ *   support read-out ({@link HeadlessMatchSummary.faceOffs}) under BOTH
+ *   progression mechanics (parent AC5 — `SlotFaceOff` and the match record
+ *   carry the helper support data end to end);
+ * - the optional `transcript` option drives the same
+ *   {@link TheRisingTranscriptRecorder} the turn controller uses, so a
+ *   headless match's transcript carries helper card ids, helper base
+ *   strengths and the support bonus for every contested slot (parent AC5);
+ * - every recorded battle obeys the totals / VP / tie / removal agreement
+ *   (parent AC9): total = base + chronological + support, VP = loser base
+ *   strength, ties are player wins with no VP, and the helpers that
+ *   supported a champion are never removed by that battle.
+ *
+ * The transcript's `latestDeath` `face-off` event shape predates the support
+ * slices and carries no support read-out (slice 3 added it to
+ * `immediate-face-off` additively, and only the shipped mechanic's events
+ * exercise it); the harness's per-slot record is the latestDeath read-out
+ * this suite asserts.
+ */
+describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', () => {
+  /** Assert the AC1 total agreement for one recorded battle. */
+  function expectTotalsAgree(battle: HarnessFaceOffRecord, label: string): void {
+    expect(battle.playerTotal, `${label}: player total`).toBe(
+      battle.playerStrength + battle.playerBonus + battle.playerSupport.bonus,
+    );
+    expect(battle.adversaryTotal, `${label}: adversary total`).toBe(
+      battle.adversaryStrength + battle.adversaryBonus + battle.adversarySupport.bonus,
+    );
+  }
+
+  it('AC5 — a headless match completes without error and its transcript records the support read-out for every contested slot', () => {
+    // Choose a seed whose `progressiveFaceOff` match resolves at least one
+    // battle (the seeded fixture is deterministic; the first sweep seeds all
+    // do, but the loop keeps the test robust to seed-order changes).
+    let recorder: TheRisingTranscriptRecorder | null = null;
+    let match: HeadlessMatchSummary | null = null;
+    for (const seed of ['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2']) {
+      recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
+      const candidate = runHeadlessMatch(seed, {
+        mechanic: 'progressiveFaceOff',
+        transcript: recorder,
+      });
+      if (candidate.faceOffs.length > 0) {
+        match = candidate;
+        break;
+      }
+    }
+    expect(match, 'no sampled seed resolved a contested slot').not.toBeNull();
+    expect(recorder).not.toBeNull();
+    if (!match || !recorder) return;
+
+    // The headless run completes without error and reached a rule-driven end.
+    expect(match.illegalTransitions).toEqual([]);
+    expect(match.maskedStalls).toEqual([]);
+    expect(['clock-1916', 'deck-exhausted', 'last-slot']).toContain(match.endReason);
+    expect(match.gameOver).toBe(true);
+    expect(match.faceOffs.length).toBeGreaterThan(0);
+
+    // Its transcript carries one `immediate-face-off` per contested battle —
+    // the harness drives the exact recorder the turn controller drives, so
+    // the same reader pattern (`getTranscript().events`) works on the
+    // headless run.
+    const events = recorder.getTranscript().events as ReadonlyArray<RisingImmediateFaceOffEvent>;
+    const immediate = events.filter((event) => event.type === 'immediate-face-off');
+    expect(immediate).toHaveLength(match.faceOffs.length);
+    immediate.forEach((event, index) => {
+      const label = `slot ${event.slotIndex}: ${event.spiritId} vs ${event.adversaryId}`;
+      // Helper card ids, each helper's base strength and the support bonus
+      // are all recorded for both sides (parent AC5).
+      expect(event.playerSupport.helperIds, `${label}: player helper ids`).toBeDefined();
+      expect(event.adversarySupport.helperIds, `${label}: adversary helper ids`).toBeDefined();
+      // Each side's helpers name their own side's helper ids.
+      for (const helper of event.playerSupport.helpers) {
+        expect(helper.strength, `${label}: player helper ${helper.cardId} base strength`).toBeGreaterThan(0);
+        expect(event.playerSupport.helperIds, `${label}: player helper id membership`).toContain(helper.cardId);
+      }
+      for (const helper of event.adversarySupport.helpers) {
+        expect(helper.strength, `${label}: adversary helper ${helper.cardId} base strength`).toBeGreaterThan(0);
+        expect(event.adversarySupport.helperIds, `${label}: adversary helper id membership`).toContain(helper.cardId);
+      }
+      // The recorded total is exactly base + chronological + support. The
+      // event records the player's chronological bonus explicitly; the
+      // adversary's is the 0/+1 residual (slice 3 kept the event additive and
+      // did not add a second bonus field).
+      expect(event.playerTotal, `${label}: player total`).toBe(
+        event.spiritStrength + event.placementBonus + event.playerSupport.bonus,
+      );
+      const adversaryResidual =
+        event.adversaryTotal - event.adversaryStrength - event.adversarySupport.bonus;
+      expect([0, 1], `${label}: adversary chronological residual`).toContain(adversaryResidual);
+      // Each event agrees field-for-field with the harness's per-slot record
+      // for the same battle — the transcript and the match record cannot
+      // disagree end to end.
+      const record = match.faceOffs[index];
+      expect(record.slotIndex, label).toBe(event.slotIndex);
+      expect(record.playerId, label).toBe(event.spiritId);
+      expect(record.adversaryId, label).toBe(event.adversaryId);
+      expect(record.playerStrength, label).toBe(event.spiritStrength);
+      expect(record.adversaryStrength, label).toBe(event.adversaryStrength);
+      expect(record.playerBonus, label).toBe(event.placementBonus);
+      expect(record.adversaryBonus, label).toBe(adversaryResidual);
+      expect(record.playerSupport, label).toEqual(event.playerSupport);
+      expect(record.adversarySupport, label).toEqual(event.adversarySupport);
+      expect(record.playerTotal, label).toBe(event.playerTotal);
+      expect(record.adversaryTotal, label).toBe(event.adversaryTotal);
+      expect(record.tie, label).toBe(event.tie);
+      expect(record.winner === 'player', label).toBe(event.playerWon);
+      expect(record.loserCardId, label).toBe(event.loserCardId);
+    });
+    // The support mechanism genuinely fired on this seed (not vacuously).
+    expect(
+      immediate.some(
+        (event) => event.playerSupport.bonus > 0 || event.adversarySupport.bonus > 0,
+      ),
+    ).toBe(true);
+  });
+
+  it('AC9 — the harness records support for every contested slot under both mechanics, with agreeing totals, VP and ties', () => {
+    // A sample of the committed sweep batch under each mechanic: the same
+    // seeds the whole-match suites already sweep, so no new seed surface.
+    const summaries = [
+      ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, LEGACY_LATEST_DEATH)),
+      ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' })),
+    ];
+    const battles = summaries.flatMap((summary) => summary.faceOffs);
+    expect(battles.length, 'the sample must resolve contested slots').toBeGreaterThan(0);
+    // Support must actually fire across the sample — the totals below would
+    // all pass as base + bonus if the bonus silently stopped being recorded.
+    expect(
+      battles.some(
+        (battle) => battle.playerSupport.bonus > 0 || battle.adversarySupport.bonus > 0,
+      ),
+      'the support bonus must actually fire across the sample',
+    ).toBe(true);
+
+    for (const battle of battles) {
+      const label = `slot ${battle.slotIndex}: ${battle.playerId} vs ${battle.adversaryId}`;
+      // AC1 arithmetic carried end to end: total = base + chronological + support.
+      expectTotalsAgree(battle, label);
+      // The read-out is self-consistent: helperIds mirror the helper list.
+      expect(battle.playerSupport.helperIds, `${label}: player helper ids`).toEqual(
+        battle.playerSupport.helpers.map((helper) => helper.cardId),
+      );
+      expect(battle.adversarySupport.helperIds, `${label}: adversary helper ids`).toEqual(
+        battle.adversarySupport.helpers.map((helper) => helper.cardId),
+      );
+      // Support never removes a helper (AC4): the battle removes only its own
+      // losing champion (and the slot-0 both-card pair on a shift) — never a
+      // card its own record shows supporting either side.
+      const removed = new Set(battle.removedCardIds);
+      for (const helperId of [
+        ...battle.playerSupport.helperIds,
+        ...battle.adversarySupport.helperIds,
+      ]) {
+        expect(
+          removed.has(helperId),
+          `${label}: helper ${helperId} removed by the battle it supported`,
+        ).toBe(false);
+      }
+      // Victory points: the winner scores the loser's base strength (+ the
+      // slot-0 own-card share where the both-card rule applied), the loser
+      // side never scores; a tie is a player win with no loser-strength VP.
+      if (battle.tie) {
+        expect(battle.winner, `${label}: tie winner`).toBe('player');
+        expect(battle.playerVp, `${label}: tie player VP`).toBe(battle.ownStrengthVp);
+        expect(battle.adversaryVp, `${label}: tie adversary VP`).toBe(0);
+      } else {
+        const loserBaseVp =
+          (battle.winner === 'player' ? battle.adversaryStrength : battle.playerStrength)
+          * FACE_OFF_VP_PER_STRENGTH;
+        if (battle.winner === 'player') {
+          expect(battle.playerVp, `${label}: player VP`).toBe(loserBaseVp + battle.ownStrengthVp);
+          expect(battle.adversaryVp, `${label}: adversary VP on a player win`).toBe(0);
+        } else {
+          expect(battle.adversaryVp, `${label}: adversary VP`).toBe(loserBaseVp + battle.ownStrengthVp);
+          expect(battle.playerVp, `${label}: player VP on an adversary win`).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('AC5/AC9 — a small sweep completes without error and every contested slot carries the support read-out', () => {
+    const sweeps = [
+      runHeadlessSweep(sweepSeeds(20), LEGACY_LATEST_DEATH),
+      runHeadlessSweep(sweepSeeds(20), { mechanic: 'progressiveFaceOff' }),
+    ];
+    for (const sweep of sweeps) {
+      const label = `seed ${sweep.matches} under ${sweep.cadence.mechanic}`;
+      // The sweep is a clean run: no dead-ends, no illegal transitions.
+      expect(sweep.illegalTransitionSeeds, label).toEqual([]);
+      expect(sweep.maskedStallSeeds, label).toEqual([]);
+      expect(sweep.cadence.endReasons.stuck, label).toBe(0);
+      expect(sweep.cadence.endReasons['turn-cap'], label).toBe(0);
+      const battles = sweep.summaries.flatMap((summary) => summary.faceOffs);
+      expect(battles.length, `${label}: contested battles`).toBeGreaterThan(0);
+      for (const battle of battles) {
+        expectTotalsAgree(battle, `${label} slot ${battle.slotIndex}`);
+      }
+      // The bonus fired across the sweep, not just on one lucky board.
+      expect(
+        battles.some(
+          (battle) => battle.playerSupport.bonus > 0 || battle.adversarySupport.bonus > 0,
+        ),
+        `${label}: support fired`,
+      ).toBe(true);
+    }
   });
 });

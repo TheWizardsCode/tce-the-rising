@@ -122,12 +122,21 @@ a face-off compares can each stand up to 3 points higher than base strength
 plus the chronological bonus — up to **6 points of total strength across both
 sides** of one slot — and a well-ordered, well-supported run can now beat a
 scatter of individually stronger cards. The committed cadence baselines in
-`docs/balance/rising-sweep-*` **predate the bonus** (they were generated before
-the support slices, RISE-0MVPWOYCN002TC0M onwards, landed), so their figures
-measure a game without support; the match-harness verification slice
-(RISE-0MVPWP59I0039SCW) re-measures cadence on the support tree. The bonus
-never gates a placement, so the dead-end elimination conclusions are
-structurally unaffected.
+`docs/balance/rising-sweep-*` are split into **pre-support** reports
+(`rising-sweep-250-latestDeath/`, `rising-sweep-250-progressiveFaceOff/`, from
+before the support slices landed) and **post-support** re-measurements
+(`rising-sweep-250-latestDeath-support/`,
+`rising-sweep-250-progressiveFaceOff-support/`, RISE-0MVPWP59I0039SCW), so the
+swing is reproducible and comparable. The re-measurement found the swing
+**material**: average victory points roughly triple under `latestDeath`
+(2.90 → 9.36 player / 2.02 → 7.35 adversary) and rise ~70% under
+`progressiveFaceOff` (4.50 → 7.61 / 4.95 → 7.65), matches last more boards
+(1.37 → 3.65) and end at the 1916 cap far more often (39 → 104 of 250), ties
+collapse (117 → 27) and the player win rate falls 0.83 → 0.68. None of that
+introduces a dead-end (zero masked stalls, illegal transitions or `stuck`
+ends), so it is a tuning question rather than a correctness regression; the
+follow-up is RISE-0MVR5OPTK006V05H. The bonus never gates a placement, so the
+dead-end elimination conclusions are structurally unaffected.
 
 ## Adversary placement: timeline bands and blocking (RISE-0MVEWCLVV006WN8L)
 
