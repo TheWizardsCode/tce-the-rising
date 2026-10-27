@@ -99,6 +99,36 @@ base strength (the chronological +1 is evaluated per board against the board
 cards' death dates). An era restructure therefore no longer changes any rules
 behaviour — the era chapters remain an authored content grouping only.
 
+## Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)
+
+A face-off's champion calls on its **immediately adjacent** same-side
+neighbours, and each helper whose adult lifetime overlaps the champion's own
+adult lifetime (the same `birth + 18` → `min(birth + 70, death)` windows as the
+contemporary contest rule) lends its **base strength**. The support bonus is
+`ceil(sum of the helpers' base strengths / 2)`: two strength-1 helpers give +1,
+one strength-3 helper +2, and two strength-3 helpers the maximum of **+3 per
+side per slot**. It **stacks with** the +1 chronological bonus (additive, never
+replacing it), applies symmetrically to both sides (the adversary policy
+evaluates the same bonus when it judges a slot), and never scores: a winning
+side scores the loser's **base** strength in VP, and helpers are never removed
+with the losing champion.
+
+Worked example (from the seed): adversary champion strength 3 with two
+strength-1 helpers → `3 + ceil(2 / 2) = 4`; player champion strength 2 with one
+strength-3 helper → `2 + ceil(3 / 2) = 4`.
+
+**Balance impact.** Support adds up to **+3 per side per slot**, so the totals
+a face-off compares can each stand up to 3 points higher than base strength
+plus the chronological bonus — up to **6 points of total strength across both
+sides** of one slot — and a well-ordered, well-supported run can now beat a
+scatter of individually stronger cards. The committed cadence baselines in
+`docs/balance/rising-sweep-*` **predate the bonus** (they were generated before
+the support slices, RISE-0MVPWOYCN002TC0M onwards, landed), so their figures
+measure a game without support; the match-harness verification slice
+(RISE-0MVPWP59I0039SCW) re-measures cadence on the support tree. The bonus
+never gates a placement, so the dead-end elimination conclusions are
+structurally unaffected.
+
 ## Adversary placement: timeline bands and blocking (RISE-0MVEWCLVV006WN8L)
 
 The adversary places by a timeline-aware policy in `src/TheRisingAdversary.ts`,

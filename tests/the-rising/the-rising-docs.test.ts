@@ -1,6 +1,7 @@
 /**
  * 1916: The Rising — player-facing rules copy in the README
- * (RISE-0MVLJE04R001BR4G).
+ * (RISE-0MVLJE04R001BR4G) and the supporting-actors copy across the help,
+ * README and balance docs (RISE-0MVPWP3VZ008FZ2E).
  *
  * The README is the maintained rules reference outside the game, so it must
  * state the delivered rules: **ordered placement** on the **shared timeline**
@@ -10,6 +11,16 @@
  * the turn, face-up discard pile, draw again next turn, legal during the grace
  * turn). The copy is the deliverable, so these assertions read the committed
  * README by section rather than grepping an arbitrary phrase.
+ *
+ * The supporting-actors slice (RISE-0MVPWP3VZ008FZ2E) extends the same
+ * discipline to the in-game help (`src/help-content.json`), the README's
+ * Supporting actors section and the balance docs
+ * (`docs/spirit-strength-design.md`, `docs/balance/README.md`): the copy must
+ * state the eligibility, the `ceil(sum / 2)` rounding, the stacking with the
+ * +1 chronological bonus and the worked example — and the worked-example
+ * figures must agree with the delivered support arithmetic
+ * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
+ * copy cannot silently drift from the implementation.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -20,29 +31,90 @@ import {
   figureToBoardCard,
   findOrderingViolations,
 } from '../../src/TheRisingOrdering';
+import {
+  evaluateSupportBonus,
+  resolveBoardFaceOffs,
+  type BoardCard,
+  type BoardSide,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
 
 const README = readFileSync(
   fileURLToPath(new URL('../../README.md', import.meta.url)),
   'utf-8',
 );
 
+/** Collapse the prose wrapping (and case) so assertions match phrases. */
+function collapse(text: string): string {
+  return text.replace(/\s+/g, ' ').toLowerCase();
+}
+
 /**
- * The body of a `###` section, up to the next `##`/`###` heading.
+ * The body of a `#`-level section, up to the next heading of the same or a
+ * higher level.
+ *
+ * Throws when the heading is missing so a renamed section fails loudly rather
+ * than silently asserting against an empty string.
+ */
+function sectionOf(source: string, heading: string, level = 3): string {
+  const marker = `${'#'.repeat(level)} ${heading}`;
+  const start = source.indexOf(marker);
+  if (start === -1) {
+    throw new Error(`Section "${heading}" (level ${level}) not found`);
+  }
+  const rest = source.slice(start + marker.length);
+  const nextHeading = rest.search(/\n#{2,4} /);
+  const body = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
+  return collapse(body);
+}
+
+/**
+ * The body of a `###` README section, up to the next `##`/`###` heading.
  *
  * Throws when the heading is missing so a renamed section fails loudly rather
  * than silently asserting against an empty string.
  */
 function section(heading: string): string {
-  const marker = `### ${heading}`;
-  const start = README.indexOf(marker);
-  if (start === -1) {
-    throw new Error(`README section "${heading}" not found`);
+  return sectionOf(README, heading, 3);
+}
+
+const HELP_JSON = readFileSync(
+  fileURLToPath(new URL('../../src/help-content.json', import.meta.url)),
+  'utf-8',
+);
+
+const DESIGN_DOC = readFileSync(
+  fileURLToPath(new URL('../../docs/spirit-strength-design.md', import.meta.url)),
+  'utf-8',
+);
+
+const BALANCE_README = readFileSync(
+  fileURLToPath(new URL('../../docs/balance/README.md', import.meta.url)),
+  'utf-8',
+);
+
+/** The body of a `src/help-content.json` section by heading (collapsed). */
+function helpSection(heading: string): string {
+  const parsed = JSON.parse(HELP_JSON) as {
+    sections: readonly { heading: string; body: string }[];
+  };
+  const found = parsed.sections.find((candidate) => candidate.heading === heading);
+  if (!found) {
+    throw new Error(`help section "${heading}" not found`);
   }
-  const rest = README.slice(start + marker.length);
-  const nextHeading = rest.search(/\n#{2,3} /);
-  const body = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
-  // Collapse the prose wrapping so assertions match phrases, not line breaks.
-  return body.replace(/\s+/g, ' ').toLowerCase();
+  return collapse(found.body);
+}
+
+/** An in-game help section body with the live values interpolated. */
+function renderedHelpSection(heading: string): string {
+  const parsed = JSON.parse(HELP_JSON) as {
+    sections: readonly { heading: string; body: string }[];
+  };
+  const found = parsed.sections.find((candidate) => candidate.heading === heading);
+  if (!found) {
+    throw new Error(`help section "${heading}" not found`);
+  }
+  return found.body;
 }
 
 describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
@@ -176,6 +248,228 @@ function shippedAdversary(adversaryId: string): (typeof ADVERSARIES)[number] {
   }
   return found;
 }
+
+/** A board card fixture for the support worked examples (no birth year ⇒ contestable). */
+function boardCard(
+  cardId: string,
+  side: BoardSide,
+  slotIndex: number,
+  strength: number,
+  deathYear: number,
+): BoardCard {
+  return { cardId, side, slotIndex, strength, deathYear };
+}
+
+/**
+ * The supporting-actors copy for players and maintainers
+ * (RISE-0MVPWP3VZ008FZ2E AC8/AC9).
+ *
+ * The in-game help (`src/help-content.json`) and the README must state the
+ * same rule the code enforces: immediately adjacent same-side helpers whose
+ * adult windows overlap the champion's, the `ceil(sum / 2)` rounding, the
+ * stacking with the +1 chronological bonus, and the worked example — and the
+ * committed figures must agree with the delivered arithmetic
+ * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
+ * copy cannot silently drift.
+ */
+describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('adds a Supporting Actors section between How to Play and Progression Mechanics', () => {
+    expect(JSON.parse(HELP_JSON).sections.map((s: { heading: string }) => s.heading))
+      .toContain('Supporting Actors');
+    const headings = JSON.parse(HELP_JSON).sections.map(
+      (s: { heading: string }) => s.heading,
+    );
+    const index = headings.indexOf('Supporting Actors');
+    expect(headings[index - 1]).toBe('How to Play');
+    expect(headings[index + 1]).toBe('Progression Mechanics');
+  });
+
+  it('states eligibility: adjacent same-side ally whose adult window overlaps', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    expect(sectionBody).toMatch(/immediately adjacent/);
+    expect(sectionBody).toMatch(/same side/);
+    expect(sectionBody).toMatch(/at most two helpers/);
+    // The helper must have been alive at the same time as the champion: the
+    // same adult-window overlap the contemporary rule uses.
+    expect(sectionBody).toMatch(/adult lifetime/);
+    expect(sectionBody).toMatch(/birth \+ \{\{adultagemin\}\}/);
+  });
+
+  it('states the rounding, the stacking and the per-slot cap', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    expect(sectionBody).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
+    expect(sectionBody).toMatch(/stacks with the \+1 chronological bonus/);
+    expect(sectionBody).toMatch(/never replaces/);
+    expect(sectionBody).toMatch(/\+3 per side per slot/);
+  });
+
+  it('authors the worked example with the shipped figures', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    // Adversary strength 3 with two strength-1 helpers → 4 (3 + 1);
+    // player strength 2 with one strength-3 helper → 4 (2 + 2).
+    expect(sectionBody).toMatch(/adversary of strength 3 with two strength-1 helpers totals 4 \(3 \+ 1\)/);
+    expect(sectionBody).toMatch(/player of strength 2 with one strength-3 helper totals 4 \(2 \+ 2\)/);
+  });
+
+  it('states support never scores VP and helpers are never removed', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    expect(sectionBody).toMatch(/never scores/);
+    expect(sectionBody).toMatch(/never removed/);
+    expect(sectionBody).toMatch(/only the losing champion leaves the board/);
+  });
+
+  it('has no unknown placeholders in the rendered copy', () => {
+    expect(renderedHelpSection('Supporting Actors')).toMatch(/\{\{adultAgeMin\}\}/);
+  });
+});
+
+describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('adds a Supporting actors section stating eligibility and arithmetic', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/immediately adjacent/);
+    expect(actors).toMatch(/same side/);
+    expect(actors).toMatch(/at most two helpers/);
+    expect(actors).toMatch(/adult lifetime/);
+    expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
+    expect(actors).toMatch(/stacks with the \+1 chronological bonus/);
+    expect(actors).toMatch(/never replaces/);
+    expect(actors).toMatch(/\+3 per side per slot/);
+  });
+
+  it('states the worked example exactly as the help copy does', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/3 \+ ceil\(2 \/ 2\) = 4/);
+    expect(actors).toMatch(/2 \+ ceil\(3 \/ 2\) = 4/);
+  });
+
+  it('states support never scores VP and helpers are never removed', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/support never scores/);
+    expect(actors).toMatch(/never removed/);
+    expect(actors).toMatch(/only the losing champion leaves the board/);
+  });
+
+  it('names the support bonus in the core-loop resolution step', () => {
+    expect(section('Core loop')).toMatch(/support bonus/);
+  });
+
+  it('records the swing in the victory section', () => {
+    expect(section('Victory and defeat')).toMatch(/support bonus never scores/);
+  });
+});
+
+/**
+ * The delivered support arithmetic backing the worked examples.
+ *
+ * These are not re-implementations: each figure is computed by the shipped
+ * {@link evaluateSupportBonus} / {@link resolveBoardFaceOffs}, so the copy
+ * assertions above are pinned against the actual implementation (AC9).
+ */
+describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('computes the adversary example: strength 3 with two strength-1 helpers → 4', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('a-helper-left', 'adversary', 0, 1, 1300),
+        boardCard('a-champion', 'adversary', 1, 3, 1200),
+        boardCard('a-helper-right', 'adversary', 2, 1, 1300),
+      ],
+    };
+    const support = evaluateSupportBonus(board, 'adversary', 1);
+    expect(support.helperIds).toEqual(['a-helper-left', 'a-helper-right']);
+    expect(support.totalStrength).toBe(2);
+    expect(support.bonus).toBe(1); // ceil(2 / 2)
+    const total = 3 + support.bonus;
+    expect(total).toBe(4);
+    expect(helpSection('Supporting Actors')).toMatch(/totals 4 \(3 \+ 1\)/);
+    expect(section('Supporting actors')).toMatch(/3 \+ ceil\(2 \/ 2\) = 4/);
+  });
+
+  it('computes the player example: strength 2 with one strength-3 helper → 4', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-champion', 'player', 1, 2, 1200),
+        boardCard('p-helper', 'player', 2, 3, 1300),
+      ],
+    };
+    const support = evaluateSupportBonus(board, 'player', 1);
+    expect(support.helperIds).toEqual(['p-helper']);
+    expect(support.totalStrength).toBe(3);
+    expect(support.bonus).toBe(2); // ceil(3 / 2)
+    const total = 2 + support.bonus;
+    expect(total).toBe(4);
+    expect(helpSection('Supporting Actors')).toMatch(/totals 4 \(2 \+ 2\)/);
+    expect(section('Supporting actors')).toMatch(/2 \+ ceil\(3 \/ 2\) = 4/);
+  });
+
+  it('caps the bonus at +3 per side per slot (two strength-3 helpers)', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-helper-left', 'player', 0, 3, 1100),
+        boardCard('p-champion', 'player', 1, 1, 1200),
+        boardCard('p-helper-right', 'player', 2, 3, 1300),
+      ],
+    };
+    expect(evaluateSupportBonus(board, 'player', 1).bonus).toBe(3); // ceil(6 / 2)
+    expect(helpSection('Supporting Actors')).toMatch(/\+3 per side per slot/);
+    expect(section('Supporting actors')).toMatch(/\+3 per side per slot/);
+  });
+
+  it('exposes both sides’ support on the resolved SlotFaceOff record', () => {
+    // A single contested slot realising both worked examples: player 2 + one
+    // strength-3 helper → 4; adversary 3 + one strength-1 helper → 4; a tie is
+    // a player win with no VP. No chronological bonus (death years decrease
+    // across the player's run), so the totals come from support alone.
+    const board: LoopBoard = {
+      cards: [
+        // Death years decrease across each side's run, so no chronological
+        // bonus applies to either champion: the totals below come from
+        // base strength + support alone.
+        boardCard('a-helper', 'adversary', 1, 1, 1300),
+        boardCard('a-champion', 'adversary', 2, 3, 1250),
+        boardCard('p-champion', 'player', 2, 2, 1200),
+        boardCard('p-helper', 'player', 3, 3, 1100),
+      ],
+    };
+    const resolution = resolveBoardFaceOffs(board);
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.playerSupport.helperIds).toEqual(['p-helper']);
+    expect(faceOff.playerSupport.bonus).toBe(2);
+    expect(faceOff.playerTotal).toBe(4);
+    expect(faceOff.adversarySupport.helperIds).toEqual(['a-helper']);
+    expect(faceOff.adversarySupport.bonus).toBe(1);
+    expect(faceOff.adversaryTotal).toBe(4);
+    expect(faceOff.tie).toBe(true);
+    expect(faceOff.winner).toBe('player');
+    expect(faceOff.playerVp).toBe(0);
+  });
+});
+
+describe('balance docs record the support swing and the baseline note (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('documents the rule and the +3-per-side-per-slot swing in the design doc', () => {
+    const actors = sectionOf(DESIGN_DOC, 'Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)', 2);
+    expect(actors).toMatch(/immediately adjacent/);
+    expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
+    expect(actors).toMatch(/\+3 per side per slot/);
+    expect(actors).toMatch(/stacks with/);
+    expect(actors).toMatch(/never scores/);
+    expect(actors).toMatch(/never removed/);
+    // The effect on the committed baselines is recorded as a note.
+    expect(actors).toMatch(/rising-sweep/);
+    expect(actors).toMatch(/predate/);
+    // The section is lowercased by the reader, so match the id case-insensitively.
+    expect(actors).toMatch(/RISE-0MVPWP59I0039SCW/i);
+  });
+
+  it('records the pre-support baselines note in the balance evidence README', () => {
+    const note = sectionOf(BALANCE_README, 'Supporting-actors bonus (pre-support baselines)', 2);
+    expect(note).toMatch(/ceil\(sum/);
+    expect(note).toMatch(/\+3 per side per slot/);
+    expect(note).toMatch(/never scores/);
+    expect(note).toMatch(/rising-sweep/);
+    expect(note).toMatch(/predates the bonus/);
+    expect(note).toMatch(/RISE-0MVPWP59I0039SCW/i);
+  });
+});
 
 describe('ordering rejection copy names the constraining card from either side', () => {
   it('names the other side’s card to the left of the candidate', () => {

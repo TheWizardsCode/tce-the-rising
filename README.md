@@ -108,9 +108,12 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    (only contemporaries may contest a slot — see
    [Who may contest a slot](#who-may-contest-a-slot)) compare **total
    strength** — base strength plus the **+1 chronological bonus** when a card
-   sits in date order beside its same-side neighbours — the higher total wins
-   (a tie is a player win), the winner's side **scores the loser's strength**
-   in victory points, and the losing card is removed; a slot holding a card on
+   sits in date order beside its same-side neighbours, plus the **support
+   bonus** from adjacent same-side allies (see
+   [Supporting actors](#supporting-actors)) — the higher total wins
+   (a tie is a player win), the winner's side **scores the loser's base
+   strength** in victory points (the support bonus never scores VP), and the
+   losing card is removed; a slot holding a card on
    **only one side** is an **automatic win** for that side, scoring the winning
    card's **own strength** in victory points.
 7. **Clock and sweep** — the **Rising clock** advances towards the latest winning
@@ -158,14 +161,39 @@ either side and neither card removed — and it feeds neither the winners nor th
 death-date clock. A board card without a birth year (a legacy or synthetic
 fixture) cannot be proven impossible, so it is treated as contestable.
 
+### Supporting actors
+
+A champion facing off can call on its neighbours: each **immediately adjacent**
+card on the **same side** — one slot left or right, so at most two helpers for
+a middle slot and one for an end slot — whose adult lifetime overlaps the
+champion's own adult lifetime (the same `birth + 18` to `min(birth + 70, death)`
+windows as the [contemporary rule](#who-may-contest-a-slot)) lends its **base
+strength** to the champion. The **support bonus** is `ceil(sum of the helpers'
+base strengths / 2)`: two strength-1 helpers give +1, one strength-3 helper
+gives +2, and two strength-3 helpers give the maximum of **+3 per side per
+slot**. It **stacks with the +1 chronological bonus** and never replaces it, it
+applies to the adversary's champions exactly as it applies to the player's,
+and the adversary policy evaluates the same bonus when it judges a slot — the
+AI's winning and losing judgements never disagree with the resolver.
+
+Support changes how a face-off **totals**, never what it **scores** or
+**removes**: the winner's side scores the loser's **base** strength in victory
+points (support never scores VP), and helpers are **never removed** — win or
+lose, only the losing champion leaves the board.
+
+Worked example (from the seed): an adversary champion of strength 3 with two
+strength-1 helpers totals `3 + ceil(2 / 2) = 4`, while a player champion of
+strength 2 with one strength-3 helper totals `2 + ceil(3 / 2) = 4` — a pair of
+weak allies and a single strong one lend the same support.
+
 ### Victory and defeat
 
 The session ends when the **Rising clock** reaches **1916** after a board
 resolves, or sooner when either draw deck runs out (there is no re-shuffle).
 Victory points come from **won slots**: a won face-off scores the loser's
-strength (1–3), and an unopposed card that auto-wins its slot scores its **own**
-strength (1–3). A tie in a slot awards nothing, and neither side scores merely
-for playing a card. The side with the most victory points wins; a **tie is a
+strength (1–3 — the support bonus never scores VP), and an unopposed card that
+auto-wins its slot scores its **own** strength (1–3). A tie in a slot awards
+nothing, and neither side scores merely for playing a card. The side with the most victory points wins; a **tie is a
 player win**. Both totals render in the HUD, and the HUD also shows the current
 clock year. The confirmed match outcome is
 the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and

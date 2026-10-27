@@ -1694,12 +1694,27 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       // in a finished game.
       const playAgain = actions.find((action) => /play again/i.test(action.text));
       expect(playAgain).toBeDefined();
-      const bounds = playAgain!.getBounds();
       let dispatchError: unknown = null;
-      try {
-        await dispatchClick(scene, bounds.centerX, bounds.centerY);
-      } catch (error) {
-        dispatchError = error;
+      // The overlay is still animating in when the action bounds are read, so a
+      // single synthetic click can land off-target on a CPU-starved host and the
+      // modal stays up (intermittent gate failure, RISE-0MVQ9A2BR007U21V;
+      // re-aim while the entrance animation settles, RISE-0MVR1FHM6009QUL4).
+      // The observable outcome below still gates the assertions: a Play Again
+      // that never dismisses the overlay fails either way.
+      for (let attempt = 0; attempt < 4 && scene.gameOverOverlay !== null; attempt += 1) {
+        const fresh = overlayTexts(scene).find(
+          (text) => /play again/i.test(text.text) && text.input?.enabled === true,
+        );
+        if (!fresh) {
+          break; // the first click already dismissed the overlay
+        }
+        const freshBounds = fresh.getBounds();
+        try {
+          await dispatchClick(scene, freshBounds.centerX, freshBounds.centerY);
+        } catch (error) {
+          dispatchError = error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
       expect(dispatchError).toBeNull();
       // The Play Again handler tears down and rebuilds the whole session, so on

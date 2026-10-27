@@ -44,10 +44,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     resetProgressionMechanicOverride();
   });
 
-  it('documents a Progression Mechanics section between How to Play and Saving', () => {
+  it('documents a Progression Mechanics section between Supporting Actors and Saving', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Progression Mechanics');
     const index = THERISING_HELP_HEADINGS.indexOf('Progression Mechanics');
-    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('How to Play');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Supporting Actors');
     expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
   });
 

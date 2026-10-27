@@ -72,3 +72,19 @@ The `latestDeath` figures here reproduce the post-coexistence baseline recorded
 by the unit suite; the delta against the older `confirmed-clock-cadence.json`
 headline is the ordered-placement / symmetric-coexistence drift tracked in
 RISE-0MVMX5GFK000AFFQ, not a regression from the new mechanic.
+
+## Supporting-actors bonus (pre-support baselines)
+
+The supporting-actors rule (RISE-0MVLHZW7B003XEHV) adds a per-slot face-off
+bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
+stacked with the +1 chronological bonus, up to **+3 per side per slot**, and it
+never scores VP (the winner's side scores the loser's base strength). **Every
+committed sweep in this directory (`rising-sweep-*`) predates the bonus**: the
+reports were generated before the support slices landed, so their cadence
+figures (boards per match, clock step, end-reason splits) measure a game
+**without** support. The bonus never gates a placement — the dead-end
+elimination conclusions hold structurally — but it changes face-off totals and
+can shift the adversary's placement choices, so cadence may differ on the
+support tree. Re-measurement is tracked in the harness slice
+RISE-0MVPWP59I0039SCW; until it lands, treat every figure in this directory as
+a **pre-support baseline**.
