@@ -712,6 +712,99 @@ export function evaluateChronologicalBonus(
   return CHRONOLOGICAL_BONUS;
 }
 
+// ── Supporting actors (RISE-0MVPWOYCN002TC0M) ────────────────
+
+/**
+ * One eligible **supporting card** for a slot's champion.
+ *
+ * Support reads the helper's **base** strength only: no chronological bonus or
+ * other modifier is folded in, so `ceil(sum / 2)` is stable regardless of
+ * where else bonuses apply.
+ */
+export interface SupportHelper {
+  /** The helper's spirit or adversary id. */
+  readonly cardId: string;
+  /** The board slot the helper occupies (immediately left or right of the champion). */
+  readonly slotIndex: number;
+  /** The helper's **base** strength (`1`–`3`). */
+  readonly strength: number;
+}
+
+/**
+ * The support a slot's champion receives from its adjacent allies.
+ *
+ * The record is the single authoritative description of a side's support, so
+ * the resolver, the adversary policy, the renderer and the transcript can all
+ * read the same ids, strengths and bonus (parent AC1/AC5).
+ */
+export interface SupportBonus {
+  /** Every eligible helper, in left → right slot order (at most two). */
+  readonly helpers: readonly SupportHelper[];
+  /** The helper card ids, in the same order as {@link helpers}. */
+  readonly helperIds: readonly string[];
+  /** The sum of the helpers' base strengths. */
+  readonly totalStrength: number;
+  /** `ceil(totalStrength / 2)`: two strength-1 helpers give +1, not +2 (A4). */
+  readonly bonus: number;
+}
+
+/**
+ * The **support bonus** for a champion at `(side, slotIndex)`: `ceil(sum of the
+ * eligible helpers' base strengths / 2)`.
+ *
+ * **Eligibility (parent AC2).** A helper is an **immediately adjacent**
+ * (`slotIndex ± 1`) card on the **same side** whose 18–70 adult window overlaps
+ * its own champion's window (assumption A1 — overlap with the opponent's
+ * champion is not required). The shared window predicate {@link boardCardsCoexist}
+ * is reused verbatim, so support and the coexistence rule can never drift.
+ * Empty neighbours and opponent-side neighbours never contribute, so at most
+ * two helpers can support a middle slot and one an end slot.
+ *
+ * **Additive (A2).** The value is reported on its own and stacks with
+ * {@link evaluateChronologicalBonus}; it never replaces that +1.
+ *
+ * Pure and deterministic (no time, random or renderer input): the same board
+ * always yields the same support for both sides.
+ */
+export function evaluateSupportBonus(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+): SupportBonus {
+  const champion = boardCardAt(board, side, slotIndex);
+  if (!champion) {
+    // No champion, no support — even when both neighbours are occupied.
+    return { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 };
+  }
+  const helpers: SupportHelper[] = [];
+  for (const neighbourIndex of [slotIndex - 1, slotIndex + 1]) {
+    if (neighbourIndex < 0 || neighbourIndex >= BOARD_SLOT_COUNT) {
+      continue; // end slots have a single existing neighbour
+    }
+    // `boardCardAt` is side-scoped: an opponent card in the slot is invisible.
+    const neighbour = boardCardAt(board, side, neighbourIndex);
+    if (!neighbour) {
+      continue;
+    }
+    if (!boardCardsCoexist(neighbour, champion)) {
+      continue; // adult windows disjoint: the two could never have met
+    }
+    helpers.push({
+      cardId: neighbour.cardId,
+      slotIndex: neighbourIndex,
+      strength: neighbour.strength,
+    });
+  }
+  const totalStrength = helpers.reduce((sum, helper) => sum + helper.strength, 0);
+  return {
+    helpers,
+    helperIds: helpers.map((helper) => helper.cardId),
+    totalStrength,
+    // Round the **sum**, not each helper (A4).
+    bonus: Math.ceil(totalStrength / 2),
+  };
+}
+
 // ── Ordered placement (RISE-0MVLFNI8I004PK1B) ────────────────────
 // The predicate itself lives in {@link ./TheRisingOrdering} and is
 // re-exported above; `canPlaceFromHand` is its rules-layer entry point.

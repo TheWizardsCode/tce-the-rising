@@ -31,6 +31,7 @@ import {
   canPlaceInOrder,
   evaluateChronologicalBonus,
   evaluateProgressiveEndCondition,
+  evaluateSupportBonus,
   findOrderingViolations,
   evaluateVpOutcome,
   figureToBoardCard,
@@ -820,8 +821,9 @@ function boardCard(
   slotIndex: number,
   strength: number,
   deathYear: number,
+  birthYear?: number,
 ): BoardCard {
-  return { cardId, side, slotIndex, strength, deathYear };
+  return { cardId, side, slotIndex, strength, deathYear, birthYear };
 }
 
 function board(cards: BoardCard[]): LoopBoard {
@@ -932,6 +934,215 @@ describe('TheRisingRules — confirmed chronological bonus (AC2)', () => {
     ]);
     expect(evaluateChronologicalBonus(state, 'player', 1)).toBe(0); // no centre card
     expect(evaluateChronologicalBonus(state, 'player', 4)).toBe(0); // nothing at all
+  });
+});
+
+// ── AC1/AC2: support bonus arithmetic and eligibility ──────
+//
+// `evaluateSupportBonus` is the single pure source of the supporting-actors
+// arithmetic: immediate same-side neighbours whose 18–70 adult window overlaps
+// their own champion's window contribute `ceil(sum of their base strengths / 2)`
+// (parent AC1/AC2, RISE-0MVPWOYCN002TC0M).
+
+describe('TheRisingRules — support bonus arithmetic (AC1)', () => {
+  it('returns no helpers and no bonus when the champion slot is empty', () => {
+    // Both neighbours are occupied on the player side, but there is no
+    // champion to support.
+    const state = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('p2', 'player', 2, 3, 1300),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 1)).toEqual({
+      helpers: [],
+      helperIds: [],
+      totalStrength: 0,
+      bonus: 0,
+    });
+  });
+
+  it('gives +2 for a single strength-3 helper (parent worked example)', () => {
+    const state = board([
+      boardCard('p1', 'player', 1, 2, 1200),
+      boardCard('p2', 'player', 2, 3, 1300),
+    ]);
+    const support = evaluateSupportBonus(state, 'player', 1);
+    expect(support.helperIds).toEqual(['p2']);
+    expect(support.helpers).toEqual([{ cardId: 'p2', slotIndex: 2, strength: 3 }]);
+    expect(support.totalStrength).toBe(3);
+    expect(support.bonus).toBe(2); // ceil(3 / 2)
+  });
+
+  it('rounds the sum up, not each helper: two strength-1 helpers give +1, not +2', () => {
+    const state = board([
+      boardCard('p1', 'player', 1, 1, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('p3', 'player', 3, 1, 1400),
+    ]);
+    const support = evaluateSupportBonus(state, 'player', 2);
+    expect(support.helpers).toEqual([
+      { cardId: 'p1', slotIndex: 1, strength: 1 },
+      { cardId: 'p3', slotIndex: 3, strength: 1 },
+    ]);
+    expect(support.totalStrength).toBe(2);
+    expect(support.bonus).toBe(1); // ceil((1 + 1) / 2) = 1; per-helper ceil would be 2
+  });
+
+  it('keeps ceiling rounding for a heavy pair: 3 + 3 gives +3, not +4', () => {
+    const state = board([
+      boardCard('p1', 'player', 1, 3, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('p3', 'player', 3, 3, 1400),
+    ]);
+    const support = evaluateSupportBonus(state, 'player', 2);
+    expect(support.totalStrength).toBe(6);
+    expect(support.bonus).toBe(3); // ceil(6 / 2) = 3; per-helper ceil would be 4
+  });
+
+  it('rounds a mixed pair of 1 + 2 up to +2', () => {
+    const state = board([
+      boardCard('p1', 'player', 1, 1, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('p3', 'player', 3, 2, 1400),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 2).bonus).toBe(2); // ceil(3 / 2)
+  });
+
+  it('never replaces the +1 chronological bonus — support is additive', () => {
+    // Slot 2 has both bonuses: the death years run 1100 → 1200 → 1300 (a
+    // chronological +1) while the neighbours also supply support.
+    const state = board([
+      boardCard('p1', 'player', 1, 1, 1100),
+      boardCard('p2', 'player', 2, 2, 1200),
+      boardCard('p3', 'player', 3, 1, 1300),
+    ]);
+    expect(evaluateChronologicalBonus(state, 'player', 2)).toBe(CHRONOLOGICAL_BONUS);
+    // The support value is reported on its own and is not reduced by, or merged
+    // with, the chronological bonus.
+    expect(evaluateSupportBonus(state, 'player', 2).bonus).toBe(1);
+  });
+});
+
+describe('TheRisingRules — support eligibility (AC2)', () => {
+  it('counts the right-hand neighbour at the left end slot', () => {
+    const state = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('p1', 'player', 1, 3, 1200),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 0).helperIds).toEqual(['p1']);
+    expect(evaluateSupportBonus(state, 'player', 0).bonus).toBe(2);
+  });
+
+  it('counts the left-hand neighbour at the right end slot', () => {
+    const state = board([
+      boardCard('p3', 'player', 3, 3, 1400),
+      boardCard('p4', 'player', 4, 2, 1500),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 4).helperIds).toEqual(['p3']);
+    expect(evaluateSupportBonus(state, 'player', 4).bonus).toBe(2);
+  });
+
+  it('counts both neighbours of a middle slot, in left → right order', () => {
+    const state = board([
+      boardCard('p1', 'player', 1, 2, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('p3', 'player', 3, 2, 1400),
+    ]);
+    const support = evaluateSupportBonus(state, 'player', 2);
+    expect(support.helperIds).toEqual(['p1', 'p3']);
+    expect(support.totalStrength).toBe(4);
+    expect(support.bonus).toBe(2);
+  });
+
+  it('ignores an empty neighbour', () => {
+    const state = board([
+      boardCard('p1', 'player', 1, 3, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 2).helperIds).toEqual(['p1']);
+    expect(evaluateSupportBonus(state, 'player', 2).bonus).toBe(2);
+  });
+
+  it('never counts an opponent-side neighbour', () => {
+    const state = board([
+      boardCard('a1', 'adversary', 1, 3, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('a3', 'adversary', 3, 3, 1400),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 2)).toEqual({
+      helpers: [],
+      helperIds: [],
+      totalStrength: 0,
+      bonus: 0,
+    });
+
+    // A contested neighbour slot holds both sides; only the same-side card helps.
+    const contested = board([
+      boardCard('p1', 'player', 1, 1, 1200),
+      boardCard('a1', 'adversary', 1, 3, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+    ]);
+    expect(evaluateSupportBonus(contested, 'player', 2).helperIds).toEqual(['p1']);
+    expect(evaluateSupportBonus(contested, 'player', 2).bonus).toBe(1);
+  });
+
+  it('treats a legacy card without a birth year as eligible (cannot be proven impossible)', () => {
+    // Mirrors the coexistence predicate's defensive default: a hand-built card
+    // that predates birth-year semantics must not silently lose its support.
+    const state = board([
+      boardCard('p1', 'player', 1, 3, 1200),
+      boardCard('p2', 'player', 2, 2, 1300, 1300),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 2).helperIds).toEqual(['p1']);
+  });
+
+  it('ignores a same-side card that is not immediately adjacent', () => {
+    const state = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('p2', 'player', 2, 3, 1300),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 0).helperIds).toEqual([]);
+  });
+
+  it('rejects a neighbour whose adult window is disjoint from its champion', () => {
+    // Champion's adult window is 1318–1340; the neighbour's is 1118–1140.
+    const state = board([
+      boardCard('p1', 'player', 1, 3, 1140, 1100),
+      boardCard('p2', 'player', 2, 2, 1340, 1300),
+      boardCard('p3', 'player', 3, 1, 1340, 1310),
+    ]);
+    const support = evaluateSupportBonus(state, 'player', 2);
+    expect(support.helperIds).toEqual(['p3']); // the temporally plausible one only
+    expect(support.totalStrength).toBe(1);
+    expect(support.bonus).toBe(1);
+  });
+
+  it('counts a neighbour whose window overlaps only on a shared boundary year', () => {
+    // Neighbour window 1266–1318 (birth 1248, death 1318); champion window
+    // 1318–1340 (birth 1300, death 1340): 1318 is the shared boundary.
+    const state = board([
+      boardCard('p3', 'player', 3, 2, 1318, 1248),
+      boardCard('p4', 'player', 4, 2, 1340, 1300),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 4).helperIds).toEqual(['p3']);
+  });
+
+  it('is symmetric: the adversary earns support from its own neighbours only', () => {
+    const own = board([
+      boardCard('a1', 'adversary', 1, 1, 1200),
+      boardCard('a2', 'adversary', 2, 2, 1300),
+      boardCard('a3', 'adversary', 3, 1, 1400),
+    ]);
+    const support = evaluateSupportBonus(own, 'adversary', 2);
+    expect(support.helperIds).toEqual(['a1', 'a3']);
+    expect(support.bonus).toBe(1);
+
+    // Player cards flanking the adversary champion do not support it.
+    const mixed = board([
+      boardCard('p1', 'player', 1, 3, 1200),
+      boardCard('a2', 'adversary', 2, 2, 1300),
+      boardCard('p3', 'player', 3, 3, 1400),
+    ]);
+    expect(evaluateSupportBonus(mixed, 'adversary', 2).helperIds).toEqual([]);
   });
 });
 
