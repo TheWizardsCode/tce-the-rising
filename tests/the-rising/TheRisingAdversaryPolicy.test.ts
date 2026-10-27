@@ -33,8 +33,14 @@ import {
   hasLegalOrderedAdversaryPlacement,
   playAdversaryRound,
   scoreTimelinePlacement,
+  type AdversaryPlacementEvaluation,
 } from '../../src/TheRisingAdversary';
-import { canPlaceInOrder, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import {
+  canPlaceInOrder,
+  resolveBoardFaceOffs,
+  stateBoardToLoopBoard,
+  type SlotFaceOff,
+} from '../../src/TheRisingRules';
 import { runHeadlessMatch } from './risingMatchHarness';
 import {
   resetProgressionMechanicOverride,
@@ -309,10 +315,12 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
   it('counts its own +1 bonus, which turns a tie into a win', () => {
     // The adversary already holds Strongbow (d. 1176) at slot 0 and Gerard Lake
     // (d. 1808) at slot 2. William Marshal (d. 1219) at slot 1 completes a
-    // non-decreasing adversary sequence (1176 ≤ 1219 ≤ 1808): +1 makes its
-    // total 3 against Diarmait Mac Murchada's 2 — a win. Without the bonus it
-    // would be a 2–2 tie (a player win). Diarmait and Marshal could have met
-    // (adult windows overlap 1164–1171), so the slot is contestable.
+    // non-decreasing adversary sequence (1176 ≤ 1219 ≤ 1808): the +1 already
+    // turns a 2–2 tie into a win (3 vs 2), and Strongbow — an adjacent
+    // contemporary, unlike the 19th-century Gerard Lake — backs the slot with
+    // +1 support, a 4–2 win. The point is both bonuses are counted exactly as
+    // the resolver counts them. Diarmait and Marshal could have met (adult
+    // windows overlap 1164–1171), so the slot is contestable.
     const state = policyState({
       board: boardWith([
         [0, { adversary: 'strongbow' }],
@@ -325,7 +333,7 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
 
     const evaluation = evaluateAdversaryPlacement(state, 1, 'william-marshal');
     expect(evaluation).toMatchObject({
-      adversaryTotal: 3,
+      adversaryTotal: 4,
       playerTotal: 2,
       winning: true,
       losing: false,
@@ -338,31 +346,38 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
   });
 
   it('counts the player’s +1 bonus, which turns a win into a losing placement', () => {
-    // The player's Aoife (d. 1188), Cathal (d. 1224) and Hugh de Lacy
-    // (d. 1243) surround slot 1 in non-decreasing order: +1 makes the player's
-    // total 3 at slot 1, so Henry II (3) only ties — a player win. Henry II can
-    // meet all three (their adult windows overlap his 1151–1189).
-    const state = policyState({
+    // Diarmait Murchada (strength 2, d. 1171) sits at end slot 0 with Hugh de
+    // Lacy (d. 1243) at slot 1: the row is chronological (1171 ≤ 1243), so
+    // Diarmait earns the player's +1 — total 3 against Henry II's 3, which a
+    // tie makes a player win. Hugh's adult window (1194–1243) never overlaps
+    // Diarmait's (1128–1171), so no support confounds the bonus: 2 + 1 = 3 and
+    // without the +1 the same placement would win 2 vs 3. Henry II could have
+    // met Diarmait (windows overlap 1151–1171), so the slot is contestable.
+    const bonus = policyState({
       board: boardWith([
-        [0, { player: 'aoife-mac-murrough' }],
-        [1, { player: 'cathal-crobhdearg' }],
-        [2, { player: 'hugh-de-lacy' }],
+        [0, { player: 'diarmait-mac-murchada' }],
+        [1, { player: 'hugh-de-lacy' }],
       ]),
       hand: ['henry-ii'],
     });
 
-    const evaluation = evaluateAdversaryPlacement(state, 1, 'henry-ii');
+    const evaluation = evaluateAdversaryPlacement(bonus, 0, 'henry-ii');
     expect(evaluation).toMatchObject({
       adversaryTotal: 3,
       playerTotal: 3,
       winning: false,
       losing: true,
     });
-    // The same card still wins slot 0 (2 vs 3), so the policy plays there
-    // rather than into the bonus-boosted slot.
-    expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
-      slotIndex: 0,
+    // The same card wins the same slot without the player's bonus, so the +1
+    // is what flips it into a losing placement — and the policy refuses it.
+    const bare = policyState({
+      board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
+      hand: ['henry-ii'],
+    });
+    expect(evaluateAdversaryPlacement(bare, 0, 'henry-ii')).toMatchObject({
+      playerTotal: 2,
+      winning: true,
+      losing: false,
     });
   });
 });
@@ -562,30 +577,29 @@ describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', 
   });
 
   it('keeps the deterministic winning placement during grace (AC5)', () => {
-    // Aoife (strength 1, d. 1188) sits at slot 2 between Strongbow (d. 1176)
-    // on its left and Ruaidrí (d. 1198) on its right. That row is now
-    // chronological on the shared timeline (RISE-0MVNZXRMZ001EZTC), so Aoife
-    // also earns the player's +1 chronological bonus — total 2 — but Henry II
-    // (strength 3, no adversary neighbour → no +1 bonus) still wins slot 2
-    // outright, and the two could have met (their adult windows overlap
-    // 1163–1188). The same win-aware choice the policy makes everywhere is
-    // kept under grace, and the same state yields the same decision and
-    // placement.
+    // Dubhaltach Mac Fhirbhisigh (strength 1, d. 1671) sits at slot 2 between
+    // Silken Thomas (d. 1537) and Patrick Sarsfield (d. 1693). The row is
+    // chronological (1537 ≤ 1671 ≤ 1693), so Dubhaltach earns the player's +1
+    // chronological bonus — total 2 — while neither neighbour's adult window
+    // overlaps his (1531–1537 and 1673–1693), so no support is added. Murrough
+    // Ó Briain, Earl of Inchiquin (strength 3, no adversary neighbour → no +1
+    // or support) still wins slot 2 outright, and the two could have met
+    // (adult windows overlap 1639–1671). The same win-aware choice the policy
+    // makes everywhere is kept under grace, and the same state yields the same
+    // decision and placement.
     const state: RisingState = {
       ...policyState({
         board: boardWith([
-          [0, { player: 'richard-de-clare-strongbow' }],
-          [1, { player: 'richard-de-clare-strongbow' }],
-          [2, { player: 'aoife-mac-murrough' }],
-          [3, { player: 'ruaidri-ua-conchobair' }],
-          [4, { player: 'john-de-courcy' }],
+          [1, { player: 'silken-thomas' }],
+          [2, { player: 'dubhaltach-mac-fhirbhisigh' }],
+          [3, { player: 'patrick-sarsfield' }],
         ]),
-        hand: ['henry-ii', 'robert-walpole'],
+        hand: ['murrough-obrien-inchiquin', 'robert-walpole'],
       }),
       phase: 'grace',
     };
 
-    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 2, 'murrough-obrien-inchiquin')).toMatchObject({
       adversaryTotal: 3,
       playerTotal: 2,
       winning: true,
@@ -593,13 +607,13 @@ describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', 
     expect(adversaryDecision(state)).toBe(adversaryDecision(state));
     expect(adversaryChoosePlacement(state)).toEqual(adversaryChoosePlacement(state));
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'murrough-obrien-inchiquin',
       slotIndex: 2,
     });
 
     const round = playAdversaryRound(state);
     expect(round.decision).toBe('place');
-    expect(round.play.adversaryId).toBe('henry-ii');
+    expect(round.play.adversaryId).toBe('murrough-obrien-inchiquin');
     expect(round.play.slotIndex).toBe(2);
     expect(round.state.phase).toBe('board-resolution');
   });
@@ -1212,7 +1226,13 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     });
 
     const impossible = evaluateAdversaryPlacement(state, 1, 'henry-ii')!;
-    expect(impossible.adversaryTotal).toBeGreaterThan(impossible.playerTotal!);
+    // The slot is voided by the resolver, so no total comparison is
+    // meaningful (support and chronology can lift either side); what matters is
+    // that the gate, not the totals, rejects the slot — even though the base
+    // strengths favour Henry II over Asenath Nicholson.
+    const henry = ADVERSARIES.find((candidate) => candidate.id === 'henry-ii')!;
+    const asenath = ROSTER.spirits.find((spirit) => spirit.id === 'asenath-nicholson')!;
+    expect(henry.strength).toBeGreaterThan(asenath.strength);
     expect(impossible).toMatchObject({ coexisting: false, winning: false, losing: false });
     expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')).toMatchObject({
       coexisting: true,
@@ -1337,5 +1357,264 @@ describe('The Rising — no adversary contests an impossible face-off across a w
     }
     // The sweep really exercised contested placements, not a contest-free match.
     expect(contestedPlacements).toBeGreaterThan(0);
+  });
+});
+
+// ── AC3: policy/resolver parity under the supporting-actors arithmetic ──
+
+/**
+ * The resolver's own face-off record for the same hypothetical placement, or
+ * `null` when the slot does not resolve (no opponent, or a pair that could
+ * never have coexisted). This is the oracle every parity assertion compares
+ * against — the policy never gets to re-derive the arithmetic in these tests.
+ */
+function resolverFaceOff(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+): SlotFaceOff | null {
+  const placed: RisingState = {
+    ...state,
+    board: state.board.map((boardSlot, index) =>
+      index === slotIndex
+        ? { ...boardSlot, adversary: { adversaryId, eraId: 'test-era' } }
+        : boardSlot,
+    ),
+  };
+  return (
+    resolveBoardFaceOffs(stateBoardToLoopBoard(placed)).faceOffs.find(
+      (faceOff) => faceOff.slotIndex === slotIndex,
+    ) ?? null
+  );
+}
+
+/**
+ * Assert that `evaluateAdversaryPlacement` agrees with the resolver for the
+ * same board and placement, and return both records for further assertions.
+ */
+function expectPolicyParity(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+): { evaluation: AdversaryPlacementEvaluation; faceOff: SlotFaceOff | null } {
+  const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId);
+  expect(evaluation).not.toBeNull();
+  const faceOff = resolverFaceOff(state, slotIndex, adversaryId);
+  if (!faceOff) {
+    // No face-off: either no opponent (no player card) or a non-coexisting
+    // pair, which the policy reports as neither winning nor losing.
+    expect(evaluation!.coexisting).toBe(false);
+    expect(evaluation).toMatchObject({ winning: false, losing: false });
+    return { evaluation: evaluation!, faceOff };
+  }
+  expect(evaluation!.playerTotal).toBe(faceOff.playerTotal);
+  expect(evaluation!.adversaryTotal).toBe(faceOff.adversaryTotal);
+  expect(evaluation!.winning).toBe(faceOff.winner === 'adversary');
+  expect(evaluation!.losing).toBe(faceOff.winner === 'player');
+  return { evaluation: evaluation!, faceOff };
+}
+
+/** A deterministic 32-bit LCG — the seeded sweep must be reproducible. */
+function seededRandom(seed: number): () => number {
+  let state = (seed + 1) * 2654435761;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 0x1_0000_0000;
+  };
+}
+
+function pickSeeded<T>(items: readonly T[], random: () => number): T {
+  return items[Math.floor(random() * items.length)];
+}
+
+describe('The Rising — the adversary judges slots with the resolver’s support arithmetic (AC3)', () => {
+  it('counts an adjacent same-side helper, turning a winning slot into a losing one', () => {
+    // Diarmait (strength 2) at slot 1 with Aoife (strength 1) on its left: the
+    // resolver gives Diarmait `ceil(1 / 2) = +1` support, so its total is 3 —
+    // a tie against Henry II (3), which a tie makes a player win. The empty
+    // right-hand neighbour contributes nothing. Without Aoife the total would
+    // be 2 and the very same placement would win, so support is what flips the
+    // classification (it is not the chronological bonus: the row is not
+    // chronological at slot 1).
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'aoife-mac-murrough' }],
+        [1, { player: 'diarmait-mac-murchada' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 1, 'henry-ii');
+    expect(faceOff?.playerSupport.bonus).toBe(1);
+    expect(faceOff?.playerBonus).toBe(0);
+    expect(evaluation).toMatchObject({
+      playerTotal: 3,
+      adversaryTotal: 3,
+      winning: false,
+      losing: true,
+    });
+
+    // The same slot without the helper: no support, so the placement wins.
+    const unsupported = policyState({
+      board: boardWith([[1, { player: 'diarmait-mac-murchada' }]]),
+      hand: ['henry-ii'],
+    });
+    const bare = expectPolicyParity(unsupported, 1, 'henry-ii');
+    expect(bare.faceOff?.playerSupport.bonus).toBe(0);
+    expect(bare.evaluation).toMatchObject({
+      playerTotal: 2,
+      adversaryTotal: 3,
+      winning: true,
+      losing: false,
+    });
+  });
+
+  it('ignores an adjacent neighbour whose adult window never overlaps the champion', () => {
+    // Asenath Nicholson (1792–1855) sits next to Diarmait Mac Murchada
+    // (c. 1110–1171) but the two could never have met, so she is not an
+    // eligible helper: the resolver awards no support and the policy must not
+    // invent any. Henry II then wins the slot 3–2.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'asenath-nicholson' }],
+        [1, { player: 'diarmait-mac-murchada' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 1, 'henry-ii');
+    expect(faceOff?.playerSupport.bonus).toBe(0);
+    expect(evaluation).toMatchObject({
+      playerTotal: 2,
+      adversaryTotal: 3,
+      winning: true,
+      losing: false,
+    });
+  });
+
+  it('counts its own single helper at an end slot (the bonus alone wins the slot)', () => {
+    // William King of Dublin (strength 1) in end slot 0, supported by James
+    // Butler, 4th Earl of Ormond (strength 2) at slot 1: `ceil(2 / 2) = +1`
+    // makes its total 2 against Dubhaltach Mac Fhirbhisigh's 1 — a win. The
+    // row is not chronological (1729 then 1688 descends), so the +1 is pure
+    // support; with no helper the total is 1 and the slot ties (a player win).
+    const state = policyState({
+      board: boardWith([
+        [0, { player: 'dubhaltach-mac-fhirbhisigh' }],
+        [1, { adversary: 'james-butler-ormond' }],
+      ]),
+      hand: ['william-king-dublin'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 0, 'william-king-dublin');
+    expect(faceOff?.adversarySupport.bonus).toBe(1);
+    expect(faceOff?.adversaryBonus).toBe(0);
+    expect(evaluation).toMatchObject({
+      playerTotal: 1,
+      adversaryTotal: 2,
+      winning: true,
+      losing: false,
+    });
+
+    const unsupported = policyState({
+      board: boardWith([[0, { player: 'dubhaltach-mac-fhirbhisigh' }]]),
+      hand: ['william-king-dublin'],
+    });
+    const bare = expectPolicyParity(unsupported, 0, 'william-king-dublin');
+    expect(bare.evaluation).toMatchObject({
+      playerTotal: 1,
+      adversaryTotal: 1,
+      winning: false,
+      losing: true,
+    });
+  });
+
+  it('stacks support with the chronological bonus on the same slot', () => {
+    // James Ussher (strength 1) at slot 2 with Charles Blount, Lord Mountjoy
+    // (3) on its left and Ormond (2) on its right: the row is chronological
+    // (1606 ≤ 1656 ≤ 1688, +1) and meets both helpers, so support is
+    // `ceil(5 / 2) = +3`. The resolver total is 1 + 1 + 3 = 5 against Grace
+    // O'Malley's 3. Ignoring support would leave a losing 2, so the policy
+    // only gets this slot right because it uses the shared arithmetic.
+    const state = policyState({
+      board: boardWith([
+        [1, { adversary: 'charles-blount-mountjoy' }],
+        [2, { player: 'grace-omalley' }],
+        [3, { adversary: 'james-butler-ormond' }],
+      ]),
+      hand: ['james-ussher'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 2, 'james-ussher');
+    expect(faceOff?.adversaryBonus).toBe(1);
+    expect(faceOff?.adversarySupport).toMatchObject({ totalStrength: 5, bonus: 3 });
+    expect(evaluation).toMatchObject({
+      playerTotal: 3,
+      adversaryTotal: 5,
+      winning: true,
+      losing: false,
+    });
+  });
+
+  it('never reports a face-off for a non-coexisting pair the resolver voids', () => {
+    // Henry II (1133–1189) against Asenath Nicholson (1792–1855): the resolver
+    // voids the slot, so there are no totals to agree on — the policy reports
+    // the same non-contestable slot rather than a phantom total comparison.
+    const state = policyState({
+      board: boardWith([[2, { player: 'asenath-nicholson' }]]),
+      hand: ['henry-ii'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 2, 'henry-ii');
+    expect(faceOff).toBeNull();
+    expect(evaluation).toMatchObject({ coexisting: false, winning: false, losing: false });
+  });
+
+  it('matches the resolver across a seeded sweep of boards, slots and cards', () => {
+    let supportCases = 0;
+    let chronologyCases = 0;
+    for (let seed = 0; seed < 60; seed += 1) {
+      const random = seededRandom(seed);
+      const playerCards = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
+        id: pickSeeded(ROSTER.spirits, random).id,
+      }));
+      const preplaced = Array.from({ length: BOARD_SLOT_COUNT }, () => null as string | null);
+      // Up to two pre-placed adversary cards give the candidate row its own
+      // neighbours (support and chronology) instead of an always-empty row.
+      for (let placed = 0; placed < 2; placed += 1) {
+        const slot = Math.floor(random() * BOARD_SLOT_COUNT);
+        preplaced[slot] = pickSeeded(ADVERSARIES, random).id;
+      }
+      const state = policyState({
+        board: boardWith([
+          ...playerCards.map((card, slot) => [slot, { player: card.id }] as const),
+          ...preplaced.flatMap((adversaryId, slot) =>
+            adversaryId === null ? [] : ([[slot, { adversary: adversaryId }]] as const),
+          ),
+        ]),
+        hand: ['henry-ii'],
+      });
+
+      for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+        if (state.board[slotIndex]?.adversary !== null) {
+          continue;
+        }
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const adversaryId = pickSeeded(ADVERSARIES, random).id;
+          const { faceOff } = expectPolicyParity(state, slotIndex, adversaryId);
+          if (faceOff) {
+            if (faceOff.playerSupport.bonus > 0 || faceOff.adversarySupport.bonus > 0) {
+              supportCases += 1;
+            }
+            if (faceOff.playerBonus > 0 || faceOff.adversaryBonus > 0) {
+              chronologyCases += 1;
+            }
+          }
+        }
+      }
+    }
+    // The sweep has to actually exercise the arithmetic it is checking.
+    expect(supportCases).toBeGreaterThan(0);
+    expect(chronologyCases).toBeGreaterThan(0);
   });
 });

@@ -45,6 +45,14 @@
  * legacy {@link endAdversaryRound} band-cadence helper remains for direct unit
  * tests only.
  *
+ * **Support-arithmetic parity (RISE-0MVPWP18U007YOSU).** Face-off totals are
+ * computed with the **same** shared helpers the resolver uses
+ * ({@link ./TheRisingRules.evaluateChronologicalBonus} and
+ * {@link ./TheRisingRules.evaluateSupportBonus}), so the policy's judgement of
+ * a winning/losing slot can never drift from the resolution's. Supporting
+ * actors therefore influence the adversary's placement choice exactly as they
+ * influence the face-off itself.
+ *
  * **Timeline-aware placement (RISE-0MVEWCLVV006WN8L).** Slot index is a
  * timeline axis: the +1 chronological bonus already rewards an adversary row
  * whose death years do not decrease from slot 0 to slot 4. The policy therefore
@@ -130,6 +138,7 @@ import {
   boardCardsCoexist,
   canPlaceInOrder,
   evaluateChronologicalBonus,
+  evaluateSupportBonus,
   figureToBoardCard,
   mayContestFigures,
   stateBoardToLoopBoard,
@@ -495,10 +504,13 @@ export interface AdversaryPlacementEvaluation {
   readonly slotIndex: number;
   /** The adversary card hypothetically placed. */
   readonly adversaryId: string;
-  /** The player's resolved total at the slot (`null` when no player card sits
-   * there yet — no face-off exists to win or lose). */
+  /** The player's resolved total (`strength + chronological bonus + support
+   * bonus`, exactly as {@link ./TheRisingRules.resolveBoardFaceOffs} computes
+   * it; `null` when no player card sits there yet — no face-off exists to win
+   * or lose). */
   readonly playerTotal: number | null;
-  /** The adversary's resolved total (strength + the +1 chronological bonus). */
+  /** The adversary's resolved total (`strength + chronological bonus + support
+   * bonus`, the same arithmetic as {@link ./TheRisingRules.resolveBoardFaceOffs}). */
   readonly adversaryTotal: number;
   /**
    * Whether the candidate and the player card already at the slot could have
@@ -521,11 +533,19 @@ export interface AdversaryPlacementEvaluation {
 
 /**
  * Evaluate a hypothetical adversary placement at a free slot, exactly as the
- * confirmed end-of-board resolution would: the +1 chronological bonus is
- * applied on both sides, and a tie is a player win. Evaluated against the
- * board **as it stands** with the candidate card inserted — the player's card
- * is the one currently sitting at the slot, so a slot with no player card has
- * no face-off (`playerTotal: null`, neither `winning` nor `losing`).
+ * confirmed end-of-board resolution would: the +1 chronological bonus and the
+ * supporting-actors bonus are applied on both sides through the **same**
+ * shared helpers the resolver uses, and a tie is a player win. Evaluated
+ * against the board **as it stands** with the candidate card inserted — the
+ * player's card is the one currently sitting at the slot, so a slot with no
+ * player card has no face-off (`playerTotal: null`, neither `winning` nor
+ * `losing`).
+ *
+ * Policy/resolver parity (parent AC3): because both totals are built from
+ * {@link ./TheRisingRules.evaluateChronologicalBonus} and
+ * {@link ./TheRisingRules.evaluateSupportBonus} on the same full board, this
+ * evaluation can never disagree with the totals the face-off will actually
+ * use, whatever the support eligibility or rounding rules become.
  *
  * A contested slot whose two figures could never have been alive at the same
  * time is not contestable: `coexisting` is `false` and the slot is neither
@@ -558,10 +578,14 @@ export function evaluateAdversaryPlacement(
   const playerCard = boardCardAt(board, 'player', slotIndex);
   const candidateCard = boardCardAt(board, 'adversary', slotIndex);
   const playerTotal = playerCard
-    ? playerCard.strength + evaluateChronologicalBonus(board, 'player', slotIndex)
+    ? playerCard.strength +
+      evaluateChronologicalBonus(board, 'player', slotIndex) +
+      evaluateSupportBonus(board, 'player', slotIndex).bonus
     : null;
   const adversaryTotal =
-    adversary.strength + evaluateChronologicalBonus(board, 'adversary', slotIndex);
+    adversary.strength +
+    evaluateChronologicalBonus(board, 'adversary', slotIndex) +
+    evaluateSupportBonus(board, 'adversary', slotIndex).bonus;
   const coexisting =
     playerCard && candidateCard ? boardCardsCoexist(candidateCard, playerCard) : true;
   const winning =
