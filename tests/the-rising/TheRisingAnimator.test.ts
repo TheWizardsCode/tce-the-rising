@@ -72,6 +72,14 @@ import {
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
+import {
+  RISING_HELPER_TUCK_BADGE_DEPTH,
+  RISING_HELPER_TUCK_BEAT_DURATION,
+  RISING_HELPER_TUCK_DEPTH,
+  RISING_HELPER_TUCK_HOLD_DURATION,
+  RISING_HELPER_TUCK_RETURN_DURATION,
+  RISING_HELPER_TUCK_SLIDE_DURATION,
+} from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
 
 interface FakeScene {
@@ -133,9 +141,65 @@ function makeScene(): FakeScene {
       graphics: vi.fn(() => makeGraphics()),
       container: vi.fn((x?: number, y?: number) => makeContainer(x, y)),
       rectangle: vi.fn(() => ({ setStrokeStyle: vi.fn(), setOrigin: vi.fn() })),
-      text: vi.fn(() => ({ setOrigin: vi.fn().mockReturnThis() })),
+      text: vi.fn((_x?: number, _y?: number, content?: string) => makeText(content)),
     },
   };
+}
+
+/**
+ * A fake Phaser `Text` recording its content, name and depth.
+ *
+ * The helper tuck beat paints a base-strength badge, so its content, stable
+ * name, depth and destruction are all part of the observable contract.
+ */
+function makeText(content?: string): {
+  text: string;
+  name: string;
+  depth: number;
+  setOrigin: ReturnType<typeof vi.fn>;
+  setDepth: ReturnType<typeof vi.fn>;
+  setName: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+} {
+  const text = {
+    text: content ?? '',
+    name: '',
+    depth: 0,
+    setOrigin: vi.fn(),
+    setDepth: vi.fn((value: number) => {
+      text.depth = value;
+      return text;
+    }),
+    setName: vi.fn((value: string) => {
+      text.name = value;
+      return text;
+    }),
+    destroy: vi.fn(),
+  };
+  return text;
+}
+
+/** A fake board card sprite that records depth writes and destruction. */
+function makeHelperSprite(x: number, y: number): {
+  x: number;
+  y: number;
+  depth: number;
+  setDepth: ReturnType<typeof vi.fn>;
+  setAlpha: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+} {
+  const sprite = {
+    x,
+    y,
+    depth: 0,
+    setDepth: vi.fn((value: number) => {
+      sprite.depth = value;
+      return sprite;
+    }),
+    setAlpha: vi.fn(),
+    destroy: vi.fn(),
+  };
+  return sprite;
 }
 
 function makeSoundManager(): SoundManager {
@@ -1232,5 +1296,193 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(card).toMatchObject({ x: 5, y: 5 });
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Helper tuck-and-return beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ─────
+
+describe('helper tuck beat (parent AC6)', () => {
+  it('slides the helper from its board slot, holds it with its base strength visible, then returns it to its slot', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const helper = makeHelperSprite(100, 400);
+    const move = {
+      cardId: 'john-de-courcy',
+      target: helper as never,
+      strength: 3,
+      from: { x: 100, y: 400 },
+      to: { x: 220, y: 330 },
+    };
+
+    animator.tuckHelpers({ slotIndex: 1, moves: [move], onComplete });
+
+    // The slide is the first beat: toward the tuck point (behind the contested
+    // card), never the helper's own slot — and the helper is dropped below the
+    // board cards so it reads as stepping in behind the champion (AC6).
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const slide = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(slide).toMatchObject({
+      x: 220,
+      y: 330,
+      duration: RISING_HELPER_TUCK_SLIDE_DURATION,
+    });
+    expect(helper.setDepth).toHaveBeenCalledWith(RISING_HELPER_TUCK_DEPTH);
+
+    // The badge appears only once the helper has arrived: it carries the
+    // helper's **base** strength (never a bonus or the re-derived total) at
+    // the badge depth, named for the slot + card so tests can locate it.
+    expect(scene.add.text).not.toHaveBeenCalled();
+    slide.onComplete?.();
+    expect(scene.add.text).toHaveBeenCalledTimes(1);
+    const badge = scene.add.text.mock.results[0].value as {
+      text: string;
+      name: string;
+      depth: number;
+      destroy: ReturnType<typeof vi.fn>;
+    };
+    expect(badge.text).toBe('3');
+    expect(badge.name).toBe('helper-tuck-strength-1-john-de-courcy');
+    expect(badge.depth).toBe(RISING_HELPER_TUCK_BADGE_DEPTH);
+
+    // After the read-time hold the helper slides home, its depth is restored
+    // and the badge is destroyed — nothing lingers past the beat (AC5).
+    const back = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(back).toMatchObject({
+      x: 100,
+      y: 400,
+      delay: RISING_HELPER_TUCK_HOLD_DURATION,
+      duration: RISING_HELPER_TUCK_RETURN_DURATION,
+    });
+    expect(onComplete).not.toHaveBeenCalled();
+    back.onComplete?.();
+    expect(helper.setDepth).toHaveBeenLastCalledWith(0);
+    expect(badge.destroy).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('tucks every helper and completes only when all have returned (two helpers)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const left = makeHelperSprite(0, 330);
+    const right = makeHelperSprite(200, 330);
+
+    animator.tuckHelpers({
+      slotIndex: 2,
+      moves: [
+        { cardId: 'ruaidri-ua-conchobair', target: left as never, strength: 3, from: { x: 0, y: 330 }, to: { x: 90, y: 330 } },
+        { cardId: 'cathal-crobhdearg', target: right as never, strength: 2, from: { x: 200, y: 330 }, to: { x: 230, y: 330 } },
+      ],
+      onComplete,
+    });
+
+    // One slide per move, in move order.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const leftSlide = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    const rightSlide = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    leftSlide.onComplete?.();
+    rightSlide.onComplete?.();
+
+    // Both badges painted (one per helper) and both returns running.
+    expect(scene.add.text).toHaveBeenCalledTimes(2);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    const badges = scene.add.text.mock.results.map((r) => r.value as { text: string });
+    expect(badges.map((badge) => badge.text)).toEqual(['3', '2']);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    const leftBack = scene.tweens.add.mock.calls[2][0] as { onComplete?: () => void };
+    const rightBack = scene.tweens.add.mock.calls[3][0] as { onComplete?: () => void };
+    leftBack.onComplete?.();
+    // One helper still out: the beat is not complete yet.
+    expect(onComplete).not.toHaveBeenCalled();
+    rightBack.onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('never removes a helper during the beat (support never takes a card)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const helper = makeHelperSprite(100, 400);
+
+    animator.tuckHelpers({
+      slotIndex: 0,
+      moves: [
+        { cardId: 'king-john', target: helper as never, strength: 3, from: { x: 100, y: 400 }, to: { x: 60, y: 400 } },
+      ],
+      onComplete,
+    });
+
+    // The helper survives the whole beat: it is never hidden, faded or
+    // destroyed — it comes back to its own slot (parent AC6).
+    const slide = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    slide.onComplete?.();
+    const back = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    back.onComplete?.();
+    expect(helper.destroy).not.toHaveBeenCalled();
+    expect(helper.setAlpha).not.toHaveBeenCalled();
+    expect(helper).toMatchObject({ x: 100, y: 400, depth: 0 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('collapses under reduced motion with no travel and no badge (the read-out carries the same information)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const helper = makeHelperSprite(100, 400);
+
+    animator.tuckHelpers({
+      slotIndex: 1,
+      moves: [
+        { cardId: 'henry-ii', target: helper as never, strength: 3, from: { x: 100, y: 400 }, to: { x: 220, y: 330 } },
+      ],
+      onComplete,
+    });
+
+    // No travel, no badge: the strengths and the support bonus are shown by
+    // the panel's read-out on the same tick (AC6 reduced-motion contract).
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.text).not.toHaveBeenCalled();
+    expect(helper).toMatchObject({ x: 100, y: 400 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes immediately for a side with no helpers and for reduced motion with no helpers', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+
+    animator.tuckHelpers({ slotIndex: 3, moves: [], onComplete });
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.text).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+
+    onComplete.mockClear();
+    animator.reducedMotion = true;
+    animator.tuckHelpers({ slotIndex: 3, moves: [], onComplete });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the composed tuck beat inside the attack beat, so the per-slot pair budget is untouched (AC9)', () => {
+    // The tuck runs in parallel with the attack beat; its fixed total must
+    // never stretch past the attack's window or the gated pair timeline grows.
+    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBe(
+      RISING_HELPER_TUCK_SLIDE_DURATION +
+        RISING_HELPER_TUCK_HOLD_DURATION +
+        RISING_HELPER_TUCK_RETURN_DURATION,
+    );
+    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeLessThanOrEqual(RISING_ATTACK_BEAT_DURATION);
+    // And the pair's existing composed beats still fit the budget unchanged.
+    expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION])).toBe(true);
+    // The tuck's own slide → hold → return window fits the same per-slot beat
+    // budget a non-final pair is allowed (an exact sum boundary is inclusive).
+    expect(pairBeatFits([RISING_HELPER_TUCK_BEAT_DURATION])).toBe(true);
   });
 });

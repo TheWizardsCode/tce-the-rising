@@ -407,6 +407,7 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     showSpiritCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
     findBoardCard: () => undefined,
+    findBoardCardAtSlot: () => undefined,
     detachBoardCard: () => undefined,
     setBoardFaceOffMarker: vi.fn(),
     showFaceOffIndication: () => undefined,
@@ -435,6 +436,7 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     splitAndDissolveCard: vi.fn(),
     playCascadeStep: vi.fn(),
     shiftTimelineCards: vi.fn(),
+    tuckHelpers: vi.fn(),
   };
   const scene = {
     time: {

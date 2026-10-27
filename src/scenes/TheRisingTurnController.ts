@@ -72,6 +72,7 @@ import {
   type LoopBoard,
   type ProgressiveEndConditionEvaluation,
   type SlotFaceOff,
+  type SupportBonus,
 } from '../TheRisingRules';
 import { getProgressionMechanic } from '../TheRisingProgression';
 import {
@@ -92,6 +93,7 @@ import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W, RISING_SPIRIT_BG, RISING_ADVERSARY_BG,
   TheRisingRenderer, type AutoWinIndicationView, type BothCardVpIndicationView, type FaceOffIndicationView
 } from './TheRisingRenderer';
+import { RISING_HELPER_TUCK_INSET_FRACTION } from './TheRisingConstants';
 import {
   attackBeatOffset,
   cascadeReleaseOffset,
@@ -103,6 +105,7 @@ import {
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
   RISING_END_ROUND_TOTALS_OFFSET,
   RISING_REVEAL_LANDING_GAP,
+  type HelperTuckMove,
   type RisingCardTarget,
   type TimelineShiftCardMove,
   type TheRisingAnimator,
@@ -1076,7 +1079,7 @@ export class TheRisingTurnController {
     // Each deferred loser's split/dissolve then starts just after its pair's
     // slash (see {@link splitBeatOffset}) and completes before the panel
     // reveals — inside the same pair beat (AC3/AC5).
-    this.scheduleAttackBeats(resolution);
+    this.scheduleAttackBeats(before, resolution);
     this.scheduleLoserSplits(deferredLosers);
     this.scheduleResolutionBeat(RISING_END_ROUND_REVEAL_OFFSET, () => {
       this.animator.playFaceOffSfxSequence();
@@ -1109,67 +1112,149 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Schedule one attack beat per contested board slot (AC1/AC2/AC9).
+   * Schedule one fight beat per contested board slot (AC1/AC2/AC9, parent
+   * AC6).
    *
    * The contested pairs are read from the resolution in slot order: a full
    * board's face-offs, or a fill-triggered resolution's **contested** slots
    * only — an unopposed auto-win slot has no losing card to strike, so it gets
    * no beat and keeps its `AUTO WIN` badge and VP fly-in (AC9). Each beat is
-   * scheduled at {@link attackBeatOffset}, which composes the pacing constants
-   * so the lunge-and-slash finishes exactly as that slot's indication panel
-   * reveals (no literals, no new timeline window).
+   * scheduled once, at {@link attackBeatOffset}, which composes the pacing
+   * constants so the lunge-and-slash finishes exactly as that slot's
+   * indication panel reveals (no literals, no new timeline window).
+   *
+   * One beat carries the pair's whole fight: the winner's attack **and** each
+   * side's support helpers tucking in behind their own champion (parent AC6).
+   * The tuck runs inside the same beat — in parallel with the attack — and its
+   * fixed total fits the attack beat's window, so the gated per-pair timeline
+   * never grows (AC9). Auto-win slots have no support read-out, hence no tuck.
    *
    * The winner's board sprite is the attacker; the loser's card centre — the
    * slot centre offset toward the losing side by the shared card geometry —
-   * is the aim point. A missing sprite (graceful degradation) skips that
-   * pair's beat rather than throwing, leaving today's panel-only presentation.
-   * Presentation only: rules state is never touched.
+   * is the aim point. A missing sprite (graceful degradation) skips the travel
+   * rather than throwing, leaving the panel-only presentation. Presentation
+   * only: rules state is never touched.
    */
   private scheduleAttackBeats(
+    before: RisingState,
     resolution: BoardFaceOffResolution | FillTriggeredResolution,
   ): void {
-    const attacks: { slotIndex: number; winner: BoardSide; loser: BoardSide }[] = [];
+    const pairs: {
+      slotIndex: number;
+      winner: BoardSide;
+      loser: BoardSide;
+      battle?: SlotFaceOff;
+    }[] = [];
     if (TheRisingTurnController.isFullResolution(resolution)) {
       for (const battle of resolution.faceOffs) {
-        attacks.push({
+        pairs.push({
           slotIndex: battle.slotIndex,
           winner: battle.winner,
           loser: battle.loser,
+          battle,
         });
       }
     } else {
+      // The fill-triggered resolution carries no support record of its own;
+      // derive each contested slot's battle from the same pure end-of-board
+      // pipeline the panels use, so the tuck reads the same authoritative
+      // ids/strengths (parent AC5/AC6).
+      const contestedBySlot = new Map(
+        resolveBoardFaceOffs(this.toLoopBoard(before)).faceOffs.map(
+          (battle) => [battle.slotIndex, battle] as const,
+        ),
+      );
       for (const outcome of resolution.slots) {
         // Unopposed auto-wins have no loser, hence no fight (AC9).
         if (!outcome.contested || !outcome.winner || !outcome.loser) continue;
-        attacks.push({
+        const battle = contestedBySlot.get(outcome.slotIndex);
+        pairs.push({
           slotIndex: outcome.slotIndex,
           winner: outcome.winner,
           loser: outcome.loser,
+          ...(battle ? { battle } : {}),
         });
       }
     }
-    attacks.sort((a, b) => a.slotIndex - b.slotIndex);
+    pairs.sort((a, b) => a.slotIndex - b.slotIndex);
 
     const slots = this.renderer.boardSlots();
-    for (const attack of attacks) {
-      const attacker = this.renderer.findBoardCard(attack.winner, attack.slotIndex);
-      if (!attacker) continue;
-      const slot = slots[attack.slotIndex] ?? slots[slots.length - 1];
-      if (!slot) continue;
+    for (const pair of pairs) {
+      const attacker = this.renderer.findBoardCard(pair.winner, pair.slotIndex);
+      const slot = slots[pair.slotIndex] ?? slots[slots.length - 1];
+      if (!attacker || !slot) continue;
       // The loser's card sits above/below the slot centre (player below,
       // adversary above), so the strike point is the slot centre offset
       // toward the losing side by the shared board-card offset.
       const aim = {
         x: slot.x,
-        y: slot.y + (attack.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+        y: slot.y + (pair.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
       };
-      this.scheduleResolutionBeat(attackBeatOffset(attack.slotIndex), () => {
+      const battle = pair.battle;
+      this.scheduleResolutionBeat(attackBeatOffset(pair.slotIndex), () => {
         this.animator.attackCard({
           attacker: attacker as unknown as RisingCardTarget,
           target: aim,
         });
+        // Both sides' helpers step in behind their own champion on the same
+        // beat (parent AC6). A helper that already left the board as a
+        // contestant in its own slot contributes no move — the support rule
+        // never removes a helper, but a removed card cannot slide.
+        if (!battle) return;
+        for (const side of ['player', 'adversary'] as const) {
+          const support = side === 'player' ? battle.playerSupport : battle.adversarySupport;
+          const moves = this.collectHelperTuckMoves(pair.slotIndex, side, support);
+          if (moves.length > 0) {
+            this.animator.tuckHelpers({ slotIndex: pair.slotIndex, moves });
+          }
+        }
       });
     }
+  }
+
+  /**
+   * Resolve one side's support helpers into tuck moves against the settled
+   * board (parent AC6).
+   *
+   * Each eligible helper recorded in {@link SupportBonus} is located by card
+   * id on the **current** board (`findBoardCardAtSlot`, so an immediate
+   * cascade's shift cannot target the wrong card) and given two positions: its
+   * resting spot (`from`, its live sprite position) and a point just behind
+   * the champion of the **same** side ({@link RISING_HELPER_TUCK_INSET_FRACTION}
+   * of a card width short of the champion's centre). A helper no longer on the
+   * board contributes no move. The move carries the helper's base strength so
+   * the animator's badge never re-derives it (AC6: "with its base strength
+   * visible").
+   */
+  private collectHelperTuckMoves(
+    slotIndex: number,
+    side: BoardSide,
+    support: SupportBonus,
+  ): HelperTuckMove[] {
+    const slots = this.renderer.boardSlots();
+    const slot = slots[slotIndex] ?? slots[slots.length - 1];
+    if (!slot) return [];
+    const champion = {
+      x: slot.x,
+      y: slot.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+    };
+    const inset = RISING_CARD_W * RISING_HELPER_TUCK_INSET_FRACTION;
+    const moves: HelperTuckMove[] = [];
+    for (const helper of support.helpers) {
+      const located = this.renderer.findBoardCardAtSlot(side, helper.cardId);
+      if (!located) continue;
+      // Tuck toward the champion from the helper's own side of the slot, so
+      // an end slot's single helper peeks out from whichever side it sat on.
+      const direction = located.slotIndex < slotIndex ? -1 : 1;
+      moves.push({
+        cardId: helper.cardId,
+        strength: helper.strength,
+        target: located.sprite as unknown as RisingCardTarget,
+        from: { x: located.sprite.x, y: located.sprite.y },
+        to: { x: champion.x + direction * inset, y: champion.y },
+      });
+    }
+    return moves;
   }
 
   /**
@@ -1965,6 +2050,18 @@ export class TheRisingTurnController {
       ...(target ? { target } : {}),
       ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
     });
+
+    // The support helpers step in behind the contested card on this same beat
+    // (parent AC6), for both sides, using the ids/strengths from the step's
+    // record and the settled board for their positions. Helpers already gone
+    // (a slot-0 shift or their own contest) simply contribute no move.
+    for (const side of ['player', 'adversary'] as const) {
+      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
+      const moves = this.collectHelperTuckMoves(step.slotIndex, side, support);
+      if (moves.length > 0) {
+        this.animator.tuckHelpers({ slotIndex: step.slotIndex, moves });
+      }
+    }
   }
 
   /**

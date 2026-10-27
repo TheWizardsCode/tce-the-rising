@@ -349,6 +349,7 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         showSpiritCardBack: vi.fn(),
         showSpiritFace: vi.fn(),
         findBoardCard: () => undefined,
+        findBoardCardAtSlot: () => undefined,
         createVpFlightGhost: () => undefined,
         // No tracked sprites in this harness: the detach seam reports the
         // loser as already gone, so the pair keeps the panel-only presentation.
@@ -746,6 +747,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
         },
         findSpiritSprite: () => undefined,
         findBoardCard,
+        findBoardCardAtSlot: () => undefined,
         createVpFlightGhost: () => undefined,
         detachBoardCard,
         setBoardFaceOffMarker: vi.fn(),
@@ -772,6 +774,7 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
         playGameResult: vi.fn(),
         attackCard,
         splitAndDissolveCard,
+        tuckHelpers: vi.fn(),
       } as never,
       getState: () => current,
       setState: (next) => { current = next; },

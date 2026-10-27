@@ -39,7 +39,7 @@ import {
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
 import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
-import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
+import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
 import { evaluateProgressiveEndCondition } from '../TheRisingRules';
 import { getProgressionMechanic, type ProgressionMechanic } from '../TheRisingProgression';
 import {
@@ -281,6 +281,22 @@ export interface TimelineShiftIndicationView {
 }
 
 /**
+ * Format a side's support read-out for the face-off panel (parent AC5).
+ *
+ * A compact `<bonus> (<strength>+<strength>…)` string built **only** from the
+ * record's own fields — the helper strengths in left→right slot order and the
+ * already-computed `ceil(sum / 2)` bonus — so the renderer re-derives nothing.
+ * A side with no support reads as an empty string (no panel line added).
+ */
+export function formatSupportReadOut(support: SupportBonus): string {
+  if (support.bonus <= 0 || support.helpers.length === 0) {
+    return '';
+  }
+  const strengths = support.helpers.map((helper) => helper.strength).join('+');
+  return `+${support.bonus} (${strengths})`;
+}
+
+/**
  * The display objects of one painted per-slot face-off indication (AC1).
  *
  * Every part is named so tests can locate it via `getByName` (AC3).
@@ -294,6 +310,18 @@ export interface FaceOffIndicationView {
   readonly playerStrength: Phaser.GameObjects.Text;
   /** The adversary's total strength text (`face-off-adversary-strength-<slot>`). */
   readonly adversaryStrength: Phaser.GameObjects.Text;
+  /**
+   * The player's support read-out (`face-off-player-support-<slot>`): the
+   * eligible helper strengths plus that side's support bonus, straight from
+   * the record (parent AC5). Empty when the player had no support.
+   */
+  readonly playerSupportText: Phaser.GameObjects.Text;
+  /**
+   * The adversary's support read-out (`face-off-adversary-support-<slot>`):
+   * the eligible helper strengths plus that side's support bonus, straight
+   * from the record (parent AC5). Empty when the adversary had no support.
+   */
+  readonly adversarySupportText: Phaser.GameObjects.Text;
   /** The contest divider (`face-off-divider-<slot>`). */
   readonly divider: Phaser.GameObjects.Rectangle;
   /** The highlight behind the winning side's strength (`face-off-winner-highlight-<slot>`). */
@@ -527,6 +555,29 @@ export class TheRisingRenderer {
       (candidate) => candidate.side === side && candidate.slotIndex === slotIndex,
     );
     return entry?.sprite;
+  }
+
+  /**
+   * Return the rendered board card for one side by **card id**, with the slot
+   * it now occupies, or `undefined` when that card is no longer on the board.
+   *
+   * Resolution records name cards by id, not by the slot they sat in when the
+   * contest was recorded — an immediate cascade can shift the timeline between
+   * the record and its presentation. The helper tuck beat (parent AC6) locates
+   * its helper sprites this way so a shifted or removed helper degrades
+   * gracefully instead of tucking the wrong card.
+   */
+  findBoardCardAtSlot(
+    side: BoardSide,
+    cardId: string,
+  ): {
+    slotIndex: number;
+    sprite: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform;
+  } | undefined {
+    const entry = this.boardSprites.find(
+      (candidate) => candidate.side === side && candidate.cardId === cardId,
+    );
+    return entry ? { slotIndex: entry.slotIndex, sprite: entry.sprite } : undefined;
   }
 
   /**
@@ -1250,7 +1301,11 @@ export class TheRisingRenderer {
    *
    * For one resolved slot this paints both sides' **total strength** (base +
    * chronological bonus), a divider marking the contest, a highlight behind
-   * the winning side's strength and a `+N VP` badge for the award. The
+   * the winning side's strength and a `+N VP` badge for the award. Each side
+   * that received **support** additionally gets a compact read-out line
+   * (`+bonus (helper+strengths)`) taken straight from the record's
+   * {@link SupportBonus} — the renderer never re-derives the support
+   * arithmetic (parent AC5). The
    * layout mirrors the stacked cards: the adversary strength sits above the
    * divider, the player strength below it. The indication is presentation
    * only — it is driven by the pure {@link SlotFaceOff} resolution data and
@@ -1284,7 +1339,7 @@ export class TheRisingRenderer {
       0,
       0,
       RISING_CARD_W,
-      92,
+      108,
       RISING_FACE_OFF_BACKDROP_COLOR,
       0.85,
     );
@@ -1305,6 +1360,31 @@ export class TheRisingRenderer {
     const divider = this.scene.add.rectangle(0, 0, 48, 2, RISING_FACE_OFF_DIVIDER_COLOR);
     divider.setName(`face-off-divider-${slot}`);
     container.add(divider);
+
+    // Supporting actors' read-out (parent AC5): one line per side, naming the
+    // eligible helpers' base strengths and the side's support bonus, sourced
+    // straight from the record — the renderer never re-derives the support
+    // arithmetic. Painted just inside the backdrop edge so the compact panel
+    // carries the contribution without crowding the totals.
+    const adversarySupport = this.scene.add
+      .text(0, -44, formatSupportReadOut(battle.adversarySupport), {
+        fontSize: '11px',
+        color: '#c9b9a0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    adversarySupport.setName(`face-off-adversary-support-${slot}`);
+    container.add(adversarySupport);
+
+    const playerSupport = this.scene.add
+      .text(0, 44, formatSupportReadOut(battle.playerSupport), {
+        fontSize: '11px',
+        color: '#c9b9a0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    playerSupport.setName(`face-off-player-support-${slot}`);
+    container.add(playerSupport);
 
     const playerStrength = this.scene.add
       .text(0, 26, `${battle.playerTotal}`, {
@@ -1345,6 +1425,8 @@ export class TheRisingRenderer {
       container,
       playerStrength,
       adversaryStrength,
+      playerSupportText: playerSupport,
+      adversarySupportText: adversarySupport,
       divider,
       winnerHighlight,
       vpBadge,

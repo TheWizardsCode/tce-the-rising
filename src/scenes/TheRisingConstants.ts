@@ -56,6 +56,15 @@ export const RISING_CARD_H = CARD_FACE_HEIGHT;
 /** Depth of the per-slot face-off indication overlay (above the board cards). */
 export const RISING_FACE_OFF_DEPTH = 20;
 
+// ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────
+//
+// A support helper visibly steps in during its champion's face-off: it slides
+// from its board slot to tuck **behind** the contested card (its base strength
+// still readable), holds for a beat, then returns to its slot. The beat runs in
+// parallel with that pair's attack beat and finishes before the slot's face-off
+// panel reveals, so it never grows the gated per-pair timeline (the budget
+// contract is asserted by `pairBeatFits`).
+
 // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──────
 //
 // The Timeline band's placement targets were invisible `Zone`s; players were
@@ -92,6 +101,56 @@ export const RISING_SLOT_HIGHLIGHT_FILL_COLOR = 0x8fd9a5;
 
 /** Fill alpha of a highlighted slot placeholder. */
 export const RISING_SLOT_HIGHLIGHT_FILL_ALPHA = 0.2;
+
+/**
+ * Depth of a helper card while it is tucked behind the contested card.
+ *
+ * Board cards render at the default depth (`0`) and the slot placeholders at
+ * {@link RISING_SLOT_DEPTH}. The tucked helper sits between the two — above the
+ * placeholder it left, below every board card — so the contested card covers
+ * it and the tuck reads as "stepping in behind".
+ */
+export const RISING_HELPER_TUCK_DEPTH = RISING_SLOT_DEPTH + 0.5;
+
+/**
+ * Depth of the tucked helper's base-strength badge.
+ *
+ * Above the face-off panel ({@link RISING_FACE_OFF_DEPTH}) so the strength
+ * stays readable while the helper itself is partly covered by the contested
+ * card (parent AC6: "with its base strength visible").
+ */
+export const RISING_HELPER_TUCK_BADGE_DEPTH = RISING_FACE_OFF_DEPTH + 1;
+
+/**
+ * How far (as a fraction of the card width) a tucked helper stops short of the
+ * contested card's centre.
+ *
+ * The helper slides towards the champion but keeps this much of itself beyond
+ * it, so it peeks out from behind the contested card instead of vanishing
+ * underneath it.
+ */
+export const RISING_HELPER_TUCK_INSET_FRACTION = 0.35;
+
+/** Duration (ms) of a helper's slide from its board slot to its tuck position. */
+export const RISING_HELPER_TUCK_SLIDE_DURATION = 160;
+
+/** Duration (ms) a tucked helper holds behind the contested card. */
+export const RISING_HELPER_TUCK_HOLD_DURATION = 200;
+
+/** Duration (ms) of a helper's slide back to its own board slot. */
+export const RISING_HELPER_TUCK_RETURN_DURATION = 160;
+
+/**
+ * Total (ms) of one helper's tuck-and-return beat: slide → hold → return.
+ *
+ * The beat runs **in parallel** with its pair's attack beat, so it must fit
+ * inside `RISING_ATTACK_BEAT_DURATION` for the per-pair budget to hold — the
+ * animator asserts that at load time and its unit tests pin it.
+ */
+export const RISING_HELPER_TUCK_BEAT_DURATION =
+  RISING_HELPER_TUCK_SLIDE_DURATION +
+  RISING_HELPER_TUCK_HOLD_DURATION +
+  RISING_HELPER_TUCK_RETURN_DURATION;
 
 /** Audio filenames for each SFX key, relative to the game's audio directory. */
 export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_KEYS, string>> = {
