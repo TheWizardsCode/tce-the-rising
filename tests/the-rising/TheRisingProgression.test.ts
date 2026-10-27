@@ -30,10 +30,11 @@ async function freshModule(): Promise<typeof import('../../src/TheRisingProgress
   return import('../../src/TheRisingProgression');
 }
 
-/** The two configured values, each resolving to itself. */
+/** The three configured values, each resolving to itself. */
 const validRawInputs: ReadonlyArray<ProgressionMechanic> = [
   'latestDeath',
   'progressiveFaceOff',
+  'instantFaceOff',
 ];
 
 /** Inputs that must never throw: all resolve to the default with a diagnostic. */
@@ -53,10 +54,11 @@ const unparseableInputs: ReadonlyArray<unknown> = [
 ];
 
 describe('TheRisingProgression — exposed contract (AC1)', () => {
-  it('exports both members of the mechanic union', () => {
+  it('exports all three members of the mechanic union', () => {
     expect(PROGRESSION_MECHANICS).toEqual([
       'latestDeath',
       'progressiveFaceOff',
+      'instantFaceOff',
     ]);
   });
 
@@ -77,6 +79,15 @@ describe('parseProgressionMechanic — valid values', () => {
     expect(resolution.source).toBe('configured');
     expect(resolution.raw).toBe(raw);
     expect(resolution.diagnostic).toBeNull();
+  });
+
+  it('accepts the third mechanic but keeps progressiveFaceOff as the default', () => {
+    const instant = parseProgressionMechanic('instantFaceOff');
+
+    expect(instant.mechanic).toBe('instantFaceOff');
+    expect(instant.source).toBe('configured');
+    expect(instant.diagnostic).toBeNull();
+    expect(DEFAULT_PROGRESSION_MECHANIC).toBe('progressiveFaceOff');
   });
 
   it('accepts surrounding whitespace on a valid value', () => {
@@ -108,7 +119,7 @@ describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
     }
   });
 
-  it('resolves an unparseable string to the default, naming both valid values', () => {
+  it('resolves an unparseable string to the default, naming all three valid values', () => {
     const resolution = parseProgressionMechanic('oldest-death');
 
     expect(resolution.mechanic).toBe(FALLBACK);
@@ -116,6 +127,7 @@ describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
     expect(resolution.raw).toBe('oldest-death');
     expect(resolution.diagnostic).toContain('latestDeath');
     expect(resolution.diagnostic).toContain('progressiveFaceOff');
+    expect(resolution.diagnostic).toContain('instantFaceOff');
   });
 
   it('never throws on unparseable or non-string inputs and always reports the default', () => {
@@ -139,9 +151,10 @@ describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
 });
 
 describe('isProgressionMechanic — type guard', () => {
-  it('accepts exactly the two members of the union', () => {
+  it('accepts exactly the three members of the union', () => {
     expect(isProgressionMechanic('latestDeath')).toBe(true);
     expect(isProgressionMechanic('progressiveFaceOff')).toBe(true);
+    expect(isProgressionMechanic('instantFaceOff')).toBe(true);
   });
 
   it('rejects anything else, including the default for blank input', () => {
@@ -158,6 +171,14 @@ describe('getProgressionMechanic — build configuration (AC1, AC2)', () => {
     vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'latestDeath');
 
     expect(mod.getProgressionMechanic()).toBe('latestDeath');
+    expect(mod.getProgressionMechanicResolution().source).toBe('configured');
+  });
+
+  it('resolves the third mechanic through the env read point', async () => {
+    const mod = await freshModule();
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'instantFaceOff');
+
+    expect(mod.getProgressionMechanic()).toBe('instantFaceOff');
     expect(mod.getProgressionMechanicResolution().source).toBe('configured');
   });
 

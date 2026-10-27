@@ -327,11 +327,15 @@ changing one requires a new build:
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `VITE_RISING_PROGRESSION_MECHANIC` | `latestDeath`, `progressiveFaceOff` | `progressiveFaceOff` |
+| `VITE_RISING_PROGRESSION_MECHANIC` | `latestDeath`, `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
 
 `latestDeath` is the clock-driven loop described above; `progressiveFaceOff`
 resolves contested slots immediately and moves the timeline left (see
-`src/TheRisingProgression.ts` and the rules layer). Set the variable in the
+`src/TheRisingProgression.ts` and the rules layer). `instantFaceOff` also
+resolves contested slots immediately, but every resolved card leaves the board:
+the loser goes to its owner's face-up discard pile and the winner to the bottom
+of its owner's draw deck, so a winning card can be drawn and replayed later.
+Set the variable in the
 environment or in a `.env`/`.env.local` file before building or serving:
 
 ```bash
