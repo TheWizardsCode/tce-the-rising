@@ -1700,6 +1700,14 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
         dispatchError = error;
       }
       expect(dispatchError).toBeNull();
+      // The Play Again handler tears down and rebuilds the whole session, so on
+      // a CPU-starved host a game frame can outlive the fixed sleeps inside
+      // `dispatchClick`; poll for the observable outcome instead of asserting
+      // synchronously against a wall-clock race (RISE-0MVQ9A2BR007U21V).
+      await waitForCondition(
+        () => scene.gameOverOverlay === null && scene.risingState.gameOver === false,
+        SCENE_WAIT_WALL_LIMIT_MS,
+      );
       expect(scene.gameOverOverlay).toBeNull();
       expect(scene.risingState.gameOver).toBe(false);
     },
@@ -2259,9 +2267,10 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     const description = () =>
       panelTexts().find((text) => text.text.startsWith('AI cards:'))?.text;
     const waitForDescription = async (expected: string): Promise<void> => {
-      // The live description poll runs on the Phaser clock, so poll up to a
-      // generous headroom instead of a fixed sleep (host-load sensitive).
-      const deadline = Date.now() + 5000;
+      // The live description poll runs on the Phaser clock, so poll up to the
+      // shared wall-clock ceiling instead of a fixed headroom that can expire
+      // on a CPU-starved host (RISE-0MVQ9A2BR007U21V).
+      const deadline = Date.now() + SCENE_WAIT_WALL_LIMIT_MS;
       while (Date.now() < deadline) {
         if (description() === expected) return;
         await waitMs(100);
