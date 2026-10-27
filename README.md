@@ -364,9 +364,12 @@ game-specific notes:
   asset's source, author and licence is recorded in
   [`public/assets/CREDITS.md`](public/assets/CREDITS.md) **and shown in the
   game**: every card tooltip ends with that card's `Source:`, `Author:`,
-  `Licence:` and `Portrait URL:` lines, derived at runtime from the manifest by
-  `src/TheRisingAttribution.ts` (emblem cards show their in-house CC0 credit
-  there too). The shared card back
+  `Licence:` lines and then the artwork's original source, derived at runtime
+  from the manifest by `src/TheRisingAttribution.ts`. A sourced portrait ends
+  the block with its archive record (`Portrait URL:`, wrapped in full); an
+  in-house emblem has no external source and ends the block with
+  `Origin: Original in-house artwork created for this project (no external
+  source)` — never a repository link passed off as a source. The shared card back
   is preloaded during the scene's `preload()` through the core library's shared
   card-asset helper (`preloadCardAssets`, at the rising card size) and still
   governs the animated draw overlay and the face-down adversary hand; the

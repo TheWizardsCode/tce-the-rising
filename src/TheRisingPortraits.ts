@@ -66,7 +66,13 @@ export interface PortraitManifestEntry {
   readonly author: string;
   /** Licence statement, e.g. `Public domain` or `CC0-1.0`. */
   readonly licence: string;
-  /** Verifiable source URL (the archive record) or the generator reference. */
+  /**
+   * Verifiable source URL (the archive record) or, for original in-house
+   * emblems, the canonical project repository as a generator reference. The
+   * in-game tooltip only ever presents this to the player as the artwork's
+   * source for `portrait` entries; emblem credits state that the work is
+   * original (see {@link ../TheRisingAttribution}).
+   */
   readonly sourceUrl: string;
 }
 

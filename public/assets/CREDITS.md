@@ -32,11 +32,19 @@ without cropping or distortion. The current deck holds 66 spirits and
 
 **This credit is shown in-game.** Hovering (or pressing and holding, on touch)
 any spirit or adversary card opens the card tooltip, whose last block is the
-disposition below for that card — `Source:`, `Author:`, `Licence:` and
-`Portrait URL:` — derived at runtime from `src/data/portraits.json`
-(`src/TheRisingAttribution.ts`). Emblem cards show their explicit in-house CC0
-credit there too. Because the game reads the manifest directly, the table below
-and the in-game credit cannot drift: re-sourcing a portrait updates both.
+disposition below for that card — `Source:`, `Author:`, `Licence:` and then the
+artwork's **original source** — derived at runtime from `src/data/portraits.json`
+(`src/TheRisingAttribution.ts`). Because the game reads the manifest directly,
+the table below and the in-game credit cannot drift: re-sourcing a portrait
+updates both.
+
+- **Sourced portraits** end the block with `Portrait URL:` — the archive record
+  the likeness was taken from, rendered in full (wrapped, never truncated).
+- **In-house emblems** have no external source, so they end the block with
+  `Origin: Original in-house artwork created for this project (no external
+  source)` instead. The manifest's `sourceUrl` for an emblem is the canonical
+  project repository, kept as a generator reference for maintainers; it is
+  never presented to the player as the artwork's source.
 
 | Card id | Side | Kind | Asset | Source | Author | Licence |
 |---------|------|------|-------|--------|--------|---------|

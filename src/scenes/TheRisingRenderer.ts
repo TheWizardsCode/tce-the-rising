@@ -951,6 +951,9 @@ export class TheRisingRenderer {
    * The portrait's **attribution block** is appended from the manifest
    * (RISE-0MVN32I6U009KUQU), so the credit a player reads is always the record
    * in `src/data/portraits.json` — re-sourcing a portrait needs no code change.
+   * A sourced portrait ends the block with its archive record URL; an in-house
+   * emblem ends it with an explicit "original artwork, no external source"
+   * statement rather than a repository link (producer review, 2026-10-27).
    * The composition is renderer-free ({@link cardTooltipContent}) so its
    * wrapping is unit-tested without Phaser; this method only resolves the era
    * title and the manifest entry and feeds them in.

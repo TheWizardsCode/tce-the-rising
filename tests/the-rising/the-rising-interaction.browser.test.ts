@@ -56,6 +56,7 @@ import {
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import { CARD_DATES_FONT_SIZE } from '../../src/scenes/TheRisingCardFace';
 import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
+import { EMBLEM_ORIGIN_STATEMENT } from '../../src/TheRisingAttribution';
 import {
   RISING_BOARD_CARD_OFFSET,
   RISING_BOTH_CARD_VP_LABEL,
@@ -3591,7 +3592,9 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       return text;
     }
 
-    // An in-house emblem card: the explicit CC0 credit is never blank.
+    // An in-house emblem card: the explicit CC0 credit is never blank, and it
+    // points at the original in-house artwork rather than at a repository URL
+    // (producer review, 2026-10-27).
     const emblemEntry = PORTRAIT_MANIFEST.entries.find(
       (entry) => entry.kind === 'emblem' && entry.side === 'spirit',
     )!;
@@ -3599,6 +3602,9 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(emblemText).toContain(`Source: ${emblemEntry.source}`);
     expect(emblemText).toContain(`Author: ${emblemEntry.author}`);
     expect(emblemText).toContain(`Licence: ${emblemEntry.licence}`);
+    expect(emblemText).toContain(`Origin: ${EMBLEM_ORIGIN_STATEMENT}`);
+    expect(emblemText).not.toContain('Portrait URL:');
+    expect(emblemText.toLowerCase()).not.toContain('github');
 
     // A sourced portrait: every credit value matches its manifest entry, and
     // the complete sourceUrl reaches the player (rendered as text, never
