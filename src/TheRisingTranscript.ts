@@ -57,6 +57,7 @@ import {
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type RisingRaceOutcome,
+  type SupportBonus,
 } from './TheRisingRules';
 
 /** The game-type identifier used for transcripts and save games. */
@@ -93,6 +94,12 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * snapshot and result are unchanged, the existing single-source `vp-awarded`
  * shape is untouched, and a `latestDeath` transcript simply never contains the
  * new events.
+ *
+ * The supporting-actors bonus (RISE-0MVPWOZV9002B0OX, parent AC5) adds the
+ * per-side support read-out (`playerSupport` / `adversarySupport`) to the
+ * `immediate-face-off` event **additively** — no bump (`4` stays): the event
+ * union, snapshot and result are unchanged, and a transcript written before
+ * the support fields existed simply carries events without them.
  */
 export const THERISING_TRANSCRIPT_VERSION = 4;
 
@@ -260,6 +267,10 @@ export interface RisingImmediateFaceOffEvent {
   readonly adversaryStrength: number;
   /** The player's chronological bonus (+1 / 0). */
   readonly placementBonus: number;
+  /** The player's support: helper ids, base strengths and the bonus (parent AC5). */
+  readonly playerSupport: SupportBonus;
+  /** The adversary's support: helper ids, base strengths and the bonus (parent AC5). */
+  readonly adversarySupport: SupportBonus;
   /** The player's total strength (base + bonus). */
   readonly playerTotal: number;
   /** The adversary's total strength (base + bonus). */
@@ -686,6 +697,8 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       spiritStrength: step.playerStrength,
       adversaryStrength: step.adversaryStrength,
       placementBonus: step.playerBonus,
+      playerSupport: step.playerSupport,
+      adversarySupport: step.adversarySupport,
       playerTotal: step.playerTotal,
       adversaryTotal: step.adversaryTotal,
       tie: step.tie,

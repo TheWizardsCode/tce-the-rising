@@ -316,6 +316,8 @@ describe('The Rising — versioned save/load (AC3)', () => {
         adversaryId: 'strongbow',
         playerStrength: 2,
         playerBonus: 0,
+        playerSupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
+        adversarySupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
         playerTotal: 2,
         adversaryTotal: 2,
         winner: 'player',
@@ -1277,7 +1279,9 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
     expect(events.filter((event) => event.type === 'face-off')).toHaveLength(BOARD_SLOT_COUNT);
     expect(events.map((event) => event.type)).toContain('board-swept');
 
-    // The tie slot: player win, no VP, the adversary card removed.
+    // The contested slot 1 records the support-inflated battle: daniel
+    // (2 + chronological 1 + support 3 = 6) beats the duke (2 + chronological
+    // 1 + support 2 = 5), scoring the loser's base strength.
     const slot1 = events.find(
       (event) => event.type === 'face-off' && event.slotIndex === 1,
     );
@@ -1287,7 +1291,7 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
       adversaryId: 'duke-of-wellington',
       playerWon: true,
       loserRemoved: 'adversary',
-      playerVp: 0,
+      playerVp: 2,
     });
 
     // The swept cards are exactly those dead before the clock (a non-empty

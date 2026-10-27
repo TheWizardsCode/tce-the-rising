@@ -241,8 +241,37 @@ export interface FaceOffRecord {
  * deltas verbatim (validating them structurally: every removed card must be on
  * the contested slot, the loser must be the losing side's card, a shift is
  * only ever a slot-0 both-card resolution) and `shift-timeline` performs the
- * left shift the record calls for.
+ * left shift the record calls for. The per-side support read-out (parent AC5)
+ * rides along on the record and is accepted unchanged.
  */
+
+/**
+ * One side's support read-out as the state fold accepts it (parent AC5).
+ *
+ * A structural mirror of the rules layer's `SupportBonus` — the state module
+ * cannot import the rules layer (cycle), so the shape is declared here and the
+ * rules' record satisfies it structurally. Carries the helper card ids, each
+ * helper's base strength and the resulting support bonus so the fold input is
+ * self-describing to consumers that re-read the resolved step.
+ */
+export interface PerSideSupport {
+  /** Every eligible helper, in left → right slot order (at most two). */
+  readonly helpers: readonly {
+    /** The helper's spirit or adversary id. */
+    readonly cardId: string;
+    /** The board slot the helper occupies (immediately left or right of the champion). */
+    readonly slotIndex: number;
+    /** The helper's **base** strength (`1`–`3`). */
+    readonly strength: number;
+  }[];
+  /** The helper card ids, in the same order as {@link PerSideSupport.helpers}. */
+  readonly helperIds: readonly string[];
+  /** The sum of the helpers' base strengths. */
+  readonly totalStrength: number;
+  /** `ceil(totalStrength / 2)`. */
+  readonly bonus: number;
+}
+
 export interface SlotResolution {
   /** The board slot that resolved. */
   readonly slotIndex: number;
@@ -254,6 +283,10 @@ export interface SlotResolution {
   readonly playerStrength: number;
   /** The player's chronological bonus (+1 / 0). */
   readonly playerBonus: number;
+  /** The player's support: helper ids, base strengths and the support bonus (parent AC5). */
+  readonly playerSupport: PerSideSupport;
+  /** The adversary's support: helper ids, base strengths and the support bonus (parent AC5). */
+  readonly adversarySupport: PerSideSupport;
   /** The player's total strength (base + bonus). */
   readonly playerTotal: number;
   /** The adversary's total strength. */

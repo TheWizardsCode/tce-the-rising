@@ -224,18 +224,20 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
 describe('The Rising — confirmed board resolution honest check (AC3)', () => {
   it('resolves every full slot battle with winner, loser and VP', () => {
     const cards = [
-      // Player strength 3 beats adversary 2 in slot 0.
+      // Player strength 3 + support (p1) 1 = 4 ties adversary 2 + support (a1) 2 = 4.
       { cardId: 'p0', side: 'player' as const, slotIndex: 0, strength: 3, deathYear: 1140 },
       { cardId: 'a0', side: 'adversary' as const, slotIndex: 0, strength: 2, deathYear: 1210 },
-      // Adversary strength 3 beats player 1 in slot 1.
+      // Adversary strength 3 + support (a0) 1 = 4 beats player 1 + support (p0) 2 = 3.
       { cardId: 'p1', side: 'player' as const, slotIndex: 1, strength: 1, deathYear: 1110 },
       { cardId: 'a1', side: 'adversary' as const, slotIndex: 1, strength: 3, deathYear: 1200 },
     ];
     const resolution = resolveBoardFaceOffs({ cards });
     const slot0 = resolution.faceOffs.find((battle) => battle.slotIndex === 0)!;
+    // A tie is a player win: the adversary card leaves, no VP on either side.
+    expect(slot0.tie).toBe(true);
     expect(slot0.winner).toBe('player');
     expect(slot0.loser).toBe('adversary');
-    expect(slot0.playerVp).toBe(2);
+    expect(slot0.playerVp).toBe(0);
 
     const slot1 = resolution.faceOffs.find((battle) => battle.slotIndex === 1)!;
     expect(slot1.winner).toBe('adversary');

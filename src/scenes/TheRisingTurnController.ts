@@ -1913,6 +1913,8 @@ export class TheRisingTurnController {
       adversaryStrength: step.adversaryStrength,
       playerBonus: step.playerBonus,
       adversaryBonus: step.adversaryBonus,
+      playerSupport: step.playerSupport,
+      adversarySupport: step.adversarySupport,
       playerTotal: step.playerTotal,
       adversaryTotal: step.adversaryTotal,
       tie: step.tie,

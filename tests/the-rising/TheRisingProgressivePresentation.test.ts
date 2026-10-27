@@ -167,6 +167,48 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
     });
   });
 
+  it('records a step with a same-side neighbour, the face-off event carries the support read-out (parent AC5)', () => {
+    // The player's slot-0 champion (3) is backed by a strength-1 neighbour at
+    // slot 1: support ceil(1/2) = 1; the adversary has no helpers. The
+    // transcript event must carry the same per-side support data as the step
+    // so the renderer and tests read one authoritative source.
+    const resolution = resolveImmediateFaceOffs(
+      board([
+        card('p0', 'player', 0, 3, 1100),
+        card('p1', 'player', 1, 1, 1200),
+        card('a0', 'adversary', 0, 1, 1200),
+      ]),
+      { side: 'player', slotIndex: 0 },
+    );
+    const step = resolution.steps[0];
+    expect(step.playerSupport).toEqual({
+      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 1 }],
+      helperIds: ['p1'],
+      totalStrength: 1,
+      bonus: 1,
+    });
+    expect(step.adversarySupport).toEqual({
+      helpers: [],
+      helperIds: [],
+      totalStrength: 0,
+      bonus: 0,
+    });
+
+    const state = createInitialState({ seed: 'progressive-transcript-support' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'player-play',
+      startingPlayerVp: 0,
+      startingAdversaryVp: 0,
+      clock: state.clock,
+    });
+
+    const faceOff = recorder.getTranscript().events[0] as unknown as Record<string, unknown>;
+    expect(faceOff.type).toBe('immediate-face-off');
+    expect(faceOff.playerSupport).toEqual(step.playerSupport);
+    expect(faceOff.adversarySupport).toEqual(step.adversarySupport);
+  });
+
   it('records a non-slot-0 step with the immediate-face-off source and no shift', () => {
     const resolution = resolveImmediateFaceOffs(
       board([card('p2', 'player', 2, 3, 1100), card('a2', 'adversary', 2, 1, 1200)]),

@@ -686,6 +686,8 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       adversaryStrength: 3,
       playerBonus: 1,
       adversaryBonus: 1,
+      playerSupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
+      adversarySupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
       playerTotal: 4,
       adversaryTotal: 4,
       tie: false,

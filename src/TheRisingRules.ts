@@ -815,6 +815,14 @@ export function evaluateSupportBonus(
  * `winner` is the side whose card survives the slot; `loserCardId` names the
  * removed card. A **tie is a player win** with **no VP delta** (there is no
  * loser strength to score — F6 AC2 records the same rule).
+ *
+ * Each side's {@link SupportBonus} is the authoritative per-slot support
+ * read-out (parent AC5): helper card ids, each helper's base strength and the
+ * resulting `ceil(sum / 2)` bonus — so the renderer, the transcript, the
+ * adversary policy and tests all read the same ids, strengths and bonus.
+ *
+ * The totals are `base strength + chronological bonus (0/+1) + support bonus`
+ * (parent AC1); support is additive and never replaces the +1 bonus.
  */
 export interface SlotFaceOff {
   readonly slotIndex: number;
@@ -824,6 +832,10 @@ export interface SlotFaceOff {
   readonly adversaryStrength: number;
   readonly playerBonus: 0 | 1;
   readonly adversaryBonus: 0 | 1;
+  /** The player's support: eligible helpers, their base strengths and the bonus. */
+  readonly playerSupport: SupportBonus;
+  /** The adversary's support: eligible helpers, their base strengths and the bonus. */
+  readonly adversarySupport: SupportBonus;
   readonly playerTotal: number;
   readonly adversaryTotal: number;
   readonly tie: boolean;
@@ -873,11 +885,17 @@ export interface BoardFaceOffResolution {
 /**
  * Resolve every slot of a **full** shared board (AC3).
  *
- * Per slot: total strength = base strength + {@link evaluateChronologicalBonus};
+ * Per slot: total strength = base strength + {@link evaluateChronologicalBonus}
+ * + {@link evaluateSupportBonus} (the supporting-actors bonus, parent AC1);
  * the **higher total wins**, a **tie is a player win**; the winner's side
- * **scores the loser's base strength** in VP, and the **losing card is
- * removed** from the board (`swept`). Produces an inspectable per-slot record
- * for both directions.
+ * **scores the loser's base strength** in VP (support never scores VP, parent
+ * AC4), and the **losing card is removed** from the board (`swept`). Produces
+ * an inspectable per-slot record carrying each side's {@link SupportBonus}.
+ *
+ * The fill-triggered path ({@link resolveFillTriggeredBoard}) composes this
+ * function for contested slots, and the immediate path
+ * ({@link resolveImmediateSlot}) reuses it — so the support arithmetic is
+ * identical in both resolution paths (parent A3).
  *
  * **Void slots (RISE-0MVLFQGU7002K8KY).** A contested slot whose two cards
  * could not have been alive at the same time is left unresolved: no battle, no
@@ -912,8 +930,10 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     }
     const playerBonus = evaluateChronologicalBonus(board, 'player', slot);
     const adversaryBonus = evaluateChronologicalBonus(board, 'adversary', slot);
-    const playerTotal = player.strength + playerBonus;
-    const adversaryTotal = adversary.strength + adversaryBonus;
+    const playerSupport = evaluateSupportBonus(board, 'player', slot);
+    const adversarySupport = evaluateSupportBonus(board, 'adversary', slot);
+    const playerTotal = player.strength + playerBonus + playerSupport.bonus;
+    const adversaryTotal = adversary.strength + adversaryBonus + adversarySupport.bonus;
     const tie = playerTotal === adversaryTotal;
     const playerWon = playerTotal >= adversaryTotal; // a tie is a player win
     const winner: BoardSide = playerWon ? 'player' : 'adversary';
@@ -931,6 +951,8 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
       adversaryStrength: adversary.strength,
       playerBonus,
       adversaryBonus,
+      playerSupport,
+      adversarySupport,
       playerTotal,
       adversaryTotal,
       tie,
@@ -1304,9 +1326,13 @@ export interface ImmediateFaceOffStep {
   readonly playerBonus: 0 | 1;
   /** The adversary's chronological bonus (+1 / 0). */
   readonly adversaryBonus: 0 | 1;
-  /** The player's total strength (base + bonus). */
+  /** The player's support: eligible helpers, their base strengths and the bonus (parent AC5). */
+  readonly playerSupport: SupportBonus;
+  /** The adversary's support: eligible helpers, their base strengths and the bonus (parent AC5). */
+  readonly adversarySupport: SupportBonus;
+  /** The player's total strength (base + bonuses). */
   readonly playerTotal: number;
-  /** The adversary's total strength (base + bonus). */
+  /** The adversary's total strength (base + bonuses). */
   readonly adversaryTotal: number;
   /** Whether the battle was a tie (a tie is a player win). */
   readonly tie: boolean;
@@ -1430,6 +1456,8 @@ function resolveImmediateSlot(
       adversaryStrength: faceOff.adversaryStrength,
       playerBonus: faceOff.playerBonus,
       adversaryBonus: faceOff.adversaryBonus,
+      playerSupport: faceOff.playerSupport,
+      adversarySupport: faceOff.adversarySupport,
       playerTotal: faceOff.playerTotal,
       adversaryTotal: faceOff.adversaryTotal,
       tie: faceOff.tie,

@@ -28,8 +28,17 @@ import {
   type RisingState,
   type SlotResolution,
   type SpiritPlacement,
+  type PerSideSupport,
 } from '../../src/TheRisingState';
 import { canPlaceFromHand } from '../../src/TheRisingRules';
+
+/** An empty per-side support read-out (no eligible helpers). */
+const EMPTY_SUPPORT: PerSideSupport = {
+  helpers: [],
+  helperIds: [],
+  totalStrength: 0,
+  bonus: 0,
+};
 
 const SPIRIT_ID = 'diarmait-mac-murchada';
 const OTHER_SPIRIT_ID = 'ruaidri-ua-conchobair';
@@ -1730,6 +1739,8 @@ function slotResolution(overrides: Partial<SlotResolution> = {}): SlotResolution
     adversaryId: ADVERSARY_CARD,
     playerStrength: 3,
     playerBonus: 0,
+    playerSupport: EMPTY_SUPPORT,
+    adversarySupport: EMPTY_SUPPORT,
     playerTotal: 3,
     adversaryTotal: 2,
     winner: 'player',
@@ -1791,6 +1802,44 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
       adversaryVp: 0,
       direction: 'player-play',
     });
+  });
+
+  it('accepts an extended resolution record carrying the per-side support read-out (parent AC5)', () => {
+    // The rules' `ImmediateFaceOffStep` now carries `playerSupport` /
+    // `adversarySupport`; the state machine's validation must accept the
+    // extended record and fold the rest of it verbatim (A3, parent AC5).
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 2, PLAYER_CARD],
+      ['adversary', 2, ADVERSARY_CARD],
+    ]);
+
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: slotResolution({
+        playerSupport: {
+          helpers: [{ cardId: 'helper-left', slotIndex: 1, strength: 2 }],
+          helperIds: ['helper-left'],
+          totalStrength: 2,
+          bonus: 1,
+        },
+        adversarySupport: {
+          helpers: [
+            { cardId: 'helper-left', slotIndex: 1, strength: 1 },
+            { cardId: 'helper-right', slotIndex: 3, strength: 1 },
+          ],
+          helperIds: ['helper-left', 'helper-right'],
+          totalStrength: 2,
+          bonus: 1,
+        },
+      }),
+    });
+
+    expect(resolved.result).toEqual({ legal: true });
+    // The fold applied the removal and VP exactly as the plain record would.
+    expect(adversaryAtSlot(resolved.state.board, 2)).toBeNull();
+    expect(playerAtSlot(resolved.state.board, 2)?.spiritId).toBe(PLAYER_CARD);
+    expect(resolved.state.playerVp).toBe(2);
   });
 
   it('resolves slot 0 for both cards and shift-timeline slides the rest one slot left', () => {

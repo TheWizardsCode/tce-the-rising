@@ -832,7 +832,9 @@ function board(cards: BoardCard[]): LoopBoard {
 
 /**
  * A full, resolved board with **no** chronological bonus on either side (death
- * years strictly decrease left → right), so face-off totals equal raw strength.
+ * years strictly decrease left → right). Face-off totals are therefore base
+ * strength + the supporting-actors bonus only — every card has a same-side
+ * neighbour, so support is nonzero in the middle slots.
  */
 function bonuslessFullBoard(): LoopBoard {
   // Player: strengths 2 at every slot; adversary: strength 3 at every slot.
@@ -1146,6 +1148,175 @@ describe('TheRisingRules — support eligibility (AC2)', () => {
   });
 });
 
+// ── Folded support in both resolution paths (RISE-0MVPWOZV9002B0OX) ──
+//
+// Slice 3 of the supporting-actors epic: `evaluateSupportBonus` is folded into
+// the end-of-board pipeline (`resolveBoardFaceOffs`, and therefore
+// `resolveFillTriggeredBoard` by composition) and into the immediate path
+// (`resolveImmediateFaceOffs` → `resolveImmediateSlot`, which reuses
+// `resolveBoardFaceOffs` for the arithmetic), so both resolution paths apply
+// the same support totals (parent A3). The `SlotFaceOff` and
+// `ImmediateFaceOffStep` records carry the per-side support read-out (parent
+// AC5), keeping renderer, transcript and tests on one authoritative source.
+
+describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/AC9)', () => {
+  /** The parent AC1 worked example: a contested slot 2 whose champion pair
+   * ties once the support bonuses are added (no chronological bonus on either
+   * side). */
+  const workedExampleBoard = (): LoopBoard => board([
+    boardCard('p1', 'player', 1, 3, 1200),
+    boardCard('p2', 'player', 2, 2, 1300),
+    boardCard('a1', 'adversary', 1, 1, 1300),
+    boardCard('a2', 'adversary', 2, 3, 1250),
+    boardCard('a3', 'adversary', 3, 1, 1200),
+  ]);
+
+  it('adds ceil(sum/2) support to both sides’ totals on the end-of-board path (AC1)', () => {
+    // Adversary champion 3 with helpers 1 + 1 → 3 + ceil(2/2) = 4; player
+    // champion 2 with one helper 3 → 2 + ceil(3/2) = 4 — the parent's worked
+    // example, a tie that is still a player win.
+    const resolution = resolveBoardFaceOffs(workedExampleBoard());
+    const faceOff = resolution.faceOffs.find((candidate) => candidate.slotIndex === 2)!;
+    expect(faceOff.slotIndex).toBe(2);
+    expect(faceOff.playerTotal).toBe(4);
+    expect(faceOff.adversaryTotal).toBe(4);
+    expect(faceOff.tie).toBe(true);
+    expect(faceOff.winner).toBe('player');
+    expect(faceOff.loser).toBe('adversary');
+    expect(faceOff.playerVp).toBe(0);
+    // The record exposes every helper's id, slot and base strength (AC5).
+    expect(faceOff.playerSupport).toEqual({
+      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 3 }],
+      helperIds: ['p1'],
+      totalStrength: 3,
+      bonus: 2, // ceil(3/2)
+    });
+    expect(faceOff.adversarySupport).toEqual({
+      helpers: [
+        { cardId: 'a1', slotIndex: 1, strength: 1 },
+        { cardId: 'a3', slotIndex: 3, strength: 1 },
+      ],
+      helperIds: ['a1', 'a3'],
+      totalStrength: 2,
+      bonus: 1, // ceil(2/2), not per-helper
+    });
+  });
+
+  it('rounds the sum up once, never per helper (A4/AC9)', () => {
+    // Two strength-1 helpers sum to 2 → +1 (per-helper ceil would give +2).
+    // Deaths decrease across the player side so the +1 chronological bonus
+    // does not stack in.
+    const resolution = resolveBoardFaceOffs(board([
+      boardCard('p1', 'player', 1, 1, 1300),
+      boardCard('p2', 'player', 2, 3, 1250),
+      boardCard('p3', 'player', 3, 1, 1200),
+      boardCard('a2', 'adversary', 2, 2, 1250),
+    ]));
+    const faceOff = resolution.faceOffs.find((candidate) => candidate.slotIndex === 2)!;
+    expect(faceOff.playerSupport.totalStrength).toBe(2);
+    expect(faceOff.playerSupport.bonus).toBe(1);
+    expect(faceOff.playerBonus).toBe(0);
+    expect(faceOff.playerTotal).toBe(3 + 1);
+    expect(faceOff.winner).toBe('player');
+  });
+
+  it('stacks with the +1 chronological bonus — support is additive (A2/AC9)', () => {
+    const resolution = resolveBoardFaceOffs(board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('p1', 'player', 1, 3, 1200),
+      boardCard('p2', 'player', 2, 2, 1300),
+      boardCard('a1', 'adversary', 1, 2, 1500),
+    ]));
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.slotIndex).toBe(1);
+    // 3 (base) + 1 (chronological) + ceil((2+2)/2) (support) = 6.
+    expect(faceOff.playerBonus).toBe(1);
+    expect(faceOff.playerSupport.bonus).toBe(2);
+    expect(faceOff.playerTotal).toBe(6);
+    // The adversary has no neighbours: no support, no bonus.
+    expect(faceOff.adversaryBonus).toBe(0);
+    expect(faceOff.adversarySupport.bonus).toBe(0);
+    expect(faceOff.adversaryTotal).toBe(2);
+    expect(faceOff.winner).toBe('player');
+  });
+
+  it('applies the same arithmetic symmetrically to the adversary (AC9)', () => {
+    // Mirror of the stacking case: the adversary champion carries the bonuses
+    // and wins, scoring the player's base strength.
+    const resolution = resolveBoardFaceOffs(board([
+      boardCard('a0', 'adversary', 0, 2, 1100),
+      boardCard('a1', 'adversary', 1, 3, 1200),
+      boardCard('a2', 'adversary', 2, 2, 1300),
+      boardCard('p1', 'player', 1, 2, 1500),
+    ]));
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.winner).toBe('adversary');
+    expect(faceOff.adversaryTotal).toBe(6);
+    expect(faceOff.playerTotal).toBe(2);
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
+    expect(faceOff.adversarySupport.helperIds).toEqual(['a0', 'a2']);
+  });
+
+  it('immediate path composes the same arithmetic and records the support (A3/AC5)', () => {
+    const resolution = resolveImmediateFaceOffs(workedExampleBoard(), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0];
+    expect(step.playerTotal).toBe(4);
+    expect(step.adversaryTotal).toBe(4);
+    expect(step.tie).toBe(true);
+    expect(step.winner).toBe('player');
+    expect(step.playerVp).toBe(0); // a tie off slot 0 scores no loser-strength VP
+    // The step carries the same per-side support read-out as the end-of-board
+    // pipeline (A3, AC5).
+    expect(step.playerSupport).toEqual({
+      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 3 }],
+      helperIds: ['p1'],
+      totalStrength: 3,
+      bonus: 2,
+    });
+    expect(step.adversarySupport).toEqual({
+      helpers: [
+        { cardId: 'a1', slotIndex: 1, strength: 1 },
+        { cardId: 'a3', slotIndex: 3, strength: 1 },
+      ],
+      helperIds: ['a1', 'a3'],
+      totalStrength: 2,
+      bonus: 1,
+    });
+  });
+
+  it('fill-triggered path inherits the support via composition (A3)', () => {
+    const fill = resolveFillTriggeredBoard(workedExampleBoard());
+    const slot2 = fill.slots[2];
+    expect(slot2.contested).toBe(true);
+    expect(slot2.playerTotal).toBe(4);
+    expect(slot2.adversaryTotal).toBe(4);
+    expect(slot2.tie).toBe(true);
+    expect(slot2.playerVp).toBe(0);
+    // The composed contested resolution carries the same support data.
+    const direct = resolveBoardFaceOffs(workedExampleBoard());
+    const directSlot2 = direct.faceOffs.find((candidate) => candidate.slotIndex === 2)!;
+    expect(slot2.playerTotal).toBe(directSlot2.playerTotal);
+    expect(slot2.adversaryTotal).toBe(directSlot2.adversaryTotal);
+    expect(slot2.playerTotal).toBe(4);
+    expect(slot2.adversaryTotal).toBe(4);
+  });
+
+  it('is deterministic through both paths (AC9)', () => {
+    const fixture = workedExampleBoard();
+    expect(resolveBoardFaceOffs(fixture)).toEqual(resolveBoardFaceOffs(fixture));
+    const placement = { side: 'player', slotIndex: 2 } as const;
+    expect(resolveImmediateFaceOffs(fixture, placement)).toEqual(
+      resolveImmediateFaceOffs(fixture, placement),
+    );
+    expect(resolveFillTriggeredBoard(fixture)).toEqual(resolveFillTriggeredBoard(fixture));
+  });
+});
+
 // ── Board-full predicate ───────────────────────────────────
 
 describe('TheRisingRules — confirmed board fullness', () => {
@@ -1174,18 +1345,27 @@ describe('TheRisingRules — confirmed board fullness', () => {
 // ── AC3: end-of-board face-off resolution ──────────────────
 
 describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
-  it('resolves win/loss per slot by total strength (bonus-less fixture)', () => {
+  it('resolves win/loss per slot by total strength (support-inclusive fixture)', () => {
     const full = bonuslessFullBoard();
     const resolution = resolveBoardFaceOffs(full);
     expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
     for (const faceOff of resolution.faceOffs) {
-      // Player 2 vs adversary 3 everywhere → adversary wins every slot.
-      expect(faceOff.playerTotal).toBe(2);
-      expect(faceOff.adversaryTotal).toBe(3);
+      // Player 2 vs adversary 3 everywhere → adversary wins every slot. The
+      // totals carry the support bonus (ceil of the adjacent same-side
+      // strengths / 2): ends +1, middles +2 for the player; ends +2, middles
+      // +3 for the adversary.
+      expect(faceOff.playerSupport.bonus).toBe(
+        faceOff.slotIndex === 0 || faceOff.slotIndex === BOARD_SLOT_COUNT - 1 ? 1 : 2,
+      );
+      expect(faceOff.adversarySupport.bonus).toBe(
+        faceOff.slotIndex === 0 || faceOff.slotIndex === BOARD_SLOT_COUNT - 1 ? 2 : 3,
+      );
+      expect(faceOff.playerTotal).toBe(2 + faceOff.playerSupport.bonus);
+      expect(faceOff.adversaryTotal).toBe(3 + faceOff.adversarySupport.bonus);
       expect(faceOff.winner).toBe('adversary');
       expect(faceOff.loser).toBe('player');
       expect(faceOff.playerVp).toBe(0);
-      // Winner (adversary) scores the loser's strength: 2.
+      // Winner (adversary) scores the loser's base strength: 2.
       expect(faceOff.adversaryVp).toBe(2 * 1);
     }
     expect(resolution.removedCardIds).toHaveLength(BOARD_SLOT_COUNT);
@@ -1245,7 +1425,9 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
   it('the chronological +1 bonus contributes to face-off totals', () => {
     // Player cards placed chronologically at 5–3–1 → the middle card (1) is
     // in order with both neighbours and scores +1; adversary placed
-    // non-chronologically gets no bonus. Slot 1: player 3+1=4 vs adversary 3.
+    // non-chronologically gets no bonus. Both sides' middle champions also
+    // draw support from those two neighbours: player ceil((5+1)/2) = 3,
+    // adversary ceil((5+1)/2) = 3. Slot 1: player 3+1+3=7 vs adversary 6.
     const state = board([
       boardCard('p0', 'player', 0, 5, 1100),
       boardCard('p1', 'player', 1, 3, 1200),
@@ -1258,8 +1440,8 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
     expect(evaluateChronologicalBonus(state, 'adversary', 1)).toBe(0);
     const resolution = resolveBoardFaceOffs(state);
     const middle = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 1);
-    expect(middle?.playerTotal).toBe(4);
-    expect(middle?.adversaryTotal).toBe(3);
+    expect(middle?.playerTotal).toBe(7); // 3 + 1 (chronological) + 3 (support)
+    expect(middle?.adversaryTotal).toBe(6); // 3 + 0 + 3 (support)
     expect(middle?.winner).toBe('player');
   });
 });
@@ -1407,19 +1589,19 @@ describe('TheRisingRules — fill-triggered resolution: unopposed auto-win (AC3)
 
   it('composes contested wins with unopposed auto-wins on a mixed board', () => {
     const resolution = resolveFillTriggeredBoard(mixedSideFullBoard());
-    // Contested slot 1: p1 (3, +1 chronological bonus) beats a1 (2) → the
-    // player scores the loser's strength (2). Contested slot 3: p3 (3) ties
-    // a3 (3) → a tie is a player win with no VP.
+    // Contested slot 1: p1 (3, +1 chronological bonus and +2 support from its
+    // two neighbours = 6) beats a1 (2) → the player scores the loser's
+    // strength (2). Contested slot 3: p3 (3, +2 support = 5) beats a3 (3).
     const outcome = resolution.slots;
     expect(outcome[1]).toMatchObject({
       contested: true, winner: 'player', loser: 'adversary', playerVp: 2,
     });
-    expect(outcome[3]).toMatchObject({ contested: true, winner: 'player', tie: true, playerVp: 0 });
+    expect(outcome[3]).toMatchObject({ contested: true, winner: 'player', tie: false, playerVp: 3 });
     // Unopposed player slots auto-win for their own strength.
     expect(outcome[0].playerVp).toBe(2);
     expect(outcome[2].playerVp).toBe(2);
     expect(outcome[4].playerVp).toBe(1);
-    expect(resolution.playerVpGained).toBe(2 + 2 + 2 + 0 + 1);
+    expect(resolution.playerVpGained).toBe(2 + 2 + 2 + 3 + 1);
     expect(resolution.adversaryVpGained).toBe(0);
     expect(resolution.removedCardIds).toEqual(['a1', 'a3']);
   });
@@ -1454,7 +1636,7 @@ describe('TheRisingRules — fill-triggered resolution: contested slots unchange
     expect(resolution.swept).toEqual(endOfBoard.swept);
   });
 
-  it('applies the +1 chronological bonus to contested totals (base + bonus)', () => {
+  it('applies the +1 chronological bonus and the support bonus to contested totals (base + bonuses)', () => {
     const fixture = board([
       boardCard('p0', 'player', 0, 2, 1100),
       boardCard('p1', 'player', 1, 3, 1200),
@@ -1465,22 +1647,23 @@ describe('TheRisingRules — fill-triggered resolution: contested slots unchange
     ]);
     const slot1 = resolveFillTriggeredBoard(fixture).slots[1]!;
     expect(slot1.contested).toBe(true);
-    expect(slot1.playerTotal).toBe(3 + 1); // base strength + chronological +1
+    expect(slot1.playerTotal).toBe(3 + 1 + 2); // base + chronological +1 + support ceil((2+2)/2)
     expect(slot1.adversaryTotal).toBe(3);
-    expect(slot1.winner).toBe('player'); // 4 > 3
+    expect(slot1.winner).toBe('player'); // 6 > 3
     expect(slot1.loser).toBe('adversary');
     expect(slot1.playerVp).toBe(3); // the loser's strength
     expect(slot1.loserCardId).toBe('a1');
     expect(slot1.winningDeathYear).toBe(1200);
   });
 
-  it('counts a contested tie as a player win with no VP (both totals tied)', () => {
-    // Deaths decrease across the player side so neither side earns +1: raw 2 v 2.
+  it('counts a contested tie as a player win with no VP (both totals tied after support)', () => {
+    // Each champion has exactly one same-side neighbour giving support +1 and
+    // no chronological bonus (deaths decrease): 2 + 1 = 3 v 3 — a tie.
     const fixture = board([
       boardCard('p0', 'player', 0, 2, 1300),
       boardCard('p1', 'player', 1, 2, 1200),
-      boardCard('p2', 'player', 2, 2, 1100),
       boardCard('a0', 'adversary', 0, 2, 1400),
+      boardCard('a1', 'adversary', 1, 2, 1300),
     ]);
     const slot0 = resolveFillTriggeredBoard(fixture).slots[0]!;
     expect(slot0.tie).toBe(true);
@@ -1503,14 +1686,15 @@ describe('TheRisingRules — fill-triggered resolution: contested slots unchange
     ]);
     const resolution = resolveFillTriggeredBoard(fixture);
     const slot0 = resolution.slots[0]!;
-    // p0 (1) vs a0 (3): the adversary wins; deaths 1800 → 1500 decrease so no
-    // +1 bonus inflates either side's total.
+    // p0 (1) vs a0 (3): the adversary wins. Deaths 1800 → 1500 decrease so no
+    // +1 chronological bonus inflates either side's total; a0 still gains
+    // support +1 from its same-side neighbour a1 (ceil(2/2)).
     expect(slot0.contested).toBe(true);
     expect(slot0.playerTotal).toBe(1);
-    expect(slot0.adversaryTotal).toBe(3);
+    expect(slot0.adversaryTotal).toBe(4);
     expect(slot0.winner).toBe('adversary');
     expect(slot0.loser).toBe('player');
-    expect(slot0.adversaryVp).toBe(1); // the loser's strength
+    expect(slot0.adversaryVp).toBe(1); // the loser's base strength
     expect(slot0.loserCardId).toBe('p0');
     expect(resolution.removedCardIds).toEqual(['p0']);
     // Unopposed adversary slots 1–4 auto-win for their own strength.
@@ -1631,10 +1815,11 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     expect(resolution.board.cards.map((card) => card.cardId)).toEqual([]);
   });
 
-  it('applies the +1 chronological bonus to the slot totals', () => {
+  it('applies the +1 chronological bonus and the support bonus to the slot totals', () => {
     // Player at slot 0 has an in-order player neighbour at slot 1, so the
-    // +1 bonus applies; the adversary has no neighbour and no bonus. The
-    // bonus flips a 2-vs-2 tie into a player win.
+    // +1 chronological bonus applies; the same neighbour is also an eligible
+    // supporter (+1 support). The adversary has no neighbour and no bonus.
+    // The bonuses turn the raw 2-vs-2 into a decisive 4-vs-2 player win.
     const fixture = board([
       boardCard('p0', 'player', 0, 2, 1100),
       boardCard('p1', 'player', 1, 2, 1200),
@@ -1642,7 +1827,7 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     ]);
     const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
     const step = resolution.steps[0]!;
-    expect(step.playerTotal).toBe(3); // 2 + 1
+    expect(step.playerTotal).toBe(4); // 2 + 1 (chronological) + 1 (support)
     expect(step.adversaryTotal).toBe(2);
     expect(step.tie).toBe(false);
     expect(step.winner).toBe('player');
@@ -1782,12 +1967,14 @@ describe('TheRisingRules — slot-0 both-card VP and shift (AC3)', () => {
   });
 
   it('a slot-0 tie wins the player its own strength (loser strength is zero on a tie)', () => {
-    // Player 3 at slot 0 with no bonus (neighbour at 1 dies earlier) vs
-    // adversary 3 with no bonus: a genuine tie, a player win.
+    // Both champions are 3 at slot 0 with a strength-3 same-side neighbour
+    // supplying support +2 each (no chronological bonus — each neighbour dies
+    // earlier): 3 + 2 = 5 v 5, a genuine tie and a player win.
     const fixture = board([
       boardCard('p0', 'player', 0, 3, 1100),
       boardCard('a0', 'adversary', 0, 3, 1300),
       boardCard('p1', 'player', 1, 3, 1000), // earlier death: no player bonus
+      boardCard('a1', 'adversary', 1, 3, 1200), // earlier death: no adversary bonus
     ]);
     const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
     const step = resolution.steps[0]!;
@@ -2090,10 +2277,17 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
     expect(contemporary).toBeDefined();
     expect(contemporary?.playerId).toBe(RUAIDRI);
     expect(contemporary?.adversaryId).toBe('strongbow');
-    // Ruaidrí (strength 3) outmatches Strongbow (2) with no chronological
-    // bonus on either side, so the player takes the slot and its VP.
-    expect(contemporary?.winner).toBe('player');
-    expect(contemporary?.playerVp).toBe(shippedAdversary('strongbow').strength);
+    // No chronological bonus on either side, but the support bonus decides:
+    // Ruaidrí (3) is backed by Diarmait (+1 = 4) while Strongbow (2) is backed
+    // by Henry II and Raymond Fitzgerald (support ceil(6/2) = 3 → 5), so the
+    // adversary takes the slot and scores Ruaidrí's base strength.
+    expect(contemporary?.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
+    expect(contemporary?.adversarySupport.helperIds).toEqual(['henry-ii', 'raymond-fitzgerald']);
+    expect(contemporary?.playerTotal).toBe(4);
+    expect(contemporary?.adversaryTotal).toBe(5);
+    expect(contemporary?.winner).toBe('adversary');
+    expect(contemporary?.playerVp).toBe(0);
+    expect(contemporary?.adversaryVp).toBe(shippedSpirit(RUAIDRI).strength);
   });
 
   it('is deterministic and does not mutate the board', () => {
