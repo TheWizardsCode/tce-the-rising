@@ -500,6 +500,34 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     expect(BALANCE_README).toMatch(/material/);
     expect(BALANCE_README).toMatch(/RISE-0MVR5OPTK006V05H/i);
   });
+
+  it('records the committed instantFaceOff validation sweep and its three-way comparison', () => {
+    // The third mechanic's cadence evidence lands with the validation sweep
+    // (RISE-0MVPXOHUW0084KDL): the README must link the committed report and
+    // quote the like-for-like figures a pacing decision needs — turns,
+    // immediate face-offs, timeline shifts, the +1 chronological-bonus
+    // frequency, the end-condition mix and the victory-point split.
+    expect(BALANCE_README).toMatch(/rising-sweep-250-instantFaceOff/);
+    expect(BALANCE_README).toMatch(/RISE-0MVPXOHUW0084KDL/);
+    const instantSweep = sectionOf(
+      BALANCE_README,
+      '`instantFaceOff` — 250-seed validation sweep (RISE-0MVPXOHUW0084KDL)',
+      3,
+    );
+    // Average player turns / immediate face-offs / timeline shifts.
+    expect(instantSweep).toMatch(/60\.43/);
+    expect(instantSweep).toMatch(/11\.84/);
+    expect(instantSweep).toMatch(/2\.28/);
+    // The chronological-bonus frequency and the exercised sacrifice are
+    // recorded rather than guessed.
+    expect(instantSweep).toMatch(/41\.1%/);
+    expect(instantSweep).toMatch(/1127/);
+    // The end-condition mix and the victory-point split are stated, so the
+    // three-way comparison is quoted in the docs, not only generated.
+    expect(instantSweep).toMatch(/last-slot/);
+    expect(instantSweep).toMatch(/deck exhaustion/);
+    expect(instantSweep).toMatch(/12\.31 \/ 8\.48/);
+  });
 });
 
 describe('ordering rejection copy names the constraining card from either side', () => {

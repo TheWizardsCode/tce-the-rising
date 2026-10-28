@@ -37,6 +37,7 @@
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --json
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiveFaceOff --json
+ *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic instantFaceOff --write docs/balance/rising-sweep-250-instantFaceOff
  *
  * The default seed prefix and count match the committed sweep test
  * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
@@ -45,13 +46,17 @@
  *
  * **Mechanic selection (RISE-0MVM8CV06006B3AW).** Without `--mechanic` the
  * sweep measures the build-resolved mechanic ({@link getProgressionMechanic}).
- * Pass `--mechanic latestDeath|progressiveFaceOff` to pin the other one, so
+ * Pass `--mechanic latestDeath|progressiveFaceOff|instantFaceOff` to pin one, so
  * the per-mechanic cadence comparison (end-to-end verification sweep, parent
  * epic AC8) is a like-for-like measurement of one mechanic. Under
- * `progressiveFaceOff` the clock-driven fields are inert by design (the death
- * clock is bypassed), so the report's clock-cadence sections read as zero or
- * empty and the meaningful cadence is `averageImmediateFaceOffs`,
- * `averageTimelineShifts`, `turns` and the `last-slot` end-reason split.
+ * `progressiveFaceOff` / `instantFaceOff` the clock-driven fields are inert by
+ * design (the death clock is bypassed), so the report's clock-cadence sections
+ * read as zero or empty and the meaningful cadence is
+ * `averageImmediateFaceOffs`, `averageTimelineShifts`, the +1
+ * chronological-bonus frequency, `turns` and the `last-slot` end-reason split.
+ * `instantFaceOff` additionally reports the disposal recycling: how many
+ * resolved face-offs were replayed by a winner that had returned from the
+ * bottom of its owner's deck (RISE-0MVPXOHUW0084KDL AC1/AC2).
  *
  * @module risingCadenceReport
  */
@@ -61,7 +66,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../src/TheRisingState';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../src/TheRisingClock';
-import type { ProgressionMechanic } from '../src/TheRisingProgression';
+import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
 import {
   runHeadlessSweep,
   sweepSeeds,
@@ -109,6 +114,10 @@ const TRACEABILITY = [
   ['RISE-0MVLJDVY600636W9', 'Ordered placement for the adversary (state and AI slice)'],
   ['RISE-0MVLJDY46000S9I7', 'Discard interaction, layout and AI discard policy (UI slice)'],
   ['RISE-0MVLJDZ3H008G5VY', 'Dead-end elimination sweep and balance (this report: pass replaced by discard, zero masked stalls)'],
+  ['RISE-0MVPXOACP002W94Z', 'Acceptance tests: instant face-off disposal and zones'],
+  ['RISE-0MVPXOD4E009V20N', 'Turn-controller wiring for instantFaceOff (disposal presentation)'],
+  ['RISE-0MVPXOELJ0039KAL', 'Adversary strategic-sacrifice objective'],
+  ['RISE-0MVPXOHUW0084KDL', 'Validation sweep: re-entry, sacrifice and 250-seed instantFaceOff cadence (this report)'],
 ] as const;
 
 interface ReportOptions {
@@ -118,6 +127,13 @@ interface ReportOptions {
   readonly json: boolean;
   /** The mechanic to sweep, or `null` to measure the build-resolved one. */
   readonly mechanic: ProgressionMechanic | null;
+  /**
+   * Whether to sweep the other two mechanics on the same batch so the report
+   * records the like-for-like per-mechanic comparison (RISE-0MVPXOHUW0084KDL
+   * AC2). The shipped mechanics' committed reports are never modified; their
+   * comparison columns are measured fresh on this run's tree.
+   */
+  readonly compare: boolean;
 }
 
 /** Percentile (`p` in `[0, 1]`) of an ascending-sorted sample. */
@@ -149,6 +165,7 @@ function parseArgs(argv: readonly string[]): ReportOptions {
   let writeDir: string | null = null;
   let json = false;
   let mechanic: ProgressionMechanic | null = null;
+  let compare = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -166,18 +183,20 @@ function parseArgs(argv: readonly string[]): ReportOptions {
       index += 1;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--compare') {
+      compare = true;
     } else if (arg === '--mechanic') {
       const value = argv[index + 1] ?? '';
-      if (value !== 'latestDeath' && value !== 'progressiveFaceOff') {
+      if (value !== 'latestDeath' && value !== 'progressiveFaceOff' && value !== 'instantFaceOff') {
         throw new Error(
-          `--mechanic expects latestDeath | progressiveFaceOff, got "${value}"`,
+          `--mechanic expects latestDeath | progressiveFaceOff | instantFaceOff, got "${value}"`,
         );
       }
       mechanic = value;
       index += 1;
     }
   }
-  return { seeds, seedPrefix, writeDir, json, mechanic };
+  return { seeds, seedPrefix, writeDir, json, mechanic, compare };
 }
 
 /** The base commit the measurement ran against (best effort, `-dirty` when the tree is dirty). */
@@ -191,8 +210,63 @@ function baseCommit(): string {
   }
 }
 
+/** The like-for-like cadence figures of one mechanic's swept batch (AC2). */
+interface MechanicCadenceFigures {
+  readonly mechanic: ProgressionMechanic;
+  readonly averagePlayerTurns: number;
+  readonly averageImmediateFaceOffs: number;
+  readonly averageTimelineShifts: number;
+  readonly endSplit: Readonly<{ lastSlot: number; deckExhausted: number; clockCap: number }>;
+  readonly winRate: number;
+  readonly averagePlayerVp: number;
+  readonly averageAdversaryVp: number;
+  /** The +1 chronological-bonus face-off share. */
+  readonly bonusRate: number;
+  /** `instantFaceOff` winners replayed after returning from the deck bottom. */
+  readonly replayedWinners: number;
+  /** Deliberate adversary sacrifices chosen. */
+  readonly sacrifices: number;
+}
+
+/** Extract the comparison figures of a swept batch. */
+function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
+  const turns = sweep.summaries.reduce((total, summary) => total + summary.turns, 0);
+  return {
+    mechanic: (sweep.cadence.mechanic === 'mixed' || sweep.cadence.mechanic === 'none'
+      ? 'latestDeath'
+      : sweep.cadence.mechanic) as ProgressionMechanic,
+    averagePlayerTurns:
+      sweep.summaries.length === 0 ? 0 : Math.round((turns / sweep.summaries.length) * 100) / 100,
+    averageImmediateFaceOffs: sweep.cadence.averageImmediateFaceOffs,
+    averageTimelineShifts: sweep.cadence.averageTimelineShifts,
+    endSplit: {
+      lastSlot: sweep.cadence.lastSlotMatches,
+      deckExhausted: sweep.cadence.deckExhaustedMatches,
+      clockCap: sweep.cadence.clockCapMatches,
+    },
+    winRate:
+      sweep.matches === 0 ? 0 : Math.round((sweep.victoryPoints.playerWins / sweep.matches) * 10000) / 10000,
+    averagePlayerVp: sweep.victoryPoints.playerAverage,
+    averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
+    bonusRate: sweep.cadence.chronologicalBonus.bonusRate,
+    replayedWinners: sweep.summaries.reduce(
+      (total, summary) => total + summary.winnerReentries.length,
+      0,
+    ),
+    sacrifices: sweep.summaries.reduce(
+      (total, summary) =>
+        total + summary.adversaryPlacements.filter((placement) => placement.sacrifice).length,
+      0,
+    ),
+  };
+}
+
 /** Build the machine-readable cadence payload for a sweep. */
-function buildReport(sweep: HeadlessSweepSummary, options: ReportOptions) {
+function buildReport(
+  sweep: HeadlessSweepSummary,
+  options: ReportOptions,
+  companionSweeps: readonly HeadlessSweepSummary[],
+) {
   const summaries = sweep.summaries;
   const cadence = sweep.cadence;
   const steps = summaries
@@ -305,6 +379,43 @@ function buildReport(sweep: HeadlessSweepSummary, options: ReportOptions) {
       averagePlayerVp: sweep.victoryPoints.playerAverage,
       averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
     },
+    /**
+     * The +1 chronological-bonus frequency across the batch's resolved
+     * face-offs (RISE-0MVPXOHUW0084KDL AC2). The parent epic's risk register
+     * flagged that the disposal board could starve the bonus, so the report
+     * records how often it fires rather than assuming reachability.
+     */
+    chronologicalBonus: cadence.chronologicalBonus,
+    /**
+     * The `instantFaceOff` disposal records (zero under the shipped
+     * mechanics): how many face-off winners were returned to the bottom of
+     * their owner's deck and later drawn again and replayed
+     * ({@link HeadlessMatchSummary.winnerReentries}), and how many deliberate
+     * adversary sacrifices were chosen (parent AC7/AC8).
+     */
+    disposal: {
+      replayedWinners: summaries.reduce(
+        (total, summary) => total + summary.winnerReentries.length,
+        0,
+      ),
+      replayedWinnerSeeds: summaries.filter((summary) => summary.winnerReentries.length > 0)
+        .length,
+      sacrifices: summaries.reduce(
+        (total, summary) =>
+          total + summary.adversaryPlacements.filter((placement) => placement.sacrifice).length,
+        0,
+      ),
+      sacrificeSeeds: summaries.filter((summary) =>
+        summary.adversaryPlacements.some((placement) => placement.sacrifice),
+      ).length,
+    },
+    /**
+     * The like-for-like figures of all three mechanics on the same seeded batch
+     * (RISE-0MVPXOHUW0084KDL AC2), measured in this run when `--compare` was
+     * given. The current sweep's column is first; the shipped mechanics'
+     * committed reports are never regenerated by this run.
+     */
+    comparison: [figuresOf(sweep), ...companionSweeps.map(figuresOf)],
     deadEnds: {
       maskedStallMatches: sweep.maskedStallSeeds.length,
       maskedStallSeeds: sweep.maskedStallSeeds,
@@ -324,6 +435,12 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
   const list = (entries: Array<[number, number]>) =>
     entries.map(([value, count]) => `${value}×${count}`).join(', ') || '—';
+  const mechanicDescription =
+    report.mechanic === 'latestDeath'
+      ? 'the confirmed death-date clock loops the board cadence'
+      : report.mechanic === 'instantFaceOff'
+        ? 'the death-date clock is bypassed, the clock cadence fields below read zero/empty by design, and every resolved card leaves the board (loser to its owner\'s face-up discard pile, winner to the bottom of its owner\'s draw deck)'
+        : 'the death-date clock is bypassed, so the clock cadence fields below read zero/empty by design';
 
   return [
     '# Confirmed-clock cadence report',
@@ -344,7 +461,7 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
     `- Deck: the shipped 66-spirit roster (\`src/data/adversaries.json\`)`,
-    `- Mechanic: **${report.mechanic}** (${report.mechanic === 'progressiveFaceOff' ? 'the death-date clock is bypassed, so the clock cadence fields below read zero/empty by design' : 'the confirmed death-date clock loops the board cadence'})`,
+    `- Mechanic: **${report.mechanic}** (${mechanicDescription})`,
     '',
     '## Headline cadence',
     '',
@@ -356,6 +473,12 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `| Single-board matches | ${report.boards.singleBoardMatches} (${pct(report.boards.singleBoardRate)}) |`,
     `| Ends at 1916 clock cap | ${cadence.clockCapMatches} (${pct(cadence.matches === 0 ? 0 : cadence.clockCapMatches / cadence.matches)}) |`,
     `| Ends by deck exhaustion | ${cadence.deckExhaustedMatches} (${pct(cadence.matches === 0 ? 0 : cadence.deckExhaustedMatches / cadence.matches)}) |`,
+    `| Ends on the \`last-slot\` rule | ${cadence.lastSlotMatches} (${pct(cadence.matches === 0 ? 0 : cadence.lastSlotMatches / cadence.matches)}) |`,
+    `| Average immediate face-offs per match | ${cadence.averageImmediateFaceOffs} |`,
+    `| Average timeline shifts per match | ${cadence.averageTimelineShifts} |`,
+    `| Face-offs firing the +1 chronological bonus | ${report.chronologicalBonus.bonusFaceOffs} of ${report.chronologicalBonus.faceOffs} (${pct(report.chronologicalBonus.bonusRate)}) |`,
+    `| Average chronological bonuses per face-off | ${report.chronologicalBonus.averageBonuses} |`,
+    `| Winners replayed from the deck bottom | ${report.disposal.replayedWinners} (${report.disposal.replayedWinnerSeeds} seeds) |`,
     `| Matches overshooting 1916 (stored clock) | ${cadence.overshootMatches} (${pct(cadence.overshootRate)}) |`,
     `| Matches overshooting 1916 (raw winning year) | ${cadence.rawOvershootMatches} (${pct(cadence.rawOvershootRate)}) |`,
     `| Average per-board clock step | ${cadence.averageClockStep} years |`,
@@ -410,6 +533,9 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
     `- Average match length: ${report.turns.average} player turns (p50 ${report.turns.p50}, p90 ${report.turns.p90}, max ${report.turns.max})`,
     '',
+    '## Per-mechanic comparison (same 250 committed seeds)',
+    '',
+    ...renderComparisonSections(report, pct),
     '## Dead-ends masked by the old `pass` path',
     '',
     'A **masked stall** was a turn on which a side had **no legal action** — no legal',
@@ -443,13 +569,115 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   ].join('\n');
 }
 
+/**
+ * Render the per-mechanic comparison section (RISE-0MVPXOHUW0084KDL AC2).
+ *
+ * The columns are every mechanic swept **in this run** over the same seeded
+ * batch: the report's own mechanic plus, when `--compare` was given, the other
+ * two. The shipped mechanics' committed reports are never regenerated — the
+ * comparison is measured fresh so the figures are like-for-like on one tree.
+ */
+function renderComparisonSections(
+  report: ReturnType<typeof buildReport>,
+  pct: (value: number) => string,
+): string[] {
+  const comparison: readonly MechanicCadenceFigures[] = report.comparison;
+  const mechanics = comparison.map((fig) => fig.mechanic as string);
+  const row = (label: string, values: readonly string[]) =>
+    `| ${label} | ${values.join(' | ')} |`;
+  const values = (metric: (fig: MechanicCadenceFigures) => string): string[] =>
+    comparison.map(metric);
+  const lines = [
+    comparison.length > 1
+      ? 'All three progression mechanics, swept in this run over the **same** seeded batch.'
+      : 'Only the report\'s own mechanic was swept on this run (pass `--compare` to measure the other two).',
+    '',
+    `| Metric | ${mechanics.join(' | ')} |`,
+    `| --- | ${mechanics.map(() => '---').join(' | ')} |`,
+    row('Average player turns per match', values((fig) => fig.averagePlayerTurns.toFixed(2))),
+    row(
+      'Average immediate face-offs per match',
+      values((fig) => fig.averageImmediateFaceOffs.toFixed(2)),
+    ),
+    row(
+      'Average timeline shifts per match',
+      values((fig) => fig.averageTimelineShifts.toFixed(2)),
+    ),
+    row('Chronological-bonus face-off share', values((fig) => pct(fig.bonusRate))),
+    row('Ends on the `last-slot` rule', values((fig) => String(fig.endSplit.lastSlot))),
+    row('Ends by deck exhaustion', values((fig) => String(fig.endSplit.deckExhausted))),
+    row('Ends at the 1916 clock cap', values((fig) => String(fig.endSplit.clockCap))),
+    row('Player win rate (ties count as wins)', values((fig) => pct(fig.winRate))),
+    row(
+      'Average victory points: player / adversary',
+      values((fig) => `${fig.averagePlayerVp} / ${fig.averageAdversaryVp}`),
+    ),
+    row('Winners replayed from the deck bottom', values((fig) => String(fig.replayedWinners))),
+    row('Deliberate adversary sacrifices', values((fig) => String(fig.sacrifices))),
+    '',
+    'Each column is one progression mechanic played over the **same** committed',
+    '250-seed batch (`rising-sweep-0` … `rising-sweep-249`). The two shipped',
+    'mechanics keep their winners on the board, so neither recycles a winner from',
+    'the deck bottom and neither values a deliberate loss.',
+    '',
+  ];
+  if (report.mechanic === 'instantFaceOff') {
+    const reclaimRate =
+      report.cadence.chronologicalBonus.faceOffs === 0
+        ? 0
+        : report.disposal.replayedWinners / report.cadence.chronologicalBonus.faceOffs;
+    lines.push(
+      '## Disposal recycling and the deliberate sacrifice',
+      '',
+      'Under `instantFaceOff` every resolved card leaves the board: the loser to',
+      "its owner's face-up discard pile (never reshuffled) and the winner to the",
+      "**bottom** of its owner's draw deck (drawn last), so a winner *can* return",
+      'and be replayed. The sweep records both sides of that rule:',
+      '',
+      `- Face-off winners replayed after returning from the deck bottom: **${report.disposal.replayedWinners}** (${pct(reclaimRate)} of resolved face-offs; ${report.disposal.replayedWinnerSeeds} of ${report.seeds} seeds)`,
+      `- Deliberate adversary sacrifices chosen (a losing, coexisting contest whose removal is worth more than the card given up): **${report.disposal.sacrifices}** across ${report.disposal.sacrificeSeeds} of ${report.seeds} seeds`,
+      '',
+      '**Finding — re-entry is effectively invisible on the shipped 66-card roster.**',
+      'A winner appended to the **bottom** of a deck sits under every un-drawn card,',
+      'and a full-roster match ends before the deck is exhausted, so no committed',
+      'seed of the 250-seed batch replays a returned winner. This is not a stall or',
+      'a dead-end (every match terminates via the last-slot rule), and the mechanism',
+      'itself is proven end to end by the **shallow-deck seeded fixture** in',
+      '`tests/the-rising/the-rising-match.test.ts` (the winner returns within the',
+      'match and is replayed). **Producer question:** if the deck-bottom recycling is',
+      'meant to be a *felt* mechanic, the current draw-last position makes it',
+      'near-unobservable on the shipped roster; no rule was tuned here.',
+      '',
+      '**Finding — the disposal favours the player materially.** The disposal board is',
+      `sparser, and the +1 chronological bonus still fires on ${pct(report.chronologicalBonus.bonusRate)} of face-offs (so it is not unreachable),`,
+      `but the player win rate (${pct(report.outcomes.winRate)}, ties counted as wins) matches the legacy`,
+      "`latestDeath` figure and is materially above the shipped winner-stays",
+      `\`progressiveFaceOff\` one, while the victory-point totals (player ${report.outcomes.averagePlayerVp} vs`,
+      `adversary ${report.outcomes.averageAdversaryVp}) are the widest of the three. **Producer question:** acceptable`,
+      'pacing, or a tuning follow-up once the mechanic is a ship candidate? No rule',
+      'was tuned here.',
+      '',
+    );
+  }
+  return lines;
+}
+
 function main(): void {
   const options = parseArgs(process.argv.slice(2));
+  const seeds = sweepSeeds(options.seeds, options.seedPrefix);
   const sweep = runHeadlessSweep(
-    sweepSeeds(options.seeds, options.seedPrefix),
+    seeds,
     options.mechanic === null ? {} : { mechanic: options.mechanic },
   );
-  const report = buildReport(sweep, options);
+  // `--compare` sweeps the other mechanics on the same batch so the report
+  // carries the like-for-like per-mechanic comparison (AC2). The shipped
+  // mechanics' committed reports are never regenerated.
+  const companionSweeps = options.compare
+    ? [...PROGRESSION_MECHANICS]
+        .filter((mechanic) => mechanic !== sweep.cadence.mechanic)
+        .map((mechanic) => runHeadlessSweep(seeds, { mechanic }))
+    : [];
+  const report = buildReport(sweep, options, companionSweeps);
 
   if (options.writeDir !== null) {
     mkdirSync(options.writeDir, { recursive: true });

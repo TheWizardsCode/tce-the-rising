@@ -20,7 +20,11 @@ Each sweep is one progression mechanic. Pass `--mechanic` to pin it
 ```bash
 npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --write docs/balance/rising-sweep-250-latestDeath
 npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiveFaceOff --write docs/balance/rising-sweep-250-progressiveFaceOff
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic instantFaceOff --write docs/balance/rising-sweep-250-instantFaceOff
 ```
+
+Add `--compare` to sweep all three mechanics on the same batch and record the
+like-for-like per-mechanic comparison table in one report.
 
 ## Clock cadence and the confirmed loop
 
@@ -91,11 +95,76 @@ JSON twin (`confirmed-clock-cadence.md` / `.json`).
 The third build-time mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
 the immediate cadence and the `progressiveFaceOff` end condition, so its cadence
 is read the same way — turns to end, the `last-slot` end-reason split, immediate
-face-offs and timeline shifts — with its disposal rule (every resolved card
-leaves the board: the loser to its owner's discard pile, the winner to the
-bottom of its owner's draw deck) recorded separately. Its committed 250-seed
-sweep lands with the validation-sweep child RISE-0MVPXOHUW0084KDL; until then
-no `instantFaceOff` figures are quoted here rather than guessed.
+face-offs, timeline shifts and the +1 chronological-bonus frequency — with its
+disposal rule (every resolved card leaves the board: the loser to its owner's
+discard pile, the winner to the bottom of its owner's draw deck) recorded
+separately, alongside the adversary's deliberate sacrifices.
+
+### `instantFaceOff` — 250-seed validation sweep (RISE-0MVPXOHUW0084KDL)
+
+- [`rising-sweep-250-instantFaceOff/`](./rising-sweep-250-instantFaceOff/confirmed-clock-cadence.md)
+  — the validation sweep: the same committed 250-seed batch under
+  `instantFaceOff`, every match terminating by the `last-slot` rule with no
+  deadlock, illegal transition or masked stall, and the same table measuring all
+  **three** mechanics in one run (`--compare`) for the like-for-like pacing
+  decision.
+
+Reproduce it with:
+
+```bash
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic instantFaceOff \
+  --compare --write docs/balance/rising-sweep-250-instantFaceOff
+```
+
+The report names its base commit as `daab826-dirty`: it was generated on the
+validation-sweep tree with that slice's test, script and documentation changes
+in progress. Those changes touch no rule, so the figures are exactly what the
+committed tree plays.
+
+| Metric (same 250 seeds) | `latestDeath` | `progressiveFaceOff` | `instantFaceOff` |
+| --- | --- | --- | --- |
+| Average player turns per match | 147.10 | 35.86 | 60.43 |
+| Average immediate face-offs per match | 0.00 | 8.24 | 11.84 |
+| Average timeline shifts per match | 0.00 | 1.03 | 2.28 |
+| Chronological-bonus face-off share | 100.0% | 64.4% | 41.1% |
+| Ends on the `last-slot` rule | 0 | 249 | 250 |
+| Ends by deck exhaustion | 146 | 1 | 0 |
+| Ends at the 1916 clock cap | 104 | 0 | 0 |
+| Player win rate (ties count as wins) | 68.4% | 50.0% | 68.4% |
+| Average victory points: player / adversary | 9.36 / 7.35 | 7.61 / 7.65 | 12.31 / 8.48 |
+| Winners replayed from the deck bottom | 0 | 0 | 0 |
+| Deliberate adversary sacrifices | 0 | 0 | 1127 |
+
+**Observed pacing.** The disposal version sits between the two shipped
+mechanics: it lasts ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
+turns) because every resolved slot empties and must be refought, which also
+raises its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
+timeline shifts per match). Its end mix is the most uniform of the three — every
+match ends on the `last-slot` condition — and the +1 chronological bonus stays
+reachable (41.1% of face-offs) despite the sparser board, so the parent epic's
+"unreachable bonus" risk did not materialise.
+
+**Two producer questions, recorded not tuned:**
+
+1. **Winner recycling is effectively invisible on the shipped 66-card roster.**
+   A winner is appended to the *bottom* of its owner's deck (drawn last), and a
+   full-roster match ends before the deck is exhausted, so **none** of the 250
+   committed seeds replays a returned winner. The mechanism is proven end to end
+   by the shallow-deck seeded fixture in
+   `tests/the-rising/the-rising-match.test.ts` (a winner returns within the match
+   and is replayed), and it is not a stall — but if the recycling is meant to be
+   a *felt* mechanic, its draw-last position makes it near-unobservable.
+2. **The disposal favours the player.** The player win rate (68.4%, ties counted
+   as wins) matches `latestDeath` and is materially above `progressiveFaceOff`
+   (50.0%), and the victory-point totals (12.31 / 8.48) are the widest of the
+   three mechanics. Whether that is acceptable pacing, or wants a tuning
+   follow-up, is a producer decision.
+
+The adversary's strategic sacrifice is **exercised**, not dormant: 1,127
+deliberate sacrifices across 227 of the 250 seeds, each a losing, coexisting
+contest the policy chose because the removal was worth more than the card given
+up — and zero such placements under the two shipped mechanics, whose policies
+have no sacrifice objective.
 
 ## Supporting-actors bonus — pre-support baseline and post-support re-measurement
 

@@ -67,6 +67,7 @@ import {
   stateBoardToLoopBoard,
   type BoardFaceOffResolution,
   type BoardSide,
+  type CardDisposal,
   type LoopBoard,
   type ImmediateFaceOffStep,
   type SlotFaceOff,
@@ -244,6 +245,38 @@ export interface HarnessFaceOffRecord {
   readonly ownStrengthVp: number;
   /** Whether the slot-0 both-card scoring rule applied. */
   readonly bothCardVp: boolean;
+  /**
+   * The per-card disposal destinations the step recorded (`instantFaceOff`):
+   * the loser to its owner's face-up discard pile and the winner to the bottom
+   * of its owner's draw deck. Empty under the two shipped mechanics, which keep
+   * the winner on the board (RISE-0MVPXOHUW0084KDL AC1).
+   */
+  readonly disposals: readonly CardDisposal[];
+}
+
+/**
+ * One `instantFaceOff` face-off winner that left the board for the **bottom of
+ * its owner's draw deck** and was later drawn again and replayed into another
+ * contested slot (RISE-0MVPXOHUW0084KDL AC1).
+ *
+ * The record is derived from the production disposal records
+ * ({@link ImmediateFaceOffStep.disposals}): a step that disposed its winning
+ * card to `deck` registers it, and the next step that fights the same card on
+ * the same side is its replay. Because the disposal moves the card off the
+ * board and the only route back to the board is a draw from that deck, a replay
+ * *is* the "drawn again from the bottom of the deck" evidence the sweep needs
+ * — no rule is re-derived here. Empty under the shipped mechanics, which leave
+ * the winner on the board and dispose nothing.
+ */
+export interface WinnerReentryRecord {
+  /** The side that owns the card (the side whose deck it returned to). */
+  readonly side: BoardSide;
+  /** The card that won and later returned. */
+  readonly cardId: string;
+  /** Index into {@link HeadlessMatchSummary.faceOffs} of the battle the card won. */
+  readonly wonAt: number;
+  /** Index into {@link HeadlessMatchSummary.faceOffs} of the battle it was replayed into. */
+  readonly replayedAt: number;
 }
 
 /** A complete, inspectable summary of one headless match. */
@@ -275,6 +308,12 @@ export interface HeadlessMatchSummary {
    * match the adversary never placed in.
    */
   readonly adversaryPlacements: readonly AdversaryPlacementRecord[];
+  /**
+   * Every `instantFaceOff` winner that was disposed to the bottom of its
+   * owner's draw deck and later drawn again and replayed in another face-off
+   * (RISE-0MVPXOHUW0084KDL AC1). Empty under the shipped mechanics.
+   */
+  readonly winnerReentries: readonly WinnerReentryRecord[];
   /**
    * Every contested slot resolved during the match, in resolution order, with
    * each side's support read-out (helper card ids, base strengths and the
@@ -665,6 +704,9 @@ function recordEndOfBoardFaceOff(battle: SlotFaceOff): HarnessFaceOffRecord {
     removedCardIds: [battle.loserCardId],
     ownStrengthVp: 0,
     bothCardVp: false,
+    // The end-of-board path never disposes to a zone (only `instantFaceOff`'s
+    // immediate path does), so this is always empty.
+    disposals: [],
   };
 }
 
@@ -691,6 +733,7 @@ function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecor
     removedCardIds: step.removedCardIds,
     ownStrengthVp: step.ownStrengthVp,
     bothCardVp: step.bothCardVp,
+    disposals: step.disposals,
   };
 }
 
@@ -1059,6 +1102,9 @@ function runLatestDeathMatch(
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
+    // The end-of-board cadence keeps its winner on the board and disposes
+    // nothing, so no card can return from a deck bottom here.
+    winnerReentries: [],
     faceOffs,
     discards: {
       player: state.playerDiscard.length,
@@ -1123,7 +1169,8 @@ function checkProgressiveEnd(state: RisingState): {
 }
 
 /**
- * Play one complete `progressiveFaceOff` headless match for `seed`.
+ * Play one complete `progressiveFaceOff` / `instantFaceOff` headless match
+ * for `seed`.
  *
  * The loop mirrors `TheRisingTurnController`'s conveyor cadence: one player
  * action (draw / place / discard) followed by one adversary round. A placement
@@ -1132,8 +1179,12 @@ function checkProgressiveEnd(state: RisingState): {
  * end condition is evaluated after every action. The death-date clock, the
  * grace turn, the end-of-board resolution and the sweep are never entered — the
  * clock stays on its start year and `boardsResolved` / `clockSteps` stay empty,
- * which is exactly what makes the two mechanics comparable on turn count and
- * face-off/shift cadence instead of on clock pacing.
+ * which is exactly what makes the two immediate mechanics comparable on turn
+ * count and face-off/shift cadence instead of on clock pacing. Under
+ * `instantFaceOff` every resolved card also leaves the board (winner to the
+ * bottom of its owner's deck, loser to its owner's discard pile), so the
+ * {@link HeadlessMatchSummary.winnerReentries} record is populated when a
+ * winner is drawn again and replayed (RISE-0MVPXOHUW0084KDL AC1).
  */
 function runProgressiveMatch(
   seed: Seed,
@@ -1152,6 +1203,14 @@ function runProgressiveMatch(
   const maskedStalls: MaskedStallRecord[] = [];
   const adversaryPlacements: AdversaryPlacementRecord[] = [];
   const faceOffs: HarnessFaceOffRecord[] = [];
+  const winnerReentries: WinnerReentryRecord[] = [];
+  /**
+   * The `instantFaceOff` winners currently sitting at the bottom of their
+   * owner's draw deck, keyed `<side>:<cardId>` and mapped to the index of the
+   * face-off they won (RISE-0MVPXOHUW0084KDL AC1). A replay deletes the entry,
+   * so a card that wins, returns and wins again is recorded on every cycle.
+   */
+  const winnersOnDeckBottom = new Map<string, number>();
   let immediateFaceOffs = 0;
   let timelineShifts = 0;
   let cardsRemoved = 0;
@@ -1190,7 +1249,27 @@ function runProgressiveMatch(
       0,
     );
     for (const step of resolution.steps) {
+      const faceOffIndex = faceOffs.length;
+      // A card only ever reaches the board by being drawn from its owner's
+      // deck, so a participant that won an earlier battle and was disposed to
+      // the bottom of that deck is a genuine "drawn again and replayed"
+      // (RISE-0MVPXOHUW0084KDL AC1).
+      for (const [side, cardId] of [
+        ['player', step.playerId],
+        ['adversary', step.adversaryId],
+      ] as const) {
+        const wonAt = winnersOnDeckBottom.get(`${side}:${cardId}`);
+        if (wonAt !== undefined) {
+          winnerReentries.push({ side, cardId, wonAt, replayedAt: faceOffIndex });
+          winnersOnDeckBottom.delete(`${side}:${cardId}`);
+        }
+      }
       faceOffs.push(recordImmediateFaceOff(step));
+      for (const disposal of step.disposals) {
+        if (disposal.destination === 'deck') {
+          winnersOnDeckBottom.set(`${disposal.side}:${disposal.cardId}`, faceOffIndex);
+        }
+      }
     }
     // Mirror the controller: record the cascade (the support-carrying
     // `immediate-face-off` events) on the tick the rules settle, before any
@@ -1413,6 +1492,7 @@ function runProgressiveMatch(
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
+    winnerReentries,
     faceOffs,
     discards: {
       player: state.playerDiscard.length,
@@ -1432,8 +1512,10 @@ function runProgressiveMatch(
  * The switch is explicit and defaults to the build-resolved mechanic
  * ({@link getProgressionMechanic}), so a sweep measures what the build ships
  * unless the caller asks for the other mechanic. `latestDeath` keeps the
- * documented clock cadence; `progressiveFaceOff` drives the immediate cascade
- * and the last-slot end condition.
+ * documented clock cadence; `progressiveFaceOff` / `instantFaceOff` drive the
+ * immediate cascade and the last-slot end condition, differing only in the
+ * disposal of resolved cards (`instantFaceOff` sends every resolved card to
+ * its owner's deck bottom / discard pile).
  */
 export function runHeadlessMatch(
   seed: Seed,
@@ -1499,6 +1581,23 @@ export interface CadenceSummary {
   readonly averageImmediateFaceOffs: number;
   /** Mean slot-0 timeline shifts per match (the `progressiveFaceOff` cadence; 0 under `latestDeath`). */
   readonly averageTimelineShifts: number;
+  /**
+   * Frequency of the +1 chronological bonus across the batch's resolved
+   * face-offs (RISE-0MVPXOHUW0084KDL AC2). The balance risk the parent epic
+   * flagged is that a sparse board can leave a card "spent" before it holds a
+   * slot long enough to earn the bonus, so the sweep records how often the
+   * bonus actually fires rather than assuming it is reachable.
+   */
+  readonly chronologicalBonus: Readonly<{
+    /** How many face-offs were resolved across the batch. */
+    readonly faceOffs: number;
+    /** Face-offs in which at least one side received the +1 chronological bonus. */
+    readonly bonusFaceOffs: number;
+    /** Share of face-offs with at least one chronological bonus, in `[0, 1]`. */
+    readonly bonusRate: number;
+    /** Mean bonuses per face-off (`0..2`, since both sides may each fire +1). */
+    readonly averageBonuses: number;
+  }>;
   /** Matches whose **stored end clock** is after 1916 (the balance target). */
   readonly overshootMatches: number;
   /** Share of matches whose stored end clock is after 1916, in `[0, 1]`. */
@@ -1568,6 +1667,14 @@ export function summariseCadence(
       : matches % 2 === 1
         ? (boards[(matches - 1) / 2] ?? 0)
         : ((boards[matches / 2 - 1] ?? 0) + (boards[matches / 2] ?? 0)) / 2;
+  const faceOffs = summaries.flatMap((summary) => summary.faceOffs);
+  const bonusFaceOffs = faceOffs.filter(
+    (faceOff) => faceOff.playerBonus > 0 || faceOff.adversaryBonus > 0,
+  ).length;
+  const bonuses = faceOffs.reduce(
+    (total, faceOff) => total + faceOff.playerBonus + faceOff.adversaryBonus,
+    0,
+  );
 
   return {
     matches,
@@ -1580,6 +1687,12 @@ export function summariseCadence(
     deckExhaustedMatches: endReasons['deck-exhausted'],
     averageImmediateFaceOffs: meanOf(summaries.map((summary) => summary.immediateFaceOffs)),
     averageTimelineShifts: meanOf(summaries.map((summary) => summary.timelineShifts)),
+    chronologicalBonus: {
+      faceOffs: faceOffs.length,
+      bonusFaceOffs,
+      bonusRate: faceOffs.length === 0 ? 0 : round(bonusFaceOffs / faceOffs.length),
+      averageBonuses: faceOffs.length === 0 ? 0 : round(bonuses / faceOffs.length, 2),
+    },
     overshootMatches,
     overshootRate: matches === 0 ? 0 : round(overshootMatches / matches),
     rawOvershootMatches,
