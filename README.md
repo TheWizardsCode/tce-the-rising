@@ -386,6 +386,43 @@ game-specific notes:
   in order; the animator plays them itself because the core helper's
   reduced-motion branch is silent.
 
+## Rejection feedback
+
+Every refused action explains itself. The rules layer already writes a
+player-facing sentence for each illegality (`LegalityResult.reason`, from
+`illegalAction(...)`); `TheRisingAnimator.rejectPlacement(target, reason)` hands
+that sentence, verbatim, to the **shared engine illegal-move routine**
+(`shakeIllegalMove({ reason })` in `core/src/ui/shakeIllegalMove.ts`), which
+renders it as a **transient toast above the board** alongside the familiar shake
+and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
+`src/TheRisingOrdering.ts` (out-of-order placements) and `src/TheRisingRules.ts`
+(non-contemporary contests).
+
+- **One choke point, every path.** Hand-card click → slot click, board-slot
+  click with a selected card, drag-and-drop onto a slot (via the drag-drop
+  `onIllegal` hook and its per-zone `illegalReason` resolvers), a refused draw
+  and a refused discard all reach the routine through
+  `TheRisingAnimator.rejectPlacement`, so no rejection path is silent.
+- **Every feedback branch.** The toast is rendered independently of the shake
+  branch, so it appears for tintable sprites, for the container-safe
+  position-shake used by the `Container` spirit cards, and under reduced motion
+  (where the shake — and the card movement — is suppressed but the toast still
+  appears, unobscured, for its full dwell with no slide or fade).
+- **Timing and placement** are engine constants, not game pixels:
+  `ILLEGAL_MOVE_TOAST_DWELL_MS = 2500`, `ILLEGAL_MOVE_TOAST_Y = 520`,
+  `ILLEGAL_MOVE_TOAST_DEPTH = 1900` (above the board and HUD, below modal
+  overlays and the game-over screen) in `core/src/ui/constants.ts`.
+- **Replace, never stack.** A repeat rejection inside the dwell window replaces
+  the text and restarts the timer, so at most one toast is ever live. It can be
+  dismissed early with `dismissIllegalMoveToast(scene)`, is destroyed on scene
+  shutdown, and is purely ephemeral — never persisted and never part of
+  undo/redo or the transcript (which keeps its own
+  `recordPlacementAttempted(..., reason)` record).
+- **Not the toast's own implementation.** The behaviour is engine capability,
+  authored under the paired core work item `CG-0MVPXFHBZ004LGEB` (documented in
+  `core/docs/DEVELOPER.md` and `core/docs/ui-animations.md`); this repository
+  supplies the reason and bumps the `core/` submodule pointer.
+
 ## Assets and attribution
 
 - **Card art** — every spirit and adversary card face carries a dedicated
