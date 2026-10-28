@@ -2167,11 +2167,9 @@ describe('TheRisingState — coexistence reads each figure own dates (duplicate 
 // resolved winner must be **last** in its owner's draw deck (drawn next only
 // after every card that was already there), a resolved loser must be in its
 // owner's face-up discard pile, and a recycled winner must be placeable again
-// when it comes back around. The disposal itself lands with
-// RISE-0MVPXOBPI002AS34, so the `it.fails` specs below are the test-first
-// half of that pair (the repo's expected-failure precedent,
-// RISE-0MV5QQZDD00112QN / RISE-0MVOIYA7M005Q5VK); the implementation slice
-// flips each marker to a plain `it`.
+// when it comes back around. RISE-0MVPXOBPI002AS34 lands the disposal, so the
+// specs below are plain `it` (the repo's test-first precedent was
+// RISE-0MV5QQZDD00112QN / RISE-0MVOIYA7M005Q5VK `it.fails` markers).
 //
 // The draw "already in hand" guard and the "already on the board" placement
 // guard are pinned as plain `it` specs: the recycling rule must leave both
@@ -2197,7 +2195,7 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
     );
   }
 
-  it.fails('keeps the winner last in its owner’s deck, so a later draw puts it back into play', () => {
+  it('keeps the winner last in its owner’s deck, so a later draw puts it back into play', () => {
     const before = withCards(emptyBoardState({ phase: 'idle', drawDeck: [DECK_FILLER_ID] }), [
       ['player', 0, PLAYER_CARD],
       ['adversary', 0, ADVERSARY_CARD],
@@ -2240,15 +2238,16 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
     expect(placed.state.hand).not.toContain(ADVERSARY_CARD);
   });
 
-  it.fails('discards only the losing side: a player card sharing the loser’s id is untouched', () => {
+  it('discards only the losing side: a player card sharing the loser’s id is untouched', () => {
     // `james-butler-ormond` is both a spirit and an adversary id. The adversary
     // copy loses slot 0 and is discarded; the player's same-named card at slot 3
     // is no part of that battle and must neither be discarded nor cleared
-    // (RISE-0MVNABLJG000FLRQ).
+    // (RISE-0MVNABLJG000FLRQ). The player's slot-0 winner must coexist with the
+    // adversary copy (a 1116 spirit would void the slot).
     const before = withCards(
       emptyBoardState({ phase: 'idle', drawDeck: [], adversaryDeck: [] }),
       [
-        ['player', 0, PLAYER_CARD],
+        ['player', 0, 'richard-talbot-tyrconnell'],
         ['adversary', 0, 'james-butler-ormond'],
         ['player', 3, 'james-butler-ormond'],
       ],

@@ -305,6 +305,37 @@ export interface SlotResolution {
   readonly removedCardIds: readonly string[];
   /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
   readonly shifted: boolean;
+  /**
+   * The per-card disposal destinations this step records.
+   *
+   * Empty or absent under the shipped mechanics (a resolved card simply leaves
+   * play with no zone bookkeeping). Under `instantFaceOff` **every** resolved
+   * card leaves the board with a destination: the loser is pushed to its
+   * owner's face-up discard pile (`discard`) and the winner is appended to the
+   * bottom of its owner's draw deck (`deck`). Optional so a v4 record written
+   * before the third mechanic still folds unchanged (purely additive — no new
+   * persisted field and no {@link RISING_STATE_VERSION} bump).
+   */
+  readonly disposals?: readonly SlotDisposal[];
+}
+
+/**
+ * One resolved card's disposal destination (`instantFaceOff`).
+ *
+ * A structural mirror of the rules layer's `CardDisposal` — the state module
+ * cannot import the rules layer (that would be a cycle), so the fold input is
+ * declared here and the rules' record satisfies it structurally. `side` names
+ * the card's owner, so disposal stays side-scoped even though the two card
+ * namespaces share ids (RISE-0MVNABLJG000FLRQ).
+ */
+export interface SlotDisposal {
+  /** The card id leaving the board. */
+  readonly cardId: string;
+  /** The side that owns the card (its owner's zone receives it). */
+  readonly side: BoardSide;
+  /** `deck` appends to the bottom of the owner's draw deck; `discard` pushes
+   * to the owner's face-up discard pile. */
+  readonly destination: 'deck' | 'discard';
 }
 
 /** The complete, serialisable game state. */
@@ -1000,6 +1031,37 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       const loserSide: BoardSide = resolution.winner === 'player' ? 'adversary' : 'player';
       const expectedLoserId =
         loserSide === 'player' ? playerCard.spiritId : adversaryCard.adversaryId;
+      const disposals = resolution.disposals ?? [];
+      // Validate the disposal destinations structurally before folding them:
+      // each must name a card on the side it claims, use a known zone and
+      // appear at most once per step (so a step can never move a card twice).
+      const disposed = new Set<string>();
+      for (const disposal of disposals) {
+        const onItsSide =
+          disposal.side === 'player'
+            ? disposal.cardId === playerCard.spiritId
+            : disposal.cardId === adversaryCard.adversaryId;
+        if (!onItsSide) {
+          return reject(
+            state,
+            `Disposed card "${disposal.cardId}" is not on the ${disposal.side} side of slot ${resolution.slotIndex}.`,
+          );
+        }
+        if (disposal.destination !== 'deck' && disposal.destination !== 'discard') {
+          return reject(
+            state,
+            `Disposal destination "${String(disposal.destination)}" is not "deck" or "discard".`,
+          );
+        }
+        const key = `${disposal.side}:${disposal.cardId}`;
+        if (disposed.has(key)) {
+          return reject(
+            state,
+            `Card "${disposal.cardId}" is disposed of more than once in one step.`,
+          );
+        }
+        disposed.add(key);
+      }
       if (
         !isVpAmount(resolution.playerVp) ||
         !isVpAmount(resolution.adversaryVp) ||
@@ -1038,11 +1100,23 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
             `A slot-0 shift removes both cards in slot ${resolution.slotIndex}, and nothing else.`,
           );
         }
-      } else if (removed.size !== 1 || !removed.has(expectedLoserId)) {
-        return reject(
-          state,
-          `An immediate face-off removes exactly the losing card "${expectedLoserId}".`,
-        );
+      } else {
+        // The loser always leaves; a disposing mechanic (`instantFaceOff`) also
+        // removes the winner to its deck, so the expected removals are the
+        // loser plus every card this step records a destination for.
+        const expectedRemovals = new Set<string>([expectedLoserId]);
+        for (const disposal of disposals) {
+          expectedRemovals.add(disposal.cardId);
+        }
+        const matchesRemovals =
+          removed.size === expectedRemovals.size
+          && [...expectedRemovals].every((cardId) => removed.has(cardId));
+        if (!matchesRemovals) {
+          return reject(
+            state,
+            `An immediate face-off removes exactly the losing card "${expectedLoserId}".`,
+          );
+        }
       }
       // The removal is **side-scoped**: a `spiritId` clears player slots and an
       // `adversaryId` clears adversary slots. The two namespaces share ids —
@@ -1051,6 +1125,34 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       // on an unrelated slot (RISE-0MVNABLJG000FLRQ).
       const playerSideRemoved = removed.has(resolution.playerId);
       const adversarySideRemoved = removed.has(resolution.adversaryId);
+      // Fold the disposal destinations into the existing arrays: the loser is
+      // pushed to its owner's face-up discard pile and the winner appended to
+      // the bottom of its owner's draw deck. Purely additive — no new persisted
+      // field — and nothing is shuffled (append only).
+      let drawDeck: readonly string[] = state.drawDeck;
+      let playerDiscard: readonly string[] = state.playerDiscard;
+      let adversaryDeck: readonly string[] = state.adversaryDeck;
+      let adversaryDiscard: readonly string[] = state.adversaryDiscard;
+      if (disposals.length > 0) {
+        const nextDrawDeck = [...state.drawDeck];
+        const nextPlayerDiscard = [...state.playerDiscard];
+        const nextAdversaryDeck = [...state.adversaryDeck];
+        const nextAdversaryDiscard = [...state.adversaryDiscard];
+        for (const disposal of disposals) {
+          if (disposal.side === 'player') {
+            if (disposal.destination === 'deck') nextDrawDeck.push(disposal.cardId);
+            else nextPlayerDiscard.push(disposal.cardId);
+          } else if (disposal.destination === 'deck') {
+            nextAdversaryDeck.push(disposal.cardId);
+          } else {
+            nextAdversaryDiscard.push(disposal.cardId);
+          }
+        }
+        drawDeck = nextDrawDeck;
+        playerDiscard = nextPlayerDiscard;
+        adversaryDeck = nextAdversaryDeck;
+        adversaryDiscard = nextAdversaryDiscard;
+      }
       return accept({
         ...state,
         board: state.board.map((slot) => ({
@@ -1069,6 +1171,10 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         })),
         playerVp: state.playerVp + resolution.playerVp,
         adversaryVp: state.adversaryVp + resolution.adversaryVp,
+        drawDeck,
+        playerDiscard,
+        adversaryDeck,
+        adversaryDiscard,
         lastFaceOff: {
           slotIndex: resolution.slotIndex,
           spiritId: resolution.playerId,

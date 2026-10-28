@@ -69,6 +69,10 @@ import {
   type SpiritPlacement,
 } from './TheRisingState';
 import { evaluateConfirmedMatchOutcome, type ConfirmedMatchOutcome } from './TheRisingClock';
+import {
+  getProgressionMechanic,
+  type ProgressionMechanic,
+} from './TheRisingProgression';
 
 /**
  * Insight awarded for any correct placement.
@@ -1305,6 +1309,26 @@ export interface ImmediatePlacement {
 }
 
 /**
+ * One resolved card's disposal destination (`instantFaceOff`).
+ *
+ * A resolved slot always loses its losing card; under `instantFaceOff` the
+ * winning card also leaves the board. Each destination names the card's owner
+ * (`side`) so the fold can place it without re-deriving anything, and the zone
+ * it moves to: `deck` appends to the **bottom** of the owner's draw deck,
+ * `discard` pushes to the owner's face-up discard pile. Structurally satisfies
+ * the state layer's `SlotDisposal`.
+ */
+export interface CardDisposal {
+  /** The card id leaving the board. */
+  readonly cardId: string;
+  /** The side that owns the card (its owner's zone receives it). */
+  readonly side: BoardSide;
+  /** `deck` appends to the bottom of the owner's draw deck; `discard` pushes
+   * to the owner's face-up discard pile. */
+  readonly destination: 'deck' | 'discard';
+}
+
+/**
  * One resolved step of an immediate resolution.
  *
  * Carries the face-off arithmetic (winner, totals, tie) plus the VP awarded,
@@ -1357,6 +1381,10 @@ export interface ImmediateFaceOffStep {
   /** Every card id removed from the board this step (both slot-0 cards on a
    * slot-0 resolution, the losing card otherwise). */
   readonly removedCardIds: readonly string[];
+  /** The per-card disposal destinations this step records: the loser to its
+   * owner's face-up discard pile and, under `instantFaceOff`, the winner to the
+   * bottom of its owner's draw deck. Empty under the shipped mechanics. */
+  readonly disposals: readonly CardDisposal[];
   /** Whether the timeline shifted one slot left after this step. */
   readonly shifted: boolean;
 }
@@ -1401,12 +1429,16 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * tie rule, winner, loser and loser-strength VP as the end-of-board pipeline —
  * so the immediate path cannot drift from the `latestDeath` path. A slot-0
  * resolution (`shiftTimeline`) adds the both-card own-strength VP, removes
- * **both** cards and shifts the remaining timeline one slot left.
+ * **both** cards and shifts the remaining timeline one slot left. Under a
+ * disposing mechanic (`disposeWinner`, `instantFaceOff`) both cards also leave
+ * a **non-slot-0** resolution, each with a recorded destination: the winner to
+ * the bottom of its owner's draw deck, the loser to its owner's discard pile.
  */
 function resolveImmediateSlot(
   board: LoopBoard,
   slotIndex: number,
   shiftTimeline: boolean,
+  disposeWinner: boolean,
 ): { step: ImmediateFaceOffStep; next: LoopBoard } | null {
   const faceOff = resolveBoardFaceOffs(board).faceOffs.find(
     (candidate) => candidate.slotIndex === slotIndex,
@@ -1415,7 +1447,24 @@ function resolveImmediateSlot(
     return null;
   }
 
-  const removedCardIds = shiftTimeline
+  // Disposal policy: the loser always leaves to its owner's discard pile; under
+  // `instantFaceOff` the winner leaves too, appended to the bottom of its
+  // owner's draw deck (so it can be drawn and replayed later). The shipped
+  // mechanics record no destinations and keep the winner on the board.
+  const disposals: CardDisposal[] = disposeWinner
+    ? [
+        {
+          cardId: faceOff.winner === 'player' ? faceOff.playerId : faceOff.adversaryId,
+          side: faceOff.winner,
+          destination: 'deck',
+        },
+        { cardId: faceOff.loserCardId, side: faceOff.loser, destination: 'discard' },
+      ]
+    : [];
+  // A slot-0 shift removes both cards; a disposing non-zero resolution removes
+  // both cards too, so the resolved non-zero slot is left empty (no shift).
+  const removeBoth = shiftTimeline || disposeWinner;
+  const removedCardIds = removeBoth
     ? [faceOff.playerId, faceOff.adversaryId]
     : [faceOff.loserCardId];
   const removed = new Set(removedCardIds);
@@ -1469,10 +1518,25 @@ function resolveImmediateSlot(
       bothCardVp: shiftTimeline,
       ownStrengthVp: shiftTimeline ? ownStrengthVp : 0,
       removedCardIds,
+      disposals,
       shifted: shiftTimeline,
     },
     next,
   };
+}
+
+/** Options for {@link resolveImmediateFaceOffs}. */
+export interface ResolveImmediateFaceOffsOptions {
+  /**
+   * The progression mechanic whose **disposal policy** applies.
+   *
+   * Defaults to the build-resolved mechanic ({@link getProgressionMechanic}), so
+   * a caller (the turn controller, the headless harness) need not thread it
+   * through by hand. Only `instantFaceOff` disposes of the winning card to the
+   * bottom of its deck; the shipped mechanics leave it on the board. The
+   * arithmetic is identical under either mechanic.
+   */
+  readonly mechanic?: ProgressionMechanic;
 }
 
 /**
@@ -1501,12 +1565,23 @@ function resolveImmediateSlot(
  *   uncontested or empty within that bound (it always does for a well-formed
  *   board; the bound is the explicit termination guard).
  *
- * Deterministic: the same board and placement always give an identical result.
+ * **Disposal (`instantFaceOff`).** The arithmetic is shared, but the disposal
+ * policy is selected by the mechanic: under `instantFaceOff` every resolved
+ * card leaves the board with a recorded destination (the loser to its owner's
+ * discard pile, the winner to the bottom of its owner's draw deck), so a
+ * resolved non-zero slot is left empty. Each step carries those destinations in
+ * `disposals`; the shipped mechanics record none.
+ *
+ * Deterministic: the same board, placement and mechanic always give an
+ * identical result.
  */
 export function resolveImmediateFaceOffs(
   board: LoopBoard,
   placement: ImmediatePlacement,
+  options: ResolveImmediateFaceOffsOptions = {},
 ): ImmediateFaceOffResolution {
+  const mechanic = options.mechanic ?? getProgressionMechanic();
+  const disposeWinner = mechanic === 'instantFaceOff';
   const steps: ImmediateFaceOffStep[] = [];
   let playerVpGained = 0;
   let adversaryVpGained = 0;
@@ -1526,7 +1601,7 @@ export function resolveImmediateFaceOffs(
     && placement.slotIndex !== 0
     && isContestedSlot(current, placement.slotIndex)
   ) {
-    const resolved = resolveImmediateSlot(current, placement.slotIndex, false);
+    const resolved = resolveImmediateSlot(current, placement.slotIndex, false, disposeWinner);
     if (resolved) {
       record(resolved.step, resolved.next);
     }
@@ -1538,7 +1613,7 @@ export function resolveImmediateFaceOffs(
   // exceeded on a well-formed board.
   let cascadeSteps = 0;
   while (cascadeSteps < BOARD_SLOT_COUNT && isContestedSlot(current, 0)) {
-    const resolved = resolveImmediateSlot(current, 0, true);
+    const resolved = resolveImmediateSlot(current, 0, true, disposeWinner);
     if (!resolved) {
       break;
     }
@@ -1585,7 +1660,8 @@ export interface ImmediateResolutionFold {
  * cadence: the pure rules resolution ({@link resolveImmediateFaceOffs}) decides
  * the ordered steps from a `LoopBoard`, and the state machine's additive
  * `resolve-slot` / `shift-timeline` events apply them to a `RisingState`
- * (removals, VP and the slot-0 left shift). A caller drives the game with one
+ * (removals, VP, the slot-0 left shift and — under `instantFaceOff` — the
+ * recorded disposal destinations). A caller drives the game with one
  * call instead of replaying the step records by hand, so the fold cannot
  * silently drop a step or leave a removed card on the board — the state is
  * either fully resolved or untouched (RISE-0MVNABLJG000FLRQ).

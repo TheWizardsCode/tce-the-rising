@@ -798,10 +798,9 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
  * helpers (never the raw arrays), so a card that is both on the board and in a
  * deck, or that vanished with no destination, fails the invariant.
  *
- * Authored ahead of the disposal implementation (RISE-0MVPXOBPI002AS34), hence
- * `it.fails` — Vitest's expected-failure marker, the repo's test-first
- * precedent (RISE-0MV5QQZDD00112QN). The implementation slice flips the
- * markers as it turns the disposals on.
+ * Authored ahead of the disposal implementation (RISE-0MVPXOBPI002AS34), which
+ * now lands it — so these are plain `it` specs (the repo's test-first
+ * precedent was RISE-0MV5QQZDD00112QN `it.fails` markers).
  */
 describe('The Rising — instantFaceOff zone invariant over seeded matches (AC4)', () => {
   /** A deterministic batch of seeds, distinct from the cadence sweep's. */
@@ -811,7 +810,7 @@ describe('The Rising — instantFaceOff zone invariant over seeded matches (AC4)
     return INSTANT_SEEDS.map((seed) => runHeadlessMatch(seed, { mechanic: 'instantFaceOff' }));
   }
 
-  it.fails(
+  it(
     'keeps every dealt card in exactly one zone after a whole instantFaceOff match',
     () => {
       for (const summary of instantMatches()) {
@@ -826,7 +825,7 @@ describe('The Rising — instantFaceOff zone invariant over seeded matches (AC4)
     },
   );
 
-  it.fails('records every resolved loser in its owner’s discard pile, so the invariant is not vacuous', () => {
+  it('records every resolved loser in its owner’s discard pile, so the invariant is not vacuous', () => {
     // A discarded loser is never reshuffled back into play, so by the end of a
     // match every card that ever lost a face-off must be in a discard pile. A
     // run in which no resolved card reached its destination would satisfy the

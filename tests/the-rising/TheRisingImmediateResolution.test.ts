@@ -57,6 +57,9 @@ const OTHER_ADVERSARY = 'king-john';
 const LATE_SPIRIT = 'aoife-mac-murrough';
 
 const PLAYER_ERA = 'norman-lordship';
+/** A strong adversary that coexists with Diarmait and beats it (the non-slot-0
+ * disposal spec needs a real battle, not a coexistence-voided slot). */
+const COEXISTING_ADVERSARY = 'henry-ii';
 
 /** An idle state with the given hands/board resources and empty decks. */
 function stateWith(overrides: Partial<RisingState> = {}): RisingState {
@@ -389,11 +392,11 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
 // later. `progressiveFaceOff` keeps today's disposal (resolved cards leave play
 // with no zone bookkeeping), which the regression spec at the bottom pins.
 //
-// The specs are authored as `it.fails` while the disposal is unimplemented —
-// Vitest's expected-failure marker, the repo's test-first precedent
-// (RISE-0MV5QQZDD00112QN, RISE-0MVOIYA7M005Q5VK). The implementation slice
-// flips each one to a plain `it` as it turns the behaviour on, so the suite is
-// never red on `dev` and the flip can never be forgotten.
+// The specs were authored as `it.fails` while the disposal was unimplemented
+// (Vitest's expected-failure marker, the repo's test-first precedent
+// RISE-0MV5QQZDD00112QN, RISE-0MVOIYA7M005Q5VK). RISE-0MVPXOBPI002AS34 lands
+// the disposal policy, so they are plain `it` specs now; the shipped-mechanic
+// regression spec at the bottom stays green before and after.
 
 describe('instantFaceOff disposal — both resolved cards leave the board (AC3)', () => {
   beforeEach(() => {
@@ -403,7 +406,7 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
     resetProgressionMechanicOverride();
   });
 
-  it.fails(
+  it(
     'sends a slot-0 loser to its owner’s discard and its winner to the bottom of its owner’s deck',
     () => {
       // Slot 0: ruaidrí (3) beats Strongbow (2) — a slot-0 both-card resolution.
@@ -438,15 +441,16 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
     },
   );
 
-  it.fails(
+  it(
     'on a non-slot-0 slot sends the loser to the discard and the winner to the deck bottom, leaving the slot empty',
     () => {
-      // Slot 2: Diarmait (2) loses to King John (3); no shift is involved.
+      // Slot 2: Diarmait (2) loses to Henry II (3), who coexists with Diarmait
+      // (King John post-dates him, which would void the slot). No shift is involved.
       const before = withPlayer(
         withAdversary(
           stateWith({ phase: 'idle', drawDeck: [], adversaryDeck: [LATE_SPIRIT] }),
           2,
-          OTHER_ADVERSARY,
+          COEXISTING_ADVERSARY,
         ),
         2,
         WEAK_SPIRIT,
@@ -467,7 +471,7 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
       // to the bottom of the adversary deck (the pre-existing order untouched).
       expect(folded.state.playerDiscard).toContain(WEAK_SPIRIT);
       expect(folded.state.adversaryDiscard).toEqual([]);
-      expect(folded.state.adversaryDeck).toEqual([LATE_SPIRIT, OTHER_ADVERSARY]);
+      expect(folded.state.adversaryDeck).toEqual([LATE_SPIRIT, COEXISTING_ADVERSARY]);
       expect(folded.state.drawDeck).toEqual([]);
       // Both cards left, so the resolved non-zero slot is empty and no shift
       // happened (every other slot keeps its card).
@@ -477,7 +481,7 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
     },
   );
 
-  it.fails(
+  it(
     'records both destinations per cascade step, keeping each resolved card in exactly one zone',
     () => {
       // Slots 0 and 1 are both contested and both pairs coexisted, so step 1
@@ -538,7 +542,7 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
     },
   );
 
-  it.fails(
+  it(
     'survives a save/load round-trip with the new zone contents and no state-version bump',
     () => {
       const before = withPlayer(
@@ -573,7 +577,10 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
   it('leaves the shipped mechanic’s disposal unchanged (resolved cards leave play with no zone record)', () => {
     // Regression gate (parent AC5): RISE-0MVPXOACP002W94Z must not change what
     // `progressiveFaceOff` does with a resolved card. This spec is green before
-    // and after the `instantFaceOff` disposal lands.
+    // and after the `instantFaceOff` disposal lands — so it re-pins the shipped
+    // mechanic for its own run (it lives inside the `instantFaceOff` describe,
+    // whose `beforeEach` pins the instant override; the `afterEach` restores it).
+    setProgressionMechanicOverride('progressiveFaceOff');
     const before = withPlayer(
       withAdversary(
         stateWith({ phase: 'idle', drawDeck: [LATE_SPIRIT], adversaryDeck: [LATE_SPIRIT] }),
