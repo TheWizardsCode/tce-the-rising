@@ -1097,29 +1097,54 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       attackCard(options: {
         attacker: Phaser.GameObjects.Container;
         target: { x: number; y: number };
+        onComplete?: () => void;
       }): void;
     };
 
     // Record the real attack beats (the spy calls through) so both their order
     // and the sprites they move stay observable without stopping the sequence.
+    //
+    // Each record also captures the beat's **own completion signal** —
+    // `attackCard`'s `onComplete`, documented as firing "once the winner is back
+    // at rest and the stroke is destroyed" — and the winner's coordinates at
+    // that instant. The beats run on the delta-clamped scene clock, so on a
+    // starved host a single frame can carry a whole beat: polling the sprite's
+    // coordinates for exact rest can miss the window entirely (the sequence has
+    // already moved on), which is the observed cause of
+    // RISE-0MVS94EDD005W6R4. Sampling at the signal removes that race.
     const attacks: Array<{
       slotIndex: number;
       side: string;
       attacker: Phaser.GameObjects.Container;
       rest: { x: number; y: number };
       target: { x: number; y: number };
+      settled: boolean;
+      returnedTo?: { x: number; y: number };
     }> = [];
     const originalAttack = animator.attackCard;
     const attackSpy = vi.spyOn(animator, 'attackCard');
     attackSpy.mockImplementation((options) => {
-      attacks.push({
+      const record: (typeof attacks)[number] = {
         slotIndex: options.attacker.getData('boardSlot') as number,
         side: options.attacker.getData('boardSide') as string,
         attacker: options.attacker,
         rest: { x: options.attacker.x, y: options.attacker.y },
         target: options.target,
+        settled: false,
+      };
+      attacks.push(record);
+      const callerOnComplete = options.onComplete;
+      originalAttack.call(animator, {
+        ...options,
+        onComplete: () => {
+          try {
+            callerOnComplete?.();
+          } finally {
+            record.returnedTo = { x: options.attacker.x, y: options.attacker.y };
+            record.settled = true;
+          }
+        },
       });
-      originalAttack.call(animator, options);
     });
 
     scene.turnController.handleHandCardClick(0);
@@ -1175,12 +1200,20 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
 
     // The first winner is back at its rest position while the later pairs and
     // the fly-in are still to come (AC2: the attack returns to rest)…
+    //
+    // This waits on the beat's own completion signal and asserts the position
+    // *sampled at that signal* (see the spy above). Polling live coordinates
+    // here raced the delta-clamped clock: on a starved host the poll could first
+    // run after the beat had already finished and the sequence moved past rest
+    // (RISE-0MVS94EDD005W6R4).
     const first = attacks[0];
-    expect(
-      await waitUntil(
-        () => first.attacker.x === first.rest.x && first.attacker.y === first.rest.y,
-      ),
-    ).toBe(true);
+    expect(await waitUntil(() => first.settled)).toBe(true);
+    // Compared with a float tolerance: the withdraw tween interpolates, so the
+    // final frame can land a rounding error from the captured rest point. A
+    // sub-pixel difference is the same observable outcome as an exact one.
+    expect(first.returnedTo).toBeDefined();
+    expect(first.returnedTo?.x).toBeCloseTo(first.rest.x, 3);
+    expect(first.returnedTo?.y).toBeCloseTo(first.rest.y, 3);
     // …and each beat ends exactly when its own slot's panel reveals, well
     // before the fly-in (derived constants only — no hardcoded window).
     const firstRevealOffset =
