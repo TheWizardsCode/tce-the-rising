@@ -95,6 +95,20 @@
  * one half of the `progressiveFaceOff` end condition). Both new weights are
  * exported, documented and overridable through {@link AdversaryTurnOptions}.
  *
+ * **Strategic sacrifice (RISE-0MVPXOELJ0039KAL, parent AC7).** Under
+ * `instantFaceOff` every resolved contested slot sends **both** cards off the
+ * board, so a deliberately losing placement is the adversary's only way to
+ * remove a well-placed player card. A new rung between the winning set and the
+ * draw/fallback ladder values that removal:
+ * `net = SACRIFICE_ENEMY_STRENGTH_WEIGHT × enemy strength` plus the positional
+ * value of the freed slot ({@link SACRIFICE_FRONT_SLOT_WEIGHT} at slot 0,
+ * {@link SACRIFICE_LAST_SLOT_WEIGHT} at the last slot — denying the opponent's
+ * end condition) minus {@link SACRIFICE_COST_WEIGHT} × the sacrificed card's
+ * strength, and takes the sacrifice only when the net **exceeds**
+ * {@link SACRIFICE_THRESHOLD}. The rung is gated to `instantFaceOff`: the two
+ * shipped mechanics keep their documented ladder byte-identical
+ * ({@link scoreSacrificePlacement} / {@link adversaryChooseSacrifice}).
+ *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
  * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the end-of-board face-off
@@ -175,6 +189,27 @@ export interface AdversaryTurnOptions extends ClockOptions {
    * (defaults to {@link LAST_SLOT_PUSH_WEIGHT}). Ignored under `latestDeath`.
    */
   readonly lastSlotPushWeight?: number;
+  /** Value per point of enemy strength a strategic sacrifice removes under
+   * `instantFaceOff` (defaults to {@link SACRIFICE_ENEMY_STRENGTH_WEIGHT}).
+   * Ignored under the shipped mechanics. */
+  readonly sacrificeEnemyStrengthWeight?: number;
+  /** Positional value of freeing the **front** slot (slot 0) via a strategic
+   * sacrifice under `instantFaceOff` (defaults to
+   * {@link SACRIFICE_FRONT_SLOT_WEIGHT}). Ignored under the shipped mechanics. */
+  readonly sacrificeFrontSlotWeight?: number;
+  /** Positional value of freeing the **last** slot (denying the opponent's
+   * end condition) via a strategic sacrifice under `instantFaceOff` (defaults
+   * to {@link SACRIFICE_LAST_SLOT_WEIGHT}). Ignored under the shipped
+   * mechanics. */
+  readonly sacrificeLastSlotWeight?: number;
+  /** Cost per point of the sacrificed card's strength under `instantFaceOff`
+   * (defaults to {@link SACRIFICE_COST_WEIGHT}). Ignored under the shipped
+   * mechanics. */
+  readonly sacrificeCostWeight?: number;
+  /** The net a losing placement must **exceed** before a strategic sacrifice is
+   * taken under `instantFaceOff` (defaults to {@link SACRIFICE_THRESHOLD}).
+   * Ignored under the shipped mechanics. */
+  readonly sacrificeThreshold?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -234,6 +269,71 @@ export const SLOT_ZERO_CONTEST_WEIGHT = 3;
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
 export const LAST_SLOT_PUSH_WEIGHT = 3;
+
+/**
+ * Default value per point of **enemy** strength a strategic sacrifice removes
+ * under `instantFaceOff` (RISE-0MVPXOELJ0039KAL, parent AC7).
+ *
+ * Under `instantFaceOff` **both** cards leave the board when a contested slot
+ * resolves, so a deliberately **losing** placement is the adversary's only way
+ * to get a well-placed player card removed. The sacrifice objective scores
+ * that removal: the enemy card's base strength (weighted by this constant)
+ * plus the positional value of the slot it frees ({@link SACRIFICE_FRONT_SLOT_WEIGHT}
+ * at slot 0, {@link SACRIFICE_LAST_SLOT_WEIGHT} at the last slot — denying the
+ * opponent's end condition) minus the sacrificed card's strength weighted by
+ * {@link SACRIFICE_COST_WEIGHT}. The policy takes the sacrifice only when the
+ * net **exceeds** {@link SACRIFICE_THRESHOLD}, so with the default weights it
+ * never throws a card away for no net gain.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const SACRIFICE_ENEMY_STRENGTH_WEIGHT = 1;
+
+/**
+ * Default positional value of freeing the **front** slot (slot 0) via a
+ * strategic sacrifice under `instantFaceOff` (RISE-0MVPXOELJ0039KAL, parent
+ * AC7).
+ *
+ * Removing the player's front card keeps the player from pressing a slot-0
+ * contest — under `instantFaceOff` winning slot 0 awards the both-card bonus
+ * and shifts the conveyor forward — and frees the front for the adversary.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const SACRIFICE_FRONT_SLOT_WEIGHT = 2;
+
+/**
+ * Default positional value of freeing the **last** slot via a strategic
+ * sacrifice under `instantFaceOff` (RISE-0MVPXOELJ0039KAL, parent AC7).
+ *
+ * Occupying the last slot is one half of the shared end condition, so a
+ * sacrifice that removes the player's last-slot card **denies the opponent's
+ * end condition** — the same lever as {@link LAST_SLOT_PUSH_WEIGHT} on the
+ * `progressiveFaceOff` path.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const SACRIFICE_LAST_SLOT_WEIGHT = 3;
+
+/**
+ * Default cost per point of the **sacrificed** card's strength under
+ * `instantFaceOff` (RISE-0MVPXOELJ0039KAL, parent AC7). The sacrificed card
+ * leaves to the adversary's discard pile and never returns, so its base
+ * strength is the price of the removal.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const SACRIFICE_COST_WEIGHT = 1;
+
+/**
+ * Default net a losing placement must **exceed** before the adversary makes a
+ * strategic sacrifice under `instantFaceOff` (RISE-0MVPXOELJ0039KAL, parent
+ * AC7). Zero means "only sacrifice for a strictly positive net gain": with the
+ * default weights the adversary never throws a card away for no net gain, and
+ * the exported constant is the documented balance lever every overridable
+ * weight and this threshold tune together.
+ */
+export const SACRIFICE_THRESHOLD = 0;
 
 /** Default value of a winning placement whose death year sweeps a player card (see {@link DATE_FIT_WEIGHT}). */
 export const BLOCK_SWEEP_WEIGHT = 4;
@@ -464,6 +564,195 @@ export function scoreTimelinePlacement(
   };
 }
 
+/** The components of the strategic-sacrifice score for one losing placement. */
+export interface SacrificePlacementScore {
+  /** The board slot evaluated. */
+  readonly slotIndex: number;
+  /** The adversary card hypothetically sacrificed. */
+  readonly adversaryId: string;
+  /** The player card the placement would remove, or `null` when the slot is
+   * not contested (nothing is removed, so no sacrifice exists). */
+  readonly enemyCardId: string | null;
+  /** The base strength of the enemy card removed. */
+  readonly enemyStrength: number;
+  /** The base strength of the sacrificed adversary card. */
+  readonly sacrificedStrength: number;
+  /** The weighted value of the removed enemy card
+   * ({@link SACRIFICE_ENEMY_STRENGTH_WEIGHT} × enemy strength). */
+  readonly enemyStrengthValue: number;
+  /** The positional value of freeing the **front** slot (slot 0), or `0` for
+   * any other slot ({@link SACRIFICE_FRONT_SLOT_WEIGHT}). */
+  readonly frontSlotValue: number;
+  /** The positional value of freeing the **last** slot — denying the
+   * opponent's end condition (slot {@link BOARD_SLOT_COUNT}−1), or `0` for any
+   * other slot ({@link SACRIFICE_LAST_SLOT_WEIGHT}). */
+  readonly lastSlotValue: number;
+  /** The weighted cost of the sacrificed card
+   * ({@link SACRIFICE_COST_WEIGHT} × sacrificed strength). */
+  readonly costValue: number;
+  /** `enemyStrengthValue + frontSlotValue + lastSlotValue − costValue`. */
+  readonly net: number;
+  /** The activation threshold the net must **exceed** (defaults to
+   * {@link SACRIFICE_THRESHOLD}). */
+  readonly threshold: number;
+  /** Whether the sacrifice is worth taking: `net > threshold`. */
+  readonly worthIt: boolean;
+  /** The mechanic the score was computed under (always `instantFaceOff` when
+   * non-null — the shipped mechanics have no sacrifice objective). */
+  readonly mechanic: ProgressionMechanic;
+}
+
+/**
+ * Score one hypothetical **losing** placement on the strategic-sacrifice
+ * objective (`instantFaceOff`, RISE-0MVPXOELJ0039KAL, parent AC7).
+ *
+ * Under `instantFaceOff` every resolved contested slot sees **both** cards
+ * leave the board, so a losing placement removes the enemy card it contests.
+ * The score values that removal:
+ *
+ * `net = SACRIFICE_ENEMY_STRENGTH_WEIGHT × enemy strength
+ *        + SACRIFICE_FRONT_SLOT_WEIGHT (slot 0)
+ *        + SACRIFICE_LAST_SLOT_WEIGHT (last slot — denying the opponent's end
+ *          condition)
+ *        − SACRIFICE_COST_WEIGHT × sacrificed strength`,
+ *
+ * with every weight and the threshold overridable through
+ * {@link AdversaryTurnOptions}. The enemy card's base strength is read from the
+ * same pure rules projection ({@link ./TheRisingRules.stateBoardToLoopBoard})
+ * the face-off resolution uses, so the policy never duplicates the rules
+ * arithmetic (there is no neighbour-support magnitude here — only the base
+ * card the resolution would remove).
+ *
+ * Returns `null` when the mechanic is not `instantFaceOff`, the slot is not a
+ * free adversary slot, the card is unknown, the placement is not ordered-legal
+ * on the shared timeline, or the placement is not a **coexisting losing**
+ * contest — a winning placement or an uncontested slot has nothing to gain by
+ * being read as a sacrifice.
+ */
+export function scoreSacrificePlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+  options: AdversaryTurnOptions = {},
+): SacrificePlacementScore | null {
+  const mechanic = getProgressionMechanic();
+  if (mechanic !== 'instantFaceOff') {
+    return null;
+  }
+  const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
+  if (!evaluation || !evaluation.coexisting || !evaluation.losing) {
+    return null;
+  }
+  if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+    return null;
+  }
+  const board = stateBoardToLoopBoard(state, options.roster ?? ROSTER, options.deck ?? ADVERSARIES);
+  const enemy = boardCardAt(board, 'player', slotIndex);
+  const deck = options.deck ?? ADVERSARIES;
+  const sacrificed = deck.find((candidate) => candidate.id === adversaryId);
+  if (!sacrificed) {
+    return null;
+  }
+  const enemyStrength = enemy?.strength ?? 0;
+  const sacrificedStrength = sacrificed.strength;
+  const enemyStrengthWeight = weightOption(
+    options.sacrificeEnemyStrengthWeight,
+    SACRIFICE_ENEMY_STRENGTH_WEIGHT,
+  );
+  const frontSlotWeight = weightOption(
+    options.sacrificeFrontSlotWeight,
+    SACRIFICE_FRONT_SLOT_WEIGHT,
+  );
+  const lastSlotWeight = weightOption(
+    options.sacrificeLastSlotWeight,
+    SACRIFICE_LAST_SLOT_WEIGHT,
+  );
+  const costWeight = weightOption(options.sacrificeCostWeight, SACRIFICE_COST_WEIGHT);
+  const threshold = weightOption(options.sacrificeThreshold, SACRIFICE_THRESHOLD);
+  const enemyStrengthValue = enemyStrengthWeight * enemyStrength;
+  const frontSlotValue = slotIndex === 0 ? frontSlotWeight : 0;
+  const lastSlotValue = slotIndex === BOARD_SLOT_COUNT - 1 ? lastSlotWeight : 0;
+  const costValue = costWeight * sacrificedStrength;
+  const net = enemyStrengthValue + frontSlotValue + lastSlotValue - costValue;
+  return {
+    slotIndex,
+    adversaryId,
+    enemyCardId: enemy?.cardId ?? null,
+    enemyStrength,
+    sacrificedStrength,
+    enemyStrengthValue,
+    frontSlotValue,
+    lastSlotValue,
+    costValue,
+    net,
+    threshold,
+    worthIt: net > threshold,
+    mechanic,
+  };
+}
+
+/**
+ * The deterministic strategic-sacrifice choice (`instantFaceOff` only,
+ * RISE-0MVPXOELJ0039KAL, parent AC7): the best **losing** placement whose net
+ * exceeds the documented threshold, or `null` when no sacrifice is worth
+ * taking (or the mechanic is one of the two shipped ones).
+ *
+ * Candidates are restricted to ordered-legal, coexisting losing placements
+ * ({@link scoreSacrificePlacement}), and ranked deterministically by net
+ * (highest first), then the enemy strength removed (highest first), then the
+ * lowest slot index, then the earliest death year of the sacrificed card, then
+ * hand order — the same deterministic tie-break chain the rest of the policy
+ * uses.
+ */
+export function adversaryChooseSacrifice(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): SacrificePlacementScore | null {
+  if (getProgressionMechanic() !== 'instantFaceOff') {
+    return null;
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const hand = state.adversaryHand.length > 0 ? state.adversaryHand : state.adversaryDeck;
+  const handOrder = new Map(hand.map((adversaryId, index) => [adversaryId, index]));
+  let best: SacrificePlacementScore | null = null;
+  for (const slotIndex of freeAdversarySlots(state)) {
+    for (const adversaryId of hand) {
+      const score = scoreSacrificePlacement(state, slotIndex, adversaryId, options);
+      if (!score || !score.worthIt) {
+        continue;
+      }
+      if (best === null || isBetterSacrifice(score, best, deck, handOrder)) {
+        best = score;
+      }
+    }
+  }
+  return best;
+}
+
+/** Whether `candidate` outranks `current` within the sacrifice candidate set. */
+function isBetterSacrifice(
+  candidate: SacrificePlacementScore,
+  current: SacrificePlacementScore,
+  deck: AdversaryDeck,
+  handOrder: ReadonlyMap<string, number>,
+): boolean {
+  if (candidate.net !== current.net) {
+    return candidate.net > current.net;
+  }
+  if (candidate.enemyStrength !== current.enemyStrength) {
+    return candidate.enemyStrength > current.enemyStrength;
+  }
+  if (candidate.slotIndex !== current.slotIndex) {
+    return candidate.slotIndex < current.slotIndex;
+  }
+  const candidateDeath = deck.find((card) => card.id === candidate.adversaryId)?.dateRange.to ?? 0;
+  const currentDeath = deck.find((card) => card.id === current.adversaryId)?.dateRange.to ?? 0;
+  if (candidateDeath !== currentDeath) {
+    return candidateDeath < currentDeath;
+  }
+  return (handOrder.get(candidate.adversaryId) ?? 0) < (handOrder.get(current.adversaryId) ?? 0);
+}
+
 /**
  * The deterministic slot the adversary plays to this round.
  *
@@ -489,12 +778,19 @@ export function adversarySlot(
  * face-off (the adversary's resolved total, with the confirmed +1
  * chronological bonus applied on both sides, is strictly greater than the
  * player's), the adversary **places** — it never draws past a winning play.
- * Otherwise it draws while a draw is legal (deck non-empty, hand below
- * {@link HAND_CAP}), and only when it cannot draw does it place (into the
- * least-bad free slot). Losing placements happen only as a last resort when
- * every free slot loses. This forces the capped draw-or-play cadence without
- * any randomness: the same state always yields the same decision, and the
- * seeded deck (F4) drives the hand the draw produces.
+ * Under `instantFaceOff` only, a **deliberate sacrifice** rung follows the
+ * winning set: when a losing placement's sacrifice net (the enemy card's
+ * strength plus the freed slot's positional value minus the sacrificed card's
+ * cost, {@link scoreSacrificePlacement}) exceeds the documented threshold, the
+ * adversary places the sacrifice even though a draw is legal — a decided loss
+ * rather than an accident (RISE-0MVPXOELJ0039KAL, parent AC7). Otherwise it
+ * draws while a draw is legal (deck non-empty, hand below {@link HAND_CAP}),
+ * and only when it cannot draw does it place (into the least-bad free slot).
+ * Losing placements happen as that last resort when every free slot loses
+ * (and, under `instantFaceOff`, as a valued sacrifice before it). This forces
+ * the capped draw-or-play cadence without any randomness: the same state
+ * always yields the same decision, and the seeded deck (F4) drives the hand
+ * the draw produces.
  */
 export type AdversaryDecision = 'draw' | 'place' | 'discard';
 
@@ -645,6 +941,10 @@ function loopBoardWithPlacement(
  *
  * - **Place** when a placement in a free slot would win its face-off
  *   (AC2) — a winning play is never passed over for a draw.
+ * - **Place** a deliberate sacrifice (RISE-0MVPXOELJ0039KAL, parent AC7) when
+ *   the mechanic is `instantFaceOff` and a losing placement's net exceeds the
+ *   documented sacrifice threshold — decided, not accidental. The rung is
+ *   gated to `instantFaceOff`, so the shipped mechanics' ladder is unchanged.
  * - **Draw** when no placement can win and a draw is legal (AC3) — a draw
  *   only ever happens while there is no winning play and no likely winning
  *   play, hunting for a card that can.
@@ -683,6 +983,14 @@ export function adversaryDecision(
     return 'place';
   }
   if (winningPlacements(state, options).length > 0) {
+    return 'place';
+  }
+  // The strategic-sacrifice rung (RISE-0MVPXOELJ0039KAL, parent AC7) — the
+  // minimum ladder change that permits a deliberate loss. It is gated to
+  // `instantFaceOff` (both cards leave a resolved slot there, so a losing
+  // placement removes the enemy card); under the shipped mechanics
+  // `adversaryChooseSacrifice` is always `null` and the ladder is unchanged.
+  if (adversaryChooseSacrifice(state, options) !== null) {
     return 'place';
   }
   if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
@@ -900,14 +1208,23 @@ export function adversaryChooseDiscard(
  * The win-first rule is unchanged: whenever an **ordered-legal** placement in a
  * free slot would win its face-off, the adversary plays the **winning set** —
  * and only when no placement can win does it fall back to the no-win ladder,
- * restricted to ordered-legal candidates (RISE-0MVLJDVY600636W9 AC2/AC3). The
- * ladder's rungs are explicit and consulted in order, a rung being exhausted
- * before the next is considered (RISE-0MVLKAMKJ0014Y8R AC2):
+ * restricted to ordered-legal candidates (RISE-0MVLJDVY600636W9 AC2/AC3). On
+ * the `instantFaceOff` path a **strategic sacrifice**
+ * ({@link adversaryChooseSacrifice}, RISE-0MVPXOELJ0039KAL, parent AC7) is
+ * consulted between the winning set and the fallback ladder: a losing
+ * placement whose net exceeds the documented threshold is played
+ * deliberately, so it outranks an uncontested slot. Under the shipped
+ * mechanics the sacrifice choice is always `null` and the ladder is exactly
+ * the shipped one. The ladder's rungs are explicit and consulted in order, a
+ * rung being exhausted before the next is considered
+ * (RISE-0MVLKAMKJ0014Y8R AC2):
  *
  * 1. an ordered-legal **coexisting winning** placement (a fight it can win);
- * 2. an ordered-legal placement into an **uncontested** slot (nothing to lose
+ * 2. *(`instantFaceOff` only)* a **deliberate sacrifice** worth more than it
+ *    costs;
+ * 3. an ordered-legal placement into an **uncontested** slot (nothing to lose
  *    there);
- * 3. an ordered-legal **coexisting losing** placement (a possible fight it
+ * 4. an ordered-legal **coexisting losing** placement (a possible fight it
  *    would lose — the last legal rung).
  *
  * A non-coexisting contested slot is never a rung: such a contest is
@@ -950,6 +1267,16 @@ export function adversaryChoosePlacement(
   }
   if (bestWin !== null) {
     return { adversaryId: bestWin.evaluation.adversaryId, slotIndex: bestWin.evaluation.slotIndex };
+  }
+
+  // The deliberate-sacrifice rung (`instantFaceOff` only,
+  // RISE-0MVPXOELJ0039KAL, parent AC7): a losing placement worth more than it
+  // costs is played before the no-win fallback, so a valued removal is never
+  // passed over for an uncontested slot. `null` under the shipped mechanics,
+  // leaving their fallback ladder byte-identical.
+  const sacrifice = adversaryChooseSacrifice(state, options);
+  if (sacrifice !== null) {
+    return { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex };
   }
 
   // AC2 fallback ladder, in rung order: no winning placement, so an

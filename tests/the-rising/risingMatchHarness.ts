@@ -54,6 +54,7 @@ import {
   adversaryDraw,
   evaluateAdversaryPlacement,
   playAdversaryRound,
+  scoreSacrificePlacement,
 } from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
@@ -176,6 +177,16 @@ export interface AdversaryPlacementRecord {
    * an illegal transition.
    */
   readonly ordered: boolean;
+  /**
+   * Whether this placement was a **deliberate strategic sacrifice**
+   * (RISE-0MVPXOELJ0039KAL, parent AC7): a losing, coexisting contest whose
+   * sacrifice net exceeded the documented threshold under `instantFaceOff`
+   * ({@link scoreSacrificePlacement}). Always `false` under the two shipped
+   * mechanics, which have no sacrifice objective — the flag is how a seeded
+   * whole-match test proves the adversary chose a deliberate loss rather than
+   * inferring intent from a last-resort fallback.
+   */
+  readonly sacrifice: boolean;
 }
 
 /**
@@ -982,6 +993,8 @@ function runLatestDeathMatch(
             slotIndex,
             deathYear(placedAdversary),
           ),
+        sacrifice:
+          scoreSacrificePlacement(adversaryTurnState, slotIndex, adversaryId)?.worthIt ?? false,
       });
     }
 
@@ -1333,6 +1346,8 @@ function runProgressiveMatch(
             slotIndex,
             deathYear(placedAdversary),
           ),
+        sacrifice:
+          scoreSacrificePlacement(adversaryTurnState, slotIndex, adversaryId)?.worthIt ?? false,
       });
       const cascaded = applyCascade(state, 'adversary', slotIndex);
       if (cascaded === null) {
