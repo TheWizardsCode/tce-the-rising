@@ -82,7 +82,9 @@ import type { GamePhase } from '@core-engine/GameState';
 import { evaluateConfirmedMatchOutcome } from './TheRisingClock';
 import type { TheRisingTranscriptRecorder } from './TheRisingTranscript';
 import type { BoardFaceOffResolution } from './TheRisingRules';
-import type { RisingState } from './TheRisingState';
+import type { FaceOffDirection } from './TheRisingState';
+import type { ImmediateFaceOffResolution } from './TheRisingRules';
+import { BOARD_SLOT_COUNT, type RisingState } from './TheRisingState';
 import type {
   RisingAdversaryPlayedEvent,
   RisingBoardSweptEvent,
@@ -722,6 +724,116 @@ export class TheRisingEventLog {
   ): void {
     this.recorder?.recordClockAdvanced(turn, previousYear, newYear, step);
     this.emitter?.emit('clock-advanced', { turn, previousYear, newYear, step });
+  }
+
+  /**
+   * Record and emit one progressive (`progressiveFaceOff` / `instantFaceOff`)
+   * cascade: the transcript closure plus one `immediate-face-off`, the derived
+   * `vp-awarded` and `both-card-vp` per step, and a `timeline-shift` when the
+   * step shifted — in the same order the transcript records them, from the one
+   * commit-time call site (never from the per-step presentation beats).
+   *
+   * The recording is the transcript recorder's own single implementation; the
+   * emission walks the same steps with the same running-total rules, so the two
+   * channels cannot reorder.
+   */
+  progressiveResolution(
+    turn: number,
+    resolution: ImmediateFaceOffResolution,
+    options: {
+      readonly direction: FaceOffDirection;
+      readonly startingPlayerVp: number;
+      readonly startingAdversaryVp: number;
+      readonly clock: number;
+    },
+  ): void {
+    this.recorder?.recordImmediateResolution(turn, resolution, options);
+    if (!this.emitter) return;
+
+    let playerVpTotal = options.startingPlayerVp;
+    let adversaryVpTotal = options.startingAdversaryVp;
+    resolution.steps.forEach((step, cascadeStep) => {
+      playerVpTotal += step.playerVp;
+      adversaryVpTotal += step.adversaryVp;
+
+      this.emitter?.emit('immediate-face-off', {
+        turn,
+        slotIndex: step.slotIndex,
+        spiritId: step.playerId,
+        adversaryId: step.adversaryId,
+        spiritStrength: step.playerStrength,
+        adversaryStrength: step.adversaryStrength,
+        placementBonus: step.playerBonus,
+        playerSupport: step.playerSupport,
+        adversarySupport: step.adversarySupport,
+        playerTotal: step.playerTotal,
+        adversaryTotal: step.adversaryTotal,
+        tie: step.tie,
+        playerWon: step.winner === 'player',
+        loser: step.loser,
+        loserCardId: step.loserCardId,
+        bothCardVp: step.bothCardVp,
+        shifted: step.shifted,
+        cascadeStep,
+        direction: options.direction,
+      });
+
+      const amount = step.winner === 'player' ? step.playerVp : step.adversaryVp;
+      if (amount > 0) {
+        this.emitter?.emit('vp-awarded', {
+          turn,
+          side: step.winner,
+          amount,
+          playerVpTotal,
+          adversaryVpTotal,
+          source: step.bothCardVp ? 'slot-0-both-card' : 'immediate-face-off',
+          clock: options.clock,
+        });
+      }
+
+      if (step.bothCardVp) {
+        this.emitter?.emit('both-card-vp', {
+          turn,
+          slotIndex: step.slotIndex,
+          side: step.winner,
+          winnerCardId: step.winner === 'player' ? step.playerId : step.adversaryId,
+          loserCardId: step.loserCardId,
+          ownStrengthVp: step.ownStrengthVp,
+          playerVpTotal,
+          adversaryVpTotal,
+          cascadeStep,
+        });
+      }
+
+      if (step.shifted) {
+        this.emitter?.emit('timeline-shift', {
+          turn,
+          cascadeStep,
+          clearedCardIds: [...step.removedCardIds],
+          vacatedSlot: BOARD_SLOT_COUNT - 1,
+          cascaded: resolution.steps.length > cascadeStep + 1,
+        });
+      }
+    });
+  }
+
+  /**
+   * Emit an `undo` (engine name reused; no transcript peer by design — the log
+   * is the only channel for history navigation).
+   */
+  undone(moveDescription?: string): void {
+    this.emitter?.emit(
+      'undo',
+      moveDescription === undefined ? {} : { moveDescription },
+    );
+  }
+
+  /** Emit a `redo` (engine name reused, with the redone action's description). */
+  redone(moveDescription?: string): void {
+    this.emitter?.emit(
+      'redo',
+      moveDescription === undefined ? {} : { moveDescription },
+    );
   }
 
   /** Record and emit the end of the session (outcome + both VP totals + clock). */

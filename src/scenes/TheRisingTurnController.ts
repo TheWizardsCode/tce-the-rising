@@ -368,6 +368,8 @@ export class TheRisingTurnController {
    * can drive either channel alone.
    */
   private readonly eventLog: TheRisingEventLog;
+  /** True while an undo/redo restores state, so history never re-emits events. */
+  private historyReplay = false;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
 
@@ -494,6 +496,9 @@ export class TheRisingTurnController {
    * round and is emitted with the `redo` event.
    */
   private emitRoundBoundary(previous: RisingState, next: RisingState): void {
+    // History navigation restores a state; it is not a new round, so it never
+    // re-emits the boundary of the round it replays.
+    if (this.historyReplay) return;
     if (next.turn <= previous.turn) return;
     this.eventLog.turnCompleted(previous.turn, next.gameOver ? 'ended' : 'playing');
     this.eventLog.turnStarted(next.turn);
@@ -2053,7 +2058,10 @@ export class TheRisingTurnController {
     direction: 'player-play' | 'adversary-play',
   ): void {
     if (cascade.resolution.steps.length === 0) return;
-    this.transcript?.recordImmediateResolution(turn, cascade.resolution, {
+    // One record-and-emit call for the whole cascade: the transcript closure
+    // plus the per-step immediate-face-off / VP award / both-card-vp /
+    // timeline-shift emissions, in transcript order (never from the beats).
+    this.eventLog.progressiveResolution(turn, cascade.resolution, {
       direction,
       startingPlayerVp: placedState.playerVp,
       startingAdversaryVp: placedState.adversaryVp,
@@ -2309,13 +2317,27 @@ export class TheRisingTurnController {
 
   // ── Undo / redo ──────────────────────────────────────────
 
-  /** Undo the most recent play. Returns false when nothing to undo. */
+  /**
+   * Undo the most recent play. Returns false when nothing to undo.
+   *
+   * The `undo` engine event carries the reversed action's description; the
+   * restored state deliberately re-emits **none** of the action's events and
+   * no round boundary (`historyReplay`), so a log read top-to-bottom still ends
+   * in the state the player sees.
+   */
   undo(): boolean {
     if (this.resolutionSequenceActive) return false;
     if (!this.undoRedo.canUndo()) return false;
-    this.undoRedo.undo();
+    this.historyReplay = true;
+    let command: { description?: string } | undefined;
+    try {
+      command = this.undoRedo.undo();
+    } finally {
+      this.historyReplay = false;
+    }
     this.selectedHandIndex = null;
     this.uiPhase = 'idle';
+    this.eventLog.undone(command?.description);
     return true;
   }
 
@@ -2323,7 +2345,14 @@ export class TheRisingTurnController {
   redo(): boolean {
     if (this.resolutionSequenceActive) return false;
     if (!this.undoRedo.canRedo()) return false;
-    this.undoRedo.redo();
+    this.historyReplay = true;
+    let command: { description?: string } | undefined;
+    try {
+      command = this.undoRedo.redo();
+    } finally {
+      this.historyReplay = false;
+    }
+    this.eventLog.redone(command?.description);
     return true;
   }
 

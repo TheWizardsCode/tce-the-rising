@@ -828,6 +828,150 @@ describe('adversary and resolution emission', () => {
   });
 });
 
+// ── Progressive steps and undo/redo (progressive child) ────
+
+describe('progressive cascade and history events', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  const support = { helpers: [], bonus: 0 };
+
+  const slotZeroStep = {
+    slotIndex: 0,
+    playerId: 'player-card',
+    adversaryId: 'adversary-card',
+    playerStrength: 4,
+    adversaryStrength: 2,
+    playerBonus: 0 as const,
+    adversaryBonus: 0 as const,
+    playerSupport: support,
+    adversarySupport: support,
+    playerTotal: 4,
+    adversaryTotal: 2,
+    tie: false,
+    winner: 'player' as const,
+    loser: 'adversary' as const,
+    loserCardId: 'adversary-card',
+    playerVp: 6,
+    adversaryVp: 0,
+    bothCardVp: true,
+    ownStrengthVp: 4,
+    shifted: true,
+    removedCardIds: ['player-card', 'adversary-card'],
+    disposals: [],
+  };
+
+  const cascadeResolution = {
+    board: { player: [], adversary: [] },
+    playerVpGained: 6,
+    adversaryVpGained: 0,
+    steps: [slotZeroStep],
+    cascadeSteps: 1,
+    cascadeTerminated: true,
+  } as never;
+
+  it('emits one immediate-face-off, derived VP award, both-card-vp and timeline-shift per step, in transcript order', () => {
+    const state = createInitialState({ seed: 'progressive' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+
+    log.progressiveResolution(2, cascadeResolution, {
+      direction: 'player-play',
+      startingPlayerVp: 1,
+      startingAdversaryVp: 0,
+      clock: 1903,
+    });
+
+    expect(capture.names()).toEqual([
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+    ]);
+    expect(capture.ofName('immediate-face-off')[0]).toMatchObject({
+      turn: 2,
+      slotIndex: 0,
+      spiritId: 'player-card',
+      adversaryId: 'adversary-card',
+      playerTotal: 4,
+      adversaryTotal: 2,
+      playerWon: true,
+      bothCardVp: true,
+      shifted: true,
+      cascadeStep: 0,
+      direction: 'player-play',
+    });
+    expect(capture.ofName('vp-awarded')[0]).toMatchObject({
+      side: 'player',
+      amount: 6,
+      playerVpTotal: 7,
+      adversaryVpTotal: 0,
+      source: 'slot-0-both-card',
+      clock: 1903,
+    });
+    expect(capture.ofName('both-card-vp')[0]).toMatchObject({
+      side: 'player',
+      winnerCardId: 'player-card',
+      loserCardId: 'adversary-card',
+      ownStrengthVp: 4,
+      cascadeStep: 0,
+    });
+    expect(capture.ofName('timeline-shift')[0]).toMatchObject({
+      cascadeStep: 0,
+      clearedCardIds: ['player-card', 'adversary-card'],
+      cascaded: false,
+    });
+
+    // Emitted order matches the transcript's recorded order for this cascade.
+    const emittedOrder = capture
+      .names()
+      .filter((name) =>
+        ['immediate-face-off', 'vp-awarded', 'both-card-vp', 'timeline-shift'].includes(name),
+      );
+    const recordedOrder = transcriptSequence(recorder)
+      .map((event) => event.type)
+      .filter((type) =>
+        ['immediate-face-off', 'vp-awarded', 'both-card-vp', 'timeline-shift'].includes(type),
+      );
+    expect(emittedOrder).toEqual(recordedOrder);
+  });
+
+  it('emits undo/redo with the reversed action description and re-emits no action events', () => {
+    const state = playableState();
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    expect(harness.controller.handleDiscardDrop(0).legal).toBe(true);
+    const discardedEvents = capture.ofName('discard').length;
+    const boundaryEvents = capture
+      .names()
+      .filter((name) => name === 'turn-started' || name === 'turn-completed').length;
+
+    expect(harness.controller.undo()).toBe(true);
+    expect(capture.ofName('undo')).toHaveLength(1);
+    expect(capture.ofName('undo')[0]).toMatchObject({
+      moveDescription: expect.stringContaining(DRAW_DECK[0].id),
+    });
+
+    expect(harness.controller.redo()).toBe(true);
+    expect(capture.ofName('redo')).toHaveLength(1);
+    expect(capture.ofName('redo')[0]).toMatchObject({
+      moveDescription: expect.stringContaining(DRAW_DECK[0].id),
+    });
+
+    // History navigation is descriptive only: the reversed action's own events
+    // and its round boundary are never re-emitted.
+    expect(capture.ofName('discard')).toHaveLength(discardedEvents);
+    expect(
+      capture.names().filter((name) => name === 'turn-started' || name === 'turn-completed'),
+    ).toHaveLength(boundaryEvents);
+  });
+});
+
 // ── AC5: the dev feed end to end (unit level) ──────────────
 
 describe('dev feed buffering (AC5)', () => {
