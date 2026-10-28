@@ -111,6 +111,8 @@ import {
   type TheRisingAnimator,
 } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
+import { TheRisingEventLog } from '../TheRisingEvents';
+import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
 import { DiscardSpiritCommand, PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
@@ -266,6 +268,12 @@ export interface RisingTurnControllerOptions {
   readonly onGameEnd?: (state: RisingState) => void;
   /** Optional transcript recorder; every key action is recorded when present. */
   readonly transcript?: TheRisingTranscriptRecorder;
+  /**
+   * Optional game-event emitter handle (the scene's `this.gameEvents`). When
+   * present, The Rising's typed events are emitted through the shared
+   * record-and-emit helper alongside the transcript (parent AC3/AC4).
+   */
+  readonly gameEvents?: GameEventEmitter;
   /** Optional shared undo/redo manager (a fresh one is created by default). */
   readonly undoRedo?: UndoRedoManager;
 }
@@ -354,6 +362,12 @@ export class TheRisingTurnController {
   private readonly onResolutionSequenceReleased?: () => void;
   private readonly onGameEnd?: (state: RisingState) => void;
   private readonly transcript: TheRisingTranscriptRecorder | null;
+  /**
+   * The single record-and-emit path every significant action goes through
+   * (parent AC4). Holds optional recorder/emitter handles, so a headless test
+   * can drive either channel alone.
+   */
+  private readonly eventLog: TheRisingEventLog;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
 
@@ -378,6 +392,10 @@ export class TheRisingTurnController {
     this.onResolutionSequenceReleased = options.onResolutionSequenceReleased;
     this.onGameEnd = options.onGameEnd;
     this.transcript = options.transcript ?? null;
+    this.eventLog = new TheRisingEventLog({
+      recorder: this.transcript,
+      emitter: options.gameEvents ?? null,
+    });
     this.undoRedo = options.undoRedo ?? new UndoRedoManager();
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
@@ -558,6 +576,12 @@ export class TheRisingTurnController {
    * Handle a click on the draw deck: move the front card into the hand for
    * free (no Memory, no conversation). An illegal draw (wrong phase, empty
    * deck, hand at the cap) is rejected with container-safe feedback.
+   *
+   * The `draw` game event is emitted through the shared record-and-emit helper
+   * at the **commit point** — immediately after the rules transition and
+   * before the deal animation — never from the animation's completion callback
+   * (parent AC3). With no transcript recorder attached the event is still
+   * emitted, so the dev feed works without transcript recording (parent AC2).
    */
   handleDrawCard(): LegalityResult {
     const state = this.getState();
@@ -594,12 +618,16 @@ export class TheRisingTurnController {
     const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
     this.applyState(drawn.state);
-    this.transcript?.recordDraw(
+    // The drawn card's position in the pre-draw deck, when it can be resolved
+    // (always the front card, index 0, for the free draw).
+    const deckIndex = state.drawDeck.indexOf(drawn.spirit.id);
+    this.eventLog.draw(
       state.turn,
       drawn.spirit.id,
       drawn.spirit.name,
       drawn.cost,
-      0,
+      drawn.state.hand.length,
+      deckIndex >= 0 ? deckIndex : undefined,
     );
     // Present the drawn card (face-down flight + in-place reveal), then hand
     // the turn to the adversary round. Deferring the settle until the whole
