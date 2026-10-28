@@ -1,16 +1,21 @@
 /**
- * Help copy for both play progression mechanics (RISE-0MVM8CU5F00909WK).
+ * Help copy for all three play progression mechanics (RISE-0MVM8CU5F00909WK,
+ * RISE-0MVPXOG5S007Y1SS).
  *
- * The epic ships two build-time mechanics (`latestDeath` and
- * `progressiveFaceOff`), so the in-game help must describe both and name the
- * one the build actually plays. These tests pin that contract:
+ * The epic ships three build-time mechanics (`latestDeath`,
+ * `progressiveFaceOff` and `instantFaceOff`), so the in-game help must describe
+ * all three and name the one the build actually plays. These tests pin that
+ * contract:
  *
- * - both mechanics are documented, with the rules that belong to each,
+ * - all three mechanics are documented, with the rules that belong to each,
  * - the active mechanic is interpolated from the live flag (never hard-coded),
  * - the figures quoted in the copy come from the live rules constants, so the
  *   help cannot drift from the implementation,
  * - the legacy `latestDeath` copy is still accurate (it is not deleted, and it
- *   is explicitly qualified rather than presented as the only rule set).
+ *   is explicitly qualified rather than presented as the only rule set),
+ * - `instantFaceOff` documents its disposal (loser to discard, winner to the
+ *   bottom of its owner's deck), its presentation on the existing surfaces and
+ *   the reuse of the `progressiveFaceOff` end condition.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -51,10 +56,31 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
   });
 
-  it('describes both mechanics by name', () => {
+  it('describes all three mechanics by name', () => {
     const text = allHelpText();
     expect(text).toContain('latestDeath');
     expect(text).toContain('progressiveFaceOff');
+    expect(text).toContain('instantFaceOff');
+  });
+
+  it('documents the instantFaceOff disposal, presentation, end condition and sacrifice it claims', () => {
+    const text = allHelpText();
+    // Both resolved cards leave the board: loser to the discard pile, winner to
+    // the bottom of its owner's draw deck (so it can be redrawn and replayed).
+    expect(text).toMatch(/losing card goes face-up to its owner's discard pile/);
+    expect(text).toMatch(/winning card is appended to the bottom of its owner's draw deck/);
+    expect(text).toMatch(/winner can be drawn and replayed later/);
+    expect(text).toMatch(/resolved slot outside slot 0 is left empty/);
+    // The disposal is presented on the existing surfaces, with no new beat.
+    expect(text).toMatch(/presented on the existing board surfaces/);
+    expect(text).toMatch(/no separate animation/);
+    // Same arithmetic as progressiveFaceOff, including the slot-0 both-card VP
+    // and the cascade.
+    expect(text).toMatch(/exactly the same arithmetic as `progressiveFaceOff`/);
+    expect(text).toMatch(/cascades until slot 0 is uncontested or empty/);
+    // The end condition and the strategic-sacrifice objective are named.
+    expect(text).toMatch(/same end condition/);
+    expect(text).toMatch(/strategic-sacrifice objective/);
   });
 
   it('names the mechanic the current build resolves, and follows the flag', () => {

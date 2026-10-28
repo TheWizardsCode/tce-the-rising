@@ -40,10 +40,23 @@
  * the help never drifts from the implementation — the retired Memory/Insight
  * values are gone with the confirmed core loop (RISE-0MV75X0CS0059QL1).
  *
- * The **Progression Mechanics** section documents both build-time mechanics
- * (`latestDeath` and `progressiveFaceOff`) and names the mechanic the current
- * build resolves (RISE-0MVM8CU5F00909WK), so the copy states only behaviour the
- * build can actually play.
+ * The **Progression Mechanics** section documents all three build-time mechanics
+ * (`latestDeath`, `progressiveFaceOff` and `instantFaceOff`) and names the
+ * mechanic the current build resolves (RISE-0MVM8CU5F00909WK,
+ * RISE-0MVPXOG5S007Y1SS), so the copy states only behaviour the build can
+ * actually play.
+ *
+ * The third mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is documented
+ * with its **disposal** and **zone** invariants: a contested slot resolves with
+ * the same arithmetic as `progressiveFaceOff`, but every resolved card then
+ * leaves the board — the loser to its owner's face-up discard pile, the winner
+ * appended to the bottom of its owner's draw deck so it can be drawn and
+ * replayed later, leaving a resolved slot outside slot 0 empty. The copy names
+ * the reuse of the `progressiveFaceOff` end condition (one side on the last
+ * slot, the opponent at the hand cap with no legal placement) and the
+ * adversary's strategic-sacrifice objective, so the player-facing rules never
+ * claim more than {@link ./TheRisingRules} and {@link ./TheRisingAdversary}
+ * enforce.
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and

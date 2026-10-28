@@ -12,6 +12,15 @@ evaluated per board against death dates).
 
 Each spirit carries an explicit `strength` in the validated range 1–3
 (`MIN_SPIRIT_STRENGTH`–`MAX_SPIRIT_STRENGTH` in `src/TheRisingContent.ts`).
+Since the strength data refactor (RISE-0MVPZ300R005GL6G) these values are
+**authored in `src/data/spirit-strengths.json`** — a flat `id → strength` map
+with one entry per roster spirit — and no longer appear inline in the
+TypeScript roster. `src/TheRisingContent.ts` imports the file, exposes it as
+`SPIRIT_STRENGTHS`, and merges it into each spirit of the shipped `SPIRITS`,
+so `Spirit.strength` stays a required field on the public roster shape. The
+balance tool rewrites the data file (plus `src/data/adversaries.json`) when a
+re-assignment lands, never the TypeScript source.
+
 The values are authored so that face-offs are *non-trivial* — a strong card
 can still be beaten by a stronger adversary or a strong rival, and the
 confirmed +1 chronological bonus can reward a well-ordered run next to raw
@@ -52,7 +61,11 @@ The authored strength values above are the ones the badge displays. The roster
 and its seven era chapters may grow between releases (the deck has since
 expanded from 22 to 66 spirits); every card still carries an explicit
 `strength` in the validated range 1–3. `validateRoster` emits
-`invalid-spirit-strength` when a value falls outside the range. The death year
+`invalid-spirit-strength` when a value falls outside the range, and — since
+the data refactor — `missing-spirit-strength` when a roster spirit has no
+entry in `src/data/spirit-strengths.json` and `unknown-spirit-strength` when
+the file holds an entry for an id that is not a roster spirit (both fail
+loudly rather than defaulting to a strength). The death year
 of every spirit and adversary is its `dateRange.to` and is exposed by the
 `deathYear` helper (`src/TheRisingContent.ts`), which feeds
 `BoardCard.deathYear` so the confirmed chronological +1 bonus and the
