@@ -1,28 +1,52 @@
 /**
- * The Rising — ordered-placement predicate (RISE-0MVLFNI8I004PK1B;
- * shared-timeline scope RISE-0MVNZXRMZ001EZTC).
+ * The Rising — placement legality: the contested-vs-empty split
+ * (RISE-0MVLFNI8I004PK1B; shared-timeline scope RISE-0MVNZXRMZ001EZTC;
+ * split RISE-0MVPAAGM3008OJAB).
  *
- * The single source of truth for the chronological-placement rule: a card may
- * only be placed where its death year keeps the **combined** shared five-slot
- * timeline — player **and** adversary cards — in **non-decreasing order
- * left → right**. The candidate must be ≥ every card in the slots to its left
- * and ≤ every card in the slots to its right, whichever side placed them. Gaps
- * (empty slots) and equal death years are legal; a card already occupying the
- * candidate slot does not constrain it (that is a contest pair, gated by the
- * coexistence rule, not by ordering); an invalid slot index is illegal.
+ * The single source of truth for whether a card may be placed into a slot. Two
+ * rules decide a placement and **exactly one** of them applies
+ * ({@link evaluatePlacementGate} is the one place that branch lives):
  *
- * The predicate is pure and renderer-free, and it takes no `side` argument:
- * the board it is handed **is** the timeline, so every caller must decide
- * which projection it feeds. The rules layer ({@link ./TheRisingRules})
+ * - **Contested slot** — the other side already holds a card there, so the
+ *   placement is a **face-off** (the operator's rule: "Cards can be placed to
+ *   face-off if there are overlapping adult years"). It is gated by the
+ *   coexistence rule **alone** ({@link mayContestFigures}): the two figures may
+ *   contest the slot whenever their adult windows overlap, **regardless** of the
+ *   death years of cards in other slots.
+ * - **Empty slot** — free on both sides, so the placement **opens** it. The
+ *   chronological rule binds: the candidate must keep the **combined** shared
+ *   five-slot timeline — player **and** adversary cards — in **non-decreasing
+ *   order left → right** ({@link findOrderingViolations}). The candidate must be
+ *   ≥ every card in the slots to its left and ≤ every card in the slots to its
+ *   right. Gaps and equal death years are legal; an invalid slot index is
+ *   illegal.
+ *
+ * **Accepted trade-off (operator, RISE-0MVPAAGM3008OJAB).** A legal contest may
+ * leave the combined timeline non-monotonic: Anna Parnell (d. 1911) in slot 0,
+ * Michael Davitt (d. 1906) contesting slot 1 and Edward Carson (d. 1916) in
+ * slot 2 reads 1911 → 1906 → 1916. The "no mid-game board can become
+ * anachronistic" invariant of RISE-0MVNZXRMZ001EZTC therefore holds for
+ * **empty-slot** placements only. This is deliberate: do not "fix" it back into
+ * a combined-always rule, or legal contemporary face-offs become unplayable
+ * again.
+ *
+ * The predicates are pure and renderer-free, and none takes a `side` argument:
+ * the board it is handed **is** the timeline, so every caller must decide which
+ * projection it feeds. Contention is decided by the caller-shared gate helper,
+ * which knows which side is placing — a `side` parameter on the ordering
+ * predicate would let a one-sided projection slip through again
+ * (RISE-0MVO0UADU000R9HX). The rules layer ({@link ./TheRisingRules})
  * re-exports everything for its public API; the state machine
- * ({@link ./TheRisingState}) enforces the same rule in the `adversary-play`
- * transition; the adversary policy ({@link ./TheRisingAdversary}) and the
- * headless harness filter candidates with it — so UI highlights, drag-drop
- * validation, the AI and the tests all share exactly one implementation.
+ * ({@link ./TheRisingState}) enforces the same gate in the `adversary-play`
+ * transition; the adversary policy ({@link ./TheRisingAdversary}), the
+ * progressive end-condition and the headless harness route through it — so UI
+ * highlights, drag-drop validation, the AI and the tests share exactly one
+ * implementation.
  *
  * @module TheRisingOrdering
  */
 
+import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   BOARD_SLOT_COUNT,
   isValidSlotIndex,
@@ -223,10 +247,14 @@ export interface OrderingViolation {
  * The resulting occupied timeline (existing cards plus the candidate at
  * `slotIndex`) must be **non-decreasing** left → right across the whole
  * board; gaps and equal death years are legal, and a card in the candidate's
- * own slot is ignored (a contest pair is gated by coexistence, not ordering).
- * Every violating card is reported, in slot order, so the caller can name the
- * constraining neighbour(s) and year(s). An invalid slot index reports no
- * violations ({@link canPlaceInOrder} then rejects it).
+ * own slot is ignored. Every violating card is reported, in slot order, so the
+ * caller can name the constraining neighbour(s) and year(s). An invalid slot
+ * index reports no violations ({@link canPlaceInOrder} then rejects it).
+ *
+ * This is the **empty-slot** rule (RISE-0MVPAAGM3008OJAB): callers reach it
+ * through {@link evaluatePlacementGate}, which only consults it when no
+ * opposing card holds the candidate slot — a contested slot is a face-off
+ * gated by coexistence alone, so its neighbours' dates never constrain it.
  */
 export function findOrderingViolations(
   board: LoopBoard,
@@ -251,14 +279,19 @@ export function findOrderingViolations(
 }
 
 /**
- * Whether placing a card with `candidateDeathYear` at `slotIndex` keeps the
- * **shared timeline** — player and adversary cards together — in
+ * Whether placing a card with `candidateDeathYear` at an **empty** `slotIndex`
+ * keeps the **shared timeline** — player and adversary cards together — in
  * **non-decreasing** death-year order left → right.
  *
  * Pure, deterministic and renderer-free. Gaps (empty slots), equal death
  * years, an empty board and a single placed card are all legal; an invalid
  * slot index is illegal; a card in the candidate's own slot never constrains
  * the placement.
+ *
+ * This predicate answers the empty-slot half of the split only: a **contested**
+ * slot is a face-off, gated by coexistence alone (RISE-0MVPAAGM3008OJAB). Use
+ * {@link evaluatePlacementGate} to decide a placement — it applies this rule
+ * exactly when the slot is empty.
  *
  * The function takes no side: the board handed in **is** the timeline the
  * player reads, so a caller passing a one-sided projection gets a one-sided
@@ -309,5 +342,93 @@ export function describeOrderingViolations(
   return (
     `Cannot place ${card} in slot ${slotIndex}: the timeline must stay in `
     + `order left to right — ${parts.join('; ')}.`
+  );
+}
+
+// ── The single placement gate (RISE-0MVPAAGM3008OJAB) ──
+
+/** A figure the placement gate can judge: a name for its copy and the dates the rules read. */
+export type GateFigure = Pick<Spirit | Adversary, 'name' | 'dateRange'>;
+
+/**
+ * The inputs of {@link evaluatePlacementGate}.
+ */
+export interface PlacementGateInput {
+  /** The combined board — player **and** adversary cards — the ordering rule reads. */
+  readonly board: LoopBoard;
+  /** The candidate slot. */
+  readonly slotIndex: number;
+  /** The card being placed. */
+  readonly candidate: GateFigure;
+  /**
+   * Whether the **other side** already holds a card in the slot (raw
+   * occupancy: `board[slotIndex]?.adversary` for a player placement,
+   * `board[slotIndex]?.player` for an adversary placement). Occupancy — not
+   * the resolvability of the occupant — is what makes the slot a face-off.
+   */
+  readonly contested: boolean;
+  /**
+   * The other side's figure in the slot when it resolves from the roster/deck,
+   * `null` when the slot is empty, or `null` when the occupant's id is outside
+   * the shipped rosters. An unresolvable occupant cannot be proven impossible,
+   * so the pair is treated as contestable (the defensive convention
+   * {@link mayContestFigures} applies).
+   */
+  readonly opposing: GateFigure | null;
+}
+
+/**
+ * The **single** placement gate: a **contested** slot (the other side already
+ * holds a card there) is gated by the coexistence rule alone — a face-off is
+ * legal whenever the two adult windows overlap, whatever the death years of
+ * cards in other slots; an **empty** slot (free on both sides) keeps the
+ * combined non-decreasing death-year order ({@link findOrderingViolations}).
+ *
+ * This is the one place the contested-versus-empty branch lives. Every
+ * consumer routes through it — {@link ./TheRisingRules.canPlaceFromHand}, the
+ * `adversary-play` transition, the adversary policy's candidate filter and
+ * discard gate, the progressive end-condition's placement probe, the headless
+ * match harness and the UI valid-drop highlights — so a contemporary face-off
+ * held in a non-monotonic neighbourhood can never be withheld by a
+ * neighbour's date, and an opening placement can never break the timeline
+ * (RISE-0MVPAAGM3008OJAB).
+ *
+ * Precedence (unchanged, RISE-0MVLFQGU7002K8KY): when a contested slot's pair
+ * cannot coexist, only the coexistence reason is reported — the ordering rule
+ * is never consulted for a face-off.
+ *
+ * Pure, deterministic and renderer-free: the same inputs always yield the same
+ * {@link LegalityResult}, with the copy built by
+ * {@link describeCoexistenceRejection} / {@link describeOrderingViolations} so
+ * the player gate, the state machine and the toast surface cannot diverge.
+ */
+export function evaluatePlacementGate(input: PlacementGateInput): LegalityResult {
+  const { board, slotIndex, candidate, contested, opposing } = input;
+  if (!isValidSlotIndex(slotIndex)) {
+    return illegalAction(`Slot ${slotIndex} is not a valid board slot.`);
+  }
+  if (contested) {
+    if (!mayContestFigures(candidate, opposing)) {
+      return illegalAction(
+        describeCoexistenceRejection(
+          candidate.name,
+          opposing?.name ?? 'the card already in the slot',
+          slotIndex,
+        ),
+      );
+    }
+    return legalAction();
+  }
+  const violations = findOrderingViolations(board, slotIndex, deathYear(candidate));
+  if (violations.length === 0) {
+    return legalAction();
+  }
+  return illegalAction(
+    describeOrderingViolations(
+      violations,
+      candidate.name,
+      deathYear(candidate),
+      slotIndex,
+    ),
   );
 }

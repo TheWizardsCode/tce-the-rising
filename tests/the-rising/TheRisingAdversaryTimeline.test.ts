@@ -33,12 +33,14 @@ import {
   ORDER_VIOLATION_PENALTY,
   adversaryChoosePlacement,
   adversaryDecision,
+  evaluateAdversaryPlacement,
   scoreTimelinePlacement,
   slotTimelineBand,
   timelineBandBoundary,
   timelineBandIndex,
 } from '../../src/TheRisingAdversary';
 import {
+  canPlaceInOrder,
   evaluateChronologicalBonus,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
@@ -541,6 +543,63 @@ describe('The Rising — timeline scoring only sees legal placements (AC4)', () 
     // selected, whatever its date-band fit.
     expect([0, 1, 2, 3]).toContain(choice!.slotIndex);
     expect(choice!.slotIndex).not.toBe(4);
+  });
+});
+
+// ── AC3 — the split gate reaches the timeline policy ───────
+//
+// Parent RISE-0MVPAAGM3008OJAB / test slice RISE-0MVPXBZIF0074II1: a slot the
+// player holds is a face-off gated by coexistence alone, so the timeline
+// policy's scoring and its win-first ladder must reach a contemporary contest
+// even where the combined timeline would read out of order. The choice pin
+// started red (`it.fails`, the repo's test-first convention
+// RISE-0MV5QQZDD00112QN) and is green now that the shared gate
+// (RISE-0MVPXC2UM003037J) reaches the policy.
+
+describe('The Rising — the split gate reaches the timeline policy (Test AC3)', () => {
+  /**
+   * Slot 0 holds Diarmait Mac Murchada (d. 1171) and is the only contest on
+   * offer; slot 1 is empty and ordered-legal for Raymond (d. 1185).
+   */
+  function contestVersusEmptySlot(): RisingState {
+    return timelineState({
+      board: boardWith([
+        [0, { player: 'diarmait-mac-murchada' }],
+        [2, { adversary: 'king-john' }],
+        [3, { adversary: 'william-marshal' }],
+        [4, { adversary: 'thomas-de-clare' }],
+      ]),
+      hand: ['raymond-fitzgerald'],
+      deck: ['gerard-lake'],
+    });
+  }
+
+  it('scores a coexisting contest the combined timeline would put out of order', () => {
+    // Raymond (d. 1185) wins the face-off against Diarmait (d. 1171, strength 2)
+    // and the two overlap 1158–1171, so the slot is a legitimate candidate for
+    // the date-band scorer; only the shared gate may decide whether it is
+    // playable (parent AC1/AC3).
+    const state = contestVersusEmptySlot();
+    expect(scoreTimelinePlacement(state, 0, 'raymond-fitzgerald')).not.toBeNull();
+
+    // The empty slot 1 stays ordered-legal: the ordering rule still binds the
+    // slot that is being opened (parent AC2).
+    expect(canPlaceInOrder(stateBoardToLoopBoard(state), 1, adversaryDeathYear('raymond-fitzgerald'))).toBe(true);
+  });
+
+  it('prefers the coexisting contest win over the ordered empty slot (Test AC3)', () => {
+    // Win-first is unchanged: a contemporary contest that wins its face-off
+    // outranks an uncontested (no-win) placement. Slot 0 is a contest with an
+    // out-of-order neighbour — Diarmait (d. 1171) sits left of the row that
+    // starts at slot 2 — so today's combined-always filter drops it and the
+    // policy settles for the empty slot 1; under the split the contest is legal
+    // on coexistence alone and the winning play is taken.
+    const state = contestVersusEmptySlot();
+    expect(evaluateAdversaryPlacement(state, 0, 'raymond-fitzgerald')?.winning).toBe(true);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'raymond-fitzgerald',
+      slotIndex: 0,
+    });
   });
 });
 

@@ -36,6 +36,7 @@ import {
   evaluateVpOutcome,
   figureToBoardCard,
   isBoardFull,
+  mayContestFigures,
   isTimelineComplete,
   resolveBoardFaceOffs,
   resolveFaceOff,
@@ -2129,10 +2130,15 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
     expect(canPlaceFromHand(state, ASENATH, 2).legal).toBe(true);
   });
 
-  it('leaves the slot-level ordering checks untouched on a contemporary slot', () => {
-    // Grace O'Malley (d. 1603) sits left of slot 1, so Ruaidrí (d. 1198) there
-    // would reverse the row. Henry II at slot 1 is contemporary with Ruaidrí,
-    // so the coexistence gate passes and the ordering rule still rejects.
+  it('accepts the contemporary contest despite the out-of-order neighbour (Test AC8b)', () => {
+    // Rewritten from 'leaves the slot-level ordering checks untouched on a
+    // contemporary slot' (Test AC8b / parent AC8): the split scopes the
+    // ordering rule to **empty** slots, so this contested slot is gated by
+    // coexistence alone. Grace O'Malley (d. 1603) sits left of slot 1, so
+    // Ruaidrí (d. 1198) there would reverse the combined row; Henry II at slot
+    // 1 is contemporary with Ruaidrí (adult windows overlap 1151–1186), so the
+    // face-off is legal. Red against the combined-always rule; the shared gate
+    // (RISE-0MVPXC2UM003037J) flips it to a plain `it`.
     const base = createInitialState({ drawDeck: [], startingHand: [RUAIDRI] });
     const grace = shippedSpirit('grace-omalley');
     const henry = shippedAdversary(HENRY_II);
@@ -2148,9 +2154,37 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
       }
       return slot;
     });
-    const result = canPlaceFromHand({ ...base, board }, RUAIDRI, 1);
+    const state = { ...base, board };
+    expect(mayContestFigures(shippedSpirit(RUAIDRI), henry)).toBe(true);
+    const result = canPlaceFromHand(state, RUAIDRI, 1);
+    expect(result.legal).toBe(true);
+  });
+
+  it('still binds the next **empty** slot, naming the later-dying neighbour (empty-slot ordering, Test AC8b)', () => {
+    // The same board, one slot over: slot 2 is empty, so the combined
+    // timeline rule still applies — Ruaidrí (d. 1198) right of Grace
+    // (d. 1603) reverses the row and the copy names the blocker in slot 0.
+    // Green today and after the split (parent AC2).
+    const base = createInitialState({ drawDeck: [], startingHand: [RUAIDRI] });
+    const grace = shippedSpirit('grace-omalley');
+    const henry = shippedAdversary(HENRY_II);
+    const board = base.board.map((slot, index) => {
+      if (index === 0) {
+        return {
+          ...slot,
+          player: { spiritId: grace.id, eraId: grace.eraId, year: grace.dateRange.from },
+        };
+      }
+      if (index === 1) {
+        return { ...slot, adversary: { adversaryId: henry.id, eraId: henry.eraId } };
+      }
+      return slot;
+    });
+    const result = canPlaceFromHand({ ...base, board }, RUAIDRI, 2);
     expect(result.legal).toBe(false);
-    expect(rejectionReason(result)).toContain('later than');
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 0');
+    expect(reason).toContain('later than');
   });
 
   it('leaves the state untouched when the coexistence gate rejects', () => {
@@ -2171,6 +2205,108 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
     const OBRIADAIR = 'daibhidh-o-bruadair';
     const state = stateWithShippedAdversaryAt(1, ORMOND, [OBRIADAIR]);
     expect(canPlaceFromHand(state, OBRIADAIR, 1).legal).toBe(true);
+  });
+});
+
+// ── Contested-vs-empty placement gate split (RISE-0MVPAAGM3008OJAB) ──
+//
+// The death-year ordering rule binds only when the candidate opens an **empty**
+// slot; a slot already held by the other side is a **face-off**, gated by the
+// coexistence rule alone — even when the combined timeline is left
+// non-monotonic (the accepted trade-off recorded in TheRisingOrdering.ts).
+//
+// These pins are the contract the shared gate (RISE-0MVPXC2UM003037J) satisfies:
+// the contested-legality pins were introduced red (`it.fails`) against the
+// combined-always rule and are green now that `evaluatePlacementGate` applies
+// the split. The empty-slot and coexistence-precedence pins were green before
+// and after — they keep the unchanged half honest.
+
+/** Anna Parnell (1852–1911, adult window 1870–1911). */
+const ANNA = 'anna-parnell';
+/** Edward Carson (1854–1916, adult window 1872–1916), adversary. */
+const CARSON = 'edward-carson';
+/** Michael Davitt (1846–1906, adult window 1864–1906). */
+const DAVITT = 'michael-davitt';
+
+/**
+ * The parent item's pinned board: Anna (player) in slot 0, slot 1 empty,
+ * Edward Carson (adversary) in slot 2 — Davitt (d. 1906) is in hand.
+ */
+function pinnedSplitBoard(hand: readonly string[]): RisingState {
+  const base = createInitialState({ drawDeck: [], startingHand: [...hand] });
+  const anna = shippedSpirit(ANNA);
+  const carson = shippedAdversary(CARSON);
+  const board = base.board.map((slot, index) => {
+    if (index === 0) {
+      return {
+        ...slot,
+        player: { spiritId: anna.id, eraId: anna.eraId, year: anna.dateRange.from },
+      };
+    }
+    if (index === 2) {
+      return { ...slot, adversary: { adversaryId: carson.id, eraId: carson.eraId } };
+    }
+    return slot;
+  });
+  return { ...base, board };
+}
+
+describe('TheRisingRules — contested-vs-empty gate split (RISE-0MVPAAGM3008OJAB)', () => {
+  it('accepts the contested placement even though a left neighbour died later (Test AC1)', () => {
+    // Davitt (d. 1906) into Carson's slot 2: the pair's adult windows overlap
+    // 1872–1906, so the face-off is legal on the coexistence rule alone — even
+    // though Anna (d. 1911) sits left of slot 2 and would leave the combined
+    // timeline reading 1911 → 1906 → 1916 (the accepted non-monotonic contest).
+    const state = pinnedSplitBoard([DAVITT]);
+    const anna = shippedSpirit(ANNA);
+    const davitt = shippedSpirit(DAVITT);
+    expect(mayContestFigures(davitt, shippedAdversary(CARSON))).toBe(true);
+    expect(anna.dateRange.to).toBeGreaterThan(davitt.dateRange.to);
+    expect(canPlaceFromHand(state, DAVITT, 2).legal).toBe(true);
+  });
+
+  it('still rejects the empty slot and names Anna in slot 0 as the blocker (Test AC2)', () => {
+    // Slot 1 is empty: the combined non-decreasing death-year rule still
+    // binds. Anna (1911) sits left of slot 1 and dies after Davitt (1906), so
+    // the copy names the constraining neighbour and year (parent AC2).
+    const state = pinnedSplitBoard([DAVITT]);
+    const result = canPlaceFromHand(state, DAVITT, 1);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('slot 0');
+    expect(reason).toContain('died 1911, later than Michael Davitt\'s 1906');
+  });
+
+  it('reports the coexistence rejection before any neighbour date for a disjoint contested pair (Test AC4)', () => {
+    // `james-butler-ormond` is both a 14th-century spirit (the 3rd Earl, adult
+    // window 1377–1405) and a 17th-century adversary (the 1st Duke, window
+    // 1628–1680): the pair could never have met, so the contested slot is
+    // rejected with the coexistence copy. Edward Carson (d. 1916) sits left of
+    // the slot, so the ordering rule would reject the play too — the
+    // coexistence message must win (parent AC4).
+    const ORMOND = 'james-butler-ormond';
+    const base = createInitialState({ drawDeck: [], startingHand: [ORMOND] });
+    const board = base.board.map((slot, index) => {
+      if (index === 0) {
+        return { ...slot, adversary: { adversaryId: CARSON, eraId: 'road-to-the-rising' } };
+      }
+      if (index === 2) {
+        return { ...slot, adversary: { adversaryId: ORMOND, eraId: 'plantation-cromwell' } };
+      }
+      return slot;
+    });
+    // The candidate would indeed violate the ordering rule (a later-dying left
+    // neighbour) — only the coexistence gate can be the reported reason.
+    expect(
+      canPlaceInOrder(stateBoardToLoopBoard({ ...base, board }), 2, shippedSpirit(ORMOND).dateRange.to),
+    ).toBe(false);
+
+    const result = canPlaceFromHand({ ...base, board }, ORMOND, 2);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('could not have been alive at the same time');
+    expect(reason).not.toContain('timeline must stay in order');
+    expect(reason).not.toContain('died 1916');
   });
 });
 
@@ -2479,14 +2615,19 @@ function endState(config: {
   };
 }
 
-/** The player occupies slot 4; the full adversary hand has no legal placement. */
+/**
+ * The player occupies slot 4; the full adversary hand has no legal placement.
+ *
+ * Slot 4 is the only free adversary slot, and the player's card there is a
+ * **face-off**: since the contested-vs-empty split (RISE-0MVPAAGM3008OJAB) an
+ * opening-placement argument cannot block it, so the fixture blocks it with the
+ * contemporary rule — `hi-3` (adult window 1698–1720) could never have met any
+ * of the early hand cards (windows 1118–1220).
+ */
 function playerOccupiesLastSlot(): RisingState {
   return endState({
-    // Player card in the last slot; adversary row 0..3 dies well after every
-    // hand card, so slot 4 is the only free adversary slot and every hand card
-    // would reverse the row there.
     board: [
-      ['player', 4, 'lo-4'],
+      ['player', 4, 'hi-3'],
       ['adversary', 0, 'end-late-0'],
       ['adversary', 1, 'end-late-1'],
       ['adversary', 2, 'end-late-2'],

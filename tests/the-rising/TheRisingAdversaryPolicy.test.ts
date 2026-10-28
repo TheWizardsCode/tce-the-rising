@@ -37,6 +37,7 @@ import {
 } from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
+  mayContestFigures,
   resolveBoardFaceOffs,
   stateBoardToLoopBoard,
   type SlotFaceOff,
@@ -818,41 +819,104 @@ function isOrderedPlacement(
   );
 }
 
+/**
+ * Whether `adversaryId`@`slotIndex` is legal under the **contested-vs-empty**
+ * gate split (RISE-0MVPAAGM3008OJAB): a slot the player already holds is a
+ * face-off gated by coexistence alone (ordering never constrains it), an empty
+ * slot keeps the combined non-decreasing death-year rule.
+ */
+function isGateLegalPlacement(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+): boolean {
+  const card = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!card) {
+    return true;
+  }
+  const occupantId = state.board[slotIndex]?.player?.spiritId;
+  if (occupantId) {
+    const occupant = ROSTER.spirits.find((candidate) => candidate.id === occupantId);
+    return mayContestFigures(card, occupant);
+  }
+  return canPlaceInOrder(
+    stateBoardToLoopBoard(state),
+    slotIndex,
+    adversaryDeathYear(adversaryId),
+  );
+}
+
 describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
-  it('drops an ordered-illegal winning slot and keeps the ordered-legal winner', () => {
-    // Raymond (strength 3, d. 1185) beats Aoife (1) in slots 0 and 3 — the two
-    // could have met (adult windows overlap 1163–1185) — but Strongbow
-    // (d. 1176) already holds slot 2: slot 0 would put 1185 left of 1176 —
-    // illegal — while slot 3 keeps the **shared** timeline non-decreasing
-    // (Diarmait d. 1171 sits left of it at slot 0). The win exists only in
-    // order, so the policy must play slot 3, never slot 0
-    // (RISE-0MVNZXRMZ001EZTC).
+  it('takes the coexisting contest even where the timeline is out of order (Test AC1/AC3)', () => {
+    // Only slot 0 is free, and it is held by Diarmait Mac Murchada (d. 1171):
+    // Raymond FitzGerald (d. 1185, strength 3) wins the face-off (2 + no bonus)
+    // and the pair overlaps 1158–1171, so the contest is legal on coexistence
+    // alone — even though slot 0 would read 1185 left of Strongbow (d. 1176) at
+    // slot 1. Red against the combined-always rule; the shared gate
+    // (RISE-0MVPXC2UM003037J) flips it to a plain `it`.
     const state = policyState({
       board: boardWith([
         [0, { player: 'diarmait-mac-murchada' }],
-        [2, { adversary: 'strongbow' }],
-        [3, { player: 'aoife-mac-murrough' }],
+        [1, { adversary: 'strongbow' }],
+        [2, { adversary: 'henry-ii' }],
+        [3, { adversary: 'king-john' }],
+        [4, { adversary: 'thomas-de-clare' }],
+      ]),
+      hand: ['raymond-fitzgerald'],
+      // A draw is legal: the decision must still be `place` (win-first).
+      deck: ['gerard-lake'],
+    });
+
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 0, 'raymond-fitzgerald')?.winning).toBe(true);
+    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'raymond-fitzgerald',
+      slotIndex: 0,
+    });
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.play.slotIndex).toBe(0);
+  });
+
+  it('drops a non-coexisting winning slot and keeps the coexisting winner (coexistence gate unchanged)', () => {
+    // Rewritten from the obsolete 'drops an ordered-illegal winning slot'
+    // fixture (Test AC8b): the split removes ordering as a constraint on a
+    // contested slot, so the ranking pin now rests on the gate that still
+    // decides a contest — coexistence. Slot 1 holds Aoife (d. 1188, window
+    // 1163–1188) and is a legal, ordered contest; slot 4 holds Asenath
+    // Nicholson (d. 1855) and is a winning-looking face-off Raymond could
+    // never have fought.
+    const state = policyState({
+      board: boardWith([
+        [1, { player: 'aoife-mac-murrough' }],
+        [4, { player: 'asenath-nicholson' }],
       ]),
       hand: ['raymond-fitzgerald'],
     });
 
-    expect(evaluateAdversaryPlacement(state, 0, 'raymond-fitzgerald')?.winning).toBe(true);
-    expect(isOrderedPlacement(state, 0, 'raymond-fitzgerald')).toBe(false);
-    expect(isOrderedPlacement(state, 3, 'raymond-fitzgerald')).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 1, 'raymond-fitzgerald')?.winning).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 1, 'raymond-fitzgerald')?.coexisting).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 4, 'raymond-fitzgerald')?.coexisting).toBe(false);
+    expect(isGateLegalPlacement(state, 1, 'raymond-fitzgerald')).toBe(true);
+    expect(isGateLegalPlacement(state, 4, 'raymond-fitzgerald')).toBe(false);
 
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'raymond-fitzgerald', slotIndex: 3 });
+    expect(choice).toEqual({ adversaryId: 'raymond-fitzgerald', slotIndex: 1 });
 
     const round = playAdversaryRound(state);
     expect(round.result.legal).toBe(true);
-    expect(round.play.slotIndex).toBe(3);
+    expect(round.play.slotIndex).toBe(1);
   });
 
   it('never returns a slot the transition rejects, across seeds and board shapes', () => {
     // Property-style: for every (seed, board shape) pair the chosen placement
-    // must be ordered-legal (and therefore accepted by the `adversary-play`
-    // transition). The only legal way to leave the loop without placing is the
-    // documented no-card case (a full adversary side or an empty hand/escape).
+    // must be legal under the contested-vs-empty gate split — a contested slot
+    // by coexistence, an empty slot by the shared timeline order — and is
+    // therefore accepted by the `adversary-play` transition. The only legal way
+    // to leave the loop without placing is the documented no-card case (a full
+    // adversary side or an empty hand/escape).
     const shapes = [
       boardWith([]),
       boardWith([
@@ -901,10 +965,11 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
             break;
           }
           if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
-            // The chosen placement is ordered-legal on the *pre-play* board,
-            // so the pure transition accepts it.
+            // The chosen placement is gate-legal on the *pre-play* board (a
+            // contest by coexistence, an empty slot by ordering), so the pure
+            // transition accepts it.
             expect(
-              isOrderedPlacement(before, round.play.slotIndex, round.play.adversaryId),
+              isGateLegalPlacement(before, round.play.slotIndex, round.play.adversaryId),
               `seed ${seed} placed ${round.play.adversaryId}@${round.play.slotIndex}`,
             ).toBe(true);
             // ...and it never contests a slot whose two figures could not have
@@ -1044,11 +1109,12 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
 // (RISE-0MVO0UEK6001MR8S). Drive a full match per seed through the public
 // harness (which commits exactly what `adversaryChoosePlacement` returns, via
 // the `adversary-play` transition) and assert every recorded placement was
-// ordered-legal on the **shared** timeline at play time — so the AI never
-// proposes a slot the transition rejects.
+// legal under the **split** gate at play time — a contest by coexistence, an
+// empty slot by the shared timeline order — so the AI never proposes a slot the
+// transition rejects (RISE-0MVPAAGM3008OJAB).
 
 describe('The Rising — every chosen placement is accepted across 250 seeds (AC1)', () => {
-  it('for each of 250 seeded matches the adversaryChoosePlacement slot is ordered-legal and accepted', () => {
+  it('for each of 250 seeded matches the adversaryChoosePlacement slot is gate-legal and accepted', () => {
     const seeds = Array.from(
       { length: 250 },
       (_, index) => `shared-timeline-policy-${index}`,
@@ -1062,19 +1128,23 @@ describe('The Rising — every chosen placement is accepted across 250 seeds (AC
       expect(match.illegalTransitions, `seed ${seed}`).toEqual([]);
       expect(match.endReason, `seed ${seed}`).not.toBe('stuck');
       expect(match.endReason, `seed ${seed}`).not.toBe('masked-stall');
-      // The filter itself: the shared-timeline predicate (the combined board)
-      // accepted the returned slot on the pre-play board, exactly the rule the
-      // `adversary-play` transition enforces.
+      // The filter itself: the adversary's legal-placement filter accepted the
+      // returned slot on the pre-play board, exactly the split gate the
+      // `adversary-play` transition enforces: an uncontested slot stays
+      // ordered-legal, a contested slot is gated by coexistence alone.
       for (const placement of match.adversaryPlacements) {
         placements += 1;
-        expect(
-          placement.ordered,
-          `seed ${seed}: ${placement.adversaryId}@${placement.slotIndex} was not ordered-legal`,
-        ).toBe(true);
-        expect(
-          placement.coexisting,
-          `seed ${seed}: ${placement.adversaryId}@${placement.slotIndex}`,
-        ).toBe(true);
+        if (placement.contested) {
+          expect(
+            placement.coexisting,
+            `seed ${seed}: ${placement.adversaryId}@${placement.slotIndex} could never have met its opponent`,
+          ).toBe(true);
+        } else {
+          expect(
+            placement.ordered,
+            `seed ${seed}: ${placement.adversaryId}@${placement.slotIndex} was not ordered-legal`,
+          ).toBe(true);
+        }
       }
     }
     // The sweep really exercised ordered placements, not a draw/discard-only run.

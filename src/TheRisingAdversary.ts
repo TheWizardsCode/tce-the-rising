@@ -136,11 +136,10 @@ import {
 import {
   boardCardAt,
   boardCardsCoexist,
-  canPlaceInOrder,
   evaluateChronologicalBonus,
+  evaluatePlacementGate,
   evaluateSupportBonus,
   figureToBoardCard,
-  mayContestFigures,
   stateBoardToLoopBoard,
   type FaceOffResolution,
   type BoardCard,
@@ -706,21 +705,28 @@ function freeAdversarySlots(state: RisingState): readonly number[] {
 }
 
 /**
- * Whether `adversaryId` may be placed at `slotIndex` under the **ordered
- * placement** rule (RISE-0MVLJDVY600636W9 AC2/AC3).
+ * Whether `adversaryId` may be placed at `slotIndex` under the **single
+ * placement gate** (RISE-0MVPAAGM3008OJAB; ordered placement
+ * RISE-0MVLJDVY600636W9 AC2/AC3).
  *
- * Delegates to the shared ordering predicate ({@link canPlaceInOrder}) on the
- * pre-play board, so the policy's candidate filter, the `adversary-play`
- * transition and the player's `canPlaceFromHand` agree by construction. The
- * board is the **combined** projection ({@link stateBoardToLoopBoard}), so the
- * adversary respects the shared timeline exactly as the player does
- * (RISE-0MVNZXRMZ001EZTC). A card outside the supplied deck has no known death
- * year and is therefore unconstrained (matching the legacy
- * strongest-into-lowest-free-slot escape — the state machine rejects it later
- * only if the shipped deck knows it).
+ * Delegates to the shared gate ({@link evaluatePlacementGate}) on the pre-play
+ * board, so the policy's candidate filter, the `adversary-play` transition and
+ * the player's `canPlaceFromHand` agree by construction:
+ *
+ * - a slot the player already holds is a **face-off**, gated by coexistence
+ *   alone — a coexisting contest is legal even when it leaves the combined
+ *   shared timeline non-monotonic (the accepted trade-off);
+ * - an **empty** slot keeps the combined projection
+ *   ({@link stateBoardToLoopBoard}) in non-decreasing death-year order, exactly
+ *   as the player's opening placements do (RISE-0MVNZXRMZ001EZTC).
+ *
+ * A card outside the supplied deck has no known death year and is therefore
+ * unconstrained (matching the legacy strongest-into-lowest-free-slot escape —
+ * the state machine rejects it later only if the shipped deck knows it).
  */
-function isOrderedLegalPlacement(
+function isGateLegalPlacement(
   state: RisingState,
+  board: LoopBoard,
   slotIndex: number,
   adversaryId: string,
   options: AdversaryTurnOptions,
@@ -730,11 +736,17 @@ function isOrderedLegalPlacement(
   if (!adversary) {
     return true;
   }
-  return canPlaceInOrder(
-    stateBoardToLoopBoard(state),
+  const playerId = state.board[slotIndex]?.player?.spiritId;
+  const opposing = playerId
+    ? (options.roster ?? ROSTER).spirits.find((candidate) => candidate.id === playerId) ?? null
+    : null;
+  return evaluatePlacementGate({
+    board,
     slotIndex,
-    deathYear(adversary),
-  );
+    candidate: adversary,
+    contested: playerId !== undefined,
+    opposing,
+  }).legal;
 }
 
 /**
@@ -743,18 +755,20 @@ function isOrderedLegalPlacement(
  *
  * Only cards actually held in the hand are considered — a placement must be
  * played from the hand, and an empty hand can never produce a winning play
- * (drawing is preferred then, matching the pre-policy cadence). Out-of-order
- * candidates are dropped here (RISE-0MVLJDVY600636W9 AC2): the policy never
- * reports a winning slot the transition would reject.
+ * (drawing is preferred then, matching the pre-policy cadence). Gate-illegal
+ * candidates — a non-coexisting contest, or an opening placement that would
+ * break the timeline — are dropped here (RISE-0MVLJDVY600636W9 AC2): the policy
+ * never reports a winning slot the transition would reject.
  */
 function winningPlacements(
   state: RisingState,
   options: AdversaryTurnOptions,
 ): AdversaryPlacementEvaluation[] {
   const winners: AdversaryPlacementEvaluation[] = [];
+  const board = stateBoardToLoopBoard(state);
   for (const slotIndex of freeAdversarySlots(state)) {
     for (const adversaryId of state.adversaryHand) {
-      if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+      if (!isGateLegalPlacement(state, board, slotIndex, adversaryId, options)) {
         continue;
       }
       const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
@@ -767,18 +781,23 @@ function winningPlacements(
 }
 
 /**
- * Whether any hand card has a **legal ordered placement** at any free slot
- * (RISE-0MVLJDY46000S9I7 AC5).
+ * Whether any hand card has a **gate-legal placement** at any free slot
+ * (RISE-0MVLJDY46000S9I7 AC5; contested-vs-empty split
+ * RISE-0MVPAAGM3008OJAB).
  *
- * A placement is legal-ordered when the slot is free on the adversary side
- * **and** placing the card there keeps the **shared timeline** — player and
- * adversary cards together — in non-decreasing death-year order left → right
- * ({@link canPlaceInOrder} on the combined {@link stateBoardToLoopBoard} — the
- * shared ordering predicate, so the discard gate and the player's highlights
- * agree). A hand card outside the supplied deck has no known death year, so
- * it is treated as placeable (the legacy strongest-into-lowest-free-slot
- * escape places such cards today) — the discard branch only fires when every
- * hand card is genuinely unplaceable.
+ * A placement is gate-legal when the slot is free on the adversary side **and**
+ * the single placement gate accepts it ({@link evaluatePlacementGate}): a
+ * contest is decided by coexistence alone — so a winnable contemporary
+ * face-off is never withheld because of an unrelated neighbour's date — and an
+ * empty slot keeps the **shared timeline** — player and adversary cards
+ * together — in non-decreasing death-year order left → right. Sharing the
+ * helper is what makes the discard gate, the candidate ranking and the
+ * player's highlights agree.
+ *
+ * A hand card outside the supplied deck has no known death year, so it is
+ * treated as placeable (the legacy strongest-into-lowest-free-slot escape
+ * places such cards today) — the discard branch only fires when every hand card
+ * is genuinely unplaceable.
  */
 export function hasLegalOrderedAdversaryPlacement(
   state: RisingState,
@@ -791,34 +810,17 @@ export function hasLegalOrderedAdversaryPlacement(
   if (state.adversaryHand.length === 0) {
     return true;
   }
-  const deck = options.deck ?? ADVERSARIES;
   const board = stateBoardToLoopBoard(state);
   for (const slotIndex of freeAdversarySlots(state)) {
     for (const adversaryId of state.adversaryHand) {
-      const adversary = deck.find((candidate) => candidate.id === adversaryId);
-      if (!adversary) {
+      if (isGateLegalPlacement(state, board, slotIndex, adversaryId, options)) {
         return true;
       }
-      if (!canPlaceInOrder(board, slotIndex, deathYear(adversary))) {
-        continue;
-      }
-      const spiritId = state.board[slotIndex]?.player?.spiritId;
-      const spirit = (options.roster ?? ROSTER).spirits.find(
-        (candidate) => candidate.id === spiritId,
-      );
-      if (
-        spirit
-        && !mayContestFigures(adversary, spirit)
-      ) {
-        // A non-coexisting contested slot is never a legal placement
-        // (RISE-0MVLFQGU7002K8KY): keep looking rather than claiming one.
-        continue;
-      }
-      return true;
     }
   }
   return false;
 }
+
 /** The outcome of the adversary drawing a card (F8 AC1). */
 export interface AdversaryDrawResult {
   /** The next state (the original state when the draw was rejected). */
@@ -934,6 +936,7 @@ export function adversaryChoosePlacement(
   const deck = options.deck ?? ADVERSARIES;
   const hand = state.adversaryHand.length > 0 ? state.adversaryHand : state.adversaryDeck;
   const handOrder = new Map(hand.map((adversaryId, index) => [adversaryId, index]));
+  const board = stateBoardToLoopBoard(state);
 
   // AC2: a placement wins somewhere — rank the winning set by the timeline
   // score first, then the resolved margin.
@@ -958,10 +961,13 @@ export function adversaryChoosePlacement(
   // rung). A rung is exhausted before the next one is consulted, so a
   // higher-scoring losing slot can never outrank an uncontested slot; inside a
   // rung the existing timeline score, strength, slot and hand tie-breaks still
-  // decide. Candidates are restricted to ordered-legal placements, and a
-  // non-coexisting contested slot is not a rung at all — `rankLegalIn` drops it
-  // because `evaluateAdversaryPlacement` reports `coexisting: false`
-  // (RISE-0MVLJDVY600636W9 AC2/AC3, RISE-0MVLKAMKJ0014Y8R AC2).
+  // decide. Candidates are restricted to gate-legal placements
+  // (`isGateLegalPlacement`: a contest by coexistence, an empty slot by the
+  // shared timeline order, RISE-0MVPAAGM3008OJAB), and a non-coexisting
+  // contested slot is not a rung at all — `rankLegalIn` drops it because the
+  // gate rejects it and `evaluateAdversaryPlacement` reports
+  // `coexisting: false` (RISE-0MVLJDVY600636W9 AC2/AC3,
+  // RISE-0MVLKAMKJ0014Y8R AC2).
   const uncontestedSlots = freeSlots.filter(
     (slot) => (state.board[slot]?.player ?? null) === null,
   );
@@ -972,7 +978,7 @@ export function adversaryChoosePlacement(
     let best: RankedPlacement | null = null;
     for (const slotIndex of slots) {
       for (const adversaryId of hand) {
-        if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+        if (!isGateLegalPlacement(state, board, slotIndex, adversaryId, options)) {
           continue;
         }
         const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
@@ -1002,29 +1008,19 @@ export function adversaryChoosePlacement(
   }
 
   // Legacy escape: hand cards outside the deck cannot be scored (their date
-  // fit is unknown, so the ordering filter treats them as unconstrained).
-  // Keep the strongest-into-lowest-free-slot selection, but only over
-  // ordered-legal **contemporaneous** candidates — never an illegal slot
-  // (RISE-0MVLJDVY600636W9 AC2) and never a non-coexisting contested slot
-  // (RISE-0MVLFQGU7002K8KY).
+  // fit is unknown, so the gate treats them as unconstrained). Keep the
+  // strongest-into-lowest-free-slot selection, but only over gate-legal
+  // candidates — never an illegal slot (RISE-0MVLJDVY600636W9 AC2) and never a
+  // non-coexisting contested slot (RISE-0MVLFQGU7002K8KY), both of which the
+  // shared gate already excludes.
   for (const slotIndex of freeSlots) {
     let bestId: string | null = null;
     let bestStrength = -1;
     for (const adversaryId of hand) {
-      if (!isOrderedLegalPlacement(state, slotIndex, adversaryId, options)) {
+      if (!isGateLegalPlacement(state, board, slotIndex, adversaryId, options)) {
         continue;
       }
-      const opponentId = state.board[slotIndex]?.player?.spiritId;
-      const opponent = opponentId
-        ? (options.roster ?? ROSTER).spirits.find((candidate) => candidate.id === opponentId)
-        : undefined;
       const card = deck.find((candidate) => candidate.id === adversaryId);
-      if (card && opponent && !mayContestFigures(card, opponent)) {
-        // A non-coexisting contested slot is never contestable, and the
-        // strongest-into-lowest-fallback must not route a placement the
-        // `adversary-play` transition would reject.
-        continue;
-      }
       const strength = card?.strength ?? 0;
       if (strength > bestStrength) {
         bestStrength = strength;

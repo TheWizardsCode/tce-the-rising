@@ -2187,19 +2187,22 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
   });
 
-  it('AC4 — a grace turn with no ordered-legal placement discards and resolves the round', async () => {
+  it('AC4 — a grace turn with no legal placement discards and resolves the round', async () => {
     // The adversary's row already holds henry-ii (d. 1189) in slots 0-2 and its
-    // only hand card is strongbow (d. 1176): every slot would put an earlier
-    // death year to the right of the row, so **no** ordered-legal placement
-    // exists. The grace turn's single final action is the discard, which
-    // resolves the side-full round instead of stalling it
+    // only hand card is thomas-de-clare (d. 1287, adult window 1263-1287): its
+    // two free slots (3 and 4) are both contested by the player, and the
+    // 1287 card could have met neither ruaidri (window 1134-1198) nor
+    // john-de-courcy (1168-1219) — so no placement is legal under the
+    // contested-vs-empty split either (a contest is gated by coexistence
+    // alone, RISE-0MVPAAGM3008OJAB). The grace turn's single final action is
+    // the discard, which resolves the side-full round instead of stalling it
     // (RISE-0MVLFNI8I004PK1B AC4).
     const scene = await bootScene();
     const state = sessionState({
       phase: 'grace',
       hand: [LATEST],
       drawDeck: ['art-macmurrough-kavanagh'],
-      adversaryHand: ['strongbow'],
+      adversaryHand: ['thomas-de-clare'],
       adversaryDeck: ['robert-fitzstephen'],
       board: adversaryGraceBoard(),
     });
@@ -2211,15 +2214,15 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     const result = scene.turnController.startAdversaryTurn();
     expect(result.result.legal).toBe(true);
     expect(result.decision).toBe('discard');
-    expect(result.discard?.discarded).toBe('strongbow');
+    expect(result.discard?.discarded).toBe('thomas-de-clare');
     expect(result.play.adversaryId).toBeNull();
     // The discard was the single final grace action: the round resolved.
     expect(scene.risingState.gameOver).toBe(false);
     expect(scene.turnController.lastFillResolution).not.toBeNull();
     expect(scene.risingState.phase).toBe('idle');
     // The card is in the adversary's face-up discard pile, not its draw deck.
-    expect(scene.risingState.adversaryDiscard).toContain('strongbow');
-    expect(scene.risingState.adversaryDeck).not.toContain('strongbow');
+    expect(scene.risingState.adversaryDiscard).toContain('thomas-de-clare');
+    expect(scene.risingState.adversaryDeck).not.toContain('thomas-de-clare');
 
     await waitForRoundSequence();
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);

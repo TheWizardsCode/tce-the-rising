@@ -407,21 +407,25 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   it('aggregates the clock and victory-point cadence in the sweep summary', () => {
     const sweep = runHeadlessSweep(sweepSeeds(10), LEGACY_LATEST_DEATH);
     expect(sweep.matches).toBe(10);
-    // Six of these ten seeds now end at the 1916 clock cap and four on deck
+    // Four of these ten seeds end at the 1916 clock cap and six on deck
     // exhaustion at their last resolved board (the lowest is 1169 — a match
-    // that never completed a board). The stricter shared-timeline rule
-    // (RISE-0MVNZXRMZ001EZTC) pushes matches to the clock cap, so the median
-    // end clock is the cap itself. The figures are the seeded, deterministic
-    // baseline for the current rules; the drift from per-side ordering is the
-    // balance signal this slice records for the sweep item.
+    // that never completed a board). The median of 1851.5 is the half-way point
+    // between the two middle end clocks, so the median is no longer the cap.
+    // Since the contested-vs-empty split (RISE-0MVPAAGM3008OJAB) a legal
+    // contemporary face-off is no longer refused because a neighbouring card
+    // is out of date order, which lets matches resolve through contests
+    // instead of grinding every board to the clock cap; the measured cadence
+    // drift is recorded in
+    // docs/balance/rising-sweep-1000-contested-slot-gate/cadence-review.md.
+    // The figures are the seeded, deterministic baseline for the current rules.
     expect(sweep.endClock).toEqual({
       min: RISING_START_YEAR,
-      median: RISING_FINAL_YEAR,
+      median: 1851.5,
       max: RISING_FINAL_YEAR,
-      average: 1777.9,
+      average: 1634.3,
     });
-    expect(sweep.cadence.endReasons['clock-1916']).toBe(6);
-    expect(sweep.cadence.endReasons['deck-exhausted']).toBe(4);
+    expect(sweep.cadence.endReasons['clock-1916']).toBe(4);
+    expect(sweep.cadence.endReasons['deck-exhausted']).toBe(6);
     const meanVp =
       sweep.summaries.reduce((total, summary) => total + summary.playerVp, 0) / sweep.matches;
     expect(sweep.victoryPoints.playerAverage).toBeCloseTo(meanVp, 2);
@@ -525,21 +529,24 @@ describe('The Rising — whole-match coexistence invariant (RISE-0MVLKAP9O002SLN
 });
 
 /**
- * The shared-timeline placement invariant
- * (RISE-0MVO0UEK6001MR8S, AC1/AC3).
+ * The shared placement-gate invariant
+ * (RISE-0MVO0UEK6001MR8S, AC1/AC3; re-scoped by RISE-0MVPAAGM3008OJAB).
  *
- * The harness plays **only** predicate-legal placements: every adversary
- * placement it commits was ordered-legal on the combined player + adversary
- * board at play time — the same predicate the `adversary-play` transition and
- * the player's highlights read. A policy that proposed a slot the transition
- * rejects would surface here, and again as a `stuck` end (the harness never
- * fudges a turn to keep a match moving). This suite reads the per-placement
- * verdict the harness recorded and cross-checks it against the pure predicate,
- * so a record that lied about the board cannot pass either.
+ * The harness plays **only** gate-legal placements, where the gate is the
+ * contested-vs-empty split: a placement into a slot already held by the other
+ * side is a face-off gated by **coexistence alone** (the combined timeline is
+ * deliberately allowed to become non-monotonic), and a placement that opens an
+ * **empty** slot keeps the combined non-decreasing death-year order. The
+ * harness records both verdicts per placement (`contested`/`coexisting` and
+ * `ordered`), so a policy that proposed a slot the transition rejects would
+ * surface here — and again as a `stuck` end (the harness never fudges a turn to
+ * keep a match moving). This suite cross-checks the recorded verdicts against
+ * the split, so a record that lied about the board cannot pass either.
  */
-describe('The Rising — every swept placement obeys the shared timeline (RISE-0MVO0UEK6001MR8S)', () => {
-  it('records an ordered-legal verdict for every adversary placement of the 250-seed sweep', () => {
+describe('The Rising — every swept placement obeys the split gate (RISE-0MVO0UEK6001MR8S)', () => {
+  it('records a gate-legal verdict for every adversary placement of the 250-seed sweep', () => {
     let placements = 0;
+    let contestedPlacements = 0;
     for (const summary of runSweep()) {
       const label = `seed ${summary.seed}`;
       // The harness never records a rejected transition or a fudged turn.
@@ -549,14 +556,27 @@ describe('The Rising — every swept placement obeys the shared timeline (RISE-0
       expect(summary.endReason, label).not.toBe('masked-stall');
       for (const placement of summary.adversaryPlacements) {
         placements += 1;
-        expect(
-          placement.ordered,
-          `${label} slot ${placement.slotIndex}: ${placement.adversaryId} was out of order`,
-        ).toBe(true);
+        if (placement.contested) {
+          contestedPlacements += 1;
+          // A contest is gated by coexistence alone — its ordering verdict is
+          // irrelevant and may be `false` once the split lands.
+          expect(
+            placement.coexisting,
+            `${label} slot ${placement.slotIndex}: ${placement.adversaryId} could never have met its opponent`,
+          ).toBe(true);
+        } else {
+          // Opening an empty slot keeps the combined timeline ordered.
+          expect(
+            placement.ordered,
+            `${label} slot ${placement.slotIndex}: ${placement.adversaryId} was out of order`,
+          ).toBe(true);
+        }
       }
     }
-    // The invariant is not vacuous: the sweep really places adversary cards.
+    // The invariant is not vacuous: the sweep really places adversary cards,
+    // including contests (the branch the split governs).
     expect(placements).toBeGreaterThan(0);
+    expect(contestedPlacements).toBeGreaterThan(0);
   });
 });
 

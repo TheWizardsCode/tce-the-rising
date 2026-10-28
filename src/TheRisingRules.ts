@@ -6,26 +6,33 @@
  * helpers from {@link ./TheRisingState} with the content roster to answer:
  *
  * 1. **Legality** — may a spirit be played from hand to a shared-board slot?
- *    Placement is **ordered** (RISE-0MVLFNI8I004PK1B), and the rule is the
- *    **shared timeline** (RISE-0MVNZXRMZ001EZTC): a card may be played to any
- *    slot whose death year keeps the **combined** board — player *and*
- *    adversary cards — in **non-decreasing order left → right** (gaps and
- *    equal death years are legal; a card in the candidate slot itself never
- *    constrains). The per-side timelines and the Memory/Insight/conversation
- *    economy are retired by the confirmed core loop (RISE-0MV75X0CS0059QL1,
- *    AC2); the ordering rule gates new placements only — existing boards are
- *    never re-sorted.
- *    When ordered placement leaves no legal slot the **discard** action is
- *    the escape hatch (RISE-0MVLJDX0J0070QXV): it consumes the turn and the
- *    side draws again on its next turn.
- *    **Coexistence (RISE-0MVLFQGU7002K8KY).** A contested slot is legal only
- *    when the two figures could have been alive at the same time — their
- *    adult windows `[birth + 18, min(birth + 70, death)]` intersecting,
- *    boundary years inclusive, via {@link mayContestFigures} — and the gate
- *    is symmetric: it applies to the player's `canPlaceFromHand` and the
- *    state machine's `adversary-play` transition alike. An uncontested slot
- *    stays legal for either side; the AI's win-first rule is never part of
- *    legality.
+ *    Placement follows the **contested-vs-empty split**
+ *    (RISE-0MVPAAGM3008OJAB), decided in **one** helper
+ *    ({@link evaluatePlacementGate}):
+ *    - a slot the **other side already holds** is a **face-off**, legal only
+ *      when the two figures could have been alive at the same time — their
+ *      adult windows `[birth + 18, min(birth + 70, death)]` intersecting,
+ *      boundary years inclusive, via {@link mayContestFigures}
+ *      (RISE-0MVLFQGU7002K8KY). A legal contest may leave the **combined**
+ *      board out of date order: that non-monotonic row is an accepted
+ *      trade-off of the operator's rule, recorded in
+ *      {@link ./TheRisingOrdering};
+ *    - an **empty** slot is an ordered placement on the **shared timeline**
+ *      (RISE-0MVLFNI8I004PK1B, RISE-0MVNZXRMZ001EZTC): the candidate's death
+ *      year keeps the **combined** board — player *and* adversary cards — in
+ *      **non-decreasing order left → right** (gaps and equal death years are
+ *      legal; a card in the candidate slot itself never constrains).
+ *    The gate is symmetric — the player's `canPlaceFromHand`, the state
+ *    machine's `adversary-play` transition, the adversary policy, the
+ *    progressive end-condition and the headless harness all route through it —
+ *    and it is the **only** place the branch lives, so the AI's win-first rule
+ *    is never part of legality. The per-side timelines and the
+ *    Memory/Insight/conversation economy are retired by the confirmed core
+ *    loop (RISE-0MV75X0CS0059QL1, AC2); the gate applies to new placements
+ *    only — existing boards are never re-sorted.
+ *    When the gate leaves no legal slot the **discard** action is the escape
+ *    hatch (RISE-0MVLJDX0J0070QXV): it consumes the turn and the side draws
+ *    again on its next turn.
  * 2. **Face-offs** — battles are resolved at the **end of a round** via
  *    {@link resolveBoardFaceOffs} (a fully full board) or, when one side
  *    filled all five slots first, the fill-triggered
@@ -48,7 +55,6 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
   ROSTER,
-  deathYear,
   type Adversary,
   type AdversaryDeck,
   type Roster,
@@ -95,24 +101,31 @@ export const FACE_OFF_VP_PER_STRENGTH = 1;
 /**
  * Whether `spirit` may be played from hand to board `slotIndex`.
  *
- * Ordered placement on the confirmed shared board
- * (RISE-0MVLFNI8I004PK1B; shared-timeline scope RISE-0MVNZXRMZ001EZTC): a
- * play is legal only while the state is in a place-legal phase (`idle`,
- * `place` or the placement-only `grace` phase — one action per turn, mirroring
- * the v4 state machine), the slot must be one of the five board slots, the
- * player must hold the spirit, the spirit must not already sit on the board,
- * no player card may already occupy the slot, **and** the placement must keep
- * the **combined** timeline — player and adversary cards together — in
- * **non-decreasing death-year order left → right** ({@link canPlaceInOrder},
- * fed the combined board from {@link stateBoardToLoopBoard}). The ordering
- * rule never re-sorts or retroactively rejects an existing card: it gates new
- * placements only.
+ * Placement on the confirmed shared board (RISE-0MVLFNI8I004PK1B;
+ * shared-timeline scope RISE-0MVNZXRMZ001EZTC; contested-vs-empty split
+ * RISE-0MVPAAGM3008OJAB): a play is legal only while the state is in a
+ * place-legal phase (`idle`, `place` or the placement-only `grace` phase — one
+ * action per turn, mirroring the v4 state machine), the slot must be one of the
+ * five board slots, the player must hold the spirit, the spirit must not
+ * already sit on the board, no player card may already occupy the slot,
+ * **and** the placement must satisfy the single placement gate
+ * ({@link evaluatePlacementGate}):
  *
- * **Coexistence (RISE-0MVLFQGU7002K8KY).** A contested slot is legal only when
- * the candidate and the adversary card already there could have been alive at
- * the same time (`[birth + 18, min(birth + 70, death)]` adult windows
- * intersecting — {@link mayContestFigures}). An uncontested slot stays legal
- * for either side; the AI's win rule is **not** applied to the player.
+ * - a slot the **adversary already holds** is a **face-off** — legal whenever
+ *   the two figures could have been alive at the same time (adult windows
+ *   `[birth + 18, min(birth + 70, death)]` intersecting —
+ *   {@link mayContestFigures}), regardless of the death years of cards in other
+ *   slots; a legal contemporary contest may therefore leave the combined
+ *   timeline non-monotonic (the accepted trade-off recorded in
+ *   {@link ./TheRisingOrdering}, RISE-0MVPAAGM3008OJAB);
+ * - an **empty** slot keeps the **combined** timeline — player and adversary
+ *   cards together — in **non-decreasing death-year order left → right**
+ *   ({@link canPlaceInOrder}, fed the combined board from
+ *   {@link stateBoardToLoopBoard}).
+ *
+ * The gate never re-sorts or retroactively rejects an existing card: it gates
+ * new placements only. An uncontested slot stays legal for either side; the
+ * AI's win rule is **not** applied to the player.
  */
 export function canPlaceFromHand(
   state: RisingState,
@@ -143,33 +156,20 @@ export function canPlaceFromHand(
     return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
   }
   const opposing = state.board[slotIndex]?.adversary ?? null;
-  if (opposing) {
-    const adversary = ADVERSARIES.find(
-      (candidate) => candidate.id === opposing.adversaryId,
-    );
-    if (adversary && !mayContestFigures(spirit, adversary)) {
-      return illegalAction(
-        describeCoexistenceRejection(spirit.name, adversary.name, slotIndex),
-      );
-    }
-  }
-  // Ordered placement: the death year must keep the **combined** timeline
-  // (player and adversary cards) non-decreasing left → right
-  // (RISE-0MVLFNI8I004PK1B; shared-timeline scope RISE-0MVNZXRMZ001EZTC).
-  // Gaps and equal death years are legal; the candidate's own slot is exempt
-  // (a contest pair is gated by coexistence, above); existing cards are never
+  // The single placement gate (RISE-0MVPAAGM3008OJAB): the slot's occupancy
+  // decides which rule binds. A slot the adversary already holds is a
+  // **face-off** gated by coexistence alone; an **empty** slot keeps the
+  // combined non-decreasing death-year rule. Existing cards are never
   // re-sorted — the constraint gates new placements only.
-  const violations = findOrderingViolations(
-    stateBoardToLoopBoard(state, roster),
+  return evaluatePlacementGate({
+    board: stateBoardToLoopBoard(state, roster),
     slotIndex,
-    deathYear(spirit),
-  );
-  if (violations.length > 0) {
-    return illegalAction(
-      describeOrderingViolations(violations, spirit.name, deathYear(spirit), slotIndex),
-    );
-  }
-  return legalAction();
+    candidate: spirit,
+    contested: opposing !== null,
+    opposing: opposing
+      ? ADVERSARIES.find((figure) => figure.id === opposing.adversaryId) ?? null
+      : null,
+  });
 }
 
 /** Whether a board slot is free of player cards (adversary cards do not block). */
@@ -556,11 +556,9 @@ import {
   boardCardsCoexist,
   boardSideAt,
   canPlaceInOrder,
-  describeCoexistenceRejection,
-  describeOrderingViolations,
+  evaluatePlacementGate,
   figureToBoardCard,
   mayContestFigures,
-  findOrderingViolations,
   type BoardCard,
   type BoardSide,
   type LoopBoard,
@@ -573,13 +571,16 @@ export {
   canPlaceInOrder,
   describeCoexistenceRejection,
   describeOrderingViolations,
+  evaluatePlacementGate,
   figureToBoardCard,
-  mayContestFigures,
   findOrderingViolations,
+  mayContestFigures,
   type BoardCard,
   type BoardSide,
+  type GateFigure,
   type LoopBoard,
   type OrderingViolation,
+  type PlacementGateInput,
 } from './TheRisingOrdering';
 
 /**
@@ -1714,11 +1715,14 @@ function sideFreeSlots(state: RisingState, side: BoardSide): readonly number[] {
 /**
  * Whether `side` has any legal placement for any card in its hand.
  *
- * Mirrors the two placement gates exactly: the shared-timeline ordering rule
- * ({@link canPlaceInOrder}, fed the combined board) **and** the coexistence
- * rule ({@link mayContestFigures}) must both allow the placement. A hand card
- * outside the supplied roster/deck has no resolvable lifespan, so it is
- * treated as placeable (the same defensive convention the placement gates and
+ * Mirrors the single placement gate exactly
+ * ({@link evaluatePlacementGate}, RISE-0MVPAAGM3008OJAB): a slot the other side
+ * already holds is a face-off gated by coexistence alone, an empty slot keeps
+ * the combined timeline order. The progressive end-condition therefore agrees
+ * with both sides' gates — the grace turn and the progressive ending can never
+ * disagree with a play the gate would accept. A hand card outside the supplied
+ * roster/deck has no resolvable lifespan, so it is treated as placeable (the
+ * same defensive convention the placement gates and
  * {@link ./TheRisingAdversary.hasLegalOrderedAdversaryPlacement} use).
  */
 function sideHasLegalPlacement(
@@ -1733,11 +1737,15 @@ function sideHasLegalPlacement(
     const opposingId = side === 'player'
       ? state.board[slotIndex]?.adversary?.adversaryId
       : state.board[slotIndex]?.player?.spiritId;
+    // Occupancy — not resolvability — makes the slot a face-off. An occupant
+    // whose id is outside the roster cannot be proven impossible, so the gate
+    // treats the pair as contestable.
+    const contested = opposingId !== undefined;
     const opposing = opposingId
       ? side === 'player'
-        ? adversaryDeck.find((candidate) => candidate.id === opposingId)
-        : roster.spirits.find((candidate) => candidate.id === opposingId)
-      : undefined;
+        ? adversaryDeck.find((candidate) => candidate.id === opposingId) ?? null
+        : roster.spirits.find((candidate) => candidate.id === opposingId) ?? null
+      : null;
     for (const cardId of hand) {
       const figure = side === 'player'
         ? roster.spirits.find((candidate) => candidate.id === cardId)
@@ -1745,10 +1753,7 @@ function sideHasLegalPlacement(
       if (!figure) {
         return true;
       }
-      if (!mayContestFigures(figure, opposing)) {
-        continue;
-      }
-      if (canPlaceInOrder(board, slotIndex, deathYear(figure))) {
+      if (evaluatePlacementGate({ board, slotIndex, candidate: figure, contested, opposing }).legal) {
         return true;
       }
     }

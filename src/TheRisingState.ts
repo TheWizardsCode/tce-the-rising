@@ -12,12 +12,16 @@
  *   Each side starts with a 3-card hand (cap 5). Each turn a side either
  *   **draws** (free, no resources), **places** a card onto the board or
  *   **discards** one hand card to its face-up discard pile (the escape hatch
- *   when ordered placement leaves no legal slot). Placement is **ordered**:
- *   a card may only be played where its death year keeps the **combined**
- *   occupied timeline — player *and* adversary cards — in non-decreasing order
- *   left → right ({@link ./TheRisingOrdering}; the `adversary-play` transition
- *   below rejects an out-of-order play with a readable `LegalityResult`,
- *   exactly like an occupied slot). A round ends as
+ *   when the placement gate leaves no legal slot). Placement follows the
+ *   **contested-vs-empty split** ({@link ./TheRisingOrdering},
+ *   RISE-0MVPAAGM3008OJAB): a slot the opponent already holds is a
+ *   **face-off** gated by the coexistence rule alone — legal whenever the two
+ *   figures could have been alive at the same time, even if that leaves the
+ *   combined timeline non-monotonic — while an **empty** slot keeps the
+ *   **combined** occupied timeline — player *and* adversary cards — in
+ *   non-decreasing order left → right. The `adversary-play` transition below
+ *   rejects an illegal play with a readable `LegalityResult`, exactly like an
+ *   occupied slot. A round ends as
  *   soon as **one side fills all five of its slots**: the
  *   opponent takes one final placement-only `grace` turn, then the board
  *   resolves (contested slots face off, unopposed cards auto-win); when a
@@ -32,11 +36,14 @@
  * contested by two figures who could have been alive at the same time: their
  * adult windows `[birth + 18, min(birth + 70, death)]` must intersect, with a
  * shared boundary year counting as an overlap ({@link mayContestFigures}).
- * The `adversary-play` transition enforces the same gate as the player's
- * placement ({@link adversaryCoexistenceRejection}), so neither side can
- * contest an impossible pair, and the gate never applies the AI's win rule.
- * The defensive void guard in {@link ./TheRisingRules.resolveBoardFaceOffs}
- * covers a legacy save or hand-built board that predates the rule.
+ * Since the split (RISE-0MVPAAGM3008OJAB) this is the **only** rule a
+ * contested placement answers to — ordering binds empty slots — and the
+ * `adversary-play` transition and the player's placement share it through the
+ * one helper ({@link ./TheRisingOrdering.evaluatePlacementGate}), so neither
+ * side can contest an impossible pair, and the gate never applies the AI's win
+ * rule. The defensive void guard in
+ * {@link ./TheRisingRules.resolveBoardFaceOffs} covers a legacy save or
+ * hand-built board that predates the rule.
  *
  * Transitions are driven by {@link RisingEvent}s through the pure
  * {@link transition} reducer. Invalid transitions are rejected with a
@@ -50,7 +57,6 @@ import { createSeededRng } from '@core-engine/SeededRng';
 import {
   ADVERSARIES,
   ROSTER,
-  deathYear,
   seedToNumber,
   type AdversaryDeck,
   type Roster,
@@ -59,11 +65,8 @@ import {
 import type { LegalityResult } from '@rule-engine';
 import { illegalAction, legalAction } from '@rule-engine';
 import {
-  describeCoexistenceRejection,
-  describeOrderingViolations,
+  evaluatePlacementGate,
   figureToBoardCard,
-  mayContestFigures,
-  findOrderingViolations,
   type BoardCard,
   type BoardSide,
   type LoopBoard,
@@ -530,15 +533,29 @@ function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
 }
 
 /**
- * The readable rejection reason when an adversary placement would break the
- * **shared timeline** chronology — player and adversary cards together — or
- * `null` when it is ordered-legal (RISE-0MVNZXRMZ001EZTC).
+ * The readable rejection reason when the `adversary-play` transition must
+ * refuse a placement, or `null` when it is legal.
  *
- * Used by the `adversary-play` transition so a direct (AI, harness or UI) play
- * can never commit an out-of-order card; the candidate's death year comes from
- * the shipped deck (an unknown id is treated as unconstrained).
+ * Delegates to the **single** placement gate
+ * ({@link ./TheRisingOrdering.evaluatePlacementGate},
+ * RISE-0MVPAAGM3008OJAB): a slot the player already holds is a **face-off**
+ * gated by coexistence alone — legal whenever the two figures could have been
+ * alive at the same time, whatever the death years of cards in other slots —
+ * and an **empty** slot keeps the **combined** shared timeline in
+ * non-decreasing death-year order (RISE-0MVNZXRMZ001EZTC). Because the
+ * transition, `canPlaceFromHand` and the AI policy's candidate filter share the
+ * helper, a direct (AI, harness or UI) play can never be accepted where the
+ * player gate would refuse it, or refused where the AI believes it legal.
+ *
+ * Precedence is the gate's: a contested pair that could never coexist is
+ * reported with the coexistence copy only — a neighbour's date is never
+ * surfaced as the reason a face-off was refused (RISE-0MVLFQGU7002K8KY).
+ *
+ * An adversary id outside the shipped deck has no resolvable lifespan and is
+ * treated as unconstrained, matching the legacy strongest-into-lowest-free-slot
+ * escape.
  */
-function adversaryOrderingRejection(
+function adversaryPlacementRejection(
   board: readonly BoardSlot[],
   slotIndex: number,
   adversaryId: string,
@@ -547,52 +564,18 @@ function adversaryOrderingRejection(
   if (!adversary) {
     return null;
   }
-  const violations = findOrderingViolations(
-    orderingBoard(board),
-    slotIndex,
-    deathYear(adversary),
-  );
-  if (violations.length === 0) {
-    return null;
-  }
-  return describeOrderingViolations(
-    violations,
-    adversary.name,
-    deathYear(adversary),
-    slotIndex,
-  );
-}
-
-/**
- * The readable rejection reason when an adversary placement would contest a
- * slot held by a player card it could never have been alive alongside, or
- * `null` when the pair is contemporary (or either figure is unknown to the
- * resolvable rosters).
- *
- * Applies the symmetric coexistence rule to the `adversary-play` transition
- * (RISE-0MVLFQGU7002K8KY): both sides must respect it, and an uncontested slot
- * is always legal. The AI's win rule is **not** enforced here — only whether
- * the two figures could have met.
- */
-function adversaryCoexistenceRejection(
-  board: readonly BoardSlot[],
-  slotIndex: number,
-  adversaryId: string,
-): string | null {
   const spiritId = board[slotIndex]?.player?.spiritId;
-  if (!spiritId) {
-    return null;
-  }
-  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
-  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
-  if (!adversary || mayContestFigures(adversary, spirit)) {
-    return null;
-  }
-  return describeCoexistenceRejection(
-    adversary.name,
-    spirit?.name ?? spiritId,
+  const spirit = spiritId
+    ? ROSTER.spirits.find((candidate) => candidate.id === spiritId) ?? null
+    : null;
+  const gate = evaluatePlacementGate({
+    board: orderingBoard(board),
     slotIndex,
-  );
+    candidate: adversary,
+    contested: spiritId !== undefined,
+    opposing: spirit,
+  });
+  return gate.legal ? null : gate.reason;
 }
 
 // ── Confirmed core loop: free draw (RISE-0MV75X0CS0059QL1) ──
@@ -899,26 +882,18 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (!isAdversarySlotFree(state.board, event.slotIndex)) {
         return reject(state, `Board slot ${event.slotIndex} already holds an adversary card.`);
       }
-      // Symmetric coexistence (RISE-0MVLFQGU7002K8KY): the adversary may not
-      // contest a slot held by a card it could never have been alive
-      // alongside. An uncontested slot stays legal.
-      const coexistenceRejection = adversaryCoexistenceRejection(
+      // The single placement gate (RISE-0MVPAAGM3008OJAB): a slot the player
+      // already holds is a face-off gated by coexistence alone; an empty slot
+      // keeps the combined non-decreasing death-year rule. The gate is the
+      // shared one from {@link ./TheRisingOrdering}, so the pure transition,
+      // canPlaceFromHand and the AI policy cannot drift.
+      const placementRejection = adversaryPlacementRejection(
         state.board,
         event.slotIndex,
         placement.adversaryId,
       );
-      if (coexistenceRejection !== null) {
-        return reject(state, coexistenceRejection);
-      }
-      // Ordered placement (RISE-0MVLJDVY600636W9, AC1; shared-timeline scope
-      // RISE-0MVNZXRMZ001EZTC): the adversary obeys the same non-decreasing
-      // death-year rule as the player, and the rule reads the **combined**
-      // board — either side's cards constrain the slot. The predicate is the
-      // shared one from {@link ./TheRisingOrdering}, so the pure transition,
-      // canPlaceFromHand and the AI policy cannot drift.
-      const orderingRejection = adversaryOrderingRejection(state.board, event.slotIndex, placement.adversaryId);
-      if (orderingRejection !== null) {
-        return reject(state, orderingRejection);
+      if (placementRejection !== null) {
+        return reject(state, placementRejection);
       }
       const board = state.board.map((slot, index) =>
         index === event.slotIndex ? { ...slot, adversary: placement } : slot,

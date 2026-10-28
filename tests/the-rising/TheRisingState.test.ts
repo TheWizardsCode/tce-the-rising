@@ -1561,7 +1561,7 @@ describe('TheRisingState — every reachable state has an action (RISE-0MVLJDZ3H
 });
 
 describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5VY AC2)', () => {
-  it('resolves the player grace turn through the discard when no ordered placement is legal', () => {
+  it('resolves the player grace turn through the discard when no placement is legal', () => {
     // Build a reachable state: the player's row is built at slots 1/3/4
     // (1188, 1243, 1326 — non-decreasing on the shared timeline) and the
     // adversary then fills its whole side, which triggers the player's single
@@ -1570,8 +1570,16 @@ describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5V
     // non-decreasing — the row leaves a widening window so strongbow (1176),
     // henry-ii (1189), william-de-burgh (1206), king-john (1216) and
     // thomas-de-clare (1287) fill left → right in order.
+    //
+    // The two cards left in hand are **late** figures (Gráinne Ní Mháille
+    // d. 1603, Roger Casement d. 1916): the player's only free slots (0 and 2)
+    // are both contested, and a contested slot is gated by coexistence alone
+    // (RISE-0MVPAAGM3008OJAB) — neither late figure could have met the 12th-,
+    // century strongbow (window 1148–1176) nor william-de-burgh (1178–1206),
+    // so no placement is legal under either gate. The grace discard is the
+    // single final action.
     let state = createInitialState({
-      startingHand: ['aoife-mac-murrough', 'hugh-de-lacy', 'richard-de-burgh', 'cathal-crobhdearg', 'john-de-courcy'],
+      startingHand: ['aoife-mac-murrough', 'hugh-de-lacy', 'richard-de-burgh', 'grace-omalley', 'roger-casement'],
       adversaryHand: ['henry-ii', 'william-de-burgh', 'king-john', 'strongbow', 'thomas-de-clare'],
       drawDeck: [],
       adversaryDeck: [],
@@ -1606,12 +1614,10 @@ describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5V
     expect(grace.phase).toBe('grace');
     expect(isSideFull(grace.board, 'adversary')).toBe(true);
 
-    // The player's only free slots are 0 and 2; what remains of the hand (cathal
-    // d. 1224 and john-de-courcy d. 1219) reverses the row at slot 0 (right
-    // neighbour 1188 at slot 1) and overshoots the [1189, 1216] window at slot 2
-    // (king-john d. 1216 sits right of it) — no ordered placement is legal on the
-    // shared timeline (RISE-0MVNZXRMZ001EZTC).
-    expect(grace.hand).toEqual(['cathal-crobhdearg', 'john-de-courcy']);
+    // The player's only free slots are 0 and 2, both contested; the late hand
+    // cards could never have met either occupant, so no face-off is legal and
+    // the empty-slot ordering rule is never consulted.
+    expect(grace.hand).toEqual(['grace-omalley', 'roger-casement']);
     for (const spiritId of grace.hand) {
       expect(canPlaceFromHand(grace, spiritId, 0).legal).toBe(false);
       expect(canPlaceFromHand(grace, spiritId, 2).legal).toBe(false);
@@ -1622,18 +1628,21 @@ describe('TheRisingState — a blocked grace turn resolves (RISE-0MVLJDZ3H008G5V
     // instead of stalling it.
     const discarded = transition(grace, {
       type: 'discard-spirit',
-      spiritId: 'cathal-crobhdearg',
+      spiritId: 'grace-omalley',
     });
     expect(discarded.result.legal).toBe(true);
     expect(discarded.state.phase).toBe('board-resolution');
-    expect(discarded.state.playerDiscard).toEqual(['cathal-crobhdearg']);
+    expect(discarded.state.playerDiscard).toEqual(['grace-omalley']);
   });
 
-  it('resolves the adversary grace turn through the discard when no ordered placement is legal', () => {
+  it('resolves the adversary grace turn through the discard when no placement is legal', () => {
     // The player fills all five slots first (1171, 1176, 1188, 1198, 1219 —
     // non-decreasing), so the adversary takes its single grace turn. The
-    // adversary row is 1176 / 1216 / 1219 at slots 1/3/4; the hand's 1287
-    // card reverses slot 0 and overshoots the slot-2 window.
+    // adversary row is 1176 / 1216 / 1219 at slots 1/3/4; its two free slots
+    // (0 and 2) are both contested, and thomas-de-clare (d. 1287, adult window
+    // 1263–1287) could have met neither diarmait (1128–1171) nor aoife
+    // (1163–1188) — so no face-off is legal under the coexistence gate, and
+    // the empty-slot ordering rule is never consulted (RISE-0MVPAAGM3008OJAB).
     let state = createInitialState({
       startingHand: ['diarmait-mac-murchada', 'richard-de-clare-strongbow', 'aoife-mac-murrough', 'ruaidri-ua-conchobair', 'john-de-courcy'],
       adversaryHand: ['strongbow', 'king-john', 'william-marshal', 'thomas-de-clare'],
@@ -2126,6 +2135,91 @@ describe('TheRisingState — adversary coexistence gate (AC2)', () => {
       placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
     });
     expect(result.result.legal).toBe(true);
+  });
+});
+
+// ── Contested-vs-empty gate split on the adversary transition ──
+//
+// Parent RISE-0MVPAAGM3008OJAB / test slice RISE-0MVPXBZIF0074II1: the
+// ordering rule binds only an **empty** slot; a slot held by a player card is a
+// face-off gated by coexistence alone (even when the combined timeline is left
+// non-monotonic). The contested-legality pin started red (`it.fails`, the
+// repo's test-first convention RISE-0MV5QQZDD00112QN) against the
+// combined-always rule and is green now that the shared gate
+// (RISE-0MVPXC2UM003037J) applies the split to the transition.
+
+describe('TheRisingState — contested-vs-empty adversary placement (RISE-0MVPAAGM3008OJAB)', () => {
+  /**
+   * The split board with the sides mirrored: Edward Carson (d. 1916) in
+   * adversary slot 0, slot 1 empty, Michael Davitt (d. 1906) in player slot 2.
+   */
+  function mirrorSplitBoard(hand: readonly string[]): RisingState {
+    return adversaryAt(
+      playerAt(
+        createInitialState({ adversaryHand: [...hand], adversaryDeck: [] }),
+        'michael-davitt',
+        2,
+      ),
+      'edward-carson',
+      0,
+    );
+  }
+
+  it('accepts a coexisting contest left of a later-dying neighbour (Test AC1 symmetry)', () => {
+    // George Wyndham (1863–1913, adult window 1881–1913) may contest Davitt's
+    // slot 2 (window 1864–1906): the pair overlaps 1881–1906. Carson (d. 1916)
+    // sits left of slot 2, so the combined timeline would read 1916 → 1913 —
+    // the accepted non-monotonic contest (parent AC1/AC3).
+    const state = mirrorSplitBoard(['george-wyndham']);
+    const result = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement('george-wyndham'),
+    });
+    expect(result.result.legal).toBe(true);
+    expect(result.state.board[2].adversary?.adversaryId).toBe('george-wyndham');
+  });
+
+  it('still rejects the empty slot and names the later-dying neighbour (Test AC2 symmetry)', () => {
+    // Slot 1 is empty, so the combined rule still binds: Wyndham (d. 1913) right
+    // of Carson (d. 1916) reverses the row, and the copy names the blocker.
+    const state = mirrorSplitBoard(['george-wyndham']);
+    const rejected = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 1,
+      placement: adversaryPlacement('george-wyndham'),
+    });
+    expect(rejected.result.legal).toBe(false);
+    const reason = rejected.result.legal ? '' : rejected.result.reason;
+    expect(reason).toContain('slot 0');
+    expect(reason).toContain('died 1916, later than George Wyndham\'s 1913');
+    expect(rejected.state).toBe(state);
+  });
+
+  it('reports the coexistence rejection before any neighbour date for a disjoint contest (Test AC4 symmetry)', () => {
+    // The 3rd Earl of Ormond (spirit, window 1377–1405) against the 1st Duke
+    // (adversary, window 1628–1680) could never have met. Carson (d. 1916) sits
+    // left of the slot, so the ordering rule would also reject the play — the
+    // coexistence copy must be the reported reason (parent AC4).
+    const ORMOND = 'james-butler-ormond';
+    const state = adversaryAt(
+      playerAt(
+        createInitialState({ adversaryHand: [ORMOND], adversaryDeck: [] }),
+        ORMOND,
+        2,
+      ),
+      'edward-carson',
+      0,
+    );
+    const rejected = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 2,
+      placement: adversaryPlacement(ORMOND),
+    });
+    expect(rejected.result.legal).toBe(false);
+    const reason = rejected.result.legal ? '' : rejected.result.reason;
+    expect(reason).toContain('could not have been alive at the same time');
+    expect(reason).not.toContain('timeline must stay in order');
   });
 });
 

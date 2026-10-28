@@ -55,15 +55,16 @@ import {
 } from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
+  evaluatePlacementGate,
   evaluateProgressiveEndCondition,
   foldImmediateResolution,
   loopBoardToStateBoard,
-  mayContestFigures,
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardFaceOffResolution,
   type BoardSide,
+  type LoopBoard,
   type ImmediateFaceOffStep,
   type SlotFaceOff,
   type SupportBonus,
@@ -440,27 +441,45 @@ function playerDecision(
 }
 
 /**
- * Whether a player hand spirit may legally contest `slotIndex`'s occupant.
+ * Whether a player hand spirit may legally be placed at `slotIndex`, decided by
+ * the **same** placement gate the rules layer, the state machine and the AI use
+ * ({@link evaluatePlacementGate}, RISE-0MVPAAGM3008OJAB).
  *
- * The symmetric coexistence rule (RISE-0MVLFQGU7002K8KY) rejects a placement
- * into a slot held by an adversary the spirit could never have been alive
- * alongside, so the harness must not play one: it would be a rejected
- * transition, not a legal move.
+ * The harness must never play a placement the `adversary-play`/`play-spirit`
+ * transitions would reject, and it must never withhold a legal one: a slot the
+ * adversary already holds is a **face-off** gated by coexistence alone — so the
+ * harness plays a contemporary contest even when the combined timeline would
+ * read out of order (the accepted trade-off) — while an **empty** slot keeps
+ * the shared non-decreasing death-year order.
  */
-function mayContestSlot(state: RisingState, spiritId: string, slotIndex: number): boolean {
-  const adversaryId = state.board[slotIndex]?.adversary?.adversaryId;
-  if (adversaryId === undefined) {
+function playerPlacementLegal(
+  state: RisingState,
+  board: LoopBoard,
+  spiritId: string,
+  slotIndex: number,
+): boolean {
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+  if (!spirit) {
     return true;
   }
-  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
-  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
-  return mayContestFigures(spirit, adversary);
+  const adversaryId = state.board[slotIndex]?.adversary?.adversaryId;
+  const opposing = adversaryId
+    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
+    : null;
+  return evaluatePlacementGate({
+    board,
+    slotIndex,
+    candidate: spirit,
+    contested: adversaryId !== undefined,
+    opposing,
+  }).legal;
 }
 
 /**
- * Whether any hand card has an ordered-legal slot on the player's own row
- * (RISE-0MVLJDVY600636W9 AC4). A card outside the roster cannot be
- * ordered-checked and is treated as placeable.
+ * Whether any hand card has a gate-legal slot on the player's own row
+ * (RISE-0MVLJDVY600636W9 AC4; contested-vs-empty split
+ * RISE-0MVPAAGM3008OJAB). A card outside the roster cannot be gate-checked and
+ * is treated as placeable.
  */
 function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
   const board = stateBoardToLoopBoard(state);
@@ -472,12 +491,11 @@ function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
   }
   for (const spiritId of state.hand) {
     const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
-    const year = spirit ? deathYear(spirit) : null;
+    if (!spirit) {
+      return true;
+    }
     for (const slotIndex of freeSlots) {
-      if (!mayContestSlot(state, spiritId, slotIndex)) {
-        continue;
-      }
-      if (year === null || canPlaceInOrder(board, slotIndex, year)) {
+      if (playerPlacementLegal(state, board, spiritId, slotIndex)) {
         return true;
       }
     }
@@ -486,17 +504,18 @@ function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
 }
 
 /**
- * The highest-priority (card, free slot) player placement that keeps the
- * player's own chronological row in **non-decreasing** death-year order, or
- * `null` when no hand card has a legal ordered slot (RISE-0MVLJDVY600636W9
- * AC4 — the harness plays by the same ordered-placement rule it asserts).
+ * The highest-priority (card, free slot) player placement the shared placement
+ * gate accepts, or `null` when no hand card has a legal slot
+ * (RISE-0MVLJDVY600636W9 AC4 — the harness plays by the same gate the player
+ * gate and the transition enforce, RISE-0MVPAAGM3008OJAB).
  *
  * The strategy is deliberately constructive: it plays the **earliest-dated**
- * card into the **lowest** ordered-legal free slot (ties broken by strength,
- * then hand order), so the harness builds the player's row left → right
- * instead of jamming its strongest (and often latest-dated) card into slot 0.
- * No out-of-order slot is ever used as a workaround: when nothing is legal the
- * caller records a genuine dead-end.
+ * card into the **lowest** gate-legal free slot (ties broken by strength, then
+ * hand order), so the harness builds the player's row left → right instead of
+ * jamming its strongest (and often latest-dated) card into slot 0. A contested
+ * slot is gate-legal on coexistence alone, so the harness will contest one even
+ * when that leaves the timeline non-monotonic; an empty slot keeps the ordered
+ * rule. When nothing is legal the caller records a genuine dead-end.
  */
 function playerOrderedChoice(state: RisingState): { spiritId: string; slotIndex: number } | null {
   const board = stateBoardToLoopBoard(state);
@@ -524,10 +543,7 @@ function playerOrderedChoice(state: RisingState): { spiritId: string; slotIndex:
     );
   for (const card of hand) {
     for (const slotIndex of freeSlots) {
-      if (!mayContestSlot(state, card.spiritId, slotIndex)) {
-        continue;
-      }
-      if (card.year === null || canPlaceInOrder(board, slotIndex, card.year)) {
+      if (playerPlacementLegal(state, board, card.spiritId, slotIndex)) {
         return { spiritId: card.spiritId, slotIndex };
       }
     }
