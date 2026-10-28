@@ -271,31 +271,66 @@ describe('The Rising — post-retune cadence targets (RISE-0MVKU0XAY0082QO6, AC2
   it('meets the accepted cadence targets on the committed 250-seed sweep', () => {
     const summaries = runSweep();
     const cadence = summariseCadence(summaries);
+    const matches = summaries.length;
     const singleBoard = summaries.filter((summary) => summary.boardsResolved === 1).length;
+    const playerDiscards = summaries.reduce(
+      (total, summary) => total + summary.discards.player,
+      0,
+    );
+    const adversaryDiscards = summaries.reduce(
+      (total, summary) => total + summary.discards.adversary,
+      0,
+    );
+    // A tie is recorded as a player win by the harness (`ConfirmedMatchOutcome`),
+    // so `playerWins` already includes ties — do not count them twice.
+    const playerWins = summaries.filter((summary) => summary.outcome.winner === 'player').length;
+    const averageEndClock =
+      summaries.reduce((total, summary) => total + summary.clock, 0) / matches;
+    const averageTurns =
+      summaries.reduce((total, summary) => total + summary.turns, 0) / matches;
 
-    // The AC4 targets, driven by the batch this suite already runs — no extra
-    // sweep (the 1,000-seed figures live in `docs/balance/`).
-    // Ordered placement (RISE-0MVLJDVY600636W9 AC4) changes the cadence: the
-    // player's row now builds chronologically, so a board can legitimately
-    // reach the 1916 cap in a single resolution (a 1916-dated winning card
-    // jumps the clock to the cap) and the harness's remaining side-full passes
-    // let a couple of matches run to deck exhaustion instead of the clock. The
-    // figures are seeded and deterministic; the balance drift they represent is
-    // measured and recorded by the dead-end-elimination sweep item
-    // (RISE-0MVLJDZ3H008G5VY) rather than tuned here.
+    // The committed 250-seed batch is `rising-sweep-0` … `rising-sweep-249`,
+    // the same batch `docs/balance/rising-sweep-250/` records. The producer
+    // accepted the post-shared-timeline cadence and asked for these targets to
+    // be re-baselined on it (RISE-0MVP7W0ZZ000PM3I; decision record
+    // `docs/balance/shared-timeline-cadence-decision.md`). Every band below is
+    // anchored to the committed figure in
+    // `docs/balance/rising-sweep-250/confirmed-clock-cadence.json` for the
+    // `latestDeath` batch — the two must not disagree in the committed tree.
     //
-    // The symmetric coexistence gate (RISE-0MVLFQGU7002K8KY) moves the
-    // baseline further: a slot whose occupant a side could never have met can
-    // never be filled by that side, so a match can reach a board neither side
-    // can complete and then discard through to deck exhaustion. The measured
-    // 250-seed baseline is 45 single-board matches, median 1 board, mean 1.37
-    // boards, 39 clock-cap ends and 211 deck-exhausted ends. The drift is
-    // recorded for the producer in RISE-0MVMX5GFK000AFFQ; these bounds keep a
-    // regression guard while accepting the current, documented behaviour.
-    expect(singleBoard, 'single-board matches').toBeLessThanOrEqual(60);
-    expect(cadence.medianBoards, 'median boards').toBeGreaterThanOrEqual(1);
-    expect(cadence.averageBoards, 'mean boards (lower bound)').toBeGreaterThanOrEqual(1);
-    expect(cadence.averageBoards, 'mean boards (over-correction guard)').toBeLessThanOrEqual(8);
+    // Committed 250-seed figures (`latestDeath`, re-baseline tree): 21
+    // single-board matches (8.4%); median 3 / mean 3.652 boards; 104 clock-cap
+    // (41.6%) and 146 deck-exhausted (58.4%) ends; 38.29 / 38.56 discards per
+    // side per match; 68.4% player win rate (ties already counted as player
+    // wins); average end clock 1779.36; average match length 147.1 player
+    // turns. The bands are deliberately tight around those figures so a real
+    // regression — a collapsed clock-cap share or doubled discards per side —
+    // fails rather than slipping through a vacuous bound. The residual
+    // coexistence grind is tracked in RISE-0MVMX5GFK000AFFQ.
+    expect(singleBoard, 'single-board matches').toBeGreaterThanOrEqual(12);
+    expect(singleBoard, 'single-board matches').toBeLessThanOrEqual(30);
+    expect(cadence.medianBoards, 'median boards').toBeGreaterThanOrEqual(2);
+    expect(cadence.medianBoards, 'median boards').toBeLessThanOrEqual(4);
+    expect(cadence.averageBoards, 'mean boards (lower bound)').toBeGreaterThanOrEqual(3);
+    expect(cadence.averageBoards, 'mean boards (over-correction guard)').toBeLessThanOrEqual(4.3);
+    // The clock-cap vs deck-exhaustion split is the head-line pacing target.
+    expect(cadence.clockCapMatches, 'clock-cap ends').toBeGreaterThanOrEqual(80);
+    expect(cadence.clockCapMatches, 'clock-cap ends').toBeLessThanOrEqual(130);
+    expect(cadence.deckExhaustedMatches, 'deck-exhausted ends').toBeGreaterThanOrEqual(120);
+    expect(cadence.deckExhaustedMatches, 'deck-exhausted ends').toBeLessThanOrEqual(170);
+    // Discards per side per match (the shared-timeline discard-through grind).
+    expect(playerDiscards / matches, 'player discards per match').toBeGreaterThanOrEqual(28);
+    expect(playerDiscards / matches, 'player discards per match').toBeLessThanOrEqual(50);
+    expect(adversaryDiscards / matches, 'adversary discards per match').toBeGreaterThanOrEqual(28);
+    expect(adversaryDiscards / matches, 'adversary discards per match').toBeLessThanOrEqual(50);
+    expect(playerWins / matches, 'player win rate (ties count as wins)').toBeGreaterThanOrEqual(
+      0.6,
+    );
+    expect(playerWins / matches, 'player win rate (ties count as wins)').toBeLessThanOrEqual(0.78);
+    expect(averageEndClock, 'average end clock').toBeGreaterThanOrEqual(1680);
+    expect(averageEndClock, 'average end clock').toBeLessThanOrEqual(1880);
+    expect(averageTurns, 'average match length (player turns)').toBeGreaterThanOrEqual(120);
+    expect(averageTurns, 'average match length (player turns)').toBeLessThanOrEqual(175);
     // The sweep still resolves plenty of multi-board matches, so the cadence
     // guard has not collapsed into a single-board-only suite.
     expect(
@@ -320,7 +355,7 @@ describe('The Rising — post-retune cadence targets (RISE-0MVKU0XAY0082QO6, AC2
 
     // This batch is also the regression guard for the full-tableau pass: without
     // it three seeds stall after one board (rising-sweep-45/54/284), which breaks
-    // the zero-single-board assertion above.
+    // the multi-board assertion above.
   });
 });
 

@@ -9,9 +9,9 @@ decision is a separate, linked work item.
 Reproduce any sweep:
 
 ```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance/rising-sweep-1000
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --write docs/balance/rising-sweep-250
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --json
+npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath --write docs/balance/rising-sweep-1000
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --write docs/balance/rising-sweep-250
+npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath --json
 ```
 
 Each sweep is one progression mechanic. Pass `--mechanic` to pin it
@@ -50,10 +50,13 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
 ## Raw sweep reports
 
 - [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — the
-  retained 250-seed committed sweep (the batch the unit suite runs).
+  retained 250-seed committed sweep (the batch the unit suite runs), re-baselined
+  on the post-shared-timeline tree by RISE-0MVPXMKZI001I8E8; the suite's pinned
+  cadence targets are anchored to this batch.
 - [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) — the
   1,000-seed sweep required by the dead-end elimination acceptance criteria,
-  regenerated on the shared-timeline tree.
+  regenerated on the post-shared-timeline re-baseline tree as the accepted
+  reference.
 - [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md)
   — the shared-timeline rule's 1,000-seed cadence drift (RISE-0MVO0UT10002J78S):
   the committed-baseline comparison, the like-for-like attribution against the

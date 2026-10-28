@@ -37,12 +37,14 @@ the accepted behaviour is that item's AC target from here on.
   66-spirit roster (`src/data/adversaries.json`); mechanic pinned to **`latestDeath`** (the
   confirmed death-date clock loop — the build default is now `progressiveFaceOff`, whose
   clock fields are inert, so `latestDeath` is the like-for-like mechanic).
-- Post-change tree: `b129298`; committed baseline tree: `ff55ab4`; like-for-like pre-change
-  tree: `cf3a228` (per-side ordering **with** the coexistence gate).
+- Post-change tree: `b129298` (acceptance-time measurement); re-baseline tree: `f758c5e`
+  (RISE-0MVPXMKZI001I8E8 — the tree the committed artefacts are regenerated on); committed
+  baseline tree: `ff55ab4`; like-for-like pre-change tree: `cf3a228` (per-side ordering
+  **with** the coexistence gate).
 - Reproduce:
 
   ```bash
-  # Post-change tree (shared-timeline rule):
+  # Re-baseline tree (shared-timeline rule; refreshes the accepted artefacts):
   npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath \
     --write docs/balance/rising-sweep-1000
 
@@ -54,34 +56,47 @@ the accepted behaviour is that item's AC target from here on.
   ```
 
 - Raw data: [`rising-sweep-1000/confirmed-clock-cadence.md`](./rising-sweep-1000/confirmed-clock-cadence.md)
-  / [`.json`](./rising-sweep-1000/confirmed-clock-cadence.json) (post-change at `b129298`) and
+  / [`.json`](./rising-sweep-1000/confirmed-clock-cadence.json) (re-baseline tree; the
+  acceptance-time `b129298` measurement is retained in the attribution tables below) and
   the comparison in
   [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md).
 
-## Accepted 1,000-seed headline figures (post-change, `b129298`)
+## Accepted 1,000-seed headline figures (re-baseline tree, `f758c5e`)
 
 | Metric | Value |
 | --- | --- |
 | Matches | 1000 |
-| Average boards resolved | 3.58 |
+| Average boards resolved | 3.57 |
 | Median boards resolved | 3 |
-| Single-board matches | 61 (6.1%) |
-| Ends at 1916 clock cap | 383 (38.3%) |
-| Ends by deck exhaustion | 617 (61.7%) |
+| Single-board matches | 75 (7.5%) |
+| Ends at 1916 clock cap | 379 (37.9%) |
+| Ends by deck exhaustion | 621 (62.1%) |
 | Matches overshooting 1916 (stored clock) | 0 (0.0%) |
-| Matches overshooting 1916 (raw winning year) | 129 (12.9%) |
-| Average per-board clock step | 170.29 years |
+| Matches overshooting 1916 (raw winning year) | 146 (14.6%) |
+| Average per-board clock step | 168.65 years |
 | Max per-board clock step | 300 years |
-| Average end clock | 1777.94 (p50 1891, max 1916) |
-| Average match length (player turns) | 149.81 (p50 187, p90 195, max 197) |
-| Player win rate (ties count as wins) | 77.6% — 776 wins, 118 ties |
-| Average victory points (player / adversary) | 8.68 / 5.11 |
-| Discards per match (player / adversary) | 39.39 / 39.05 |
+| Average end clock | 1771.26 (p50 1891, max 1916) |
+| Average match length (player turns) | 150.57 (p50 187, p90 195, max 198) |
+| Player win rate (ties count as wins) | 73.4% — 734 wins, 122 ties |
+| Average victory points (player / adversary) | 9.68 / 6.45 |
+| Discards per match (player / adversary) | 39.78 / 39.68 |
 | Illegal transitions / masked stalls / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 |
 
-## Committed-baseline comparison — `ff55ab4` → `b129298`
+These are the reference figures recorded by the committed
+`docs/balance/rising-sweep-1000/` artefacts and anchored by the re-pinned 250-seed targets in
+`tests/the-rising/the-rising-match.test.ts` (RISE-0MVPXMKZI001I8E8). The producer's
+acceptance was decided on the `b129298` measurement; the tree advanced **27 commits** of rule
+and harness work before the re-baseline (including RISE-0MVPXOELJ0039KAL), so the reference
+is refreshed to the shipping tree the artefacts record. The picture is unchanged in
+substance — zero dead-ends, roughly two-fifths of matches at the 1916 cap and the rest by
+deck exhaustion (the coexistence grind in RISE-0MVMX5GFK000AFFQ), ~39.7 discards per side
+per match, a 73.4% player win rate, a 1771 average end clock and 150.6 player turns — so the
+decision stands; only the reference figures move. The `b129298` acceptance-time figures
+remain below as attribution history.
 
-| Metric | Committed baseline (`ff55ab4`) | Post-change (`b129298`) | Drift |
+## Committed-baseline comparison (acceptance-time, `b129298` as post-change) — `ff55ab4` → `b129298`
+
+| Metric | Committed baseline (`ff55ab4`) | Post-change (`b129298`, acceptance-time) | Drift |
 | --- | --- | --- | --- |
 | Ends at the `1916` clock cap | 957 (95.7%) | 383 (38.3%) | −57.4 pp |
 | Ends by deck exhaustion | 43 (4.3%) | 617 (61.7%) | +57.4 pp |
@@ -101,13 +116,13 @@ the accepted behaviour is that item's AC target from here on.
 | Raw winning-year overshoot > `1916` | 440 (44.0%) | 129 (12.9%) | −31.1 pp |
 | Illegal transitions / masked stalls / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | — |
 
-## Like-for-like attribution — `cf3a228` → `b129298`
+## Like-for-like attribution (acceptance-time) — `cf3a228` → `b129298`
 
 The comparison above conflates this rule with the coexistence gate
 (RISE-0MVLFQGU7002K8KY). Re-running the **same** seeds on the parent epic's base commit
 (`cf3a228`, per-side ordering **with** coexistence) isolates this rule's own effect:
 
-| Metric | Pre-change (`cf3a228`) | Post-change (`b129298`) | Drift |
+| Metric | Pre-change (`cf3a228`) | Post-change (`b129298`, acceptance-time) | Drift |
 | --- | --- | --- | --- |
 | Ends at the `1916` clock cap | 155 (15.5%) | 383 (38.3%) | +22.8 pp |
 | Ends by deck exhaustion | 845 (84.5%) | 617 (61.7%) | −22.8 pp |
@@ -129,12 +144,12 @@ The comparison above conflates this rule with the coexistence gate
 ## Why accept rather than mitigate
 
 - **The shared-timeline rule eases, rather than worsens, the grind.** Against the
-  like-for-like pre-change tree it cuts discards by ~13 per side per match, more than
-  doubles the clock-cap share (15.5% → 38.3%), shortens matches by ~25 player turns and
-  roughly halves single-board matches. The combined timeline gives each side more
-  ordered-legal slots instead of blocking one side on cards it can never answer.
+  like-for-like pre-change tree it cuts discards by ~12.8 per side per match, more than
+  doubles the clock-cap share (15.5% → 37.9%), shortens matches by ~24 player turns and
+  roughly halves single-board matches (13.6% → 7.5%). The combined timeline gives each side
+  more ordered-legal slots instead of blocking one side on cards it can never answer.
 - **The drift against the old committed baseline is real but not this rule's fault.** Its
-  dominant cause is the coexistence gate already tracked in RISE-0MVMX5GFK000AFFQ: 61.7% of
+  dominant cause is the coexistence gate already tracked in RISE-0MVMX5GFK000AFFQ: 62.1% of
   matches still end by deck exhaustion rather than at 1916, and most of the discard volume
   is the discard-through grind that item records.
 - **Rules stay coherent.** Both 1,000-seed runs record zero illegal transitions, zero masked
