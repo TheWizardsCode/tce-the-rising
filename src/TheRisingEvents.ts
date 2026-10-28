@@ -36,6 +36,15 @@
  * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (clock reaches 1916, a deck runs out, or the last-slot end condition holds) | Dev overlay, replay |
  * | `undo` / `redo`       | engine {@link UndoPayload} / {@link RedoPayload}   | The player undoes or redoes an action (engine names reused)          | Dev overlay, replay |
  *
+ * Round boundaries reuse the **engine's** `turn-started` / `turn-completed`
+ * events (parent AC4) — no game-side duplicate names and no core payload
+ * change. The round's actor is the player (`playerIndex: 0`), because a round
+ * begins with the player's action and ends when the rules settle it back to
+ * the next round (`state.turn`, "completed rounds so far", increments). These
+ * two names are not in the table above because the catalogue documents The
+ * Rising's **own** vocabulary; they are emitted by {@link TheRisingEventLog.turnStarted}
+ * and {@link TheRisingEventLog.turnCompleted}.
+ *
  * The table is also exposed as {@link THERISING_EVENT_CATALOGUE} so a test can
  * assert it covers exactly the declared map (a new name without a catalogue
  * entry fails loudly).
@@ -69,6 +78,7 @@
  */
 
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
+import type { GamePhase } from '@core-engine/GameState';
 import type { TheRisingTranscriptRecorder } from './TheRisingTranscript';
 import type {
   RisingAdversaryPlayedEvent,
@@ -335,10 +345,11 @@ export interface TheRisingEventLogOptions {
  * already produced. It is deliberately not gated on transcript presence, so a
  * debugging session can watch the feed without recording a transcript.
  *
- * Only the `draw` method is implemented in this tracer-bullet slice; the
- * remaining methods arrive in the sibling emission children so each slice
- * stays reviewable. The payloads and catalogue above are already complete, so
- * no further map change is needed to add them.
+ * The methods are added slice by slice (the draw in the tracer-bullet child,
+ * the player actions and round boundaries here, the adversary/resolution and
+ * progressive/undo-redo events in their sibling children). The payloads and
+ * catalogue above are complete from the start, so no further map change is
+ * needed to add them.
  */
 export class TheRisingEventLog {
   private readonly recorder: TheRisingTranscriptRecorder | null;
@@ -400,5 +411,108 @@ export class TheRisingEventLog {
       ...(deckIndex === undefined ? {} : { deckIndex }),
     };
     this.emitter?.emit('draw', payload);
+  }
+
+  /**
+   * Record and emit a discarded hand card (either side).
+   *
+   * Call at the **commit point** — after the discard transition, before its
+   * settle/animation — so the action appears exactly once (parent AC3).
+   *
+   * @param turn      - The turn the discard was committed on.
+   * @param side      - The discarding side (`player` or `adversary`).
+   * @param cardId    - The discarded spirit/adversary card id.
+   * @param cardName  - The discarded card's display name.
+   * @param handSize  - The discarding side's hand size **after** the discard.
+   */
+  discard(
+    turn: number,
+    side: 'player' | 'adversary',
+    cardId: string,
+    cardName: string,
+    handSize: number,
+  ): void {
+    this.recorder?.recordDiscard(turn, side, cardId);
+    const payload: TheRisingDiscardPayload = {
+      turn,
+      side,
+      cardId,
+      cardName,
+      handSize,
+    };
+    this.emitter?.emit('discard', payload);
+  }
+
+  /**
+   * Record and emit a placement attempt — legal **or** illegal.
+   *
+   * Call at the **commit point**: after a legal play committed (or at the
+   * rejection branch for an illegal one), before any placement/rejection
+   * animation, so each attempt appears exactly once (parent AC3). The
+   * rejection reason is the verbatim rules-layer {@link LegalityResult.reason}
+   * the transcript already records, so the feed explains *why* a move was
+   * refused.
+   *
+   * @param turn      - The turn the attempt was made on.
+   * @param side      - The attempting side (`player` or `adversary`).
+   * @param spiritId  - The attempted spirit's id.
+   * @param slotIndex - The shared-board slot the card was aimed at.
+   * @param legal     - Whether the rules accepted the placement.
+   * @param reason    - The rejection reason (illegal attempts only).
+   * @param phase     - The phase the play moved the state into (legal only).
+   */
+  placementAttempted(
+    turn: number,
+    side: 'player' | 'adversary',
+    spiritId: string,
+    slotIndex: number,
+    legal: boolean,
+    reason?: string,
+    phase?: string,
+  ): void {
+    this.recorder?.recordPlacementAttempted(turn, spiritId, slotIndex, legal, reason);
+    const payload: TheRisingPlacementAttemptedPayload = {
+      turn,
+      spiritId,
+      slotIndex,
+      legal,
+      side,
+      ...(reason === undefined ? {} : { reason }),
+      ...(phase === undefined ? {} : { phase }),
+    };
+    this.emitter?.emit('placement-attempted', payload);
+  }
+
+  /**
+   * Emit the start of a round.
+   *
+   * Reuses the engine's `turn-started` event (parent AC4): the round's actor is
+   * the player (`playerIndex: 0`), because a round begins with the player's
+   * action. `turn` is `state.turn` *after* the end-of-round transition ("rounds
+   * completed so far"), i.e. the round that is now beginning.
+   */
+  turnStarted(turn: number): void {
+    this.emitter?.emit('turn-started', {
+      turnNumber: turn,
+      playerIndex: 0,
+      playerName: 'Player',
+      isAI: false,
+    });
+  }
+
+  /**
+   * Emit the completion of a round.
+   *
+   * Reuses the engine's `turn-completed` event (parent AC4) with the engine
+   * payload unchanged. The engine's `phase` is its own `GamePhase`
+   * (`playing` / `ended`); the game's finer round phase stays in its payloads.
+   */
+  turnCompleted(turn: number, phase: GamePhase): void {
+    this.emitter?.emit('turn-completed', {
+      turnNumber: turn,
+      playerIndex: 0,
+      playerName: 'Player',
+      phase,
+    });
   }
 }

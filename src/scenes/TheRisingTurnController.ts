@@ -475,9 +475,28 @@ export class TheRisingTurnController {
    * board slot zones are re-installed around the repaint.
    */
   applyState(state: RisingState): void {
+    const previous = this.getState();
     this.setState(state);
     this.refresh();
+    this.emitRoundBoundary(previous, state);
     this.onStateSettled?.(state.turn, state.phase);
+  }
+
+  /**
+   * Emit the round boundary whenever the rules raise `state.turn`
+   * ("completed rounds so far", incremented by the `end-turn` transition).
+   *
+   * One choke point for every commit path (player settle, adversary settle,
+   * progressive settle, command undo/redo) means the boundary cannot be
+   * emitted twice for one round or missed on a path that forgot to emit it.
+   * Round start/end reuse the engine's `turn-started` / `turn-completed` events
+   * (parent AC4); `turn` only ever rises on a redo, which re-completes the
+   * round and is emitted with the `redo` event.
+   */
+  private emitRoundBoundary(previous: RisingState, next: RisingState): void {
+    if (next.turn <= previous.turn) return;
+    this.eventLog.turnCompleted(previous.turn, next.gameOver ? 'ended' : 'playing');
+    this.eventLog.turnStarted(next.turn);
   }
 
   /**
@@ -828,7 +847,15 @@ export class TheRisingTurnController {
 
     this.selectedHandIndex = null;
     this.uiPhase = 'idle';
-    this.transcript?.recordDiscard(state.turn, 'player', spirit.id);
+    // One record-and-emit call: the transcript peer plus the live `discard`
+    // event, at the commit point (parent AC3).
+    this.eventLog.discard(
+      state.turn,
+      'player',
+      spirit.id,
+      spirit.name,
+      discarded.state.hand.length,
+    );
 
     // The immediate face-off mechanics (`progressiveFaceOff` /
     // `instantFaceOff`, RISE-0MVM8CS9S004ADDS): a discard cannot resolve a
@@ -889,8 +916,11 @@ export class TheRisingTurnController {
     const state = this.getState();
     const played = applyPlay(state, spirit, slotIndex);
     if (!played.result.legal) {
-      this.transcript?.recordPlacementAttempted(
-        state.turn, spirit.id, slotIndex, false, played.result.reason,
+      // One record-and-emit call at the rejection commit point: the live feed
+      // carries the verbatim rules `reason`, before any rejection feedback
+      // plays (parent AC3).
+      this.eventLog.placementAttempted(
+        state.turn, 'player', spirit.id, slotIndex, false, played.result.reason,
       );
       // The explanation is shown through the single rejection-feedback choke
       // point, so the toast text is the rules-layer `reason` verbatim.
@@ -907,7 +937,9 @@ export class TheRisingTurnController {
     // present it beat by beat. The legacy fill → grace → resolve → clock →
     // sweep flow is never entered on this path.
     if (this.isProgressiveMechanic()) {
-      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+      this.eventLog.placementAttempted(
+        state.turn, 'player', spirit.id, slotIndex, true, undefined, played.state.phase,
+      );
       const cascade = this.resolveProgressiveCascade(
         played.state,
         { side: 'player', slotIndex },
@@ -941,7 +973,9 @@ export class TheRisingTurnController {
     // the board/VP/clock exactly (AC4).
     if (played.state.phase === 'board-resolution') {
       const resolved = this.computeBoardResolution(played.state);
-      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+      this.eventLog.placementAttempted(
+        state.turn, 'player', spirit.id, slotIndex, true, undefined, played.state.phase,
+      );
       // Queue the end-of-round continuation before the compound runs: the
       // resolution commits immediately, but the callbacks (`onRoundCompleted`,
       // `onSpiritTurnSettled`, `onGameEnd`) stay queued until the final beat
@@ -962,7 +996,9 @@ export class TheRisingTurnController {
 
     this.undoRedo.execute(new PlaceSpiritCommand(this, state, played.state, spirit.id, source));
 
-    this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
+    this.eventLog.placementAttempted(
+      state.turn, 'player', spirit.id, slotIndex, true, undefined, played.state.phase,
+    );
     this.notifyTurnSettled(played.state, played.state.phase);
     return legalAction();
   }

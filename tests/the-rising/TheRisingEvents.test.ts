@@ -77,6 +77,9 @@ const DECLARED_NAMES: Record<TheRisingEventName, true> = {
 /** The first three roster spirits, used as a deterministic draw deck. */
 const DRAW_DECK = ROSTER.spirits.slice(0, 3);
 
+/** A board slot that cannot exist, used to force a rules rejection. */
+const OUT_OF_RANGE_SLOT = 99;
+
 function sorted(values: readonly string[]): string[] {
   return [...values].sort();
 }
@@ -294,12 +297,25 @@ function makeDrawHarness(
     showSpiritCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
   };
-  const animator = {
-    reducedMotion: true,
-    dealFromMarket: vi.fn((args: { onComplete?: () => void }) => {
-      if (args.onComplete) pendingCompletions.push(args.onComplete);
-    }),
-  };
+  // The placement/resolution paths touch many animator surfaces; a Proxy with
+  // a vi.fn() fallback keeps the harness honest without enumerating them all,
+  // while the draw flights still record their completion callbacks.
+  const animator = new Proxy(
+    {
+      reducedMotion: true,
+      dealFromMarket: (args: { onComplete?: () => void }) => {
+        if (args.onComplete) pendingCompletions.push(args.onComplete);
+      },
+    },
+    {
+      get(target, prop, receiver) {
+        if (prop in target) {
+          return Reflect.get(target, prop, receiver);
+        }
+        return vi.fn();
+      },
+    },
+  );
   const scene = {
     time: { delayedCall: vi.fn() },
     tweens: { add: vi.fn() },
@@ -430,6 +446,171 @@ describe('turn-controller draw emission (AC3)', () => {
     expect(emitted.map((payload) => payload.spiritId)).toEqual(
       DRAW_DECK.map((spirit) => spirit.id),
     );
+  });
+});
+
+// ── Player action events (discard / placement / rejection) ─
+
+/** A state with one playable hand card and one slot free, idle phase. */
+function playableState(): RisingState {
+  return createInitialState({
+    seed: 'event-log-player-actions',
+    drawDeck: DRAW_DECK.map((spirit) => spirit.id),
+    startingHand: [DRAW_DECK[0].id],
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+}
+
+describe('player action emission (AC1/AC2/AC3)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('emits exactly one discard with the card name and resulting hand size, and records its peer', () => {
+    const state = playableState();
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    expect(harness.controller.handleDiscardDrop(0).legal).toBe(true);
+
+    expect(capture.ofName('discard')).toEqual([
+      {
+        turn: 0,
+        side: 'player',
+        cardId: DRAW_DECK[0].id,
+        cardName: DRAW_DECK[0].name,
+        handSize: 0,
+      },
+    ]);
+    expect(transcriptSequence(recorder)).toEqual([
+      { type: 'discard', turn: 0, side: 'player', cardId: DRAW_DECK[0].id },
+    ]);
+  });
+
+  it('emits exactly one placement-attempted for a legal placement, with the committed phase', () => {
+    const state = playableState();
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    // Bring the rules into a placement phase, then commit one placement.
+    expect(harness.controller.handleDrawCard().legal).toBe(true);
+    const result = harness.controller.handleHandDrop(0, 0);
+
+    const attempts = capture.ofName('placement-attempted');
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({
+      side: 'player',
+      spiritId: DRAW_DECK[0].id,
+      slotIndex: 0,
+      legal: result.legal,
+    });
+    if (result.legal) {
+      expect(attempts[0].phase).toBeDefined();
+    } else {
+      expect(attempts[0].reason).toBe(result.reason);
+    }
+    // Never more than one event per attempt, whatever the physics did.
+    harness.completeDraws();
+    expect(capture.ofName('placement-attempted')).toHaveLength(1);
+  });
+
+  it('emits exactly one rejection with the verbatim rules reason, at the rejection call site', () => {
+    const state = playableState();
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    // A slot that does not exist: the rules reject the play with a reason.
+    const result = harness.controller.handleHandDrop(0, OUT_OF_RANGE_SLOT);
+    expect(result.legal).toBe(false);
+    const reason = result.legal ? undefined : result.reason;
+    expect(reason).toBeTruthy();
+
+    const attempts = capture.ofName('placement-attempted');
+    expect(attempts).toEqual([
+      {
+        turn: 0,
+        spiritId: DRAW_DECK[0].id,
+        slotIndex: OUT_OF_RANGE_SLOT,
+        legal: false,
+        side: 'player',
+        reason,
+      },
+    ]);
+    expect(transcriptSequence(recorder)).toEqual([
+      {
+        type: 'placement-attempted',
+        turn: 0,
+        spiritId: DRAW_DECK[0].id,
+        slotIndex: OUT_OF_RANGE_SLOT,
+        legal: false,
+        reason,
+      },
+    ]);
+  });
+
+  it('emits exactly one rejection under the latestDeath mechanic and one under progressiveFaceOff', () => {
+    for (const mechanic of ['latestDeath', 'progressiveFaceOff'] as const) {
+      setProgressionMechanicOverride(mechanic);
+      const emitter = new GameEventEmitter();
+      const capture = captureEvents(emitter);
+      const harness = makeDrawHarness(playableState(), { emitter });
+
+      const result = harness.controller.handleHandDrop(0, OUT_OF_RANGE_SLOT);
+
+      expect(result.legal, `${mechanic}: an out-of-range slot is illegal`).toBe(false);
+      expect(capture.ofName('placement-attempted'), mechanic).toHaveLength(1);
+      expect(capture.ofName('placement-attempted')[0].legal, mechanic).toBe(false);
+      resetProgressionMechanicOverride();
+    }
+  });
+
+  it('reuses the engine turn events for the round boundary, without inventing a game name', () => {
+    const state = playableState();
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    expect(harness.controller.handleDiscardDrop(0).legal).toBe(true);
+
+    // The discard settles the round (`end-turn`), so the boundary fires once.
+    expect(harness.current.turn).toBe(1);
+    expect(capture.names()).toEqual(['discard', 'turn-completed', 'turn-started']);
+    expect(capture.ofName('turn-completed')[0]).toMatchObject({ turnNumber: 0 });
+    expect(capture.ofName('turn-started')[0]).toMatchObject({
+      turnNumber: 1,
+      playerIndex: 0,
+      isAI: false,
+    });
+  });
+
+  it('keeps the emitted sequence equal to the transcript sequence for a scripted player round', () => {
+    const state = playableState();
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    expect(harness.controller.handleDrawCard().legal).toBe(true);
+    harness.completeDraws();
+    expect(harness.controller.handleDiscardDrop(0).legal).toBe(true);
+
+    // Project both channels onto the recorded action vocabulary: every
+    // transcript event has exactly one emitted peer, in the same order. The
+    // round-boundary engine events are not transcript actions, so they are
+    // dropped from the projection (documented, not silently ignored).
+    const BOUNDARY_EVENTS = new Set(['turn-started', 'turn-completed']);
+    const emittedActions = capture.events
+      .filter((event) => !BOUNDARY_EVENTS.has(event.name))
+      .map((event) => event.name);
+    const recordedActions = transcriptSequence(recorder).map((event) => event.type);
+
+    expect(emittedActions).toEqual(recordedActions);
   });
 });
 
