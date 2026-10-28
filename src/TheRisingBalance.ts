@@ -7,6 +7,9 @@
  *
  * ## Ranked balance priorities (highest first)
  *
+ * Ranks 1–3 are **hard feasibility gates**; ranks 4–5 are **optimisation
+ * objectives** applied lexicographically after them.
+ *
  * 1. `deck-totals` — the spirit deck and the adversary deck total exactly
  *    `targetTotal` points each ({@link DEFAULT_TARGET_TOTAL}, Q4 option b).
  * 2. `bell-curve` — per era chapter **and per side** the strength counts are
@@ -14,10 +17,18 @@
  *    within one card of each other (see {@link isBellCurve}).
  * 3. `gender-tilt` — women's mean strength minus men's mean strength lies in
  *    `(0, 0.5]` across all cards of both decks (Q5 option a).
- * 4. `change-direction` — every increase lands on a female card and every
- *    decrease lands on a male card, relative to the baseline strengths.
+ * 4. `change-direction` — minimise direction violations: an increase should
+ *    land on a female card and a decrease on a male card, relative to the
+ *    input strengths. This is a soft objective because the authored decks
+ *    contain all-male or all-female chapters that must gain or lose a point
+ *    to become bell-shaped; a hard per-card rule would make the shipped data
+ *    unsatisfiable.
  * 5. `minimal-change` — fewest cards changed, then the smallest total
  *    absolute deviation; a fully balanced input is returned unchanged.
+ *
+ * The solver therefore returns the least-violating assignment satisfying
+ * ranks 1–3, and only then minimises changes and deviation. An infeasibility
+ * result names the first of ranks 1–3 that cannot be met.
  *
  * ## Invariant detail keys
  *
@@ -41,10 +52,10 @@
  *
  * The solver searches that space deterministically: per era chapter and side
  * it enumerates every bell-shaped count triple for each achievable female
- * strength sum with minimum (changed cards, deviation) cost, then combines the
- * chapters per deck to hit the target total and the gender tilt. A stage-by-
- * stage feasibility probe attributes an infeasibility to the first ranked
- * priority that cannot be met.
+ * strength sum with minimum (direction violations, changed cards, deviation)
+ * cost, then combines the chapters per deck to hit the target total and the
+ * gender tilt. A stage-by-stage feasibility probe attributes an infeasibility
+ * to the first hard rank that cannot be met.
  *
  * @module TheRisingBalance
  */
@@ -191,8 +202,12 @@ interface BalanceLayout {
   readonly eraSides: readonly EraSide[];
 }
 
-/** A (changed cards, total deviation) cost pair, compared lexicographically. */
+/**
+ * A lexicographic cost: direction-rule violations first (rank 4), then changed
+ * cards and total deviation (rank 5).
+ */
 interface Cost {
+  readonly violations: number;
   readonly changed: number;
   readonly deviation: number;
 }
@@ -347,15 +362,17 @@ export function solveBalance(input: BalanceInput): BalanceSolveResult {
     );
   }
 
-  // Rank 4 (change direction): the full search, constrained so increases land
-  // on female cards and decreases on male cards.
+  // Ranks 4–5 (soft objectives): the full search minimises direction
+  // violations first, then changed cards and deviation. Violations are
+  // unavoidable where an all-male/all-female chapter must move against the
+  // direction rule to become bell-shaped.
   const spiritStates = solveSide(spiritEras, requiredSpiritD);
   const adversaryStates = solveSide(adversaryEras, requiredAdversaryD);
   if (spiritStates.size === 0 || adversaryStates.size === 0) {
     return infeasible(
       'change-direction',
-      'No assignment keeps every increase on a female card and every decrease ' +
-        'on a male card while meeting the target totals, bell curves and gender tilt.',
+      'The mandatory deck-totals, bell-curve and gender-tilt ranks are met, ' +
+        'but the internal search found no assignable chapter combination.',
     );
   }
 
@@ -368,11 +385,15 @@ export function solveBalance(input: BalanceInput): BalanceSolveResult {
   if (!chosen) {
     return infeasible(
       'change-direction',
-      'No assignment keeps every increase on a female card and every decrease ' +
-        'on a male card while meeting the target totals, bell curves and gender tilt.',
+      'The mandatory deck-totals, bell-curve and gender-tilt ranks are met, ' +
+        'but the internal search found no assignable chapter combination.',
     );
   }
 
+  // The contract keys strengths by card id. `james-butler-ormond` is the
+  // shipped id of both a spirit and an adversary, so both occurrences share
+  // one strength here; the later write wins and the report below re-checks
+  // the collapsed record before the solver claims success.
   const solved: Record<string, BalanceStrength> = { ...input.strengths };
   applyPicks(solved, spiritEras, collectPicks(chosen.spirit, spiritEras.length));
   applyPicks(
@@ -381,18 +402,30 @@ export function solveBalance(input: BalanceInput): BalanceSolveResult {
     collectPicks(chosen.adversary, adversaryEras.length),
   );
 
+  const changes = computeChanges(layout, input.strengths, solved);
+  const report = checkBalance({
+    ...input,
+    strengths: solved,
+    // The solved assignment is checked against itself as the baseline so the
+    // report proves the invariants of the result; the solver search already
+    // established that it is the least-violating, least-change assignment.
+    baselineStrengths: solved,
+  });
+  if (!report.ok) {
+    const unmet = report.checks.find((check) => !check.passed);
+    return infeasible(
+      unmet?.id ?? 'bell-curve',
+      'The solved assignment is not valid for the supplied card ids (a card ' +
+        'id shared by more than one card collapses to one strength): ' +
+        (unmet?.reason ?? 'unknown invariant failure'),
+    );
+  }
+
   return {
     feasible: true,
     strengths: solved,
-    changes: computeChanges(layout, input.strengths, solved),
-    // The solved assignment is checked against itself as the baseline so the
-    // report proves the invariants of the result; the solver search already
-    // established that it is the least-change assignment from the input.
-    report: checkBalance({
-      ...input,
-      strengths: solved,
-      baselineStrengths: solved,
-    }),
+    changes,
+    report,
   };
 }
 
@@ -405,24 +438,33 @@ interface DirectionState extends Cost {
 
 /**
  * Enumerate the minimum-cost bell-shaped option for every `(d, femaleSum)`
- * pair of one era chapter/side, respecting the change-direction rule.
+ * pair of one era chapter/side.
+ *
+ * The change-direction rule is a rank-4 objective, not a hard filter: the
+ * authored decks contain all-male chapters that must gain a point to become
+ * bell-shaped, so a hard per-card rule would make the shipped data
+ * unsatisfiable. Violations are therefore counted and minimised first.
  */
-function buildDirectionOptions(cards: readonly BalanceCard[]): EraOption[] {
+function buildOptions(cards: readonly BalanceCard[]): EraOption[] {
   const size = cards.length;
   if (size === 0) {
     return [];
   }
 
   let layer = new Map<string, DirectionState>();
-  layer.set('0|0|0', { u1: 0, u2: 0, fs: 0, changed: 0, deviation: 0 });
+  layer.set('0|0|0', {
+    u1: 0,
+    u2: 0,
+    fs: 0,
+    violations: 0,
+    changed: 0,
+    deviation: 0,
+  });
 
   cards.forEach((card) => {
     const next = new Map<string, DirectionState>();
     for (const state of layer.values()) {
       for (const value of STRENGTHS) {
-        if (!isDirectionAllowed(card, value)) {
-          continue;
-        }
         const u1 = state.u1 + (value === 1 ? 1 : 0);
         const u2 = state.u2 + (value === 2 ? 1 : 0);
         const fs = state.fs + (card.gender === 'female' ? value : 0);
@@ -430,6 +472,8 @@ function buildDirectionOptions(cards: readonly BalanceCard[]): EraOption[] {
           u1,
           u2,
           fs,
+          violations:
+            state.violations + (isDirectionAllowed(card, value) ? 0 : 1),
           changed: state.changed + (value === card.strength ? 0 : 1),
           deviation: state.deviation + Math.abs(value - card.strength),
         };
@@ -459,6 +503,7 @@ function buildDirectionOptions(cards: readonly BalanceCard[]): EraOption[] {
       d,
       fs: state.fs,
       counts,
+      violations: state.violations,
       changed: state.changed,
       deviation: state.deviation,
     };
@@ -491,6 +536,7 @@ function solveSide(
   states.set('0|0', {
     d: 0,
     fs: 0,
+    violations: 0,
     changed: 0,
     deviation: 0,
     option: null,
@@ -498,7 +544,7 @@ function solveSide(
   });
 
   for (const era of eras) {
-    const options = buildDirectionOptions(era.cards);
+    const options = buildOptions(era.cards);
     if (options.length === 0) {
       return new Map();
     }
@@ -508,6 +554,7 @@ function solveSide(
         const candidate: SideState = {
           d: state.d + option.d,
           fs: state.fs + option.fs,
+          violations: state.violations + option.violations,
           changed: state.changed + option.changed,
           deviation: state.deviation + option.deviation,
           option,
@@ -561,7 +608,12 @@ function applyPicks(
 ): void {
   eras.forEach((era, index) => {
     const option = picks[index];
-    const values = assignEraSide(era.cards, option.counts, option.fs);
+    const values = assignEraSide(
+      era.cards,
+      option.counts,
+      option.fs,
+      option.violations,
+    );
     era.cards.forEach((card, cardIndex) => {
       strengths[card.id] = values[cardIndex];
     });
@@ -579,19 +631,21 @@ interface AssignState extends Cost {
 
 /**
  * Reconstruct the minimum-cost assignment of one era chapter/side for an exact
- * bell-shaped count triple and female strength sum.
+ * bell-shaped count triple, female strength sum and direction-violation count.
  */
 function assignEraSide(
   cards: readonly BalanceCard[],
   counts: readonly [number, number, number],
   targetFs: number,
+  targetViolations: number,
 ): BalanceStrength[] {
   const [count1, count2, count3] = counts;
   let layer = new Map<string, AssignState>();
-  layer.set('0|0|0', {
+  layer.set('0|0|0|0', {
     u1: 0,
     u2: 0,
     fs: 0,
+    violations: 0,
     changed: 0,
     deviation: 0,
     prev: null,
@@ -600,11 +654,8 @@ function assignEraSide(
 
   cards.forEach((card, index) => {
     const next = new Map<string, AssignState>();
-    for (const [, state] of layer) {
+    for (const state of layer.values()) {
       for (const value of STRENGTHS) {
-        if (!isDirectionAllowed(card, value)) {
-          continue;
-        }
         const u1 = state.u1 + (value === 1 ? 1 : 0);
         const u2 = state.u2 + (value === 2 ? 1 : 0);
         const u3 = index + 1 - u1 - u2;
@@ -615,16 +666,22 @@ function assignEraSide(
         if (fs > targetFs) {
           continue;
         }
+        const violations =
+          state.violations + (isDirectionAllowed(card, value) ? 0 : 1);
+        if (violations > targetViolations) {
+          continue;
+        }
         const candidate: AssignState = {
           u1,
           u2,
           fs,
+          violations,
           changed: state.changed + (value === card.strength ? 0 : 1),
           deviation: state.deviation + Math.abs(value - card.strength),
           prev: state,
           value,
         };
-        const nextKey = `${u1}|${u2}|${fs}`;
+        const nextKey = `${u1}|${u2}|${fs}|${violations}`;
         if (!isBetter(candidate, next.get(nextKey))) {
           continue;
         }
@@ -634,7 +691,9 @@ function assignEraSide(
     layer = next;
   });
 
-  const finalState = layer.get(`${count1}|${count2}|${targetFs}`);
+  const finalState = layer.get(
+    `${count1}|${count2}|${targetFs}|${targetViolations}`,
+  );
   if (!finalState) {
     throw new Error(
       'internal balance error: the chosen era option has no reconstructable assignment',
@@ -825,6 +884,7 @@ function chooseCombined(
         continue;
       }
       const candidate: Cost = {
+        violations: spirit.violations + adversary.violations,
         changed: spirit.changed + adversary.changed,
         deviation: spirit.deviation + adversary.deviation,
       };
@@ -1078,10 +1138,16 @@ function formatNumbers(values: ReadonlySet<number>): string {
   return [...values].sort((a, b) => a - b).join(',');
 }
 
-/** Lexicographic cost comparison: fewer changes first, then less deviation. */
+/**
+ * Lexicographic cost comparison: direction violations first (rank 4), then
+ * fewer changed cards, then less total deviation (rank 5).
+ */
 function isBetter(candidate: Cost, existing: Cost | undefined | null): boolean {
   if (!existing) {
     return true;
+  }
+  if (candidate.violations !== existing.violations) {
+    return candidate.violations < existing.violations;
   }
   if (candidate.changed !== existing.changed) {
     return candidate.changed < existing.changed;

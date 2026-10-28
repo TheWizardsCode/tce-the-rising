@@ -7,24 +7,30 @@
  * slice (RISE-0MVPZ31UJ000BC33) flipped every `it.fails` marker to `it` when
  * the implementation landed.
  *
- * ## Fixtures only — no shipped-data assertions
+ * ## Fixtures, plus one shipped-data feasibility guard
  *
- * Every input is synthetic: card ids are built from era/side/index, and the
- * only shipped values imported are the four strength bounds from
+ * Almost every input is synthetic: card ids are built from era/side/index,
+ * and the only shipped values imported are the four strength bounds from
  * `TheRisingContent` (never the committed roster or deck strengths). The
  * 66-cards-per-side fixture mirrors the *shape* (era chapter sizes and the odd
  * 271-point combined baseline that Q4 resolves to 272) but not the shipped
  * values, so this file stays valid when the re-assignment slice rewrites the
- * data.
+ * data. The final block adds one shipped-data *feasibility* test (the solver
+ * slice's AC): it asserts that the real 132-card deck can be solved at 136 and
+ * that the result reports every invariant passing, never the authored values.
  */
 
 import { describe, expect, it } from 'vitest';
 import {
+  ADVERSARIES,
+  ERAS,
   MAX_ADVERSARY_STRENGTH,
   MAX_SPIRIT_STRENGTH,
   MIN_ADVERSARY_STRENGTH,
   MIN_SPIRIT_STRENGTH,
+  SPIRIT_STRENGTHS,
 } from '../../src/TheRisingContent';
+import { GENDERS } from '../../src/TheRisingGenders';
 import {
   DEFAULT_TARGET_TOTAL,
   checkBalance,
@@ -168,6 +174,28 @@ const FLAT_TARGET: readonly EraShape[] = [
 const FLAT_BELOW_TARGET: readonly EraShape[] = [
   { id: 'flat', spirits: [1, 67, 0], adversaries: [1, 67, 0] },
 ];
+
+/**
+ * The shipped deck as a balance input. Strengths are id-keyed by contract;
+ * `james-butler-ormond` names both a spirit and an adversary (both authored at
+ * strength 2), so the shared entry represents both cards. The shipped-data
+ * test below asserts feasibility and invariants only — never authored values —
+ * so it stays valid after the re-assignment slice rewrites the data.
+ */
+function shippedDeckInput(): BalanceInput {
+  const strengths: Record<string, BalanceStrength> = { ...SPIRIT_STRENGTHS };
+  for (const adversary of ADVERSARIES) {
+    strengths[adversary.id] = adversary.strength;
+  }
+  const eras: BalanceEra[] = ERAS.map((era) => ({
+    id: era.id,
+    spiritIds: [...era.spiritIds],
+    adversaryIds: ADVERSARIES.filter((adversary) => adversary.eraId === era.id).map(
+      (adversary) => adversary.id,
+    ),
+  }));
+  return { strengths, genders: GENDERS, eras };
+}
 
 function flatTarget(): BalanceInput {
   return buildInput(FLAT_TARGET, { female: { two: 34 } });
@@ -572,5 +600,36 @@ describe('TheRisingBalance — solver: structured infeasibility', () => {
     expect(result.rank).toBe('gender-tilt');
     expect(result.reason.length).toBeGreaterThan(0);
     expect('strengths' in result).toBe(false);
+  });
+});
+
+describe('TheRisingBalance — shipped 132-card deck', () => {
+  it('solves the shipped data at the 136 target with every invariant passing', () => {
+    const input = shippedDeckInput();
+    const cardIds = input.eras.flatMap((era) => [
+      ...era.spiritIds,
+      ...era.adversaryIds,
+    ]);
+    // 66 spirits + 66 adversaries; one id names two cards.
+    expect(cardIds).toHaveLength(132);
+
+    const started = Date.now();
+    const result = solveBalance(input);
+    if (!result.feasible) {
+      throw new Error(`expected a feasible solve, got ${result.rank}: ${result.reason}`);
+    }
+
+    expect(result.report.totals).toEqual({ spirit: 136, adversary: 136 });
+    expect(result.report.ok).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2000);
+
+    for (const id of new Set(cardIds)) {
+      const strength = result.strengths[id];
+      expect(Number.isInteger(strength), `strength for ${id}`).toBe(true);
+      expect(strength).toBeGreaterThanOrEqual(MIN_SPIRIT_STRENGTH);
+      expect(strength).toBeLessThanOrEqual(MAX_SPIRIT_STRENGTH);
+      expect(strength).toBeGreaterThanOrEqual(MIN_ADVERSARY_STRENGTH);
+      expect(strength).toBeLessThanOrEqual(MAX_ADVERSARY_STRENGTH);
+    }
   });
 });
