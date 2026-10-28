@@ -61,6 +61,7 @@ import { captureEvents, transcriptSequence } from './risingEventsHarness';
  */
 const DECLARED_NAMES: Record<TheRisingEventName, true> = {
   draw: true,
+  'adversary-draw': true,
   'placement-attempted': true,
   discard: true,
   'adversary-played': true,
@@ -611,6 +612,219 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     const recordedActions = transcriptSequence(recorder).map((event) => event.type);
 
     expect(emittedActions).toEqual(recordedActions);
+  });
+});
+
+// ── Adversary and resolution events (adversary child) ─────
+
+describe('adversary and resolution emission', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('emits the game-only adversary draw without touching the transcript', () => {
+    const state = createInitialState({ seed: 'adversary-draw' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+
+    log.adversaryDrawn(0, 'blackshade', 'Blackshade', 4);
+
+    expect(capture.names()).toEqual(['adversary-draw']);
+    expect(capture.ofName('adversary-draw')[0]).toEqual({
+      turn: 0,
+      side: 'adversary',
+      adversaryId: 'blackshade',
+      adversaryName: 'Blackshade',
+      handSize: 4,
+    });
+    // Documented asymmetry: no transcript peer for the adversary draw.
+    expect(transcriptSequence(recorder)).toHaveLength(0);
+  });
+
+  it('records and emits the adversary placement with its slot and side', () => {
+    const state = createInitialState({ seed: 'adversary-played' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+
+    log.adversaryPlayed(2, 'blackshade', 'Blackshade', 5, 0, 3, 2, 1901, 1);
+
+    expect(capture.ofName('adversary-played')[0]).toMatchObject({
+      turn: 2,
+      side: 'adversary',
+      adversaryId: 'blackshade',
+      slotIndex: 1,
+      adversaryVpTotal: 3,
+      clock: 1901,
+    });
+    expect(transcriptSequence(recorder).map((event) => event.type)).toEqual([
+      'adversary-played',
+    ]);
+  });
+
+  it('records and emits a board resolution: one face-off per slot, derived VP awards and the sweep', () => {
+    const state = createInitialState({ seed: 'resolution' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+
+    const resolution = {
+      faceOffs: [
+        {
+          slotIndex: 0,
+          playerId: 'player-card',
+          adversaryId: 'adversary-card',
+          playerStrength: 4,
+          adversaryStrength: 2,
+          playerBonus: 0 as const,
+          adversaryBonus: 0 as const,
+          playerSupport: { helpers: [], bonus: 0 },
+          adversarySupport: { helpers: [], bonus: 0 },
+          playerTotal: 4,
+          adversaryTotal: 2,
+          tie: false,
+          winner: 'player' as const,
+          loser: 'adversary' as const,
+          loserCardId: 'adversary-card',
+          playerVp: 2,
+          adversaryVp: 0,
+        },
+        {
+          slotIndex: 1,
+          playerId: 'player-card-2',
+          adversaryId: 'adversary-card-2',
+          playerStrength: 1,
+          adversaryStrength: 3,
+          playerBonus: 0 as const,
+          adversaryBonus: 0 as const,
+          playerSupport: { helpers: [], bonus: 0 },
+          adversarySupport: { helpers: [], bonus: 0 },
+          playerTotal: 1,
+          adversaryTotal: 3,
+          tie: false,
+          winner: 'adversary' as const,
+          loser: 'player' as const,
+          loserCardId: 'player-card-2',
+          playerVp: 0,
+          adversaryVp: 1,
+        },
+      ],
+      winners: ['player', 'adversary'],
+      winningDeathYears: [1902, 1904],
+      removedCardIds: ['adversary-card', 'player-card-2'],
+    } as never;
+
+    log.boardResolution(3, resolution, 1904, ['adversary-card', 'player-card-2'], 'player-play', 2, 1);
+
+    expect(capture.ofName('face-off')).toHaveLength(2);
+    expect(capture.ofName('face-off')[0]).toMatchObject({
+      slotIndex: 0,
+      spiritId: 'player-card',
+      adversaryId: 'adversary-card',
+      playerTotal: 4,
+      adversaryTotal: 2,
+      playerWon: true,
+      playerVp: 2,
+      adversaryVp: 0,
+      direction: 'player-play',
+    });
+    expect(capture.ofName('vp-awarded').map((award) => [award.side, award.amount])).toEqual([
+      ['player', 2],
+      ['adversary', 1],
+    ]);
+    // Running totals: the player award happens first, so its total is the
+    // post-resolution total minus nothing, and the adversary total is final.
+    expect(capture.ofName('vp-awarded')[0]).toMatchObject({
+      playerVpTotal: 2,
+      source: 'face-off',
+      clock: 1904,
+    });
+    expect(capture.ofName('board-swept')[0]).toEqual({
+      turn: 3,
+      clock: 1904,
+      sweptCardIds: ['adversary-card', 'player-card-2'],
+    });
+    // The transcript closure keeps exactly one face-off per slot + one sweep.
+    const recorded = transcriptSequence(recorder).map((event) => event.type);
+    expect(recorded.filter((type) => type === 'face-off')).toHaveLength(2);
+    expect(recorded.filter((type) => type === 'board-swept')).toHaveLength(1);
+  });
+
+  it('records and emits a clock advance with from → to and the step', () => {
+    const state = createInitialState({ seed: 'clock' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+
+    log.clockAdvanced(4, 1902, 1907, 5);
+
+    expect(capture.ofName('clock-advanced')[0]).toEqual({
+      turn: 4,
+      previousYear: 1902,
+      newYear: 1907,
+      step: 5,
+    });
+    expect(transcriptSequence(recorder).map((event) => event.type)).toEqual([
+      'clock-advanced',
+    ]);
+  });
+
+  it('records and emits the game end with outcome, both totals and the clock', () => {
+    const base = createInitialState({ seed: 'game-end' });
+    const state = { ...base, playerVp: 5, adversaryVp: 2, clock: 1916, gameOver: true };
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+
+    log.gameEnd(state);
+
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'won',
+      clock: 1916,
+      playerVp: 5,
+      adversaryVp: 2,
+    });
+    expect(transcriptSequence(recorder).map((event) => event.type)).toEqual([
+      'game-end',
+    ]);
+  });
+
+  it('emits adversary-round events on the controller path and never duplicates them', () => {
+    const state = createInitialState({
+      seed: 'adversary-round',
+      drawDeck: DRAW_DECK.map((spirit) => spirit.id),
+      startingHand: [],
+      adversaryDeck: ['blackshade'],
+      adversaryHand: ['blackshade'],
+    });
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    harness.controller.startAdversaryTurn();
+
+    const adversaryActions = capture.events.filter(
+      (event) =>
+        event.name === 'adversary-draw' ||
+        event.name === 'adversary-played' ||
+        (event.name === 'discard' &&
+          (event.payload as { side?: string }).side === 'adversary'),
+    );
+    expect(adversaryActions.length).toBeGreaterThan(0);
+    for (const action of adversaryActions) {
+      const side = (action.payload as { side?: string }).side;
+      expect(side, `${action.name} carries a side`).toBe('adversary');
+    }
+    // Every adversary action appears exactly once in the feed.
+    const names = adversaryActions.map((action) => action.name);
+    expect(new Set(names).size).toBe(names.length);
   });
 });
 

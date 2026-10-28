@@ -79,7 +79,10 @@
 
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
 import type { GamePhase } from '@core-engine/GameState';
+import { evaluateConfirmedMatchOutcome } from './TheRisingClock';
 import type { TheRisingTranscriptRecorder } from './TheRisingTranscript';
+import type { BoardFaceOffResolution } from './TheRisingRules';
+import type { RisingState } from './TheRisingState';
 import type {
   RisingAdversaryPlayedEvent,
   RisingBoardSweptEvent,
@@ -126,6 +129,26 @@ export interface TheRisingDrawPayload {
    * be determined (always `0` for the front-of-deck free draw).
    */
   readonly deckIndex?: number;
+}
+
+/**
+ * The adversary drew the front card of its own deck.
+ *
+ * **Game-only**: the transcript has no adversary-draw event (its schema is out
+ * of scope), so this name has no transcript peer. It is listed in the parity
+ * allowlist by the verification child rather than silently dropped.
+ */
+export interface TheRisingAdversaryDrawPayload {
+  /** The turn the adversary drew on. */
+  readonly turn: number;
+  /** The acting side (always the adversary). */
+  readonly side: 'adversary';
+  /** The drawn adversary's id. */
+  readonly adversaryId: string;
+  /** The drawn adversary's display name. */
+  readonly adversaryName: string;
+  /** The adversary's hand size **after** the draw. */
+  readonly handSize: number;
 }
 
 /** A shared-board play was attempted (legal, or illegal with its rejection reason). */
@@ -197,6 +220,8 @@ export interface TheRisingGameEndPayload
  */
 export interface TheRisingEventMap {
   draw: TheRisingDrawPayload;
+  /** Game-only (no transcript peer — documented asymmetry). */
+  'adversary-draw': TheRisingAdversaryDrawPayload;
   'placement-attempted': TheRisingPlacementAttemptedPayload;
   discard: TheRisingDiscardPayload;
   'adversary-played': TheRisingAdversaryPlayedPayload;
@@ -251,6 +276,12 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
     payload: 'turn, side, spiritId, spiritName, memoryCost, handSize, deckIndex?',
     whenEmitted: 'The moment the rules commit a player draw (never on animation end).',
     consumer: 'Dev "Game Events" overlay (GlobalEventBuffer), replay',
+  },
+  {
+    name: 'adversary-draw',
+    payload: 'turn, side, adversaryId, adversaryName, handSize',
+    whenEmitted: 'The adversary draws the front card of its own deck (game-only: no transcript peer).',
+    consumer: 'Dev "Game Events" overlay, replay',
   },
   {
     name: 'placement-attempted',
@@ -513,6 +544,200 @@ export class TheRisingEventLog {
       playerIndex: 0,
       playerName: 'Player',
       phase,
+    });
+  }
+
+  // ── Adversary activity (parent AC5) ─────────────────────
+
+  /**
+   * Emit the adversary's draw.
+   *
+   * Emission only: the transcript has no adversary-draw event (schema out of
+   * scope, child AC7), so this stays game-only and is listed in the parity
+   * allowlist. All other adversary actions reuse the shared action events with
+   * `side: 'adversary'`.
+   */
+  adversaryDrawn(
+    turn: number,
+    adversaryId: string,
+    adversaryName: string,
+    handSize: number,
+  ): void {
+    const payload: TheRisingAdversaryDrawPayload = {
+      turn,
+      side: 'adversary',
+      adversaryId,
+      adversaryName,
+      handSize,
+    };
+    this.emitter?.emit('adversary-draw', payload);
+  }
+
+  /**
+   * Record and emit the adversary's placement (with its slot), so the log
+   * distinguishes the adversary's play from the player's.
+   */
+  adversaryPlayed(
+    turn: number,
+    adversaryId: string,
+    adversaryName: string,
+    strength: number,
+    adversaryVpGained: number,
+    adversaryVpTotal: number,
+    adversaryTimelineSize: number,
+    clock: number,
+    slotIndex?: number,
+  ): void {
+    this.recorder?.recordAdversaryPlayed(
+      turn,
+      adversaryId,
+      adversaryName,
+      strength,
+      adversaryVpGained,
+      adversaryVpTotal,
+      adversaryTimelineSize,
+      clock,
+    );
+    const payload: TheRisingAdversaryPlayedPayload = {
+      turn,
+      adversaryId,
+      adversaryName,
+      strength,
+      adversaryVpGained,
+      adversaryVpTotal,
+      adversaryTimelineSize,
+      clock,
+      side: 'adversary',
+      ...(slotIndex === undefined ? {} : { slotIndex }),
+    };
+    this.emitter?.emit('adversary-played', payload);
+  }
+
+  // ── Resolution events (parent AC3) ──────────────────────
+
+  /**
+   * Record and emit a whole board resolution: one `face-off` per contested
+   * slot (both card ids, both totals, winner, VP deltas), the `vp-awarded`
+   * derived from each battle's VP delta (the transcript's single-source award
+   * for this path lives inside the face-off, so the feed states it as an award
+   * too), and one `board-swept`.
+   *
+   * One recording call, one emission per battle, all at the resolution's
+   * commit point — never from the gated reveal timeline (child AC6).
+   *
+   * @param playerVpAfter    - Player VP total **after** the whole resolution.
+   * @param adversaryVpAfter - Adversary VP total **after** the whole resolution.
+   */
+  boardResolution(
+    turn: number,
+    resolution: BoardFaceOffResolution,
+    clock: number,
+    sweptCardIds: readonly string[],
+    direction: 'player-play' | 'adversary-play',
+    playerVpAfter: number,
+    adversaryVpAfter: number,
+  ): void {
+    this.recorder?.recordBoardResolution(turn, resolution, clock, sweptCardIds, direction);
+
+    // Per-battle running VP totals, derived from the post-resolution totals so
+    // the award payloads state the running score at each award.
+    let playerRunning = playerVpAfter;
+    let adversaryRunning = adversaryVpAfter;
+    const awards = [...resolution.faceOffs].reverse().map((battle) => {
+      const running = {
+        battle,
+        playerVpTotal: playerRunning,
+        adversaryVpTotal: adversaryRunning,
+      };
+      playerRunning -= battle.playerVp;
+      adversaryRunning -= battle.adversaryVp;
+      return running;
+    }).reverse();
+
+    for (const { battle, playerVpTotal, adversaryVpTotal } of awards) {
+      const payload: TheRisingFaceOffPayload = {
+        turn,
+        slotIndex: battle.slotIndex,
+        spiritId: battle.playerId,
+        adversaryId: battle.adversaryId,
+        spiritStrength: battle.playerStrength,
+        placementBonus: battle.playerBonus,
+        playerTotal: battle.playerTotal,
+        adversaryTotal: battle.adversaryTotal,
+        playerWon: battle.winner === 'player',
+        loserRemoved: battle.tie ? null : battle.loser,
+        playerVp: battle.playerVp,
+        adversaryVp: battle.adversaryVp,
+        direction,
+      };
+      this.emitter?.emit('face-off', payload);
+
+      if (battle.playerVp > 0 || battle.adversaryVp > 0) {
+        const side = battle.playerVp > 0 ? 'player' : 'adversary';
+        const amount = side === 'player' ? battle.playerVp : battle.adversaryVp;
+        const award: TheRisingVpAwardedPayload = {
+          turn,
+          side,
+          amount,
+          playerVpTotal,
+          adversaryVpTotal,
+          source: 'face-off',
+          clock,
+        };
+        this.emitter?.emit('vp-awarded', award);
+      }
+    }
+
+    this.emitter?.emit('board-swept', {
+      turn,
+      clock,
+      sweptCardIds: [...sweptCardIds],
+    });
+  }
+
+  /** Record and emit a victory-point award (progressive path and derived awards). */
+  vpAwarded(
+    turn: number,
+    side: 'player' | 'adversary',
+    amount: number,
+    playerVpTotal: number,
+    adversaryVpTotal: number,
+    source: TheRisingVpAwardedPayload['source'],
+    clock: number,
+  ): void {
+    this.recorder?.recordVpAwarded(
+      turn, side, amount, playerVpTotal, adversaryVpTotal, source, clock,
+    );
+    this.emitter?.emit('vp-awarded', {
+      turn, side, amount, playerVpTotal, adversaryVpTotal, source, clock,
+    });
+  }
+
+  /** Record and emit a clock advance (from → to, plus the step). */
+  clockAdvanced(
+    turn: number,
+    previousYear: number,
+    newYear: number,
+    step: number,
+  ): void {
+    this.recorder?.recordClockAdvanced(turn, previousYear, newYear, step);
+    this.emitter?.emit('clock-advanced', { turn, previousYear, newYear, step });
+  }
+
+  /** Record and emit the end of the session (outcome + both VP totals + clock). */
+  gameEnd(state: RisingState): void {
+    this.recorder?.recordGameEnd(state);
+    const { winner, tie } = evaluateConfirmedMatchOutcome(
+      state.playerVp,
+      state.adversaryVp,
+    );
+    const outcome = tie ? 'tie' : winner === 'player' ? 'won' : 'lost';
+    this.emitter?.emit('game-end', {
+      turn: state.turn,
+      outcome,
+      clock: state.clock,
+      playerVp: state.playerVp,
+      adversaryVp: state.adversaryVp,
     });
   }
 }

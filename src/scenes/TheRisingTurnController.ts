@@ -1516,15 +1516,20 @@ export class TheRisingTurnController {
         ? resolved.resolution
         : null);
     if (battleResolution) {
-      this.transcript?.recordBoardResolution(
+      // One record-and-emit call: the transcript closure plus one `face-off`
+      // per contested slot, the derived `vp-awarded`s and the `board-swept`,
+      // all at the resolution commit point (never from the gated reveal).
+      this.eventLog.boardResolution(
         turn,
         battleResolution,
         resolved.next.clock,
         resolved.deathSweptIds,
         direction,
+        resolved.next.playerVp,
+        resolved.next.adversaryVp,
       );
     }
-    this.transcript?.recordClockAdvanced(
+    this.eventLog.clockAdvanced(
       turn,
       beforeClock,
       resolved.next.clock,
@@ -1532,7 +1537,7 @@ export class TheRisingTurnController {
     );
     this.onRoundCompleted?.(resolved.next);
     if (resolved.gameOver) {
-      this.transcript?.recordGameEnd(resolved.next);
+      this.eventLog.gameEnd(resolved.next);
       this.transcript?.finalize(this.transcript.buildResult(resolved.next));
       this.animator.playGameResult(
         resolved.next.playerVp >= resolved.next.adversaryVp ? 'won' : 'lost',
@@ -1871,12 +1876,14 @@ export class TheRisingTurnController {
 
   /** Record the adversary's play, draw, discard and clock events when present. */
   private recordAdversaryRound(result: AdversaryRoundResult): void {
-    if (!this.transcript) return;
+    // Emission must not depend on a transcript recorder being attached: with
+    // only the emitter (or neither) the guard falls through correctly.
+    if (!this.eventLog.hasSinks) return;
     const state = this.getState();
     const play = result.play;
     if (play.adversaryId !== null) {
       const adversary = this.adversaryById.get(play.adversaryId);
-      this.transcript.recordAdversaryPlayed(
+      this.eventLog.adversaryPlayed(
         state.turn,
         play.adversaryId,
         adversary?.name ?? play.adversaryId,
@@ -1885,15 +1892,34 @@ export class TheRisingTurnController {
         state.adversaryVp,
         state.board.filter((slot) => slot.adversary !== null).length,
         state.clock,
+        play.slotIndex ?? undefined,
+      );
+    }
+    // The adversary's draw is game-only (no transcript peer — documented
+    // asymmetry); its id makes "adversary drew" distinguishable in the feed.
+    if (result.draw?.drawn) {
+      const drawnId = result.draw.drawn;
+      this.eventLog.adversaryDrawn(
+        state.turn,
+        drawnId,
+        this.adversaryById.get(drawnId)?.name ?? drawnId,
+        state.adversaryHand.length,
       );
     }
     // The adversary's discard is recorded like the player's (side-qualified,
     // autosaved on the `discard` event — RISE-0MVLJDY46000S9I7 AC4).
     if (result.discard?.discarded) {
-      this.transcript.recordDiscard(state.turn, 'adversary', result.discard.discarded);
+      const discardedId = result.discard.discarded;
+      this.eventLog.discard(
+        state.turn,
+        'adversary',
+        discardedId,
+        this.adversaryById.get(discardedId)?.name ?? discardedId,
+        state.adversaryHand.length,
+      );
     }
     if (result.close?.clock) {
-      this.transcript.recordClockAdvanced(
+      this.eventLog.clockAdvanced(
         state.turn,
         result.close.clock.previousYear,
         result.close.clock.newYear,
