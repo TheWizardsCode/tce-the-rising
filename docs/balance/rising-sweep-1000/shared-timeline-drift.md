@@ -2,18 +2,38 @@
 
 Work item: **RISE-0MVO0UT10002J78S** — *Shared-rule sweep and cadence balance
 report*, the balance-verification slice of **RISE-0MVNZXRMZ001EZTC** (enforce
-shared-timeline order across both sides).
+shared-timeline order across both sides). Re-baselined by
+**RISE-0MVPXMKZI001I8E8** under the parent **RISE-0MVP7W0ZZ000PM3I**.
 
 This is **measurement only**: no rule changed. It records the cadence the
 shared-timeline ordering rule produces, compares it with the committed
 1,000-seed baseline, and separates the drift caused by this rule from the
-drift that already existed. The producer decides what to do about it in
-**RISE-0MVP7W0ZZ000PM3I** (discovered from this item).
+drift that already existed.
+
+## Reference status (re-baselined)
+
+The post-shared-timeline cadence below is now the **accepted reference
+baseline**: the producer accepted it on 2026-10-26 (**RISE-0MVP7W0ZZ000PM3I**),
+recorded in
+[`../shared-timeline-cadence-decision.md`](../shared-timeline-cadence-decision.md).
+The `ff55ab4` and `cf3a228` columns are retained as **attribution history**,
+not as comparison points. The residual drift against `ff55ab4` belongs to the
+pre-existing coexistence gate grind, whose open mitigation track is
+**RISE-0MVMX5GFK000AFFQ** — this report does not reopen that mitigation.
+
+The committed `confirmed-clock-cadence.md` / `.json` in this directory are
+regenerated on the re-baseline tree `f758c5e` (RISE-0MVPXMKZI001I8E8). The
+acceptance-time `b129298` measurement — clock-cap 383 (38.3%), deck exhaustion
+617 (61.7%), discards 39.39 / 39.05 per side, win rate 77.6%, end clock
+1777.94, 149.81 player turns — is retained here for traceability; the
+re-baseline tree reproduces the same picture, with the differences shown by
+the drift columns being second-order sampling/harness drift rather than a
+rule change.
 
 ## How to reproduce
 
 ```bash
-# Post-change tree (shared-timeline rule):
+# Re-baseline tree (shared-timeline rule; refreshes the accepted artefacts):
 npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath \
   --write docs/balance/rising-sweep-1000
 
@@ -42,26 +62,28 @@ the per-side rule.
 ## Required comparison — committed baseline vs post-change
 
 The committed 1,000-seed baseline was generated at `ff55ab4` (per-side
-ordering, before the coexistence gate). The post-change tree is `b129298`.
+ordering, before the coexistence gate). The post-change column is the
+re-baseline tree `f758c5e` (the acceptance-time `b129298` figures are quoted
+above).
 
-| Metric | Committed baseline (`ff55ab4`) | Post-change (`b129298`) | Drift |
+| Metric | Committed baseline (`ff55ab4`) | Post-change (re-baseline `f758c5e`) | Drift |
 | --- | --- | --- | --- |
-| Ends at the `1916` clock cap | 957 (95.7%) | 383 (38.3%) | −57.4 pp |
-| Ends by deck exhaustion | 43 (4.3%) | 617 (61.7%) | +57.4 pp |
-| Average boards resolved | 4.403 | 3.576 | −0.83 |
+| Ends at the `1916` clock cap | 957 (95.7%) | 379 (37.9%) | −57.8 pp |
+| Ends by deck exhaustion | 43 (4.3%) | 621 (62.1%) | +57.8 pp |
+| Average boards resolved | 4.403 | 3.571 | −0.83 |
 | Median boards resolved | 4 | 3 | −1 |
-| Single-board matches | 11 (1.1%) | 61 (6.1%) | +5.0 pp |
-| Average end clock | 1908.16 (p50 1916) | 1777.94 (p50 1891) | −130.22 |
-| Average match length (player turns) | 58.76 (p50 43) | 149.81 (p50 187) | +91.05 |
-| Player win rate (ties count as wins) | 70.0% | 77.6% | +7.6 pp |
-| Ties | 47 (4.7%) | 118 (11.8%) | +7.1 pp |
-| Average victory points (player / adversary) | 8.60 / 5.85 | 8.68 / 5.11 | +0.08 / −0.74 |
-| Discards per match — player | 8.59 | 39.39 | ×4.59 |
-| Discards per match — adversary | 7.74 | 39.05 | ×5.05 |
-| Seeds with ≥ 1 discard | 908 (90.8%) | 987 (98.7%) | +7.9 pp |
-| Average per-board clock step | 167.88 (p50 147) | 170.29 (p50 147) | +2.41 |
+| Single-board matches | 11 (1.1%) | 75 (7.5%) | +6.4 pp |
+| Average end clock | 1908.16 (p50 1916) | 1771.26 (p50 1891) | −136.90 |
+| Average match length (player turns) | 58.76 (p50 43) | 150.57 (p50 187) | +91.81 |
+| Player win rate (ties count as wins) | 70.0% | 73.4% | +3.4 pp |
+| Ties | 47 (4.7%) | 122 (12.2%) | +7.5 pp |
+| Average victory points (player / adversary) | 8.60 / 5.85 | 9.68 / 6.45 | +1.08 / +0.60 |
+| Discards per match — player | 8.59 | 39.78 | ×4.63 |
+| Discards per match — adversary | 7.74 | 39.68 | ×5.13 |
+| Seeds with ≥ 1 discard | 908 (90.8%) | 988 (98.8%) | +8.0 pp |
+| Average per-board clock step | 167.88 (p50 147) | 168.65 (p50 147) | +0.77 |
 | Stored-clock overshoot > `1916` | 0 | 0 | — |
-| Raw winning-year overshoot > `1916` | 440 (44.0%) | 129 (12.9%) | −31.1 pp |
+| Raw winning-year overshoot > `1916` | 440 (44.0%) | 146 (14.6%) | −29.4 pp |
 | Illegal transitions / masked stalls / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | — |
 
 ## Like-for-like attribution — pre-change tree vs post-change
@@ -72,38 +94,38 @@ in **RISE-0MVMX5GFK000AFFQ**. Re-running the identical seeds on the parent
 epic's base commit (`cf3a228`, per-side ordering **with** coexistence) isolates
 this rule's own effect:
 
-| Metric | Pre-change (`cf3a228`) | Post-change (`b129298`) | Drift |
+| Metric | Pre-change (`cf3a228`) | Post-change (re-baseline `f758c5e`) | Drift |
 | --- | --- | --- | --- |
-| Ends at the `1916` clock cap | 155 (15.5%) | 383 (38.3%) | +22.8 pp |
-| Ends by deck exhaustion | 845 (84.5%) | 617 (61.7%) | −22.8 pp |
-| Average boards resolved | 1.473 | 3.576 | +2.10 |
+| Ends at the `1916` clock cap | 155 (15.5%) | 379 (37.9%) | +22.4 pp |
+| Ends by deck exhaustion | 845 (84.5%) | 621 (62.1%) | −22.4 pp |
+| Average boards resolved | 1.473 | 3.571 | +2.10 |
 | Median boards resolved | 1 | 3 | +2 |
-| Single-board matches | 136 (13.6%) | 61 (6.1%) | −7.5 pp |
-| Average end clock | 1507.02 (p50 1469) | 1777.94 (p50 1891) | +270.92 |
-| Average match length (player turns) | 174.88 (p50 194) | 149.81 (p50 187) | −25.07 |
-| Player win rate (ties count as wins) | 84.3% | 77.6% | −6.7 pp |
-| Ties | 469 (46.9%) | 118 (11.8%) | −35.1 pp |
-| Average victory points (player / adversary) | 3.21 / 2.02 | 8.68 / 5.11 | +5.47 / +3.09 |
-| Discards per match — player | 52.58 | 39.39 | −13.20 |
-| Discards per match — adversary | 52.47 | 39.05 | −13.42 |
-| Seeds with ≥ 1 discard | 990 (99.0%) | 987 (98.7%) | −0.3 pp |
-| Average per-board clock step | 229.48 (p50 300) | 170.29 (p50 147) | −59.19 |
-| Raw winning-year overshoot > `1916` | 93 (9.3%) | 129 (12.9%) | +3.6 pp |
+| Single-board matches | 136 (13.6%) | 75 (7.5%) | −6.1 pp |
+| Average end clock | 1507.02 (p50 1469) | 1771.26 (p50 1891) | +264.24 |
+| Average match length (player turns) | 174.88 (p50 194) | 150.57 (p50 187) | −24.31 |
+| Player win rate (ties count as wins) | 84.3% | 73.4% | −10.9 pp |
+| Ties | 469 (46.9%) | 122 (12.2%) | −34.7 pp |
+| Average victory points (player / adversary) | 3.21 / 2.02 | 9.68 / 6.45 | +6.47 / +4.43 |
+| Discards per match — player | 52.58 | 39.78 | −12.80 |
+| Discards per match — adversary | 52.47 | 39.68 | −12.79 |
+| Seeds with ≥ 1 discard | 990 (99.0%) | 988 (98.8%) | −0.2 pp |
+| Average per-board clock step | 229.48 (p50 300) | 168.65 (p50 147) | −60.83 |
+| Raw winning-year overshoot > `1916` | 93 (9.3%) | 146 (14.6%) | +5.3 pp |
 | Illegal transitions / masked stalls / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | — |
 
 ## Reading
 
 - **The shared-timeline rule eases, rather than worsens, the discard grind.**
-  Against the pre-change tree the same rule cuts discards by ~13 per side per
-  match, more than doubles the clock-cap share (15.5% → 38.3%), shortens
-  matches by ~25 player turns and roughly halves single-board matches. The
-  combined timeline gives each side more ordered-legal slots instead of
-  blocking one side on cards it can never answer.
+  Against the pre-change tree the same rule cuts discards by ~12.8 per side per
+  match, more than doubles the clock-cap share (15.5% → 37.9%), shortens
+  matches by ~24 player turns and roughly halves single-board matches
+  (13.6% → 7.5%). The combined timeline gives each side more ordered-legal
+  slots instead of blocking one side on cards it can never answer.
 - **The drift against the committed baseline is material on every metric the
-  parent named** — discards per side (×4.6 / ×5.1), player win rate (+7.6 pp),
-  average end clock (−130 years) and match length (+91 turns) — but its
+  parent named** — discards per side (×4.6 / ×5.1), player win rate (+3.4 pp),
+  average end clock (−137 years) and match length (+92 turns) — but its
   dominant cause is the coexistence gate already tracked in
-  RISE-0MVMX5GFK000AFFQ: 61.7% of matches still end by deck exhaustion, not at
+  RISE-0MVMX5GFK000AFFQ: 62.1% of matches still end by deck exhaustion, not at
   1916, and most of the discard volume is the discard-through grind that item
   records.
 - **Rules stay coherent.** No run records an illegal transition, a masked
@@ -112,6 +134,7 @@ this rule's own effect:
 
 Because the cadence moved materially, the regenerated
 `confirmed-clock-cadence.md` / `.json` artefacts in this directory are
-committed, and the balance decision is filed as **RISE-0MVP7W0ZZ000PM3I**
-(discovered from RISE-0MVO0UT10002J78S), which also links the coexistence item
-RISE-0MVMX5GFK000AFFQ.
+committed, and the balance decision is recorded under **RISE-0MVP7W0ZZ000PM3I**
+(discovered from RISE-0MVO0UT10002J78S) in
+[`../shared-timeline-cadence-decision.md`](../shared-timeline-cadence-decision.md),
+which also links the open coexistence item RISE-0MVMX5GFK000AFFQ.

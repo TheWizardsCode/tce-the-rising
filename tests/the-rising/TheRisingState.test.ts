@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -30,7 +30,16 @@ import {
   type SpiritPlacement,
   type PerSideSupport,
 } from '../../src/TheRisingState';
-import { canPlaceFromHand } from '../../src/TheRisingRules';
+import {
+  canPlaceFromHand,
+  foldImmediateResolution,
+  resolveImmediateFaceOffs,
+  stateBoardToLoopBoard,
+} from '../../src/TheRisingRules';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
 
 /** An empty per-side support read-out (no eligible helpers). */
 const EMPTY_SUPPORT: PerSideSupport = {
@@ -2243,5 +2252,134 @@ describe('TheRisingState — coexistence reads each figure own dates (duplicate 
     });
     expect(result.result.legal).toBe(true);
     expect(result.state.board[0].adversary?.adversaryId).toBe(ORMOND);
+  });
+});
+
+// ── instantFaceOff zone bookkeeping (RISE-0MVPXOACP002W94Z, parent AC3/AC4) ──
+//
+// The state-layer half of the `instantFaceOff` disposal specification: a
+// resolved winner must be **last** in its owner's draw deck (drawn next only
+// after every card that was already there), a resolved loser must be in its
+// owner's face-up discard pile, and a recycled winner must be placeable again
+// when it comes back around. RISE-0MVPXOBPI002AS34 lands the disposal, so the
+// specs below are plain `it` (the repo's test-first precedent was
+// RISE-0MV5QQZDD00112QN / RISE-0MVOIYA7M005Q5VK `it.fails` markers).
+//
+// The draw "already in hand" guard and the "already on the board" placement
+// guard are pinned as plain `it` specs: the recycling rule must leave both
+// satisfied (AC4), and they already hold.
+
+/** A card that is already in the player deck, so the winner is appended **below** it. */
+const DECK_FILLER_ID = 'aoife-mac-murrough';
+
+describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
+  beforeEach(() => {
+    setProgressionMechanicOverride('instantFaceOff');
+  });
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** Fold the immediate resolution a slot-0 placement forms into `state`. */
+  function foldSlotZero(board: RisingState) {
+    return foldImmediateResolution(
+      board,
+      resolveImmediateFaceOffs(stateBoardToLoopBoard(board), { side: 'player', slotIndex: 0 }),
+      'player-play',
+    );
+  }
+
+  it('keeps the winner last in its owner’s deck, so a later draw puts it back into play', () => {
+    const before = withCards(emptyBoardState({ phase: 'idle', drawDeck: [DECK_FILLER_ID] }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, ADVERSARY_CARD],
+    ]);
+
+    const folded = foldSlotZero(before);
+    expect(folded.rejected).toBeNull();
+
+    // The loser is in the adversary's discard; the winner sits **below** the
+    // card that was already in the deck, so it is drawn last.
+    expect(folded.state.adversaryDiscard).toEqual([ADVERSARY_CARD]);
+    expect(folded.state.playerDiscard).toEqual([]);
+    expect(folded.state.drawDeck).toEqual([DECK_FILLER_ID, PLAYER_CARD]);
+
+    // Draw the deck out: the pre-existing card comes first, the recycled winner
+    // last — the observable proof of "bottom of the deck".
+    const firstDraw = transition(folded.state, { type: 'draw' });
+    expect(firstDraw.result.legal).toBe(true);
+    expect(firstDraw.state.hand).toEqual([DECK_FILLER_ID]);
+    const secondDraw = transition(
+      transition(firstDraw.state, { type: 'end-turn' }).state,
+      { type: 'draw' },
+    );
+    expect(secondDraw.result.legal).toBe(true);
+    expect(secondDraw.state.hand).toEqual([DECK_FILLER_ID, PLAYER_CARD]);
+
+    // A later draw of the recycled winner is placeable again.
+    const placed = transition(
+      transition(secondDraw.state, { type: 'end-turn' }).state,
+      {
+        type: 'place-spirit',
+        slotIndex: 0,
+        placement: placement(PLAYER_CARD, 1110),
+      },
+    );
+    expect(placed.result).toEqual({ legal: true });
+    expect(playerAtSlot(placed.state.board, 0)?.spiritId).toBe(PLAYER_CARD);
+    // The discarded loser never returns.
+    expect(placed.state.drawDeck).not.toContain(ADVERSARY_CARD);
+    expect(placed.state.hand).not.toContain(ADVERSARY_CARD);
+  });
+
+  it('discards only the losing side: a player card sharing the loser’s id is untouched', () => {
+    // `james-butler-ormond` is both a spirit and an adversary id. The adversary
+    // copy loses slot 0 and is discarded; the player's same-named card at slot 3
+    // is no part of that battle and must neither be discarded nor cleared
+    // (RISE-0MVNABLJG000FLRQ). The player's slot-0 winner must coexist with the
+    // adversary copy (a 1116 spirit would void the slot).
+    const before = withCards(
+      emptyBoardState({ phase: 'idle', drawDeck: [], adversaryDeck: [] }),
+      [
+        ['player', 0, 'richard-talbot-tyrconnell'],
+        ['adversary', 0, 'james-butler-ormond'],
+        ['player', 3, 'james-butler-ormond'],
+      ],
+    );
+
+    const folded = foldSlotZero(before);
+    expect(folded.rejected).toBeNull();
+
+    expect(folded.state.adversaryDiscard).toEqual(['james-butler-ormond']);
+    expect(folded.state.playerDiscard).toEqual([]);
+    // The player's own copy survives, shifted slot 3 → 2 by the slot-0 rule.
+    expect(playerAtSlot(folded.state.board, 2)?.spiritId).toBe('james-butler-ormond');
+    expect(
+      folded.state.board.some((slot) => slot.adversary?.adversaryId === 'james-butler-ormond'),
+    ).toBe(false);
+  });
+
+  it('still rejects a draw of a card the hand already holds', () => {
+    // The recycling rule must not weaken the "already in hand" guard.
+    const state = emptyBoardState({ phase: 'idle', hand: [DECK_FILLER_ID], drawDeck: [DECK_FILLER_ID] });
+    const drawn = transition(state, { type: 'draw' });
+    expect(drawn.result.legal).toBe(false);
+    expect(drawn.result.legal ? null : drawn.result.reason).toContain('already been drawn');
+    expect(drawn.state).toBe(state);
+  });
+
+  it('still rejects a placement of a card that is already on the board', () => {
+    // …nor the "already on the board" guard.
+    const state = withCards(emptyBoardState({ phase: 'idle', hand: [PLAYER_CARD] }), [
+      ['player', 2, PLAYER_CARD],
+    ]);
+    const placed = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 0,
+      placement: placement(PLAYER_CARD, 1110),
+    });
+    expect(placed.result.legal).toBe(false);
+    expect(placed.result.legal ? null : placed.result.reason).toContain('already on the board');
+    expect(placed.state).toBe(state);
   });
 });

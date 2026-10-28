@@ -1,7 +1,7 @@
 /**
  * 1916: The Rising — build-time progression-mechanic resolver (AC1).
  *
- * The game supports two progression mechanics and the producer chooses between
+ * The game supports three progression mechanics and the producer chooses between
  * them **at build time only** (intake Q3/Q4): there is no Settings entry, no
  * runtime toggle and no persisted user preference, so two players of the same
  * build always play the same mechanic.
@@ -10,6 +10,7 @@
  * | -------------------- | ----------------------------------------------------------- |
  * | `latestDeath`        | The incumbent loop: fill a side, grace turn, resolve the board, advance and sweep with the death-date clock. |
  * | `progressiveFaceOff` | The default: contested slots resolve immediately, slot 0 scores both cards and shifts the timeline left, and the clock is bypassed. |
+ * | `instantFaceOff`     | Immediate resolution as in `progressiveFaceOff`, but every resolved card leaves the board: the loser to its owner's discard pile, the winner to the bottom of its owner's draw deck. |
  *
  * ## Where the value comes from
  *
@@ -47,13 +48,20 @@
  *   end-of-board resolution, death-date clock advance and sweep.
  * - `progressiveFaceOff` — the newer conveyor cadence: immediate per-slot
  *   resolution, slot-0 both-card VP with a left shift, no clock.
+ * - `instantFaceOff` — immediate resolution like `progressiveFaceOff`, but both
+ *   resolved cards leave the board: the loser to its owner's discard pile, the
+ *   winner to the bottom of its owner's draw deck.
  */
-export type ProgressionMechanic = 'latestDeath' | 'progressiveFaceOff';
+export type ProgressionMechanic =
+  | 'latestDeath'
+  | 'progressiveFaceOff'
+  | 'instantFaceOff';
 
-/** The two mechanics as a value list (documentation, tests and CLI tools). */
+/** The three mechanics as a value list (documentation, tests and CLI tools). */
 export const PROGRESSION_MECHANICS: readonly ProgressionMechanic[] = [
   'latestDeath',
   'progressiveFaceOff',
+  'instantFaceOff',
 ];
 
 /** The mechanic a build plays when the value is unset, blank or unparseable. */
@@ -95,11 +103,15 @@ export interface ProgressionMechanicResolution {
   readonly diagnostic: string | null;
 }
 
-/** Whether a value is one of the two known progression mechanics. */
+/** Whether a value is one of the three known progression mechanics. */
 export function isProgressionMechanic(
   value: unknown,
 ): value is ProgressionMechanic {
-  return value === 'latestDeath' || value === 'progressiveFaceOff';
+  return (
+    value === 'latestDeath' ||
+    value === 'progressiveFaceOff' ||
+    value === 'instantFaceOff'
+  );
 }
 
 /**

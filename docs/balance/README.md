@@ -9,9 +9,9 @@ decision is a separate, linked work item.
 Reproduce any sweep:
 
 ```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance/rising-sweep-1000
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --write docs/balance/rising-sweep-250
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --json
+npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath --write docs/balance/rising-sweep-1000
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --write docs/balance/rising-sweep-250
+npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath --json
 ```
 
 Each sweep is one progression mechanic. Pass `--mechanic` to pin it
@@ -30,6 +30,12 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
 - [`confirmed-clock-cadence.md`](./confirmed-clock-cadence.md) /
   [`confirmed-clock-cadence.json`](./confirmed-clock-cadence.json) — the
   headline cadence report at the decision's base commit.
+- [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md) —
+  the accepted decision (2026-10-26, RISE-0MVP7W0ZZ000PM3I): **accept and
+  re-baseline** after the shared-timeline ordering rule. The accepted
+  post-rule figures now **supersede `ff55ab4` as the reference baseline**;
+  `ff55ab4` survives only as attribution history, and the open coexistence
+  drift stays with RISE-0MVMX5GFK000AFFQ.
 
 ## Dead ends
 
@@ -44,14 +50,19 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
 ## Raw sweep reports
 
 - [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — the
-  retained 250-seed committed sweep (the batch the unit suite runs).
+  retained 250-seed committed sweep (the batch the unit suite runs), re-baselined
+  on the post-shared-timeline tree by RISE-0MVPXMKZI001I8E8; the suite's pinned
+  cadence targets are anchored to this batch.
 - [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) — the
   1,000-seed sweep required by the dead-end elimination acceptance criteria,
-  regenerated on the shared-timeline tree.
+  regenerated on the post-shared-timeline re-baseline tree as the accepted
+  reference.
 - [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md)
   — the shared-timeline rule's 1,000-seed cadence drift (RISE-0MVO0UT10002J78S):
   the committed-baseline comparison, the like-for-like attribution against the
-  parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I).
+  parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I),
+  whose accept-and-re-baseline outcome is recorded in
+  [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md).
 
 Both directories hold a generated Markdown report and its machine-readable
 JSON twin (`confirmed-clock-cadence.md` / `.json`).

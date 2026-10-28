@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-28T05:10:02.086Z",
-  "baseCommit": "da834e8-dirty",
+  "generatedAt": "2026-10-28T14:13:30.542Z",
+  "baseCommit": "cba4e5d-dirty",
   "mechanic": "latestDeath",
   "seeds": 1000,
   "seedPrefix": "rising-sweep",

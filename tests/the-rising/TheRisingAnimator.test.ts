@@ -278,7 +278,7 @@ describe('TheRisingAnimator', () => {
     animator.reducedMotion = true;
     const onComplete = vi.fn();
 
-    animator.rejectPlacement(null, onComplete);
+    animator.rejectPlacement(null, undefined, onComplete);
 
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ILLEGAL_MOVE);
     expect(mocks.shakeIllegalMove).not.toHaveBeenCalled();
@@ -291,7 +291,7 @@ describe('TheRisingAnimator', () => {
     const onComplete = vi.fn();
     const target = { x: 0, y: 0, setTint: vi.fn(), clearTint: vi.fn(), setX: vi.fn() };
 
-    animator.rejectPlacement(target as never, onComplete);
+    animator.rejectPlacement(target as never, undefined, onComplete);
 
     expect(mocks.shakeIllegalMove).toHaveBeenCalledTimes(1);
     const options = mocks.shakeIllegalMove.mock.calls[0][0];
@@ -306,7 +306,7 @@ describe('TheRisingAnimator', () => {
     const onComplete = vi.fn();
     const target = { x: 40, y: 10, setX: vi.fn((x: number) => { target.x = x; }) };
 
-    animator.rejectPlacement(target as never, onComplete);
+    animator.rejectPlacement(target as never, undefined, onComplete);
 
     // Containers have no tint component, so the shared shake helper is skipped
     // and a position shake is used instead (with the same SFX).
@@ -493,6 +493,138 @@ describe('TheRisingAnimator', () => {
     // The full three-beat sequence is scheduled even with no travel.
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
     expect(scene.time.delayedCall).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── Rejection reason forwarding (RISE-0MVPXGKNR001EN3Y)
+//
+// Failing-first contract for the wiring item RISE-0MVPXGMQD0001DUI. Every
+// rejection-feedback branch of `TheRisingAnimator.rejectPlacement` — the single
+// choke point for rejection feedback — must carry the rules-layer
+// `LegalityResult.reason` into the shared core illegal-move routine, which is
+// where the transient reason toast is rendered (CG-0MVPXFHBZ004LGEB).
+//
+// The contract pinned here (implementation shipped by RISE-0MVPXGMQD0001DUI):
+//
+// - tintable `Image`/`Sprite`: `shakeIllegalMove({ ..., reason })` — the core
+//   routine shakes **and** explains;
+// - non-tintable `Container` spirit card: the game-side position shake and SFX
+//   stay, and the reason is routed through a toast-only core call
+//   (`shakeIllegalMove({ target: null, reason, soundKey: '' })`). The core
+//   routine's `target: null` branch exists for exactly this;
+// - reduced motion: the shake is still suppressed, the SFX still plays, and the
+//   reason takes the same toast-only core route.
+//
+// The wiring (RISE-0MVPXGMQD0001DUI) ships the reason into every branch; these
+// specs pin it green so a regression in any branch re-breaks the toast.
+
+type RejectPlacementWithReason = (
+  target: unknown,
+  reason?: string,
+  onComplete?: () => void,
+) => void;
+
+/** Call the reason-aware signature the wiring item adds to `rejectPlacement`. */
+function rejectPlacementWithReason(
+  animator: TheRisingAnimator,
+): RejectPlacementWithReason {
+  // Bind so the method keeps its instance context when called with the
+  // reason-aware signature the wiring item adds.
+  return animator.rejectPlacement.bind(animator) as unknown as RejectPlacementWithReason;
+}
+
+describe('rejection reason forwarding (RISE-0MVPXGKNR001EN3Y)', () => {
+  /** The exact rules-layer copy for an out-of-order play (never re-worded). */
+  const REASON =
+    'Cannot place Aoife MacMurrough in slot 3: the timeline must stay in order '
+    + "left to right — the card in slot 1 died 1198, later than Aoife "
+    + "MacMurrough's 1188.";
+
+  beforeEach(() => {
+    mocks.shakeIllegalMove.mockClear();
+    mocks.placeCard.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('forwards the reason to the core routine for a tintable target', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const target = { x: 0, y: 0, setTint: vi.fn(), clearTint: vi.fn(), setX: vi.fn() };
+
+    rejectPlacementWithReason(animator)(target, REASON, onComplete);
+
+    expect(mocks.shakeIllegalMove).toHaveBeenCalledTimes(1);
+    const options = mocks.shakeIllegalMove.mock.calls[0][0];
+    // The toast text is the rules-layer sentence verbatim (AC1/AC3).
+    expect(options.reason).toBe(REASON);
+    expect(options.target).toBe(target);
+    expect(options.onComplete).toBe(onComplete);
+  });
+
+  it('routes the reason to the toast on the non-tintable Container branch', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const target = { x: 40, y: 10, setX: vi.fn((x: number) => { target.x = x; }) };
+
+    rejectPlacementWithReason(animator)(target, REASON);
+
+    // The container-safe position shake and the illegal-move SFX are kept …
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    // … and the explanation takes the toast-only core route (a Container has no
+    // tint and this branch deliberately bypasses the shake helper's animation).
+    expect(mocks.shakeIllegalMove).toHaveBeenCalledWith(
+      expect.objectContaining({ target: null, reason: REASON, soundKey: '' }),
+    );
+  });
+
+  it('routes the reason to the toast under reduced motion without shaking', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const target = { x: 0, y: 0, setTint: vi.fn(), clearTint: vi.fn(), setX: vi.fn() };
+
+    rejectPlacementWithReason(animator)(target, REASON, onComplete);
+
+    // Reduced motion still explains the rejection (AC3/AC6 parent), through the
+    // same toast-only route, while no shake tween is ever created.
+    expect(mocks.shakeIllegalMove).toHaveBeenCalledWith(
+      expect.objectContaining({ target: null, reason: REASON, soundKey: '' }),
+    );
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The rejection stays audible, as it did before the toast existed.
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ILLEGAL_MOVE);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the animation-only behaviour unchanged when no reason is supplied', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const target = { x: 0, y: 0, setTint: vi.fn(), clearTint: vi.fn(), setX: vi.fn() };
+
+    // Legacy callers keep the historical signature: no reason means no toast.
+    rejectPlacementWithReason(animator)(target);
+
+    expect(mocks.shakeIllegalMove).toHaveBeenCalledTimes(1);
+    expect(mocks.shakeIllegalMove.mock.calls[0][0].reason).toBeUndefined();
+  });
+
+  it('never forwards a reason when a placement is legal (nothing is rejected)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+
+    animator.placeOnBoard({
+      target: {} as never,
+      destination: { x: 2, y: 2 },
+    });
+
+    // A legal placement is an ordinary card move: no rejection feedback (and
+    // therefore no toast) is triggered at all.
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect(mocks.shakeIllegalMove).not.toHaveBeenCalled();
+    expect(mocks.placeCard.mock.calls[0][0].reason).toBeUndefined();
   });
 });
 

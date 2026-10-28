@@ -775,13 +775,21 @@ export class TheRisingAnimator {
    * `Container`s with no tint component, so a container-safe position shake +
    * SFX is used instead. Under reduced motion the shake is skipped but the SFX
    * still plays, so the rejection is audible without motion.
+   *
+   * When `reason` (normally the rules layer's {@link LegalityResult.reason}) is
+   * supplied the rejection is also **explained**: the shared core illegal-move
+   * routine renders it as a transient toast, independently of the shake branch
+   * (RISE-0MVPXGMQD0001DUI via CG-0MVPXFHBZ004LGEB). That covers the container
+   * branch (spirit cards) and reduced motion too, where the shake never runs.
    */
   rejectPlacement(
     target: RisingCardTarget | null | undefined,
+    reason?: string,
     onComplete?: () => void,
   ): void {
     if (this.reducedMotion) {
       this.playIllegalMoveSound();
+      this.showRejectionReason(reason);
       onComplete?.();
       return;
     }
@@ -796,6 +804,7 @@ export class TheRisingAnimator {
         scene: this.scene,
         target: tintable as Phaser.GameObjects.Image,
         soundKey: THERISING_SFX_KEYS.ILLEGAL_MOVE,
+        reason,
         onComplete,
       });
       return;
@@ -803,14 +812,17 @@ export class TheRisingAnimator {
 
     if (!target) {
       this.playIllegalMoveSound();
+      this.showRejectionReason(reason);
       onComplete?.();
       return;
     }
 
     // Container-safe shake: no tint component, so shake the x position and
     // play the illegal-move SFX ourselves (never double-played — this branch
-    // does not call `shakeIllegalMove`).
+    // does not call `shakeIllegalMove` for the animation). The explanation is
+    // still routed through the shared routine as a toast-only call.
     this.playIllegalMoveSound();
+    this.showRejectionReason(reason);
     const originalX = target.x;
     this.scene.tweens.add({
       targets: target as unknown as object,
@@ -823,6 +835,25 @@ export class TheRisingAnimator {
         target.setX(originalX);
         onComplete?.();
       },
+    });
+  }
+
+  /**
+   * Render the rejection reason through the shared core routine, toast only.
+   *
+   * The container and reduced-motion branches deliberately bypass the shake
+   * animation, so the reason is requested with `target: null` and `soundKey:
+   * ''`: the core routine then renders just the toast (no shake, no second
+   * `sfx-illegal-move` — those branches play the SFX themselves). Nothing
+   * happens without a reason, so legacy callers keep their behaviour exactly.
+   */
+  private showRejectionReason(reason?: string): void {
+    if (!reason) return;
+    shakeIllegalMove({
+      scene: this.scene,
+      target: null,
+      reason,
+      soundKey: '',
     });
   }
 
