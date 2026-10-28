@@ -685,3 +685,224 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.current.clock).toBe(stuck.clock);
   });
 });
+
+// ── instantFaceOff wiring and disposal (RISE-0MVPXOD4E009V20N) ─────────
+//
+// The third mechanic routes through the **same** cascade, settle and end-check
+// paths; the only difference is the pure rules disposal policy, folded and
+// transcribed by the controller. These tests pin the wiring: the same slot-0
+// cascade and end condition as `progressiveFaceOff`, winners appended to the
+// bottom of their owner's deck, losers pushed to their owner's discard pile,
+// and one `card-disposal` transcript event per disposed card.
+
+describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** A board whose slot 2 is contested by the played hand card and whose slot
+   * 4 survives untouched — a single non-slot-0 resolution (no shift). */
+  function nonSlotZeroState(): RisingState {
+    const base = createInitialState({
+      seed: 'instant-non-slot-0',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 2) {
+        return { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } };
+      }
+      if (index === 4) {
+        return { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } };
+      }
+      return { player: null, adversary: null };
+    });
+    return { ...base, board, hand: ['ruaidri-ua-conchobair'], playerVp: 0, adversaryVp: 0 };
+  }
+
+  it('resolves a non-slot-0 contest through the same cascade and folds both disposals into the owner zones', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(nonSlotZeroState());
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The one-step cascade resolved exactly like `progressiveFaceOff` — same
+    // branch, same settle, same end check — but now the step records a
+    // disposal for **each** card: the winner to its owner's deck bottom, the
+    // loser to its owner's discard pile.
+    const resolution = harness.controller.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(1);
+    const [step] = resolution!.steps;
+    expect(step).toMatchObject({ slotIndex: 2, shifted: false, bothCardVp: false, winner: 'player' });
+    expect(step.disposals).toEqual([
+      { cardId: 'ruaidri-ua-conchobair', side: 'player', destination: 'deck' },
+      { cardId: 'strongbow', side: 'adversary', destination: 'discard' },
+    ]);
+
+    // The winner left the board: the resolved slot is empty, the winner sits
+    // **last** in its owner's draw deck (the bottom, drawn last — nothing was
+    // shuffled) and the loser sits in its owner's discard pile.
+    expect(harness.current.board[2]).toEqual({ player: null, adversary: null });
+    expect(harness.current.board[4]?.adversary?.adversaryId).toBe('king-john');
+    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).toBe('ruaidri-ua-conchobair');
+    expect(harness.current.drawDeck.slice(0, -1)).toEqual(['diarmait-mac-murchada']);
+    expect(harness.current.adversaryDiscard).toEqual(['strongbow']);
+    expect(harness.current.playerDiscard).toEqual([]);
+
+    // The disposal is presented through the existing settle repaint and
+    // transcribed: one `card-disposal` event per moved card, naming the owner
+    // and the destination zone (assertable by the interaction/browser specs).
+    const events = harness.transcript.getTranscript().events;
+    expect(events.filter((event) => event.type === 'card-disposal')).toEqual([
+      {
+        type: 'card-disposal',
+        turn: 0,
+        cascadeStep: 0,
+        slotIndex: 2,
+        cardId: 'ruaidri-ua-conchobair',
+        side: 'player',
+        disposition: 'winner',
+        destination: 'deck',
+      },
+      {
+        type: 'card-disposal',
+        turn: 0,
+        cascadeStep: 0,
+        slotIndex: 2,
+        cardId: 'strongbow',
+        side: 'adversary',
+        disposition: 'loser',
+        destination: 'discard',
+      },
+    ]);
+    expect(eventTypes(events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+      'card-disposal',
+      'card-disposal',
+      'vp-awarded',
+    ]);
+  });
+
+  it('routes the slot-0 cascade through the same shift path, transcribing every disposal', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(cascadeState());
+    placeAtSlotZero(harness);
+    harness.fireBeats();
+
+    // The same two-step slot-0 cascade resolved; every resolved card left the
+    // board and each step's disposals were folded into the owner zones.
+    const resolution = harness.controller.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(2);
+    expect(harness.current.board.every((slot) => slot.player === null && slot.adversary === null))
+      .toBe(true);
+    const disposed = resolution!.steps.flatMap((step) => step.disposals);
+    expect(disposed).toHaveLength(4);
+    // Each deck/discard zone received this action's cards **in order** on its
+    // existing tail: a deck disposal appends to the bottom (drawn last) and a
+    // discard pushes onto the face-up pile, so nothing was reshuffled and no
+    // pre-existing entry moved.
+    for (const side of ['player', 'adversary'] as const) {
+      const toDeck = disposed
+        .filter((disposal) => disposal.side === side && disposal.destination === 'deck')
+        .map((disposal) => disposal.cardId);
+      const toDiscard = disposed
+        .filter((disposal) => disposal.side === side && disposal.destination === 'discard')
+        .map((disposal) => disposal.cardId);
+      const deck = side === 'player' ? harness.current.drawDeck : harness.current.adversaryDeck;
+      const discard =
+        side === 'player' ? harness.current.playerDiscard : harness.current.adversaryDiscard;
+      expect(deck.slice(deck.length - toDeck.length)).toEqual(toDeck);
+      expect(discard.slice(discard.length - toDiscard.length)).toEqual(toDiscard);
+    }
+
+    // One `card-disposal` event per disposed card, in the rules' own per-step
+    // order (winner → deck first, loser → discard second).
+    const transcriptDisposals = harness.transcript
+      .getTranscript()
+      .events.filter((event) => event.type === 'card-disposal');
+    const expectedDisposals = resolution!.steps.flatMap((step, cascadeStep) =>
+      step.disposals.map((disposal) => ({
+        type: 'card-disposal',
+        turn: 0,
+        cascadeStep,
+        slotIndex: step.slotIndex,
+        cardId: disposal.cardId,
+        side: disposal.side,
+        disposition:
+          disposal.cardId === (step.winner === 'player' ? step.playerId : step.adversaryId)
+            ? 'winner'
+            : 'loser',
+        destination: disposal.destination,
+      })),
+    );
+    expect(transcriptDisposals).toEqual(expectedDisposals);
+
+    // The gate, beats and release behave identically to the shipped mechanic.
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(2);
+    expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('records no disposal events for the shipped mechanics — the winner stays on the board', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(nonSlotZeroState());
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // Under `progressiveFaceOff` the same branch wins the contest but the
+    // winner keeps its board slot: no disposal, no zone bookkeeping, and no
+    // `card-disposal` event.
+    expect(harness.current.board[2]?.player?.spiritId).toBe('ruaidri-ua-conchobair');
+    expect(harness.current.board[2]?.adversary).toBeNull();
+    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).not.toBe('ruaidri-ua-conchobair');
+    expect(harness.current.adversaryDiscard).toEqual([]);
+    expect(eventTypes(harness.transcript.getTranscript().events)).not.toContain('card-disposal');
+  });
+
+  it('reuses the unchanged end condition and outcome rule for instantFaceOff', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const base = cascadeState();
+    // The same fixture as the progressive end-condition test: the player holds
+    // the last slot (precedence) and the adversary hand is at the cap with no
+    // legal placement, so the unchanged end condition fires.
+    const stuck: RisingState = {
+      ...base,
+      board: base.board.map((_slot, index) => {
+        if (index === 0) {
+          return { player: null, adversary: { adversaryId: 'thomas-de-clare', eraId: 'norman' } };
+        }
+        if (index === BOARD_SLOT_COUNT - 1) {
+          return {
+            player: { spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 },
+            adversary: { adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' },
+          };
+        }
+        return { player: null, adversary: null };
+      }),
+      hand: ['edward-bruce'],
+      adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
+      playerVp: 1,
+      adversaryVp: 4,
+    };
+    const harness = makeProgressiveHarness(stuck);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(1).legal).toBe(true);
+
+    // Same end condition (`evaluateProgressiveEndCondition`), same outcome
+    // rule (most VP wins), same game-over/transcript surface.
+    expect(harness.current.gameOver).toBe(true);
+    expect(harness.current.phase).toBe('game-over');
+    expect(harness.onGameEnd).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
+    expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
+    expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
+    expect(harness.current.clock).toBe(stuck.clock);
+  });
+});

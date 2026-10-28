@@ -331,6 +331,11 @@ export class TheRisingScene extends CardGameScene {
       setState: (next) => { this.risingState = next; },
       panel: this.hudContainer,
       transcript: this.transcriptRecorder,
+      // The shared typed emitter the base scene already created and bridged
+      // (parent AC1/AC2): the controller routes its record-and-emit helper
+      // through `this.gameEvents`, so the dev "Game Events" feed sees every
+      // significant action without a second logger.
+      gameEvents: this.gameEvents,
       onStateSettled: (turn) => {
         // AC3 (Q2A): the end-of-round checkpoint autosave fires on settle
         // (immediately), never on the delayed `onRoundCompleted`, so a quit

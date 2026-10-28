@@ -27,6 +27,9 @@
  *     cards (the conveyor-shift both-card rule);
  *   - `timeline-shift` — a slot-0 resolution cleared both cards and slid the
  *     timeline one slot towards the present;
+ *   - `card-disposal` — a resolved card left the board for its owner's zone:
+ *     the loser to the face-up discard pile, and under `instantFaceOff` the
+ *     winner to the **bottom** of its draw deck (RISE-0MVPXOD4E009V20N);
  *   - `game-end` — the session ended (the clock reached 1916, a draw deck ran
  *     out, or — under `progressiveFaceOff` — a side held the last slot while
  *     its opponent could neither draw nor play; most victory points wins).
@@ -54,6 +57,7 @@ import {
   evaluateConfirmedMatchOutcome,
   evaluateVpOutcome,
   type BoardFaceOffResolution,
+  type CardDisposal,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type RisingRaceOutcome,
@@ -100,6 +104,12 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * `immediate-face-off` event **additively** — no bump (`4` stays): the event
  * union, snapshot and result are unchanged, and a transcript written before
  * the support fields existed simply carries events without them.
+ *
+ * The `instantFaceOff` disposal (RISE-0MVPXOD4E009V20N) adds the
+ * `card-disposal` event **additively** — again no bump (`4` stays): the event
+ * union gains one member, the snapshot and result are unchanged, and a
+ * transcript recorded under a mechanic that keeps its winner on the board
+ * (`latestDeath`, `progressiveFaceOff`) simply never contains the event.
  */
 export const THERISING_TRANSCRIPT_VERSION = 4;
 
@@ -294,6 +304,36 @@ export interface RisingImmediateFaceOffEvent {
 }
 
 /**
+ * One resolved card's disposal out of a cascade step (`instantFaceOff`,
+ * RISE-0MVPXOD4E009V20N).
+ *
+ * Under `instantFaceOff` **every** resolved card leaves the board: the losing
+ * card is pushed to its owner's face-up discard pile and the winning card is
+ * appended to the **bottom** of its owner's draw deck (so it can be drawn and
+ * replayed later). One event is recorded per disposed card, carrying the
+ * owner (`side`) and the zone it moved to, so the interaction/browser specs can
+ * assert the presentation without re-deriving the rules. Under the shipped
+ * mechanics the winner stays on the board and no disposal event is recorded.
+ */
+export interface RisingCardDisposalEvent {
+  readonly type: 'card-disposal';
+  readonly turn: number;
+  /** The 0-based index of this step inside the cascade. */
+  readonly cascadeStep: number;
+  /** The slot the card left. */
+  readonly slotIndex: number;
+  /** The disposed card's id. */
+  readonly cardId: string;
+  /** The side that owns the card (its owner's zone received it). */
+  readonly side: 'player' | 'adversary';
+  /** Whether the card won or lost the face-off it left on. */
+  readonly disposition: 'winner' | 'loser';
+  /** `deck` — the bottom of the owner's draw deck (drawn last); `discard` —
+   * the owner's face-up discard pile. */
+  readonly destination: 'deck' | 'discard';
+}
+
+/**
  * The slot-0 both-card victory-point award of one cascade step
  * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC3).
  *
@@ -370,6 +410,7 @@ export type TheRisingTranscriptEvent =
   | RisingAdversaryPlayedEvent
   | RisingVpAwardedEvent
   | RisingImmediateFaceOffEvent
+  | RisingCardDisposalEvent
   | RisingBothCardVpEvent
   | RisingTimelineShiftEvent
   | RisingGameEndEvent;
@@ -713,6 +754,34 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   }
 
   /**
+   * Record one resolved card's disposal out of a cascade step
+   * (`instantFaceOff`, RISE-0MVPXOD4E009V20N).
+   *
+   * The destination comes straight from the rules step record
+   * ({@link ImmediateFaceOffStep.disposals}) — the transcript never re-derives
+   * which zone a card went to, so the presentation and the state fold cannot
+   * disagree.
+   */
+  recordCardDisposal(
+    turn: number,
+    step: ImmediateFaceOffStep,
+    disposal: CardDisposal,
+    disposition: 'winner' | 'loser',
+    cascadeStep: number,
+  ): RisingCardDisposalEvent {
+    return this.recordEvent({
+      type: 'card-disposal',
+      turn,
+      cascadeStep,
+      slotIndex: step.slotIndex,
+      cardId: disposal.cardId,
+      side: disposal.side,
+      disposition,
+      destination: disposal.destination,
+    }) as RisingCardDisposalEvent;
+  }
+
+  /**
    * Record the slot-0 both-card VP detail of one cascade step.
    *
    * Non-slot-0 steps score only the loser's strength, so they are a no-op and
@@ -763,7 +832,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
    * Emits, in resolution order, one `immediate-face-off`, a single-source
    * `vp-awarded` for every step (source `immediate-face-off`, or
    * `slot-0-both-card` on a shift step), the `both-card-vp` detail on a shift
-   * step and the `timeline-shift` itself. The running totals are accumulated
+   * step and the `timeline-shift` itself. Under `instantFaceOff` each step
+   * additionally emits one `card-disposal` per resolved card (right after its
+   * `immediate-face-off`), naming the owner and destination zone; the shipped
+   * mechanics record none. The running totals are accumulated
    * from `startingPlayerVp`/`startingAdversaryVp` so the events can never
    * disagree with the state the controller settles.
    *
@@ -792,6 +864,20 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVpTotal += step.playerVp;
       adversaryVpTotal += step.adversaryVp;
       this.recordImmediateFaceOff(turn, step, cascadeStep, options.direction);
+      // Under `instantFaceOff` every resolved card leaves the board; record a
+      // disposal per card, in the step's own (winner → deck, loser → discard)
+      // order. The shipped mechanics record an empty list and add nothing.
+      for (const disposal of step.disposals) {
+        this.recordCardDisposal(
+          turn,
+          step,
+          disposal,
+          disposal.cardId === (step.winner === 'player' ? step.playerId : step.adversaryId)
+            ? 'winner'
+            : 'loser',
+          cascadeStep,
+        );
+      }
       // A tie off slot 0 scores nothing, so no zero-amount award is recorded
       // (the `immediate-face-off` event above still records the battle).
       const amount = step.winner === 'player' ? step.playerVp : step.adversaryVp;
