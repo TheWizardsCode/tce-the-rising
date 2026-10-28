@@ -21,9 +21,10 @@
  * @module tests/the-rising/TheRisingImmediateResolution.test
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BOARD_SLOT_COUNT,
+  RISING_STATE_VERSION,
   createInitialState,
   deserializeRisingState,
   serializeRisingState,
@@ -36,6 +37,11 @@ import {
   stateBoardToLoopBoard,
   type ImmediatePlacement,
 } from '../../src/TheRisingRules';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+import { zoneCensus, zoneViolations } from './risingMatchHarness';
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -369,5 +375,230 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
     }).state;
     expect(boardCardIds(placed)).not.toContain(STRONG_SPIRIT);
     expect(boardCardIds(placed)).not.toContain(STRONG_ADVERSARY);
+  });
+});
+
+// ── instantFaceOff disposal (RISE-0MVPXOACP002W94Z, parent AC3/AC4) ──
+//
+// These are the **specification** of the third mechanic's disposal rule
+// (parent RISE-0MVN2V6YO002AHL4 AC3/AC4), authored ahead of the implementation
+// item that makes them green — RISE-0MVPXOBPI002AS34 (the shared disposal
+// policy). Under `instantFaceOff` **every** resolved card leaves the board: the
+// losing card to its owner's face-up discard pile and the winning card to the
+// **bottom** of its owner's draw deck, so the winner can be drawn and replayed
+// later. `progressiveFaceOff` keeps today's disposal (resolved cards leave play
+// with no zone bookkeeping), which the regression spec at the bottom pins.
+//
+// The specs are authored as `it.fails` while the disposal is unimplemented —
+// Vitest's expected-failure marker, the repo's test-first precedent
+// (RISE-0MV5QQZDD00112QN, RISE-0MVOIYA7M005Q5VK). The implementation slice
+// flips each one to a plain `it` as it turns the behaviour on, so the suite is
+// never red on `dev` and the flip can never be forgotten.
+
+describe('instantFaceOff disposal — both resolved cards leave the board (AC3)', () => {
+  beforeEach(() => {
+    setProgressionMechanicOverride('instantFaceOff');
+  });
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it.fails(
+    'sends a slot-0 loser to its owner’s discard and its winner to the bottom of its owner’s deck',
+    () => {
+      // Slot 0: ruaidrí (3) beats Strongbow (2) — a slot-0 both-card resolution.
+      const before = withPlayer(
+        withAdversary(
+          stateWith({ phase: 'idle', drawDeck: [LATE_SPIRIT], adversaryDeck: [] }),
+          0,
+          STRONG_ADVERSARY,
+        ),
+        0,
+        STRONG_SPIRIT,
+        1116,
+      );
+
+      const folded = foldImmediateResolution(
+        before,
+        resolveImmediateFaceOffs(stateBoardToLoopBoard(before), SLOT_ZERO_PLACEMENT),
+        'player-play',
+      );
+      expect(folded.rejected).toBeNull();
+
+      // The loser is in its owner's face-up discard pile…
+      expect(folded.state.adversaryDiscard).toContain(STRONG_ADVERSARY);
+      expect(folded.state.playerDiscard).toEqual([]);
+      // …and the winner is appended to the bottom of its owner's deck, leaving
+      // the pre-existing deck order untouched (nothing is shuffled).
+      expect(folded.state.drawDeck).toEqual([LATE_SPIRIT, STRONG_SPIRIT]);
+      expect(folded.state.adversaryDeck).toEqual([]);
+      // Neither card is on the board any more.
+      expect(boardCardIds(folded.state)).not.toContain(STRONG_SPIRIT);
+      expect(boardCardIds(folded.state)).not.toContain(STRONG_ADVERSARY);
+    },
+  );
+
+  it.fails(
+    'on a non-slot-0 slot sends the loser to the discard and the winner to the deck bottom, leaving the slot empty',
+    () => {
+      // Slot 2: Diarmait (2) loses to King John (3); no shift is involved.
+      const before = withPlayer(
+        withAdversary(
+          stateWith({ phase: 'idle', drawDeck: [], adversaryDeck: [LATE_SPIRIT] }),
+          2,
+          OTHER_ADVERSARY,
+        ),
+        2,
+        WEAK_SPIRIT,
+        1135,
+      );
+
+      const folded = foldImmediateResolution(
+        before,
+        resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
+          side: 'player',
+          slotIndex: 2,
+        }),
+        'player-play',
+      );
+      expect(folded.rejected).toBeNull();
+
+      // The player's losing card is discarded; the adversary's winning card goes
+      // to the bottom of the adversary deck (the pre-existing order untouched).
+      expect(folded.state.playerDiscard).toContain(WEAK_SPIRIT);
+      expect(folded.state.adversaryDiscard).toEqual([]);
+      expect(folded.state.adversaryDeck).toEqual([LATE_SPIRIT, OTHER_ADVERSARY]);
+      expect(folded.state.drawDeck).toEqual([]);
+      // Both cards left, so the resolved non-zero slot is empty and no shift
+      // happened (every other slot keeps its card).
+      expect(folded.state.board[2]).toEqual({ player: null, adversary: null });
+      expect(folded.state.board[0]).toEqual(before.board[0]);
+      expect(folded.state.board[4]).toEqual(before.board[4]);
+    },
+  );
+
+  it.fails(
+    'records both destinations per cascade step, keeping each resolved card in exactly one zone',
+    () => {
+      // Slots 0 and 1 are both contested and both pairs coexisted, so step 1
+      // resolves slot 0 (a tie — the player wins it), the shift brings the
+      // slot-1 pair onto slot 0, and step 2 resolves that pair in the same call.
+      let before = stateWith({
+        phase: 'idle',
+        drawDeck: ['hugh-de-lacy'],
+        adversaryDeck: ['henry-ii'],
+      });
+      before = withPlayer(before, 0, STRONG_SPIRIT, 1116);
+      before = withAdversary(before, 0, OTHER_ADVERSARY);
+      before = withPlayer(before, 1, LATE_SPIRIT, 1145);
+      before = withAdversary(before, 1, STRONG_ADVERSARY);
+
+      const resolution = resolveImmediateFaceOffs(
+        stateBoardToLoopBoard(before),
+        SLOT_ZERO_PLACEMENT,
+      );
+      expect(resolution.steps, 'both contested pairs resolve').toHaveLength(2);
+
+      // Fold the resolution one step at a time (by folding each prefix), so the
+      // per-step destination of step 1 is observable before step 2 runs.
+      const afterStep = (count: number) =>
+        foldImmediateResolution(
+          before,
+          { ...resolution, steps: resolution.steps.slice(0, count) },
+          'player-play',
+        );
+
+      // Step 1: the player wins slot 0, so King John is discarded and ruaidrí
+      // is appended below the card already in the player deck.
+      const first = afterStep(1);
+      expect(first.rejected).toBeNull();
+      expect(first.state.adversaryDiscard).toEqual([OTHER_ADVERSARY]);
+      expect(first.state.drawDeck).toEqual(['hugh-de-lacy', STRONG_SPIRIT]);
+      expect(boardCardIds(first.state)).not.toContain(STRONG_SPIRIT);
+      expect(boardCardIds(first.state)).not.toContain(OTHER_ADVERSARY);
+
+      // Step 2: the adversary wins the cascaded slot 0, so Aoife is discarded
+      // and Strongbow is appended below the card in the adversary deck.
+      const second = afterStep(2);
+      expect(second.rejected).toBeNull();
+      expect(second.state.playerDiscard).toEqual([LATE_SPIRIT]);
+      expect(second.state.adversaryDiscard).toEqual([OTHER_ADVERSARY]);
+      expect(second.state.adversaryDeck).toEqual(['henry-ii', STRONG_ADVERSARY]);
+      expect(second.state.drawDeck).toEqual(['hugh-de-lacy', STRONG_SPIRIT]);
+
+      // The zone invariant: every resolved card is in exactly one zone — never
+      // on the board and in a deck/discard at the same time.
+      expect(zoneViolations(second.state)).toEqual([]);
+      expect(boardCardIds(second.state)).toEqual([]);
+      const census = zoneCensus(second.state);
+      expect(census.get(`player:${STRONG_SPIRIT}`)).toEqual(['deck']);
+      expect(census.get(`adversary:${OTHER_ADVERSARY}`)).toEqual(['discard']);
+      expect(census.get(`player:${LATE_SPIRIT}`)).toEqual(['discard']);
+      expect(census.get(`adversary:${STRONG_ADVERSARY}`)).toEqual(['deck']);
+    },
+  );
+
+  it.fails(
+    'survives a save/load round-trip with the new zone contents and no state-version bump',
+    () => {
+      const before = withPlayer(
+        withAdversary(
+          stateWith({ phase: 'idle', drawDeck: [LATE_SPIRIT], adversaryDeck: [] }),
+          0,
+          STRONG_ADVERSARY,
+        ),
+        0,
+        STRONG_SPIRIT,
+        1116,
+      );
+      const folded = foldImmediateResolution(
+        before,
+        resolveImmediateFaceOffs(stateBoardToLoopBoard(before), SLOT_ZERO_PLACEMENT),
+        'player-play',
+      );
+
+      const restored = deserializeRisingState(serializeRisingState(folded.state));
+
+      // The deck-bottom winner and the discarded loser both survive as the
+      // existing arrays — so no new persisted field and no version bump.
+      expect(restored.drawDeck).toEqual(folded.state.drawDeck);
+      expect(restored.adversaryDiscard).toEqual(folded.state.adversaryDiscard);
+      expect(restored.drawDeck[restored.drawDeck.length - 1]).toBe(STRONG_SPIRIT);
+      expect(restored.adversaryDiscard).toContain(STRONG_ADVERSARY);
+      expect(RISING_STATE_VERSION, 'the disposal must not bump the state version').toBe(4);
+      expect(restored.version).toBe(RISING_STATE_VERSION);
+    },
+  );
+
+  it('leaves the shipped mechanic’s disposal unchanged (resolved cards leave play with no zone record)', () => {
+    // Regression gate (parent AC5): RISE-0MVPXOACP002W94Z must not change what
+    // `progressiveFaceOff` does with a resolved card. This spec is green before
+    // and after the `instantFaceOff` disposal lands.
+    const before = withPlayer(
+      withAdversary(
+        stateWith({ phase: 'idle', drawDeck: [LATE_SPIRIT], adversaryDeck: [LATE_SPIRIT] }),
+        0,
+        STRONG_ADVERSARY,
+      ),
+      0,
+      STRONG_SPIRIT,
+      1116,
+    );
+
+    const folded = foldImmediateResolution(
+      before,
+      resolveImmediateFaceOffs(stateBoardToLoopBoard(before), SLOT_ZERO_PLACEMENT),
+      'player-play',
+    );
+
+    expect(folded.rejected).toBeNull();
+    // Both deck orders and both discard piles are untouched.
+    expect(folded.state.drawDeck).toEqual([LATE_SPIRIT]);
+    expect(folded.state.adversaryDeck).toEqual([LATE_SPIRIT]);
+    expect(folded.state.playerDiscard).toEqual([]);
+    expect(folded.state.adversaryDiscard).toEqual([]);
+    // The cards still left the board — the change is only *where they went*.
+    expect(boardCardIds(folded.state)).not.toContain(STRONG_SPIRIT);
+    expect(boardCardIds(folded.state)).not.toContain(STRONG_ADVERSARY);
   });
 });

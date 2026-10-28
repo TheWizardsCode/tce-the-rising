@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { LegalityResult } from '@rule-engine';
 import type {
   Adversary,
@@ -44,8 +44,14 @@ import {
   stateBoardToLoopBoard,
   type BoardCard,
   type BoardSide,
+  type ImmediateFaceOffResolution,
+  type ImmediateFaceOffStep,
   type LoopBoard,
 } from '../../src/TheRisingRules';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
 import {
   CONFIRMED_CLOCK_MAX_STEP_YEARS,
   advanceClockToLatestWinning,
@@ -2659,5 +2665,131 @@ describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)'
     expect(resolution.removedCardIds).not.toContain(HENRY_II);
     expect(resolution.winningDeathYears).not.toContain(1855);
     expect(resolution.winningDeathYears).not.toContain(1189);
+  });
+});
+
+// ── instantFaceOff reuses the immediate rules and the end condition ──────────
+//
+// Parent RISE-0MVN2V6YO002AHL4 AC2 and AC6, specified ahead of the disposal
+// implementation (RISE-0MVPXOACP002W94Z). The third mechanic must not fork the
+// arithmetic: it resolves a contested slot with **exactly** the
+// `progressiveFaceOff` maths (base strength + chronological and support
+// bonuses, higher total wins, a tie is a player win, loser-strength VP, slot-0
+// own-strength VP with a left shift, and a bounded cascade), and it reuses
+// `evaluateProgressiveEndCondition` unchanged — the deck need not be empty.
+//
+// Only the *disposal* differs between the two, so these specs compare the
+// arithmetic of the two resolutions field by field (never the whole step, which
+// gains the per-card destinations in the implementation slice) and assert the
+// end-condition evaluation is identical under both mechanics. They are green
+// before and after the disposal lands: they are the "cannot drift" gate.
+
+describe('TheRisingRules — instantFaceOff reuses the immediate rules (AC2/AC6)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** The face-off arithmetic of a step, without the disposal bookkeeping. */
+  function arithmetic(counted: ImmediateFaceOffStep) {
+    return {
+      slotIndex: counted.slotIndex,
+      playerId: counted.playerId,
+      adversaryId: counted.adversaryId,
+      playerStrength: counted.playerStrength,
+      adversaryStrength: counted.adversaryStrength,
+      playerBonus: counted.playerBonus,
+      adversaryBonus: counted.adversaryBonus,
+      playerSupport: counted.playerSupport,
+      adversarySupport: counted.adversarySupport,
+      playerTotal: counted.playerTotal,
+      adversaryTotal: counted.adversaryTotal,
+      tie: counted.tie,
+      winner: counted.winner,
+      loser: counted.loser,
+      loserCardId: counted.loserCardId,
+      playerVp: counted.playerVp,
+      adversaryVp: counted.adversaryVp,
+      bothCardVp: counted.bothCardVp,
+      ownStrengthVp: counted.ownStrengthVp,
+      shifted: counted.shifted,
+    };
+  }
+
+  /** Resolve `fixture` under `mechanic`. */
+  function resolveUnder(
+    mechanic: 'progressiveFaceOff' | 'instantFaceOff',
+    fixture: LoopBoard,
+    slotIndex: number,
+  ): ImmediateFaceOffResolution {
+    setProgressionMechanicOverride(mechanic);
+    return resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex });
+  }
+
+  it('scores and cascades a contested slot 0 exactly as progressiveFaceOff does', () => {
+    // Two contested slots: the slot-0 battle resolves, the shift re-contests
+    // slot 0, and the second battle resolves in the same call.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+      boardCard('a1', 'adversary', 1, 1, 1300),
+    ]);
+
+    const progressive = resolveUnder('progressiveFaceOff', fixture, 0);
+    const instant = resolveUnder('instantFaceOff', fixture, 0);
+
+    expect(progressive.steps).toHaveLength(2);
+    expect(instant.steps.map(arithmetic)).toEqual(progressive.steps.map(arithmetic));
+    expect(instant.playerVpGained).toBe(progressive.playerVpGained);
+    expect(instant.adversaryVpGained).toBe(progressive.adversaryVpGained);
+    expect(instant.cascadeSteps).toBe(progressive.cascadeSteps);
+    expect(instant.cascadeTerminated).toBe(true);
+    expect(instant.cascadeTerminated).toBe(progressive.cascadeTerminated);
+    // The same cards leave the board under both mechanics — only their
+    // destination differs (AC3, specified in TheRisingImmediateResolution).
+    expect(instant.board.cards).toEqual(progressive.board.cards);
+  });
+
+  it('resolves a contested non-zero slot exactly as progressiveFaceOff does (no shift, loser-strength VP)', () => {
+    const fixture = board([
+      boardCard('p2', 'player', 2, 3, 1100),
+      boardCard('a2', 'adversary', 2, 2, 1200),
+    ]);
+
+    const progressive = resolveUnder('progressiveFaceOff', fixture, 2);
+    const instant = resolveUnder('instantFaceOff', fixture, 2);
+
+    expect(instant.steps).toHaveLength(1);
+    expect(instant.steps.map(arithmetic)).toEqual(progressive.steps.map(arithmetic));
+    const step = instant.steps[0]!;
+    expect(step.winner).toBe('player');
+    expect(step.playerVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
+    expect(step.shifted).toBe(false);
+    expect(instant.cascadeSteps).toBe(0);
+  });
+
+  it('reuses evaluateProgressiveEndCondition unchanged: last slot + capped, blocked opponent, deck not empty', () => {
+    const state = playerOccupiesLastSlot();
+    // The end condition never requires an empty deck.
+    expect(state.adversaryDeck.length).toBeGreaterThan(0);
+
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const progressive = evaluateProgressiveEndCondition(state, END_OPTIONS);
+    setProgressionMechanicOverride('instantFaceOff');
+    const instant = evaluateProgressiveEndCondition(state, END_OPTIONS);
+
+    // Identical evaluation under both immediate mechanics.
+    expect(instant).toEqual(progressive);
+    expect(instant.over).toBe(true);
+    expect(instant.occupyingSide).toBe('player');
+    expect(instant.unableSide).toBe('adversary');
+    expect(instant.handAtCap).toBe(true);
+    expect(instant.hasLegalPlacement).toBe(false);
+    // A tie is still a player win under the unchanged outcome rule (the
+    // predicate carries no outcome logic of its own).
+    const tied: RisingState = { ...state, playerVp: 4, adversaryVp: 4 };
+    const tiedOutcome = evaluateProgressiveEndCondition(tied, END_OPTIONS).outcome;
+    expect(tiedOutcome.winner).toBe('player');
+    expect(tiedOutcome.tie).toBe(true);
   });
 });

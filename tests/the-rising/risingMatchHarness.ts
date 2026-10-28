@@ -41,7 +41,9 @@ import {
   HAND_CAP,
   RISING_FINAL_YEAR,
   canDraw,
+  createAdversaryDeck,
   createInitialState,
+  createSpiritDrawDeck,
   transition,
   type RisingState,
   type SpiritPlacement,
@@ -238,6 +240,16 @@ export interface HeadlessMatchSummary {
   readonly seed: Seed;
   /** The progression mechanic the match was played under. */
   readonly mechanic: ProgressionMechanic;
+  /**
+   * The settled state the match stopped in.
+   *
+   * Exposed so a suite can audit the **zones** (board, hand, deck, discard) of
+   * a seeded match rather than only its counters — the zone invariant the
+   * `instantFaceOff` disposal rule must keep (RISE-0MVPXOACP002W94Z, AC4).
+   * Zone-aware readers use {@link zoneCensus} / {@link zoneViolations} /
+   * {@link lostCards} instead of poking at the arrays themselves.
+   */
+  readonly finalState: RisingState;
   /** Whether the match reached a terminal end (the `game-over` phase, or a
    * rule end such as deck exhaustion where the player has no legal action). */
   readonly gameOver: boolean;
@@ -1005,6 +1017,7 @@ function runLatestDeathMatch(
   return {
     seed,
     mechanic: 'latestDeath',
+    finalState: state,
     gameOver: state.gameOver || endReason === 'clock-1916' || endReason === 'deck-exhausted',
     endReason,
     boardsResolved,
@@ -1096,6 +1109,7 @@ function checkProgressiveEnd(state: RisingState): {
 function runProgressiveMatch(
   seed: Seed,
   options: HeadlessMatchOptions = {},
+  mechanic: ProgressionMechanic = 'progressiveFaceOff',
 ): HeadlessMatchSummary {
   const maxTurns = options.maxTurns ?? 2000;
   let state = createInitialState({
@@ -1351,7 +1365,8 @@ function runProgressiveMatch(
 
   return {
     seed,
-    mechanic: 'progressiveFaceOff',
+    mechanic,
+    finalState: state,
     gameOver:
       state.gameOver
       || endReason === 'last-slot'
@@ -1405,7 +1420,7 @@ export function runHeadlessMatch(
   try {
     return requested === 'latestDeath'
       ? runLatestDeathMatch(seed, options)
-      : runProgressiveMatch(seed, options);
+      : runProgressiveMatch(seed, options, requested);
   } finally {
     setProgressionMechanicOverride(previous);
   }
@@ -1698,4 +1713,92 @@ export function runHeadlessSweep(
       ties: summaries.filter((summary) => summary.outcome.tie).length,
     },
   };
+}
+
+// ── Zone audit (RISE-0MVPXOACP002W94Z, AC4) ─────────────────
+//
+// The `instantFaceOff` disposal rule keeps every resolved card in exactly one
+// zone: the board, a hand, a draw deck or a face-up discard pile. A card that
+// is on the board *and* in a deck, or that leaves the board with no recorded
+// destination, is the failure mode these helpers make assertable. They are
+// **test tooling only** — pure readers over a `RisingState`, no rules.
+//
+// Every card is keyed by **side as well as id** (`player:james-butler-ormond`
+// vs `adversary:james-butler-ormond`): the two namespaces share ids, so a
+// side-blind census would hide exactly the side-scoping bug the invariant
+// exists to catch (RISE-0MVNABLJG000FLRQ).
+
+/** The four zones a card can occupy. */
+export type CardZone = 'board' | 'hand' | 'deck' | 'discard';
+
+/** A side-scoped card key (`<side>:<cardId>`). */
+export type CardZoneKey = `${BoardSide}:${string}`;
+
+/** Every side-scoped card key of a state and the zones each one occupies. */
+export function zoneCensus(state: RisingState): ReadonlyMap<CardZoneKey, readonly CardZone[]> {
+  const census = new Map<CardZoneKey, CardZone[]>();
+  const record = (side: BoardSide, cardId: string, zone: CardZone): void => {
+    const key = `${side}:${cardId}` as CardZoneKey;
+    const zones = census.get(key);
+    if (zones === undefined) {
+      census.set(key, [zone]);
+    } else if (!zones.includes(zone)) {
+      zones.push(zone);
+    }
+  };
+
+  for (const slot of state.board) {
+    if (slot.player) record('player', slot.player.spiritId, 'board');
+    if (slot.adversary) record('adversary', slot.adversary.adversaryId, 'board');
+  }
+  for (const cardId of state.hand) record('player', cardId, 'hand');
+  for (const cardId of state.adversaryHand) record('adversary', cardId, 'hand');
+  for (const cardId of state.drawDeck) record('player', cardId, 'deck');
+  for (const cardId of state.adversaryDeck) record('adversary', cardId, 'deck');
+  for (const cardId of state.playerDiscard) record('player', cardId, 'discard');
+  for (const cardId of state.adversaryDiscard) record('adversary', cardId, 'discard');
+  return census;
+}
+
+/**
+ * Every card that is in **more than one** zone.
+ *
+ * A card in two zones at once has been copied rather than moved — the winner
+ * that stays on the board while also being appended to its deck, or a discard
+ * that never left the board.
+ */
+export function zoneViolations(
+  state: RisingState,
+): readonly { readonly key: CardZoneKey; readonly zones: readonly CardZone[] }[] {
+  return [...zoneCensus(state)]
+    .filter(([, zones]) => zones.length > 1)
+    .map(([key, zones]) => ({ key, zones }));
+}
+
+/**
+ * The complete side-scoped card universe a seed deals from — the spirit roster
+ * plus the adversary deck, each in its side's namespace.
+ *
+ * `createSpiritDrawDeck` / `createAdversaryDeck` are the production constructors
+ * the seeded state deals from, so this is exactly the card set a match starts
+ * with, whatever order the seed shuffles it into.
+ */
+export function seededCardUniverse(seed: Seed): readonly CardZoneKey[] {
+  return [
+    ...createSpiritDrawDeck(seed).map((cardId) => `player:${cardId}` as CardZoneKey),
+    ...createAdversaryDeck(seed).map((cardId) => `adversary:${cardId}` as CardZoneKey),
+  ];
+}
+
+/**
+ * The cards of `universe` that **no** zone holds — cards that vanished without a
+ * recorded destination, which is precisely what the `instantFaceOff` disposal
+ * rule (and AC4's invariant) exists to prevent.
+ */
+export function lostCards(
+  state: RisingState,
+  universe: readonly CardZoneKey[],
+): readonly CardZoneKey[] {
+  const census = zoneCensus(state);
+  return universe.filter((key) => (census.get(key)?.length ?? 0) === 0);
 }

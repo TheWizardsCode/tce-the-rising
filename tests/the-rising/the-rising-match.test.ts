@@ -29,10 +29,13 @@ import {
   type RisingImmediateFaceOffEvent,
 } from '../../src/TheRisingTranscript';
 import {
+  lostCards,
   runHeadlessMatch,
   runHeadlessSweep,
+  seededCardUniverse,
   summariseCadence,
   sweepSeeds,
+  zoneViolations,
   type HarnessFaceOffRecord,
   type HeadlessMatchSummary,
 } from './risingMatchHarness';
@@ -162,6 +165,9 @@ describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT0023
     const fixture = (
       overrides: Partial<HeadlessMatchSummary> & Pick<HeadlessMatchSummary, 'seed'>,
     ): HeadlessMatchSummary => ({
+      // The summary carries the settled state so a suite can audit its zones
+      // (RISE-0MVPXOACP002W94Z); a cadence fixture needs only a legal state.
+      finalState: createInitialState({ startingHand: [], adversaryHand: [], drawDeck: [], adversaryDeck: [] }),
       gameOver: true,
       mechanic: 'latestDeath',
       endReason: 'clock-1916',
@@ -777,5 +783,69 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
         `${label}: support fired`,
       ).toBe(true);
     }
+  });
+});
+
+/**
+ * The `instantFaceOff` zone invariant over seeded matches
+ * (RISE-0MVPXOACP002W94Z, parent AC4).
+ *
+ * Under the third mechanic **every** resolved card leaves the board with a
+ * recorded destination — the loser to its owner's discard, the winner to the
+ * bottom of its owner's deck — so after a whole seeded match every card dealt
+ * from the seed's decks is in exactly one zone: the board, a hand, a deck or a
+ * discard pile. The specs read the harness's final state through the zone-audit
+ * helpers (never the raw arrays), so a card that is both on the board and in a
+ * deck, or that vanished with no destination, fails the invariant.
+ *
+ * Authored ahead of the disposal implementation (RISE-0MVPXOBPI002AS34), hence
+ * `it.fails` — Vitest's expected-failure marker, the repo's test-first
+ * precedent (RISE-0MV5QQZDD00112QN). The implementation slice flips the
+ * markers as it turns the disposals on.
+ */
+describe('The Rising — instantFaceOff zone invariant over seeded matches (AC4)', () => {
+  /** A deterministic batch of seeds, distinct from the cadence sweep's. */
+  const INSTANT_SEEDS = Array.from({ length: 25 }, (_, index) => `instant-face-off-zone-${index}`);
+
+  function instantMatches(): HeadlessMatchSummary[] {
+    return INSTANT_SEEDS.map((seed) => runHeadlessMatch(seed, { mechanic: 'instantFaceOff' }));
+  }
+
+  it.fails(
+    'keeps every dealt card in exactly one zone after a whole instantFaceOff match',
+    () => {
+      for (const summary of instantMatches()) {
+        const label = `seed ${summary.seed}`;
+        expect(summary.mechanic, label).toBe('instantFaceOff');
+        // No card is on the board and in a deck/discard (or in a hand and a
+        // deck) at the same time…
+        expect(zoneViolations(summary.finalState), label).toEqual([]);
+        // …and no card vanished without a recorded destination.
+        expect(lostCards(summary.finalState, seededCardUniverse(summary.seed)), label).toEqual([]);
+      }
+    },
+  );
+
+  it.fails('records every resolved loser in its owner’s discard pile, so the invariant is not vacuous', () => {
+    // A discarded loser is never reshuffled back into play, so by the end of a
+    // match every card that ever lost a face-off must be in a discard pile. A
+    // run in which no resolved card reached its destination would satisfy the
+    // "one zone each" check above only by losing cards silently. (A *winner*
+    // can legitimately be re-drawn and lose later, so the loser is the stable
+    // end-of-match witness for the disposal having happened.)
+    let resolved = 0;
+    for (const summary of instantMatches()) {
+      const discards = new Set([
+        ...summary.finalState.playerDiscard,
+        ...summary.finalState.adversaryDiscard,
+      ]);
+      for (const faceOff of summary.faceOffs) {
+        expect(discards.has(faceOff.loserCardId), `seed ${summary.seed}: ${faceOff.loserCardId}`).toBe(
+          true,
+        );
+        resolved += 1;
+      }
+    }
+    expect(resolved, 'face-offs resolved across the seeded batch').toBeGreaterThan(0);
   });
 });
