@@ -396,7 +396,10 @@ export class TheRisingTurnController {
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
         if (data?.spiritId) {
-          this.rejectSpirit(data.spiritId);
+          // The reason comes from the drop zone's `illegalReason` resolver (or
+          // the draggable's) via the core drag-drop payload; without one the
+          // rejection falls back to the historical shake-only feedback.
+          this.rejectSpirit(data.spiritId, payload.reason);
         }
       },
     });
@@ -554,12 +557,16 @@ export class TheRisingTurnController {
     // drawing is rejected with clear feedback (the state machine's grace rule
     // surfaced through the interactive layer).
     if (state.phase === 'grace') {
-      this.animator.rejectPlacement(null);
-      return illegalAction('The grace turn is placement-only: drawing is not allowed during it.');
+      const message =
+        'The grace turn is placement-only: drawing is not allowed during it.';
+      this.animator.rejectPlacement(null, message);
+      return illegalAction(message);
     }
     const drawn = drawCard(state);
     if (!drawn.result.legal) {
-      this.animator.rejectPlacement(null);
+      // A refused draw is explained too: the shared routine renders the toast
+      // even with no card to shake (RISE-0MVPXGMQD0001DUI).
+      this.animator.rejectPlacement(null, drawn.result.reason);
       return drawn.result;
     }
     if (drawn.spirit === null) {
@@ -769,7 +776,7 @@ export class TheRisingTurnController {
     const state = this.getState();
     const discarded = transition(state, { type: 'discard-spirit', spiritId: spirit.id });
     if (!discarded.result.legal) {
-      this.rejectSpirit(spirit.id);
+      this.rejectSpirit(spirit.id, discarded.result.reason);
       return discarded.result;
     }
 
@@ -838,7 +845,9 @@ export class TheRisingTurnController {
       this.transcript?.recordPlacementAttempted(
         state.turn, spirit.id, slotIndex, false, played.result.reason,
       );
-      this.rejectSpirit(spirit.id);
+      // The explanation is shown through the single rejection-feedback choke
+      // point, so the toast text is the rules-layer `reason` verbatim.
+      this.rejectSpirit(spirit.id, played.result.reason);
       return played.result;
     }
 
@@ -2223,6 +2232,12 @@ export class TheRisingTurnController {
             const dragged = payload.data as HandDragData | undefined;
             return dragged ? this.getState().hand.includes(dragged.spiritId) : false;
           },
+          // Explains a vetoed pickup: while the end-of-round resolution plays,
+          // the cards stay put and the player is told why.
+          illegalReason: () =>
+            this.resolutionSequenceActive
+              ? 'The end-of-round resolution is still playing.'
+              : undefined,
           onDrop: (payload) => {
             const dragged = payload.data as HandDragData | undefined;
             if (!dragged) return;
@@ -2288,6 +2303,13 @@ export class TheRisingTurnController {
         if (!dragged) return false;
         return this.canAcceptDiscardDrop(dragged.spiritId);
       },
+      // Explains a refused discard drop (the zone resolver wins over the
+      // draggable's for dropped cards, see DragDropManager).
+      illegalReason: (payload) => {
+        const dragged = payload.data as RisingDragData | undefined;
+        if (!dragged) return undefined;
+        return this.discardRejectionReason(dragged.spiritId);
+      },
     });
     this.discardZone = zone;
   }
@@ -2321,6 +2343,13 @@ export class TheRisingTurnController {
           if (!dragged) return false;
           return this.canAcceptHandDrop(dragged.spiritId, slot);
         },
+        // Explains a refused drop onto this slot (the zone resolver wins over
+        // the draggable's for dropped cards, see DragDropManager).
+        illegalReason: (payload) => {
+          const dragged = payload.data as RisingDragData | undefined;
+          if (!dragged) return undefined;
+          return this.handDropRejectionReason(dragged.spiritId, slot);
+        },
       });
       this.boardSlots.push(zone);
     }
@@ -2329,8 +2358,61 @@ export class TheRisingTurnController {
   /** Whether a dragged hand card may be dropped at a board slot. */
   private canAcceptHandDrop(spiritId: string, slotIndex: number): boolean {
     if (this.resolutionSequenceActive) return false;
+    return this.handDropResult(spiritId, slotIndex).legal;
+  }
+
+  /**
+   * The legality of dropping a hand card at a board slot, with the rules
+   * layer's player-facing explanation for an illegal one.
+   *
+   * One legality source for the highlight path, the click path and the
+   * drag-drop rejection reason (mirrors {@link canAcceptHandDrop}).
+   */
+  private handDropResult(spiritId: string, slotIndex: number): LegalityResult {
     const state = this.getState();
-    return state.hand.includes(spiritId) && applyPlay(state, spiritId, slotIndex).result.legal;
+    if (!state.hand.includes(spiritId)) {
+      return illegalAction('That card is no longer in hand.');
+    }
+    return applyPlay(state, spiritId, slotIndex).result;
+  }
+
+  /**
+   * The player-facing reason a hand-card drop onto a board slot was refused,
+   * or `undefined` when the drop is legal.
+   */
+  private handDropRejectionReason(
+    spiritId: string,
+    slotIndex: number,
+  ): string | undefined {
+    if (this.resolutionSequenceActive) {
+      return 'The end-of-round resolution is still playing.';
+    }
+    const result = this.handDropResult(spiritId, slotIndex);
+    return result.legal ? undefined : result.reason;
+  }
+
+  /**
+   * The legality of discarding a hand card, with the rules layer's
+   * player-facing explanation for an illegal one.
+   */
+  private discardResult(spiritId: string): LegalityResult {
+    const state = this.getState();
+    if (!state.hand.includes(spiritId)) {
+      return illegalAction('That card is no longer in hand.');
+    }
+    return transition(state, { type: 'discard-spirit', spiritId }).result;
+  }
+
+  /**
+   * The player-facing reason a hand-card discard was refused, or `undefined`
+   * when the discard is legal.
+   */
+  private discardRejectionReason(spiritId: string): string | undefined {
+    if (this.resolutionSequenceActive) {
+      return 'The end-of-round resolution is still playing.';
+    }
+    const result = this.discardResult(spiritId);
+    return result.legal ? undefined : result.reason;
   }
 
   /**
@@ -2340,9 +2422,7 @@ export class TheRisingTurnController {
    */
   private canAcceptDiscardDrop(spiritId: string): boolean {
     if (this.resolutionSequenceActive) return false;
-    const state = this.getState();
-    return state.hand.includes(spiritId) &&
-      transition(state, { type: 'discard-spirit', spiritId }).result.legal;
+    return this.discardResult(spiritId).legal;
   }
 
   /**
@@ -2386,11 +2466,14 @@ export class TheRisingTurnController {
   }
 
   /** Play container-safe illegal-move feedback on a spirit card. */
-  private rejectSpirit(spiritId: string): void {
+  private rejectSpirit(spiritId: string, reason?: string): void {
     const sprite =
       this.renderer.findSpiritSprite('hand', spiritId) ??
       this.renderer.findSpiritSprite('board', spiritId);
-    this.animator.rejectPlacement(sprite as unknown as Phaser.GameObjects.Container);
+    this.animator.rejectPlacement(
+      sprite as unknown as Phaser.GameObjects.Container,
+      reason,
+    );
   }
 
   // ── Board conversion helpers ─────────────────────────────

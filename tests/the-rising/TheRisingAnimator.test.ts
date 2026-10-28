@@ -278,7 +278,7 @@ describe('TheRisingAnimator', () => {
     animator.reducedMotion = true;
     const onComplete = vi.fn();
 
-    animator.rejectPlacement(null, onComplete);
+    animator.rejectPlacement(null, undefined, onComplete);
 
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ILLEGAL_MOVE);
     expect(mocks.shakeIllegalMove).not.toHaveBeenCalled();
@@ -291,7 +291,7 @@ describe('TheRisingAnimator', () => {
     const onComplete = vi.fn();
     const target = { x: 0, y: 0, setTint: vi.fn(), clearTint: vi.fn(), setX: vi.fn() };
 
-    animator.rejectPlacement(target as never, onComplete);
+    animator.rejectPlacement(target as never, undefined, onComplete);
 
     expect(mocks.shakeIllegalMove).toHaveBeenCalledTimes(1);
     const options = mocks.shakeIllegalMove.mock.calls[0][0];
@@ -306,7 +306,7 @@ describe('TheRisingAnimator', () => {
     const onComplete = vi.fn();
     const target = { x: 40, y: 10, setX: vi.fn((x: number) => { target.x = x; }) };
 
-    animator.rejectPlacement(target as never, onComplete);
+    animator.rejectPlacement(target as never, undefined, onComplete);
 
     // Containers have no tint component, so the shared shake helper is skipped
     // and a position shake is used instead (with the same SFX).
@@ -504,7 +504,7 @@ describe('TheRisingAnimator', () => {
 // `LegalityResult.reason` into the shared core illegal-move routine, which is
 // where the transient reason toast is rendered (CG-0MVPXFHBZ004LGEB).
 //
-// The contract pinned here (the wiring item implements exactly this):
+// The contract pinned here (implementation shipped by RISE-0MVPXGMQD0001DUI):
 //
 // - tintable `Image`/`Sprite`: `shakeIllegalMove({ ..., reason })` — the core
 //   routine shakes **and** explains;
@@ -515,11 +515,8 @@ describe('TheRisingAnimator', () => {
 // - reduced motion: the shake is still suppressed, the SFX still plays, and the
 //   reason takes the same toast-only core route.
 //
-// The not-yet-wired cases are `it.fails` (Vitest expected failure): the
-// assertions are real and pin the red state, while the branch stays green so
-// the neighbouring implementation child can land. Each flips to a plain `it`
-// as soon as the wiring forwards the reason — once they pass, `it.fails` fails
-// the suite and forces the flip.
+// The wiring (RISE-0MVPXGMQD0001DUI) ships the reason into every branch; these
+// specs pin it green so a regression in any branch re-breaks the toast.
 
 type RejectPlacementWithReason = (
   target: unknown,
@@ -549,7 +546,7 @@ describe('rejection reason forwarding (RISE-0MVPXGKNR001EN3Y)', () => {
     mocks.safePlaySound.mockClear();
   });
 
-  it.fails('forwards the reason to the core routine for a tintable target', () => {
+  it('forwards the reason to the core routine for a tintable target', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const onComplete = vi.fn();
@@ -565,7 +562,7 @@ describe('rejection reason forwarding (RISE-0MVPXGKNR001EN3Y)', () => {
     expect(options.onComplete).toBe(onComplete);
   });
 
-  it.fails('routes the reason to the toast on the non-tintable Container branch', () => {
+  it('routes the reason to the toast on the non-tintable Container branch', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const target = { x: 40, y: 10, setX: vi.fn((x: number) => { target.x = x; }) };
@@ -581,7 +578,7 @@ describe('rejection reason forwarding (RISE-0MVPXGKNR001EN3Y)', () => {
     );
   });
 
-  it.fails('routes the reason to the toast under reduced motion without shaking', () => {
+  it('routes the reason to the toast under reduced motion without shaking', () => {
     const scene = makeScene();
     const soundManager = makeSoundManager();
     const animator = new TheRisingAnimator(scene as never, soundManager);
@@ -589,14 +586,7 @@ describe('rejection reason forwarding (RISE-0MVPXGKNR001EN3Y)', () => {
     const onComplete = vi.fn();
     const target = { x: 0, y: 0, setTint: vi.fn(), clearTint: vi.fn(), setX: vi.fn() };
 
-    // The wiring item adds the reason parameter; until then the second argument
-    // is read as the completion callback, so tolerate the resulting type error
-    // and let the contract assertions below report the gap.
-    try {
-      rejectPlacementWithReason(animator)(target, REASON, onComplete);
-    } catch {
-      /* the contract assertions below pin what is missing */
-    }
+    rejectPlacementWithReason(animator)(target, REASON, onComplete);
 
     // Reduced motion still explains the rejection (AC3/AC6 parent), through the
     // same toast-only route, while no shake tween is ever created.

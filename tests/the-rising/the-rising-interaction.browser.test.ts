@@ -3684,19 +3684,27 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
 //   - AC6 — under reduced motion the toast still appears, unobscured, holds for
 //     its full dwell with no slide or fade, and the shake stays suppressed.
 //
-// The behaviour itself is supplied by the wiring child RISE-0MVPXGMQD0001DUI, so
-// the not-yet-wired specs are `it.fails` (Vitest expected failure): the
-// assertions are real and the red state is pinned, while the branch stays green
-// for the neighbouring child. Each flips to a plain `it` as soon as the wiring
-// forwards the reason — a passing `it.fails` fails the suite, so the flip cannot
-// be forgotten.
+// The behaviour is supplied by the wiring child
+// RISE-0MVPXGMQD0001DUI; these specs pin it green end to end.
 
 describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => {
   /** Wall-clock ceiling for a toast to appear (a generous multiple of a frame). */
   const TOAST_APPEAR_LIMIT_MS = 2_000;
 
   /** Wall-clock ceiling for the toast to auto-dismiss once its dwell has run. */
-  const TOAST_DWELL_LIMIT_MS = ILLEGAL_MOVE_TOAST_DWELL_MS + 4_000;
+  /**
+   * Wall-clock ceiling for the toast to auto-dismiss once its dwell has run.
+   *
+   * The dwell is a Phaser timer event, and Phaser's clock is delta-clamped, so
+   * on a starved host game time advances slower than wall time (see
+   * `waitForRoundSequence`): a tight wall-clock window would race the clock
+   * rather than test the behaviour. The shared scene-wait ceiling is used so
+   * the assertion reports a genuinely stuck toast, never a slow host.
+   */
+  const TOAST_DWELL_LIMIT_MS = Math.max(
+    ILLEGAL_MOVE_TOAST_DWELL_MS + 4_000,
+    30_000,
+  );
 
   const ASENATH = 'asenath-nicholson';
 
@@ -3826,7 +3834,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     return { ...base, board };
   }
 
-  it.fails('AC1/AC2 — a hand-card click then an out-of-order slot click shows the exact rules reason and routes it through rejectPlacement', async () => {
+  it('AC1/AC2 — a hand-card click then an out-of-order slot click shows the exact rules reason and routes it through rejectPlacement', async () => {
     const scene = await bootScene();
     const state = orderedRejectionState();
     setState(scene, state);
@@ -3858,7 +3866,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(scene.risingState.board[3]?.player).toBeNull();
   });
 
-  it.fails('AC1/AC2 — a board-slot click with a selected card into a non-contemporary slot shows the coexistence reason', async () => {
+  it('AC1/AC2 — a board-slot click with a selected card into a non-contemporary slot shows the coexistence reason', async () => {
     const scene = await bootScene();
     const state = coexistenceRejectionState();
     setState(scene, state);
@@ -3883,7 +3891,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(scene.risingState.board[1]?.player).toBeNull();
   });
 
-  it.fails('AC2 — dragging a hand card onto an out-of-order slot rejects through the drag-drop onIllegal hook with a reason toast', async () => {
+  it('AC2 — dragging a hand card onto an out-of-order slot rejects through the drag-drop onIllegal hook with a reason toast', async () => {
     const scene = await bootScene();
     const state = orderedRejectionState();
     setState(scene, state);
@@ -3927,7 +3935,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(toastTexts(scene)).toEqual([]);
   });
 
-  it.fails('AC4 — the toast auto-dismisses after its dwell', async () => {
+  it('AC4 — the toast auto-dismisses after its dwell', async () => {
     const scene = await bootScene();
     setState(scene, orderedRejectionState());
     scene.turnController.handleHandCardClick(0);
@@ -3947,7 +3955,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(Date.now() - shownAt).toBeGreaterThanOrEqual(ILLEGAL_MOVE_TOAST_DWELL_MS - 100);
   });
 
-  it.fails('AC4 — a repeat rejection replaces the toast instead of stacking a second one', async () => {
+  it('AC4 — a repeat rejection replaces the toast instead of stacking a second one', async () => {
     const scene = await bootScene();
     setState(scene, orderedRejectionState());
     scene.turnController.handleHandCardClick(0);
@@ -3970,7 +3978,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(toastTexts(scene)).toEqual([secondReason]);
   });
 
-  it.fails('AC4 — the toast can be dismissed early through the shared dismiss API', async () => {
+  it('AC4 — the toast can be dismissed early through the shared dismiss API', async () => {
     const scene = await bootScene();
     setState(scene, orderedRejectionState());
     scene.turnController.handleHandCardClick(0);
@@ -3985,7 +3993,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(toastsIn(scene)).toEqual([]);
   });
 
-  it.fails('AC6 — under reduced motion the toast appears, holds its full dwell with no slide or fade, and the shake is suppressed', async () => {
+  it('AC6 — under reduced motion the toast appears, holds its full dwell with no slide or fade, and the shake is suppressed', async () => {
     // The in-game preference the animator reads at construction.
     localStorage.setItem('tce-ui-reduced-motion', 'true');
     const scene = await bootScene();
