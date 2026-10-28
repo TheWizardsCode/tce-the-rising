@@ -552,13 +552,18 @@ describe('The Rising — help content (AC6)', () => {
       .join('\n');
     const lower = text.toLowerCase();
 
-    // Ordered placement: the shared timeline stays non-decreasing, with either
-    // side's cards constraining a placement; gaps and equal years legal.
+    // Placement follows the contested-vs-empty split
+    // (RISE-0MVPAAGM3008OJAB): an **empty** slot is opened on the shared
+    // timeline (non-decreasing, either side's cards constraining it, gaps and
+    // equal years legal), while a slot the other side already holds is a
+    // **face-off** gated by the contemporary rule alone.
     expect(lower).toMatch(/non-decreasing order left to right/);
     expect(lower).toMatch(/shared timeline/);
     expect(lower).not.toMatch(/adversary's row never constrains/);
-    expect(lower).toMatch(/empty slots/);
+    expect(lower).toMatch(/empty slot/);
     expect(lower).toMatch(/equal death years/);
+    expect(lower).toMatch(/face-off/);
+    expect(lower).toMatch(/contemporary rule alone/);
     // The highlight behaviour: an illegal slot is not offered and is rejected.
     expect(lower).toMatch(/not highlighted/);
     expect(lower).toMatch(/rejected with the reason/);

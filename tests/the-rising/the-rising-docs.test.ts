@@ -118,23 +118,39 @@ function renderedHelpSection(heading: string): string {
 }
 
 describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
-  it('states ordered placement in the core loop', () => {
+  it('states the contested-vs-empty placement split in the core loop', () => {
     const coreLoop = section('Core loop');
 
-    expect(coreLoop).toMatch(/placement is \*\*ordered\*\*/);
+    // An empty slot is opened in shared-timeline order.
+    expect(coreLoop).toMatch(/empty slot \(free on both sides\)/);
     expect(coreLoop).toMatch(/non-decreasing order left/);
-    expect(coreLoop).toMatch(/empty slots \(gaps\) and equal death/);
+    expect(coreLoop).toMatch(/gaps and equal death/);
     expect(coreLoop).toMatch(/never re-sorted/);
-    // The rule is board-scoped: either side's cards constrain a placement.
+    // The rule is board-scoped: either side's cards constrain an opening.
     expect(coreLoop).toMatch(/shared timeline/);
     expect(coreLoop).toMatch(/whole board/);
     expect(coreLoop).toMatch(/whichever side placed them/);
+    // A contested slot is a face-off gated by the contemporary rule alone and
+    // may leave the combined timeline non-monotonic (RISE-0MVPAAGM3008OJAB).
+    expect(coreLoop).toMatch(/contested slot \(the other side already holds it\)/);
+    expect(coreLoop).toMatch(/face-off/);
+    expect(coreLoop).toMatch(/contemporary rule/);
+    expect(coreLoop).toMatch(/out of date order/);
     // The retired per-side claim must be gone.
     expect(coreLoop).not.toMatch(/adversary's row never constrains/);
     expect(coreLoop).not.toMatch(/your occupied slots/);
     // The highlight/rejection behaviour the rule produces in the UI.
     expect(coreLoop).toMatch(/not highlighted/);
     expect(coreLoop).toMatch(/rejected with a reason/);
+  });
+
+  it('records the accepted non-monotonic contested timeline', () => {
+    const contest = section('Who may contest a slot');
+
+    // A face-off is decided by coexistence alone; ordering binds empty slots.
+    expect(contest).toMatch(/answer to this rule alone/);
+    expect(contest).toMatch(/out of date order/);
+    expect(contest).toMatch(/ordering rule binds \*\*empty\*\* slots only/);
   });
 
   it('makes no per-side ordering claim anywhere', () => {
@@ -153,12 +169,12 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/next turn can draw/);
   });
 
-  it('states the adversary obeys ordered placement and discards only when stuck', () => {
+  it('states the adversary obeys the same placement gate and discards only when stuck', () => {
     const adversary = section('The adversary');
 
-    expect(adversary).toMatch(/ordered-placement/);
+    expect(adversary).toMatch(/contested-vs-empty/);
     expect(adversary).toMatch(/discards/);
-    expect(adversary).toMatch(/no hand card has a legal ordered placement/);
+    expect(adversary).toMatch(/no hand card has a legal placement/);
   });
 
   it('contains no free-placement claim anywhere', () => {

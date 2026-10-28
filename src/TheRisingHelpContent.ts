@@ -4,12 +4,15 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. The copy states
- * the **ordered-placement** rule on the **shared timeline** (non-decreasing
- * death years across the whole board — player *and* adversary cards, so either
- * side's cards constrain a placement — with gaps and equal years allowed and
- * illegal slots not highlighted) and the **discard**
- * escape hatch (consumes the turn, face-up discard pile, draw again next turn,
- * legal during the grace turn where it ends the round)
+ * the **contested-vs-empty placement split** (RISE-0MVPAAGM3008OJAB): an
+ * **empty** slot is opened in shared-timeline order (non-decreasing death years
+ * across the whole board — player *and* adversary cards, so either side's cards
+ * constrain an opening placement — with gaps and equal years allowed and
+ * illegal slots not highlighted), while a slot the **other side already holds**
+ * is a **face-off** gated by the contemporary rule alone, so a legal contest
+ * may leave the combined row out of date order. It also states the
+ * **discard** escape hatch (consumes the turn, face-up discard pile, draw again
+ * next turn, legal during the grace turn where it ends the round)
  * (RISE-0MVLJE04R001BR4G).
  *
  * The copy also states the **contemporary-only contest** rule
@@ -19,9 +22,9 @@
  * have overlapped, and the adversary only contests a slot it can win against a
  * contemporary (it never plays into a slot whose occupant it could never have
  * met, even when it would win). The copy deliberately describes no rule the
- * code does not enforce, so every claim stays in lockstep with the placement
- * gates in {@link ./TheRisingRules} and the state machine's `adversary-play`
- * transition.
+ * code does not enforce, so every claim stays in lockstep with the single
+ * placement gate ({@link ./TheRisingOrdering.evaluatePlacementGate}) that the
+ * rules layer and the state machine's `adversary-play` transition share.
  *
  * It also states the **supporting-actors** bonus
  * (RISE-0MVLHZW7B003XEHV, RISE-0MVPWP3VZ008FZ2E): a face-off's champion calls

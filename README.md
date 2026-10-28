@@ -12,12 +12,15 @@ speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
 (cap five) and take a single **draw, play or discard** action each turn;
-placement is **ordered** — a card may only be played where its death year keeps
-the **whole shared timeline**, player **and** adversary cards together, in
-**non-decreasing order left → right** — and the **discard** action is the escape
-hatch when no card in hand can be placed in order. A round ends as soon as one
+placement splits on the slot you aim at: an **empty slot** must be **opened in
+order** — the card's death year keeps the **whole shared timeline**, player
+**and** adversary cards together, in **non-decreasing order left → right** —
+while a slot the **other side already holds** is a **face-off**, legal whenever
+the two figures' adult lifetimes overlap, even when that leaves the combined row
+out of date order. The **discard** action is the escape hatch when no card in
+hand can be legally placed. A round ends as soon as one
 side fills all five of its timeline slots — the other side takes one final
-**placement-only grace turn** (its single action is an ordered placement or a
+**placement-only grace turn** (its single action is a legal placement or a
 discard), then every slot resolves: contested
 slots in a **face-off**, a slot holding a single card as an automatic win for
 its side. The **Rising clock** advances towards the latest winning card's death
@@ -41,12 +44,13 @@ the conquest — so every countered spirit faces the power that opposed it
 rather than a figure who fought alongside it. In play the adversary holds a
 hand under the same five-card cap, draws for free from its own seeded deck,
 and places by a documented deterministic policy under the same
-**ordered-placement** rule. It also applies the same **contemporary-only
-contest** gate as the player: it never plays into a slot whose occupant it could
-never have met, even when its strength would win the face-off. Inside that
-limit it prefers a slot it would win against a contemporary, then an empty
-(uncontested) slot, and only when nothing better is legal a slot it would lose
-against a contemporary — the player faces no such win-first restraint. Its hand
+**contested-vs-empty** placement gate as the player: a face-off answers to the
+**contemporary-only contest** rule — it never plays into a slot whose occupant
+it could never have met, even when its strength would win the face-off — while
+its empty-slot placements stay in shared-timeline order. Inside that limit it
+prefers a slot it would win against a contemporary, then an empty (uncontested)
+slot, and only when nothing better is legal a slot it would lose against a
+contemporary — the player faces no such win-first restraint. Its hand
 is **hidden information**: held cards
 render face-down (the shared card back) and are revealed only once played to
 the shared board. Dev builds add a session-only "Reveal AI Cards" entry to the
@@ -54,7 +58,7 @@ Settings panel's Debug Tools section so the hand can be inspected while
 debugging; production builds omit it. It keeps the win-first rule (it never
 passes over a winning placement, draws only while no placement can win and a
 draw is legal, and **discards** its lowest-strength hand card only when no hand
-card has a legal ordered placement and no draw is legal), and inside that rule
+card has a legal placement and no draw is legal), and inside that rule
 it reads the five slots as a timeline running
 from the current Rising Clock year to 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
@@ -73,17 +77,27 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    below the cap of five (a hand at five must play or discard before it can
    draw again).
 2. **Play** — select a hand card and click (or drag it onto) a **highlighted
-   slot on your side of the shared board**. Placement is **ordered** on the
-   **shared timeline**: a card may only be played where its death year keeps the
-   **whole board** in **non-decreasing order left → right** — later than (or
-   equal to) every card to its left and earlier than (or equal to) every card to
-   its right, **whichever side placed them**, so the adversary's cards constrain
-   your placement exactly as yours constrain its. Empty slots (gaps) and equal
-   death years are allowed, a card already in the target slot is a contest pair
-   (gated by the [contemporary rule](#who-may-contest-a-slot), not by ordering),
-   and existing cards are never re-sorted. A slot that would place the card out
-   of order is **not highlighted**, and a click or drop there is rejected with a
-   reason naming the card that blocks it — from either side of the board.
+   slot on your side of the shared board**. What the slot accepts depends on
+   what is already there:
+   - **Empty slot (free on both sides)** — you are opening it, so the **shared
+     timeline** still binds: the card's death year must keep the **whole board**
+     in **non-decreasing order left → right** — later than (or equal to) every
+     card to its left and earlier than (or equal to) every card to its right,
+     **whichever side placed them**, so the adversary's cards constrain an
+     opening placement exactly as yours constrain its. Gaps and equal death
+     years are allowed; a slot that would place the card out of order is **not
+     highlighted**, and a click or drop there is rejected with a reason naming
+     the card that blocks it — from either side of the board.
+   - **Contested slot (the other side already holds it)** — this is a
+     **face-off**, gated by the
+     [contemporary rule](#who-may-contest-a-slot) **alone**: you may contest it
+     whenever the two figures could have been alive at the same time, win or
+     lose, **even when the row around it is out of date order**. A legal
+     contemporary contest may therefore leave the combined timeline
+     non-monotonic — that is intended (the operator's rule), and it is the one
+     case where the row is allowed to read out of order.
+
+   Existing cards are never re-sorted.
    Clicking the selected card again **deselects** it (a legal no-op) and returns
    you to the draw action, so you can change your mind mid-turn.
 3. **Discard** — select a hand card and click your **discard pile** (beside your
@@ -91,16 +105,16 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    turn**: the card moves face-up to your discard pile, where it stays — it is
    never reshuffled into the deck and never counts towards deck exhaustion — so
    your next turn can draw normally, including after discarding from the hand
-   cap. The discard is the escape hatch when no card in hand can be placed in
-   order.
+   cap. The discard is the escape hatch when no card in hand can be legally
+   placed.
 4. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same
-   ordered-placement rule; it discards only when no hand card has a legal
-   ordered placement and no draw is legal.
+   contested-vs-empty placement gate; it discards only when no hand card has a
+   legal placement and no draw is legal.
 5. **Side full** — a round ends as soon as **one side fills all five of its
    timeline slots** while the other side still has a free slot. The opponent
    takes one final **placement-only grace turn** — drawing is rejected during
-   it, and its single final action is an ordered placement or a discard (a
+   it, and its single final action is a legal placement or a discard (a
    grace discard ends the round exactly as a grace placement does) — and the
    board then resolves even though that side is not full. When the same
    placement fills both sides, the round resolves directly with no grace turn.
@@ -133,6 +147,15 @@ short at death — and two lifetimes count as overlapping when they share even a
 single year, the `birth + 18` and `min(birth + 70, death)` boundary years
 included. A figure who died before turning eighteen has an empty window and can
 never contest a slot.
+
+**Contested placements answer to this rule alone** (RISE-0MVPAAGM3008OJAB): a
+face-off is legal whenever the two lifetimes overlap, whatever the death years
+of the cards in other slots — so a contemporary contest may leave the combined
+row reading out of date order (Anna Parnell d. 1911, Michael Davitt d. 1906
+contesting the slot beside her, Edward Carson d. 1916 beyond). The death-year
+ordering rule binds **empty** slots only: the row you *open* is the timeline the
+reader follows, and a face-off is decided by whether the two figures could have
+met. See [Core loop](#core-loop) for the placement rules themselves.
 
 The rule is **symmetric**: it gates the player's `canPlaceFromHand` and the
 adversary's `adversary-play` transition alike, and both sides refuse an
@@ -351,7 +374,7 @@ mechanic.
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
-| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, ordered placement and stuck-only discard). |
+| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and stuck-only discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands, both VP totals and the clock. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
