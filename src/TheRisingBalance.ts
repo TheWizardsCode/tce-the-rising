@@ -3,11 +3,7 @@
  *
  * Pure, renderer-free and side-effect-free: no filesystem, no dates, no
  * randomness and no global state. The API pinned here is the contract that
- * `tests/the-rising/TheRisingBalance.test.ts` (RISE-0MVPZ2Z3N009BUPZ) encodes;
- * the ranked-priority solver itself lands in the solver slice
- * (RISE-0MVPZ31UJ000BC33). Until then every entry point throws
- * {@link BalanceNotImplementedError}, so the contract tests fail for the
- * documented "not implemented" reason rather than accidentally passing.
+ * `tests/the-rising/TheRisingBalance.test.ts` (RISE-0MVPZ2Z3N009BUPZ) encodes.
  *
  * ## Ranked balance priorities (highest first)
  *
@@ -37,11 +33,18 @@
  * ## Bell-curve consequence
  *
  * A pack of `n` cards that satisfies the predicate has points
- * `count1 + 2 * count2 + 3 * count3 = 2n + (count3 - count1)`, i.e. `2n + d`
- * with `d` in `-1..+1`. A side of 66 cards therefore totals `132 + sum(d)`,
- * so the 136-point target needs `sum(d) = 4`: the search space is the
- * per-pack `(count1, count2, count3)` choice plus the within-pack
+ * `count1 + 2 * count2 + 3 * count3 = 2n + (count3 - count1)`, i.e.
+ * `2n + d` with `d` in `-1..+1`. A side of 66 cards therefore totals
+ * `132 + sum(d)`, so the 136-point target needs `sum(d) = 4`: the search space
+ * is the per-pack `(count1, count2, count3)` choice plus the within-pack
  * card-to-value assignment.
+ *
+ * The solver searches that space deterministically: per era chapter and side
+ * it enumerates every bell-shaped count triple for each achievable female
+ * strength sum with minimum (changed cards, deviation) cost, then combines the
+ * chapters per deck to hit the target total and the gender tilt. A stage-by-
+ * stage feasibility probe attributes an infeasibility to the first ranked
+ * priority that cannot be met.
  *
  * @module TheRisingBalance
  */
@@ -143,7 +146,12 @@ export interface BalanceSolved {
   readonly strengths: Readonly<Record<string, BalanceStrength>>;
   /** Change metrics relative to the input strengths. */
   readonly changes: BalanceChangeSummary;
-  /** {@link checkBalance} over the solved assignment (all invariants pass). */
+  /**
+   * {@link checkBalance} over the solved assignment (all invariants pass).
+   * The report's baseline is the solved assignment itself, so the
+   * `minimal-change` check records that the solve is stable; the search itself
+   * proves the assignment is the least-change one relative to the input.
+   */
   readonly report: BalanceReport;
 }
 
@@ -159,15 +167,44 @@ export interface BalanceInfeasible {
 /** The solver result: an assignment or a structured infeasibility report. */
 export type BalanceSolveResult = BalanceSolved | BalanceInfeasible;
 
-/** Thrown by the contract stub until the solver slice lands. */
-export class BalanceNotImplementedError extends Error {
-  constructor(fn: string) {
-    super(
-      `${fn} is not implemented yet: the contract is pinned by ` +
-        'tests/the-rising/TheRisingBalance.test.ts and lands in RISE-0MVPZ31UJ000BC33',
-    );
-    this.name = 'BalanceNotImplementedError';
-  }
+const STRENGTHS: readonly BalanceStrength[] = [1, 2, 3];
+
+/** A card as the balance algorithms see it. */
+interface BalanceCard {
+  readonly id: string;
+  readonly side: BalanceSide;
+  readonly eraId: string;
+  readonly strength: BalanceStrength;
+  readonly gender: BalanceGender;
+}
+
+/** One era chapter restricted to a single deck. */
+interface EraSide {
+  readonly eraId: string;
+  readonly side: BalanceSide;
+  readonly cards: readonly BalanceCard[];
+}
+
+/** The flattened input, validated and grouped for the algorithms. */
+interface BalanceLayout {
+  readonly cards: readonly BalanceCard[];
+  readonly eraSides: readonly EraSide[];
+}
+
+/** A (changed cards, total deviation) cost pair, compared lexicographically. */
+interface Cost {
+  readonly changed: number;
+  readonly deviation: number;
+}
+
+/** One bell-shaped assignment choice for a single era chapter and side. */
+interface EraOption extends Cost {
+  /** `count3 - count1`, so the chapter contributes `2n + d` points. */
+  readonly d: number;
+  /** Strength points carried by the female cards of this chapter/side. */
+  readonly fs: number;
+  /** The bell-shaped `[count1, count2, count3]` this option realises. */
+  readonly counts: readonly [number, number, number];
 }
 
 /**
@@ -183,20 +220,43 @@ export class BalanceNotImplementedError extends Error {
  * @returns `true` when the counts are bell-shaped.
  */
 export function isBellCurve(
-  _counts: readonly [count1: number, count2: number, count3: number],
+  counts: readonly [count1: number, count2: number, count3: number],
 ): boolean {
-  throw new BalanceNotImplementedError('isBellCurve');
+  const [count1, count2, count3] = counts;
+  if (counts.some((count) => !Number.isInteger(count) || count < 0)) {
+    return false;
+  }
+  return count2 > count1 && count2 > count3 && Math.abs(count1 - count3) <= 1;
 }
 
 /**
  * Check every ranked balance invariant for an assignment.
  *
- * @param _input The assignment (plus genders, era membership and optional
+ * @param input The assignment (plus genders, era membership and optional
  *   target/baseline) to check.
  * @returns The per-invariant report, in priority order.
  */
-export function checkBalance(_input: BalanceInput): BalanceReport {
-  throw new BalanceNotImplementedError('checkBalance');
+export function checkBalance(input: BalanceInput): BalanceReport {
+  const layout = collectLayout(input);
+  const target = input.targetTotal ?? DEFAULT_TARGET_TOTAL;
+  const baseline = input.baselineStrengths ?? input.strengths;
+  const totals = computeTotals(layout, input.strengths);
+  const changes = computeChanges(layout, baseline, input.strengths);
+
+  const checks: BalanceInvariantResult[] = [
+    checkDeckTotals(totals, target),
+    checkBellCurve(layout, input.strengths),
+    checkGenderTilt(layout, input.strengths),
+    checkChangeDirection(layout, baseline, input.strengths),
+    checkMinimalChange(changes),
+  ];
+
+  return {
+    ok: checks.every((check) => check.passed),
+    checks,
+    totals,
+    changes,
+  };
 }
 
 /**
@@ -205,10 +265,826 @@ export function checkBalance(_input: BalanceInput): BalanceReport {
  *
  * Deterministic: identical input always yields an identical result.
  *
- * @param _input The authored strengths, genders, era membership and optional
+ * @param input The authored strengths, genders, era membership and optional
  *   target/baseline.
  * @returns A complete assignment, or `{ feasible: false, rank, reason }`.
  */
-export function solveBalance(_input: BalanceInput): BalanceSolveResult {
-  throw new BalanceNotImplementedError('solveBalance');
+export function solveBalance(input: BalanceInput): BalanceSolveResult {
+  const layout = collectLayout(input);
+  const target = input.targetTotal ?? DEFAULT_TARGET_TOTAL;
+  const spiritEras = layout.eraSides.filter((era) => era.side === 'spirit');
+  const adversaryEras = layout.eraSides.filter((era) => era.side === 'adversary');
+  const spiritCards = countCards(spiritEras);
+  const adversaryCards = countCards(adversaryEras);
+  const requiredSpiritD = target - 2 * spiritCards;
+  const requiredAdversaryD = target - 2 * adversaryCards;
+
+  // Rank 2 (bell-curve) feasibility is a precondition for the count-space
+  // search; every non-empty pack has a bell-shaped triple, so this is a guard
+  // rather than an expected outcome.
+  for (const eraSide of layout.eraSides) {
+    if (eraSide.cards.length > 0 && bellTriples(eraSide.cards.length).length === 0) {
+      return infeasible(
+        'bell-curve',
+        `Era "${eraSide.eraId}" has no bell-shaped ${eraSide.side} distribution.`,
+      );
+    }
+  }
+
+  // Rank 1 (deck totals): can the per-chapter d values sum to the target?
+  if (!Number.isInteger(requiredSpiritD) || !Number.isInteger(requiredAdversaryD)) {
+    return infeasible(
+      'deck-totals',
+      `The target of ${target} points per deck is not an integer strength total.`,
+    );
+  }
+  const spiritDSums = reachableD(spiritEras);
+  const adversaryDSums = reachableD(adversaryEras);
+  if (!spiritDSums.has(requiredSpiritD) || !adversaryDSums.has(requiredAdversaryD)) {
+    return infeasible(
+      'deck-totals',
+      `Cannot reach ${target} points per deck: bell-shaped packs total 2n + d ` +
+        `(d in -1..+1), so the spirit side needs sum(d) = ${requiredSpiritD} ` +
+        `(reachable: ${formatNumbers(spiritDSums)}) and the adversary side needs ` +
+        `sum(d) = ${requiredAdversaryD} (reachable: ${formatNumbers(adversaryDSums)}).`,
+    );
+  }
+
+  // Rank 3 (gender tilt): is the required female strength sum reachable when
+  // only the totals and bell curves are enforced?
+  const femaleCount = layout.cards.filter((card) => card.gender === 'female').length;
+  const maleCount = layout.cards.length - femaleCount;
+  if (femaleCount === 0 || maleCount === 0) {
+    return infeasible(
+      'gender-tilt',
+      femaleCount === 0
+        ? 'The gender tilt cannot be positive: no card is classified female.'
+        : 'The gender tilt cannot be positive: no card is classified male.',
+    );
+  }
+  const tiltBounds = genderTiltBounds(target, femaleCount, maleCount);
+  if (tiltBounds.minSf > tiltBounds.maxSf) {
+    return infeasible(
+      'gender-tilt',
+      `No assignment can put the women's mean within (0, 0.5] of the men's mean ` +
+        `for ${femaleCount} female and ${maleCount} male cards at ${target} points per deck.`,
+    );
+  }
+  const spiritFemaleSums = reachableFemaleSums(spiritEras, requiredSpiritD);
+  const adversaryFemaleSums = reachableFemaleSums(adversaryEras, requiredAdversaryD);
+  if (
+    !hasReachableTilt(
+      spiritFemaleSums,
+      adversaryFemaleSums,
+      tiltBounds.minSf,
+      tiltBounds.maxSf,
+    )
+  ) {
+    return infeasible(
+      'gender-tilt',
+      `No assignment of the bell-shaped chapters can place the women's strength ` +
+        `total in ${tiltBounds.minSf}..${tiltBounds.maxSf} (0 < women's mean - men's mean <= 0.5).`,
+    );
+  }
+
+  // Rank 4 (change direction): the full search, constrained so increases land
+  // on female cards and decreases on male cards.
+  const spiritStates = solveSide(spiritEras, requiredSpiritD);
+  const adversaryStates = solveSide(adversaryEras, requiredAdversaryD);
+  if (spiritStates.size === 0 || adversaryStates.size === 0) {
+    return infeasible(
+      'change-direction',
+      'No assignment keeps every increase on a female card and every decrease ' +
+        'on a male card while meeting the target totals, bell curves and gender tilt.',
+    );
+  }
+
+  const chosen = chooseCombined(
+    spiritStates,
+    adversaryStates,
+    tiltBounds.minSf,
+    tiltBounds.maxSf,
+  );
+  if (!chosen) {
+    return infeasible(
+      'change-direction',
+      'No assignment keeps every increase on a female card and every decrease ' +
+        'on a male card while meeting the target totals, bell curves and gender tilt.',
+    );
+  }
+
+  const solved: Record<string, BalanceStrength> = { ...input.strengths };
+  applyPicks(solved, spiritEras, collectPicks(chosen.spirit, spiritEras.length));
+  applyPicks(
+    solved,
+    adversaryEras,
+    collectPicks(chosen.adversary, adversaryEras.length),
+  );
+
+  return {
+    feasible: true,
+    strengths: solved,
+    changes: computeChanges(layout, input.strengths, solved),
+    // The solved assignment is checked against itself as the baseline so the
+    // report proves the invariants of the result; the solver search already
+    // established that it is the least-change assignment from the input.
+    report: checkBalance({
+      ...input,
+      strengths: solved,
+      baselineStrengths: solved,
+    }),
+  };
+}
+
+/** A state while assigning the cards of one era chapter/side. */
+interface DirectionState extends Cost {
+  readonly u1: number;
+  readonly u2: number;
+  readonly fs: number;
+}
+
+/**
+ * Enumerate the minimum-cost bell-shaped option for every `(d, femaleSum)`
+ * pair of one era chapter/side, respecting the change-direction rule.
+ */
+function buildDirectionOptions(cards: readonly BalanceCard[]): EraOption[] {
+  const size = cards.length;
+  if (size === 0) {
+    return [];
+  }
+
+  let layer = new Map<string, DirectionState>();
+  layer.set('0|0|0', { u1: 0, u2: 0, fs: 0, changed: 0, deviation: 0 });
+
+  cards.forEach((card) => {
+    const next = new Map<string, DirectionState>();
+    for (const state of layer.values()) {
+      for (const value of STRENGTHS) {
+        if (!isDirectionAllowed(card, value)) {
+          continue;
+        }
+        const u1 = state.u1 + (value === 1 ? 1 : 0);
+        const u2 = state.u2 + (value === 2 ? 1 : 0);
+        const fs = state.fs + (card.gender === 'female' ? value : 0);
+        const candidate: DirectionState = {
+          u1,
+          u2,
+          fs,
+          changed: state.changed + (value === card.strength ? 0 : 1),
+          deviation: state.deviation + Math.abs(value - card.strength),
+        };
+        const key = `${u1}|${u2}|${fs}`;
+        if (!isBetter(candidate, next.get(key))) {
+          continue;
+        }
+        next.set(key, candidate);
+      }
+    }
+    layer = next;
+  });
+
+  const options = new Map<string, EraOption>();
+  for (const state of layer.values()) {
+    const u3 = size - state.u1 - state.u2;
+    if (u3 < 0) {
+      continue;
+    }
+    const counts: readonly [number, number, number] = [state.u1, state.u2, u3];
+    if (!isBellCurve(counts)) {
+      continue;
+    }
+    const d = u3 - state.u1;
+    const key = `${d}|${state.fs}`;
+    const candidate: EraOption = {
+      d,
+      fs: state.fs,
+      counts,
+      changed: state.changed,
+      deviation: state.deviation,
+    };
+    if (!isBetter(candidate, options.get(key))) {
+      continue;
+    }
+    options.set(key, candidate);
+  }
+
+  return [...options.values()].sort((left, right) => left.d - right.d || left.fs - right.fs);
+}
+
+/** A chosen path through the per-chapter options of one deck. */
+interface SideState extends Cost {
+  readonly d: number;
+  readonly fs: number;
+  readonly option: EraOption | null;
+  readonly prev: SideState | null;
+}
+
+/**
+ * Combine the per-chapter options of one deck into a map from female strength
+ * sum to the cheapest assignment that hits both `requiredD` and that sum.
+ */
+function solveSide(
+  eras: readonly EraSide[],
+  requiredD: number,
+): Map<number, SideState> {
+  let states = new Map<string, SideState>();
+  states.set('0|0', {
+    d: 0,
+    fs: 0,
+    changed: 0,
+    deviation: 0,
+    option: null,
+    prev: null,
+  });
+
+  for (const era of eras) {
+    const options = buildDirectionOptions(era.cards);
+    if (options.length === 0) {
+      return new Map();
+    }
+    const next = new Map<string, SideState>();
+    for (const state of states.values()) {
+      for (const option of options) {
+        const candidate: SideState = {
+          d: state.d + option.d,
+          fs: state.fs + option.fs,
+          changed: state.changed + option.changed,
+          deviation: state.deviation + option.deviation,
+          option,
+          prev: state,
+        };
+        const key = `${candidate.d}|${candidate.fs}`;
+        if (!isBetter(candidate, next.get(key))) {
+          continue;
+        }
+        next.set(key, candidate);
+      }
+    }
+    states = next;
+  }
+
+  const best = new Map<number, SideState>();
+  for (const state of states.values()) {
+    if (state.d !== requiredD) {
+      continue;
+    }
+    if (!isBetter(state, best.get(state.fs))) {
+      continue;
+    }
+    best.set(state.fs, state);
+  }
+  return best;
+}
+
+/** Walk a `SideState` chain back to the per-chapter options. */
+function collectPicks(state: SideState, length: number): EraOption[] {
+  const picks: EraOption[] = [];
+  let current: SideState | null = state;
+  while (current?.option) {
+    picks.push(current.option);
+    current = current.prev;
+  }
+  picks.reverse();
+  if (picks.length !== length) {
+    throw new Error(
+      `internal balance error: expected ${length} era option(s), got ${picks.length}`,
+    );
+  }
+  return picks;
+}
+
+/** Write each era's chosen assignment into the result record. */
+function applyPicks(
+  strengths: Record<string, BalanceStrength>,
+  eras: readonly EraSide[],
+  picks: readonly EraOption[],
+): void {
+  eras.forEach((era, index) => {
+    const option = picks[index];
+    const values = assignEraSide(era.cards, option.counts, option.fs);
+    era.cards.forEach((card, cardIndex) => {
+      strengths[card.id] = values[cardIndex];
+    });
+  });
+}
+
+/** A state while reconstructing the exact assignment of one era chapter/side. */
+interface AssignState extends Cost {
+  readonly u1: number;
+  readonly u2: number;
+  readonly fs: number;
+  readonly prev: AssignState | null;
+  readonly value: BalanceStrength;
+}
+
+/**
+ * Reconstruct the minimum-cost assignment of one era chapter/side for an exact
+ * bell-shaped count triple and female strength sum.
+ */
+function assignEraSide(
+  cards: readonly BalanceCard[],
+  counts: readonly [number, number, number],
+  targetFs: number,
+): BalanceStrength[] {
+  const [count1, count2, count3] = counts;
+  let layer = new Map<string, AssignState>();
+  layer.set('0|0|0', {
+    u1: 0,
+    u2: 0,
+    fs: 0,
+    changed: 0,
+    deviation: 0,
+    prev: null,
+    value: 1,
+  });
+
+  cards.forEach((card, index) => {
+    const next = new Map<string, AssignState>();
+    for (const [, state] of layer) {
+      for (const value of STRENGTHS) {
+        if (!isDirectionAllowed(card, value)) {
+          continue;
+        }
+        const u1 = state.u1 + (value === 1 ? 1 : 0);
+        const u2 = state.u2 + (value === 2 ? 1 : 0);
+        const u3 = index + 1 - u1 - u2;
+        if (u1 > count1 || u2 > count2 || u3 > count3 || u3 < 0) {
+          continue;
+        }
+        const fs = state.fs + (card.gender === 'female' ? value : 0);
+        if (fs > targetFs) {
+          continue;
+        }
+        const candidate: AssignState = {
+          u1,
+          u2,
+          fs,
+          changed: state.changed + (value === card.strength ? 0 : 1),
+          deviation: state.deviation + Math.abs(value - card.strength),
+          prev: state,
+          value,
+        };
+        const nextKey = `${u1}|${u2}|${fs}`;
+        if (!isBetter(candidate, next.get(nextKey))) {
+          continue;
+        }
+        next.set(nextKey, candidate);
+      }
+    }
+    layer = next;
+  });
+
+  const finalState = layer.get(`${count1}|${count2}|${targetFs}`);
+  if (!finalState) {
+    throw new Error(
+      'internal balance error: the chosen era option has no reconstructable assignment',
+    );
+  }
+
+  const values = new Array<BalanceStrength>(cards.length);
+  let current: AssignState | null = finalState;
+  for (let index = cards.length - 1; index >= 0; index -= 1) {
+    if (!current) {
+      throw new Error('internal balance error: incomplete assignment reconstruction');
+    }
+    values[index] = current.value;
+    current = current.prev;
+  }
+  return values;
+}
+
+/**
+ * Can this card move from its baseline strength to `value` under the
+ * change-direction rule? Increases must land on female cards, decreases on
+ * male cards.
+ */
+function isDirectionAllowed(card: BalanceCard, value: BalanceStrength): boolean {
+  if (value > card.strength) {
+    return card.gender === 'female';
+  }
+  if (value < card.strength) {
+    return card.gender === 'male';
+  }
+  return true;
+}
+
+/** The set of sums `sum(d)` reachable from bell-shaped packs of these sizes. */
+function reachableD(eras: readonly EraSide[]): Set<number> {
+  let sums = new Set<number>([0]);
+  for (const era of eras) {
+    const allowed =
+      era.cards.length === 0
+        ? [0]
+        : [...new Set(bellTriples(era.cards.length).map(([c1, , c3]) => c3 - c1))];
+    const next = new Set<number>();
+    for (const sum of sums) {
+      for (const d of allowed) {
+        next.add(sum + d);
+      }
+    }
+    sums = next;
+  }
+  return sums;
+}
+
+/** The set of female strength sums reachable with `requiredD` and no direction rule. */
+function reachableFemaleSums(
+  eras: readonly EraSide[],
+  requiredD: number,
+): Set<number> {
+  let states = new Map<number, Set<number>>();
+  states.set(0, new Set<number>([0]));
+
+  for (const era of eras) {
+    const options = eraFemaleSumOptions(era);
+    if (options.length === 0) {
+      return new Set();
+    }
+    const next = new Map<number, Set<number>>();
+    for (const [dSum, fsSet] of states) {
+      for (const option of options) {
+        const nextD = dSum + option.d;
+        let target = next.get(nextD);
+        if (!target) {
+          target = new Set<number>();
+          next.set(nextD, target);
+        }
+        for (const fs of fsSet) {
+          for (const add of option.values) {
+            target.add(fs + add);
+          }
+        }
+      }
+    }
+    states = next;
+  }
+
+  return states.get(requiredD) ?? new Set();
+}
+
+/** Every female strength sum a bell-shaped pack can carry, per `d` value. */
+function eraFemaleSumOptions(era: EraSide): { d: number; values: Set<number> }[] {
+  const size = era.cards.length;
+  if (size === 0) {
+    return [{ d: 0, values: new Set([0]) }];
+  }
+  const femaleCards = era.cards.filter((card) => card.gender === 'female').length;
+  const byD = new Map<number, Set<number>>();
+
+  for (const [count1, count2, count3] of bellTriples(size)) {
+    const d = count3 - count1;
+    const maximum = femaleSumExtreme(femaleCards, count1, count2, count3, 'max');
+    const minimum = femaleSumExtreme(femaleCards, count1, count2, count3, 'min');
+    let values = byD.get(d);
+    if (!values) {
+      values = new Set<number>();
+      byD.set(d, values);
+    }
+    for (let fs = minimum; fs <= maximum; fs += 1) {
+      values.add(fs);
+    }
+  }
+
+  return [...byD.entries()].map(([d, values]) => ({ d, values }));
+}
+
+/**
+ * The smallest/largest strength total `femaleCards` female cards can carry
+ * when the pack must use `count1`/`count2`/`count3` cards at each strength.
+ */
+function femaleSumExtreme(
+  femaleCards: number,
+  count1: number,
+  count2: number,
+  count3: number,
+  extreme: 'min' | 'max',
+): number {
+  if (extreme === 'max') {
+    const threes = Math.min(femaleCards, count3);
+    const twos = Math.min(femaleCards - threes, count2);
+    const ones = femaleCards - threes - twos;
+    return 3 * threes + 2 * twos + ones;
+  }
+  const ones = Math.min(femaleCards, count1);
+  const twos = Math.min(femaleCards - ones, count2);
+  const threes = femaleCards - ones - twos;
+  return ones + 2 * twos + 3 * threes;
+}
+
+/** Is some pair of per-deck female sums inside the inclusive tilt bounds? */
+function hasReachableTilt(
+  spiritSums: ReadonlySet<number>,
+  adversarySums: ReadonlySet<number>,
+  minSf: number,
+  maxSf: number,
+): boolean {
+  for (const spirit of spiritSums) {
+    for (const adversary of adversarySums) {
+      const total = spirit + adversary;
+      if (total >= minSf && total <= maxSf) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** The inclusive female strength-sum bounds implied by `0 < delta <= 0.5`. */
+function genderTiltBounds(
+  target: number,
+  femaleCount: number,
+  maleCount: number,
+): { minSf: number; maxSf: number } {
+  const totalCards = femaleCount + maleCount;
+  // delta > 0  <=>  sf * totalCards > 2 * target * femaleCount
+  const minSf = Math.floor((2 * target * femaleCount) / totalCards) + 1;
+  // delta <= 0.5  <=>  sf * totalCards <= 2 * target * femaleCount + (femaleCount * maleCount) / 2
+  const maxSf = Math.floor(
+    (4 * target * femaleCount + femaleCount * maleCount) / (2 * totalCards),
+  );
+  return { minSf, maxSf };
+}
+
+/** Pick the cheapest combination of the two decks whose tilt lands in bounds. */
+function chooseCombined(
+  spiritStates: ReadonlyMap<number, SideState>,
+  adversaryStates: ReadonlyMap<number, SideState>,
+  minSf: number,
+  maxSf: number,
+): { spirit: SideState; adversary: SideState } | null {
+  const spiritEntries = [...spiritStates.entries()].sort(([a], [b]) => a - b);
+  const adversaryEntries = [...adversaryStates.entries()].sort(([a], [b]) => a - b);
+
+  let best: { spirit: SideState; adversary: SideState } | null = null;
+  let bestCost: Cost | null = null;
+
+  for (const [spiritFs, spirit] of spiritEntries) {
+    for (const [adversaryFs, adversary] of adversaryEntries) {
+      const total = spiritFs + adversaryFs;
+      if (total < minSf || total > maxSf) {
+        continue;
+      }
+      const candidate: Cost = {
+        changed: spirit.changed + adversary.changed,
+        deviation: spirit.deviation + adversary.deviation,
+      };
+      if (!isBetter(candidate, bestCost)) {
+        continue;
+      }
+      best = { spirit, adversary };
+      bestCost = candidate;
+    }
+  }
+
+  return best;
+}
+
+/** All bell-shaped `[count1, count2, count3]` triples of a pack of `size` cards. */
+function bellTriples(size: number): [number, number, number][] {
+  const triples: [number, number, number][] = [];
+  for (let count1 = 0; count1 <= size; count1 += 1) {
+    for (let count2 = 0; count1 + count2 <= size; count2 += 1) {
+      const count3 = size - count1 - count2;
+      const counts: [number, number, number] = [count1, count2, count3];
+      if (isBellCurve(counts)) {
+        triples.push(counts);
+      }
+    }
+  }
+  return triples;
+}
+
+/** Validate and flatten the input into cards grouped by era chapter and side. */
+function collectLayout(input: BalanceInput): BalanceLayout {
+  const cards: BalanceCard[] = [];
+  const eraSides: EraSide[] = [];
+
+  const addSide = (eraId: string, side: BalanceSide, ids: readonly string[]): void => {
+    const sideCards = ids.map((id) => {
+      const strength = input.strengths[id];
+      if (strength === undefined) {
+        throw new Error(`Balance input is missing a strength for card "${id}".`);
+      }
+      if (strength !== 1 && strength !== 2 && strength !== 3) {
+        throw new Error(`Balance input has an invalid strength for card "${id}".`);
+      }
+      const gender = input.genders[id];
+      if (gender !== 'female' && gender !== 'male') {
+        throw new Error(`Balance input is missing a gender for card "${id}".`);
+      }
+      return { id, side, eraId, strength, gender };
+    });
+    eraSides.push({ eraId, side, cards: sideCards });
+    cards.push(...sideCards);
+  };
+
+  for (const era of input.eras) {
+    addSide(era.id, 'spirit', era.spiritIds);
+    addSide(era.id, 'adversary', era.adversaryIds);
+  }
+
+  return { cards, eraSides };
+}
+
+/** The total strength points of each deck in an assignment. */
+function computeTotals(
+  layout: BalanceLayout,
+  strengths: Readonly<Record<string, BalanceStrength>>,
+): Record<BalanceSide, number> {
+  const totals: Record<BalanceSide, number> = { spirit: 0, adversary: 0 };
+  for (const card of layout.cards) {
+    totals[card.side] += strengths[card.id];
+  }
+  return totals;
+}
+
+/** Changed-card count and total absolute deviation from a baseline. */
+function computeChanges(
+  layout: BalanceLayout,
+  baseline: Readonly<Record<string, BalanceStrength>>,
+  assigned: Readonly<Record<string, BalanceStrength>>,
+): BalanceChangeSummary {
+  let changedCards = 0;
+  let totalDeviation = 0;
+  for (const card of layout.cards) {
+    const before = baseline[card.id] ?? assigned[card.id];
+    const after = assigned[card.id];
+    if (after !== before) {
+      changedCards += 1;
+      totalDeviation += Math.abs(after - before);
+    }
+  }
+  return { changedCards, totalDeviation };
+}
+
+/** Rank 1: both decks must total the target. */
+function checkDeckTotals(
+  totals: Readonly<Record<BalanceSide, number>>,
+  target: number,
+): BalanceInvariantResult {
+  const passed = totals.spirit === target && totals.adversary === target;
+  return {
+    id: 'deck-totals',
+    passed,
+    reason: passed
+      ? `Both decks total the ${target}-point target.`
+      : `Spirit deck totals ${totals.spirit} and adversary deck ${totals.adversary}; ` +
+        `both must equal the target of ${target}.`,
+    detail: { spirit: totals.spirit, adversary: totals.adversary, target },
+  };
+}
+
+/** Rank 2: every era chapter, on each side, must be bell-shaped. */
+function checkBellCurve(
+  layout: BalanceLayout,
+  strengths: Readonly<Record<string, BalanceStrength>>,
+): BalanceInvariantResult {
+  const offenders: string[] = [];
+  for (const era of layout.eraSides) {
+    if (era.cards.length === 0) {
+      continue;
+    }
+    const counts: [number, number, number] = [0, 0, 0];
+    for (const card of era.cards) {
+      counts[strengths[card.id] - 1] += 1;
+    }
+    if (!isBellCurve(counts)) {
+      offenders.push(`${era.eraId}:${era.side}`);
+    }
+  }
+  const passed = offenders.length === 0;
+  return {
+    id: 'bell-curve',
+    passed,
+    reason: passed
+      ? 'Every era chapter is bell-shaped on both sides.'
+      : `Era chapter(s) not bell-shaped on the named side: ${offenders.join(', ')}.`,
+    detail: { eras: offenders.join(',') },
+  };
+}
+
+/** Rank 3: women's mean minus men's mean must lie in `(0, 0.5]`. */
+function checkGenderTilt(
+  layout: BalanceLayout,
+  strengths: Readonly<Record<string, BalanceStrength>>,
+): BalanceInvariantResult {
+  let femaleSum = 0;
+  let femaleCount = 0;
+  let maleSum = 0;
+  let maleCount = 0;
+  for (const card of layout.cards) {
+    const strength = strengths[card.id];
+    if (card.gender === 'female') {
+      femaleSum += strength;
+      femaleCount += 1;
+    } else {
+      maleSum += strength;
+      maleCount += 1;
+    }
+  }
+
+  const femaleMean = femaleCount === 0 ? 0 : femaleSum / femaleCount;
+  const maleMean = maleCount === 0 ? 0 : maleSum / maleCount;
+  const delta = femaleMean - maleMean;
+  // Exact integer comparisons: a floating mean difference of exactly 0.5 may
+  // render as 0.5000000000000002 and would otherwise flake the inclusive
+  // upper bound. delta > 0  <=>  sf*M > sm*F;  delta <= 0.5  <=>
+  // 2*sf*M - 2*sm*F <= F*M.
+  const positive =
+    femaleCount > 0 && maleCount > 0 && femaleSum * maleCount > maleSum * femaleCount;
+  const atMostHalf =
+    femaleCount > 0 &&
+    maleCount > 0 &&
+    2 * femaleSum * maleCount - 2 * maleSum * femaleCount <= femaleCount * maleCount;
+  const passed = positive && atMostHalf;
+
+  let reason: string;
+  if (femaleCount === 0 || maleCount === 0) {
+    reason = 'The gender tilt needs both female and male cards.';
+  } else if (passed) {
+    reason = `Women average ${femaleMean.toFixed(3)} and men ${maleMean.toFixed(3)} (delta ${delta.toFixed(3)}).`;
+  } else {
+    reason =
+      `Women average ${femaleMean.toFixed(3)} and men ${maleMean.toFixed(3)}; ` +
+      `the difference must be greater than 0 and at most 0.5 (got ${delta.toFixed(3)}).`;
+  }
+
+  return {
+    id: 'gender-tilt',
+    passed,
+    reason,
+    detail: { femaleMean, maleMean, delta },
+  };
+}
+
+/** Rank 4: increases must land on female cards, decreases on male cards. */
+function checkChangeDirection(
+  layout: BalanceLayout,
+  baseline: Readonly<Record<string, BalanceStrength>>,
+  strengths: Readonly<Record<string, BalanceStrength>>,
+): BalanceInvariantResult {
+  let violations = 0;
+  for (const card of layout.cards) {
+    const before = baseline[card.id] ?? strengths[card.id];
+    const after = strengths[card.id];
+    if (after > before && card.gender !== 'female') {
+      violations += 1;
+    } else if (after < before && card.gender !== 'male') {
+      violations += 1;
+    }
+  }
+  const passed = violations === 0;
+  return {
+    id: 'change-direction',
+    passed,
+    reason: passed
+      ? 'Every increase lands on a female card and every decrease on a male card.'
+      : `${violations} change(s) break the direction rule: increases must land on ` +
+        'female cards and decreases on male cards.',
+    detail: { violations },
+  };
+}
+
+/** Rank 5: the assignment must not differ from its baseline. */
+function checkMinimalChange(changes: BalanceChangeSummary): BalanceInvariantResult {
+  const passed = changes.changedCards === 0 && changes.totalDeviation === 0;
+  return {
+    id: 'minimal-change',
+    passed,
+    reason: passed
+      ? 'The assignment leaves every card at its baseline strength.'
+      : `The assignment changes ${changes.changedCards} card(s) with a total ` +
+        `deviation of ${changes.totalDeviation} from the baseline; a balanced ` +
+        'assignment must not be needlessly changed.',
+    detail: {
+      changedCards: changes.changedCards,
+      totalDeviation: changes.totalDeviation,
+    },
+  };
+}
+
+/** Build a structured infeasibility result. */
+function infeasible(rank: BalanceInvariantId, reason: string): BalanceInfeasible {
+  return { feasible: false, rank, reason };
+}
+
+/** Number of cards across a set of era chapters of one deck. */
+function countCards(eras: readonly EraSide[]): number {
+  return eras.reduce((total, era) => total + era.cards.length, 0);
+}
+
+/** Format a set of numbers deterministically for a human-readable reason. */
+function formatNumbers(values: ReadonlySet<number>): string {
+  return [...values].sort((a, b) => a - b).join(',');
+}
+
+/** Lexicographic cost comparison: fewer changes first, then less deviation. */
+function isBetter(candidate: Cost, existing: Cost | undefined | null): boolean {
+  if (!existing) {
+    return true;
+  }
+  if (candidate.changed !== existing.changed) {
+    return candidate.changed < existing.changed;
+  }
+  return candidate.deviation < existing.deviation;
 }

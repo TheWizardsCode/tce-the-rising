@@ -2,24 +2,10 @@
  * Balance invariants and solver contract (RISE-0MVPZ2Z3N009BUPZ).
  *
  * These tests are the executable contract for the pure balance module
- * `src/TheRisingBalance.ts`; they are written *before* the solver lands and
- * are committed **red by design**.
- *
- * ## Why `it.fails`
- *
- * Every contract case is an `it.fails` (Vitest *expected failure*) with real
- * assertions, following the repository precedent in
- * `tests/the-rising/TheRisingAnimator.test.ts` and
- * `tests/the-rising/the-rising-interaction.browser.test.ts`: the assertions
- * pin the red state, while the branch stays green so the neighbouring solver
- * slice (RISE-0MVPZ31UJ000BC33) can land on a passing tree. Until that slice
- * lands, each case fails for the documented reason —
- * `BalanceNotImplementedError` ("… is not implemented yet") — and the report
- * shows exactly these expected failures rather than a collection error.
- *
- * **Flip the markers when the solver lands:** every `it.fails` becomes a plain
- * `it`. Once a contract case genuinely passes, `it.fails` fails the suite, so
- * the flip cannot be forgotten.
+ * `src/TheRisingBalance.ts`. They were written red by the test-first slice
+ * (RISE-0MVPZ2Z3N009BUPZ) and are now plain, green assertions: the solver
+ * slice (RISE-0MVPZ31UJ000BC33) flipped every `it.fails` marker to `it` when
+ * the implementation landed.
  *
  * ## Fixtures only — no shipped-data assertions
  *
@@ -260,12 +246,12 @@ const ALL_MALE: readonly EraShape[] = [
 ];
 
 describe('TheRisingBalance — bell-curve predicate', () => {
-  it.fails('accepts the n = 9 shapes (2, 4, 3) and (1, 6, 2)', () => {
+  it('accepts the n = 9 shapes (2, 4, 3) and (1, 6, 2)', () => {
     expect(isBellCurve([2, 4, 3])).toBe(true);
     expect(isBellCurve([1, 6, 2])).toBe(true);
   });
 
-  it.fails('rejects the n = 9 shapes (0, 3, 6) and the flat (3, 3, 3)', () => {
+  it('rejects the n = 9 shapes (0, 3, 6) and the flat (3, 3, 3)', () => {
     // (0, 3, 6) fails the "mid strength reaches the top count" clause.
     expect(isBellCurve([0, 3, 6])).toBe(false);
     // (3, 3, 3) satisfies the three numeric clauses but is flat, not a bell:
@@ -273,29 +259,29 @@ describe('TheRisingBalance — bell-curve predicate', () => {
     expect(isBellCurve([3, 3, 3])).toBe(false);
   });
 
-  it.fails('rejects a shape that fails the "mid strength reaches the bottom count" clause', () => {
+  it('rejects a shape that fails the "mid strength reaches the bottom count" clause', () => {
     expect(isBellCurve([4, 3, 2])).toBe(false);
   });
 
-  it.fails('rejects a shape that fails the "extreme counts within one card" clause', () => {
+  it('rejects a shape that fails the "extreme counts within one card" clause', () => {
     // The mid strength is the strict mode, but 3 + 0 ones/threes is lopsided.
     expect(isBellCurve([3, 4, 0])).toBe(false);
   });
 
-  it.fails('holds for a small era (n = 3)', () => {
+  it('holds for a small era (n = 3)', () => {
     expect(isBellCurve([0, 2, 1])).toBe(true);
     expect(isBellCurve([1, 2, 0])).toBe(true);
     expect(isBellCurve([1, 1, 1])).toBe(false);
     expect(isBellCurve([3, 0, 0])).toBe(false);
   });
 
-  it.fails('is total for degenerate packs: an empty pack is not a bell', () => {
+  it('is total for degenerate packs: an empty pack is not a bell', () => {
     expect(isBellCurve([0, 0, 0])).toBe(false);
   });
 });
 
 describe('TheRisingBalance — (a) deck totals', () => {
-  it.fails('passes when both decks total the 136-point default target', () => {
+  it('passes when both decks total the 136-point default target', () => {
     const report = checkBalance(flatTarget());
     const check = findCheck(report, 'deck-totals');
     expect(check.passed).toBe(true);
@@ -303,7 +289,7 @@ describe('TheRisingBalance — (a) deck totals', () => {
     expect(report.totals.adversary).toBe(136);
   });
 
-  it.fails('fails when the two decks differ, naming the totals and the target', () => {
+  it('fails when the two decks differ, naming the totals and the target', () => {
     // Spirit side 136 points, adversary side 135 points.
     const input = buildInput(
       [{ id: 'one-sided', spirits: [0, 68, 0], adversaries: [1, 67, 0] }],
@@ -317,7 +303,7 @@ describe('TheRisingBalance — (a) deck totals', () => {
     expect(check.detail.target).toBe(DEFAULT_TARGET_TOTAL);
   });
 
-  it.fails('pins the default target at 136 per deck (Q4 option b) rather than equality alone', () => {
+  it('pins the default target at 136 per deck (Q4 option b) rather than equality alone', () => {
     // Equal 135/135 totals must still fail at the default target …
     const atDefault = findCheck(checkBalance(flatBelowTarget()), 'deck-totals');
     expect(atDefault.passed).toBe(false);
@@ -328,7 +314,7 @@ describe('TheRisingBalance — (a) deck totals', () => {
     expect(explicit.passed).toBe(true);
   });
 
-  it.fails('reports the five ranked invariants in priority order', () => {
+  it('reports the five ranked invariants in priority order', () => {
     expect(DEFAULT_TARGET_TOTAL).toBe(136);
     expect(checkBalance(balancedNine()).checks.map((entry) => entry.id)).toEqual([
       'deck-totals',
@@ -341,7 +327,7 @@ describe('TheRisingBalance — (a) deck totals', () => {
 });
 
 describe('TheRisingBalance — (b) per-era, per-side bell curve', () => {
-  it.fails('passes when every era chapter is bell-shaped on both sides', () => {
+  it('passes when every era chapter is bell-shaped on both sides', () => {
     expect(findCheck(checkBalance(balancedNine()), 'bell-curve').passed).toBe(true);
 
     const twoEra = buildInput(TWO_ERA_SHAPES, {
@@ -351,7 +337,7 @@ describe('TheRisingBalance — (b) per-era, per-side bell curve', () => {
     expect(findCheck(checkBalance(twoEra), 'bell-curve').passed).toBe(true);
   });
 
-  it.fails('fails when one era is not bell-shaped on one side, naming era and side', () => {
+  it('fails when one era is not bell-shaped on one side, naming era and side', () => {
     // The spirit side of "nine" becomes (0, 3, 6): the top count towers.
     const input = buildInput(
       [{ id: 'nine', spirits: [0, 3, 6], adversaries: [2, 4, 3] }],
@@ -363,7 +349,7 @@ describe('TheRisingBalance — (b) per-era, per-side bell curve', () => {
     expect(check.reason).toContain('spirit');
   });
 
-  it.fails('checks each side separately: a valid spirit curve cannot mask a broken adversary curve', () => {
+  it('checks each side separately: a valid spirit curve cannot mask a broken adversary curve', () => {
     const input = buildInput(
       [{ id: 'nine', spirits: [1, 6, 2], adversaries: [3, 3, 3] }],
       { female: { two: 6 } },
@@ -376,7 +362,7 @@ describe('TheRisingBalance — (b) per-era, per-side bell curve', () => {
 });
 
 describe('TheRisingBalance — (c) gender tilt', () => {
-  it.fails('passes when women average between 0 and 0.5 points above men (boundary inclusive)', () => {
+  it('passes when women average between 0 and 0.5 points above men (boundary inclusive)', () => {
     const atBound = buildInput(TWO_ERA_SHAPES, {
       targetTotal: TWO_ERA_TARGET,
       female: TWO_ERA_FEMALE_AT_BOUND,
@@ -386,7 +372,7 @@ describe('TheRisingBalance — (c) gender tilt', () => {
     expect(check.detail.delta).toBeCloseTo(0.5, 10);
   });
 
-  it.fails('fails when the means are equal', () => {
+  it('fails when the means are equal', () => {
     const equalMeans = buildInput(TWO_ERA_SHAPES, {
       targetTotal: TWO_ERA_TARGET,
       female: { one: 3, two: 5, three: 4 },
@@ -396,7 +382,7 @@ describe('TheRisingBalance — (c) gender tilt', () => {
     expect(check.detail.delta).toBeCloseTo(0, 10);
   });
 
-  it.fails('fails when women average more than half a point above men', () => {
+  it('fails when women average more than half a point above men', () => {
     const tooTilted = buildInput(TWO_ERA_SHAPES, {
       targetTotal: TWO_ERA_TARGET,
       female: { one: 1, two: 5, three: 6 },
@@ -406,7 +392,7 @@ describe('TheRisingBalance — (c) gender tilt', () => {
     expect(Number(check.detail.delta)).toBeGreaterThan(0.5);
   });
 
-  it.fails('fails when women average below men', () => {
+  it('fails when women average below men', () => {
     const reversed = buildInput(TWO_ERA_SHAPES, {
       targetTotal: TWO_ERA_TARGET,
       female: { one: 4, two: 8, three: 0 },
@@ -418,7 +404,7 @@ describe('TheRisingBalance — (c) gender tilt', () => {
 });
 
 describe('TheRisingBalance — (d) change direction', () => {
-  it.fails('passes when increases land on female cards and decreases on male cards', () => {
+  it('passes when increases land on female cards and decreases on male cards', () => {
     const balanced = balancedNine();
     // A female 2 -> 3 (increase) and a male 3 -> 2 (decrease).
     const input = withBaseline(
@@ -428,7 +414,7 @@ describe('TheRisingBalance — (d) change direction', () => {
     expect(findCheck(checkBalance(input), 'change-direction').passed).toBe(true);
   });
 
-  it.fails('fails when an increase lands on a male card', () => {
+  it('fails when an increase lands on a male card', () => {
     const balanced = balancedNine();
     // "nine/spirit/0" is male at strength 1; raising it to 2 is a male increase.
     const input = withBaseline(withStrength(balanced, 'nine/spirit/0', 2), balanced.strengths);
@@ -437,7 +423,7 @@ describe('TheRisingBalance — (d) change direction', () => {
     expect(check.reason.length).toBeGreaterThan(0);
   });
 
-  it.fails('fails when a decrease lands on a female card', () => {
+  it('fails when a decrease lands on a female card', () => {
     const balanced = balancedNine();
     // "nine/spirit/1" is female at strength 2; lowering it to 1 is a female decrease.
     const input = withBaseline(withStrength(balanced, 'nine/spirit/1', 1), balanced.strengths);
@@ -446,20 +432,20 @@ describe('TheRisingBalance — (d) change direction', () => {
     expect(check.reason.length).toBeGreaterThan(0);
   });
 
-  it.fails('passes vacuously when there is no baseline to move away from', () => {
+  it('passes vacuously when there is no baseline to move away from', () => {
     expect(findCheck(checkBalance(balancedNine()), 'change-direction').passed).toBe(true);
   });
 });
 
 describe('TheRisingBalance — (e) minimal change', () => {
-  it.fails('reports zero changes for an already-balanced assignment', () => {
+  it('reports zero changes for an already-balanced assignment', () => {
     const report = checkBalance(balancedNine());
     expect(report.changes.changedCards).toBe(0);
     expect(report.changes.totalDeviation).toBe(0);
     expect(report.ok).toBe(true);
   });
 
-  it.fails('fails when a fully balanced assignment was needlessly changed from its baseline', () => {
+  it('fails when a fully balanced assignment was needlessly changed from its baseline', () => {
     const balanced = balancedNine();
     // The assignment satisfies (a)-(d) unchanged, but the baseline differed,
     // so one card was moved without need.
@@ -475,14 +461,14 @@ describe('TheRisingBalance — (e) minimal change', () => {
 });
 
 describe('TheRisingBalance — solver: determinism, idempotence and bounds', () => {
-  it.fails('is deterministic: identical input yields byte-identical output', () => {
+  it('is deterministic: identical input yields byte-identical output', () => {
     const input = shippedScaleBaseline();
     const first = solveBalance(input);
     const second = solveBalance(shippedScaleBaseline());
     expect(JSON.stringify(first)).toBe(JSON.stringify(second));
   });
 
-  it.fails('is idempotent: solving an already-balanced deck changes nothing', () => {
+  it('is idempotent: solving an already-balanced deck changes nothing', () => {
     const balanced = balancedNine();
     const result = solveBalance(balanced);
     if (!result.feasible) {
@@ -494,7 +480,7 @@ describe('TheRisingBalance — solver: determinism, idempotence and bounds', () 
     expect(result.report.ok).toBe(true);
   });
 
-  it.fails('never emits a strength outside the content bounds (integers 1-3)', () => {
+  it('never emits a strength outside the content bounds (integers 1-3)', () => {
     const input = shippedScaleBaseline();
     const result = solveBalance(input);
     if (!result.feasible) {
@@ -512,10 +498,18 @@ describe('TheRisingBalance — solver: determinism, idempotence and bounds', () 
       }
     }
   });
+
+  it('solves the shipped-scale deck in under two seconds', () => {
+    const input = shippedScaleBaseline();
+    const started = Date.now();
+    const result = solveBalance(input);
+    expect(result.feasible).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
 });
 
 describe('TheRisingBalance — solver: reachable targets', () => {
-  it.fails('uses the 136-point default to lift an odd 271-point combined deck to 272 (136/136)', () => {
+  it('uses the 136-point default to lift an odd 271-point combined deck to 272 (136/136)', () => {
     const input = shippedScaleBaseline();
     // Baseline sanity: synthetic deck totals 136 + 135 = 271 (odd), so the
     // target cannot be met without changing the adversary deck.
@@ -532,7 +526,7 @@ describe('TheRisingBalance — solver: reachable targets', () => {
     expect(result.changes.totalDeviation).toBeGreaterThanOrEqual(1);
   });
 
-  it.fails('solves a single-era deck at the reachable target with the fewest changes', () => {
+  it('solves a single-era deck at the reachable target with the fewest changes', () => {
     const input = buildInput(SINGLE_ERA_UNBALANCED, {
       targetTotal: SINGLE_ERA_UNBALANCED_TARGET,
       female: NINE_FEMALE,
@@ -553,7 +547,7 @@ describe('TheRisingBalance — solver: reachable targets', () => {
 });
 
 describe('TheRisingBalance — solver: structured infeasibility', () => {
-  it.fails('reports an unreachable target at the deck-totals rank, never an assignment', () => {
+  it('reports an unreachable target at the deck-totals rank, never an assignment', () => {
     const input = buildInput(UNREACHABLE_TARGET, { targetTotal: 10, female: { one: 1 } });
     const result = solveBalance(input);
     expect(result.feasible).toBe(false);
@@ -566,7 +560,7 @@ describe('TheRisingBalance — solver: structured infeasibility', () => {
     expect('strengths' in result).toBe(false);
   });
 
-  it.fails('reports the first unsatisfiable rank, not always the top one', () => {
+  it('reports the first unsatisfiable rank, not always the top one', () => {
     // Totals and bell curves are satisfiable (12 points per side, (1, 4, 1)),
     // but with no female cards the tilt can never exceed zero.
     const input = buildInput(ALL_MALE, { targetTotal: 12, female: {} });
