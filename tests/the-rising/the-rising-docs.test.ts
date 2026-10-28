@@ -27,6 +27,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES } from '../../src/TheRisingContent';
 import {
+  DEFAULT_PROGRESSION_MECHANIC,
+  PROGRESSION_MECHANIC_ENV_VAR,
+  PROGRESSION_MECHANICS,
+} from '../../src/TheRisingProgression';
+import {
   describeOrderingViolations,
   figureToBoardCard,
   findOrderingViolations,
@@ -560,5 +565,93 @@ describe('ordering rejection copy names the constraining card from either side',
     const message = describeOrderingViolations(violations, 'A SAMPLE SPIRIT', 1440, 3);
     expect(message).toContain(`slot 4 died ${adversary.dateRange.to}`);
     expect(message).toContain("earlier than A SAMPLE SPIRIT's 1440");
+  });
+});
+
+/**
+ * The README progression-mechanic copy (RISE-0MVLFZZDM006YXPI AC8).
+ *
+ * Three progression mechanics ship behind one build-time switch, and the
+ * switch's default is the immediate conveyor loop. The README is the maintained
+ * rules reference outside the game, so its core-loop and victory/defeat
+ * sections must describe the mechanic a build actually plays — not only the
+ * incumbent `latestDeath` cadence — and must name every mechanic the flag
+ * accepts, the default, and the end condition each mechanic uses.
+ *
+ * Drift is pinned against the shipped constants ({@link PROGRESSION_MECHANICS},
+ * {@link DEFAULT_PROGRESSION_MECHANIC}, {@link PROGRESSION_MECHANIC_ENV_VAR}), so
+ * adding, renaming or re-defaulting a mechanic fails here until the README copy
+ * and the in-game help are updated with it.
+ */
+describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
+  it('names every shipped mechanic and the build-time switch in the core loop', () => {
+    const coreLoop = section('Core loop');
+
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(coreLoop).toContain(mechanic.toLowerCase());
+    }
+    expect(coreLoop).toContain(PROGRESSION_MECHANIC_ENV_VAR.toLowerCase());
+    // The default the resolver falls back to must be named as the default.
+    expect(coreLoop).toMatch(
+      new RegExp(`${DEFAULT_PROGRESSION_MECHANIC.toLowerCase()}[^.]*default|default[^.]*${DEFAULT_PROGRESSION_MECHANIC.toLowerCase()}`),
+    );
+    // The ordered steps that follow are the incumbent cadence, so the copy has
+    // to say so instead of presenting them as the only loop.
+    expect(coreLoop).toMatch(/latestdeath`? cadence|steps below[^.]*latestdeath/);
+  });
+
+  it('describes the immediate cadence of the conveyor mechanics', () => {
+    const mechanics = section('Progression mechanics');
+
+    // No end-of-round beat: a contested slot resolves as it is formed.
+    expect(mechanics).toMatch(/no grace turn/);
+    expect(mechanics).toMatch(/immediate/);
+    // Slot 0 scores both cards, clears both, shifts the timeline and cascades.
+    expect(mechanics).toMatch(/slot 0[^.]*both/);
+    expect(mechanics).toMatch(/shifts? [^.]*one slot/);
+    expect(mechanics).toMatch(/cascad/);
+    // The disposal mechanic's differentiating rule is stated too.
+    expect(mechanics).toMatch(/discard pile/);
+    expect(mechanics).toMatch(/bottom of its owner's draw deck/);
+    // The clock is explicitly bypassed rather than left ambiguous.
+    expect(mechanics).toMatch(/clock/);
+    expect(mechanics).toMatch(/bypass|no clock/);
+  });
+
+  it('states each mechanic’s end condition in victory and defeat', () => {
+    const victory = section('Victory and defeat');
+
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(victory).toContain(mechanic.toLowerCase());
+    }
+    // latestDeath keeps the clock end; the immediate mechanics end on the last
+    // slot while the opponent is capped and has no legal placement.
+    expect(victory).toMatch(/1916/);
+    expect(victory).toMatch(/last \(rightmost\) slot|last slot/);
+    expect(victory).toMatch(/cap/);
+    expect(victory).toMatch(/no legal placement/);
+    // The deck need not be empty: that distinction is what makes the condition
+    // playable, so the copy has to state it.
+    expect(victory).toMatch(/deck need not be empty/);
+    // The unchanged outcome rule still holds on every path.
+    expect(victory).toMatch(/tie is a\s+player win/);
+  });
+
+  it('agrees with the in-game help on the mechanics and the end condition', () => {
+    const helpMechanics = helpSection('Progression Mechanics');
+    const helpWinning = helpSection('Win / Loss Conditions');
+    const coreLoop = section('Core loop');
+    const victory = section('Victory and defeat');
+
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(helpMechanics).toContain(mechanic.toLowerCase());
+      expect(coreLoop).toContain(mechanic.toLowerCase());
+      expect(helpWinning).toContain(mechanic.toLowerCase());
+      expect(victory).toContain(mechanic.toLowerCase());
+    }
+    // One end condition, one wording: both surfaces describe the occupying
+    // side holding the last slot against a capped opponent with no legal play.
+    expect(helpWinning).toMatch(/occupies the last/);
+    expect(victory).toMatch(/occupies the last/);
   });
 });

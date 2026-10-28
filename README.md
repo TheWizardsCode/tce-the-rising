@@ -70,6 +70,16 @@ constants that balance tooling can override without touching policy code.
 
 ### Core loop
 
+The ordered steps below are the **`latestDeath`** cadence. Three progression
+mechanics ship in the same game and the **build** selects one of them —
+`latestDeath`, `progressiveFaceOff` (the **default**) and `instantFaceOff` — with
+the `VITE_RISING_PROGRESSION_MECHANIC` build variable, so two players of the
+same build always play the same loop and there is no in-game switch and no saved
+preference (see
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). The two
+immediate mechanics replace steps 5–7, and the
+[Progression mechanics](#progression-mechanics) section below states their rules.
+
 Each turn is a single decision — **draw**, **play** or **discard**:
 
 1. **Draw** — click the **draw deck** to draw the front card into your hand for
@@ -137,6 +147,45 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    the Rising. Every board card whose death date is before the clock is swept
    away. The next board then begins with the remaining cards and the hands kept
    as they are.
+
+### Progression mechanics
+
+The progression mechanic is chosen when the game is built, so it is identical
+for every player of a build. The rules layer stays pure and deterministic under
+all three, which is what makes seeded matches and balance sweeps reproducible.
+
+**`latestDeath`** — the death-date clock loop described in the
+[core loop](#core-loop): a round ends only when one side fills all five of its
+slots (the opponent then takes one placement-only grace turn), every contested
+slot resolves at the end of the round, the Rising clock then advances towards
+the latest winning card's death date by at most 300 years and never backwards,
+clamped at 1916, and every board card dated before the clock is swept away. The
+match ends when the clock reaches 1916 or a draw deck runs out.
+
+**`progressiveFaceOff`** (the default) — the immediate conveyor loop: there is
+**no grace turn, no end-of-board resolution and no clock**. A slot contested by a
+placement resolves the moment it is formed — the higher total strength wins (a
+tie is a player win), the loser's card is removed, and the winner's side scores
+the loser's strength at one victory point per point of strength. When slot 0
+resolves, the winner additionally scores **its own card's** strength (victory
+points for both cards), both slot-0 cards are removed, and every remaining card
+shifts one slot towards the present (slot *n* moves to slot *n*−1 and slot 4
+empties); if the shift contests slot 0 again it resolves again, cascading until
+slot 0 is uncontested or empty. The death-date clock is bypassed on this path,
+so the clock HUD does not drive victory.
+
+**`instantFaceOff`** — the immediate loop with disposal: a contested slot
+resolves on placement with exactly the same arithmetic as `progressiveFaceOff`
+(including the slot-0 both-card score, the left shift and the cascade), but every
+resolved card then leaves the board — the losing card goes face-up to its
+owner's discard pile (never reshuffled) and the winning card is appended to the
+bottom of its owner's draw deck, so a resolved slot outside slot 0 is left empty
+and a winner can be drawn and replayed later. Under `instantFaceOff` the
+adversary may also deliberately lose a face-off when removing your card is worth
+more than the card it gives up (its strategic-sacrifice objective).
+
+The in-game **Help → Progression Mechanics** page states the same rules with the
+live constants of the build.
 
 ### Who may contest a slot
 
@@ -211,14 +260,24 @@ weak allies and a single strong one lend the same support.
 
 ### Victory and defeat
 
-The session ends when the **Rising clock** reaches **1916** after a board
-resolves, or sooner when either draw deck runs out (there is no re-shuffle).
+How the match ends depends on the progression mechanic the build plays (see
+[Progression mechanics](#progression-mechanics)):
+
+- **`latestDeath`** — the session ends when the **Rising clock** reaches **1916**
+  after a board resolves, or sooner when either draw deck runs out (there is no
+  re-shuffle).
+- **`progressiveFaceOff`** and **`instantFaceOff`** — the clock is bypassed, so
+  the session ends when one side **occupies the last (rightmost) slot** while the
+  opposing side's hand is at its **cap of five with no legal placement**; the
+  deck need not be empty. A side that can neither draw nor play ends the match
+  the same way under `latestDeath`.
+
 Victory points come from **won slots**: a won face-off scores the loser's
 strength (1–3 — the support bonus never scores VP), and an unopposed card that
 auto-wins its slot scores its **own** strength (1–3). A tie in a slot awards
 nothing, and neither side scores merely for playing a card. The side with the most victory points wins; a **tie is a
-player win**. Both totals render in the HUD, and the HUD also shows the current
-clock year. The confirmed match outcome is
+player win**, on every mechanic. Both totals render in the HUD, and the HUD also
+shows the current clock year. The confirmed match outcome is
 the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and
 Insight-target solitaire helpers, the Memory/Insight economy and the
 conversation mechanic have all been removed.
@@ -229,7 +288,9 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 
 ### End-of-match dialog
 
-When the match ends — the clock reaching 1916 after a board resolves, or either
+When the match ends — the clock reaching 1916 after a board resolves under
+`latestDeath`, one side holding the last slot while the opponent is capped with
+no legal placement under `progressiveFaceOff`/`instantFaceOff`, or either
 draw deck running out (including the "the adversary could neither draw nor
 play" dead end) — the result is presented in a **dialog centred on the game
 viewport**. The dialog appears only after the final beat of the gated
