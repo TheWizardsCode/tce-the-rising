@@ -30,6 +30,12 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
 - [`confirmed-clock-cadence.md`](./confirmed-clock-cadence.md) /
   [`confirmed-clock-cadence.json`](./confirmed-clock-cadence.json) — the
   headline cadence report at the decision's base commit.
+- [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md) —
+  the accepted decision (2026-10-26, RISE-0MVP7W0ZZ000PM3I): **accept and
+  re-baseline** after the shared-timeline ordering rule. The accepted
+  post-rule figures now **supersede `ff55ab4` as the reference baseline**;
+  `ff55ab4` survives only as attribution history, and the open coexistence
+  drift stays with RISE-0MVMX5GFK000AFFQ.
 
 ## Dead ends
 
@@ -51,7 +57,9 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
 - [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md)
   — the shared-timeline rule's 1,000-seed cadence drift (RISE-0MVO0UT10002J78S):
   the committed-baseline comparison, the like-for-like attribution against the
-  parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I).
+  parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I),
+  whose accept-and-re-baseline outcome is recorded in
+  [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md).
 
 Both directories hold a generated Markdown report and its machine-readable
 JSON twin (`confirmed-clock-cadence.md` / `.json`).
