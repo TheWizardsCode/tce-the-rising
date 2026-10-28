@@ -38,7 +38,7 @@ import {
 } from '../../src/TheRisingState';
 import { ROSTER } from '../../src/TheRisingContent';
 import type { SlotFaceOff } from '../../src/TheRisingRules';
-import { resolveBoardFaceOffs, resolveFillTriggeredBoard, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { applyPlay, resolveBoardFaceOffs, resolveFillTriggeredBoard, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS, advanceClockToLatestWinning } from '../../src/TheRisingClock';
 import {
   RISING_ATTACK_BEAT_DURATION,
@@ -65,7 +65,8 @@ import {
   risingEndStateCopy,
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
-import { GAME_H, GAME_W } from '@ui/constants';
+import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, ILLEGAL_MOVE_TOAST_Y } from '@ui/constants';
+import { dismissIllegalMoveToast } from '@ui';
 
 import {
   resetProgressionMechanicOverride,
@@ -3660,5 +3661,369 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(node).toBeTruthy();
     expect(node!.style.display).toBe('none');
     face.emit('pointerout');
+  });
+});
+
+// ── Rising rejection reason toast (RISE-0MVPXGKNR001EN3Y, AC1–AC6) ──
+//
+// Acceptance tests for the explanation every rejected Rising placement owes the
+// player. The engine half (CG-0MVPXFHBZ004LGEB, core `dev` 34e0ab6d) renders the
+// transient reason toast and `TheRisingAnimator.rejectPlacement` is the game's
+// single rejection-feedback choke point; these specs pin what the game side must
+// do with it:
+//
+//   - AC1 — the toast text equals `LegalityResult.reason` for an out-of-order
+//     placement (naming the blocking slot and year) and for a non-contemporary
+//     contest (naming the impossible pair), and no toast appears on a legal
+//     placement;
+//   - AC2 — every rejection path (hand-card click → slot click, board-slot click
+//     with a selected card, drag-and-drop onto a slot / the drag-drop
+//     `onIllegal` hook) routes its reason through `rejectPlacement`;
+//   - AC4 — the toast appears, auto-dismisses after its dwell, is replaced
+//     (never stacked) on a repeat rejection, and can be dismissed early;
+//   - AC6 — under reduced motion the toast still appears, unobscured, holds for
+//     its full dwell with no slide or fade, and the shake stays suppressed.
+//
+// The behaviour itself is supplied by the wiring child RISE-0MVPXGMQD0001DUI, so
+// the not-yet-wired specs are `it.fails` (Vitest expected failure): the
+// assertions are real and the red state is pinned, while the branch stays green
+// for the neighbouring child. Each flips to a plain `it` as soon as the wiring
+// forwards the reason — a passing `it.fails` fails the suite, so the flip cannot
+// be forgotten.
+
+describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => {
+  /** Wall-clock ceiling for a toast to appear (a generous multiple of a frame). */
+  const TOAST_APPEAR_LIMIT_MS = 2_000;
+
+  /** Wall-clock ceiling for the toast to auto-dismiss once its dwell has run. */
+  const TOAST_DWELL_LIMIT_MS = ILLEGAL_MOVE_TOAST_DWELL_MS + 4_000;
+
+  const ASENATH = 'asenath-nicholson';
+
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    localStorage.removeItem('tce-ui-reduced-motion');
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
+  async function simulateDrag(
+    scene: TheRisingScene,
+    sx: number,
+    sy: number,
+    dx: number,
+    dy: number,
+  ): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    const at = (type: string, x: number, y: number) =>
+      canvas.dispatchEvent(new MouseEvent(type, {
+        clientX: rect.left + (x / scene.scale.width) * rect.width,
+        clientY: rect.top + (y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+    at('mousedown', sx, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', sx + 6, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    at('mouseup', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  /**
+   * The live reason toasts on the scene, read from the display list at the
+   * shared toast depth — the same surface the player sees, so a wrong depth
+   * (an obscured toast) fails the spec.
+   */
+  function toastsIn(scene: TheRisingScene): Phaser.GameObjects.Text[] {
+    return scene.children.list.filter(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text
+        && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+    );
+  }
+
+  /** The text of each live reason toast (empty when none is shown). */
+  function toastTexts(scene: TheRisingScene): string[] {
+    return toastsIn(scene).map((toast) => toast.text);
+  }
+
+  /**
+   * A board where the player's ruaidri-ua-conchobair (d. 1198) holds slot 1 and
+   * the hand holds aoife-mac-murrough (d. 1188): slots 2–4 are out of order, so
+   * a play into slot 3 is rejected with copy naming slot 1 and the year 1198.
+   */
+  function orderedRejectionState(): RisingState {
+    const base = sessionState({
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryDeck: ['robert-fitzstephen'],
+      adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 1
+        ? { ...slot, player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 } }
+        : slot,
+    );
+    return { ...base, board };
+  }
+
+  /**
+   * A board where the adversary's henry-ii (1133–1189) holds slot 1 and the hand
+   * holds asenath-nicholson (1792–1855): the two could never have been alive at
+   * the same time, so contesting slot 1 is rejected with the coexistence copy
+   * naming both figures.
+   */
+  function coexistenceRejectionState(): RisingState {
+    const base = sessionState({
+      hand: [ASENATH],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryDeck: ['robert-fitzstephen'],
+      adversaryHand: ['strongbow', 'strongbow', 'strongbow', 'strongbow', 'strongbow'],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 1
+        ? { ...slot, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } }
+        : slot,
+    );
+    return { ...base, board };
+  }
+
+  it.fails('AC1/AC2 — a hand-card click then an out-of-order slot click shows the exact rules reason and routes it through rejectPlacement', async () => {
+    const scene = await bootScene();
+    const state = orderedRejectionState();
+    setState(scene, state);
+    const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+
+    // Hand-card click: select the only card.
+    const selected = scene.turnController.handleHandCardClick(0);
+    expect(selected.legal).toBe(true);
+
+    // Board-slot click with a selected card: slot 3 reverses the timeline.
+    const rejected = scene.turnController.handleBoardSlotClick(3);
+    expect(rejected.legal).toBe(false);
+    const reason = rejected.legal ? '' : rejected.reason;
+    expect(reason).toContain('slot 1');
+    expect(reason).toContain('1198');
+
+    // The reason travels through the single rejection-feedback choke point.
+    // The choke point receives the card being rejected and the exact reason
+    // (extra trailing arguments — such as a completion callback — are allowed).
+    const chokePointCall = rejectSpy.mock.calls.at(-1) ?? [];
+    expect(chokePointCall[0]).toBeTruthy();
+    expect(chokePointCall[1]).toBe(reason);
+
+    // …and the toast shows the rules-layer sentence verbatim (AC1).
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+    expect(toastTexts(scene)).toContain(reason);
+    expect(scene.risingState.board[3]?.player).toBeNull();
+  });
+
+  it.fails('AC1/AC2 — a board-slot click with a selected card into a non-contemporary slot shows the coexistence reason', async () => {
+    const scene = await bootScene();
+    const state = coexistenceRejectionState();
+    setState(scene, state);
+    const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+
+    scene.turnController.handleHandCardClick(0);
+    const rejected = scene.turnController.handleBoardSlotClick(1);
+    expect(rejected.legal).toBe(false);
+    const reason = rejected.legal ? '' : rejected.reason;
+    // The copy names the impossible pair (AC1b).
+    expect(reason).toContain('Henry II');
+    expect(reason).toContain('alive at the same time');
+
+    // The choke point receives the card being rejected and the exact reason
+    // (extra trailing arguments — such as a completion callback — are allowed).
+    const chokePointCall = rejectSpy.mock.calls.at(-1) ?? [];
+    expect(chokePointCall[0]).toBeTruthy();
+    expect(chokePointCall[1]).toBe(reason);
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+    expect(scene.risingState.board[1]?.player).toBeNull();
+  });
+
+  it.fails('AC2 — dragging a hand card onto an out-of-order slot rejects through the drag-drop onIllegal hook with a reason toast', async () => {
+    const scene = await bootScene();
+    const state = orderedRejectionState();
+    setState(scene, state);
+    const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+
+    // The reason the zone refusal carries is the rules reason for that play.
+    const expected = applyPlay(state, LATEST, 3);
+    expect(expected.result.legal).toBe(false);
+    const reason = expected.result.legal ? '' : expected.result.reason;
+
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const target = scene.boardRenderer.boardSlots()[3];
+    expect(source).toBeTruthy();
+    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+
+    // The card snaps back and the drag-drop onIllegal hook explains why.
+    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.hand).toContain(LATEST);
+    // The choke point receives the card being rejected and the exact reason
+    // (extra trailing arguments — such as a completion callback — are allowed).
+    const chokePointCall = rejectSpy.mock.calls.at(-1) ?? [];
+    expect(chokePointCall[0]).toBeTruthy();
+    expect(chokePointCall[1]).toBe(reason);
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+  });
+
+  it('AC1 — a legal placement shows no reason toast', async () => {
+    const scene = await bootScene();
+    setState(scene, orderedRejectionState());
+    const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+
+    scene.turnController.handleHandCardClick(0);
+    const accepted = scene.turnController.handleBoardSlotClick(0);
+    expect(accepted.legal).toBe(true);
+    expect(scene.risingState.board[0]?.player?.spiritId).toBe(LATEST);
+
+    // Nothing was rejected, so nothing is explained.
+    expect(rejectSpy).not.toHaveBeenCalled();
+    expect(toastTexts(scene)).toEqual([]);
+  });
+
+  it.fails('AC4 — the toast auto-dismisses after its dwell', async () => {
+    const scene = await bootScene();
+    setState(scene, orderedRejectionState());
+    scene.turnController.handleHandCardClick(0);
+    const rejected = scene.turnController.handleBoardSlotClick(3);
+    const reason = rejected.legal ? '' : rejected.reason;
+
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+    const shownAt = Date.now();
+
+    // Completion-driven wait: the observable outcome is the toast leaving the
+    // display list, not a fixed sleep.
+    expect(
+      await waitForCondition(() => toastsIn(scene).length === 0, TOAST_DWELL_LIMIT_MS),
+    ).toBe(true);
+    expect(Date.now() - shownAt).toBeGreaterThanOrEqual(ILLEGAL_MOVE_TOAST_DWELL_MS - 100);
+  });
+
+  it.fails('AC4 — a repeat rejection replaces the toast instead of stacking a second one', async () => {
+    const scene = await bootScene();
+    setState(scene, orderedRejectionState());
+    scene.turnController.handleHandCardClick(0);
+
+    const first = scene.turnController.handleBoardSlotClick(3);
+    const firstReason = first.legal ? '' : first.reason;
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(firstReason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+
+    // A second rejection inside the dwell window carries different copy.
+    const second = scene.turnController.handleBoardSlotClick(4);
+    const secondReason = second.legal ? '' : second.reason;
+    expect(secondReason).not.toBe(firstReason);
+
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(secondReason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+    // Exactly one toast is live, showing the newest reason — never two.
+    expect(toastTexts(scene)).toEqual([secondReason]);
+  });
+
+  it.fails('AC4 — the toast can be dismissed early through the shared dismiss API', async () => {
+    const scene = await bootScene();
+    setState(scene, orderedRejectionState());
+    scene.turnController.handleHandCardClick(0);
+    const rejected = scene.turnController.handleBoardSlotClick(3);
+    const reason = rejected.legal ? '' : rejected.reason;
+
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+
+    dismissIllegalMoveToast(scene);
+    expect(toastsIn(scene)).toEqual([]);
+  });
+
+  it.fails('AC6 — under reduced motion the toast appears, holds its full dwell with no slide or fade, and the shake is suppressed', async () => {
+    // The in-game preference the animator reads at construction.
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, orderedRejectionState());
+    const animator = scene.turnController.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+
+    scene.turnController.handleHandCardClick(0);
+    // Reduced motion suppresses the shake: the rejection schedules no tween.
+    const addSpy = vi.spyOn(scene.tweens, 'add');
+    const rejected = scene.turnController.handleBoardSlotClick(3);
+    expect(rejected.legal).toBe(false);
+    const reason = rejected.legal ? '' : rejected.reason;
+    expect(addSpy).not.toHaveBeenCalled();
+
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+
+    // Sample the live toast across its whole dwell: it must stay at its anchor,
+    // fully opaque (no slide, no fade) until it auto-dismisses.
+    const samples: Array<{ x: number; y: number; alpha: number }> = [];
+    const shownAt = Date.now();
+    const gone = await waitForCondition(() => {
+      const live = toastsIn(scene);
+      if (live.length === 0) return true;
+      samples.push({ x: live[0].x, y: live[0].y, alpha: live[0].alpha });
+      return false;
+    }, TOAST_DWELL_LIMIT_MS);
+
+    expect(gone).toBe(true);
+    expect(samples.length).toBeGreaterThan(0);
+    for (const sample of samples) {
+      expect(sample.x).toBe(GAME_W / 2);
+      expect(sample.y).toBe(ILLEGAL_MOVE_TOAST_Y);
+      expect(sample.alpha).toBe(1);
+    }
+    // It persisted for the full dwell rather than fading out early.
+    expect(Date.now() - shownAt).toBeGreaterThanOrEqual(ILLEGAL_MOVE_TOAST_DWELL_MS - 100);
   });
 });
