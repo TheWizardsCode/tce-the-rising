@@ -655,14 +655,20 @@ describe('The Rising — a seeded instantFaceOff match includes a deliberate sac
       expect(placement.contested, 'a sacrifice always contests a player card').toBe(true);
       expect(placement.spiritId, 'a sacrifice always removes a player card').not.toBeNull();
       expect(placement.coexisting).toBe(true);
-      expect(placement.ordered).toBe(true);
+      // Under the contested-vs-empty split (RISE-0MVPAAGM3008OJAB) a face-off is
+      // gated by coexistence alone, so a deliberate loss may leave the combined
+      // timeline out of date order: `ordered` is a record of that predicate, not
+      // a legality condition for a contest.
     }
   });
 
   it('pins one seeded match that takes a deliberate loss', () => {
     // `instant-sacrifice-3` plays Ussher (strength 1) into a slot held by
     // Hugh Roe O'Donnell (strength 3): a losing face-off whose sacrifice net
-    // is positive, so the adversary takes it on purpose.
+    // is positive, so the adversary takes it on purpose. The pair could have
+    // met, so the contest is legal on coexistence alone — the split
+    // (RISE-0MVPAAGM3008OJAB) makes the placement legal even though it leaves
+    // the combined timeline out of date order (recorded as `ordered: false`).
     const summary = runHeadlessMatch('instant-sacrifice-3', { mechanic: 'instantFaceOff' });
     const sacrificed = summary.adversaryPlacements.filter((placement) => placement.sacrifice);
     expect(sacrificed).toEqual(
@@ -673,7 +679,6 @@ describe('The Rising — a seeded instantFaceOff match includes a deliberate sac
           slotIndex: 1,
           contested: true,
           coexisting: true,
-          ordered: true,
         }),
       ]),
     );

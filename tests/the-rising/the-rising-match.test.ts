@@ -289,26 +289,31 @@ describe('The Rising — post-retune cadence targets (RISE-0MVKU0XAY0082QO6, AC2
     const averageTurns =
       summaries.reduce((total, summary) => total + summary.turns, 0) / matches;
 
-    // The committed 250-seed batch is `rising-sweep-0` … `rising-sweep-249`,
-    // the same batch `docs/balance/rising-sweep-250/` records. The producer
-    // accepted the post-shared-timeline cadence and asked for these targets to
-    // be re-baselined on it (RISE-0MVP7W0ZZ000PM3I; decision record
-    // `docs/balance/shared-timeline-cadence-decision.md`). Every band below is
-    // anchored to the committed figure in
-    // `docs/balance/rising-sweep-250/confirmed-clock-cadence.json` for the
-    // `latestDeath` batch — the two must not disagree in the committed tree.
+    // The committed 250-seed batch is `rising-sweep-0` … `rising-sweep-249`.
+    // The producer accepted the post-shared-timeline cadence (RISE-0MVP7W0ZZ000PM3I;
+    // decision record `docs/balance/shared-timeline-cadence-decision.md`) and
+    // `docs/balance/rising-sweep-250/` holds that accepted baseline. The
+    // contested-vs-empty split (RISE-0MVPAAGM3008OJAB) makes legal contemporary
+    // face-offs reachable, which moves the cadence; the post-split measurement
+    // of this same batch is committed at
+    // `docs/balance/rising-sweep-250-contested-slot-gate/` and reviewed in
+    // `docs/balance/rising-sweep-1000-contested-slot-gate/cadence-review.md`,
+    // so the bands below are anchored to that report, not to the superseded
+    // pre-split figures.
     //
-    // Committed 250-seed figures (`latestDeath`, re-baseline tree): 21
-    // single-board matches (8.4%); median 3 / mean 3.652 boards; 104 clock-cap
-    // (41.6%) and 146 deck-exhausted (58.4%) ends; 38.29 / 38.56 discards per
-    // side per match; 68.4% player win rate (ties already counted as player
-    // wins); average end clock 1779.36; average match length 147.1 player
-    // turns. The bands are deliberately tight around those figures so a real
-    // regression — a collapsed clock-cap share or doubled discards per side —
-    // fails rather than slipping through a vacuous bound. The residual
-    // coexistence grind is tracked in RISE-0MVMX5GFK000AFFQ.
-    expect(singleBoard, 'single-board matches').toBeGreaterThanOrEqual(12);
-    expect(singleBoard, 'single-board matches').toBeLessThanOrEqual(30);
+    // Post-split 250-seed figures (`latestDeath`): 8 single-board matches
+    // (3.2%); median 3 / mean 3.196 boards; 102 clock-cap (40.8%) and 148
+    // deck-exhausted (59.2%) ends; 37.85 / 37.79 discards per side per match;
+    // 72.0% player win rate (ties already counted as player wins); average end
+    // clock 1739.99; average match length 144.18 player turns. The face-off
+    // availability trades single-board matches (fewer matches die on their
+    // first board) for slightly shorter, more contended matches; the bands are
+    // deliberately tight around the measured figures so a real regression — a
+    // collapsed clock-cap share or doubled discards per side — fails rather
+    // than slipping through a vacuous bound. The residual coexistence grind is
+    // tracked in RISE-0MVMX5GFK000AFFQ.
+    expect(singleBoard, 'single-board matches').toBeGreaterThanOrEqual(4);
+    expect(singleBoard, 'single-board matches').toBeLessThanOrEqual(20);
     expect(cadence.medianBoards, 'median boards').toBeGreaterThanOrEqual(2);
     expect(cadence.medianBoards, 'median boards').toBeLessThanOrEqual(4);
     expect(cadence.averageBoards, 'mean boards (lower bound)').toBeGreaterThanOrEqual(3);
