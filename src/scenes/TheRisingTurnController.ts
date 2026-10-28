@@ -74,7 +74,7 @@ import {
   type SlotFaceOff,
   type SupportBonus,
 } from '../TheRisingRules';
-import { getProgressionMechanic } from '../TheRisingProgression';
+import { getProgressionMechanic, type ProgressionMechanic } from '../TheRisingProgression';
 import {
   advanceClockToLatestWinning,
   isConfirmedGameOver,
@@ -128,6 +128,23 @@ export type RisingUiPhase = 'idle' | 'placing';
 
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
+
+/**
+ * The progression mechanics driven by the immediate face-off cascade
+ * (RISE-0MVPXOD4E009V20N).
+ *
+ * Both flag mechanics resolve a contested slot the moment it forms, bypass the
+ * legacy grace/board-resolution phases and reuse the same end condition. They
+ * differ only in the pure rules disposal policy: `progressiveFaceOff` keeps the
+ * winner on the board, `instantFaceOff` sends every resolved card to its
+ * owner's deck bottom / discard pile. A mechanic outside this set never enters
+ * the cascade — `latestDeath` keeps its legacy fill/grace/resolve/clock/sweep
+ * flow (RISE-0MVM8CS9S004ADDS).
+ */
+const IMMEDIATE_FACE_OFF_MECHANICS: ReadonlySet<ProgressionMechanic> = new Set([
+  'progressiveFaceOff',
+  'instantFaceOff',
+]);
 
 // ── Gated end-of-round timeline beats (F1, RISE-0MVCRFJ34004EHKC) ──────────
 //
@@ -187,8 +204,8 @@ export interface DeferredLoser {
 }
 
 /**
- * The settled outcome of one `progressiveFaceOff` action
- * (RISE-0MVM8CS9S004ADDS).
+ * The settled outcome of one immediate face-off action (both flag mechanics,
+ * RISE-0MVM8CS9S004ADDS / RISE-0MVPXOD4E009V20N).
  */
 interface ProgressiveCascade {
   /** The state with the cascade folded in (and the round normalized). */
@@ -291,8 +308,8 @@ export class TheRisingTurnController {
   public lastFillResolution: FillTriggeredResolution | null = null;
 
   /**
-   * The most recent **immediate** (`progressiveFaceOff`) resolution, or
-   * `null` before the first and under `latestDeath`.
+   * The most recent **immediate** (`progressiveFaceOff` / `instantFaceOff`)
+   * resolution, or `null` before the first and under `latestDeath`.
    *
    * Written whenever a placement forms a contested slot and the cascade
    * resolves; carries the ordered per-step records the presentation replays.
@@ -591,7 +608,8 @@ export class TheRisingTurnController {
     this.drawPresentationActive = true;
     this.animateDeal(drawn.spirit.id, source, () => {
       this.drawPresentationActive = false;
-      // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): a draw can push the
+      // The immediate face-off mechanics (`progressiveFaceOff` /
+      // `instantFaceOff`, RISE-0MVM8CS9S004ADDS): a draw can push the
       // drawing side's hand to the cap while the opponent holds the last slot,
       // so the end condition is re-evaluated after the draw settles.
       if (this.isProgressiveMechanic()) {
@@ -784,7 +802,8 @@ export class TheRisingTurnController {
     this.uiPhase = 'idle';
     this.transcript?.recordDiscard(state.turn, 'player', spirit.id);
 
-    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): a discard cannot resolve a
+    // The immediate face-off mechanics (`progressiveFaceOff` /
+    // `instantFaceOff`, RISE-0MVM8CS9S004ADDS): a discard cannot resolve a
     // contest, so the action simply settles (minus the legacy grace /
     // board-resolution phases) and the end condition is re-evaluated.
     if (this.isProgressiveMechanic()) {
@@ -854,7 +873,8 @@ export class TheRisingTurnController {
     this.selectedHandIndex = null;
     this.uiPhase = 'idle';
 
-    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): the placement may contest a
+    // The immediate face-off mechanics (`progressiveFaceOff` /
+    // `instantFaceOff`, RISE-0MVM8CS9S004ADDS): the placement may contest a
     // slot immediately — resolve the cascade, fold it into one undo step and
     // present it beat by beat. The legacy fill → grace → resolve → clock →
     // sweep flow is never entered on this path.
@@ -1694,7 +1714,8 @@ export class TheRisingTurnController {
       };
     }
     const state = this.getState();
-    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): the adversary's placement
+    // The immediate face-off mechanics (`progressiveFaceOff` /
+    // `instantFaceOff`, RISE-0MVM8CS9S004ADDS): the adversary's placement
     // can contest a slot immediately, so its round runs through the immediate
     // cascade instead of the grace/board-resolution pipeline.
     if (this.isProgressiveMechanic()) {
@@ -1817,20 +1838,23 @@ export class TheRisingTurnController {
     }
   }
 
-  // ── progressiveFaceOff immediate cascade (RISE-0MVM8CS9S004ADDS) ──
+  // ── Immediate face-off cascade (progressiveFaceOff / instantFaceOff) ──
   //
-  // Under `progressiveFaceOff` a contested slot resolves the moment it forms
-  // and a slot-0 resolution clears both cards, shifts the timeline left and
-  // cascades. The controller owns the loop wiring: it folds the pure rules
-  // resolution into the state, evaluates the new end condition after every
-  // action, records the transcript synchronously (so reduce-motion or skipped
-  // animation can never lose an event, AC5) and replays the per-step
-  // presentation on the existing beat cadence (AC2). `latestDeath` never enters
-  // any of this — its fill/grace/resolve/clock/sweep flow is unchanged.
+  // The mechanic set below resolves a contested slot the moment it forms and,
+  // on slot 0, clears both cards, shifts the timeline left and cascades. The
+  // controller owns the loop wiring for **both** flag mechanics: it folds the
+  // pure rules resolution into the state, evaluates the new end condition after
+  // every action, records the transcript synchronously (so reduce-motion or
+  // skipped animation can never lose an event, AC5) and replays the per-step
+  // presentation on the existing beat cadence (AC2). Only the **disposal**
+  // differs between them (`instantFaceOff` sends every resolved card to its
+  // owner's deck bottom / discard), and that policy lives in the pure rules
+  // layer, so no arithmetic or cadence code forks here. `latestDeath` never
+  // enters any of this — its fill/grace/resolve/clock/sweep flow is unchanged.
 
   /** Whether the resolved progression mechanic is the immediate face-off cadence. */
   private isProgressiveMechanic(): boolean {
-    return getProgressionMechanic() === 'progressiveFaceOff';
+    return IMMEDIATE_FACE_OFF_MECHANICS.has(getProgressionMechanic());
   }
 
   /**
@@ -1839,7 +1863,10 @@ export class TheRisingTurnController {
    * The pure rules layer ({@link resolveImmediateFaceOffs}) decides every step;
    * the controller only folds the per-step records into the state through the
    * additive `resolve-slot` / `shift-timeline` events (the rules state settles
-   * immediately). After the cascade the new end condition is evaluated
+   * immediately). `resolve-slot` also folds each step's **disposals** into the
+   * owner's zones, so under `instantFaceOff` the winner's deck-bottom and the
+   * loser's discard entry are part of the same all-or-nothing fold. After the
+   * cascade the new end condition is evaluated
    * ({@link evaluateProgressiveEndCondition}): when it holds the state settles
    * to `game-over`, otherwise the legacy grace / board-resolution phases are
    * bypassed and the round returns to `idle` — a full side simply cannot place
@@ -1878,7 +1905,7 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Normalize the legacy round phases out of the `progressiveFaceOff` loop.
+   * Normalize the legacy round phases out of the immediate face-off loop.
    *
    * A placement (or discard) can leave the pure state in `grace` / `discard` /
    * `place` because the v4 machine still models the retired end-of-board
@@ -1899,10 +1926,12 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Evaluate the `progressiveFaceOff` end condition after a non-cascade action
+   * Evaluate the immediate face-off end condition after a non-cascade action
    * (a draw or a discard) and settle the round. A draw can push the drawing
    * side's hand to the cap while the opponent holds the last slot, so this runs
-   * after **every** action (AC5 of the parent mechanic).
+   * after **every** action — the unchanged `progressiveFaceOff` end condition
+   * (one side holds the last slot and the other cannot draw or place), reused
+   * for `instantFaceOff` (parent AC6).
    */
   private applyProgressiveEndCheck(state: RisingState): {
     readonly state: RisingState;
@@ -1952,6 +1981,14 @@ export class TheRisingTurnController {
    * ({@link cascadeStepOffset}) with the slot-0 both-card indication and VP
    * pop. Under reduced motion every beat lands on the same tick and the slide
    * snaps (AC5); the gate releases on the derived final beat.
+   *
+   * The **disposal** (`instantFaceOff`) adds no beat of its own: both resolved
+   * cards leave the board in the settled repaint, so the per-step beat is the
+   * last time they are on stage and the owner's discard pile / draw-deck count
+   * present the new zone immediately afterwards, on the renderer's existing
+   * state-driven surfaces (no new SFX, no new animation). The
+   * `card-disposal` transcript events are the assertable record of where each
+   * card went.
    */
   private presentProgressiveCascade(
     beforeCascade: RisingState,
@@ -2115,12 +2152,13 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Record and present the end of a `progressiveFaceOff` match (AC1).
+   * Record and present the end of an immediate face-off match (AC1).
    *
    * Reuses the existing game-over/transcript surface: the `game-end` event and
    * the finalized result are recorded (synchronously, so the transcript can
    * never lose the ending), the win/loss sting plays and `onGameEnd` raises the
-   * modal (whose copy comes from {@link risingEndStateCopy}).
+   * modal (whose copy comes from {@link risingEndStateCopy}). The outcome rule
+   * is unchanged for `instantFaceOff`: most VP wins, a tie is a player win.
    */
   private finishProgressiveGame(state: RisingState): void {
     this.transcript?.recordGameEnd(state);
@@ -2130,13 +2168,16 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Run one adversary round under `progressiveFaceOff` (AC6 support).
+   * Run one adversary round under the immediate face-off mechanics (`AC6`
+   * support, both flags).
    *
    * The adversary plays through the same deterministic policy; when its
    * placement contests a slot the immediate cascade resolves and presents
-   * exactly like the player's. A draw or discard only settles the round and
-   * re-evaluates the end condition. No grace turn, board resolution, clock
-   * advance or sweep is ever entered.
+   * exactly like the player's — under `instantFaceOff` its round's disposals
+   * fold into `adversaryDiscard` / `adversaryDeck` and transcribe like the
+   * player's. A draw or discard only settles the round and re-evaluates the
+   * end condition. No grace turn, board resolution, clock advance or sweep is
+   * ever entered.
    */
   private startProgressiveAdversaryTurn(): AdversaryRoundResult {
     const before = this.getState();

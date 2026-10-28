@@ -3477,6 +3477,166 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
   });
 });
 
+// ── instantFaceOff disposal presentation (RISE-0MVPXOD4E009V20N) ──────
+//
+// The third mechanic routes through the same conveyor cascade, settle and
+// end-check paths as `progressiveFaceOff`; only the pure rules disposal
+// policy differs — every resolved card leaves the board. This block proves,
+// in the **real** scene, that the disposal is presented through the existing
+// surfaces only (no new SFX, no bespoke animation): the per-step fight beat
+// is the last time the cards are on stage, the loser's portrait flips onto
+// its owner's face-up discard pile and the winner's deck count grows on the
+// settle repaint, and a `card-disposal` transcript event per moved card
+// exposes the destination for assertions.
+
+describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    // The file-level hook pins the legacy cadence; this nested hook runs after
+    // it and selects the third mechanic.
+    setProgressionMechanicOverride('instantFaceOff');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /** Poll for an observable outcome, capped by the shared safety ceiling. */
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  const renderer = (scene: TheRisingScene) => scene.boardRenderer as unknown as {
+    adversaryDiscardPile: {
+      getSprite(): Phaser.GameObjects.Image;
+      getCountText(): { text: string };
+    };
+    drawDeckPile: {
+      getSprite(): Phaser.GameObjects.Image;
+      getCountText(): { text: string };
+    };
+  };
+
+  it('AC3/AC4 — a resolved step presents the loser on its discard pile and the winner at the deck bottom, transcribed with destinations', async () => {
+    const scene = await bootScene();
+    const piles = renderer(scene);
+    // The same board as the shipped non-slot-0 spec (proven legal there):
+    // strongbow holds slot 2 alone, king-john slot 4; ruaidri (strength 3,
+    // d. 1198) is ordered-legal at slot 2 and contemporaneous with strongbow
+    // (1130–1176), so the play contests and wins 3–2.
+    setState(
+      scene,
+      sessionState({
+        hand: [MIDDLE],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board: [
+          { player: null, adversary: null },
+          { player: null, adversary: null },
+          { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } },
+          { player: null, adversary: null },
+          { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } },
+        ],
+      }),
+    );
+    const deckCountBefore = piles.drawDeckPile.getCountText().text;
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // AC1 — the same cascade resolved: the contest is decided immediately, but
+    // this time **both** cards leave the resolved slot.
+    const resolution = scene.turnController.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(1);
+    expect(scene.risingState.board[2]).toEqual({ player: null, adversary: null });
+    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('king-john');
+
+    // AC3 — the winner sits at the **bottom** of the player's draw deck (the
+    // appended end, drawn last; the earlier deck order is untouched) and the
+    // loser in the adversary's face-up discard pile.
+    expect(scene.risingState.drawDeck[scene.risingState.drawDeck.length - 1]).toBe(MIDDLE);
+    expect(scene.risingState.drawDeck.slice(0, -1)).toEqual([EARLIEST]);
+    expect(scene.risingState.adversaryDiscard).toEqual(['strongbow']);
+
+    // AC3 — the disposal is presented on the renderer's existing state-driven
+    // surfaces: the loser's portrait flips face-up onto the adversary discard
+    // pile (count 1, no card back) and the winner's deck count grew by one
+    // without shuffling the pile.
+    expect(await waitUntil(() => piles.adversaryDiscardPile.getSprite().texture.key.includes('strongbow')))
+      .toBe(true);
+    expect(piles.adversaryDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-adversary');
+    expect(piles.adversaryDiscardPile.getCountText().text).toBe('1');
+    expect(piles.drawDeckPile.getCountText().text).toBe(String(Number(deckCountBefore) + 1));
+
+    // AC4 — one transcript event per disposed card, naming the owner and the
+    // destination, so specs can assert the presentation without re-deriving
+    // the rules. The events land synchronously with the settle (no beat is
+    // required for the record).
+    const disposals = scene.transcriptRecorder
+      .getTranscript()
+      .events.filter((event) => event.type === 'card-disposal');
+    expect(disposals).toEqual([
+      expect.objectContaining({
+        type: 'card-disposal',
+        cascadeStep: 0,
+        slotIndex: 2,
+        cardId: MIDDLE,
+        side: 'player',
+        disposition: 'winner',
+        destination: 'deck',
+      }),
+      expect.objectContaining({
+        type: 'card-disposal',
+        cascadeStep: 0,
+        slotIndex: 2,
+        cardId: 'strongbow',
+        side: 'adversary',
+        disposition: 'loser',
+        destination: 'discard',
+      }),
+    ]);
+
+    // The gated presentation still settles on the existing beats and releases:
+    // the disposal added no beat of its own.
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
+  });
+});
+
 /**
  * The card tooltip (RISE-0MVN2CN56000P3BO AC1/AC2/AC3).
  *
