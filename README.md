@@ -589,6 +589,42 @@ undo/redo (`ResolveBoardCommand`) replays deterministically.
 
 All content is commemorative and source-backed rather than partisan.
 
+## Event log (debug feed)
+
+Every significant action is emitted once, at the point the rules commit it,
+through the engine's typed `GameEventEmitter`. The vocabulary **mirrors the
+session transcript 1:1** (draw, legal and rejected placement with its reason,
+discard, adversary play, per-slot face-off with both totals, VP award, board
+sweep, clock advance, the `progressiveFaceOff` cascade steps, game end, and
+`undo` / `redo` reusing the engine's names), so the live feed and the durable
+record cannot drift: each action is recorded **and** emitted from one shared
+helper call (`TheRisingEventLog`), never from an animation callback.
+
+**Where to see it.** In a development build open the Settings panel → Debug
+Tools → **Game Events**. The overlay reads the engine's `GlobalEventBuffer`,
+so it shows the whole session from start-up — including events that fired
+before the panel was opened — and adds nothing to production builds (the
+buffer subscription is behind `import.meta.env.DEV`; the emitter is a no-op
+when nothing is listening). The session export (Debug Tools → **Export
+Session**) carries the durable transcript of the same actions.
+
+**Event catalogue.** The authoritative table — name, payload, when it is
+emitted, and who consumes it — lives next to the code in
+[`src/TheRisingEvents.ts`](src/TheRisingEvents.ts) (`THERISING_EVENT_CATALOGUE`),
+with a compile-time exhaustive catalogue test. Game-only names that have no
+transcript peer are documented there explicitly: the adversary draw (the
+transcript schema is out of scope) and the engine round boundaries
+(`turn-started` / `turn-completed`) plus `undo` / `redo`.
+
+**Adding an event.** Declare it in `TheRisingEventMap` (the module augments the
+engine's `GameEventMap`, so `emit` / `on` stay fully typed), add a catalogue
+row, and add **one** `TheRisingEventLog` method that records the transcript
+peer and emits in the same call. The engine-side contract for game-specific
+events — interface augmentation plus the catch-all `onAny` subscription that
+feeds `PhaserEventBridge` and the debug buffer — is documented in the core
+repository's `docs/DEVELOPER.md` (§ *Engine Event System → Game-specific
+events*).
+
 ## Licensing
 
 This project is released under the [MIT licence](package.json). All assets are

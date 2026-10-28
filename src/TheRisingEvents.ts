@@ -43,7 +43,11 @@
  * the next round (`state.turn`, "completed rounds so far", increments). These
  * two names are not in the table above because the catalogue documents The
  * Rising's **own** vocabulary; they are emitted by {@link TheRisingEventLog.turnStarted}
- * and {@link TheRisingEventLog.turnCompleted}.
+ * and {@link TheRisingEventLog.turnCompleted}. `undo` / `redo` likewise reuse
+ * the engine's names (with the undone action's description) and have no
+ * transcript peer, so they are game-only too. The `progressiveFaceOff` rows
+ * (`immediate-face-off`, `both-card-vp`, `timeline-shift`) are **flag-driven**:
+ * they only fire when the immediate-face-off mechanic is selected.
  *
  * The table is also exposed as {@link THERISING_EVENT_CATALOGUE} so a test can
  * assert it covers exactly the declared map (a new name without a catalogue

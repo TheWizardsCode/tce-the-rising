@@ -2375,6 +2375,71 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     setItemSpy.mockRestore();
     panel.close();
   });
+
+  /**
+   * RISE-0MVPYDC9G004AXYP AC4 — the dev "Game Events" overlay renders the live
+   * feed end-to-end: a scripted match emits a `draw` and the resolved board's
+   * `face-off` entries, the overlay shows both, and it never falls back to its
+   * "no events received yet" state.
+   */
+  it('Game Events — the dev overlay renders the live draw and face-off feed', async () => {
+    const scene = await bootScene();
+
+    // A player draw emits `draw` from the rules commit point.
+    const layout = scene.boardRenderer.getLayout();
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+
+    // The grace-turn's single final play fills the player's row; the
+    // resolution emits `face-off` per contested slot.
+    setGraceState(scene, { drawDeck: [], adversaryDeck: [] });
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.handleBoardSlotClick(3).legal).toBe(true);
+    await waitForRoundSequence();
+
+    const panel = (scene as unknown as {
+      settingsPanel: {
+        open: () => void;
+        close: () => void;
+        container: Phaser.GameObjects.Container;
+      };
+    }).settingsPanel;
+    panel.open();
+    const title = findPanelTextObjects(panel.container).find(
+      (text) => text.text === 'Game Events',
+    );
+    expect(title).toBeTruthy();
+    title!.emit('pointerdown');
+
+    // The overlay renders its rows into a scroll container, so collect Text
+    // objects through the display tree rather than only the scene's top level.
+    const collectTexts = (
+      objects: ReadonlyArray<Phaser.GameObjects.GameObject>,
+    ): string[] => {
+      const texts: string[] = [];
+      for (const object of objects) {
+        if (object instanceof Phaser.GameObjects.Text) texts.push(object.text);
+        const nested = (object as unknown as { list?: Phaser.GameObjects.GameObject[] }).list;
+        if (Array.isArray(nested)) texts.push(...collectTexts(nested));
+      }
+      return texts;
+    };
+    const overlayTexts = (): string[] => collectTexts(scene.children.list);
+
+    expect(
+      await waitForCondition(
+        () => overlayTexts().some((text) => text.includes('[draw]')),
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+      'the overlay renders the live draw entry',
+    ).toBe(true);
+
+    const rendered = overlayTexts();
+    expect(rendered.some((text) => text.includes('[face-off]'))).toBe(true);
+    expect(
+      rendered.some((text) => text.includes('no events received yet')),
+    ).toBe(false);
+    panel.close();
+  });
 });
 
 // ── Animated draw: face-down flight then in-place reveal (RISE-0MVCFRD8I007Z1W3) ──

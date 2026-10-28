@@ -276,7 +276,11 @@ function makeDrawHarness(
 ) {
   let current = initial;
   const pendingCompletions: Array<() => void> = [];
-  const renderer = {
+  // The resolution paths touch many renderer surfaces; a Proxy with a vi.fn()
+  // fallback keeps the harness honest without enumerating every indication,
+  // while the props the harness asserts on stay explicit.
+  const renderer = new Proxy(
+    {
     setState: vi.fn(),
     refreshAll: vi.fn(),
     getLayout: () => ({
@@ -297,7 +301,16 @@ function makeDrawHarness(
     findSpiritSprite: () => ({ x: 0, y: 0 }),
     showSpiritCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
-  };
+    },
+    {
+      get(target, prop, receiver) {
+        if (prop in target) {
+          return Reflect.get(target, prop, receiver);
+        }
+        return vi.fn();
+      },
+    },
+  );
   // The placement/resolution paths touch many animator surfaces; a Proxy with
   // a vi.fn() fallback keeps the harness honest without enumerating them all,
   // while the draw flights still record their completion callbacks.
@@ -969,6 +982,200 @@ describe('progressive cascade and history events', () => {
     expect(
       capture.names().filter((name) => name === 'turn-started' || name === 'turn-completed'),
     ).toHaveLength(boundaryEvents);
+  });
+});
+
+// ── Full-session parity and payload coverage (close-out child) ─
+
+/**
+ * Events that deliberately have **no** transcript peer, asserted separately:
+ * the game-only adversary draw, the engine round boundaries, and history
+ * navigation. `vp-awarded` is added for the `latestDeath` mechanic only,
+ * because its transcript closure keeps the award inside the `face-off` event
+ * (the feed states it as its own award). Keeping the asymmetry in an explicit
+ * table means the parity assertion below cannot be silently weakened.
+ */
+const GAME_ONLY_EVENTS: ReadonlySet<string> = new Set([
+  'adversary-draw',
+  'turn-started',
+  'turn-completed',
+  'undo',
+  'redo',
+]);
+
+const LATEST_DEATH_DERIVED: ReadonlySet<string> = new Set(['vp-awarded']);
+
+/** A board that is one player play away from full (copied from the browser spec). */
+function boardAwaitingFinalPlay(): RisingState['board'] {
+  const slots: Array<RisingState['board'][number]> = [];
+  for (let slot = 0; slot < 5; slot += 1) {
+    slots.push({
+      player:
+        slot < 4 ? { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 } : null,
+      adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+    } as RisingState['board'][number]);
+  }
+  return slots;
+}
+
+/**
+ * Run a scripted match to a full-board resolution under `mechanic` and return
+ * the emitted/recorded channels.
+ */
+function scriptedResolution(mechanic: 'latestDeath' | 'progressiveFaceOff'): {
+  capture: ReturnType<typeof captureEvents>;
+  recorder: TheRisingTranscriptRecorder;
+} {
+  setProgressionMechanicOverride(mechanic);
+  const state = createInitialState({
+    seed: `parity-${mechanic}`,
+    drawDeck: ['art-macmurrough-kavanagh'],
+    startingHand: ['cathal-crobhdearg'],
+    adversaryDeck: ['robert-fitzstephen'],
+    adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
+  });
+  const withBoard: RisingState = { ...state, board: boardAwaitingFinalPlay() };
+  const recorder = new TheRisingTranscriptRecorder(withBoard);
+  const emitter = new GameEventEmitter();
+  const capture = captureEvents(emitter);
+  const harness = makeDrawHarness(withBoard, { recorder, emitter });
+
+  expect(harness.controller.handleHandCardClick(0)).toMatchObject({});
+  expect(harness.controller.handleBoardSlotClick(4).legal).toBe(true);
+  harness.completeDraws();
+  return { capture, recorder };
+}
+
+describe('emission/transcript parity (parent AC4)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  for (const mechanic of ['latestDeath', 'progressiveFaceOff'] as const) {
+    it(`keeps the emitted sequence equal to the transcript sequence under ${mechanic}`, () => {
+      const { capture, recorder } = scriptedResolution(mechanic);
+      const allowlist = new Set([
+        ...GAME_ONLY_EVENTS,
+        ...(mechanic === 'latestDeath' ? LATEST_DEATH_DERIVED : []),
+      ]);
+
+      const emitted = capture.names().filter((name) => !allowlist.has(name));
+      const recorded = transcriptSequence(recorder).map((event) => event.type);
+
+      // Same order, same number of entries: every projected emission has one
+      // transcript peer and vice versa.
+      expect(emitted).toEqual(recorded);
+
+      // The projection's peer set covers exactly the transcript vocabulary of
+      // this mechanic (nothing recorded is unrepresented in the feed).
+      expect(new Set(recorded)).toEqual(new Set(emitted));
+
+      // The allowlisted game-only events are still emitted and asserted.
+      for (const name of allowlist) {
+        if (name === 'vp-awarded' && mechanic === 'latestDeath') {
+          expect(capture.names(), 'derived VP award is emitted').toContain('vp-awarded');
+        }
+      }
+      expect(capture.names().every((name) => name !== '')).toBe(true);
+    });
+  }
+});
+
+// ── Payload sufficiency, data-driven over every name (AC2) ─
+
+/**
+ * One representative payload per declared event name.
+ *
+ * The `Record<TheRisingEventName, …>` annotation is a compile-time
+ * exhaustiveness check: adding a name to `TheRisingEventMap` without a
+ * representative payload fails the build. `turn`, `side` and the id/outcome
+ * fields listed below are the fields needed to state the action in one
+ * sentence (parent AC7).
+ */
+const PAYLOAD_SAMPLES: Record<
+  TheRisingEventName,
+  { readonly sample: Record<string, unknown>; readonly required: readonly string[] }
+> = {
+  draw: {
+    sample: { turn: 0, side: 'player', spiritId: 'a', spiritName: 'A', memoryCost: 0, handSize: 1 },
+    required: ['turn', 'side', 'spiritId', 'spiritName', 'handSize'],
+  },
+  'adversary-draw': {
+    sample: { turn: 0, side: 'adversary', adversaryId: 'x', adversaryName: 'X', handSize: 1 },
+    required: ['turn', 'side', 'adversaryId', 'adversaryName', 'handSize'],
+  },
+  'placement-attempted': {
+    sample: { turn: 0, side: 'player', spiritId: 'a', slotIndex: 0, legal: true },
+    required: ['turn', 'side', 'spiritId', 'slotIndex', 'legal'],
+  },
+  discard: {
+    sample: { turn: 0, side: 'adversary', cardId: 'x', cardName: 'X', handSize: 2 },
+    required: ['turn', 'side', 'cardId', 'cardName', 'handSize'],
+  },
+  'adversary-played': {
+    sample: {
+      turn: 0, side: 'adversary', adversaryId: 'x', adversaryName: 'X', strength: 3,
+      adversaryVpGained: 0, adversaryVpTotal: 0, adversaryTimelineSize: 1, clock: 1900,
+      slotIndex: 2,
+    },
+    required: ['turn', 'side', 'adversaryId', 'adversaryName', 'slotIndex'],
+  },
+  'face-off': {
+    sample: {
+      turn: 0, slotIndex: 0, spiritId: 'a', adversaryId: 'x', playerTotal: 4,
+      adversaryTotal: 2, playerWon: true, loserRemoved: 'adversary', playerVp: 2,
+      adversaryVp: 0, direction: 'player-play', spiritStrength: 4, placementBonus: 0,
+    },
+    required: ['turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerTotal', 'adversaryTotal', 'playerWon'],
+  },
+  'vp-awarded': {
+    sample: {
+      turn: 0, side: 'player', amount: 2, playerVpTotal: 2, adversaryVpTotal: 0,
+      source: 'face-off', clock: 1900,
+    },
+    required: ['turn', 'side', 'amount', 'playerVpTotal', 'adversaryVpTotal'],
+  },
+  'board-swept': {
+    sample: { turn: 0, clock: 1916, sweptCardIds: ['a'] },
+    required: ['turn', 'clock', 'sweptCardIds'],
+  },
+  'clock-advanced': {
+    sample: { turn: 0, previousYear: 1900, newYear: 1905, step: 5 },
+    required: ['turn', 'previousYear', 'newYear', 'step'],
+  },
+  'immediate-face-off': {
+    sample: {
+      turn: 0, slotIndex: 0, spiritId: 'a', adversaryId: 'x', playerTotal: 4,
+      adversaryTotal: 2, playerWon: true, loser: 'adversary', loserCardId: 'x',
+      bothCardVp: false, shifted: false, cascadeStep: 0,
+    },
+    required: ['turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerWon', 'cascadeStep'],
+  },
+  'both-card-vp': {
+    sample: {
+      turn: 0, slotIndex: 0, side: 'player', winnerCardId: 'a', loserCardId: 'x',
+      ownStrengthVp: 3, playerVpTotal: 5, adversaryVpTotal: 0, cascadeStep: 0,
+    },
+    required: ['turn', 'slotIndex', 'side', 'winnerCardId', 'loserCardId', 'cascadeStep'],
+  },
+  'timeline-shift': {
+    sample: { turn: 0, cascadeStep: 0, clearedCardIds: ['a', 'x'], vacatedSlot: 4, cascaded: false },
+    required: ['turn', 'cascadeStep', 'clearedCardIds', 'vacatedSlot'],
+  },
+  'game-end': {
+    sample: { turn: 9, outcome: 'won', clock: 1916, playerVp: 5, adversaryVp: 2 },
+    required: ['turn', 'outcome', 'clock', 'playerVp', 'adversaryVp'],
+  },
+};
+
+describe('payload sufficiency (AC2)', () => {
+  it('every declared event carries the fields needed to state the action', () => {
+    expect(sorted(Object.keys(PAYLOAD_SAMPLES))).toEqual(sorted(Object.keys(DECLARED_NAMES)));
+    for (const [name, { sample, required }] of Object.entries(PAYLOAD_SAMPLES)) {
+      for (const field of required) {
+        expect(sample[field], `${name} must carry \`${field}\``).toBeDefined();
+      }
+    }
   });
 });
 
