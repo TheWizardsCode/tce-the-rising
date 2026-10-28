@@ -88,6 +88,15 @@ JSON twin (`confirmed-clock-cadence.md` / `.json`).
   headline is the ordered-placement / symmetric-coexistence drift tracked in
   RISE-0MVMX5GFK000AFFQ, not a regression from the new mechanic.
 
+The third build-time mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
+the immediate cadence and the `progressiveFaceOff` end condition, so its cadence
+is read the same way — turns to end, the `last-slot` end-reason split, immediate
+face-offs and timeline shifts — with its disposal rule (every resolved card
+leaves the board: the loser to its owner's discard pile, the winner to the
+bottom of its owner's draw deck) recorded separately. Its committed 250-seed
+sweep lands with the validation-sweep child RISE-0MVPXOHUW0084KDL; until then
+no `instantFaceOff` figures are quoted here rather than guessed.
+
 ## Supporting-actors bonus — pre-support baseline and post-support re-measurement
 
 The supporting-actors rule (RISE-0MVLHZW7B003XEHV) adds a per-slot face-off

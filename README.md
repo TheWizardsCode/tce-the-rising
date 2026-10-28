@@ -334,9 +334,16 @@ resolves contested slots immediately and moves the timeline left (see
 `src/TheRisingProgression.ts` and the rules layer). `instantFaceOff` also
 resolves contested slots immediately, but every resolved card leaves the board:
 the loser goes to its owner's face-up discard pile and the winner to the bottom
-of its owner's draw deck, so a winning card can be drawn and replayed later.
-Set the variable in the
-environment or in a `.env`/`.env.local` file before building or serving:
+of its owner's draw deck, so a winning card can be drawn and replayed later
+(RISE-0MVN2V6YO002AHL4). It reuses the `progressiveFaceOff` end condition
+(one side holds the last slot while the opponent's hand is at the cap with no
+legal placement) and adds a **strategic-sacrifice** objective: the adversary
+will knowingly give up a card when the enemy card it removes is worth more
+(the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
+through `AdversaryTurnOptions`).
+
+Set the variable in the environment or in a `.env`/`.env.local` file before
+building or serving:
 
 ```bash
 VITE_RISING_PROGRESSION_MECHANIC=latestDeath npm run build
