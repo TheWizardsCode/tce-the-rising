@@ -395,6 +395,49 @@ npm run preview
 The `./core` submodule is pinned to a specific engine commit; update it with
 `git submodule update --remote core` only as part of a deliberate engine bump.
 
+### Balance tooling
+
+The 66-spirit roster and 66-adversary deck must stay balanced: equal strength
+points per deck (136 each), a bell-shaped 1/2/3 distribution in every era
+chapter on both sides, and a women's mean strength slightly above the men's
+(`0 < difference <= 0.5`). The solver and its invariants live in
+`src/TheRisingBalance.ts`; `npm run balance:strength` is the designer-facing
+command that reports what is out of balance and what the fix would be.
+
+```bash
+npm run balance:strength                  # dry run: report only, writes nothing
+npm run balance:strength -- --write       # persist the solver's re-assignment
+npm run balance:strength -- --json        # machine-readable report
+```
+
+The report shows the ranked invariants on the current data (deck totals, per-era
+bell curve, gender tilt, change direction and minimal change), the per-card
+before/after diff, the per-era summary (1/2/3 counts, points, delta and
+bell-curve pass/fail per side), the deck totals and the women's/men's means.
+
+On already-balanced data the command prints "No changes needed", writes
+nothing and exits `0`, so it is safe to run repeatedly.
+
+| Flag | Meaning |
+|------|---------|
+| `--write` | Persist the re-assignment to `src/data/spirit-strengths.json` and the `strength` fields of `src/data/adversaries.json`. Only the strength numbers change — key order, formatting and every other field are preserved (a minimal textual diff), and a file whose values already match is not rewritten. |
+| `--target-total <n>` | Target strength points per deck (default `136`). |
+| `--json` | Print the report as JSON instead of text. |
+| `--data-dir <dir>` | Read and write the two strength files in `<dir>` instead of `src/data` (used by the tests, and handy for a scratch copy). |
+| `-h`, `--help` | Show the command usage. |
+
+Exit codes:
+
+| Code | Meaning |
+|------|---------|
+| `0` | The decks are already balanced, or `--write` persisted the fix. |
+| `1` | The dry run found an out-of-balance deck (safe to use as a CI gate). |
+| `2` | The solver reports the target infeasible; the report names the first unsatisfiable priority rank. |
+| `3` | A usage or input error (bad flag, unreadable or malformed data file). |
+
+When a roster grows, run the dry run first: it names every era chapter that is
+no longer bell-shaped and the exact cards the re-assignment would move.
+
 ### Build-time gameplay configuration
 
 Two different concerns are configured at build time:
