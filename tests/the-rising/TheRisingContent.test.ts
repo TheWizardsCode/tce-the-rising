@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   ADULT_AGE_MAX,
   ADULT_AGE_MIN,
@@ -6,11 +8,14 @@ import {
   ERAS,
   MAX_ADVERSARY_STRENGTH,
   MIN_ADVERSARY_STRENGTH,
+  MAX_SPIRIT_STRENGTH,
+  MIN_SPIRIT_STRENGTH,
   REQUIRED_SPIRITS_PER_ERA,
   REQUIRED_TESTIMONIES_PER_SPIRIT,
   ROSTER,
   SOURCES,
   SPIRITS,
+  SPIRIT_STRENGTHS,
   TIMELINE_END_YEAR,
   adultWindow,
   adultWindowFromYears,
@@ -349,6 +354,141 @@ describe('TheRisingContent — spirit strength (RISE-0MV75X0CS0059QL1)', () => {
     if (!result.ok) {
       expect(result.errors[0].code).toBe('invalid-spirit-strength');
     }
+  });
+});
+
+/**
+ * The shipped spirit-strength values exactly as they stood in the inline
+ * `SPIRIT_PROFILES`/`SPIRITS` array before this refactor (RISE-0MVPZ300R005GL6G).
+ * Pinning them here proves the data-file move was value-preserving: no strength
+ * was dropped, duplicated or re-assigned. The re-assignment slice
+ * (RISE-0MVPZ33MJ002CRJC) is the only change expected to update this table.
+ */
+const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
+  'diarmait-mac-murchada': 2,
+  'ruaidri-ua-conchobair': 3,
+  'richard-de-clare-strongbow': 3,
+  'aoife-mac-murrough': 1,
+  'john-de-courcy': 3,
+  'cathal-crobhdearg': 2,
+  'hugh-de-lacy': 2,
+  'finghin-mac-carthaigh': 2,
+  'richard-de-burgh': 3,
+  'art-macmurrough-kavanagh': 2,
+  'grace-omalley': 3,
+  'hugh-oneill': 3,
+  'edward-bruce': 3,
+  'james-butler-ormond': 2,
+  'gearaid-mor-fitzgerald': 3,
+  'silken-thomas': 2,
+  'sorley-boy-macdonnell': 3,
+  'shane-oneill': 3,
+  'fiach-mchugh-obyrne': 3,
+  'hugh-roe-odonnell': 3,
+  'rory-odonnell': 1,
+  'owen-roe-oneill': 3,
+  'patrick-sarsfield': 2,
+  'geoffrey-keating': 1,
+  'felim-oneill-kinard': 2,
+  'maire-rua-obrien': 2,
+  'dubhaltach-mac-fhirbhisigh': 1,
+  'richard-talbot-tyrconnell': 3,
+  'daibhidh-o-bruadair': 1,
+  'jonathan-swift': 1,
+  'lord-edward-fitzgerald': 2,
+  'wolfe-tone': 3,
+  'turlough-ocarolan': 2,
+  'aogan-o-rahaille': 1,
+  'art-o-laoghaire': 2,
+  'eibhlin-dubh-ni-chonaill': 1,
+  'brian-merriman': 1,
+  'father-john-murphy': 2,
+  'daniel-oconnell': 2,
+  'asenath-nicholson': 1,
+  'thomas-davis': 1,
+  'michael-dwyer': 2,
+  'robert-emmet': 2,
+  'anne-devlin': 1,
+  'william-smith-obrien': 2,
+  'james-fintan-lalor': 1,
+  'john-mitchel': 2,
+  'margaret-aylward': 1,
+  'james-stephens': 2,
+  'michael-davitt': 2,
+  'charles-stewart-parnell': 3,
+  'maud-gonne': 2,
+  'john-omahony': 2,
+  'thomas-francis-meagher': 3,
+  'jeremiah-odonovan-rossa': 3,
+  'john-devoy': 2,
+  'fanny-parnell': 1,
+  'anna-parnell': 2,
+  'james-connolly': 3,
+  'constance-markievicz': 2,
+  'patrick-pearse': 3,
+  'lady-augusta-gregory': 1,
+  'wb-yeats': 1,
+  'eva-gore-booth': 1,
+  'roger-casement': 3,
+  'james-larkin': 3,
+};
+
+/** The committed data file parsed straight from disk (not the typed import). */
+const SPIRIT_STRENGTHS_FILE = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL('../../src/data/spirit-strengths.json', import.meta.url)),
+    'utf-8',
+  ),
+) as Record<string, unknown>;
+
+describe('TheRisingContent — spirit strength data file (RISE-0MVPZ300R005GL6G)', () => {
+  const rosterIds = SPIRITS.map((spirit) => spirit.id);
+
+  it('authors exactly the 66 roster ids in src/data/spirit-strengths.json', () => {
+    expect(rosterIds).toHaveLength(66);
+    expect(Object.keys(SPIRIT_STRENGTHS_FILE).sort()).toEqual([...rosterIds].sort());
+    expect(Object.keys(SPIRIT_STRENGTHS).sort()).toEqual([...rosterIds].sort());
+  });
+
+  it('holds the pre-refactor shipped values unchanged (values moved verbatim)', () => {
+    expect(SPIRIT_STRENGTHS_FILE).toEqual(PRE_REFACTOR_SPIRIT_STRENGTHS);
+  });
+
+  it('merges the data-file values into every roster spirit (public shape unchanged)', () => {
+    for (const spirit of SPIRITS) {
+      expect(spirit.strength, `strength for "${spirit.id}"`).toBe(SPIRIT_STRENGTHS[spirit.id]);
+      expect(Number.isInteger(spirit.strength)).toBe(true);
+      expect(spirit.strength).toBeGreaterThanOrEqual(MIN_SPIRIT_STRENGTH);
+      expect(spirit.strength).toBeLessThanOrEqual(MAX_SPIRIT_STRENGTH);
+    }
+  });
+
+  it('rejects an out-of-range data value with invalid-spirit-strength', () => {
+    const targetId = rosterIds[0];
+    const roster = mutableRoster();
+    roster.spirits[0].strength = 5 as never;
+    const strengths = { ...SPIRIT_STRENGTHS, [targetId]: 5 as never };
+    const result = validateRoster(roster, SOURCES, strengths);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, targetId)).toContain('invalid-spirit-strength');
+  });
+
+  it('fails loudly when a roster id has no data-file entry (missing-spirit-strength)', () => {
+    const targetId = rosterIds[0];
+    const strengths = { ...SPIRIT_STRENGTHS } as Record<string, unknown>;
+    delete strengths[targetId];
+    const result = validateRoster(ROSTER, SOURCES, strengths as never);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, targetId)).toContain('missing-spirit-strength');
+    // A missing entry is reported distinctly, not as an out-of-range value.
+    expect(spiritErrorCodes(result, targetId)).not.toContain('invalid-spirit-strength');
+  });
+
+  it('fails loudly when the data file has an entry with no roster id (unknown-spirit-strength)', () => {
+    const strengths = { ...SPIRIT_STRENGTHS, 'ghost-spirit': 2 as never };
+    const result = validateRoster(ROSTER, SOURCES, strengths);
+    expect(result.ok).toBe(false);
+    expect(errorCodes(result)).toContain('unknown-spirit-strength');
   });
 });
 
