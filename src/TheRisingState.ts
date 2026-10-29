@@ -8,11 +8,15 @@
  * Core loop (confirmed, RISE-0MV75X0CS0059QL1; immediate face-off
  * progression, RISE-0MVPY83CA00335W3):
  *
- *   A **shared board of 5 slots** — at most one card per side per slot.
- *   Each side starts with a 3-card hand (cap 5). Each turn a side either
- *   **draws** (free, no resources), **places** a card onto the board or
- *   **discards** one hand card to its face-up discard pile (the escape hatch
- *   when the placement gate leaves no legal slot). Placement follows the
+ *   A **shared board of 5 slots** — at most one **stack** per side per slot,
+ *   where a stack holds any number of same-side cards (card stacking,
+ *   RISE-0MVOHRK1Z008MEN2). Each side starts with a 3-card hand (cap 5). Each
+ *   turn a side either **draws** (free, no resources), **places** a card onto
+ *   the board or **discards** one hand card to its face-up discard pile (the
+ *   escape hatch when the placement gate leaves no legal slot). A placement
+ *   may lay **several hand cards together into one slot** as the turn's single
+ *   action (RISE-0MVSRUDCV0061WH0); it is atomic — a play that fails any gate
+ *   places nothing. Placement follows the
  *   **contested-vs-empty split** ({@link ./TheRisingOrdering},
  *   RISE-0MVPAAGM3008OJAB): a slot the opponent already holds is a
  *   **face-off** gated by the coexistence rule alone — legal whenever the two
@@ -55,9 +59,11 @@ import {
   ROSTER,
   deathYear,
   seedToNumber,
+  type Adversary,
   type AdversaryDeck,
   type Roster,
   type Seed,
+  type Spirit,
 } from './TheRisingContent';
 import type { LegalityResult } from '@rule-engine';
 import { illegalAction, legalAction } from '@rule-engine';
@@ -193,6 +199,45 @@ export interface AdversaryPlacement {
   /** The adversary's era chapter id. */
   readonly eraId: string;
 }
+
+/**
+ * One placement of a **play**, tagged with the board slot it targets.
+ *
+ * A play (RISE-0MVSRUDCV0061WH0) is the turn's **single action**: one card, or
+ * several hand cards laid **together into one slot**. Tagging each entry with
+ * its slot lets the reducer refuse a play that spans two slots in one event —
+ * `[slot 0, slot 1]` is never one action — instead of silently picking one.
+ */
+export interface SlotPlacement<TPlacement> {
+  /** The board slot this placement targets. */
+  readonly slotIndex: number;
+  /** The card data committed to that slot. */
+  readonly placement: TPlacement;
+}
+
+/**
+ * The shape of the `place-spirit` and `adversary-play` events
+ * (RISE-0MVSRUDCV0061WH0): one slot's **play**.
+ *
+ * The canonical form is a `placements` list tagged with the slots it targets;
+ * every entry must target the **same** slot, and the whole list applies or
+ * none of it does (atomic). A single placement (`slotIndex` + `placement`) is
+ * accepted as a one-element play so the turn controller, the headless harness
+ * and existing single-card callers need no branch — both forms are normalised
+ * to the same list before validation, so there is one apply path rather than a
+ * parallel one.
+ */
+export type PlayEvent<TPlacement> =
+  | {
+      readonly placements: readonly SlotPlacement<TPlacement>[];
+      readonly slotIndex?: undefined;
+      readonly placement?: undefined;
+    }
+  | {
+      readonly placements?: undefined;
+      readonly slotIndex: number;
+      readonly placement: TPlacement;
+    };
 
 /**
  * One slot of the shared board: an ordered **stack** of same-side cards.
@@ -732,19 +777,76 @@ function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
 }
 
 /**
+ * The readable rejection reason when a **player play** must be refused, or
+ * `null` when it is legal.
+ *
+ * Validates the play as **one atomic action** through the single placement
+ * gate ({@link ./TheRisingOrdering.evaluatePlacementGate},
+ * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
+ * adversary already holds is a **face-off** gated by coexistence alone — legal
+ * whenever every card of the play could have been alive alongside the opposing
+ * figure, whatever the death years of cards in other slots — and an
+ * **uncontested** slot (empty, or holding only the player's own stack) keeps
+ * the **combined** shared timeline in non-decreasing representative-death-year
+ * order (RISE-0MVNZXRMZ001EZTC). The gate runs **once** over the play's final
+ * stack shape, so a batch cannot sneak an out-of-order or non-coexisting card
+ * past the rule: one offending card refuses the whole play.
+ *
+ * Precedence is the gate's: a contested pair that could never coexist is
+ * reported with the coexistence copy only — a neighbour's date is never
+ * surfaced as the reason a face-off was refused (RISE-0MVLFQGU7002K8KY).
+ *
+ * A spirit id outside the shipped roster has no resolvable lifespan and is
+ * treated as unconstrained, matching the adversary path and the legacy
+ * synthetic fixtures. The roster-aware player gate is
+ * `canPlaceFromHand` in {@link ./TheRisingRules}.
+ */
+function playerPlayRejection(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  placements: readonly SpiritPlacement[],
+): string | null {
+  const play: Spirit[] = [];
+  for (const placement of placements) {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === placement.spiritId);
+    if (!spirit) {
+      return null;
+    }
+    play.push(spirit);
+  }
+  const ownMembers = stackMembers(board, slotIndex, 'player')
+    .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
+  const adversaryPlacement = topOfStack(board, slotIndex, 'adversary');
+  const opposing = adversaryPlacement
+    ? ADVERSARIES.find((candidate) => candidate.id === adversaryPlacement.adversaryId) ?? null
+    : null;
+  const gate = evaluatePlacementGate({
+    board: orderingBoard(board),
+    slotIndex,
+    candidate: play[0],
+    contested: adversaryPlacement !== null,
+    opposing,
+    playmates: play.slice(1),
+    ownMembers,
+  });
+  return gate.legal ? null : gate.reason;
+}
+
+/**
  * The readable rejection reason when the `adversary-play` transition must
- * refuse a placement, or `null` when it is legal.
+ * refuse a **play**, or `null` when it is legal.
  *
  * Delegates to the **single** placement gate
  * ({@link ./TheRisingOrdering.evaluatePlacementGate},
- * RISE-0MVPAAGM3008OJAB): a slot the player already holds is a **face-off**
- * gated by coexistence alone — legal whenever the two figures could have been
- * alive at the same time, whatever the death years of cards in other slots —
- * and an **empty** slot keeps the **combined** shared timeline in
- * non-decreasing death-year order (RISE-0MVNZXRMZ001EZTC). Because the
- * transition, `canPlaceFromHand` and the AI policy's candidate filter share the
- * helper, a direct (AI, harness or UI) play can never be accepted where the
- * player gate would refuse it, or refused where the AI believes it legal.
+ * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
+ * player already holds is a **face-off** gated by coexistence alone, while an
+ * **uncontested** slot (empty, or holding only the adversary's own stack) keeps
+ * the **combined** shared timeline in non-decreasing representative-death-year
+ * order (RISE-0MVNZXRMZ001EZTC). Because the transition, `canPlaceFromHand` and
+ * the AI policy's candidate filter share the helper, a direct (AI, harness or
+ * UI) play can never be accepted where the player gate would refuse it, or
+ * refused where the AI believes it legal.
  *
  * Precedence is the gate's: a contested pair that could never coexist is
  * reported with the coexistence copy only — a neighbour's date is never
@@ -754,15 +856,22 @@ function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
  * treated as unconstrained, matching the legacy strongest-into-lowest-free-slot
  * escape.
  */
-function adversaryPlacementRejection(
+function adversaryPlayRejection(
   board: readonly BoardSlot[],
   slotIndex: number,
-  adversaryId: string,
+  placements: readonly AdversaryPlacement[],
 ): string | null {
-  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
-  if (!adversary) {
-    return null;
+  const play: Adversary[] = [];
+  for (const placement of placements) {
+    const adversary = ADVERSARIES.find((candidate) => candidate.id === placement.adversaryId);
+    if (!adversary) {
+      return null;
+    }
+    play.push(adversary);
   }
+  const ownMembers = stackMembers(board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   const playerPlacement = topOfStack(board, slotIndex, 'player');
   const spirit = playerPlacement
     ? ROSTER.spirits.find((candidate) => candidate.id === playerPlacement.spiritId) ?? null
@@ -770,9 +879,11 @@ function adversaryPlacementRejection(
   const gate = evaluatePlacementGate({
     board: orderingBoard(board),
     slotIndex,
-    candidate: adversary,
+    candidate: play[0],
     contested: playerPlacement !== null,
     opposing: spirit,
+    playmates: play.slice(1),
+    ownMembers,
   });
   return gate.legal ? null : gate.reason;
 }
@@ -841,12 +952,18 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
  * the rules-computed {@link SlotResolution} into the state (removals, VP,
  * `lastFaceOff`); `shift-timeline` performs the left shift the record called
  * for. A cascade is the pair repeated until slot 0 is uncontested or empty.
+ * `place-spirit` and `adversary-play` carry one slot's **play**
+ * ({@link PlayEvent}, RISE-0MVSRUDCV0061WH0): one card, or several hand cards
+ * laid together into the same slot, applied in one transition as the turn's
+ * single action. A play that spans two slots, repeats a card, names a card
+ * outside the hand or on the board, or fails the shared placement gate is
+ * refused **atomically** — the input state is returned untouched.
  */
 export type RisingEvent =
   | { readonly type: 'draw' }
-  | { readonly type: 'place-spirit'; readonly slotIndex: number; readonly placement: SpiritPlacement }
+  | ({ readonly type: 'place-spirit' } & PlayEvent<SpiritPlacement>)
   | { readonly type: 'discard-spirit'; readonly spiritId: string }
-  | { readonly type: 'adversary-play'; readonly slotIndex: number; readonly placement: AdversaryPlacement }
+  | ({ readonly type: 'adversary-play' } & PlayEvent<AdversaryPlacement>)
   | { readonly type: 'adversary-discard'; readonly adversaryId: string }
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
@@ -867,6 +984,39 @@ function reject(state: RisingState, reason: string): TransitionResult {
 
 function accept(state: RisingState): TransitionResult {
   return { state, result: legalAction() };
+}
+
+/**
+ * Normalise a play event to its canonical one-slot placement list.
+ *
+ * Both accepted shapes (the canonical `placements` list and the legacy
+ * single `slotIndex` + `placement` pair) become the same list here, so the
+ * reducer below has exactly one apply path (RISE-0MVSRUDCV0061WH0).
+ */
+function playPlacements<TPlacement>(
+  play: PlayEvent<TPlacement>,
+): readonly SlotPlacement<TPlacement>[] {
+  if (play.placements !== undefined) {
+    return play.placements;
+  }
+  if (play.placement !== undefined) {
+    return [{ slotIndex: play.slotIndex, placement: play.placement }];
+  }
+  return [];
+}
+
+/**
+ * The single slot a play targets, or `null` when its cards span two slots —
+ * a play is one action into one slot, never several (RISE-0MVSRUDCV0061WH0).
+ */
+function singleSlotIndex<TPlacement>(
+  play: readonly SlotPlacement<TPlacement>[],
+): number | null {
+  const [first, ...rest] = play;
+  if (first === undefined) {
+    return null;
+  }
+  return rest.every((entry) => entry.slotIndex === first.slotIndex) ? first.slotIndex : null;
 }
 
 /**
@@ -950,38 +1100,64 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot place while in phase "${state.phase}".`);
       }
-      if (!isValidSlotIndex(event.slotIndex)) {
-        return reject(state, `Slot ${event.slotIndex} is not a valid board slot.`);
+      const entries = playPlacements<SpiritPlacement>(event);
+      if (entries.length === 0) {
+        return reject(state, 'A play must contain at least one card.');
       }
-      const { placement } = event;
-      if (!state.hand.includes(placement.spiritId)) {
-        return reject(state, `Spirit "${placement.spiritId}" is not in hand.`);
+      const slotIndex = singleSlotIndex(entries);
+      if (slotIndex === null) {
+        return reject(
+          state,
+          'A play must land in a single board slot; one action never spreads across slots.',
+        );
       }
-      // A card already on the board — in **any** stack — cannot be played
-      // again (parent AC4: the economy is unchanged by stacking).
-      if (
-        state.board.some((_slot, index) =>
-          stackMembers(state.board, index, 'player').some(
-            (member) => member.spiritId === placement.spiritId,
-          ),
-        )
-      ) {
-        return reject(state, `Spirit "${placement.spiritId}" is already on the board.`);
+      if (!isValidSlotIndex(slotIndex)) {
+        return reject(state, `Slot ${slotIndex} is not a valid board slot.`);
       }
-      if (!isSlotFree(state.board, event.slotIndex)) {
-        return reject(state, `Board slot ${event.slotIndex} already holds a player card.`);
+      const play = entries.map((entry) => entry.placement);
+      const playedIds = new Set<string>();
+      for (const placement of play) {
+        if (!state.hand.includes(placement.spiritId)) {
+          return reject(state, `Spirit "${placement.spiritId}" is not in hand.`);
+        }
+        // A card already on the board — in **any** stack — cannot be played
+        // again (parent AC4: the economy is unchanged by stacking).
+        if (
+          state.board.some((_slot, index) =>
+            stackMembers(state.board, index, 'player').some(
+              (member) => member.spiritId === placement.spiritId,
+            ),
+          )
+        ) {
+          return reject(state, `Spirit "${placement.spiritId}" is already on the board.`);
+        }
+        if (playedIds.has(placement.spiritId)) {
+          return reject(
+            state,
+            `Spirit "${placement.spiritId}" appears more than once in the play.`,
+          );
+        }
+        playedIds.add(placement.spiritId);
+      }
+      // The whole play passes the shared placement gate once, on the final
+      // stack shape; any failure refuses the entire play (atomic).
+      const playRejection = playerPlayRejection(state.board, slotIndex, play);
+      if (playRejection !== null) {
+        return reject(state, playRejection);
       }
       const board = state.board.map((slot, index) =>
-        index === event.slotIndex
-          ? { ...slot, player: [...stackMembers(state.board, index, 'player'), placement] }
+        index === slotIndex
+          ? { ...slot, player: [...stackMembers(state.board, index, 'player'), ...play] }
           : slot,
       );
       const next: RisingState = {
         ...state,
         phase: 'place',
         board,
-        hand: state.hand.filter((id) => id !== placement.spiritId),
-        lastPlacedSpiritId: placement.spiritId,
+        // The whole play leaves the hand in **one** transition: the play is
+        // the turn's single action.
+        hand: state.hand.filter((id) => !playedIds.has(id)),
+        lastPlacedSpiritId: play[play.length - 1].spiritId,
       };
       return accept(next);
     }
@@ -1033,49 +1209,69 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       ) {
         return reject(state, `Cannot play an adversary while in phase "${state.phase}".`);
       }
-      if (!isValidSlotIndex(event.slotIndex)) {
-        return reject(state, `Slot ${event.slotIndex} is not a valid board slot.`);
+      const entries = playPlacements<AdversaryPlacement>(event);
+      if (entries.length === 0) {
+        return reject(state, 'A play must contain at least one card.');
       }
-      const { placement } = event;
-      if (!state.adversaryHand.includes(placement.adversaryId)) {
-        return reject(state, `Adversary "${placement.adversaryId}" is not in hand.`);
+      const slotIndex = singleSlotIndex(entries);
+      if (slotIndex === null) {
+        return reject(
+          state,
+          'A play must land in a single board slot; one action never spreads across slots.',
+        );
       }
-      if (
-        state.board.some((_slot, index) =>
-          stackMembers(state.board, index, 'adversary').some(
-            (member) => member.adversaryId === placement.adversaryId,
-          ),
-        )
-      ) {
-        return reject(state, `Adversary "${placement.adversaryId}" is already on the board.`);
+      if (!isValidSlotIndex(slotIndex)) {
+        return reject(state, `Slot ${slotIndex} is not a valid board slot.`);
       }
-      if (!isAdversarySlotFree(state.board, event.slotIndex)) {
-        return reject(state, `Board slot ${event.slotIndex} already holds an adversary card.`);
+      const play = entries.map((entry) => entry.placement);
+      const playedIds = new Set<string>();
+      for (const placement of play) {
+        if (!state.adversaryHand.includes(placement.adversaryId)) {
+          return reject(state, `Adversary "${placement.adversaryId}" is not in hand.`);
+        }
+        // A card already on the board — in **any** stack — cannot be played
+        // again (parent AC4: the economy is unchanged by stacking).
+        if (
+          state.board.some((_slot, index) =>
+            stackMembers(state.board, index, 'adversary').some(
+              (member) => member.adversaryId === placement.adversaryId,
+            ),
+          )
+        ) {
+          return reject(state, `Adversary "${placement.adversaryId}" is already on the board.`);
+        }
+        if (playedIds.has(placement.adversaryId)) {
+          return reject(
+            state,
+            `Adversary "${placement.adversaryId}" appears more than once in the play.`,
+          );
+        }
+        playedIds.add(placement.adversaryId);
       }
-      // The single placement gate (RISE-0MVPAAGM3008OJAB): a slot the player
-      // already holds is a face-off gated by coexistence alone; an empty slot
-      // keeps the combined non-decreasing death-year rule. The gate is the
-      // shared one from {@link ./TheRisingOrdering}, so the pure transition,
-      // canPlaceFromHand and the AI policy cannot drift.
-      const placementRejection = adversaryPlacementRejection(
-        state.board,
-        event.slotIndex,
-        placement.adversaryId,
-      );
-      if (placementRejection !== null) {
-        return reject(state, placementRejection);
+      // The single placement gate (RISE-0MVPAAGM3008OJAB, play signature
+      // RISE-0MVSRUDCV0061WH0): a slot the player already holds is a face-off
+      // gated by coexistence alone; an uncontested slot keeps the combined
+      // non-decreasing death-year rule. The gate is the shared one from
+      // {@link ./TheRisingOrdering}, so the pure transition, canPlaceFromHand
+      // and the AI policy cannot drift. It runs once over the whole play, so
+      // one offending card refuses the batch atomically.
+      const playRejection = adversaryPlayRejection(state.board, slotIndex, play);
+      if (playRejection !== null) {
+        return reject(state, playRejection);
       }
       const board = state.board.map((slot, index) =>
-        index === event.slotIndex
-          ? { ...slot, adversary: [...stackMembers(state.board, index, 'adversary'), placement] }
+        index === slotIndex
+          ? { ...slot, adversary: [...stackMembers(state.board, index, 'adversary'), ...play] }
           : slot,
       );
       const next: RisingState = {
         ...state,
         phase: 'place',
         board,
-        adversaryHand: state.adversaryHand.filter((id) => id !== placement.adversaryId),
-        activeAdversaryId: placement.adversaryId,
+        // The whole play leaves the hand and lands in one transition: the
+        // play is the turn's single action (one `turn` increment, as before).
+        adversaryHand: state.adversaryHand.filter((id) => !playedIds.has(id)),
+        activeAdversaryId: play[play.length - 1].adversaryId,
         turn: state.turn + 1,
       };
       return accept(next);

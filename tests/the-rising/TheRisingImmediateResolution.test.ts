@@ -298,7 +298,6 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
     });
     state = withPlayer(state, 0, STRONG_SPIRIT, 1116);
     state = withAdversary(state, 0, STRONG_ADVERSARY);
-    state = withAdversary(state, 1, OTHER_ADVERSARY);
 
     const resolution = resolveImmediateFaceOffs(
       stateBoardToLoopBoard(state),
@@ -306,11 +305,13 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
     );
     const folded = foldImmediateResolution(state, resolution, 'player-play');
     expect(folded.rejected).toBeNull();
-    // The reported shape: both slot-0 cards removed.
+    // The reported shape: both slot-0 cards removed, leaving the board empty.
     expect(boardCardIds(folded.state)).not.toContain(STRONG_SPIRIT);
     expect(boardCardIds(folded.state)).not.toContain(STRONG_ADVERSARY);
 
     // Now the "first card placed afterwards": the removed cards must stay gone.
+    // The resolved board is empty, so the placement is ordering-legal and only
+    // the persistence of the removals is under test here.
     const placed = transition(folded.state, {
       type: 'place-spirit',
       slotIndex: 3,
@@ -334,11 +335,11 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
     let state = stateWith({ phase: 'idle', hand: [WEAK_SPIRIT, LATE_SPIRIT] });
     state = withPlayer(state, 0, STRONG_SPIRIT, 1116);
     state = withAdversary(state, 0, STRONG_ADVERSARY);
-    state = withAdversary(state, 1, OTHER_ADVERSARY);
 
     const removedIds = new Set<string>();
 
-    // Turn 1: the slot-0 battle resolves and both cards leave forever.
+    // Turn 1: the slot-0 battle resolves and both cards leave forever, leaving
+    // the board empty (so the later placements are ordering-legal).
     let resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(state), SLOT_ZERO_PLACEMENT);
     for (const step of resolution.steps) {
       for (const id of step.removedCardIds) removedIds.add(id);

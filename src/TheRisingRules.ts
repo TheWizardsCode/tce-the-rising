@@ -355,13 +355,17 @@ export interface PlayResult {
 }
 
 /**
- * Validate and commit a play of a hand card to a free slot.
+ * Validate and commit a play of one hand card to a slot.
  *
  * Ordered placement (RISE-0MVLFNI8I004PK1B; shared-timeline scope
- * RISE-0MVNZXRMZ001EZTC): the play must keep the **combined** timeline —
- * player and adversary cards together — in non-decreasing death-year order
- * left → right (via {@link canPlaceFromHand}); an out-of-order play is
- * rejected and the state is returned untouched. The placement awards Insight
+ * RISE-0MVNZXRMZ001EZTC; stacking RISE-0MVSRUDCV0061WH0): the play must keep
+ * the **combined** timeline — player and adversary cards together — in
+ * non-decreasing representative-death-year order left → right (via
+ * {@link canPlaceFromHand}) and may extend the player's own stack in the
+ * target slot; an illegal play is rejected and the state is returned
+ * untouched. The single-card event it emits is normalised to a one-element
+ * play by the state machine, so this wrapper shares the one apply path with a
+ * multi-card play. The placement awards Insight
  * ({@link scorePlacement}) and, when an adversary card occupies the slot,
  * resolves the face-off: the loser is removed from its side's timeline and
  * the winner's side scores the loser's strength in victory points. A legal
