@@ -159,10 +159,13 @@ type DatedFigure = Pick<Spirit | Adversary, 'dateRange'>;
  *
  * The placement gates ({@link ./TheRisingRules.canPlaceFromHand} for the
  * player and the `adversary-play` transition for the adversary) resolve each
- * side's figure first and hand the **figures** here: an id lookup is ambiguous
- * when a spirit and an adversary share an id (`james-butler-ormond` exists as
- * both a 14th-century spirit and a 17th-century adversary), so the rule must
- * read each figure's own date range rather than a shared id index.
+ * side's figure first and hand the **figures** here, so the rule reads each
+ * figure's own date range rather than an id index. An id lookup would be
+ * ambiguous if a spirit and an adversary ever shared an id: the decks are one
+ * id namespace and `validateAdversaries` rejects such a collision as content
+ * (`id-collides-with-spirit`), while this figure-based signature keeps the
+ * gate correct for any supplied figures, colliding ids included
+ * (RISE-0MVMX6BP8003JFMG).
  *
  * Unknown figures (a legacy or synthetic fixture id) are treated as
  * **contestable**: the gate cannot invent a lifespan, so it must keep such

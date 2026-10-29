@@ -36,6 +36,7 @@ import {
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type ImmediatePlacement,
+  type LoopBoard,
 } from '../../src/TheRisingRules';
 import {
   resetProgressionMechanicOverride,
@@ -159,18 +160,23 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(folded.rejected).toBeNull();
   });
 
-  it('scopes removals to the resolving side (a shared id on the other side survives)', () => {
-    // `james-butler-ormond` is both a spirit and an adversary card id, so a
-    // removal keyed on the raw id would also wipe the **other side's** card of
-    // the same name on an unrelated slot (RISE-0MVNABLJG000FLRQ).
+  it('scopes removals to the resolving side (the player’s Ormond card survives)', () => {
+    // A removal keyed on the raw id would also wipe the **other side's** card of
+    // the same slug on an unrelated slot — the failure mode that made removed
+    // cards come back (RISE-0MVNABLJG000FLRQ). The two Ormond figures no longer
+    // share an id, so the pin proves the side scoping with the shipped data:
+    // the adversary 1st Duke loses slot 0 while the player's 3rd Earl card on
+    // slot 3 is untouched.
+    const ORMOND_EARL = 'james-butler-ormond';
+    const ORMOND_DUKE = 'james-butler-1st-duke-ormond';
     let state = stateWith({ phase: 'idle' });
     // Slot 0: a coexisting pair (1630–1691 vs 1610–1688) the player wins, so
-    // the adversary `james-butler-ormond` is the removed loser.
+    // the adversary 1st Duke is the removed loser.
     state = withPlayer(state, 0, 'richard-talbot-tyrconnell', 1630);
-    state = withAdversary(state, 0, 'james-butler-ormond');
-    // The player's own `james-butler-ormond` (1359–1405) sits elsewhere and is
-    // no part of this battle: it must survive the removal.
-    state = withPlayer(state, 3, 'james-butler-ormond', 1359);
+    state = withAdversary(state, 0, ORMOND_DUKE);
+    // The player's own Ormond card (the 3rd Earl, 1359–1405) sits elsewhere and
+    // is no part of this battle: it must survive the removal.
+    state = withPlayer(state, 3, ORMOND_EARL, 1359);
 
     const resolution = resolveImmediateFaceOffs(
       stateBoardToLoopBoard(state),
@@ -180,15 +186,43 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     const folded = foldImmediateResolution(state, resolution, 'player-play');
     expect(folded.rejected).toBeNull();
 
-    // The player's same-named card survives (slot 0 resolved with a shift, so
-    // it slides slot 3 → 2); the adversary's same-named card is gone.
+    // The player's Ormond card survives (slot 0 resolved with a shift, so it
+    // slides slot 3 → 2); the adversary's Ormond card is gone.
     expect(
       folded.state.board[2]?.player?.spiritId,
-      'the player card sharing the removed adversary id survives the shift',
-    ).toBe('james-butler-ormond');
+      'the player card sharing the removed adversary name survives the shift',
+    ).toBe(ORMOND_EARL);
     expect(
-      folded.state.board.some((slot) => slot.adversary?.adversaryId === 'james-butler-ormond'),
+      folded.state.board.some((slot) => slot.adversary?.adversaryId === ORMOND_DUKE),
     ).toBe(false);
+  });
+
+  it('never sweeps the other side when the losing id also names a player card', () => {
+    // A shared spirit/adversary id no longer ships (`validateAdversaries`
+    // rejects the collision as `id-collides-with-spirit`), but the removal must
+    // stay side-scoped for any hypothetical board: a raw-id removal would sweep
+    // the player's card of the loser's id along with the losing adversary
+    // (RISE-0MVNABLJG000FLRQ).
+    const COLLIDING = 'a-figure-on-both-sides';
+    const board: LoopBoard = {
+      cards: [
+        // Slot 0: the player's 3 beats the adversary's 1 (a coexisting pair).
+        { cardId: 'richard-talbot-tyrconnell', side: 'player', slotIndex: 0, strength: 3, birthYear: 1630, deathYear: 1691 },
+        { cardId: COLLIDING, side: 'adversary', slotIndex: 0, strength: 1, birthYear: 1610, deathYear: 1688 },
+        // Slot 3: the player's own card of the loser's id (different dates).
+        { cardId: COLLIDING, side: 'player', slotIndex: 3, strength: 2, birthYear: 1359, deathYear: 1405 },
+      ],
+    };
+    const resolution = resolveImmediateFaceOffs(board, { side: 'player', slotIndex: 0 });
+    expect(resolution.steps).toHaveLength(1);
+    expect(resolution.steps[0].loserCardId).toBe(COLLIDING);
+    expect(resolution.steps[0].loser).toBe('adversary');
+
+    // The adversary copy is gone; the player's card of the same id on slot 3
+    // survives (shifted to slot 2 by the slot-0 shift).
+    const survivors = resolution.board.cards;
+    expect(survivors).toHaveLength(1);
+    expect(survivors[0]).toMatchObject({ side: 'player', slotIndex: 2, cardId: COLLIDING });
   });
 
   it('never mutates the state it folds into', () => {

@@ -8,7 +8,7 @@ import type {
   Roster,
   Spirit,
 } from '../../src/TheRisingContent';
-import { ADVERSARIES as SHIPPED_ADVERSARIES, ROSTER as SHIPPED_ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES as SHIPPED_ADVERSARIES, ROSTER as SHIPPED_ROSTER, adultWindow } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
@@ -2204,17 +2204,47 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
     expect(state).toEqual(before);
   });
 
-  it('reads each figure\'s own dates when a spirit and an adversary share an id', () => {
-    // `james-butler-ormond` is both a 14th-century spirit (the 3rd Earl,
-    // d. 1405) and a 17th-century adversary (the 1st Duke, d. 1688). Daibhidh
-    // Ó Bruadair (b. 1625, d. 1698) and the **1st Duke** could have met
-    // (adult windows overlap 1643–1680), so the slot is legal even though the
-    // 3rd Earl's dates do not overlap. An id-indexed lookup would have read
-    // the spirit first and wrongly rejected the play.
-    const ORMOND = 'james-butler-ormond';
+  it('reads each figure\'s own dates for the Ormond adversary, not its spirit namesake', () => {
+    // The 1st Duke of Ormond (adversary, 1610–1688) and Daibhidh Ó Bruadair
+    // (b. 1625, d. 1698) could have met (adult windows overlap 1643–1680), so
+    // the slot is legal. The figure is resolved from the **adversary** deck:
+    // the 3rd Earl spirit that once shared the plain `james-butler-ormond`
+    // slug died in 1405 and does not overlap Ó Bruadair at all, so an
+    // id-indexed lookup that read the spirit first would wrongly reject the
+    // play (RISE-0MVMX6BP8003JFMG).
+    const ORMOND_DUKE = 'james-butler-1st-duke-ormond';
     const OBRIADAIR = 'daibhidh-o-bruadair';
-    const state = stateWithShippedAdversaryAt(1, ORMOND, [OBRIADAIR]);
+    const state = stateWithShippedAdversaryAt(1, ORMOND_DUKE, [OBRIADAIR]);
     expect(canPlaceFromHand(state, OBRIADAIR, 1).legal).toBe(true);
+  });
+
+  it('still reads figures rather than ids when a spirit and an adversary collide', () => {
+    // The duplicate id the shipped data no longer carries is the failure mode
+    // this pin guards: a synthetic deck that re-uses the spirit's id for the
+    // Duke's card (its real dates, 1610–1688). An **id** lookup resolves the
+    // spirit's disjoint window, while the figure-based rule sees the Duke's
+    // 1643–1680 window overlapping Ó Bruadair (b. 1625) — which is exactly why
+    // the gates resolve figures and why the collision is now rejected as
+    // content (RISE-0MVMX6BP8003JFMG).
+    const collidingDeck = SHIPPED_ADVERSARIES.map((adversary) =>
+      adversary.id === 'james-butler-1st-duke-ormond'
+        ? { ...adversary, id: 'james-butler-ormond' }
+        : adversary,
+    );
+    const obruadair = shippedSpirit('daibhidh-o-bruadair');
+    const collidingDuke = collidingDeck.find(
+      (adversary) => adversary.id === 'james-butler-ormond',
+    );
+    expect(collidingDuke, 'the synthetic colliding adversary must exist').toBeDefined();
+
+    // The id alone is ambiguous: the spirit wins the search.
+    expect(adultWindow('james-butler-ormond', SHIPPED_ROSTER, collidingDeck)).toEqual({
+      from: 1377,
+      to: 1405,
+    });
+    // The figures are not: the Duke's dates overlap Ó Bruadair, the Earl's do not.
+    expect(mayContestFigures(obruadair, collidingDuke)).toBe(true);
+    expect(mayContestFigures(obruadair, shippedSpirit('james-butler-ormond'))).toBe(false);
   });
 });
 
@@ -2288,30 +2318,30 @@ describe('TheRisingRules — contested-vs-empty gate split (RISE-0MVPAAGM3008OJA
   });
 
   it('reports the coexistence rejection before any neighbour date for a disjoint contested pair (Test AC4)', () => {
-    // `james-butler-ormond` is both a 14th-century spirit (the 3rd Earl, adult
-    // window 1377–1405) and a 17th-century adversary (the 1st Duke, window
-    // 1628–1680): the pair could never have met, so the contested slot is
-    // rejected with the coexistence copy. Edward Carson (d. 1916) sits left of
-    // the slot, so the ordering rule would reject the play too — the
+    // The 3rd Earl of Ormond (spirit, window 1377–1405) against the 1st Duke
+    // (adversary, window 1628–1680) could never have met: the contested slot
+    // is rejected with the coexistence copy. Edward Carson (d. 1916) sits left
+    // of the slot, so the ordering rule would reject the play too — the
     // coexistence message must win (parent AC4).
-    const ORMOND = 'james-butler-ormond';
-    const base = createInitialState({ drawDeck: [], startingHand: [ORMOND] });
+    const ORMOND_EARL = 'james-butler-ormond';
+    const ORMOND_DUKE = 'james-butler-1st-duke-ormond';
+    const base = createInitialState({ drawDeck: [], startingHand: [ORMOND_EARL] });
     const board = base.board.map((slot, index) => {
       if (index === 0) {
         return { ...slot, adversary: { adversaryId: CARSON, eraId: 'road-to-the-rising' } };
       }
       if (index === 2) {
-        return { ...slot, adversary: { adversaryId: ORMOND, eraId: 'plantation-cromwell' } };
+        return { ...slot, adversary: { adversaryId: ORMOND_DUKE, eraId: 'plantation-cromwell' } };
       }
       return slot;
     });
     // The candidate would indeed violate the ordering rule (a later-dying left
     // neighbour) — only the coexistence gate can be the reported reason.
     expect(
-      canPlaceInOrder(stateBoardToLoopBoard({ ...base, board }), 2, shippedSpirit(ORMOND).dateRange.to),
+      canPlaceInOrder(stateBoardToLoopBoard({ ...base, board }), 2, shippedSpirit(ORMOND_EARL).dateRange.to),
     ).toBe(false);
 
-    const result = canPlaceFromHand({ ...base, board }, ORMOND, 2);
+    const result = canPlaceFromHand({ ...base, board }, ORMOND_EARL, 2);
     expect(result.legal).toBe(false);
     const reason = rejectionReason(result);
     expect(reason).toContain('could not have been alive at the same time');

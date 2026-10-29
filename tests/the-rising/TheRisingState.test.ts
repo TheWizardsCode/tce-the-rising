@@ -2210,11 +2210,12 @@ describe('TheRisingState — contested-vs-empty adversary placement (RISE-0MVPAA
     // (adversary, window 1628–1680) could never have met. Carson (d. 1916) sits
     // left of the slot, so the ordering rule would also reject the play — the
     // coexistence copy must be the reported reason (parent AC4).
-    const ORMOND = 'james-butler-ormond';
+    const ORMOND_EARL = 'james-butler-ormond';
+    const ORMOND_DUKE = 'james-butler-1st-duke-ormond';
     const state = adversaryAt(
       playerAt(
-        createInitialState({ adversaryHand: [ORMOND], adversaryDeck: [] }),
-        ORMOND,
+        createInitialState({ adversaryHand: [ORMOND_DUKE], adversaryDeck: [] }),
+        ORMOND_EARL,
         2,
       ),
       'edward-carson',
@@ -2223,7 +2224,7 @@ describe('TheRisingState — contested-vs-empty adversary placement (RISE-0MVPAA
     const rejected = transition(state, {
       type: 'adversary-play',
       slotIndex: 2,
-      placement: adversaryPlacement(ORMOND),
+      placement: adversaryPlacement(ORMOND_DUKE),
     });
     expect(rejected.result.legal).toBe(false);
     const reason = rejected.result.legal ? '' : rejected.result.reason;
@@ -2232,26 +2233,26 @@ describe('TheRisingState — contested-vs-empty adversary placement (RISE-0MVPAA
   });
 });
 
-// ── Duplicate figure id: each side's own dated figure ──────
+// ── Each side reads its own dated figure (RISE-0MVMX6BP8003JFMG) ──
 
-describe('TheRisingState — coexistence reads each figure own dates (duplicate id)', () => {
+describe('TheRisingState — coexistence reads each figure own dates', () => {
   it('accepts a 17th-century Ormond placement against a 17th-century spirit', () => {
-    // `james-butler-ormond` is both a 14th-century spirit (the 3rd Earl,
-    // d. 1405) and a 17th-century adversary (the 1st Duke, d. 1688). Daibhidh
-    // Ó Bruadair (d. 1698) and the Duke could have met (adult windows overlap
-    // 1643–1680), so the `adversary-play` transition must accept the slot even
-    // though the Earl's dates do not overlap it. RISE-0MVMX6BP8003JFMG tracks
-    // giving the two figures distinct ids.
-    const ORMOND = 'james-butler-ormond';
-    const base = createInitialState({ adversaryHand: [ORMOND] });
+    // The 1st Duke of Ormond (adversary, 1610–1688) and Daibhidh Ó Bruadair
+    // (spirit, d. 1698) could have met (adult windows overlap 1643–1680), so
+    // the `adversary-play` transition must accept the slot. The spirit that
+    // once shared the Duke's plain `james-butler-ormond` slug — the 3rd Earl,
+    // d. 1405 — does not overlap Ó Bruadair, so an id-indexed lookup would
+    // have wrongly rejected the play before the ids were split.
+    const ORMOND_DUKE = 'james-butler-1st-duke-ormond';
+    const base = createInitialState({ adversaryHand: [ORMOND_DUKE] });
     const state = playerAt(base, 'daibhidh-o-bruadair', 0);
     const result = transition(state, {
       type: 'adversary-play',
       slotIndex: 0,
-      placement: { adversaryId: ORMOND, eraId: 'plantation-cromwell' },
+      placement: { adversaryId: ORMOND_DUKE, eraId: 'plantation-cromwell' },
     });
     expect(result.result.legal).toBe(true);
-    expect(result.state.board[0].adversary?.adversaryId).toBe(ORMOND);
+    expect(result.state.board[0].adversary?.adversaryId).toBe(ORMOND_DUKE);
   });
 });
 
@@ -2332,30 +2333,33 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
     expect(placed.state.hand).not.toContain(ADVERSARY_CARD);
   });
 
-  it('discards only the losing side: a player card sharing the loser’s id is untouched', () => {
-    // `james-butler-ormond` is both a spirit and an adversary id. The adversary
-    // copy loses slot 0 and is discarded; the player's same-named card at slot 3
-    // is no part of that battle and must neither be discarded nor cleared
-    // (RISE-0MVNABLJG000FLRQ). The player's slot-0 winner must coexist with the
-    // adversary copy (a 1116 spirit would void the slot).
+  it('discards only the losing side: the player’s Ormond card on another slot is untouched', () => {
+    // The adversary 1st Duke (1610–1688) loses slot 0 and is discarded; the
+    // player's 3rd Earl card on slot 3 is no part of that battle and must
+    // neither be discarded nor cleared (RISE-0MVNABLJG000FLRQ). The removal is
+    // keyed on **side** as well as id, so it targets one card on one side; the
+    // player's slot-0 winner must coexist with the adversary copy (a 1116
+    // spirit would void the slot).
+    const ORMOND_EARL = 'james-butler-ormond';
+    const ORMOND_DUKE = 'james-butler-1st-duke-ormond';
     const before = withCards(
       emptyBoardState({ phase: 'idle', drawDeck: [], adversaryDeck: [] }),
       [
         ['player', 0, 'richard-talbot-tyrconnell'],
-        ['adversary', 0, 'james-butler-ormond'],
-        ['player', 3, 'james-butler-ormond'],
+        ['adversary', 0, ORMOND_DUKE],
+        ['player', 3, ORMOND_EARL],
       ],
     );
 
     const folded = foldSlotZero(before);
     expect(folded.rejected).toBeNull();
 
-    expect(folded.state.adversaryDiscard).toEqual(['james-butler-ormond']);
+    expect(folded.state.adversaryDiscard).toEqual([ORMOND_DUKE]);
     expect(folded.state.playerDiscard).toEqual([]);
-    // The player's own copy survives, shifted slot 3 → 2 by the slot-0 rule.
-    expect(playerAtSlot(folded.state.board, 2)?.spiritId).toBe('james-butler-ormond');
+    // The player's own Ormond card survives, shifted slot 3 → 2 by the slot-0 rule.
+    expect(playerAtSlot(folded.state.board, 2)?.spiritId).toBe(ORMOND_EARL);
     expect(
-      folded.state.board.some((slot) => slot.adversary?.adversaryId === 'james-butler-ormond'),
+      folded.state.board.some((slot) => slot.adversary?.adversaryId === ORMOND_DUKE),
     ).toBe(false);
   });
 

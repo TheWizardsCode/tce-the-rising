@@ -390,10 +390,10 @@ export function solveBalance(input: BalanceInput): BalanceSolveResult {
     );
   }
 
-  // The contract keys strengths by card id. `james-butler-ormond` is the
-  // shipped id of both a spirit and an adversary, so both occurrences share
-  // one strength here; the later write wins and the report below re-checks
-  // the collapsed record before the solver claims success.
+  // The contract keys strengths by card id and every id names exactly one
+  // card (cross-deck collisions are rejected as content), so each deck's card
+  // writes its own entry; the report below re-checks the solved record before
+  // the solver claims success.
   const solved: Record<string, BalanceStrength> = { ...input.strengths };
   applyPicks(solved, spiritEras, collectPicks(chosen.spirit, spiritEras.length));
   applyPicks(
@@ -415,8 +415,8 @@ export function solveBalance(input: BalanceInput): BalanceSolveResult {
     const unmet = report.checks.find((check) => !check.passed);
     return infeasible(
       unmet?.id ?? 'bell-curve',
-      'The solved assignment is not valid for the supplied card ids (a card ' +
-        'id shared by more than one card collapses to one strength): ' +
+      'The solved assignment is not valid for the supplied card ids (an id ' +
+        'shared by more than one card collapses to one strength): ' +
         (unmet?.reason ?? 'unknown invariant failure'),
     );
   }

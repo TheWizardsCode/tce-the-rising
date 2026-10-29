@@ -814,7 +814,7 @@ function resolveBoard(state: RisingState): BoardResolutionStep {
   const cardsRemoved = loopBoard.cards.length - swept.cards.length;
   // The death sweep's removals only: the face-off losers left `resolution.swept`
   // already, so anything missing from `swept` now was dead before the clock.
-  // Key on side + id because the two namespaces share ids.
+  // Key on side + id so a census can never confuse the two decks' entries.
   const survivors = new Set(swept.cards.map((card) => `${card.side}:${card.cardId}`));
   const deathSweptIds = resolution.swept.cards
     .filter((card) => !survivors.has(`${card.side}:${card.cardId}`))
@@ -1927,9 +1927,10 @@ export function runHeadlessSweep(
 // **test tooling only** — pure readers over a `RisingState`, no rules.
 //
 // Every card is keyed by **side as well as id** (`player:james-butler-ormond`
-// vs `adversary:james-butler-ormond`): the two namespaces share ids, so a
-// side-blind census would hide exactly the side-scoping bug the invariant
-// exists to catch (RISE-0MVNABLJG000FLRQ).
+// vs `adversary:james-butler-1st-duke-ormond`): a card belongs to one owner's
+// zones, so a side-blind census would hide exactly the side-scoping bug the
+// invariant exists to catch (RISE-0MVNABLJG000FLRQ). The side key is retained
+// even though the shipped ids are now unique across the decks.
 
 /** The four zones a card can occupy. */
 export type CardZone = 'board' | 'hand' | 'deck' | 'discard';

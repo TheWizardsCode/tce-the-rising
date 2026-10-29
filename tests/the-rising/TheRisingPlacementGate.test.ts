@@ -218,21 +218,22 @@ describe('TheRisingPlacementGate — every consumer agrees with the one helper (
   });
 
   it('every consumer refuses a non-coexisting contest with the coexistence copy', () => {
-    // A 14th-century spirit against the 17th-century dukedom of the same name:
-    // the pair could never have met, so the contest is refused by the
-    // coexistence rule — never by a neighbour's date.
-    const ormond = 'james-butler-ormond';
+    // The 3rd Earl spirit (window 1377–1405) against the 1st Duke adversary
+    // (window 1628–1680): the pair could never have met, so the contest is
+    // refused by the coexistence rule — never by a neighbour's date.
+    const earlOrmond = 'james-butler-ormond';
+    const dukeOrmond = 'james-butler-1st-duke-ormond';
     const state = boardState({
-      cards: { 0: { adversary: CARSON }, 2: { player: ormond } },
-      adversaryHand: [ormond],
+      cards: { 0: { adversary: CARSON }, 2: { player: earlOrmond } },
+      adversaryHand: [dukeOrmond],
     });
-    const gate = adversaryGate(state, ormond, 2);
+    const gate = adversaryGate(state, dukeOrmond, 2);
     expect(gate.legal).toBe(false);
     expect(gate.legal ? '' : gate.reason).toContain('could not have been alive at the same time');
     const played = transition(state, {
       type: 'adversary-play',
       slotIndex: 2,
-      placement: { adversaryId: ormond, eraId: 'plantation-cromwell' },
+      placement: { adversaryId: dukeOrmond, eraId: 'plantation-cromwell' },
     });
     expect(played.result.legal).toBe(false);
     expect(played.result.legal ? '' : played.result.reason).toBe(

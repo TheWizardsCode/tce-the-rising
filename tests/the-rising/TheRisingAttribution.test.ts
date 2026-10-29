@@ -137,21 +137,25 @@ describe('portraitAttribution — manifest-derived credit (AC1/AC3)', () => {
     expect(ROSTER.spirits.length + ADVERSARIES.length).toBe(ENTRIES.length);
   });
 
-  it('keys the lookup by side as well as id (one figure sits in both decks)', () => {
-    const sharedIds = [
-      ...new Set(
-        ENTRIES.map((entry) => entry.cardId).filter(
-          (cardId) => ENTRIES.filter((entry) => entry.cardId === cardId).length > 1,
-        ),
-      ),
-    ];
-    expect(sharedIds.length).toBeGreaterThan(0);
-    for (const cardId of sharedIds) {
-      for (const side of ['spirit', 'adversary'] as PortraitSide[]) {
-        const entry = ENTRIES.find((candidate) => candidate.cardId === cardId && candidate.side === side);
-        // Both decks resolve to their OWN record, never to the other side's.
-        expect(portraitAttribution(cardId, side)!.sourceUrl).toBe(entry?.sourceUrl ?? undefined);
-      }
+  it('keys the lookup by side as well as id', () => {
+    // Every shipped card id is unique across the decks (the two Ormond figures
+    // carry distinct ids — RISE-0MVMX6BP8003JFMG), so each (id, side) pair
+    // resolves to its own record and the opposite side resolves nothing at all.
+    const keys = ENTRIES.map((entry) => `${entry.side}:${entry.cardId}`);
+    expect(new Set(keys).size).toBe(ENTRIES.length);
+
+    for (const entry of ENTRIES) {
+      const attribution = portraitAttribution(entry.cardId, entry.side);
+      expect(attribution, `${entry.side} ${entry.cardId}`).toBeDefined();
+      expect(attribution!.sourceUrl, `${entry.side} ${entry.cardId}`).toBe(entry.sourceUrl);
+      expect(attribution!.kind, `${entry.side} ${entry.cardId}`).toBe(entry.kind);
+
+      const otherSide: PortraitSide = entry.side === 'spirit' ? 'adversary' : 'spirit';
+      // A side the card does not belong to never borrows the other side's credit.
+      expect(
+        portraitAttribution(entry.cardId, otherSide),
+        `${entry.cardId} must not resolve on the ${otherSide} side`,
+      ).toBeUndefined();
     }
   });
 

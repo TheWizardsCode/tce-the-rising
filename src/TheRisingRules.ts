@@ -1498,9 +1498,11 @@ function resolveImmediateSlot(
 
   const survivors = board.cards.filter((card) => {
     // Side-scoped removal (RISE-0MVNABLJG000FLRQ): a `spiritId` only clears
-    // player-side cards, an `adversaryId` only adversary-side cards. The two
-    // namespaces share ids (`james-butler-ormond` is both), so filtering on
-    // the raw id could wipe the other side's same-named card elsewhere.
+    // player-side cards, an `adversaryId` only adversary-side cards. Filtering
+    // on the raw id alone would be a latent hazard — a card id that names both
+    // a spirit and an adversary could wipe the other side's card elsewhere — so
+    // the removal stays side-scoped even though `validateAdversaries` now
+    // rejects a cross-deck id collision (RISE-0MVMX6BP8003JFMG).
     if (card.side === 'player') {
       return !(removed.has(faceOff.playerId) && card.cardId === faceOff.playerId);
     }

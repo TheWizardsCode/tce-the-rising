@@ -17,7 +17,13 @@
  *   from `src/data/spirit-strengths.json`) that {@link SPIRITS} merges into
  *   each spirit, so the balance tool can rewrite strengths as data.
  * - {@link validateRoster} and {@link validateAdversaries} enforce the content
- *   contracts.
+ *   contracts. **The two decks form one id namespace:** every spirit id and
+ *   every adversary id must identify exactly one figure, so
+ *   {@link validateAdversaries} rejects (`id-collides-with-spirit`) an
+ *   adversary whose id equals a supplied spirit id.
+ * - {@link findFigure} (behind {@link adultWindow} and {@link lifetimesOverlap})
+ *   resolves a spirit before an adversary, so an id is only unambiguous while
+ *   the namespace stays free of cross-deck collisions.
  * - {@link selectSpirits} performs the seeded, reproducible subset draw used
  *   by demo and headless runs.
  *
@@ -270,6 +276,10 @@ export function adultWindowFromYears(birthYear: number, deathYear: number): Adul
 /**
  * Resolve a figure id (spirit or adversary) to the figure itself.
  *
+ * Search order is spirits first; that order is only unambiguous because the
+ * two decks share one id namespace and `validateAdversaries` rejects an
+ * adversary id that collides with a spirit id (`id-collides-with-spirit`).
+ *
  * @returns The matching spirit or adversary, or `undefined` for an unknown id.
  */
 function findFigure(
@@ -383,6 +393,7 @@ export interface RosterValidationResult {
 export type AdversaryErrorCode =
   | 'empty-deck'
   | 'duplicate-id'
+  | 'id-collides-with-spirit'
   | 'empty-name'
   | 'empty-summary'
   | 'invalid-date-range'
@@ -2707,7 +2718,10 @@ function pushAdversaryError(
 /**
  * Validate an adversary deck against the content contract.
  *
- * Enforces: a non-empty deck of unique ids; non-empty names and summaries; a
+ * Enforces: a non-empty deck of unique ids; **no id shared with the spirit
+ * roster** (`id-collides-with-spirit` — every figure id must name exactly one
+ * figure, so an id-keyed lookup such as `adultWindow` can never resolve a
+ * namesake's dates); non-empty names and summaries; a
  * birth year strictly before the death year with a non-empty adult window; a
  * display label that opens with the birth year (an optional `c. ` prefix that
  * must agree with {@link DateRange.birthEstimated} in both directions —
@@ -2752,6 +2766,20 @@ export function validateAdversaries(
       });
     }
     adversaryIds.add(adversary.id);
+
+    // Cross-deck uniqueness: the spirit roster and the adversary deck form one
+    // id namespace. An id that names both a spirit and an adversary would make
+    // every id-keyed lookup (`adultWindow`, `lifetimesOverlap`, portrait and
+    // asset resolution) ambiguous, so a collision is a content error rather
+    // than something a later lookup order has to paper over.
+    if (spiritIds.has(adversary.id)) {
+      pushAdversaryError(
+        errors,
+        'id-collides-with-spirit',
+        `Adversary "${adversary.id}" re-uses the spirit id "${adversary.id}"; every figure id must identify exactly one figure.`,
+        { adversaryId: adversary.id, spiritId: adversary.id },
+      );
+    }
 
     if (!isNonEmpty(adversary.name)) {
       pushAdversaryError(errors, 'empty-name', `Adversary "${adversary.id}" has an empty name.`, {

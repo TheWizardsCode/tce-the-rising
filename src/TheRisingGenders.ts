@@ -21,11 +21,14 @@
  * over the shipped roster and deck, so a card added without a classification
  * fails the suite instead of silently reaching the tilt rule.
  *
- * **One id names two cards.** `james-butler-ormond` is the shipped id of both a
- * 14th-century spirit (the 3rd Earl) and a 17th-century adversary (the 1st
- * Duke); the decks are keyed by side everywhere they are combined. Both
- * figures are men, so the table carries a single entry that classifies both:
- * 132 shipped cards resolve through 131 distinct ids.
+ * **One id per figure.** The decks form one id namespace and
+ * `validateAdversaries` rejects a cross-deck collision
+ * (`id-collides-with-spirit`), so 132 shipped cards resolve through 132
+ * distinct ids — each with its own classification. The two Ormond figures are
+ * the worked example: the 3rd Earl spirit keeps `james-butler-ormond` and the
+ * 1st Duke adversary is `james-butler-1st-duke-ormond`
+ * (RISE-0MVMX6BP8003JFMG). The decks are still keyed by side everywhere they
+ * are combined.
  *
  * @module TheRisingGenders
  */
@@ -40,9 +43,8 @@ export const CARD_GENDERS: readonly CardGender[] = ['female', 'male'];
 
 /**
  * The shipped gender table, keyed by card id, mirrored verbatim from
- * `src/data/genders.json`. One entry per distinct shipped card id; the
- * `james-butler-ormond` entry classifies the spirit and the adversary that
- * share that id (see the module comment).
+ * `src/data/genders.json`. One entry per shipped card id; ids are unique
+ * across both decks (see the module comment).
  */
 export const GENDERS: Readonly<Record<string, CardGender>> =
   gendersJson as unknown as Readonly<Record<string, CardGender>>;

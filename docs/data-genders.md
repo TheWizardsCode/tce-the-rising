@@ -20,12 +20,14 @@ assume every card has exactly one of the two (see *Feasibility* below). A card
 that cannot be classified with confidence is raised as an open question on the
 work item rather than being given a third value.
 
-**One id names two cards.** `james-butler-ormond` is the shipped id of both a
-14th-century spirit (James Butler, 3rd Earl of Ormond, 1359–1405) and a
-17th-century adversary (James Butler, 1st Duke of Ormond, 1610–1688). The decks
-are keyed by side wherever they are combined, so the table carries a single
-entry that classifies both figures. Both are men: **132 shipped cards resolve
-through 131 distinct ids.**
+**One id per figure.** Every figure id names exactly one figure across both
+decks: the 14th-century spirit (James Butler, 3rd Earl of Ormond, 1359–1405)
+keeps `james-butler-ormond`, while the 17th-century adversary (James Butler,
+1st Duke of Ormond, 1610–1688) is `james-butler-1st-duke-ormond`
+(RISE-0MVMX6BP8003JFMG). `validateAdversaries` enforces that rule with the
+`id-collides-with-spirit` code, so an adversary can never re-use a spirit id
+and an id-keyed lookup can never return a namesake. Both Ormond figures are
+men: **132 shipped cards resolve through 132 distinct ids.**
 
 ## Coverage guard
 

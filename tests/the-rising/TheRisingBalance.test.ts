@@ -176,11 +176,12 @@ const FLAT_BELOW_TARGET: readonly EraShape[] = [
 ];
 
 /**
- * The shipped deck as a balance input. Strengths are id-keyed by contract;
- * `james-butler-ormond` names both a spirit and an adversary (both authored at
- * strength 2), so the shared entry represents both cards. The shipped-data
- * test below asserts feasibility and invariants only — never authored values —
- * so it stays valid after the re-assignment slice rewrites the data.
+ * The shipped deck as a balance input. Strengths are id-keyed by contract and
+ * every id names exactly one card (the two Ormond figures carry distinct ids,
+ * RISE-0MVMX6BP8003JFMG), so the spirit table plus the adversary deck's own
+ * strengths cover both decks with no collapse. The shipped-data test below
+ * asserts feasibility and invariants only — never authored values — so it
+ * stays valid after the re-assignment slice rewrites the data.
  */
 function shippedDeckInput(): BalanceInput {
   const strengths: Record<string, BalanceStrength> = { ...SPIRIT_STRENGTHS };

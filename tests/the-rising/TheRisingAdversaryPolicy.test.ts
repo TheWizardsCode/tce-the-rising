@@ -1571,7 +1571,7 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     const state = policyState({
       board: boardWith([
         [0, { player: 'dubhaltach-mac-fhirbhisigh' }],
-        [1, { adversary: 'james-butler-ormond' }],
+        [1, { adversary: 'james-butler-1st-duke-ormond' }],
       ]),
       hand: ['william-king-dublin'],
     });
@@ -1610,7 +1610,7 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
       board: boardWith([
         [1, { adversary: 'charles-blount-mountjoy' }],
         [2, { player: 'grace-omalley' }],
-        [3, { adversary: 'james-butler-ormond' }],
+        [3, { adversary: 'james-butler-1st-duke-ormond' }],
       ]),
       hand: ['james-ussher'],
     });

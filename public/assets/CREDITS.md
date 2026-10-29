@@ -179,7 +179,7 @@ updates both.
 | `augustine-birrell` | adversary | emblem | `adversary-augustine-birrell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `sir-basil-thomson` | adversary | emblem | `adversary-sir-basil-thomson.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `sir-george-askwith` | adversary | emblem | `adversary-sir-george-askwith.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `james-butler-ormond` | adversary | emblem | `adversary-james-butler-ormond.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `james-butler-1st-duke-ormond` | adversary | emblem | `adversary-james-butler-1st-duke-ormond.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 
 ## Application Icon — Tableau Emblem
 

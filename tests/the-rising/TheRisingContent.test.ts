@@ -1282,3 +1282,97 @@ describe('TheRisingContent — corrected adversary birth years (RISE-0MVLKAG7C00
     expect(result.ok).toBe(true);
   });
 });
+
+// ── Cross-deck id uniqueness (RISE-0MVMX6BP8003JFMG AC1, AC2, AC5) ──────────
+//
+// Every figure id names exactly one figure. The two Ormond figures are the
+// shipped proof: the spirit keeps the plain slug (the 3rd Earl, c. 1359–1405)
+// and the adversary carries the ordinal (the 1st Duke, 1610–1688), so an
+// id-keyed lookup (`findFigure` → `adultWindow` / `lifetimesOverlap`) can never
+// silently resolve one figure's dates for the other.
+//
+// The cross-deck check lives in `validateAdversaries`, which already receives
+// the spirit roster, so a future deck edit that re-uses a spirit id fails the
+// content contract instead of reaching play.
+
+/** James Butler, 3rd Earl of Ormond — the spirit that keeps the plain slug. */
+const EARL_ORMOND = 'james-butler-ormond';
+/** James Butler, 1st Duke of Ormond — the renamed adversary. */
+const DUKE_ORMOND = 'james-butler-1st-duke-ormond';
+
+describe('TheRisingContent — cross-deck id uniqueness (AC1)', () => {
+  it('ships no id in both the spirit roster and the adversary deck', () => {
+    const spiritIds = new Set(ROSTER.spirits.map((spirit) => spirit.id));
+    const collisions = ADVERSARIES.filter((adversary) => spiritIds.has(adversary.id)).map(
+      (adversary) => adversary.id,
+    );
+    expect(
+      collisions,
+      `ids shared by a spirit and an adversary: ${collisions.join(', ')}`,
+    ).toEqual([]);
+  });
+
+  it('ships the Earl as a spirit and the 1st Duke as an adversary under distinct ids', () => {
+    const earls = ROSTER.spirits.filter((spirit) => spirit.id === EARL_ORMOND);
+    expect(earls, `spirit "${EARL_ORMOND}" must ship exactly once`).toHaveLength(1);
+    expect(earls[0].name).toBe('James Butler, 3rd Earl of Ormond');
+
+    const dukes = ADVERSARIES.filter((adversary) => adversary.id === DUKE_ORMOND);
+    expect(dukes, `adversary "${DUKE_ORMOND}" must ship exactly once`).toHaveLength(1);
+    expect(dukes[0].name).toBe('James Butler, 1st Duke of Ormond');
+    expect(dukes[0].dateRange).toMatchObject({ from: 1610, to: 1688 });
+
+    // The retired shared id no longer names an adversary at all.
+    expect(ADVERSARIES.some((adversary) => adversary.id === EARL_ORMOND)).toBe(false);
+  });
+});
+
+describe('TheRisingContent — validateAdversaries rejects a cross-deck id collision (AC2)', () => {
+  it('reports id-collides-with-spirit for an adversary sharing a supplied spirit id', () => {
+    // A synthetic colliding deck: the Duke's real card re-uses the Earl's id.
+    const deck = mutableAdversaries();
+    const duke = deck.find((adversary) => adversary.id === DUKE_ORMOND);
+    expect(duke, `adversary "${DUKE_ORMOND}" must ship`).toBeDefined();
+    duke!.id = EARL_ORMOND;
+
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    const collisions = result.errors.filter((error) => error.code === 'id-collides-with-spirit');
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0].adversaryId).toBe(EARL_ORMOND);
+    expect(collisions[0].spiritId).toBe(EARL_ORMOND);
+    expect(collisions[0].message).toContain(EARL_ORMOND);
+  });
+
+  it('accepts the shipped deck, whose ids are disjoint from the spirit roster', () => {
+    const result = validateAdversaries(ADVERSARIES, SPIRITS, SOURCES);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe('TheRisingContent — each Ormond id resolves its own figure (AC5)', () => {
+  it('resolves the Earl and the Duke to their own adult windows', () => {
+    // Earl: birth 1359 → 1359+18 = 1377 … min(1429, 1405) = 1405.
+    expect(adultWindow(EARL_ORMOND)).toEqual({ from: 1377, to: 1405 });
+    // Duke: birth 1610 → 1628 … min(1680, 1688) = 1680.
+    expect(adultWindow(DUKE_ORMOND)).toEqual({ from: 1628, to: 1680 });
+  });
+
+  it('reports the two windows as non-overlapping', () => {
+    const earl = adultWindow(EARL_ORMOND);
+    const duke = adultWindow(DUKE_ORMOND);
+    expect(earl && duke, 'both figures must resolve').toBeTruthy();
+    expect(earl!.to).toBeLessThan(duke!.from);
+    expect(lifetimesOverlap(EARL_ORMOND, DUKE_ORMOND)).toBe(false);
+    expect(lifetimesOverlap(DUKE_ORMOND, EARL_ORMOND)).toBe(false);
+  });
+
+  it('resolves the Duke against a 17th-century contemporary and the Earl against a 14th', () => {
+    // The point of distinct ids: an id-keyed lookup now returns the dates of
+    // the figure the id belongs to, so these verdicts can never be swapped.
+    expect(lifetimesOverlap(DUKE_ORMOND, 'daibhidh-o-bruadair')).toBe(true);
+    expect(lifetimesOverlap(DUKE_ORMOND, 'geoffrey-keating')).toBe(true);
+    expect(lifetimesOverlap(EARL_ORMOND, 'geoffrey-keating')).toBe(false);
+  });
+});

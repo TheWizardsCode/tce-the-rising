@@ -441,25 +441,26 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
     // 1600). Mountjoy (d. 1606) is an exact-band, no-block win (0 points);
     // the 1st Duke of Ormond (d. 1688) is one band early but denies an
     // earlier-dated card, worth more than the single band of misfit, so it is
-    // chosen. Both contemporaries of Keating (their adult windows overlap
-    // 1587–1639), and the Duke is the **adversary** of that id — the spirit
-    // sharing the id is a different figure (the rule reads each figure's own
-    // dates).
+    // chosen. Both are contemporaries of Keating (their adult windows overlap
+    // 1587–1639), and the Duke is **the adversary** the id names — the spirit
+    // that once shared its plain slug (the 3rd Earl, d. 1405) is a different
+    // figure; the rule reads each figure's own dates.
+    const DUKE = 'james-butler-1st-duke-ormond';
     const state = timelineState({
       clock: 1600,
       board: boardWith([[0, { player: 'geoffrey-keating' }]]),
-      hand: ['charles-blount-mountjoy', 'james-butler-ormond'],
+      hand: ['charles-blount-mountjoy', DUKE],
     });
 
     const exact = scoreTimelinePlacement(state, 0, 'charles-blount-mountjoy');
-    const blocking = scoreTimelinePlacement(state, 0, 'james-butler-ormond');
+    const blocking = scoreTimelinePlacement(state, 0, DUKE);
     expect(exact?.block).toBe('none');
     expect(exact?.dateFit).toBe(0);
     expect(blocking?.block).toBe('faceoff');
     expect(blocking?.dateFit).toBe(-1);
     expect(blocking!.score).toBeGreaterThan(exact!.score);
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'james-butler-ormond',
+      adversaryId: DUKE,
       slotIndex: 0,
     });
 

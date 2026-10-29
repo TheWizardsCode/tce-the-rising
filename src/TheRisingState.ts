@@ -328,8 +328,8 @@ export interface SlotResolution {
  * A structural mirror of the rules layer's `CardDisposal` — the state module
  * cannot import the rules layer (that would be a cycle), so the fold input is
  * declared here and the rules' record satisfies it structurally. `side` names
- * the card's owner, so disposal stays side-scoped even though the two card
- * namespaces share ids (RISE-0MVNABLJG000FLRQ).
+ * the card's owner, so disposal stays side-scoped and never depends on an id
+ * being unique to one deck (RISE-0MVNABLJG000FLRQ).
  */
 export interface SlotDisposal {
   /** The card id leaving the board. */
@@ -1094,10 +1094,11 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         }
       }
       // The removal is **side-scoped**: a `spiritId` clears player slots and an
-      // `adversaryId` clears adversary slots. The two namespaces share ids —
-      // `james-butler-ormond` is both a spirit and an adversary — so a removal
-      // keyed on the raw id would also wipe the other side's same-named card
-      // on an unrelated slot (RISE-0MVNABLJG000FLRQ).
+      // `adversaryId` clears adversary slots. A removal keyed on the raw id
+      // alone would also wipe the other side's card of the same id on an
+      // unrelated slot (the failure mode RISE-0MVNABLJG000FLRQ fixed), so the
+      // side scope stays even though the decks' ids are now unique
+      // (RISE-0MVMX6BP8003JFMG).
       const playerSideRemoved = removed.has(resolution.playerId);
       const adversarySideRemoved = removed.has(resolution.adversaryId);
       // Fold the disposal destinations into the existing arrays: the loser is

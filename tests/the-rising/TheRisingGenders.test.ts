@@ -8,11 +8,12 @@
  * deck that grows without a classification trips the guard loudly instead of
  * silently reaching the tilt rule.
  *
- * One structural fact the tests pin: `james-butler-ormond` is the shipped id
- * of both a 14th-century spirit (the 3rd Earl of Ormond, 1359–1405) and a
- * 17th-century adversary (the 1st Duke, 1610–1688). The two decks share ids,
- * so 132 cards resolve through 131 distinct ids, and the single male entry
- * classifies both figures.
+ * One structural fact the tests pin: the two Ormond figures carry **distinct**
+ * ids — the 14th-century spirit (the 3rd Earl of Ormond, 1359–1405) keeps
+ * `james-butler-ormond`, the 17th-century adversary (the 1st Duke, 1610–1688)
+ * is `james-butler-1st-duke-ormond` — so all 132 cards resolve through 132
+ * distinct ids and each figure is classified on its own entry
+ * (RISE-0MVMX6BP8003JFMG).
  */
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
@@ -53,9 +54,9 @@ describe('TheRisingGenders — shipped coverage (AC1)', () => {
 
   it('keys the table by the shipped card ids exactly (no missing, no unknown)', () => {
     const distinctShipped = new Set(SHIPPED_IDS);
-    // One id names two cards, so the union has 131 distinct ids.
-    expect(distinctShipped.size).toBe(131);
-    expect(Object.keys(GENDERS)).toHaveLength(131);
+    // Every card id is unique across both decks, so the union has 132 ids.
+    expect(distinctShipped.size).toBe(132);
+    expect(Object.keys(GENDERS)).toHaveLength(132);
 
     const result = validateGenders(GENDERS, SHIPPED_IDS);
     // Listed rather than thrown so a failure names every offending id at once.
@@ -63,15 +64,23 @@ describe('TheRisingGenders — shipped coverage (AC1)', () => {
     expect(result.ok).toBe(true);
   });
 
-  it('covers the shared james-butler-ormond id, which names one spirit and one adversary', () => {
+  it('classifies the two Ormond figures on their own, now-distinct ids', () => {
     const spirits = ROSTER.spirits.filter((spirit) => spirit.id === 'james-butler-ormond');
-    const adversaries = ADVERSARIES.filter((adversary) => adversary.id === 'james-butler-ormond');
     expect(spirits).toHaveLength(1);
     expect(spirits[0].name).toContain('3rd Earl');
+
+    const adversaries = ADVERSARIES.filter(
+      (adversary) => adversary.id === 'james-butler-1st-duke-ormond',
+    );
     expect(adversaries).toHaveLength(1);
     expect(adversaries[0].name).toContain('1st Duke');
+    // No adversary re-uses the spirit id any more.
+    expect(ADVERSARIES.some((adversary) => adversary.id === 'james-butler-ormond')).toBe(false);
+
     expect(GENDERS['james-butler-ormond']).toBe('male');
+    expect(GENDERS['james-butler-1st-duke-ormond']).toBe('male');
     expect(genderOf('james-butler-ormond')).toBe('male');
+    expect(genderOf('james-butler-1st-duke-ormond')).toBe('male');
   });
 
   it('classifies every adversary as male (RISE-0MVPZ30W4001TUDL scope note)', () => {

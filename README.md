@@ -37,7 +37,12 @@ across the same seven era chapters in chronological order — each with a
 **strength** of 1–3 and a documented date range
 inside 1169–1916. Every adversary cites a resolvable source, and a pure
 `validateAdversaries` enforces the 1:1 bijection between adversaries and
-spirits. Each adversary is drawn from the occupation's side — Norman and
+spirits, and the spirits and adversaries form **one id namespace**: every
+figure id must identify exactly one figure, so an adversary whose id equals a
+spirit id is rejected with the `id-collides-with-spirit` code. (The two
+Ormond figures show the rule: the 3rd Earl spirit is `james-butler-ormond`,
+the 1st Duke adversary is `james-butler-1st-duke-ormond`.) Each adversary is
+drawn from the occupation's side — Norman and
 English invaders, lords deputy, Cromwellian and Williamite commanders, and the
 Hanoverian and Victorian administrators, churchmen and informers who upheld
 the conquest — so every countered spirit faces the power that opposed it

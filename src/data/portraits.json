@@ -1315,10 +1315,10 @@
       "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
     },
     {
-      "cardId": "james-butler-ormond",
+      "cardId": "james-butler-1st-duke-ormond",
       "side": "adversary",
       "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-james-butler-ormond.svg",
+      "asset": "assets/games/the-rising/portraits/adversary-james-butler-1st-duke-ormond.svg",
       "source": "In-house (CC0 emblem)",
       "author": "Tableau Card Engine",
       "licence": "CC0-1.0",
