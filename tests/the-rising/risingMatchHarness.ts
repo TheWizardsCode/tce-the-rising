@@ -66,6 +66,7 @@ import {
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardFaceOffResolution,
+  type BoardCard,
   type BoardSide,
   type CardDisposal,
   type LoopBoard,
@@ -88,6 +89,64 @@ import {
 } from '../../src/TheRisingClock';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Seed } from '../../src/TheRisingContent';
+import type { StackFixture } from './stackFixtures';
+
+// ── Stacked-board builder (RISE-0MVSRU8FA008O1W4) ───────────
+//
+// The card-stacking epic (RISE-0MVOHRK1Z008MEN2) resolves a slot's stacks
+// through the same {@link LoopBoard} primitives as a single card. Until the
+// board shape itself grows per-side stacks (RISE-0MVSRU8Y3001CZGD), a stack is
+// expressed the way the flat board always could: several `BoardCard`s sharing
+// one `(side, slotIndex)` in fixture order. This builder is the one call later
+// children use to stand a stacked board up from the shared
+// {@link ./stackFixtures} module, so no child hand-assembles stack cards.
+
+/**
+ * Build a stacked shared board from fixture stacks in one call.
+ *
+ * Each fixture becomes one `(side, slotIndex)` stack: its members are emitted
+ * bottom to top as {@link BoardCard}s sharing that side and slot, carrying the
+ * fixture's own strength, birth year and death year. The fixture list is read
+ * only; the returned board is fresh.
+ *
+ * Malformed layouts fail loudly rather than producing a silently wrong board:
+ * two fixtures on the same `(side, slotIndex)` (one side can hold only one
+ * stack per slot) and an out-of-range slot index both throw.
+ *
+ * @param stacks The fixture stacks to stand up, in board order.
+ * @returns A {@link LoopBoard} whose `cards` hold every fixture member.
+ * @throws Error when two fixtures share a `(side, slotIndex)`.
+ * @throws RangeError when a fixture's slot index is off the board.
+ */
+export function buildStackedBoard(stacks: readonly StackFixture[]): LoopBoard {
+  const occupied = new Set<string>();
+  const cards: BoardCard[] = [];
+  for (const stack of stacks) {
+    const key = `${stack.side}:${stack.slotIndex}`;
+    if (occupied.has(key)) {
+      throw new Error(
+        `Cannot build a stacked board: two fixtures share the ${stack.side} side of slot ${stack.slotIndex}.`,
+      );
+    }
+    occupied.add(key);
+    if (stack.slotIndex < 0 || stack.slotIndex >= BOARD_SLOT_COUNT) {
+      throw new RangeError(
+        `Cannot build a stacked board: "${stack.name}" targets slot ${stack.slotIndex}, outside the ${BOARD_SLOT_COUNT}-slot board.`,
+      );
+    }
+    for (const member of stack.members) {
+      cards.push({
+        cardId: member.cardId,
+        side: stack.side,
+        slotIndex: stack.slotIndex,
+        strength: member.strength,
+        deathYear: member.deathYear,
+        birthYear: member.birthYear,
+      });
+    }
+  }
+  return { cards };
+}
 
 /**
  * Why a headless match stopped.

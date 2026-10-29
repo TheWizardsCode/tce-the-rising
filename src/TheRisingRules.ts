@@ -100,6 +100,21 @@ export const ERA_COMPLETION_BONUS = 0;
 /** Victory points the winning side scores per point of the loser's strength. */
 export const FACE_OFF_VP_PER_STRENGTH = 1;
 
+// ── Play enumeration (RISE-0MVSRU8FA008O1W4) ───────────────
+//
+// A play is a non-empty subset of the hand laid into **one** slot
+// (RISE-0MVOHRK1Z008MEN2, card stacking). The enumeration lives in its own
+// pure module ({@link ./TheRisingPlays}) and is re-exported here so the
+// placement gate, the adversary policy and the selection UI can reach the one
+// source of truth through the same rules-layer surface they already use.
+
+export {
+  MAX_PLAY_CANDIDATES,
+  MAX_PLAYS_PER_SLOT,
+  enumerateHandPlays,
+  type HandPlay,
+} from './TheRisingPlays';
+
 // ── Ordered-placement legality (RISE-0MVLFNI8I004PK1B) ─────
 
 /**

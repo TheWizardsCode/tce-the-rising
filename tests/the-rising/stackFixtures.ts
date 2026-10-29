@@ -1,0 +1,191 @@
+/**
+ * 1916: The Rising — shared stacked-slot fixtures (RISE-0MVSRU8FA008O1W4).
+ *
+ * The card-stacking epic (RISE-0MVOHRK1Z008MEN2) lets a slot hold a **stack**
+ * of same-side cards whose adult windows all overlap. Every later child — the
+ * stack-aware board shape, the eligibility gate, the summed face-off
+ * arithmetic, the adversary policy, the renderer and the sweep — validates its
+ * slice against **these** fixtures instead of re-declaring figures, so the
+ * expected strengths, birth years and death years cannot drift between the
+ * rules, the AI and the UI.
+ *
+ * The fixtures are synthetic (`fixture-` ids, not roster ids): they declare
+ * their own strength/birth/death data so a stack's arithmetic is readable in
+ * the fixture itself and independent of roster edits. They are consumed at the
+ * {@link ../src/TheRisingOrdering.LoopBoard} level; the match harness's
+ * `buildStackedBoard` turns any list of them into a board in one call.
+ *
+ * What they cover:
+ *
+ * - {@link ONE_CARD_STACK} — the ordinary one-card placement (a one-member
+ *   stack);
+ * - {@link TWO_CARD_STACK} — the parent epic's `[2, 2]` example (sum 4);
+ * - {@link DEEP_STACK} — the parent epic's three-member `[1, 1, 1]` example
+ *   (sum 3, no depth cap anywhere in the model);
+ * - {@link BOUNDARY_OVERLAP_STACK} — two members whose adult windows share
+ *   exactly **one** boundary year, the inclusivity edge of the stacking rule;
+ * - {@link DISJOINT_PAIR} — two members whose adult windows never meet, the
+ *   rejection fixture.
+ *
+ * Each fixture states what the rules must read from it: the summed base
+ * strength (`expectedStrength`), the representative death year
+ * (`expectedRepresentativeDeathYear`, `max(deathYear)`) and whether the
+ * members form a legal stack at all (`expectedEligible`, every pair's adult
+ * windows overlapping).
+ *
+ * @module stackFixtures
+ */
+
+import type { BoardSide } from '../../src/TheRisingRules';
+
+/**
+ * One card of a fixture stack: its identity plus the numbers the stacking,
+ * ordering, clock and face-off rules read.
+ */
+export interface StackFixtureMember {
+  /** Stable synthetic card id (never a roster id). */
+  readonly cardId: string;
+  /** Base strength in a face-off. */
+  readonly strength: number;
+  /** Birth year — the lower bound of the adult window (`birth + 18`). */
+  readonly birthYear: number;
+  /** Death year — the upper bound of the adult window and the ordering key. */
+  readonly deathYear: number;
+}
+
+/**
+ * A candidate stack: the same-side cards one slot would hold together.
+ *
+ * `expectedEligible` is `false` only for the rejection fixture
+ * ({@link DISJOINT_PAIR}), whose members' adult windows never overlap — the
+ * remaining expected values still describe the candidate so a rejection test
+ * can name what was refused.
+ */
+export interface StackFixture {
+  /** Human-readable fixture name, used in test failure output. */
+  readonly name: string;
+  /** Which side owns the stack. */
+  readonly side: BoardSide;
+  /** The board slot the stack occupies. */
+  readonly slotIndex: number;
+  /** The stack's members, bottom to top (order is preserved by the harness). */
+  readonly members: readonly StackFixtureMember[];
+  /** `Σ member.strength` — the stack's base strength at a face-off. */
+  readonly expectedStrength: number;
+  /** `max(member.deathYear)` — the stack's timeline year. */
+  readonly expectedRepresentativeDeathYear: number;
+  /** Whether every pair of members' adult windows overlap. */
+  readonly expectedEligible: boolean;
+}
+
+/**
+ * The ordinary one-card placement: a one-member stack.
+ *
+ * Adult window: `[1418, 1452]`.
+ */
+export const ONE_CARD_STACK: StackFixture = {
+  name: 'one-card stack',
+  side: 'player',
+  slotIndex: 0,
+  members: [
+    { cardId: 'fixture-one-2', strength: 2, birthYear: 1400, deathYear: 1452 },
+  ],
+  expectedStrength: 2,
+  expectedRepresentativeDeathYear: 1452,
+  expectedEligible: true,
+};
+
+/**
+ * The parent epic's `[2, 2]` example: two contemporary members adding to 4.
+ *
+ * Adult windows: `[1418, 1452]` and `[1434, 1470]` — they overlap across
+ * `1434`–`1452`, so the pair is a legal stack.
+ */
+export const TWO_CARD_STACK: StackFixture = {
+  name: 'two-card stack (2 + 2)',
+  side: 'player',
+  slotIndex: 1,
+  members: [
+    { cardId: 'fixture-two-2a', strength: 2, birthYear: 1400, deathYear: 1452 },
+    { cardId: 'fixture-two-2b', strength: 2, birthYear: 1416, deathYear: 1470 },
+  ],
+  expectedStrength: 4,
+  expectedRepresentativeDeathYear: 1470,
+  expectedEligible: true,
+};
+
+/**
+ * The parent epic's three-member `[1, 1, 1]` example: a deep stack, no cap.
+ *
+ * Adult windows: `[1418, 1452]`, `[1428, 1470]` and `[1438, 1480]` — all three
+ * share `1438`–`1452`, so the stack is legal and its representative year is
+ * `1480`, not any member's own year by accident.
+ */
+export const DEEP_STACK: StackFixture = {
+  name: 'deep stack (1 + 1 + 1)',
+  side: 'player',
+  slotIndex: 2,
+  members: [
+    { cardId: 'fixture-deep-1a', strength: 1, birthYear: 1400, deathYear: 1452 },
+    { cardId: 'fixture-deep-1b', strength: 1, birthYear: 1410, deathYear: 1470 },
+    { cardId: 'fixture-deep-1c', strength: 1, birthYear: 1420, deathYear: 1480 },
+  ],
+  expectedStrength: 3,
+  expectedRepresentativeDeathYear: 1480,
+  expectedEligible: true,
+};
+
+/**
+ * The inclusivity edge: two members whose adult windows meet in **exactly one**
+ * year.
+ *
+ * Adult windows: `[1418, 1452]` and `[1452, 1504]` — `1452` is both the first
+ * member's last adult year and the second member's first, so the pair counts
+ * as overlapping (boundary years inclusive) and forms a legal stack.
+ */
+export const BOUNDARY_OVERLAP_STACK: StackFixture = {
+  name: 'boundary-year overlap stack',
+  side: 'adversary',
+  slotIndex: 3,
+  members: [
+    { cardId: 'fixture-boundary-a', strength: 2, birthYear: 1400, deathYear: 1452 },
+    { cardId: 'fixture-boundary-b', strength: 3, birthYear: 1434, deathYear: 1500 },
+  ],
+  expectedStrength: 5,
+  expectedRepresentativeDeathYear: 1500,
+  expectedEligible: true,
+};
+
+/**
+ * The rejection fixture: two members whose adult windows never meet.
+ *
+ * Adult windows: `[1418, 1440]` and `[1478, 1500]` — `1440 < 1478`, so there
+ * is no year in which both were adults and the pair can never be one stack.
+ */
+export const DISJOINT_PAIR: StackFixture = {
+  name: 'disjoint pair (never a stack)',
+  side: 'adversary',
+  slotIndex: 4,
+  members: [
+    { cardId: 'fixture-disjoint-a', strength: 2, birthYear: 1400, deathYear: 1440 },
+    { cardId: 'fixture-disjoint-b', strength: 2, birthYear: 1460, deathYear: 1500 },
+  ],
+  expectedStrength: 4,
+  expectedRepresentativeDeathYear: 1500,
+  expectedEligible: false,
+};
+
+/**
+ * Every fixture above, in one list — the default layout the match harness's
+ * `buildStackedBoard` can turn into a stacked board in one call.
+ *
+ * The five fixtures occupy five distinct (side, slot) pairs, so they can be
+ * built together without collision.
+ */
+export const ALL_STACK_FIXTURES: readonly StackFixture[] = [
+  ONE_CARD_STACK,
+  TWO_CARD_STACK,
+  DEEP_STACK,
+  BOUNDARY_OVERLAP_STACK,
+  DISJOINT_PAIR,
+];

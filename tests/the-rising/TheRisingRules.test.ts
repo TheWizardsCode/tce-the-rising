@@ -24,11 +24,14 @@ import {
 import {
   CHRONOLOGICAL_BONUS,
   FACE_OFF_VP_PER_STRENGTH,
+  MAX_PLAY_CANDIDATES,
+  MAX_PLAYS_PER_SLOT,
   applyPlay,
   boardCardAt,
   boardFillStatus,
   canPlaceFromHand,
   canPlaceInOrder,
+  enumerateHandPlays,
   evaluateChronologicalBonus,
   evaluateProgressiveEndCondition,
   evaluateSupportBonus,
@@ -45,6 +48,7 @@ import {
   stateBoardToLoopBoard,
   type BoardCard,
   type BoardSide,
+  type HandPlay,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type LoopBoard,
@@ -2932,5 +2936,105 @@ describe('TheRisingRules — instantFaceOff reuses the immediate rules (AC2/AC6)
     const tiedOutcome = evaluateProgressiveEndCondition(tied, END_OPTIONS).outcome;
     expect(tiedOutcome.winner).toBe('player');
     expect(tiedOutcome.tie).toBe(true);
+  });
+});
+
+// ── Play enumeration (RISE-0MVSRU8FA008O1W4) ─────────────────
+//
+// A **play** is a non-empty subset of the hand whose cards all land in **one**
+// slot (RISE-0MVOHRK1Z008MEN2, card stacking). `enumerateHandPlays` is the
+// single source of truth for that space: the placement gate, the adversary
+// policy and the multi-card selection UI must all read it rather than
+// re-deriving subsets. The hand cap is 5, so the space is bounded at
+// `2 ** HAND_CAP - 1` plays per slot and that times `BOARD_SLOT_COUNT` per
+// action — the tests pin both to the cap constants so a future cap change
+// fails loudly instead of silently exploding the adversary's search.
+
+describe('TheRisingRules — play enumeration (RISE-0MVSRU8FA008O1W4)', () => {
+  /** A hand at the confirmed cap — the largest legal candidate space. */
+  const fullHand = ['a', 'b', 'c', 'd', 'e'];
+
+  it('enumerates no play for an empty hand', () => {
+    expect(enumerateHandPlays([])).toEqual([]);
+  });
+
+  it('turns a single-card hand into one one-card play per board slot, in slot order', () => {
+    const plays = enumerateHandPlays(['only']);
+
+    expect(plays).toHaveLength(BOARD_SLOT_COUNT);
+    expect(plays.map((play) => play.slotIndex)).toEqual(
+      Array.from({ length: BOARD_SLOT_COUNT }, (_, slotIndex) => slotIndex),
+    );
+    for (const play of plays) {
+      expect(play.handIndexes).toEqual([0]);
+      expect(play.cardIds).toEqual(['only']);
+    }
+  });
+
+  it('pins the candidate bound against HAND_CAP and BOARD_SLOT_COUNT', () => {
+    expect(MAX_PLAYS_PER_SLOT).toBe(2 ** HAND_CAP - 1);
+    expect(MAX_PLAY_CANDIDATES).toBe(MAX_PLAYS_PER_SLOT * BOARD_SLOT_COUNT);
+
+    const oneSlot: readonly HandPlay[] = enumerateHandPlays(fullHand, [0]);
+    expect(oneSlot).toHaveLength(2 ** HAND_CAP - 1);
+    expect(oneSlot.length).toBeLessThanOrEqual(MAX_PLAYS_PER_SLOT);
+
+    const everySlot: readonly HandPlay[] = enumerateHandPlays(fullHand);
+    expect(everySlot).toHaveLength((2 ** HAND_CAP - 1) * BOARD_SLOT_COUNT);
+    expect(everySlot.length).toBeLessThanOrEqual(MAX_PLAY_CANDIDATES);
+  });
+
+  it('orders a slot\'s plays by increasing size, then hand order', () => {
+    const plays = enumerateHandPlays(['a', 'b', 'c'], [0]);
+
+    expect(plays.map((play) => play.handIndexes)).toEqual([
+      [0],
+      [1],
+      [2],
+      [0, 1],
+      [0, 2],
+      [1, 2],
+      [0, 1, 2],
+    ]);
+    expect(plays.map((play) => play.cardIds)).toEqual([
+      ['a'],
+      ['b'],
+      ['c'],
+      ['a', 'b'],
+      ['a', 'c'],
+      ['b', 'c'],
+      ['a', 'b', 'c'],
+    ]);
+  });
+
+  it('is deterministic: two enumerations of the same hand are identical', () => {
+    expect(enumerateHandPlays(fullHand)).toEqual(enumerateHandPlays(fullHand));
+  });
+
+  it('never yields an empty or cross-slot play and keeps each play in hand order', () => {
+    const hand = ['a', 'b'];
+    const plays = enumerateHandPlays(hand, [1, 3]);
+
+    expect(plays).toHaveLength(2 * (2 ** hand.length - 1));
+    expect(plays.map((play) => play.slotIndex)).toEqual([1, 1, 1, 3, 3, 3]);
+    for (const play of plays) {
+      expect(play.cardIds.length).toBeGreaterThan(0);
+      expect(play.handIndexes).toHaveLength(play.cardIds.length);
+      // Hand order: positions ascend and the ids follow those positions.
+      expect(play.handIndexes).toEqual([...play.handIndexes].sort((left, right) => left - right));
+      expect(play.cardIds).toEqual(play.handIndexes.map((position) => hand[position]));
+    }
+  });
+
+  it('ignores duplicate and out-of-range slot indexes', () => {
+    const plays = enumerateHandPlays(['a'], [-1, 0, BOARD_SLOT_COUNT, 0]);
+
+    expect(plays).toEqual([{ slotIndex: 0, handIndexes: [0], cardIds: ['a'] }]);
+  });
+
+  it('refuses a hand beyond the hand cap instead of growing the search exponentially', () => {
+    const oversized = Array.from({ length: HAND_CAP + 1 }, (_, index) => `card-${index}`);
+
+    expect(() => enumerateHandPlays(oversized)).toThrow(RangeError);
   });
 });
