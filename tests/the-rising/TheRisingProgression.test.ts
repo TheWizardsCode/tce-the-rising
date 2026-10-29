@@ -98,6 +98,28 @@ describe('parseProgressionMechanic — valid values', () => {
   });
 });
 
+describe('retired `latestDeath` value (AC7)', () => {
+  it('is no longer a union member or a value-list entry', () => {
+    expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain('latestDeath');
+    expect(isProgressionMechanic('latestDeath')).toBe(false);
+    expect(parseProgressionMechanic('latestDeath').source).toBe('invalid');
+  });
+
+  it('falls a build configured with latestDeath back to progressiveFaceOff with one diagnostic', async () => {
+    const mod = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'latestDeath');
+
+    expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
+
+    const resolution = mod.getProgressionMechanicResolution();
+    expect(resolution.source).toBe('invalid');
+    expect(resolution.diagnostic).toContain('latestDeath');
+    expect(resolution.diagnostic).toContain('progressiveFaceOff');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
   it('resolves an unset value to the default with a diagnostic, never throwing', () => {
     const resolution = parseProgressionMechanic(undefined);

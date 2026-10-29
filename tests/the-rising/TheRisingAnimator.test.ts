@@ -1243,9 +1243,10 @@ describe('split and dissolve beat (AC3)', () => {
 // Under the conveyor mechanic a placement can resolve several face-offs in
 // one action. Each step is presented through the existing fight beat and the
 // existing per-slot cadence — never as a jump-cut — and the timeline shift
-// slides the surviving cards one slot left. Under `latestDeath` both entry
-// points are no-ops that still complete, so a caller can use them
-// unconditionally without stalling its sequencing.
+// slides the surviving cards one slot left. The disposal mechanic
+// (`instantFaceOff`) owns no cascade, so both entry points are no-ops that
+// still complete, and a caller can use them unconditionally without stalling
+// its sequencing.
 
 describe('progressiveFaceOff cascade presentation (AC2)', () => {
   beforeEach(() => {

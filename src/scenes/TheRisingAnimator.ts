@@ -1024,18 +1024,29 @@ export class TheRisingAnimator {
    * controller schedules one call per step at {@link cascadeStepOffset}, so a
    * multi-step cascade plays out beat by beat instead of as a jump-cut.
    *
-   * **No-op for a mechanic without the cascade** (AC2): the progression
-   * mechanic is read from the single resolver, and nothing is tweened. The
-   * completion callback is still invoked so a caller never stalls its own
-   * sequencing. Under reduced
+   * The cascade is owned by `progressiveFaceOff`: the mechanic is read from
+   * the single resolver and the other shipped mechanic plays no cascade beat,
+   * so nothing is tweened for it (AC2). Its completion callback is still
+   * invoked so a caller never stalls its own sequencing. Under reduced
    * motion the beat snaps and the impact SFX still plays (the outcome is
    * audible, only travel is skipped — the existing reduced-motion contract).
    */
   playCascadeStep(options: CascadeStepOptions): void {
-    if (getProgressionMechanic() !== 'progressiveFaceOff') {
-      options.onComplete?.();
+    if (getProgressionMechanic() === 'progressiveFaceOff') {
+      this.presentCascadeStep(options);
       return;
     }
+    options.onComplete?.();
+  }
+
+  /**
+   * Present the cascade step itself, for the mechanic that owns it.
+   *
+   * Split out of {@link TheRisingAnimator.playCascadeStep} so the owning
+   * mechanic is named positively at the fork: the caller decides whether the
+   * cascade plays, this method plays it.
+   */
+  private presentCascadeStep(options: CascadeStepOptions): void {
     if (options.bothCardVp > 0) {
       this.popVp(options.bothCardVp, options.winnerSide, options.vpAt);
     }
@@ -1181,17 +1192,32 @@ export class TheRisingAnimator {
    * presentation only: the card is placed back at {@link TimelineShiftCardMove.from}
    * and tweened to {@link TimelineShiftCardMove.to} over the existing placement
    * duration. Under reduced motion every card snaps to its destination with no
-   * travel. No-op for a mechanic without the cascade; the completion callback
-   * still fires.
+   * travel. Only `progressiveFaceOff` shifts the timeline; the other shipped
+   * mechanic moves no surviving card and completes at once. The completion
+   * callback fires on every path.
    */
   shiftTimelineCards(
     moves: readonly TimelineShiftCardMove[],
     onComplete?: () => void,
   ): void {
-    if (getProgressionMechanic() !== 'progressiveFaceOff' || moves.length === 0) {
-      onComplete?.();
+    if (getProgressionMechanic() === 'progressiveFaceOff' && moves.length > 0) {
+      this.slideTimelineCards(moves, onComplete);
       return;
     }
+    onComplete?.();
+  }
+
+  /**
+   * Slide the surviving cards, for the mechanic that owns the shift.
+   *
+   * Split out of {@link TheRisingAnimator.shiftTimelineCards} so the owning
+   * mechanic is named positively at the fork: the caller decides whether the
+   * shift plays, this method plays it.
+   */
+  private slideTimelineCards(
+    moves: readonly TimelineShiftCardMove[],
+    onComplete?: () => void,
+  ): void {
     if (this.reducedMotion) {
       for (const move of moves) {
         move.target.x = move.to.x;
