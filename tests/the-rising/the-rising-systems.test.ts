@@ -19,6 +19,7 @@ import {
   isRisingState,
   stackDepth,
   stackMembers,
+  stackStrength,
   topOfStack,
   transition,
   type RisingState,
@@ -759,6 +760,50 @@ describe('The Rising — transcript vocabulary', () => {
       playerVp: 0,
       adversaryVp: 0,
     });
+  });
+
+  it('records one play end-to-end with every member and the resulting stack total (RISE-0MVSRUG2000570ON)', () => {
+    // A real multi-card play through the rules, then the placement event the
+    // turn controller records at the commit point: one event for the whole
+    // play, listing every card plus the resulting depth and summed strength.
+    const state = sessionState({
+      phase: 'idle',
+      hand: [EARLIEST, MIDDLE],
+      drawDeck: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const played = applyPlay(state, [EARLIEST, MIDDLE], 2);
+    expect(played.result.legal).toBe(true);
+
+    recorder.recordPlacementAttempted(
+      state.turn,
+      played.placement!.spiritId,
+      2,
+      true,
+      undefined,
+      {
+        side: 'player',
+        cards: stackMembers(played.state.board, 2, 'player').map((member) => member.spiritId),
+        stackDepth: stackDepth(played.state.board, 2, 'player'),
+        stackTotal: stackStrength(played.state.board, 2, 'player'),
+      },
+    );
+
+    const placements = recorder
+      .getTranscript()
+      .events.filter((event) => event.type === 'placement-attempted');
+    expect(placements).toHaveLength(1);
+    // Diarmait (2) and Ruaidrí (3) laid together into one slot: sum 5.
+    expect(placements[0]).toMatchObject({
+      slotIndex: 2,
+      cards: [MIDDLE, EARLIEST],
+      stackDepth: 2,
+      stackTotal: 5,
+    });
+    // Analysis can compute stacking frequency from the transcript alone.
+    expect((placements[0] as { stackDepth: number }).stackDepth).toBeGreaterThan(1);
   });
 
   it('records the adversary play and the clock advance', () => {

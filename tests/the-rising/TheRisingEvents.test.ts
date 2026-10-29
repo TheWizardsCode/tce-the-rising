@@ -559,6 +559,7 @@ describe('player action emission (AC1/AC2/AC3)', () => {
         slotIndex: OUT_OF_RANGE_SLOT,
         legal: false,
         side: 'player',
+        cards: [DRAW_DECK[0].id],
         reason,
       },
     ]);
@@ -569,6 +570,8 @@ describe('player action emission (AC1/AC2/AC3)', () => {
         spiritId: DRAW_DECK[0].id,
         slotIndex: OUT_OF_RANGE_SLOT,
         legal: false,
+        side: 'player',
+        cards: [DRAW_DECK[0].id],
         reason,
       },
     ]);
@@ -631,6 +634,103 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     const recordedActions = transcriptSequence(recorder).map((event) => event.type);
 
     expect(emittedActions).toEqual(recordedActions);
+  });
+});
+
+// ── One placement event per play (RISE-0MVSRUG2000570ON) ──
+
+describe('one placement event per play (parent AC4)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** Diarmait (strength 2) and Ruaidrí (strength 3) — contemporary, sum 5. */
+  const STACK_HAND = ['diarmait-mac-murchada', 'ruaidri-ua-conchobair'] as const;
+
+  function playableHandState(hand: readonly string[]): RisingState {
+    return createInitialState({
+      seed: 'one-placement-per-play',
+      drawDeck: [],
+      startingHand: [...hand],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+  }
+
+  it('records a multi-card play as exactly one placement event listing every card, slot, depth and total', () => {
+    const state = playableHandState(STACK_HAND);
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const harness = makeDrawHarness(state, { recorder });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleHandCardClick(1).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    const placementEvents = transcriptSequence(recorder).filter(
+      (event) => event.type === 'placement-attempted',
+    );
+    // One event for the play — never one per card.
+    expect(placementEvents).toHaveLength(1);
+    expect(placementEvents[0]).toMatchObject({
+      type: 'placement-attempted',
+      side: 'player',
+      slotIndex: 2,
+      legal: true,
+      // The laid order (strength descending): Ruaidrí on top of Diarmait.
+      cards: [STACK_HAND[1], STACK_HAND[0]],
+      stackDepth: 2,
+      stackTotal: 5,
+    });
+  });
+
+  it('records a single-card play with the same shape: a one-member list, depth 1, the card total', () => {
+    const state = playableHandState([STACK_HAND[0]]);
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const harness = makeDrawHarness(state, { recorder });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+
+    const [placement] = transcriptSequence(recorder).filter(
+      (event) => event.type === 'placement-attempted',
+    );
+    expect(placement).toMatchObject({
+      side: 'player',
+      cards: [STACK_HAND[0]],
+      stackDepth: 1,
+      stackTotal: 2,
+    });
+  });
+
+  it('records the adversary play through the same one-event-per-play placement schema', () => {
+    const state = createInitialState({
+      seed: 'adversary-one-placement',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: ['strongbow'],
+    });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const harness = makeDrawHarness(state, { recorder });
+
+    const round = harness.controller.startAdversaryTurn();
+    expect(round.play.adversaryId).toBe('strongbow');
+    expect(round.play.slotIndex).not.toBeNull();
+
+    const placementEvents = transcriptSequence(recorder).filter(
+      (event) => event.type === 'placement-attempted',
+    );
+    expect(placementEvents).toHaveLength(1);
+    expect(placementEvents[0]).toMatchObject({
+      side: 'adversary',
+      spiritId: 'strongbow',
+      slotIndex: round.play.slotIndex,
+      legal: true,
+      cards: ['strongbow'],
+      stackDepth: 1,
+      // Strongbow's base strength — read from the post-play stack.
+      stackTotal: 2,
+    });
   });
 });
 

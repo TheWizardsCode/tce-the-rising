@@ -275,8 +275,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'placement-attempted',
-    payload: 'turn, side, spiritId, slotIndex, legal, reason?, phase?',
-    whenEmitted: 'A shared-board play is attempted (legal, or illegal with the reason).',
+    payload: 'turn, side, spiritId, slotIndex, legal, cards, stackDepth?, stackTotal?, reason?, phase?',
+    whenEmitted: 'A shared-board play is attempted (legal, or illegal with the reason) — one event per play.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
@@ -464,11 +464,15 @@ export class TheRisingEventLog {
    *
    * @param turn      - The turn the attempt was made on.
    * @param side      - The attempting side (`player` or `adversary`).
-   * @param spiritId  - The attempted spirit's id.
+   * @param spiritId  - The attempted spirit's id (the play's representative card).
    * @param slotIndex - The shared-board slot the card was aimed at.
    * @param legal     - Whether the rules accepted the placement.
    * @param reason    - The rejection reason (illegal attempts only).
    * @param phase     - The phase the play moved the state into (legal only).
+   * @param play      - The whole play (every card, in laid order) and, for a
+   *                    legal play, the resulting stack's depth and summed base
+   *                    strength. One event per play, never one per card
+   *                    (parent AC4, RISE-0MVSRUG2000570ON).
    */
   placementAttempted(
     turn: number,
@@ -478,16 +482,30 @@ export class TheRisingEventLog {
     legal: boolean,
     reason?: string,
     phase?: string,
+    play?: {
+      readonly cards: readonly string[];
+      readonly stackDepth?: number;
+      readonly stackTotal?: number;
+    },
   ): void {
-    this.recorder?.recordPlacementAttempted(turn, spiritId, slotIndex, legal, reason);
+    const cards = play?.cards ?? [spiritId];
+    this.recorder?.recordPlacementAttempted(turn, spiritId, slotIndex, legal, reason, {
+      side,
+      cards,
+      ...(play?.stackDepth === undefined ? {} : { stackDepth: play.stackDepth }),
+      ...(play?.stackTotal === undefined ? {} : { stackTotal: play.stackTotal }),
+    });
     const payload: TheRisingPlacementAttemptedPayload = {
       turn,
       spiritId,
       slotIndex,
       legal,
       side,
+      cards: [...cards],
       ...(reason === undefined ? {} : { reason }),
       ...(phase === undefined ? {} : { phase }),
+      ...(play?.stackDepth === undefined ? {} : { stackDepth: play.stackDepth }),
+      ...(play?.stackTotal === undefined ? {} : { stackTotal: play.stackTotal }),
     };
     this.emitter?.emit('placement-attempted', payload);
   }
@@ -629,6 +647,10 @@ export class TheRisingEventLog {
         adversarySupport: step.adversarySupport,
         playerTotal: step.playerTotal,
         adversaryTotal: step.adversaryTotal,
+        spiritMembers: step.playerMembers,
+        adversaryMembers: step.adversaryMembers,
+        spiritBaseStrength: step.playerBaseStrength,
+        adversaryBaseStrength: step.adversaryBaseStrength,
         tie: step.tie,
         playerWon: step.winner === 'player',
         loser: step.loser,

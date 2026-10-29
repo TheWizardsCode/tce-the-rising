@@ -52,6 +52,7 @@ import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
   evaluateProgressiveEndCondition,
+  orderSpiritPlay,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardSide,
@@ -67,6 +68,7 @@ import {
   BOARD_SLOT_COUNT,
   stackDepth,
   stackMembers,
+  stackStrength,
   topOfStack,
   transition,
   type RisingState,
@@ -975,6 +977,7 @@ export class TheRisingTurnController {
       const affected = play[play.length - 1]!;
       this.eventLog.placementAttempted(
         state.turn, 'player', affected.id, slotIndex, false, played.result.reason,
+        undefined, { cards: orderSpiritPlay(play.map((spirit) => spirit.id)) },
       );
       // The explanation is shown through the single rejection-feedback choke
       // point, so the toast text is the rules-layer `reason` verbatim and
@@ -989,8 +992,17 @@ export class TheRisingTurnController {
     // The placement may contest a slot immediately — resolve the cascade, fold
     // it into one undo step and present it beat by beat.
     const topOfPlay = played.placement?.spiritId ?? play[play.length - 1]!.id;
+    // One placement event for the whole play (never one per card), carrying
+    // every member, the slot and the resulting stack's depth and summed base
+    // strength (parent AC4, RISE-0MVSRUG2000570ON). The totals are read from
+    // the post-play board through the shared stack accessors.
     this.eventLog.placementAttempted(
       state.turn, 'player', topOfPlay, slotIndex, true, undefined, played.state.phase,
+      {
+        cards: orderSpiritPlay(play.map((spirit) => spirit.id)),
+        stackDepth: stackDepth(played.state.board, slotIndex, 'player'),
+        stackTotal: stackStrength(played.state.board, slotIndex, 'player'),
+      },
     );
     const cascade = this.resolveProgressiveCascade(
       played.state,
@@ -1172,6 +1184,26 @@ export class TheRisingTurnController {
         ).length,
         play.slotIndex ?? undefined,
       );
+      // The adversary's play is recorded as the same one-event-per-play
+      // placement the player's play uses, so balance analysis reads both
+      // sides through one schema (parent AC4, RISE-0MVSRUG2000570ON). The
+      // depth and total come from the post-play state, before any cascade.
+      if (play.slotIndex !== null) {
+        this.eventLog.placementAttempted(
+          state.turn,
+          'adversary',
+          play.adversaryId,
+          play.slotIndex,
+          true,
+          undefined,
+          undefined,
+          {
+            cards: play.adversaryIds ?? [play.adversaryId],
+            stackDepth: stackDepth(play.state.board, play.slotIndex, 'adversary'),
+            stackTotal: stackStrength(play.state.board, play.slotIndex, 'adversary'),
+          },
+        );
+      }
     }
     // The adversary's draw is game-only (no transcript peer — documented
     // asymmetry); its id makes "adversary drew" distinguishable in the feed.

@@ -46,7 +46,12 @@ import {
   type BaseTranscript,
   type TranscriptStore,
 } from '@core-engine/transcript';
-import type { BoardSlot, FaceOffDirection, RisingState } from './TheRisingState';
+import type {
+  BoardSlot,
+  FaceOffDirection,
+  ResolvedStackMember,
+  RisingState,
+} from './TheRisingState';
 import { BOARD_SLOT_COUNT, stackDepth } from './TheRisingState';
 import {
   evaluateConfirmedMatchOutcome,
@@ -105,6 +110,14 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * union gains one member, the snapshot and result are unchanged, and a
  * transcript recorded under a mechanic that keeps its winner on the board
  * (`progressiveFaceOff`, `instantFaceOff`) simply never contains the event.
+ *
+ * Stacking (RISE-0MVSRUG2000570ON, parent AC4) widens the existing events
+ * **additively** — still no bump (`4` stays): a `placement-attempted` event
+ * may carry the play's member list, the resulting stack depth and the stack's
+ * summed base strength (plus the acting `side`), and a face-off event may
+ * carry each side's stack membership and summed base strength (read from the
+ * resolution record). A transcript written before stacking simply carries
+ * events without the new optional fields; no existing field changes shape.
  */
 export const THERISING_TRANSCRIPT_VERSION = 4;
 
@@ -147,6 +160,35 @@ export interface RisingPlacementAttemptedEvent {
   readonly legal: boolean;
   /** The rejection reason when the placement was illegal. */
   readonly reason?: string;
+  /**
+   * Which side made the play (`player` or `adversary`).
+   *
+   * Optional so a transcript written before stacking still reads unchanged;
+   * the turn controller always sets it, so balance analysis can attribute a
+   * play without inferring the side from the card id.
+   */
+  readonly side?: 'player' | 'adversary';
+  /**
+   * Every card in the play, in the order it was laid (bottom → top).
+   *
+   * One event per play — never one per card — so a single-card play is a
+   * one-member list and a multi-card play lists every member. Present on a
+   * legal play (and on a rejected attempt, where it names the cards the player
+   * tried to lay together); absent from a transcript written before stacking.
+   */
+  readonly cards?: readonly string[];
+  /**
+   * The resulting stack's depth at the slot after a **legal** play (the slot's
+   * own-side member count). Absent on a rejected attempt, where no stack
+   * resulted, and on a pre-stacking transcript.
+   */
+  readonly stackDepth?: number;
+  /**
+   * The resulting stack's **summed base strength** at the slot after a legal
+   * play (`Σ member base strength`, read through the shared `stackStrength`
+   * accessor). Absent on a rejected attempt and on a pre-stacking transcript.
+   */
+  readonly stackTotal?: number;
 }
 
 /** One slot of an end-of-board resolution resolved (winner/loser, VP deltas). */
@@ -165,6 +207,17 @@ export interface RisingFaceOffEvent {
   readonly playerVp: number;
   readonly adversaryVp: number;
   readonly direction: 'player-play' | 'adversary-play';
+  /**
+   * The player stack's membership, bottom to top, read straight from the
+   * resolution record rather than re-derived from the board.
+   */
+  readonly spiritMembers?: readonly ResolvedStackMember[];
+  /** The adversary stack's membership, bottom to top (from the record). */
+  readonly adversaryMembers?: readonly ResolvedStackMember[];
+  /** The player stack's summed base strength (`Σ spiritMembers[].strength`). */
+  readonly spiritBaseStrength?: number;
+  /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
+  readonly adversaryBaseStrength?: number;
 }
 
 /** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
@@ -257,13 +310,21 @@ export interface RisingImmediateFaceOffEvent {
   readonly playerTotal: number;
   /** The adversary's total strength (base + bonus). */
   readonly adversaryTotal: number;
+  /** The player stack's membership, bottom to top (from the resolution record). */
+  readonly spiritMembers: readonly ResolvedStackMember[];
+  /** The adversary stack's membership, bottom to top (from the resolution record). */
+  readonly adversaryMembers: readonly ResolvedStackMember[];
+  /** The player stack's summed base strength (`Σ spiritMembers[].strength`). */
+  readonly spiritBaseStrength: number;
+  /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
+  readonly adversaryBaseStrength: number;
   /** Whether the battle was a tie (a tie is a player win). */
   readonly tie: boolean;
   /** Whether the player won the battle. */
   readonly playerWon: boolean;
   /** The losing side (the side whose card left the board). */
   readonly loser: 'player' | 'adversary';
-  /** The removed losing card's id. */
+  /** The losing **stack**'s representative member id. */
   readonly loserCardId: string;
   /** Whether this step applied the slot-0 both-card scoring rule. */
   readonly bothCardVp: boolean;
@@ -500,23 +561,16 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     }) as RisingDrawEvent;
   }
 
-  /** Record a timeline face-off and its outcome. */
+  /**
+   * Record a timeline face-off and its outcome.
+   *
+   * The face-off fields, including each side's stack membership and summed
+   * base strength, are copied verbatim from the resolution record — the
+   * transcript never re-derives a total (RISE-0MVSRUG2000570ON AC2).
+   */
   recordFaceOff(
     turn: number,
-    faceOff: {
-      readonly slotIndex: number;
-      readonly spiritId: string;
-      readonly adversaryId: string;
-      readonly spiritStrength: number;
-      readonly placementBonus: number;
-      readonly playerTotal: number;
-      readonly adversaryTotal: number;
-      readonly playerWon: boolean;
-      readonly loserRemoved: 'player' | 'adversary' | null;
-      readonly playerVp: number;
-      readonly adversaryVp: number;
-      readonly direction: 'player-play' | 'adversary-play';
-    },
+    faceOff: Omit<RisingFaceOffEvent, 'type' | 'turn'>,
   ): RisingFaceOffEvent {
     return this.recordEvent({
       type: 'face-off',
@@ -525,13 +579,28 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     }) as RisingFaceOffEvent;
   }
 
-  /** Record a placement attempt (legal or illegal). */
+  /**
+   * Record a placement attempt (legal or illegal).
+   *
+   * One event per **play**, never one per card: `details.cards` lists every
+   * card of the play (a single-card play is a one-member list), and on a legal
+   * play `details.stackDepth` / `details.stackTotal` record the resulting
+   * stack's depth and summed base strength so balance analysis can measure
+   * both stacking and combined play from the transcript alone
+   * (RISE-0MVSRUG2000570ON AC1/AC3).
+   */
   recordPlacementAttempted(
     turn: number,
     spiritId: string,
     slotIndex: number,
     legal: boolean,
     reason?: string,
+    details?: {
+      readonly side: 'player' | 'adversary';
+      readonly cards: readonly string[];
+      readonly stackDepth?: number;
+      readonly stackTotal?: number;
+    },
   ): RisingPlacementAttemptedEvent {
     const event: RisingPlacementAttemptedEvent = {
       type: 'placement-attempted',
@@ -540,6 +609,18 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       slotIndex,
       legal,
       ...(reason ? { reason } : {}),
+      ...(details
+        ? {
+            side: details.side,
+            cards: [...details.cards],
+            ...(details.stackDepth === undefined
+              ? {}
+              : { stackDepth: details.stackDepth }),
+            ...(details.stackTotal === undefined
+              ? {}
+              : { stackTotal: details.stackTotal }),
+          }
+        : {}),
     };
     return this.recordEvent(event) as RisingPlacementAttemptedEvent;
   }
@@ -640,6 +721,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       adversarySupport: step.adversarySupport,
       playerTotal: step.playerTotal,
       adversaryTotal: step.adversaryTotal,
+      spiritMembers: step.playerMembers,
+      adversaryMembers: step.adversaryMembers,
+      spiritBaseStrength: step.playerBaseStrength,
+      adversaryBaseStrength: step.adversaryBaseStrength,
       tie: step.tie,
       playerWon: step.winner === 'player',
       loser: step.loser,
