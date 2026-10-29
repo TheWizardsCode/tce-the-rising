@@ -122,86 +122,133 @@ export {
 // ── Ordered-placement legality (RISE-0MVLFNI8I004PK1B) ─────
 
 /**
- * Whether `spirit` may be played from hand to board `slotIndex`.
+ * Whether a **play** may be laid from hand into board `slotIndex`.
+ *
+ * A play is the turn's single action (RISE-0MVSRU9I8005A4PU): a one-card
+ * placement, or a set of two or more hand cards laid **together into the same
+ * slot** (an existing own stack, an empty slot, or a contested one). Passing a
+ * bare {@link Spirit}/id is the same thing as a one-element play, so existing
+ * single-card callers need no branch.
  *
  * Placement on the confirmed shared board (RISE-0MVLFNI8I004PK1B;
  * shared-timeline scope RISE-0MVNZXRMZ001EZTC; contested-vs-empty split
- * RISE-0MVPAAGM3008OJAB): a play is legal only while the state is in a
- * place-legal phase (`idle`, `place` or the placement-only `grace` phase — one
- * action per turn, mirroring the v4 state machine), the slot must be one of the
- * five board slots, the player must hold the spirit, the spirit must not
- * already sit on the board, no player card may already occupy the slot,
- * **and** the placement must satisfy the single placement gate
- * ({@link evaluatePlacementGate}):
+ * RISE-0MVPAAGM3008OJAB) requires: a place-legal phase (`idle`, `place` or the
+ * placement-only `grace` phase — one action per turn, mirroring the v4 state
+ * machine), a valid board slot, every card in hand, none already on the board,
+ * no duplicate card in the play, and the whole play passing the single
+ * placement gate ({@link evaluatePlacementGate}) **once, atomically**:
  *
- * - a slot the **adversary already holds** is a **face-off** — legal whenever
- *   the two figures could have been alive at the same time (adult windows
- *   `[birth + 18, min(birth + 70, death)]` intersecting —
- *   {@link mayContestFigures}), regardless of the death years of cards in other
- *   slots; a legal contemporary contest may therefore leave the combined
- *   timeline non-monotonic (the accepted trade-off recorded in
- *   {@link ./TheRisingOrdering}, RISE-0MVPAAGM3008OJAB);
- * - an **empty** slot keeps the **combined** timeline — player and adversary
- *   cards together — in **non-decreasing death-year order left → right**
+ * - **Eligibility** — every card of the play must share an adult year with
+ *   every card already in the target stack, with every other card of the play,
+ *   and — when the slot is contested — with the opposing card. The overlap is
+ *   the one shared helper (`adultWindowsOverlap`), reached through
+ *   {@link mayContestFigures} / {@link evaluatePlacementGate}, so the rules
+ *   layer carries no inline window comparison and no second "adult age".
+ * - **Ordering** — a contested slot is a **face-off** gated by coexistence
+ *   alone, regardless of the death years of cards in other slots; an
+ *   **uncontested** slot (empty, or holding only the same side's stack) keeps
+ *   the **combined** timeline — player and adversary cards together — in
+ *   **non-decreasing representative-death-year order left → right**
  *   ({@link canPlaceInOrder}, fed the combined board from
- *   {@link stateBoardToLoopBoard}).
+ *   {@link stateBoardToLoopBoard}). The representative year is
+ *   `max(deathYear)` over the existing members and every card of the play, and
+ *   the check runs once per play on the final stack shape, so a batch cannot
+ *   sneak an out-of-order card past the rule.
+ *
+ * If **any** card fails any gate the whole play is illegal and nothing is
+ * placed; the rejection names the offending card (an existing stack member, a
+ * card in the play, or the opposing card) whose window did not overlap or which
+ * broke the order.
  *
  * The gate never re-sorts or retroactively rejects an existing card: it gates
  * new placements only. An uncontested slot stays legal for either side; the
  * AI's win rule is **not** applied to the player.
+ *
+ * @param state       The state the play would be made in.
+ * @param cards       The play: one card (a bare spirit/id) or several laid into
+ *                    the same slot.
+ * @param slotIndex   The single slot every card of the play lands in.
+ * @param roster      The roster the ids resolve against (defaults to {@link ROSTER}).
  */
 export function canPlaceFromHand(
   state: RisingState,
-  spiritOrId: Spirit | string,
+  cards: readonly (Spirit | string)[] | Spirit | string,
   slotIndex: number,
   roster: Roster = ROSTER,
 ): LegalityResult {
   if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
     return illegalAction(`Cannot place a spirit while in phase "${state.phase}".`);
   }
-  const spirit =
-    typeof spiritOrId === 'string'
-      ? roster.spirits.find((candidate) => candidate.id === spiritOrId)
-      : spiritOrId;
-  if (!spirit) {
-    return illegalAction(`Unknown spirit "${String(spiritOrId)}".`);
+  const play = Array.isArray(cards) ? cards : [cards];
+  if (play.length === 0) {
+    return illegalAction('A play must contain at least one card.');
   }
-  if (!state.hand.includes(spirit.id)) {
-    return illegalAction(`${spirit.name} is not in hand.`);
-  }
-  if (
-    state.board.some((_slot, index) =>
-      stackMembers(state.board, index, 'player').some(
-        (member) => member.spiritId === spirit.id,
-      ),
-    )
-  ) {
-    return illegalAction(`${spirit.name} is already on the board.`);
+  const figures: Spirit[] = [];
+  for (const entry of play) {
+    const spirit =
+      typeof entry === 'string'
+        ? roster.spirits.find((candidate) => candidate.id === entry)
+        : entry;
+    if (!spirit) {
+      return illegalAction(`Unknown spirit "${String(entry)}".`);
+    }
+    if (!state.hand.includes(spirit.id)) {
+      return illegalAction(`${spirit.name} is not in hand.`);
+    }
+    if (
+      state.board.some((_slot, index) =>
+        stackMembers(state.board, index, 'player').some(
+          (member) => member.spiritId === spirit.id,
+        ),
+      )
+    ) {
+      return illegalAction(`${spirit.name} is already on the board.`);
+    }
+    if (figures.some((figure) => figure.id === spirit.id)) {
+      return illegalAction(`${spirit.name} appears more than once in the play.`);
+    }
+    figures.push(spirit);
   }
   if (!isValidSlotIndex(slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is not a valid board slot.`);
   }
-  if (!isSlotFreeForPlayer(state.board, slotIndex)) {
-    return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
-  }
   const opposing = topOfStack(state.board, slotIndex, 'adversary');
+  // The side's own stack already in the slot: stacking lets a play extend it,
+  // so every card of the play must coexist with every member. Unresolvable
+  // members (legacy fixtures) are skipped — the gate treats an unknown figure
+  // as contestable rather than inventing a lifespan.
+  const ownMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => roster.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
   // The single placement gate (RISE-0MVPAAGM3008OJAB): the slot's occupancy
   // decides which rule binds. A slot the adversary already holds is a
-  // **face-off** gated by coexistence alone; an **empty** slot keeps the
+  // **face-off** gated by coexistence alone; an **uncontested** slot keeps the
   // combined non-decreasing death-year rule. Existing cards are never
-  // re-sorted — the constraint gates new placements only.
+  // re-sorted — the constraint gates new placements only. The play is passed as
+  // one atomic action (RISE-0MVSRU9I8005A4PU).
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state, roster),
     slotIndex,
-    candidate: spirit,
+    candidate: figures[0],
     contested: opposing !== null,
     opposing: opposing
       ? ADVERSARIES.find((figure) => figure.id === opposing.adversaryId) ?? null
       : null,
+    playmates: figures.slice(1),
+    ownMembers,
   });
 }
 
-/** Whether a board slot is free of player cards (adversary cards do not block). */
+/**
+ * Whether a board slot holds **no player card** (adversary cards do not
+ * block).
+ *
+ * Raw occupancy, not legality: since stacking (RISE-0MVSRU9I8005A4PU) an
+ * own-occupied slot is a **legal** target for a play that extends the stack,
+ * so this predicate is no longer part of the placement gate. It answers "is
+ * the player's side of this slot empty?" for callers that need that fact on its
+ * own (the stacking slices' presentation and occupancy reporting).
+ */
 export function isSlotFreeForPlayer(
   board: readonly BoardSlot[],
   slotIndex: number,
@@ -550,7 +597,8 @@ export function isTimelineComplete(state: RisingState): boolean {
 // ── Confirmed core loop: shared 5-slot board (RISE-0MV75X0CS0059QL1) ──
 //
 // The producer confirmed a leaner core loop on 2026-10-15: a **shared board of
-// five slots** (at most one card per side per slot), **place-or-draw turns**
+// five slots** (per-side **stacks** of any depth since the card-stacking epic,
+// RISE-0MVOHRK1Z008MEN2), **place-or-draw turns**
 // with a three-card starting hand and a cap of five, a **free draw** (no
 // Memory/conversation/Insight), a **+1 chronological placement bonus** (a card
 // in order with every existing same-side neighbour gets +1 at face-off),
@@ -602,9 +650,11 @@ export {
   canPlaceInOrder,
   describeCoexistenceRejection,
   describeOrderingViolations,
+  describePlayCoexistenceRejection,
   evaluatePlacementGate,
   figureToBoardCard,
   findOrderingViolations,
+  findPlayCoexistenceConflict,
   mayContestFigures,
   type BoardCard,
   type BoardSide,
@@ -612,6 +662,7 @@ export {
   type LoopBoard,
   type OrderingViolation,
   type PlacementGateInput,
+  type PlayCoexistenceConflict,
 } from './TheRisingOrdering';
 
 /**

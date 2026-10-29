@@ -415,11 +415,22 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
     expect(canPlaceFromHand(state, A, 4, ROSTER).legal).toBe(true);
   });
 
-  it('rejects a slot already occupied by a player card', () => {
+  it('lets a card join an existing own stack when the adult windows overlap (stacking)', () => {
+    // Stacking (RISE-0MVSRU9I8005A4PU) turns an own-occupied slot into a legal
+    // target: slot 0 already holds A (adult window 1118–1140) and J is the same
+    // contemporary figure (1118–1140), so the play extends the stack.
+    const state = stateWithPlayerAt(0, { hand: ['j'] });
+    expect(canPlaceFromHand(state, J, 0, ROSTER).legal).toBe(true);
+  });
+
+  it('rejects a card that could not share an existing own stack, naming both cards', () => {
     const state = stateWithPlayerAt(0, { hand: ['b'] });
     const result = canPlaceFromHand(state, B, 0, ROSTER);
     expect(result.legal).toBe(false);
-    expect(rejectionReason(result)).toMatch(/occupied/);
+    const reason = rejectionReason(result);
+    expect(reason).toContain(A.name);
+    expect(reason).toContain(B.name);
+    expect(reason).toContain('cannot share a stack');
   });
 
   it('adversary-occupied slots are legal targets (face-off positions)', () => {
@@ -3253,5 +3264,357 @@ describe('TheRisingRules — stacks read the representative death year (RISE-0MV
     ]);
     // Past every representative: everything leaves.
     expect(sweepBoardByClock(board, 1481).cards).toEqual([]);
+  });
+});
+
+// ── A play is one atomic action into one slot (RISE-0MVSRU9I8005A4PU) ────────
+//
+// A **play** is a one-card placement or a set of hand cards laid **together
+// into the same slot**. The gate validates the play as a whole — every card in
+// hand, none already on the board, every card coexisting with every existing
+// stack member, every other card of the play and the opposing card, and the
+// resulting stack's representative year keeping the timeline in order — so a
+// failure places nothing. Rejections name the offending card.
+
+/** A synthetic spirit with exact birth/death years (adult windows differ). */
+function playFigure(id: string, birth: number, death: number): Spirit {
+  return {
+    ...spirit(id, 'era-1', birth),
+    dateRange: { from: birth, to: death, label: `${birth}–${death}` },
+  };
+}
+
+// Adult windows are `[birth + 18, min(birth + 70, death)]`.
+const S1 = playFigure('s1', 1400, 1440); // window 1418–1440, death 1440
+const S2 = playFigure('s2', 1410, 1470); // window 1428–1470, death 1470
+const S3 = playFigure('s3', 1420, 1500); // window 1438–1490, death 1500
+const S4 = playFigure('s4', 1415, 1480); // window 1433–1480, death 1480
+const EDGE = playFigure('edge', 1390, 1430); // window 1408–1430 — overlaps S1 only
+const BOUNDARY = playFigure('boundary', 1422, 1462); // window 1440–1462 — touches S1 at 1440
+const PAST_BOUNDARY = playFigure('past-boundary', 1423, 1463); // window 1441–1463 — one year too late
+const FAR = playFigure('far', 1600, 1640); // window 1618–1640 — overlaps none
+const LATE_NEIGHBOUR = playFigure('late-neighbour', 1450, 1490); // window 1468–1490, death 1490
+const STACK_BREAKER = playFigure('stack-breaker', 1420, 1550); // window 1438–1490, death 1550
+const EARLIER = playFigure('earlier', 1400, 1435); // window 1418–1435, death 1435
+const FURTHER = playFigure('further', 1425, 1520); // window 1443–1495, death 1520
+const MID = playFigure('mid', 1440, 1510); // window 1458–1510, death 1510
+
+const PLAY_ROSTER: Roster = {
+  eras: [ERA_1],
+  spirits: [
+    S1,
+    S2,
+    S3,
+    S4,
+    EDGE,
+    BOUNDARY,
+    PAST_BOUNDARY,
+    FAR,
+    LATE_NEIGHBOUR,
+    STACK_BREAKER,
+    EARLIER,
+    FURTHER,
+    MID,
+  ],
+};
+
+/** A state with the player's own stacks placed at named slots. */
+function stackedPlayState(
+  stacks: Readonly<Record<number, readonly Spirit[]>>,
+  hand: readonly string[],
+): RisingState {
+  const base = createInitialState({
+    roster: PLAY_ROSTER,
+    drawDeck: [],
+    startingHand: [...hand],
+  });
+  const board = base.board.map((slot, index) => {
+    const cards = stacks[index];
+    return cards
+      ? {
+          ...slot,
+          player: cards.map((card) => ({
+            spiritId: card.id,
+            eraId: card.eraId,
+            year: card.dateRange.from,
+          })),
+        }
+      : slot;
+  });
+  return { ...base, board, phase: 'place' };
+}
+
+/** A state on the shipped roster with named player/adversary cards per slot. */
+function shippedPlayState(
+  hand: readonly string[],
+  slots: Readonly<Record<number, { player?: string; adversary?: string }>>,
+): RisingState {
+  const base = createInitialState({ drawDeck: [], startingHand: [...hand] });
+  const board = base.board.map((slot, index) => {
+    const spec = slots[index];
+    if (!spec) {
+      return slot;
+    }
+    const player = spec.player
+      ? (() => {
+          const figure = shippedSpirit(spec.player);
+          return [{ spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from }];
+        })()
+      : slot.player;
+    const adversary = spec.adversary
+      ? (() => {
+          const figure = shippedAdversary(spec.adversary);
+          return [{ adversaryId: figure.id, eraId: figure.eraId }];
+        })()
+      : slot.adversary;
+    return { ...slot, player, adversary };
+  });
+  return { ...base, board, phase: 'place' };
+}
+
+describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9I8005A4PU)', () => {
+  it('treats a single card as a one-element play, so callers need not branch', () => {
+    const scenarios: ReadonlyArray<{
+      readonly name: string;
+      readonly state: RisingState;
+      readonly card: Spirit | string;
+      readonly slotIndex: number;
+      readonly roster: Roster;
+    }> = [
+      {
+        name: 'a legal opening placement',
+        state: playState(['a']),
+        card: A,
+        slotIndex: 0,
+        roster: ROSTER,
+      },
+      {
+        name: 'an out-of-order opening placement',
+        state: placedState([{ slot: 0, spirit: D }], [A.id]),
+        card: A,
+        slotIndex: 1,
+        roster: ROSTER,
+      },
+      {
+        name: 'a non-coexisting contest',
+        state: stateWithAdversaryAt(0, 'adv-a', { hand: [B.id] }),
+        card: B,
+        slotIndex: 0,
+        roster: ROSTER,
+      },
+      {
+        name: 'a card not in hand',
+        state: playState(['a']),
+        card: B,
+        slotIndex: 0,
+        roster: ROSTER,
+      },
+      {
+        name: 'an unknown spirit id',
+        state: playState(['a']),
+        card: 'unknown',
+        slotIndex: 0,
+        roster: ROSTER,
+      },
+      {
+        name: 'an off-board slot',
+        state: playState(['a']),
+        card: A,
+        slotIndex: -1,
+        roster: ROSTER,
+      },
+      {
+        name: 'a card already on the board',
+        state: stateWithPlayerAt(0, { hand: ['a'] }),
+        card: A,
+        slotIndex: 2,
+        roster: ROSTER,
+      },
+    ];
+    for (const scenario of scenarios) {
+      expect(
+        canPlaceFromHand(scenario.state, scenario.card, scenario.slotIndex, scenario.roster),
+        scenario.name,
+      ).toEqual(
+        canPlaceFromHand(
+          scenario.state,
+          [scenario.card],
+          scenario.slotIndex,
+          scenario.roster,
+        ),
+      );
+    }
+  });
+
+  it('lays several contemporary hand cards into one empty slot as one legal play', () => {
+    const state = stackedPlayState({}, [S2.id, S4.id]);
+    expect(canPlaceFromHand(state, [S2, S4], 0, PLAY_ROSTER).legal).toBe(true);
+    // Each card is legal on its own too, so the batch is not smuggling a
+    // second action in: the gate is not stricter for a play than for a card.
+    expect(canPlaceFromHand(state, [S2], 0, PLAY_ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(state, [S4], 0, PLAY_ROSTER).legal).toBe(true);
+  });
+
+  it('requires every card of a play to coexist with every other card of the play', () => {
+    const state = stackedPlayState({}, [S1.id, FAR.id]);
+    const result = canPlaceFromHand(state, [S1, FAR], 0, PLAY_ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain(S1.name);
+    expect(reason).toContain(FAR.name);
+    expect(reason).toContain('cannot share a stack');
+    // The first card alone would have been legal: the whole play is refused
+    // because of the card that cannot join, which the copy names.
+    expect(canPlaceFromHand(state, [S1], 0, PLAY_ROSTER).legal).toBe(true);
+  });
+
+  it('requires every card of a play to coexist with every member of an existing own stack', () => {
+    const state = stackedPlayState({ 2: [S1, S3] }, [S2.id, EDGE.id]);
+    // S2 overlaps both members, EDGE overlaps S1 (1418–1430) but not S3
+    // (1438–1490), so the whole play is refused and the copy names EDGE.
+    const result = canPlaceFromHand(state, [S2, EDGE], 2, PLAY_ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain(EDGE.name);
+    expect(reason).toContain(S3.name);
+    expect(reason).toContain('cannot share a stack');
+    // Dropping EDGE makes the same play legal, so the rejection is attributable
+    // to the offending card rather than to the stack or the slot.
+    expect(canPlaceFromHand(state, [S2], 2, PLAY_ROSTER).legal).toBe(true);
+  });
+
+  it('counts a shared adult-window boundary year as an overlap, and one year later as none', () => {
+    const state = stackedPlayState({ 0: [S1] }, [BOUNDARY.id, PAST_BOUNDARY.id]);
+    // BOUNDARY's window (1440–1462) starts on S1's last adult year (1440).
+    expect(canPlaceFromHand(state, [BOUNDARY], 0, PLAY_ROSTER).legal).toBe(true);
+    const result = canPlaceFromHand(state, [PAST_BOUNDARY], 0, PLAY_ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain(PAST_BOUNDARY.name);
+    expect(reason).toContain(S1.name);
+  });
+
+  it('checks the order once on the final stack, so a batch cannot sneak a card past the rule', () => {
+    // S1 (rep 1440) sits in slot 1; LATE_NEIGHBOUR (d. 1490) in slot 2.
+    const state = stackedPlayState({ 1: [S1], 2: [LATE_NEIGHBOUR] }, [
+      S2.id,
+      S4.id,
+      STACK_BREAKER.id,
+    ]);
+    // S2 (d. 1470) and S4 (d. 1480) stay at or below the right neighbour.
+    expect(canPlaceFromHand(state, [S2], 1, PLAY_ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(state, [S2, S4], 1, PLAY_ROSTER).legal).toBe(true);
+    // STACK_BREAKER dies 1550, so the batch's representative year (1550) would
+    // pass the right-hand neighbour; the copy names it and the neighbour.
+    const batch = canPlaceFromHand(state, [S2, STACK_BREAKER], 1, PLAY_ROSTER);
+    expect(batch.legal).toBe(false);
+    const reason = rejectionReason(batch);
+    expect(reason).toContain(STACK_BREAKER.name);
+    expect(reason).toContain('slot 2');
+    expect(reason).toContain('1490');
+    // The same card alone is refused for the same reason: a batch cannot buy
+    // an out-of-order card a place it could not take on its own.
+    expect(canPlaceFromHand(state, [STACK_BREAKER], 1, PLAY_ROSTER)).toEqual(batch);
+  });
+
+  it('accepts an earlier-dying card added to a stack, leaving the occupants in place', () => {
+    const state = stackedPlayState({ 1: [S1], 2: [LATE_NEIGHBOUR] }, [EARLIER.id]);
+    const before = structuredClone(state);
+    expect(canPlaceFromHand(state, [EARLIER], 1, PLAY_ROSTER).legal).toBe(true);
+    // The gate is a predicate: it never mutates or re-sorts the board.
+    expect(state).toEqual(before);
+  });
+
+  it('does not attribute an existing stack\'s own ordering violations to the play', () => {
+    // A legal contest may leave the row non-monotonic: S3 (d. 1500) in slot 1
+    // already passes LATE_NEIGHBOUR (d. 1490) in slot 2.
+    const state = stackedPlayState({ 1: [S3], 2: [LATE_NEIGHBOUR] }, [FURTHER.id, MID.id]);
+    // FURTHER (d. 1520) overlaps S3 and keeps the *same* violation, so it is
+    // not blamed for an order the stack already had.
+    expect(canPlaceFromHand(state, [FURTHER], 1, PLAY_ROSTER).legal).toBe(true);
+    // Give the play a **new** right-hand neighbour it would pass (MID, d. 1510)
+    // and the same card is refused, naming that neighbour.
+    const withMid = stackedPlayState(
+      { 1: [S3], 2: [LATE_NEIGHBOUR], 3: [MID] },
+      [FURTHER.id],
+    );
+    const result = canPlaceFromHand(withMid, [FURTHER], 1, PLAY_ROSTER);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain(FURTHER.name);
+    expect(reason).toContain('slot 3');
+    expect(reason).toContain('1510');
+  });
+
+  it('gates a contested slot by coexistence alone, and the whole play must satisfy the contest', () => {
+    // Anna Parnell (d. 1911) sits left of Carson's slot 1, so a play there
+    // leaves the combined row non-monotonic — legal, because a contest is
+    // gated by coexistence only.
+    const state = shippedPlayState([DAVITT, 'maud-gonne'], {
+      0: { player: ANNA },
+      1: { adversary: CARSON },
+    });
+    expect(canPlaceFromHand(state, [DAVITT, 'maud-gonne'], 1).legal).toBe(true);
+    expect(canPlaceFromHand(state, [DAVITT], 1).legal).toBe(true);
+
+    // Davitt (1864–1906) and Meagher (1841–1867) overlap each other, but
+    // Meagher died before Carson (1872–1916) was an adult, so the play cannot
+    // contest the slot — the shipped contest copy names the offending card.
+    const disjoint = shippedPlayState([DAVITT, 'thomas-francis-meagher'], {
+      0: { player: ANNA },
+      1: { adversary: CARSON },
+    });
+    const result = canPlaceFromHand(disjoint, [DAVITT, 'thomas-francis-meagher'], 1);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('Thomas Francis Meagher');
+    expect(reason).toContain('Edward Carson, Baron Carson');
+    expect(reason).toContain('could not have been alive at the same time');
+    expect(reason).toContain('cannot be contested');
+    // The other card alone is legal, so the refusal belongs to Meagher.
+    expect(canPlaceFromHand(disjoint, [DAVITT], 1).legal).toBe(true);
+  });
+
+  it('requires a play into a contested own stack to coexist with the members and the opponent', () => {
+    // Both sides hold slot 1: Anna (window 1870–1911) and Carson (1872–1916).
+    const state = shippedPlayState([DAVITT, 'james-butler-ormond'], {
+      1: { player: ANNA, adversary: CARSON },
+    });
+    // Davitt (1864–1906) coexists with both, so extending the stack is legal.
+    expect(canPlaceFromHand(state, [DAVITT], 1).legal).toBe(true);
+    // The 3rd Earl of Ormond (1377–1405) fails against the own member first.
+    const result = canPlaceFromHand(state, ['james-butler-ormond'], 1);
+    expect(result.legal).toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason).toContain('James Butler, 3rd Earl of Ormond');
+    expect(reason).toContain('Anna Parnell');
+    expect(reason).toContain('cannot share a stack');
+  });
+
+  it('rejects an empty play, a repeated card, a card not in hand and a card already placed', () => {
+    // The already-placed card is also in hand here, so the play reaches the
+    // board check instead of stopping at the hand check (the same shape the
+    // single-card "already on the board" pin uses).
+    const state = stackedPlayState({ 4: [S1] }, [S2.id, S3.id, S1.id]);
+    expect(rejectionReason(canPlaceFromHand(state, [], 0, PLAY_ROSTER))).toMatch(
+      /at least one card/,
+    );
+    expect(rejectionReason(canPlaceFromHand(state, [S2, S2], 0, PLAY_ROSTER))).toMatch(
+      /more than once/,
+    );
+    expect(rejectionReason(canPlaceFromHand(state, [S2, S4], 0, PLAY_ROSTER))).toMatch(
+      /not in hand/,
+    );
+    expect(rejectionReason(canPlaceFromHand(state, [S2, S1], 0, PLAY_ROSTER))).toMatch(
+      /already on the board/,
+    );
+  });
+
+  it('leaves the board and hand untouched when a play is refused', () => {
+    const state = stackedPlayState({ 2: [S1, S3] }, [S2.id, EDGE.id]);
+    const before = structuredClone(state);
+    const result = canPlaceFromHand(state, [S2, EDGE], 2, PLAY_ROSTER);
+    expect(result.legal).toBe(false);
+    expect(state).toEqual(before);
   });
 });

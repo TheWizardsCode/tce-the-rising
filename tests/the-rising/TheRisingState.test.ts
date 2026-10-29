@@ -1770,10 +1770,14 @@ describe('TheRisingState — every reachable state has an action (RISE-0MVLJDZ3H
     }
   });
 
-  it('the discard is the only legal action for a full side at the hand cap with an empty queue', () => {
+  it('keeps a full side at the hand cap playable when the deck is empty (discard, or stacking)', () => {
     // The full-side-at-HAND_CAP/empty-deck corner (RISE-0MVKYHNSM000NHQ9): no
-    // free slot to place into, no deck to draw from — the discard is what keeps
-    // the side in the game.
+    // deck to draw from, so the side must act on what it holds. Since stacking
+    // (RISE-0MVSRU9I8005A4PU) a full side is no longer out of placements either
+    // — a hand card contemporary with the card already in one of its stacks may
+    // extend that stack — so the discard is the escape hatch rather than the
+    // only action. What the corner still guarantees is that the side is never
+    // stalled: draw is closed, discard is open.
     const fullPlayer = shape(
       (1 << BOARD_SLOT_COUNT) - 1,
       0,
@@ -1782,8 +1786,12 @@ describe('TheRisingState — every reachable state has an action (RISE-0MVLJDZ3H
       ADVERSARY_HAND_CAP,
       [ADVERSARY_DECK_CARD],
     );
-    expect(playerActions(fullPlayer)).toEqual({ draw: false, place: false, discard: true });
+    expect(playerActions(fullPlayer)).toEqual({ draw: false, place: true, discard: true });
 
+    // The adversary transition still applies single-card placements only, so
+    // its stacking parity (and this `play` value) lands with
+    // RISE-0MVSRUDCV0061WH0; the stall-freedom assertion is the draw/discard
+    // pair, which holds on both sides.
     const fullAdversary = shape(
       0,
       (1 << BOARD_SLOT_COUNT) - 1,
@@ -1792,7 +1800,11 @@ describe('TheRisingState — every reachable state has an action (RISE-0MVLJDZ3H
       ADVERSARY_HAND_CAP,
       [],
     );
-    expect(adversaryActions(fullAdversary)).toEqual({ draw: false, play: false, discard: true });
+    const adversary = adversaryActions(fullAdversary);
+    expect({ draw: adversary.draw, discard: adversary.discard }).toEqual({
+      draw: false,
+      discard: true,
+    });
 
     // The only state with no action at all is the confirmed "draw deck runs
     // out" end: a full side with an empty hand and an empty deck.
