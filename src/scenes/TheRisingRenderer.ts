@@ -39,7 +39,7 @@ import {
 } from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
-import { BOARD_SLOT_COUNT, HAND_CAP } from '../TheRisingState';
+import { BOARD_SLOT_COUNT, HAND_CAP, topOfStack } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
 import { evaluateProgressiveEndCondition } from '../TheRisingRules';
 import { getProgressionMechanic, type ProgressionMechanic } from '../TheRisingProgression';
@@ -694,19 +694,18 @@ export class TheRisingRenderer {
     side: BoardSide,
     slotIndex: number,
   ): Phaser.GameObjects.Container | undefined {
-    const boardSlot = this.state.board[slotIndex];
-    if (!boardSlot) return undefined;
+    if (!this.state.board[slotIndex]) return undefined;
     const centre = this.boardSlotPosition(slotIndex);
     let ghost: Phaser.GameObjects.Container;
     if (side === 'player') {
-      const placement = boardSlot.player;
+      const placement = topOfStack(this.state.board, slotIndex, 'player');
       const spirit = placement ? this.rosterById.get(placement.spiritId) : undefined;
       if (!spirit) return undefined;
       ghost = this.renderSpiritFace('board', spirit);
       ghost.setPosition(centre.x, centre.y + RISING_BOARD_CARD_OFFSET);
       ghost.setData('cardId', spirit.id);
     } else {
-      const placement = boardSlot.adversary;
+      const placement = topOfStack(this.state.board, slotIndex, 'adversary');
       const adversary = placement
         ? this.adversaryById.get(placement.adversaryId)
         : undefined;
@@ -1193,9 +1192,8 @@ export class TheRisingRenderer {
 
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       const centre = this.boardSlotPosition(slot);
-      const boardSlot = this.state.board[slot] ?? null;
 
-      const playerPlacement = boardSlot?.player ?? null;
+      const playerPlacement = topOfStack(this.state.board, slot, 'player');
       if (playerPlacement) {
         const spirit = this.rosterById.get(playerPlacement.spiritId);
         if (spirit) {
@@ -1214,7 +1212,7 @@ export class TheRisingRenderer {
         }
       }
 
-      const adversaryPlacement = boardSlot?.adversary ?? null;
+      const adversaryPlacement = topOfStack(this.state.board, slot, 'adversary');
       if (adversaryPlacement) {
         const adversary = this.adversaryById.get(adversaryPlacement.adversaryId);
         if (adversary) {

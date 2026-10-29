@@ -18,6 +18,7 @@ import {
   BOARD_SLOT_COUNT,
   RISING_START_YEAR,
   createInitialState,
+  stackDepth,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -55,17 +56,17 @@ function boardWith(
   spec: ReadonlyArray<readonly [number, SlotSpec]>,
 ): readonly BoardSlot[] {
   const slots: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
-    player: null,
-    adversary: null,
+    player: [],
+    adversary: [],
   }));
   for (const [slotIndex, entry] of spec) {
     slots[slotIndex] = {
       player: entry.player
-        ? { spiritId: entry.player, eraId: 'test-era', year: 0 }
-        : null,
+        ? [{ spiritId: entry.player, eraId: 'test-era', year: 0 }]
+        : [],
       adversary: entry.adversary
-        ? { adversaryId: entry.adversary, eraId: 'test-era' }
-        : null,
+        ? [{ adversaryId: entry.adversary, eraId: 'test-era' }]
+        : [],
     };
   }
   return slots;
@@ -607,7 +608,7 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
     expect(choice).not.toBeNull();
     expect(choice?.adversaryId).toBe('james-ussher');
     expect(choice?.slotIndex).not.toBe(2);
-    expect(state.board[choice?.slotIndex ?? -1]?.player ?? null).toBeNull();
+    expect(stackDepth(state.board, choice?.slotIndex ?? -1, 'player')).toBe(0);
   });
 
   it('keeps the latestDeath fallback identically on the same fixture', () => {
@@ -623,7 +624,7 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
     expect(choice).not.toBeNull();
     expect(choice?.adversaryId).toBe('james-ussher');
     expect(choice?.slotIndex).not.toBe(2);
-    expect(state.board[choice?.slotIndex ?? -1]?.player ?? null).toBeNull();
+    expect(stackDepth(state.board, choice?.slotIndex ?? -1, 'player')).toBe(0);
   });
 });
 

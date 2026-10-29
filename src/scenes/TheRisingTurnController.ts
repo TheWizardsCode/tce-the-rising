@@ -83,6 +83,9 @@ import {
 import { ROSTER, ADVERSARIES, type Spirit, type Adversary } from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  stackDepth,
+  stackMembers,
+  topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
@@ -1647,26 +1650,34 @@ export class TheRisingTurnController {
   /** Fade out every board card that was removed by the resolution/sweep. */
   private sweepAwayRemoved(before: RisingState, after: RisingState): void {
     const survivors = new Set<string>();
-    for (const slot of after.board) {
-      if (slot.player) survivors.add(slot.player.spiritId);
-      if (slot.adversary) survivors.add(slot.adversary.adversaryId);
-    }
-    let slot = 0;
-    for (const boardSlot of before.board) {
-      if (boardSlot.player && !survivors.has(boardSlot.player.spiritId)) {
+    after.board.forEach((_slot, index) => {
+      for (const member of stackMembers(after.board, index, 'player')) {
+        survivors.add(member.spiritId);
+      }
+      for (const member of stackMembers(after.board, index, 'adversary')) {
+        survivors.add(member.adversaryId);
+      }
+    });
+    before.board.forEach((_boardSlot, slot) => {
+      const lostPlayer = stackMembers(before.board, slot, 'player').some(
+        (member) => !survivors.has(member.spiritId),
+      );
+      if (lostPlayer) {
         const sprite = this.renderer.findBoardCard('player', slot);
         if (sprite) {
           this.animator.sweepCard(sprite as unknown as Phaser.GameObjects.Container);
         }
       }
-      if (boardSlot.adversary && !survivors.has(boardSlot.adversary.adversaryId)) {
+      const lostAdversary = stackMembers(before.board, slot, 'adversary').some(
+        (member) => !survivors.has(member.adversaryId),
+      );
+      if (lostAdversary) {
         const sprite = this.renderer.findBoardCard('adversary', slot);
         if (sprite) {
           this.animator.sweepCard(sprite as unknown as Phaser.GameObjects.Container);
         }
       }
-      slot += 1;
-    }
+    });
   }
 
   /**
@@ -1921,7 +1932,9 @@ export class TheRisingTurnController {
         adversary?.strength ?? 0,
         play.adversaryVpGained,
         state.adversaryVp,
-        state.board.filter((slot) => slot.adversary !== null).length,
+        Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).filter(
+          (slot) => stackDepth(state.board, slot, 'adversary') > 0,
+        ).length,
         state.clock,
         play.slotIndex ?? undefined,
       );
@@ -2197,10 +2210,10 @@ export class TheRisingTurnController {
     }
 
     const winnerId = step.winner === 'player' ? step.playerId : step.adversaryId;
-    const winnerSlot = settled.board.findIndex((slot) =>
+    const winnerSlot = settled.board.findIndex((_slot, index) =>
       step.winner === 'player'
-        ? slot.player?.spiritId === winnerId
-        : slot.adversary?.adversaryId === winnerId,
+        ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
+        : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
     );
     const attacker = winnerSlot >= 0
       ? this.renderer.findBoardCard(step.winner, winnerSlot)
@@ -2246,16 +2259,24 @@ export class TheRisingTurnController {
    */
   private slideTimelineShift(beforeCascade: RisingState, settled: RisingState): void {
     const oldSlots = new Map<string, number>();
-    beforeCascade.board.forEach((slot, index) => {
-      if (slot.player) oldSlots.set(`player:${slot.player.spiritId}`, index);
-      if (slot.adversary) oldSlots.set(`adversary:${slot.adversary.adversaryId}`, index);
+    beforeCascade.board.forEach((_slot, index) => {
+      for (const member of stackMembers(beforeCascade.board, index, 'player')) {
+        oldSlots.set(`player:${member.spiritId}`, index);
+      }
+      for (const member of stackMembers(beforeCascade.board, index, 'adversary')) {
+        oldSlots.set(`adversary:${member.adversaryId}`, index);
+      }
     });
     const slotCentres = this.renderer.boardSlots();
     const moves: TimelineShiftCardMove[] = [];
-    settled.board.forEach((slot, index) => {
+    settled.board.forEach((_slot, index) => {
       const entries: Array<{ side: BoardSide; id: string }> = [];
-      if (slot.player) entries.push({ side: 'player', id: slot.player.spiritId });
-      if (slot.adversary) entries.push({ side: 'adversary', id: slot.adversary.adversaryId });
+      for (const member of stackMembers(settled.board, index, 'player')) {
+        entries.push({ side: 'player', id: member.spiritId });
+      }
+      for (const member of stackMembers(settled.board, index, 'adversary')) {
+        entries.push({ side: 'adversary', id: member.adversaryId });
+      }
       for (const entry of entries) {
         const oldSlot = oldSlots.get(`${entry.side}:${entry.id}`);
         if (oldSlot === undefined || oldSlot === index) continue;

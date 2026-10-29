@@ -45,6 +45,7 @@ function card(
     cardId,
     side,
     slotIndex,
+    stackIndex: 0,
     strength,
     deathYear,
     ...(birthYear === undefined ? {} : { birthYear }),

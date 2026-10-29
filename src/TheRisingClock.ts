@@ -39,7 +39,7 @@ import {
   transition,
   type RisingState,
 } from './TheRisingState';
-import type { BoardSide, LoopBoard } from './TheRisingRules'; // type-only — erased at runtime (no import cycle)
+import type { BoardCard, BoardSide, LoopBoard } from './TheRisingRules'; // type-only — erased at runtime (no import cycle)
 
 /** The full span of the Rising clock, in years. */
 export const RISING_CLOCK_SPAN_YEARS = RISING_FINAL_YEAR - RISING_START_YEAR;
@@ -221,13 +221,31 @@ export function advanceClockToLatestWinning(
 }
 
 /**
- * The **death sweep** (AC2): remove every board card whose death date is
- * **strictly earlier than** the clock, on **both sides**; cards whose death
- * year **equals** the clock stay.
+ * The **death sweep** (AC2): remove every board stack whose representative
+ * death date — the **latest member death year** — is **strictly earlier than**
+ * the clock, on **both sides**; a stack whose representative equals the clock
+ * stays.
+ *
+ * A stack is never left half-swept (parent AC2, RISE-0MVSRU8Y3001CZGD): when
+ * a stack's representative year precedes the clock the **whole** stack leaves
+ * (an early-dying member riding a later-dying stack-mate survives past its own
+ * death year — the documented consequence), and when it meets the clock every
+ * member stays.
  */
 export function sweepBoardByClock(board: LoopBoard, clock: number): LoopBoard {
+  const representativeByStack = new Map<string, number>();
+  const stackKey = (card: BoardCard): string => `${card.side}:${card.slotIndex}`;
+  for (const card of board.cards) {
+    const key = stackKey(card);
+    representativeByStack.set(
+      key,
+      Math.max(representativeByStack.get(key) ?? card.deathYear, card.deathYear),
+    );
+  }
   return {
-    cards: board.cards.filter((card) => card.deathYear >= clock),
+    cards: board.cards.filter(
+      (card) => (representativeByStack.get(stackKey(card)) ?? card.deathYear) >= clock,
+    ),
   };
 }
 

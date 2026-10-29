@@ -36,6 +36,7 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   createInitialState,
+  topOfStack,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -69,7 +70,7 @@ function card(
 ): LoopBoard['cards'][number] {
   // A shared birth year keeps every fixture pair inside one adult window, so
   // the coexistence rule never voids the contest (that rule has its own suite).
-  return { cardId, side, slotIndex, strength, deathYear, birthYear: 1000 };
+  return { cardId, side, slotIndex, stackIndex: 0, strength, deathYear, birthYear: 1000 };
 }
 
 function board(cards: LoopBoard['cards']): LoopBoard {
@@ -342,19 +343,23 @@ function endStateWith(occupant: 'player' | 'adversary'): RisingState {
     adversaryHand: [],
     adversaryDeck: [],
   });
-  const player = (index: number): BoardSlot['player'] => ({
-    spiritId: ROSTER.spirits[index]?.id ?? 'unknown',
-    eraId: 'era',
-    year: 1100,
-  });
-  const adversary = (index: number): BoardSlot['adversary'] => ({
-    adversaryId: ADVERSARIES[index]?.id ?? 'unknown',
-    eraId: 'era',
-  });
+  const player = (index: number): BoardSlot['player'] => [
+    {
+      spiritId: ROSTER.spirits[index]?.id ?? 'unknown',
+      eraId: 'era',
+      year: 1100,
+    },
+  ];
+  const adversary = (index: number): BoardSlot['adversary'] => [
+    {
+      adversaryId: ADVERSARIES[index]?.id ?? 'unknown',
+      eraId: 'era',
+    },
+  ];
   // Every slot is contested except that only the occupant holds the last one
   // (player-first precedence otherwise makes the player the occupant).
   const board = base.board.map((_slot, index) => ({
-    player: index === BOARD_SLOT_COUNT - 1 && occupant === 'adversary' ? null : player(index),
+    player: index === BOARD_SLOT_COUNT - 1 && occupant === 'adversary' ? [] : player(index),
     adversary: adversary(index),
   }));
   return {
@@ -509,15 +514,15 @@ function cascadeState(): RisingState {
   });
   const board: BoardSlot[] = base.board.map((_slot, index) => {
     if (index === 0) {
-      return { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman' } };
+      return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman' }] };
     }
     if (index === 1) {
       return {
-        player: { spiritId: 'ruaidri-ua-conchobair', eraId: 'gaelic', year: 1116 },
-        adversary: { adversaryId: 'william-de-burgh', eraId: 'norman' },
+        player: [{ spiritId: 'ruaidri-ua-conchobair', eraId: 'gaelic', year: 1116 }],
+        adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman' }],
       };
     }
-    return { player: null, adversary: null };
+    return { player: [], adversary: [] };
   });
   return { ...base, board, hand: ['diarmait-mac-murchada'], playerVp: 0, adversaryVp: 0 };
 }
@@ -541,7 +546,7 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     // left the board twice and the timeline shifted twice.
     const resolution = harness.controller.lastImmediateResolution;
     expect(resolution?.steps).toHaveLength(2);
-    expect(harness.current.board.every((slot) => slot.player === null && slot.adversary === null))
+    expect(harness.current.board.every((slot) => slot.player.length === 0 && slot.adversary.length === 0))
       .toBe(true);
     // The settled totals are exactly the rules resolution's deltas — the
     // controller only folds the pure result in.
@@ -652,15 +657,15 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
       ...base,
       board: base.board.map((_slot, index) => {
         if (index === 0) {
-          return { player: null, adversary: { adversaryId: 'thomas-de-clare', eraId: 'norman' } };
+          return { player: [], adversary: [{ adversaryId: 'thomas-de-clare', eraId: 'norman' }] };
         }
         if (index === BOARD_SLOT_COUNT - 1) {
           return {
-            player: { spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 },
-            adversary: { adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' },
+            player: [{ spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 }],
+            adversary: [{ adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' }],
           };
         }
-        return { player: null, adversary: null };
+        return { player: [], adversary: [] };
       }),
       hand: ['edward-bruce'],
       adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
@@ -712,12 +717,12 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     });
     const board: BoardSlot[] = base.board.map((_slot, index) => {
       if (index === 2) {
-        return { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } };
+        return { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] };
       }
       if (index === 4) {
-        return { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } };
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
       }
-      return { player: null, adversary: null };
+      return { player: [], adversary: [] };
     });
     return { ...base, board, hand: ['ruaidri-ua-conchobair'], playerVp: 0, adversaryVp: 0 };
   }
@@ -745,8 +750,8 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     // The winner left the board: the resolved slot is empty, the winner sits
     // **last** in its owner's draw deck (the bottom, drawn last — nothing was
     // shuffled) and the loser sits in its owner's discard pile.
-    expect(harness.current.board[2]).toEqual({ player: null, adversary: null });
-    expect(harness.current.board[4]?.adversary?.adversaryId).toBe('king-john');
+    expect(harness.current.board[2]).toEqual({ player: [], adversary: [] });
+    expect(topOfStack(harness.current.board, 4, 'adversary')?.adversaryId).toBe('king-john');
     expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).toBe('ruaidri-ua-conchobair');
     expect(harness.current.drawDeck.slice(0, -1)).toEqual(['diarmait-mac-murchada']);
     expect(harness.current.adversaryDiscard).toEqual(['strongbow']);
@@ -797,7 +802,7 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     // board and each step's disposals were folded into the owner zones.
     const resolution = harness.controller.lastImmediateResolution;
     expect(resolution?.steps).toHaveLength(2);
-    expect(harness.current.board.every((slot) => slot.player === null && slot.adversary === null))
+    expect(harness.current.board.every((slot) => slot.player.length === 0 && slot.adversary.length === 0))
       .toBe(true);
     const disposed = resolution!.steps.flatMap((step) => step.disposals);
     expect(disposed).toHaveLength(4);
@@ -858,8 +863,8 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     // Under `progressiveFaceOff` the same branch wins the contest but the
     // winner keeps its board slot: no disposal, no zone bookkeeping, and no
     // `card-disposal` event.
-    expect(harness.current.board[2]?.player?.spiritId).toBe('ruaidri-ua-conchobair');
-    expect(harness.current.board[2]?.adversary).toBeNull();
+    expect(topOfStack(harness.current.board, 2, 'player')?.spiritId).toBe('ruaidri-ua-conchobair');
+    expect(harness.current.board[2]?.adversary).toEqual([]);
     expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).not.toBe('ruaidri-ua-conchobair');
     expect(harness.current.adversaryDiscard).toEqual([]);
     expect(eventTypes(harness.transcript.getTranscript().events)).not.toContain('card-disposal');
@@ -875,15 +880,15 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
       ...base,
       board: base.board.map((_slot, index) => {
         if (index === 0) {
-          return { player: null, adversary: { adversaryId: 'thomas-de-clare', eraId: 'norman' } };
+          return { player: [], adversary: [{ adversaryId: 'thomas-de-clare', eraId: 'norman' }] };
         }
         if (index === BOARD_SLOT_COUNT - 1) {
           return {
-            player: { spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 },
-            adversary: { adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' },
+            player: [{ spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 }],
+            adversary: [{ adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' }],
           };
         }
-        return { player: null, adversary: null };
+        return { player: [], adversary: [] };
       }),
       hand: ['edward-bruce'],
       adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),

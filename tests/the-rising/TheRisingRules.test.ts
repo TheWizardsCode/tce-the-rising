@@ -18,6 +18,8 @@ import {
   deserializeRisingState,
   isRisingState,
   serializeRisingState,
+  stackMembers,
+  topOfStack,
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
@@ -29,6 +31,7 @@ import {
   applyPlay,
   boardCardAt,
   boardFillStatus,
+  boardSideAt,
   canPlaceFromHand,
   canPlaceInOrder,
   enumerateHandPlays,
@@ -41,6 +44,7 @@ import {
   isBoardFull,
   mayContestFigures,
   isTimelineComplete,
+  loopBoardToStateBoard,
   resolveBoardFaceOffs,
   resolveFaceOff,
   resolveFillTriggeredBoard,
@@ -57,9 +61,16 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import { buildStackedBoard } from './risingMatchHarness';
+import {
+  DEEP_STACK,
+  ONE_CARD_STACK,
+  TWO_CARD_STACK,
+} from './stackFixtures';
 import {
   CONFIRMED_CLOCK_MAX_STEP_YEARS,
   advanceClockToLatestWinning,
+  sweepBoardByClock,
 } from '../../src/TheRisingClock';
 
 // ── Fixtures ────────────────────────────────────────────────
@@ -157,7 +168,7 @@ function playState(hand: string[], overrides: Partial<RisingState> = {}): Rising
 function stateWithPlayerAt(slotIndex: number, overrides: Partial<RisingState> = {}): RisingState {
   const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
   const board = base.board.map((slot, index) =>
-    index === slotIndex ? { ...slot, player: entry(index === 0 ? A : B) } : slot,
+    index === slotIndex ? { ...slot, player: [entry(index === 0 ? A : B)] } : slot,
   );
   return {
     ...base,
@@ -174,7 +185,7 @@ function withAdversaryAt(
 ): RisingState {
   const board = state.board.map((slot, index) =>
     index === slotIndex
-      ? { ...slot, adversary: { adversaryId, eraId: 'era-1' } }
+      ? { ...slot, adversary: [{ adversaryId, eraId: 'era-1' }] }
       : slot,
   );
   return { ...state, board };
@@ -185,7 +196,7 @@ function stateWithAdversaryAt(slotIndex: number, adversaryId: string, overrides:
   const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
   const board = base.board.map((slot, index) =>
     index === slotIndex
-      ? { ...slot, adversary: { adversaryId, eraId: 'era-1' } }
+      ? { ...slot, adversary: [{ adversaryId, eraId: 'era-1' }] }
       : slot,
   );
   return {
@@ -203,6 +214,7 @@ describe('TheRisingRules — death-year board cards (AC2)', () => {
       cardId: 'a',
       side: 'player',
       slotIndex: 0,
+      stackIndex: 0,
       strength: A.strength,
       deathYear: A.dateRange.to,
       birthYear: A.dateRange.from,
@@ -214,6 +226,7 @@ describe('TheRisingRules — death-year board cards (AC2)', () => {
       cardId: 'adv-a',
       side: 'adversary',
       slotIndex: 3,
+      stackIndex: 0,
       strength: ADV_A.strength,
       deathYear: ADV_A.dateRange.to,
       birthYear: ADV_A.dateRange.from,
@@ -245,7 +258,7 @@ function placedState(
     return placed
       ? {
           ...slot,
-          player: { spiritId: placed.spirit.id, eraId: placed.spirit.eraId, year: placed.spirit.dateRange.from },
+          player: [{ spiritId: placed.spirit.id, eraId: placed.spirit.eraId, year: placed.spirit.dateRange.from }],
         }
       : slot;
   });
@@ -491,7 +504,7 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
     const board = base.board.map((slot, index) =>
       index === 2
         ? slot
-        : { ...slot, adversary: { adversaryId: index === 1 ? 'adv-b' : 'adv-a', eraId: 'era-1' } },
+        : { ...slot, adversary: [{ adversaryId: index === 1 ? 'adv-b' : 'adv-a', eraId: 'era-1' }] },
     );
     const state: RisingState = { ...base, board };
     // The adversary side is everywhere and much later than the candidate;
@@ -512,14 +525,14 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
     const result = applyPlay(state, A, 1, ROSTER);
     expect(result.result.legal).toBe(false);
     expect(result.state).toBe(state);
-    expect(state.board[0]?.player?.spiritId).toBe('d');
+    expect(topOfStack(state.board, 0, 'player')?.spiritId).toBe('d');
   });
 
   it('applyPlay still commits an in-order play onto the shared board', () => {
     const state = placedState([{ slot: 1, spirit: B }], [C.id]);
     const { state: next, result } = applyPlay(state, C, 2, ROSTER);
     expect(result.legal).toBe(true);
-    expect(next.board[2]?.player?.spiritId).toBe('c');
+    expect(topOfStack(next.board, 2, 'player')?.spiritId).toBe('c');
   });
 });
 
@@ -720,7 +733,7 @@ describe('TheRisingRules — applyPlay', () => {
     // Insight is retired by the confirmed loop (AC2): the old placement score
     // is a zero-value shim.
     expect(score?.total).toBe(0);
-    expect(next.board[0]?.player?.spiritId).toBe('a');
+    expect(topOfStack(next.board, 0, 'player')?.spiritId).toBe('a');
     expect(next.hand).toEqual([]);
     expect(next.lastFaceOff).toBeNull();
   });
@@ -734,7 +747,7 @@ describe('TheRisingRules — applyPlay', () => {
     expect(faceOff).toBeNull();
     const resolved = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
     expect(resolved.playerWon).toBe(true);
-    expect(next.board[1]?.player?.spiritId).toBe('c');
+    expect(topOfStack(next.board, 1, 'player')?.spiritId).toBe('c');
   });
 
   it('leaves the state untouched on an illegal play', () => {
@@ -785,12 +798,12 @@ describe('TheRisingRules — board completion (retained)', () => {
         ...state,
         board: state.board.map((s, index) =>
           index === slot
-            ? { ...s, player: entry(full.hand[slot] === 'a' ? A : B), adversary: { adversaryId: `x${slot + 1}`, eraId: 'era-1' } }
+            ? { ...s, player: [entry(full.hand[slot] === 'a' ? A : B)], adversary: [{ adversaryId: `x${slot + 1}`, eraId: 'era-1' }] }
             : s,
         ),
       };
     }
-    expect(state.board.every((slot) => slot.player !== null && slot.adversary !== null)).toBe(true);
+    expect(state.board.every((slot) => slot.player.length > 0 && slot.adversary.length > 0)).toBe(true);
   });
 });
 
@@ -813,7 +826,7 @@ describe('TheRisingRules — face-off directions (F6 AC3)', () => {
     const resolution = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
     expect(resolution.playerWon).toBe(true);
     expect(resolution.loserRemoved).toBe('adversary');
-    expect(placed.state.board[1]?.player?.spiritId).toBe('c');
+    expect(topOfStack(placed.state.board, 1, 'player')?.spiritId).toBe('c');
   });
 });
 
@@ -834,7 +847,7 @@ function boardCard(
   deathYear: number,
   birthYear?: number,
 ): BoardCard {
-  return { cardId, side, slotIndex, strength, deathYear, birthYear };
+  return { cardId, side, slotIndex, stackIndex: 0, strength, deathYear, birthYear };
 }
 
 function board(cards: BoardCard[]): LoopBoard {
@@ -1743,7 +1756,7 @@ describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (
     const partial = {
       ...base,
       board: [
-        { player: entry(A), adversary: { adversaryId: 'adv-a', eraId: 'era-1' } },
+        { player: [entry(A)], adversary: [{ adversaryId: 'adv-a', eraId: 'era-1' }] },
         ...base.board.slice(1),
       ],
     };
@@ -1755,7 +1768,7 @@ describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (
     const base = createInitialState({ roster: ROSTER, drawDeck: [] });
     const board = base.board.map((slot, index) => ({
       ...slot,
-      player: entry(spirits[index] ?? A),
+      player: [entry(spirits[index] ?? A)],
     }));
     expect(isTimelineComplete({ ...base, board })).toBe(true);
   });
@@ -1764,7 +1777,7 @@ describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (
     const base = createInitialState({ roster: ROSTER, drawDeck: [] });
     const board = base.board.map((slot) => ({
       ...slot,
-      adversary: { adversaryId: 'adv-a', eraId: 'era-1' },
+      adversary: [{ adversaryId: 'adv-a', eraId: 'era-1' }],
     }));
     expect(isTimelineComplete({ ...base, board })).toBe(true);
   });
@@ -1774,8 +1787,8 @@ describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (
     const base = createInitialState({ roster: ROSTER, drawDeck: [] });
     const board = base.board.map((slot, index) => ({
       ...slot,
-      player: entry(spirits[index] ?? A),
-      adversary: { adversaryId: 'adv-a', eraId: 'era-1' },
+      player: [entry(spirits[index] ?? A)],
+      adversary: [{ adversaryId: 'adv-a', eraId: 'era-1' }],
     }));
     expect(isTimelineComplete({ ...base, board })).toBe(true);
   });
@@ -1785,7 +1798,7 @@ describe('TheRisingRules — isTimelineComplete as the per-side fill predicate (
     const base = createInitialState({ roster: ROSTER, drawDeck: [] });
     const board = base.board.map((slot, index) => ({
       ...slot,
-      player: entry(spirits[index] ?? A),
+      player: [entry(spirits[index] ?? A)],
     }));
     const state = { ...base, board };
     expect(isTimelineComplete(state)).toBe(isTimelineComplete(state));
@@ -2099,7 +2112,7 @@ function stateWithShippedAdversaryAt(
   const adversary = shippedAdversary(adversaryId);
   const board = base.board.map((slot, index) =>
     index === slotIndex
-      ? { ...slot, adversary: { adversaryId: adversary.id, eraId: adversary.eraId } }
+      ? { ...slot, adversary: [{ adversaryId: adversary.id, eraId: adversary.eraId }] }
       : slot,
   );
   return { ...base, board };
@@ -2156,11 +2169,11 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
       if (index === 0) {
         return {
           ...slot,
-          player: { spiritId: grace.id, eraId: grace.eraId, year: grace.dateRange.from },
+          player: [{ spiritId: grace.id, eraId: grace.eraId, year: grace.dateRange.from }],
         };
       }
       if (index === 1) {
-        return { ...slot, adversary: { adversaryId: henry.id, eraId: henry.eraId } };
+        return { ...slot, adversary: [{ adversaryId: henry.id, eraId: henry.eraId }] };
       }
       return slot;
     });
@@ -2182,11 +2195,11 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
       if (index === 0) {
         return {
           ...slot,
-          player: { spiritId: grace.id, eraId: grace.eraId, year: grace.dateRange.from },
+          player: [{ spiritId: grace.id, eraId: grace.eraId, year: grace.dateRange.from }],
         };
       }
       if (index === 1) {
-        return { ...slot, adversary: { adversaryId: henry.id, eraId: henry.eraId } };
+        return { ...slot, adversary: [{ adversaryId: henry.id, eraId: henry.eraId }] };
       }
       return slot;
     });
@@ -2280,11 +2293,11 @@ function pinnedSplitBoard(hand: readonly string[]): RisingState {
     if (index === 0) {
       return {
         ...slot,
-        player: { spiritId: anna.id, eraId: anna.eraId, year: anna.dateRange.from },
+        player: [{ spiritId: anna.id, eraId: anna.eraId, year: anna.dateRange.from }],
       };
     }
     if (index === 2) {
-      return { ...slot, adversary: { adversaryId: carson.id, eraId: carson.eraId } };
+      return { ...slot, adversary: [{ adversaryId: carson.id, eraId: carson.eraId }] };
     }
     return slot;
   });
@@ -2328,10 +2341,13 @@ describe('TheRisingRules — contested-vs-empty gate split (RISE-0MVPAAGM3008OJA
     const base = createInitialState({ drawDeck: [], startingHand: [ORMOND_EARL] });
     const board = base.board.map((slot, index) => {
       if (index === 0) {
-        return { ...slot, adversary: { adversaryId: CARSON, eraId: 'road-to-the-rising' } };
+        return { ...slot, adversary: [{ adversaryId: CARSON, eraId: 'road-to-the-rising' }] };
       }
       if (index === 2) {
-        return { ...slot, adversary: { adversaryId: ORMOND_DUKE, eraId: 'plantation-cromwell' } };
+        return {
+          ...slot,
+          adversary: [{ adversaryId: ORMOND_DUKE, eraId: 'plantation-cromwell' }],
+        };
       }
       return slot;
     });
@@ -2414,8 +2430,8 @@ function legacyCheckpointState(): RisingState {
     const spirit = shippedSpirit(spiritId);
     const adversary = shippedAdversary(adversaryId);
     return {
-      player: { spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from },
-      adversary: { adversaryId: adversary.id, eraId: adversary.eraId },
+      player: [{ spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from }],
+      adversary: [{ adversaryId: adversary.id, eraId: adversary.eraId }],
     };
   });
   return { ...base, board };
@@ -2635,10 +2651,10 @@ function endState(config: {
         if (!candidate) throw new Error(`Unknown end-fixture spirit ${id}`);
         next = {
           ...next,
-          player: { spiritId: id, eraId: candidate.eraId, year: candidate.dateRange.from },
+          player: [{ spiritId: id, eraId: candidate.eraId, year: candidate.dateRange.from }],
         };
       } else {
-        next = { ...next, adversary: { adversaryId: id, eraId: 'era-1' } };
+        next = { ...next, adversary: [{ adversaryId: id, eraId: 'era-1' }] };
       }
     }
     return next;
@@ -2824,8 +2840,8 @@ describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)'
     const restored = deserializeRisingState(serialised);
     expect(isRisingState(restored)).toBe(true);
     expect(restored).toEqual(state);
-    expect(restored.board[0].player?.spiritId).toBe(ASENATH);
-    expect(restored.board[0].adversary?.adversaryId).toBe(HENRY_II);
+    expect(topOfStack(restored.board, 0, 'player')?.spiritId).toBe(ASENATH);
+    expect(topOfStack(restored.board, 0, 'adversary')?.adversaryId).toBe(HENRY_II);
   });
 
   it('voids the restored legacy pair at resolution', () => {
@@ -3066,5 +3082,176 @@ describe('TheRisingRules — play enumeration (RISE-0MVSRU8FA008O1W4)', () => {
     const oversized = Array.from({ length: HAND_CAP + 1 }, (_, index) => `card-${index}`);
 
     expect(() => enumerateHandPlays(oversized)).toThrow(RangeError);
+  });
+});
+
+// ── Stack-aware board conversion, ordering, bonus and sweep ──
+//
+// The stack-aware board shape and save (RISE-0MVSRU8Y3001CZGD) converts a
+// state board to the flat loop board **per member** (one BoardCard per stack
+// member, carrying its stackIndex) and back, and makes the ordering rule, the
+// chronological bonus, the clock and the sweep read a stack's **representative**
+// death year (max member death year) rather than an arbitrary member's.
+
+describe('TheRisingRules — stack-aware board conversion (RISE-0MVSRU8Y3001CZGD)', () => {
+  /** A state whose slot 0 holds a two-member player stack of shipped spirits. */
+  function stackedState(): RisingState {
+    const base = createInitialState({ drawDeck: [], startingHand: [] });
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? {
+              ...slot,
+              player: [
+                { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1110 },
+                { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 },
+              ],
+            }
+          : slot,
+      ),
+    };
+  }
+
+  it('emits one BoardCard per stack member with its stackIndex, bottom to top', () => {
+    const loop = stateBoardToLoopBoard(stackedState());
+    const playerCards = loop.cards.filter((card) => card.side === 'player');
+    expect(playerCards).toHaveLength(2);
+    expect(playerCards.map((card) => card.slotIndex)).toEqual([0, 0]);
+    expect(playerCards.map((card) => card.stackIndex)).toEqual([0, 1]);
+    expect(playerCards.map((card) => card.cardId)).toEqual([
+      'diarmait-mac-murchada',
+      'ruaidri-ua-conchobair',
+    ]);
+  });
+
+  it('round-trips a multi-member stack through loopBoardToStateBoard without losing order', () => {
+    const state = stackedState();
+    const loop = stateBoardToLoopBoard(state);
+    const rebuilt = loopBoardToStateBoard(loop, state.board);
+    expect(
+      stackMembers(rebuilt, 0, 'player').map((member) =>
+        'spiritId' in member ? member.spiritId : '',
+      ),
+    ).toEqual(['diarmait-mac-murchada', 'ruaidri-ua-conchobair']);
+    expect(stackMembers(rebuilt, 1, 'player')).toEqual([]);
+  });
+
+  it('skips unknown ids in stateBoardToLoopBoard exactly as today', () => {
+    const base = createInitialState({ drawDeck: [], startingHand: [] });
+    const unknown = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? {
+              ...slot,
+              player: [
+                { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1110 },
+                { spiritId: 'not-a-shipped-spirit', eraId: 'nowhere', year: 900 },
+              ],
+            }
+          : slot,
+      ),
+    };
+    const loop = stateBoardToLoopBoard(unknown);
+    expect(loop.cards.filter((card) => card.side === 'player').map((card) => card.cardId)).toEqual([
+      'diarmait-mac-murchada',
+    ]);
+  });
+});
+
+describe('TheRisingRules — a stack is one occupant of the fill status (RISE-0MVSRU8Y3001CZGD)', () => {
+  it('counts a stack as one occupied slot in boardFillStatus, never as N cards', () => {
+    // A single two-member player stack: one occupied slot, so the board stays
+    // open — four more slots would still be needed to fill the player side.
+    const sparse: LoopBoard = {
+      cards: [
+        { cardId: 'p0a', side: 'player', slotIndex: 0, stackIndex: 0, strength: 1, deathYear: 1400 },
+        { cardId: 'p0b', side: 'player', slotIndex: 0, stackIndex: 1, strength: 1, deathYear: 1450 },
+      ],
+    };
+    expect(boardSideAt(sparse, 'player', 0)).toBe(true);
+    expect(boardFillStatus(sparse)).toBe('open');
+
+    // Five occupied player slots, one of them a two-member stack: the side is
+    // full with six cards, because fullness is five **slots**.
+    const playerFull: LoopBoard = {
+      cards: [
+        { cardId: 'p0a', side: 'player', slotIndex: 0, stackIndex: 0, strength: 1, deathYear: 1400 },
+        { cardId: 'p0b', side: 'player', slotIndex: 0, stackIndex: 1, strength: 1, deathYear: 1450 },
+        { cardId: 'p1', side: 'player', slotIndex: 1, stackIndex: 0, strength: 1, deathYear: 1460 },
+        { cardId: 'p2', side: 'player', slotIndex: 2, stackIndex: 0, strength: 1, deathYear: 1470 },
+        { cardId: 'p3', side: 'player', slotIndex: 3, stackIndex: 0, strength: 1, deathYear: 1480 },
+        { cardId: 'p4', side: 'player', slotIndex: 4, stackIndex: 0, strength: 1, deathYear: 1490 },
+      ],
+    };
+    expect(boardFillStatus(playerFull)).toBe('side-full');
+  });
+});
+
+describe('TheRisingRules — stacks read the representative death year (RISE-0MVSRU8Y3001CZGD)', () => {
+  it('findOrderingViolations compares a stack by its latest member death year', () => {
+    // TWO_CARD_STACK (members 1452/1470, rep 1470) at slot 1; a candidate at
+    // slot 2 dying 1460 is out of order — the representative 1470 binds, not
+    // the earlier-dying 1452 member (which alone would admit the card).
+    const board = buildStackedBoard([TWO_CARD_STACK]);
+    expect(findOrderingViolations(board, 2, 1460)).toEqual([
+      { slotIndex: 1, deathYear: 1470, side: 'left' },
+    ]);
+    // An equal-year candidate is still legal (equal deaths are fine).
+    expect(findOrderingViolations(board, 2, 1470)).toEqual([]);
+  });
+
+  it('evaluateChronologicalBonus reads the representative year of the centre stack', () => {
+    // Centre stack members [1400, 1500] (rep 1500) at slot 1; left 1300, right
+    // 1470. The rep sequence 1300 → 1500 → 1470 is not non-decreasing, so no
+    // bonus — reading the arbitrary member 1400 would have granted +1.
+    const board: LoopBoard = {
+      cards: [
+        { cardId: 'left', side: 'player', slotIndex: 0, strength: 1, deathYear: 1300, stackIndex: 0 },
+        { cardId: 'centre-a', side: 'player', slotIndex: 1, strength: 1, deathYear: 1400, stackIndex: 0 },
+        { cardId: 'centre-b', side: 'player', slotIndex: 1, strength: 1, deathYear: 1500, stackIndex: 1 },
+        { cardId: 'right', side: 'player', slotIndex: 2, strength: 1, deathYear: 1470, stackIndex: 0 },
+      ],
+    };
+    expect(evaluateChronologicalBonus(board, 'player', 1)).toBe(0);
+
+    // Without the later-dying member the sequence is non-decreasing → +1.
+    const single: LoopBoard = {
+      cards: [
+        { cardId: 'left', side: 'player', slotIndex: 0, strength: 1, deathYear: 1300, stackIndex: 0 },
+        { cardId: 'centre', side: 'player', slotIndex: 1, strength: 1, deathYear: 1400, stackIndex: 0 },
+        { cardId: 'right', side: 'player', slotIndex: 2, strength: 1, deathYear: 1470, stackIndex: 0 },
+      ],
+    };
+    expect(evaluateChronologicalBonus(single, 'player', 1)).toBe(CHRONOLOGICAL_BONUS);
+  });
+
+  it('sweepBoardByClock removes a whole stack when its representative year precedes the clock', () => {
+    const board = buildStackedBoard([ONE_CARD_STACK, TWO_CARD_STACK, DEEP_STACK]);
+    // RECORD the fixture members so a sweep can be asserted by id.
+    const ids = (cards: readonly BoardCard[]): readonly string[] => cards.map((card) => card.cardId);
+
+    // Clock 1460: ONE_CARD (rep 1452) leaves while TWO (rep 1470) and DEEP
+    // (rep 1480) stay **whole** — TWO's early-dying 1452 member rides its
+    // later stack-mate (a stack is never left half-swept).
+    expect(ids(sweepBoardByClock(board, 1460).cards)).toEqual([
+      'fixture-two-2a',
+      'fixture-two-2b',
+      'fixture-deep-1a',
+      'fixture-deep-1b',
+      'fixture-deep-1c',
+    ]);
+    // A clock equal to the representative keeps the stack (the card at the
+    // clock year stays).
+    expect(ids(sweepBoardByClock(board, 1470).cards)).toEqual([
+      'fixture-two-2a',
+      'fixture-two-2b',
+      'fixture-deep-1a',
+      'fixture-deep-1b',
+      'fixture-deep-1c',
+    ]);
+    // Past every representative: everything leaves.
+    expect(sweepBoardByClock(board, 1481).cards).toEqual([]);
   });
 });

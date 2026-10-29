@@ -138,6 +138,9 @@ import {
   canDraw,
   drawCard,
   isValidSlotIndex,
+  stackDepth,
+  stackMembers,
+  topOfStack,
   transition,
   type AdversaryPlacement,
   type RisingState,
@@ -764,7 +767,7 @@ export function adversarySlot(
   state: RisingState,
 ): number | null {
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    if ((state.board[slot]?.adversary ?? null) === null) {
+    if (stackDepth(state.board, slot, 'adversary') === 0) {
       return slot;
     }
   }
@@ -860,7 +863,7 @@ export function evaluateAdversaryPlacement(
   if (!isValidSlotIndex(slotIndex)) {
     return null;
   }
-  if ((state.board[slotIndex]?.adversary ?? null) !== null) {
+  if (stackDepth(state.board, slotIndex, 'adversary') > 0) {
     return null;
   }
   const deck = options.deck ?? ADVERSARIES;
@@ -905,25 +908,28 @@ function loopBoardWithPlacement(
 ): LoopBoard {
   const cards: BoardCard[] = [];
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const boardSlot = state.board[slot];
-    if (!boardSlot) {
+    if (!state.board[slot]) {
       continue;
     }
-    if (boardSlot.player) {
+    stackMembers(state.board, slot, 'player').forEach((member, stackIndex) => {
       const spirit = roster.spirits.find(
-        (candidate) => candidate.id === boardSlot.player?.spiritId,
+        (candidate) => candidate.id === member.spiritId,
       );
       if (spirit) {
-        cards.push(figureToBoardCard(spirit, 'player', slot));
+        cards.push(figureToBoardCard(spirit, 'player', slot, stackIndex));
       }
-    }
-    if (boardSlot.adversary && slot !== slotIndex) {
-      const adversary = deck.find(
-        (candidate) => candidate.id === boardSlot.adversary?.adversaryId,
-      );
-      if (adversary) {
-        cards.push(figureToBoardCard(adversary, 'adversary', slot));
-      }
+    });
+    // The target slot's own adversary stack is replaced by the single
+    // hypothetical placement (the candidate plays into the slot as it stands).
+    if (slot !== slotIndex) {
+      stackMembers(state.board, slot, 'adversary').forEach((member, stackIndex) => {
+        const adversary = deck.find(
+          (candidate) => candidate.id === member.adversaryId,
+        );
+        if (adversary) {
+          cards.push(figureToBoardCard(adversary, 'adversary', slot, stackIndex));
+        }
+      });
     }
   }
   const candidate = deck.find((candidate) => candidate.id === adversaryId);
@@ -1009,7 +1015,7 @@ export function adversaryDecision(
 /** The slots the adversary could still play into (no adversary card yet). */
 function freeAdversarySlots(state: RisingState): readonly number[] {
   return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).filter(
-    (slot) => (state.board[slot]?.adversary ?? null) === null,
+    (slot) => stackDepth(state.board, slot, 'adversary') === 0,
   );
 }
 
@@ -1045,7 +1051,8 @@ function isGateLegalPlacement(
   if (!adversary) {
     return true;
   }
-  const playerId = state.board[slotIndex]?.player?.spiritId;
+  const playerPlacement = topOfStack(state.board, slotIndex, 'player');
+  const playerId = playerPlacement?.spiritId;
   const opposing = playerId
     ? (options.roster ?? ROSTER).spirits.find((candidate) => candidate.id === playerId) ?? null
     : null;
@@ -1297,10 +1304,10 @@ export function adversaryChoosePlacement(
   // `coexisting: false` (RISE-0MVLJDVY600636W9 AC2/AC3,
   // RISE-0MVLKAMKJ0014Y8R AC2).
   const uncontestedSlots = freeSlots.filter(
-    (slot) => (state.board[slot]?.player ?? null) === null,
+    (slot) => stackDepth(state.board, slot, 'player') === 0,
   );
   const contestedSlots = freeSlots.filter(
-    (slot) => (state.board[slot]?.player ?? null) !== null,
+    (slot) => stackDepth(state.board, slot, 'player') > 0,
   );
   const rankLegalIn = (slots: readonly number[]): RankedPlacement | null => {
     let best: RankedPlacement | null = null;

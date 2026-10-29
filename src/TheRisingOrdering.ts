@@ -66,6 +66,11 @@ export type BoardSide = 'player' | 'adversary';
  *
  * `deathYear` is the card's death date (`dateRange.to`), the key the
  * chronological ordering rule, the +1 bonus and the clock operate on.
+ * `stackIndex` is the card's position within its stack — `0` is the bottom
+ * (first stacked) member, the highest index the top (most recent) — so a
+ * multi-member stack round-trips through the rules layer without losing
+ * order (RISE-0MVSRU8Y3001CZGD). A one-card stack's member always carries
+ * `stackIndex: 0`.
  */
 export interface BoardCard {
   /** The spirit or adversary id. */
@@ -78,6 +83,8 @@ export interface BoardCard {
   readonly strength: number;
   /** The card's death year. */
   readonly deathYear: number;
+  /** The card's position within its stack: `0` = bottom, ascending to the top. */
+  readonly stackIndex: number;
   /**
    * The figure's birth year (`dateRange.from`) — the lower bound of the adult
    * window the coexistence rule reads alongside {@link deathYear}.
@@ -111,16 +118,20 @@ export interface LoopBoard {
  * @param figure    The spirit or adversary to commit to the board.
  * @param side      Which side of the board the card sits on.
  * @param slotIndex The board slot the card occupies.
+ * @param stackIndex The card's position within its stack — `0` (bottom) for a
+ *   single card; the member index for a stack member (RISE-0MVSRU8Y3001CZGD).
  */
 export function figureToBoardCard(
   figure: Spirit | Adversary,
   side: BoardSide,
   slotIndex: number,
+  stackIndex = 0,
 ): BoardCard {
   return {
     cardId: figure.id,
     side,
     slotIndex,
+    stackIndex,
     strength: figure.strength,
     deathYear: deathYear(figure),
     birthYear: figure.dateRange.from,
@@ -205,18 +216,45 @@ export function describeCoexistenceRejection(
   );
 }
 
-/** The card at `(side, slotIndex)`, or `undefined` when the slot is empty on that side. */
+/**
+ * The members of a side's stack at a slot, bottom to top, or `[]` when the
+ * side is empty (RISE-0MVSRU8Y3001CZGD).
+ */
+export function boardCardsAt(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+): readonly BoardCard[] {
+  return board.cards
+    .filter((card) => card.side === side && card.slotIndex === slotIndex)
+    .sort((left, right) => left.stackIndex - right.stackIndex);
+}
+
+/**
+ * The stack at `(side, slotIndex)` as a **single card** — its representative
+ * member — or `undefined` when the side's stack is empty.
+ *
+ * The representative is the member with the **latest death year** (`max`
+ * deathYear, deterministic on ties: the lowest stack index). It carries the
+ * death year the chronological bonus, the clock and the sweep read — those
+ * consumers must never read an arbitrary member's `deathYear` (parent AC2,
+ * RISE-0MVSRU8Y3001CZGD). A one-card stack's representative is that card.
+ */
 export function boardCardAt(
   board: LoopBoard,
   side: BoardSide,
   slotIndex: number,
 ): BoardCard | undefined {
-  return board.cards.find(
-    (card) => card.side === side && card.slotIndex === slotIndex,
+  return boardCardsAt(board, side, slotIndex).reduce<BoardCard | undefined>(
+    (representative, member) =>
+      representative === undefined || member.deathYear > representative.deathYear
+        ? member
+        : representative,
+    undefined,
   );
 }
 
-/** Whether a side has placed a card at `slotIndex`. */
+/** Whether a side has placed a card at `slotIndex` (a stack counts as one). */
 export function boardSideAt(
   board: LoopBoard,
   side: BoardSide,
@@ -250,7 +288,10 @@ export interface OrderingViolation {
  * The resulting occupied timeline (existing cards plus the candidate at
  * `slotIndex`) must be **non-decreasing** left → right across the whole
  * board; gaps and equal death years are legal, and a card in the candidate's
- * own slot is ignored. Every violating card is reported, in slot order, so the
+ * own slot is ignored. A **stack** binds by its representative death year
+ * (`max(member.deathYear)`, the stack's timeline year — parent AC2,
+ * RISE-0MVSRU8Y3001CZGD), so each `(side, slotIndex)` contributes at most one
+ * comparison. Every violating stack is reported, in slot order, so the
  * caller can name the constraining neighbour(s) and year(s). An invalid slot
  * index reports no violations ({@link canPlaceInOrder} then rejects it).
  *
@@ -268,14 +309,28 @@ export function findOrderingViolations(
     return [];
   }
   const violations: OrderingViolation[] = [];
-  for (const card of board.cards) {
-    if (card.slotIndex === slotIndex) {
-      continue;
-    }
-    if (card.slotIndex < slotIndex && card.deathYear > candidateDeathYear) {
-      violations.push({ slotIndex: card.slotIndex, deathYear: card.deathYear, side: 'left' });
-    } else if (card.slotIndex > slotIndex && card.deathYear < candidateDeathYear) {
-      violations.push({ slotIndex: card.slotIndex, deathYear: card.deathYear, side: 'right' });
+  for (const side of ['player', 'adversary'] as const) {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (slot === slotIndex) {
+        continue;
+      }
+      const representative = boardCardAt(board, side, slot);
+      if (!representative) {
+        continue;
+      }
+      if (slot < slotIndex && representative.deathYear > candidateDeathYear) {
+        violations.push({
+          slotIndex: slot,
+          deathYear: representative.deathYear,
+          side: 'left',
+        });
+      } else if (slot > slotIndex && representative.deathYear < candidateDeathYear) {
+        violations.push({
+          slotIndex: slot,
+          deathYear: representative.deathYear,
+          side: 'right',
+        });
+      }
     }
   }
   return violations.sort((a, b) => a.slotIndex - b.slotIndex);

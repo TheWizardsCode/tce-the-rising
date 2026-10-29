@@ -204,7 +204,7 @@ function boardCard(
   strength: number,
   deathYear: number,
 ): BoardCard {
-  return { cardId, side, slotIndex, strength, deathYear };
+  return { cardId, side, slotIndex, stackIndex: 0, strength, deathYear };
 }
 
 function board(cards: BoardCard[]): LoopBoard {

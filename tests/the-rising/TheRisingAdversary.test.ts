@@ -10,6 +10,7 @@ import {
   STARTING_HAND_SIZE,
   createInitialState,
   isBoardFull,
+  topOfStack,
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -120,8 +121,8 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
     const occupied = {
       ...base,
       board: base.board.map((slot, index) =>
-        index === 0 && slot.adversary === null
-          ? { ...slot, adversary: { adversaryId: 'robert-fitzstephen', eraId: 'era' } }
+        index === 0 && slot.adversary.length === 0
+          ? { ...slot, adversary: [{ adversaryId: 'robert-fitzstephen', eraId: 'era' }] }
           : slot,
       ),
     };
@@ -184,20 +185,24 @@ describe('The Rising — end-of-board face-offs and adversary win (F8 AC3)', () 
     // the pure end-of-board resolution awards the adversary every slot and
     // scores the loser's strength, making an adversary match victory reachable.
     const resolution = resolveBoardFaceOffs({
-      cards: state.board.flatMap((slot, index) => {
-        if (slot.player === null || slot.adversary === null) {
+      cards: state.board.flatMap((_slot, index) => {
+        const player = topOfStack(state.board, index, 'player');
+        const adversary = topOfStack(state.board, index, 'adversary');
+        if (player === null || adversary === null) {
           return [];
         }
         return [{
-          cardId: slot.player.spiritId,
+          cardId: player.spiritId,
           side: 'player' as const,
           slotIndex: index,
+          stackIndex: 0,
           strength: 1,
           deathYear: 1100 + index,
         }, {
-          cardId: slot.adversary.adversaryId,
+          cardId: adversary.adversaryId,
           side: 'adversary' as const,
           slotIndex: index,
+          stackIndex: 0,
           strength: 3,
           deathYear: 1200 + index,
         }];
@@ -293,7 +298,7 @@ describe('The Rising — adversary coexistence policy', () => {
       ...base,
       board: base.board.map((slot, index) =>
         index === slotIndex
-          ? { ...slot, player: { spiritId, eraId: 'era', year: 1200 } }
+          ? { ...slot, player: [{ spiritId, eraId: 'era', year: 1200 }] }
           : slot,
       ),
     };
@@ -366,7 +371,7 @@ describe('The Rising — the adversary policy is renderer-free (AC5)', () => {
       ...base,
       board: base.board.map((slot, index) =>
         index === 0
-          ? { ...slot, player: { spiritId: 'aoife-mac-murrough', eraId: 'era', year: 1145 } }
+          ? { ...slot, player: [{ spiritId: 'aoife-mac-murrough', eraId: 'era', year: 1145 }] }
           : slot,
       ),
     };

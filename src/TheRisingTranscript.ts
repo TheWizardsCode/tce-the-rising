@@ -52,7 +52,7 @@ import {
   type TranscriptStore,
 } from '@core-engine/transcript';
 import type { BoardSlot, FaceOffDirection, RisingState } from './TheRisingState';
-import { BOARD_SLOT_COUNT } from './TheRisingState';
+import { BOARD_SLOT_COUNT, stackDepth } from './TheRisingState';
 import {
   evaluateConfirmedMatchOutcome,
   evaluateVpOutcome,
@@ -440,9 +440,11 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
   return {
     seed: state.seed,
     clock: state.clock,
+    // Copy each side's stack so the snapshot cannot alias the live board's
+    // per-side arrays (RISE-0MVSRU8Y3001CZGD).
     board: state.board.map((slot) => ({
-      player: slot.player,
-      adversary: slot.adversary,
+      player: [...slot.player],
+      adversary: [...slot.adversary],
     })),
     playerHand: [...state.hand],
     drawDeck: [...state.drawDeck],
@@ -918,8 +920,12 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
 
   /** Build the finalized result record for a state via the match outcome. */
   buildResult(state: RisingState): RisingTranscriptResult {
-    const playerCards = state.board.filter((slot) => slot.player !== null).length;
-    const adversaryCards = state.board.filter((slot) => slot.adversary !== null).length;
+    const occupied = (side: 'player' | 'adversary'): number =>
+      Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).filter(
+        (slot) => stackDepth(state.board, slot, side) > 0,
+      ).length;
+    const playerCards = occupied('player');
+    const adversaryCards = occupied('adversary');
     return {
       outcome: this.matchOutcome(state),
       clock: state.clock,

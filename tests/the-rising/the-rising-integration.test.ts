@@ -11,6 +11,7 @@ import {
   STARTING_HAND_SIZE,
   createInitialState,
   isBoardFull,
+  topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
@@ -154,7 +155,7 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
       placement: { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
     });
     expect(placed.result.legal).toBe(true);
-    expect(placed.state.board[0]?.player?.spiritId).toBe(EARLIEST);
+    expect(topOfStack(placed.state.board, 0, 'player')?.spiritId).toBe(EARLIEST);
     expect(placed.state.hand).not.toContain(EARLIEST);
 
     const round = playAdversaryRound(placed.state);
@@ -225,11 +226,11 @@ describe('The Rising — confirmed board resolution honest check (AC3)', () => {
   it('resolves every full slot battle with winner, loser and VP', () => {
     const cards = [
       // Player strength 3 + support (p1) 1 = 4 ties adversary 2 + support (a1) 2 = 4.
-      { cardId: 'p0', side: 'player' as const, slotIndex: 0, strength: 3, deathYear: 1140 },
-      { cardId: 'a0', side: 'adversary' as const, slotIndex: 0, strength: 2, deathYear: 1210 },
+      { cardId: 'p0', side: 'player' as const, slotIndex: 0, stackIndex: 0, strength: 3, deathYear: 1140 },
+      { cardId: 'a0', side: 'adversary' as const, slotIndex: 0, stackIndex: 0, strength: 2, deathYear: 1210 },
       // Adversary strength 3 + support (a0) 1 = 4 beats player 1 + support (p0) 2 = 3.
-      { cardId: 'p1', side: 'player' as const, slotIndex: 1, strength: 1, deathYear: 1110 },
-      { cardId: 'a1', side: 'adversary' as const, slotIndex: 1, strength: 3, deathYear: 1200 },
+      { cardId: 'p1', side: 'player' as const, slotIndex: 1, stackIndex: 0, strength: 1, deathYear: 1110 },
+      { cardId: 'a1', side: 'adversary' as const, slotIndex: 1, stackIndex: 0, strength: 3, deathYear: 1200 },
     ];
     const resolution = resolveBoardFaceOffs({ cards });
     const slot0 = resolution.faceOffs.find((battle) => battle.slotIndex === 0)!;
@@ -273,9 +274,9 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
       slots.push({
         player:
           slot < BOARD_SLOT_COUNT - 1
-            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
-            : null,
-        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+            ? [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }]
+            : [],
+        adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
       });
     }
     return slots;
@@ -609,9 +610,9 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
       slots.push({
         player:
           slot < BOARD_SLOT_COUNT - 1
-            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
-            : null,
-        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+            ? [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }]
+            : [],
+        adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
       });
     }
     return slots;
@@ -1040,14 +1041,14 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
     // sweeps; it is not part of any contested pair.
     const board = boardAwaitingAttack();
     board[2] = {
-      player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 },
-      adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+      player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }],
+      adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }],
     };
     const before = sessionState({ board });
     const after: RisingState = {
       ...before,
       board: before.board.map((slot, index) =>
-        index === 2 ? { ...slot, adversary: null } : slot,
+        index === 2 ? { ...slot, adversary: [] } : slot,
       ),
     };
     const harness = makeAttackHarness(before);

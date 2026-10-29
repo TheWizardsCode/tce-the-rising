@@ -244,13 +244,13 @@ describe('TheRisingScene smoke', () => {
     const scene = await bootScene();
 
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
+      player: [],
       adversary:
         index === 0
-          ? { adversaryId: 'strongbow', eraId: 'norman-lordship' }
+          ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }]
           : index === 2
-            ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
-            : null,
+            ? [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }]
+            : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-adversary' }),
@@ -346,8 +346,9 @@ describe('TheRisingScene smoke', () => {
     const renderer = scene.boardRenderer;
 
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
-      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+      player: [],
+      adversary:
+        index === 0 ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-reveal-hand' }),
@@ -487,8 +488,9 @@ describe('TheRisingScene smoke', () => {
     const scene = await bootScene();
 
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
-      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+      player: [],
+      adversary:
+        index === 0 ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-badge-adversary' }),
@@ -551,8 +553,8 @@ describe('TheRisingScene smoke', () => {
       ...createInitialState({ seed: 'smoke-circa-dates' }),
       hand: [spiritId],
       board: Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-        player: null,
-        adversary: index === 0 ? { adversaryId, eraId: adversary!.eraId } : null,
+        player: [],
+        adversary: index === 0 ? [{ adversaryId, eraId: adversary!.eraId }] : [],
       })),
     };
     scene.risingState = state;
@@ -627,8 +629,9 @@ describe('TheRisingScene smoke', () => {
 
     // An adversary face on the board.
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
-      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+      player: [],
+      adversary:
+        index === 0 ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-legibility' }),
@@ -658,8 +661,8 @@ describe('TheRisingScene smoke', () => {
     const spirits = ROSTER.spirits.slice(0, BOARD_SLOT_COUNT + HAND_CAP);
     const adversaries = ADVERSARIES.slice(0, BOARD_SLOT_COUNT + HAND_CAP);
     const board = spirits.slice(0, BOARD_SLOT_COUNT).map((spirit, index) => ({
-      player: { spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from },
-      adversary: { adversaryId: adversaries[index].id, eraId: adversaries[index].eraId },
+      player: [{ spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from }],
+      adversary: [{ adversaryId: adversaries[index].id, eraId: adversaries[index].eraId }],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-row-fit' }),

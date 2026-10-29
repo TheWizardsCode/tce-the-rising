@@ -44,6 +44,8 @@ import {
   createAdversaryDeck,
   createInitialState,
   createSpiritDrawDeck,
+  stackMembers,
+  topOfStack,
   transition,
   type RisingState,
   type SpiritPlacement,
@@ -134,16 +136,17 @@ export function buildStackedBoard(stacks: readonly StackFixture[]): LoopBoard {
         `Cannot build a stacked board: "${stack.name}" targets slot ${stack.slotIndex}, outside the ${BOARD_SLOT_COUNT}-slot board.`,
       );
     }
-    for (const member of stack.members) {
+    stack.members.forEach((member, stackIndex) => {
       cards.push({
         cardId: member.cardId,
         side: stack.side,
         slotIndex: stack.slotIndex,
+        stackIndex,
         strength: member.strength,
         deathYear: member.deathYear,
         birthYear: member.birthYear,
       });
-    }
+    });
   }
   return { cards };
 }
@@ -444,7 +447,7 @@ export interface HeadlessMatchSummary {
  * the hand cap, RISE-0MVLJDZ3H008G5VY AC1).
  */
 function adversarySideFull(state: RisingState): boolean {
-  return state.board.every((slot) => slot.adversary !== null);
+  return state.board.every((slot) => slot.adversary.length > 0);
 }
 
 /** Options accepted by {@link runHeadlessMatch}. */
@@ -518,7 +521,7 @@ export interface HeadlessMatchOptions {
 function playerDecision(
   state: RisingState,
 ): 'draw' | 'place' | 'discard' | 'stuck' {
-  const unfilled = state.board.filter((slot) => slot.player === null).length;
+  const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
   const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
 
   if (state.phase === 'grace') {
@@ -583,7 +586,7 @@ function playerPlacementLegal(
   if (!spirit) {
     return true;
   }
-  const adversaryId = state.board[slotIndex]?.adversary?.adversaryId;
+  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
   const opposing = adversaryId
     ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
     : null;
@@ -606,7 +609,7 @@ function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
   const board = stateBoardToLoopBoard(state);
   const freeSlots: number[] = [];
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    if (state.board[slot]?.player === null) {
+    if (state.board[slot]?.player.length === 0) {
       freeSlots.push(slot);
     }
   }
@@ -642,7 +645,7 @@ function playerOrderedChoice(state: RisingState): { spiritId: string; slotIndex:
   const board = stateBoardToLoopBoard(state);
   const freeSlots: number[] = [];
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    if (state.board[slot]?.player === null) {
+    if (state.board[slot]?.player.length === 0) {
       freeSlots.push(slot);
     }
   }
@@ -917,14 +920,14 @@ function runLatestDeathMatch(
 
     // ── Player action: draw or place (one action) ──
     if ((process.env.TRACE_FULL)) {
-      const unfilled = state.board.filter((slot) => slot.player === null).length;
-      const advUnfilled = state.board.filter((slot) => slot.adversary === null).length;
+      const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
+      const advUnfilled = state.board.filter((slot) => slot.adversary.length === 0).length;
       console.error(`TOP guard=${guard} turn=${state.turn} phase=${state.phase} plUnfilled=${unfilled} advUnfilled=${advUnfilled} hand=${state.hand.length} deck=${state.drawDeck.length} advHand=${state.adversaryHand.length} advDeck=${state.adversaryDeck.length} clock=${state.clock}`);
     }
     const decision = playerDecision(state);
     if (decision === 'stuck') {
       if ((process.env.TRACE_STUCK)) {
-        const unfilled = state.board.filter((slot) => slot.player === null).length;
+        const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
         console.error(`STUCK seed=${seed} phase=${state.phase} turn=${state.turn} unfilled=${unfilled} hand=${state.hand.length} deck=${state.drawDeck.length} adversaryHand=${state.adversaryHand.length} adversaryDeck=${state.adversaryDeck.length} clock=${state.clock} pvp=${state.playerVp} avp=${state.adversaryVp}`);
       }
       // The hand and the draw deck are both exhausted (whether or not the
@@ -1089,7 +1092,7 @@ function runLatestDeathMatch(
     if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
       const slotIndex = round.play.slotIndex;
       const adversaryId = round.play.adversaryId;
-      const spiritId = adversaryTurnState.board[slotIndex]?.player?.spiritId ?? null;
+      const spiritId = topOfStack(adversaryTurnState.board, slotIndex, 'player')?.spiritId ?? null;
       const evaluation = evaluateAdversaryPlacement(
         adversaryTurnState,
         slotIndex,
@@ -1478,7 +1481,7 @@ function runProgressiveMatch(
     if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
       const slotIndex = round.play.slotIndex;
       const adversaryId = round.play.adversaryId;
-      const spiritId = adversaryTurnState.board[slotIndex]?.player?.spiritId ?? null;
+      const spiritId = topOfStack(adversaryTurnState.board, slotIndex, 'player')?.spiritId ?? null;
       const evaluation = evaluateAdversaryPlacement(
         adversaryTurnState,
         slotIndex,
@@ -1951,10 +1954,14 @@ export function zoneCensus(state: RisingState): ReadonlyMap<CardZoneKey, readonl
     }
   };
 
-  for (const slot of state.board) {
-    if (slot.player) record('player', slot.player.spiritId, 'board');
-    if (slot.adversary) record('adversary', slot.adversary.adversaryId, 'board');
-  }
+  state.board.forEach((_slot, slotIndex) => {
+    for (const member of stackMembers(state.board, slotIndex, 'player')) {
+      record('player', member.spiritId, 'board');
+    }
+    for (const member of stackMembers(state.board, slotIndex, 'adversary')) {
+      record('adversary', member.adversaryId, 'board');
+    }
+  });
   for (const cardId of state.hand) record('player', cardId, 'hand');
   for (const cardId of state.adversaryHand) record('adversary', cardId, 'hand');
   for (const cardId of state.drawDeck) record('player', cardId, 'deck');

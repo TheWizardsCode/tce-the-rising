@@ -77,17 +77,17 @@ function boardWith(
   spec: ReadonlyArray<readonly [number, SlotSpec]>,
 ): readonly BoardSlot[] {
   const slots: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
-    player: null,
-    adversary: null,
+    player: [],
+    adversary: [],
   }));
   for (const [slotIndex, entry] of spec) {
     slots[slotIndex] = {
       player: entry.player
-        ? { spiritId: entry.player, eraId: 'test-era', year: 0 }
-        : null,
+        ? [{ spiritId: entry.player, eraId: 'test-era', year: 0 }]
+        : [],
       adversary: entry.adversary
-        ? { adversaryId: entry.adversary, eraId: 'test-era' }
-        : null,
+        ? [{ adversaryId: entry.adversary, eraId: 'test-era' }]
+        : [],
     };
   }
   return slots;

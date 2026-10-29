@@ -37,6 +37,7 @@ vi.mock('@ui', () => ({
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
+  stackMembers,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -165,24 +166,24 @@ function makeHarness(options: {
   const tucks: TuckCall[] = [];
   const beats: Array<{ offset: number; fn: () => void }> = [];
   const sprites: FakeBoardCard[] = [];
-  after.board.forEach((slot, slotIndex) => {
+  after.board.forEach((_slot, slotIndex) => {
     const centre = SLOT_CENTRES[slotIndex];
-    if (slot.player) {
+    for (const member of stackMembers(after.board, slotIndex, 'player')) {
       sprites.push({
         x: centre.x,
         y: centre.y + RISING_BOARD_CARD_OFFSET,
-        cardId: slot.player.spiritId,
+        cardId: member.spiritId,
         side: 'player',
         slotIndex,
         setAlpha: vi.fn(),
         destroy: vi.fn(),
       });
     }
-    if (slot.adversary) {
+    for (const member of stackMembers(after.board, slotIndex, 'adversary')) {
       sprites.push({
         x: centre.x,
         y: centre.y - RISING_BOARD_CARD_OFFSET,
-        cardId: slot.adversary.adversaryId,
+        cardId: member.adversaryId,
         side: 'adversary',
         slotIndex,
         setAlpha: vi.fn(),
@@ -329,8 +330,8 @@ function sideState(pairs: Array<[string | null, string | null]>): RisingState {
     adversaryDeck: [],
   });
   const board: BoardSlot[] = pairs.map(([playerId, adversaryId]) => ({
-    player: playerId ? { spiritId: playerId, eraId: 'norman-lordship', year: 1116 } : null,
-    adversary: adversaryId ? { adversaryId, eraId: 'norman-lordship' } : null,
+    player: playerId ? [{ spiritId: playerId, eraId: 'norman-lordship', year: 1116 }] : [],
+    adversary: adversaryId ? [{ adversaryId, eraId: 'norman-lordship' }] : [],
   }));
   return { ...base, board };
 }
@@ -535,11 +536,11 @@ describe('progressive cascade helper tucks (parent AC6)', () => {
     const after: RisingState = {
       ...before,
       board: [
-        { player: null, adversary: null },
-        { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } },
-        { player: { spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1116 }, adversary: null },
-        { player: { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1116 }, adversary: null },
-        { player: null, adversary: null },
+        { player: [], adversary: [] },
+        { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+        { player: [{ spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1116 }], adversary: [] },
+        { player: [{ spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1116 }], adversary: [] },
+        { player: [], adversary: [] },
       ],
       playerVp: base.playerVp + 3,
     };

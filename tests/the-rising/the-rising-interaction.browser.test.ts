@@ -33,6 +33,7 @@ import {
   HAND_CAP,
   STARTING_HAND_SIZE,
   createInitialState,
+  topOfStack,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -302,7 +303,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
 
     const placed = scene.turnController.handleBoardSlotClick(3);
     expect(placed.legal).toBe(true);
-    expect(scene.risingState.board[3]?.player?.spiritId).toBe(EARLIEST);
+    expect(topOfStack(scene.risingState.board, 3, 'player')?.spiritId).toBe(EARLIEST);
     expect(scene.risingState.hand).not.toContain(EARLIEST);
     expect(scene.turnController.selectedHandIndex).toBeNull();
   });
@@ -321,7 +322,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     scene.turnController.handleHandCardClick(1);
     const second = scene.turnController.handleBoardSlotClick(0);
     expect(second.legal).toBe(false);
-    expect(scene.risingState.board[0]?.player?.spiritId).toBe(EARLIEST);
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(EARLIEST);
   });
 
   it('AC2 — a hand card can be dragged onto a free board slot', async () => {
@@ -335,7 +336,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
 
     await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
 
-    expect(scene.risingState.board[2]?.player?.spiritId).toBe(EARLIEST);
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(EARLIEST);
     expect(scene.risingState.hand).not.toContain(EARLIEST);
   });
 
@@ -347,13 +348,13 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     scene.turnController.handleHandCardClick(0);
     const placed = scene.turnController.handleBoardSlotClick(0);
     expect(placed.legal).toBe(true);
-    expect(scene.risingState.board[0]?.player?.spiritId).toBe(EARLIEST);
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(EARLIEST);
 
     // Wait for the auto-started adversary round to settle so undo is clean.
     await sleep(50);
     const undone = scene.turnController.undo();
     expect(undone).toBe(true);
-    expect(scene.risingState.board[0]?.player).toBeNull();
+    expect(scene.risingState.board[0]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(EARLIEST);
   });
 
@@ -498,9 +499,9 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       slots.push({
         player:
           slot < BOARD_SLOT_COUNT - 1
-            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
-            : null,
-        adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+            ? [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }]
+            : [],
+        adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
       });
     }
     return slots;
@@ -590,13 +591,13 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => ({
       player:
         slot < BOARD_SLOT_COUNT - 1
-          ? { spiritId: 'james-connolly', eraId: 'road-to-the-rising', year: 1916 }
-          : null,
-      adversary: {
+          ? [{ spiritId: 'james-connolly', eraId: 'road-to-the-rising', year: 1916 }]
+          : [],
+      adversary: [{
         adversaryId: 'general-john-maxwell',
         eraId: 'road-to-the-rising',
         year: 1916,
-      },
+      }],
     }));
   }
 
@@ -626,16 +627,16 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // Slot 0–3 ties are player wins: the henry-ii cards lose and are swept —
     // the resolved board settles immediately (AC2).
     for (let slot = 1; slot < BOARD_SLOT_COUNT - 1; slot += 1) {
-      expect(scene.risingState.board[slot]?.player?.spiritId).toBe(MIDDLE);
-      expect(scene.risingState.board[slot]?.adversary).toBeNull();
+      expect(topOfStack(scene.risingState.board, slot, 'player')?.spiritId).toBe(MIDDLE);
+      expect(scene.risingState.board[slot]?.adversary).toEqual([]);
     }
-    expect(scene.risingState.board[0]?.player?.spiritId).toBe(MIDDLE);
-    expect(scene.risingState.board[0]?.adversary).toBeNull();
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(MIDDLE);
+    expect(scene.risingState.board[0]?.adversary).toEqual([]);
     // The final slot-4 battle was won by the adversary (strongbow 2 beats the
     // player's LATEST card) and then swept by the clock; the resolved board
     // holds no adversary card there yet.
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.player).toBeNull();
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary).toBeNull();
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.player).toEqual([]);
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary).toEqual([]);
 
     // AC3 — the gated presentation holds the next round back: no auto
     // adversary turn, no draw and no undo while the sequence plays.
@@ -650,10 +651,10 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // no player card yet (4).
     await waitForRoundSequence();
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]?.adversary?.adversaryId).toBe(
+    expect(topOfStack(scene.risingState.board, BOARD_SLOT_COUNT - 1, 'adversary')?.adversaryId).toBe(
       'thomas-de-clare',
     );
-    expect(scene.risingState.board[0]?.adversary).toBeNull();
+    expect(scene.risingState.board[0]?.adversary).toEqual([]);
 
     // Ties score nothing; only the adversary's slot-4 win scores (loser base
     // strength = 2).
@@ -970,7 +971,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
     // nothing the resolution removed has been reintroduced.
     const state = scene.risingState;
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      const playerPlacement = state.board[slot]?.player ?? null;
+      const playerPlacement = topOfStack(state.board, slot, 'player');
       const playerSprite = renderer.findBoardCard('player', slot);
       if (playerPlacement) {
         expect(playerSprite?.active).toBe(true);
@@ -978,7 +979,7 @@ describe('TheRisingScene end-of-board resolution (F9, AC3)', () => {
       } else {
         expect(playerSprite).toBeUndefined();
       }
-      const adversaryPlacement = state.board[slot]?.adversary ?? null;
+      const adversaryPlacement = topOfStack(state.board, slot, 'adversary');
       const adversarySprite = renderer.findBoardCard('adversary', slot);
       if (adversaryPlacement) {
         expect(adversarySprite?.active).toBe(true);
@@ -1971,12 +1972,12 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
         // RISE-0MVNZXRMZ001EZTC).
         player:
           slot < 3
-            ? { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 }
-            : null,
+            ? [{ spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 }]
+            : [],
         adversary:
           slot < 3
-            ? { adversaryId: 'strongbow', eraId: 'norman-lordship' }
-            : { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+            ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }]
+            : [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
       });
     }
     return slots;
@@ -2045,7 +2046,7 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
     // controller's resolution data is exactly the pure pipeline's output.
     const postPlacementBoard = before.board.map((slot, index) =>
       index === 3
-        ? { ...slot, player: { spiritId: LATEST, eraId: 'norman-lordship', year: 1145 } }
+        ? { ...slot, player: [{ spiritId: LATEST, eraId: 'norman-lordship', year: 1145 }] }
         : slot,
     );
     const expected = resolveFillTriggeredBoard(
@@ -2171,12 +2172,12 @@ describe('TheRisingScene grace turn interaction (AC6/AC8, RISE-0MVCUDRE005G9B6)'
         // left of john-de-courcy (RISE-0MVNZXRMZ001EZTC).
         player:
           slot < BOARD_SLOT_COUNT - 1
-            ? { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }
-            : { spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 },
+            ? [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }]
+            : [{ spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 }],
         adversary:
           slot < 3
-            ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
-            : null,
+            ? [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }]
+            : [],
       });
     }
     return slots;
@@ -2726,7 +2727,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     });
     const board = base.board.map((slot, index) =>
       index === 1
-        ? { ...slot, player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 } }
+        ? { ...slot, player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }] }
         : slot,
     );
     return { ...base, board };
@@ -2751,7 +2752,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     const target = scene.boardRenderer.boardSlots()[3];
     expect(source).toBeTruthy();
     await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
-    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
 
     // A click on the out-of-order slot is rejected with the readable rules
@@ -2763,13 +2764,13 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     const rejectedReason = rejected.legal ? '' : rejected.reason;
     expect(rejectedReason).toContain('slot 1');
     expect(rejectedReason).toContain('1198');
-    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
 
     // The in-order slot still accepts the click placement.
     const accepted = scene.turnController.handleBoardSlotClick(0);
     expect(accepted.legal).toBe(true);
-    expect(scene.risingState.board[0]?.player?.spiritId).toBe(LATEST);
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(LATEST);
     expect(scene.risingState.hand).not.toContain(LATEST);
   });
 
@@ -2789,7 +2790,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     });
     const board = base.board.map((slot, index) =>
       index === 2
-        ? { ...slot, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } }
+        ? { ...slot, adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] }
         : slot,
     );
     return { ...base, board };
@@ -2816,7 +2817,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     const target = scene.boardRenderer.boardSlots()[3];
     expect(source).toBeTruthy();
     await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
-    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
 
     // A click on it is rejected with the readable rules reason naming the
@@ -2829,14 +2830,14 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     const rejectedReason = rejected.legal ? '' : rejected.reason;
     expect(rejectedReason).toContain('slot 2');
     expect(rejectedReason).toContain('1189');
-    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
 
     // A slot legal across both sides (slot 0, left of the adversary's card)
     // still highlights and accepts the click placement.
     const accepted = scene.turnController.handleBoardSlotClick(0);
     expect(accepted.legal).toBe(true);
-    expect(scene.risingState.board[0]?.player?.spiritId).toBe(LATEST);
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(LATEST);
     expect(scene.risingState.hand).not.toContain(LATEST);
   });
 });
@@ -3207,16 +3208,16 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
    * follows the presentation draws and leaves the board untouched.
    */
   function shiftBoard(): BoardSlot[] {
-    const empty: BoardSlot = { player: null, adversary: null };
+    const empty: BoardSlot = { player: [], adversary: [] };
     return [
-      { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } },
+      { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
       empty,
       {
-        player: { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 },
-        adversary: null,
+        player: [{ spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 }],
+        adversary: [],
       },
       empty,
-      { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } },
+      { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] },
     ];
   }
 
@@ -3276,10 +3277,10 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       ownStrengthVp: 3,
     });
     expect(step.playerVp).toBe(5); // strongbow's strength 2 + ruaidri's own 3
-    expect(scene.risingState.board[0]).toEqual({ player: null, adversary: null });
-    expect(scene.risingState.board[1]?.player?.spiritId).toBe('cathal-crobhdearg');
-    expect(scene.risingState.board[3]?.adversary?.adversaryId).toBe('king-john');
-    expect(scene.risingState.board[4]).toEqual({ player: null, adversary: null });
+    expect(scene.risingState.board[0]).toEqual({ player: [], adversary: [] });
+    expect(topOfStack(scene.risingState.board, 1, 'player')?.spiritId).toBe('cathal-crobhdearg');
+    expect(topOfStack(scene.risingState.board, 3, 'adversary')?.adversaryId).toBe('king-john');
+    expect(scene.risingState.board[4]).toEqual({ player: [], adversary: [] });
     expect(scene.risingState.playerVp - before.playerVp).toBe(step.playerVp);
     // The clock is bypassed under this mechanic, never advanced.
     expect(scene.risingState.clock).toBe(before.clock);
@@ -3381,12 +3382,12 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
    * placement resolves a **two-step** cascade.
    */
   function cascadeBoard(): BoardSlot[] {
-    const empty: BoardSlot = { player: null, adversary: null };
+    const empty: BoardSlot = { player: [], adversary: [] };
     return [
-      { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } },
+      { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
       {
-        player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 },
-        adversary: { adversaryId: 'william-de-burgh', eraId: 'norman-lordship' },
+        player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }],
+        adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }],
       },
       empty,
       empty,
@@ -3478,8 +3479,12 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 
     // Both contesting pairs cleared and the timeline slid twice: the board is
     // empty and slot 4 is still empty.
-    expect(scene.risingState.board.every((slot) => !slot.player && !slot.adversary)).toBe(true);
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: null, adversary: null });
+    expect(
+      scene.risingState.board.every(
+        (slot) => slot.player.length === 0 && slot.adversary.length === 0,
+      ),
+    ).toBe(true);
+    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: [], adversary: [] });
 
     expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
     expect(rendererOf(scene).getBothCardVpIndications().size).toBe(0);
@@ -3497,11 +3502,11 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
         adversaryHand: [],
         adversaryDeck: ['robert-fitzstephen'],
         board: [
-          { player: null, adversary: null },
-          { player: null, adversary: null },
-          { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } },
-          { player: null, adversary: null },
-          { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } },
+          { player: [], adversary: [] },
+          { player: [], adversary: [] },
+          { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+          { player: [], adversary: [] },
+          { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] },
         ],
       }),
     );
@@ -3523,11 +3528,11 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       winner: 'player',
       loser: 'adversary',
     });
-    expect(scene.risingState.board[2]?.player?.spiritId).toBe(MIDDLE);
-    expect(scene.risingState.board[2]?.adversary).toBeNull();
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(MIDDLE);
+    expect(scene.risingState.board[2]?.adversary).toEqual([]);
     expect(scene.risingState.playerVp - before.playerVp).toBe(2);
     // Nothing moved: the card in slot 4 is still in slot 4 (no conveyor shift).
-    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('king-john');
+    expect(topOfStack(scene.risingState.board, 4, 'adversary')?.adversaryId).toBe('king-john');
     expect(renderer.findBoardCard('adversary', 4)).toBeTruthy();
 
     // The transcript keeps the plain immediate-face-off source and adds no
@@ -3568,10 +3573,10 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     // No immediate resolution and no conveyor shift: the placement simply sits
     // on the contested slot and every other card stays where it was.
     expect(scene.turnController.lastImmediateResolution).toBeNull();
-    expect(scene.risingState.board[0]?.player?.spiritId).toBe(MIDDLE);
-    expect(scene.risingState.board[0]?.adversary?.adversaryId).toBe('strongbow');
-    expect(scene.risingState.board[2]?.player?.spiritId).toBe('cathal-crobhdearg');
-    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('king-john');
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(MIDDLE);
+    expect(topOfStack(scene.risingState.board, 0, 'adversary')?.adversaryId).toBe('strongbow');
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe('cathal-crobhdearg');
+    expect(topOfStack(scene.risingState.board, 4, 'adversary')?.adversaryId).toBe('king-john');
     expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
 
     // No cascade presentation and no progressive transcript vocabulary.
@@ -3673,11 +3678,11 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
         adversaryHand: [],
         adversaryDeck: ['robert-fitzstephen'],
         board: [
-          { player: null, adversary: null },
-          { player: null, adversary: null },
-          { player: null, adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' } },
-          { player: null, adversary: null },
-          { player: null, adversary: { adversaryId: 'king-john', eraId: 'norman-lordship' } },
+          { player: [], adversary: [] },
+          { player: [], adversary: [] },
+          { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+          { player: [], adversary: [] },
+          { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] },
         ],
       }),
     );
@@ -3690,8 +3695,8 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
     // this time **both** cards leave the resolved slot.
     const resolution = scene.turnController.lastImmediateResolution;
     expect(resolution?.steps).toHaveLength(1);
-    expect(scene.risingState.board[2]).toEqual({ player: null, adversary: null });
-    expect(scene.risingState.board[4]?.adversary?.adversaryId).toBe('king-john');
+    expect(scene.risingState.board[2]).toEqual({ player: [], adversary: [] });
+    expect(topOfStack(scene.risingState.board, 4, 'adversary')?.adversaryId).toBe('king-john');
 
     // AC3 — the winner sits at the **bottom** of the player's draw deck (the
     // appended end, drawn last; the earlier deck order is untouched) and the
@@ -4074,7 +4079,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     });
     const board = base.board.map((slot, index) =>
       index === 1
-        ? { ...slot, player: { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 } }
+        ? { ...slot, player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }] }
         : slot,
     );
     return { ...base, board };
@@ -4095,7 +4100,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     });
     const board = base.board.map((slot, index) =>
       index === 1
-        ? { ...slot, adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' } }
+        ? { ...slot, adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] }
         : slot,
     );
     return { ...base, board };
@@ -4130,7 +4135,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
       await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
     ).toBe(true);
     expect(toastTexts(scene)).toContain(reason);
-    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.board[3]?.player).toEqual([]);
   });
 
   it('AC1/AC2 — a board-slot click with a selected card into a non-contemporary slot shows the coexistence reason', async () => {
@@ -4155,7 +4160,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(
       await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
     ).toBe(true);
-    expect(scene.risingState.board[1]?.player).toBeNull();
+    expect(scene.risingState.board[1]?.player).toEqual([]);
   });
 
   it('AC2 — dragging a hand card onto an out-of-order slot rejects through the drag-drop onIllegal hook with a reason toast', async () => {
@@ -4175,7 +4180,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
 
     // The card snaps back and the drag-drop onIllegal hook explains why.
-    expect(scene.risingState.board[3]?.player).toBeNull();
+    expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
     // The choke point receives the card being rejected and the exact reason
     // (extra trailing arguments — such as a completion callback — are allowed).
@@ -4195,7 +4200,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     scene.turnController.handleHandCardClick(0);
     const accepted = scene.turnController.handleBoardSlotClick(0);
     expect(accepted.legal).toBe(true);
-    expect(scene.risingState.board[0]?.player?.spiritId).toBe(LATEST);
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(LATEST);
 
     // Nothing was rejected, so nothing is explained.
     expect(rejectSpy).not.toHaveBeenCalled();

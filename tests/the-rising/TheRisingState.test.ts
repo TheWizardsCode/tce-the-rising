@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
@@ -23,6 +23,11 @@ import {
   isValidSlotIndex,
   playerAtSlot,
   serializeRisingState,
+  stackDepth,
+  stackMembers,
+  stackRepresentativeDeathYear,
+  stackStrength,
+  topOfStack,
   transition,
   type RisingPhase,
   type RisingState,
@@ -66,7 +71,7 @@ function drawDeckState(deck: string[]): RisingState {
 /** A fresh state whose board slot `0` already holds the given player card. */
 function playerAt(state: RisingState, spiritId: string, slotIndex: number): RisingState {
   const board = state.board.map((slot, index) =>
-    index === slotIndex ? { ...slot, player: placement(spiritId, 1110) } : slot,
+    index === slotIndex ? { ...slot, player: [placement(spiritId, 1110)] } : slot,
   );
   return { ...state, board };
 }
@@ -79,7 +84,7 @@ function adversaryPlacement(adversaryId: string) {
 /** A state whose board slot already holds the given adversary card. */
 function adversaryAt(state: RisingState, adversaryId: string, slotIndex: number): RisingState {
   const board = state.board.map((slot, index) =>
-    index === slotIndex ? { ...slot, adversary: adversaryPlacement(adversaryId) } : slot,
+    index === slotIndex ? { ...slot, adversary: [adversaryPlacement(adversaryId)] } : slot,
   );
   return { ...state, board };
 }
@@ -93,7 +98,7 @@ describe('TheRisingState — v4 initial state (AC1)', () => {
     expect(state.turn).toBe(0);
     expect(state.gameOver).toBe(false);
     expect(state.board).toHaveLength(BOARD_SLOT_COUNT);
-    expect(state.board.every((slot) => slot.player === null && slot.adversary === null)).toBe(true);
+    expect(state.board.every((slot) => slot.player.length === 0 && slot.adversary.length === 0)).toBe(true);
     // The difficulty preset is dropped from state v4 (RISE-0MV9MDUKS005BRMH).
     expect('difficulty' in state).toBe(false);
   });
@@ -103,7 +108,7 @@ describe('TheRisingState — v4 initial state (AC1)', () => {
     expect(state.board).toHaveLength(BOARD_SLOT_COUNT);
     expect(BOARD_SLOT_COUNT).toBe(5);
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      expect(state.board[slot]).toMatchObject({ player: null, adversary: null });
+      expect(state.board[slot]).toMatchObject({ player: [], adversary: [] });
     }
   });
 
@@ -266,7 +271,7 @@ describe('TheRisingState — v4 phase state machine (AC3)', () => {
     });
     expect(placed.result.legal).toBe(true);
     expect(placed.state.phase).toBe('place');
-    expect(placed.state.board[0].player?.spiritId).toBe(SPIRIT_ID);
+    expect(topOfStack(placed.state.board, 0, 'player')?.spiritId).toBe(SPIRIT_ID);
     expect(placed.state.hand).toEqual([OTHER_SPIRIT_ID]);
     expect(placed.state.lastPlacedSpiritId).toBe(SPIRIT_ID);
   });
@@ -369,7 +374,7 @@ describe('TheRisingState — v4 phase state machine (AC3)', () => {
     const occupied: RisingState = {
       ...state,
       board: state.board.map((slot, index) =>
-        index === 0 ? { ...slot, adversary: { adversaryId: 'strongbow', eraId: 'era' } } : slot,
+        index === 0 ? { ...slot, adversary: [{ adversaryId: 'strongbow', eraId: 'era' }] } : slot,
       ),
       adversaryHand: state.adversaryHand.filter((id) => id !== 'strongbow'),
     };
@@ -417,7 +422,7 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
       placement: adversaryPlacement('gerard-lake'),
     });
     expect(acrossGap.result.legal).toBe(true);
-    expect(acrossGap.state.board[4]?.adversary?.adversaryId).toBe('gerard-lake');
+    expect(topOfStack(acrossGap.state.board, 4, 'adversary')?.adversaryId).toBe('gerard-lake');
 
     // John Beresford and Charles Cornwallis both died in 1805: equal death
     // years never break the order (mirroring the +1 bonus's own rule).
@@ -428,7 +433,7 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
       placement: adversaryPlacement('charles-cornwallis'),
     });
     expect(adjacentEqual.result.legal).toBe(true);
-    expect(adjacentEqual.state.board[2]?.adversary?.adversaryId).toBe(
+    expect(topOfStack(adjacentEqual.state.board, 2, 'adversary')?.adversaryId).toBe(
       'charles-cornwallis',
     );
   });
@@ -447,7 +452,7 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
     });
 
     expect(played.result.legal).toBe(true);
-    expect(played.state.board[2]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(topOfStack(played.state.board, 2, 'adversary')?.adversaryId).toBe('henry-ii');
   });
 
   it('rejects a play left of a player card that died later (shared timeline)', () => {
@@ -509,7 +514,7 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
       placement: adversaryPlacement('william-marshal'),
     });
     expect(adjacentEqual.result.legal).toBe(true);
-    expect(adjacentEqual.state.board[2]?.adversary?.adversaryId).toBe('william-marshal');
+    expect(topOfStack(adjacentEqual.state.board, 2, 'adversary')?.adversaryId).toBe('william-marshal');
 
     // Diarmait Mac Murchada (d. 1171) in slot 0, Henry II (d. 1189) into slot 2:
     // the empty slot 1 is a legal gap across the shared timeline.
@@ -524,7 +529,7 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
       placement: adversaryPlacement('henry-ii'),
     });
     expect(acrossGap.result.legal).toBe(true);
-    expect(acrossGap.state.board[2]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(topOfStack(acrossGap.state.board, 2, 'adversary')?.adversaryId).toBe('henry-ii');
   });
 
   it('exempts a same-slot player occupant from the shared-timeline order', () => {
@@ -543,7 +548,7 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
     });
 
     expect(played.result.legal).toBe(true);
-    expect(played.state.board[2]?.adversary?.adversaryId).toBe('henry-ii');
+    expect(topOfStack(played.state.board, 2, 'adversary')?.adversaryId).toBe('henry-ii');
   });
 });
 
@@ -623,6 +628,254 @@ describe('TheRisingState — shared-board helpers (AC1)', () => {
 
   it('is never full when a side is missing', () => {
     expect(isBoardFull(createInitialState().board)).toBe(false);
+  });
+});
+
+// ── Stack-aware board shape and save (RISE-0MVSRU8Y3001CZGD) ──
+//
+// The card-stacking epic (RISE-0MVOHRK1Z008MEN2) makes a slot hold an ordered
+// **stack** of same-side placements. This child changes the shape, the
+// save/load contract and the occupancy semantics; the eligibility gate, the
+// face-off arithmetic and the visuals land in later children, so these tests
+// pin only what this item owns.
+
+describe('TheRisingState — stack-aware board slots (RISE-0MVSRU8Y3001CZGD)', () => {
+  /** A state with a two-member player stack at slot 0 and a two-member
+   * adversary stack at slot 1. */
+  function stackedState(): RisingState {
+    const state = createInitialState({ drawDeck: [], startingHand: [] });
+    const board = state.board.map((slot, index) => {
+      if (index === 0) {
+        return { ...slot, player: [placement(SPIRIT_ID, 1110), placement(OTHER_SPIRIT_ID, 1130)] };
+      }
+      if (index === 1) {
+        return {
+          ...slot,
+          adversary: [adversaryPlacement(ADVERSARY_ID), adversaryPlacement('william-marshal')],
+        };
+      }
+      return slot;
+    });
+    return { ...state, board };
+  }
+
+  it('stores an ordered list of placements per side instead of a single placement', () => {
+    const state = stackedState();
+    expect(
+      stackMembers(state.board, 0, 'player').map((member) => member.spiritId),
+    ).toEqual([SPIRIT_ID, OTHER_SPIRIT_ID]);
+    expect(stackDepth(state.board, 0, 'player')).toBe(2);
+    expect(stackMembers(state.board, 0, 'adversary')).toEqual([]);
+    expect(stackDepth(state.board, 0, 'adversary')).toBe(0);
+    expect(stackDepth(state.board, 1, 'adversary')).toBe(2);
+    expect(stackDepth(state.board, 1, 'player')).toBe(0);
+  });
+
+  it('exposes the top of a stack as the most recently stacked member', () => {
+    const state = stackedState();
+    expect(topOfStack(state.board, 0, 'player')?.spiritId).toBe(OTHER_SPIRIT_ID);
+    expect(topOfStack(state.board, 0, 'adversary')).toBeNull();
+    expect(topOfStack(state.board, 1, 'adversary')?.adversaryId).toBe('william-marshal');
+    expect(topOfStack(state.board, 9, 'player')).toBeNull();
+  });
+
+  it('reads the stack strength as the sum of the member base strengths', () => {
+    const spirit = (id: string) => ROSTER.spirits.find((candidate) => candidate.id === id)!;
+    const adversary = (id: string) => ADVERSARIES.find((candidate) => candidate.id === id)!;
+    const state = stackedState();
+    expect(stackStrength(state.board, 0, 'player')).toBe(
+      spirit(SPIRIT_ID).strength + spirit(OTHER_SPIRIT_ID).strength,
+    );
+    expect(stackStrength(state.board, 1, 'adversary')).toBe(
+      adversary(ADVERSARY_ID).strength + adversary('william-marshal').strength,
+    );
+    expect(stackStrength(state.board, 2, 'player')).toBe(0);
+  });
+
+  it('surfaces the representative death year as max(member deathYear) via one accessor', () => {
+    const spirit = (id: string) => ROSTER.spirits.find((candidate) => candidate.id === id)!;
+    const state = stackedState();
+    const expected = Math.max(
+      deathYear(spirit(SPIRIT_ID)),
+      deathYear(spirit(OTHER_SPIRIT_ID)),
+    );
+    expect(stackRepresentativeDeathYear(state.board, 0, 'player')).toBe(expected);
+    expect(stackRepresentativeDeathYear(state.board, 0, 'adversary')).toBeNull();
+  });
+
+  it('counts a stack as one occupant per side — fullness keeps five occupied slots, not five cards', () => {
+    // Five occupied player slots, one of them a two-member stack: the side is
+    // full (5 occupied slots) even though 6 cards sit on its side.
+    const state = createInitialState({ drawDeck: [], startingHand: [] });
+    const board = state.board.map((slot, index) =>
+      index === 0
+        ? { ...slot, player: [placement(SPIRIT_ID, 1110), placement(OTHER_SPIRIT_ID, 1130)] }
+        : { ...slot, player: [placement('strongbow', 1100 + index)] },
+    );
+    const playerFull = { ...state, board };
+    expect(isSideFull(playerFull.board, 'player')).toBe(true);
+    expect(isBoardFull(playerFull.board)).toBe(false);
+
+    // Five occupied adversary slots with a two-member stack also exist: both
+    // sides full stays `isBoardFull` regardless of stack depth.
+    const both = {
+      ...state,
+      board: board.map((slot, index) =>
+        index === 1
+          ? { ...slot, adversary: [adversaryPlacement(ADVERSARY_ID), adversaryPlacement('clare')] }
+          : { ...slot, adversary: [adversaryPlacement('de-lacy')] },
+      ),
+    };
+    expect(isSideFull(both.board, 'adversary')).toBe(true);
+    expect(isBoardFull(both.board)).toBe(true);
+
+    // A stack never makes a side with an empty slot full.
+    const withEmptySlot = board.map((slot, index) =>
+      index === BOARD_SLOT_COUNT - 1 ? { player: [], adversary: [] } : slot,
+    );
+    expect(isSideFull(withEmptySlot, 'player')).toBe(false);
+  });
+
+  it('triggers the grace phase on five occupied slots, not five cards, when a slot is stacked', () => {
+    // The player holds four occupied slots — one of them a two-member stack —
+    // and the adversary still has a free slot plus a card in hand, so the
+    // final placement fills the player side (five slots, six cards) and enters
+    // grace exactly as it does without stacking (parent AC4,
+    // RISE-0MVSRU8Y3001CZGD).
+    const base = createInitialState({
+      startingHand: ['p4'],
+      adversaryHand: ['a4'],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    const board = base.board.map((_slot, index) => {
+      if (index === 4) {
+        // Both sides keep slot 4 free: the player's placement fills its own
+        // side while the adversary side still has room for its grace turn.
+        return { player: [], adversary: [] };
+      }
+      if (index === 0) {
+        return {
+          player: [placement('p0', 1100), placement('p0b', 1150)],
+          adversary: [adversaryPlacement(`a${index}`)],
+        };
+      }
+      return {
+        player: [placement(`p${index}`, 1100 + index)],
+        adversary: [adversaryPlacement(`a${index}`)],
+      };
+    });
+    const state: RisingState = { ...base, board };
+    expect(isSideFull(state.board, 'player')).toBe(false);
+    expect(isSideFull(state.board, 'adversary')).toBe(false);
+
+    const triggered = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 4,
+      placement: placement('p4', 1300),
+    });
+    expect(triggered.result.legal).toBe(true);
+    expect(triggered.state.phase).toBe('grace');
+    expect(stackDepth(triggered.state.board, 4, 'player')).toBe(1);
+    expect(stackDepth(triggered.state.board, 0, 'player')).toBe(2);
+  });
+
+  it('keeps the per-side placement helpers null on an empty stack and the free slots honest', () => {
+    const state = stackedState();
+    expect(playerAtSlot(state.board, 0)?.spiritId).toBe(OTHER_SPIRIT_ID);
+    expect(isSlotFree(state.board, 0)).toBe(false);
+    expect(isSlotFree(state.board, 2)).toBe(true);
+    expect(isAdversarySlotFree(state.board, 1)).toBe(false);
+    expect(isAdversarySlotFree(state.board, 4)).toBe(true);
+  });
+});
+
+describe('TheRisingState — stack-aware save/load (dual shape, RISE-0MVSRU8Y3001CZGD)', () => {
+  /** A state with a two-member player stack at slot 0 and a two-member
+   * adversary stack at slot 1. */
+  function stackedState(): RisingState {
+    const state = createInitialState({ drawDeck: [], startingHand: [] });
+    const board = state.board.map((slot, index) => {
+      if (index === 0) {
+        return { ...slot, player: [placement(SPIRIT_ID, 1110), placement(OTHER_SPIRIT_ID, 1130)] };
+      }
+      if (index === 1) {
+        return {
+          ...slot,
+          adversary: [adversaryPlacement(ADVERSARY_ID), adversaryPlacement('william-marshal')],
+        };
+      }
+      return slot;
+    });
+    return { ...state, board };
+  }
+
+  it('writes the array form for every side', () => {
+    const state = stackedState();
+    const parsed = JSON.parse(serializeRisingState(state)) as { board: unknown[] };
+    expect(Array.isArray(parsed.board[0])).toBe(false);
+    const slot = parsed.board[0] as Record<string, unknown>;
+    expect(Array.isArray(slot.player)).toBe(true);
+    expect(Array.isArray(slot.adversary)).toBe(true);
+    expect((slot.player as unknown[]).length).toBe(2);
+  });
+
+  it('normalises a legacy single-placement payload to one-card stacks', () => {
+    const base = createInitialState({ drawDeck: [], startingHand: [] });
+    const legacy = {
+      ...base,
+      board: base.board.map((_slot, index) => ({
+        player: index === 0 ? placement(SPIRIT_ID, 1110) : null,
+        adversary: index === 1 ? adversaryPlacement(ADVERSARY_ID) : null,
+      })),
+    };
+    expect(isRisingState(legacy)).toBe(true);
+    const restored = deserializeRisingState(serializeRisingState(legacy as unknown as RisingState));
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      expect(stackDepth(restored.board, slot, 'player')).toBe(slot === 0 ? 1 : 0);
+      expect(stackDepth(restored.board, slot, 'adversary')).toBe(slot === 1 ? 1 : 0);
+    }
+    expect(topOfStack(restored.board, 0, 'player')?.spiritId).toBe(SPIRIT_ID);
+    expect(topOfStack(restored.board, 1, 'adversary')?.adversaryId).toBe(ADVERSARY_ID);
+  });
+
+  it('round-trips a multi-member stack through serialize/deserialize preserving order', () => {
+    const state = stackedState();
+    const restored = deserializeRisingState(serializeRisingState(state));
+    expect(restored).toEqual(state);
+    expect(
+      stackMembers(restored.board, 0, 'player').map((member) => member.spiritId),
+    ).toEqual([SPIRIT_ID, OTHER_SPIRIT_ID]);
+    expect(
+      stackMembers(restored.board, 1, 'adversary').map((member) => member.adversaryId),
+    ).toEqual([ADVERSARY_ID, 'william-marshal']);
+  });
+
+  it('accepts both slot shapes in isRisingState and rejects malformed ones', () => {
+    const base = createInitialState({ drawDeck: [], startingHand: [] });
+    expect(isRisingState(stackedState())).toBe(true);
+
+    const objectForm = {
+      ...base,
+      board: base.board.map((_slot, index) => ({
+        player: index === 0 ? placement(SPIRIT_ID, 1110) : null,
+        adversary: index === 2 ? adversaryPlacement(ADVERSARY_ID) : null,
+      })),
+    };
+    expect(isRisingState(objectForm)).toBe(true);
+
+    const malformed = {
+      ...base,
+      board: base.board.map((_slot, index) => ({
+        player: index === 0 ? [placement(SPIRIT_ID, 1110), null] : null,
+        adversary: [],
+      })),
+    };
+    expect(isRisingState(malformed)).toBe(false);
+  });
+
+  it('keeps RISING_STATE_VERSION at 4 (additive extension, no migration hook)', () => {
+    expect(RISING_STATE_VERSION).toBe(4);
   });
 });
 
@@ -777,7 +1030,7 @@ describe('TheRisingState — per-side fullness predicate (AC1)', () => {
       ...base,
       board: base.board.map((slot, index) =>
         index < BOARD_SLOT_COUNT - 1
-          ? { ...slot, adversary: { adversaryId: `a${index}`, eraId: 'era' } }
+          ? { ...slot, adversary: [{ adversaryId: `a${index}`, eraId: 'era' }] }
           : slot,
       ),
     } as RisingState;
@@ -786,7 +1039,7 @@ describe('TheRisingState — per-side fullness predicate (AC1)', () => {
       ...partial,
       board: partial.board.map((slot, index) =>
         index === BOARD_SLOT_COUNT - 1
-          ? { ...slot, adversary: { adversaryId: 'a4', eraId: 'era' } }
+          ? { ...slot, adversary: [{ adversaryId: 'a4', eraId: 'era' }] }
           : slot,
       ),
     } as RisingState;
@@ -854,8 +1107,8 @@ describe('TheRisingState — side-full trigger enters the grace phase (AC1)', ()
       ...base,
       phase: 'place',
       board: base.board.map((_, index) => ({
-        player: index === BOARD_SLOT_COUNT - 1 ? null : placement(`p${index}`, 1100 + index),
-        adversary: { adversaryId: `a${index}`, eraId: 'era' },
+        player: index === BOARD_SLOT_COUNT - 1 ? [] : [placement(`p${index}`, 1100 + index)],
+        adversary: [{ adversaryId: `a${index}`, eraId: 'era' }],
       })),
     };
     const placed = transition(state, {
@@ -966,7 +1219,7 @@ describe('TheRisingState — grace phase is placement-only (AC2)', () => {
     });
     expect(triggered.result.legal).toBe(true);
     expect(triggered.state.phase).toBe('board-resolution');
-    expect(triggered.state.board.every((slot) => slot.player !== null)).toBe(true);
+    expect(triggered.state.board.every((slot) => slot.player.length > 0)).toBe(true);
     expect(isSideFull(triggered.state.board, 'player')).toBe(true);
     expect(isSideFull(triggered.state.board, 'adversary')).toBe(false);
   });
@@ -992,7 +1245,7 @@ describe('TheRisingState — grace phase is placement-only (AC2)', () => {
     });
     expect(triggered.result.legal).toBe(true);
     expect(triggered.state.phase).toBe('board-resolution');
-    expect(triggered.state.board.every((slot) => slot.adversary !== null)).toBe(true);
+    expect(triggered.state.board.every((slot) => slot.adversary.length > 0)).toBe(true);
     expect(triggered.state.hand).toEqual([]);
   });
 });
@@ -1459,9 +1712,10 @@ describe('TheRisingState — every reachable state has an action (RISE-0MVLJDZ3H
     return {
       ...base,
       board: base.board.map((_slot, index) => ({
-        player: (playerMask & (1 << index)) !== 0 ? rosterPlacement(PLAYER_BOARD_CARD) : null,
+        player:
+          (playerMask & (1 << index)) !== 0 ? [rosterPlacement(PLAYER_BOARD_CARD)] : [],
         adversary:
-          (adversaryMask & (1 << index)) !== 0 ? adversaryRecord(ADVERSARY_BOARD_CARD) : null,
+          (adversaryMask & (1 << index)) !== 0 ? [adversaryRecord(ADVERSARY_BOARD_CARD)] : [],
       })),
       hand,
       drawDeck,
@@ -1552,7 +1806,7 @@ describe('TheRisingState — every reachable state has an action (RISE-0MVLJDZ3H
     );
     expect(playerActions(exhausted)).toEqual({ draw: false, place: false, discard: false });
     expect(
-      exhausted.board.every((slot) => slot.player !== null),
+      exhausted.board.every((slot) => slot.player.length > 0),
       'the exhausted state is a full side — the confirmed deck-run-out end',
     ).toBe(true);
   });
@@ -1886,8 +2140,8 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
     expect(shifted.result).toEqual({ legal: true });
     expect(playerAtSlot(shifted.state.board, 1)?.spiritId).toBe(SLOT0_PLAYER_CARD); // was slot 2
     expect(adversaryAtSlot(shifted.state.board, 2)?.adversaryId).toBe(SLOT0_ADVERSARY_CARD); // was slot 3
-    expect(shifted.state.board[3]).toEqual({ player: null, adversary: null });
-    expect(shifted.state.board[4]).toEqual({ player: null, adversary: null });
+    expect(shifted.state.board[3]).toEqual({ player: [], adversary: [] });
+    expect(shifted.state.board[4]).toEqual({ player: [], adversary: [] });
     expect(shifted.state.board).toHaveLength(BOARD_SLOT_COUNT);
     expect(shifted.state.phase).toBe(resolved.state.phase);
     expect(shifted.state.playerVp).toBe(5);
@@ -1935,7 +2189,7 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
     const secondShift = transition(second.state, { type: 'shift-timeline' });
     expect(secondShift.result.legal).toBe(true);
     expect(
-      secondShift.state.board.every((slot) => slot.player === null && slot.adversary === null),
+      secondShift.state.board.every((slot) => slot.player.length === 0 && slot.adversary.length === 0),
       'the second shift leaves slot 0 uncontested and the board empty',
     ).toBe(true);
     expect(secondShift.state.playerVp).toBe(5);
@@ -2101,7 +2355,7 @@ describe('TheRisingState — adversary coexistence gate (AC2)', () => {
       expect(result.result.reason).toContain('alive at the same time');
     }
     expect(state).toEqual(before);
-    expect(state.board[0].adversary).toBeNull();
+    expect(state.board[0].adversary).toEqual([]);
   });
 
   it('accepts a coexisting contested slot', () => {
@@ -2113,7 +2367,7 @@ describe('TheRisingState — adversary coexistence gate (AC2)', () => {
       placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
     });
     expect(result.result.legal).toBe(true);
-    expect(result.state.board[0].adversary?.adversaryId).toBe(ADVERSARY_ID);
+    expect(topOfStack(result.state.board, 0, 'adversary')?.adversaryId).toBe(ADVERSARY_ID);
   });
 
   it('accepts an uncontested slot on an otherwise occupied board', () => {
@@ -2129,7 +2383,7 @@ describe('TheRisingState — adversary coexistence gate (AC2)', () => {
       placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
     });
     expect(result.result.legal).toBe(true);
-    expect(result.state.board[1].adversary?.adversaryId).toBe(ADVERSARY_ID);
+    expect(topOfStack(result.state.board, 1, 'adversary')?.adversaryId).toBe(ADVERSARY_ID);
   });
 
   it('never applies the win rule to the adversary gate: a losing contemporary slot is legal', () => {
@@ -2186,7 +2440,7 @@ describe('TheRisingState — contested-vs-empty adversary placement (RISE-0MVPAA
       placement: adversaryPlacement('george-wyndham'),
     });
     expect(result.result.legal).toBe(true);
-    expect(result.state.board[2].adversary?.adversaryId).toBe('george-wyndham');
+    expect(topOfStack(result.state.board, 2, 'adversary')?.adversaryId).toBe('george-wyndham');
   });
 
   it('still rejects the empty slot and names the later-dying neighbour (Test AC2 symmetry)', () => {
@@ -2252,7 +2506,7 @@ describe('TheRisingState — coexistence reads each figure own dates', () => {
       placement: { adversaryId: ORMOND_DUKE, eraId: 'plantation-cromwell' },
     });
     expect(result.result.legal).toBe(true);
-    expect(result.state.board[0].adversary?.adversaryId).toBe(ORMOND_DUKE);
+    expect(topOfStack(result.state.board, 0, 'adversary')?.adversaryId).toBe(ORMOND_DUKE);
   });
 });
 
@@ -2359,7 +2613,11 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
     // The player's own Ormond card survives, shifted slot 3 → 2 by the slot-0 rule.
     expect(playerAtSlot(folded.state.board, 2)?.spiritId).toBe(ORMOND_EARL);
     expect(
-      folded.state.board.some((slot) => slot.adversary?.adversaryId === ORMOND_DUKE),
+      folded.state.board.some((_slot, index) =>
+        stackMembers(folded.state.board, index, 'adversary').some(
+          (member) => member.adversaryId === ORMOND_DUKE,
+        ),
+      ),
     ).toBe(false);
   });
 

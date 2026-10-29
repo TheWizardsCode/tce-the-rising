@@ -28,6 +28,7 @@ import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
+  topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
@@ -70,15 +71,15 @@ function slotWith(
   const player = playerId
     ? (() => {
         const figure = spirit(playerId);
-        return { spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from };
+        return [{ spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from }];
       })()
-    : null;
+    : [];
   const opposing = adversaryId
     ? (() => {
         const figure = adversary(adversaryId);
-        return { adversaryId: figure.id, eraId: figure.eraId };
+        return [{ adversaryId: figure.id, eraId: figure.eraId }];
       })()
-    : null;
+    : [];
   return { ...slot, player, adversary: opposing };
 }
 
@@ -112,7 +113,7 @@ function boardState(options: {
 
 /** The gate verdict the player gate must reproduce for `spiritId`@`slotIndex`. */
 function playerGate(state: RisingState, spiritId: string, slotIndex: number) {
-  const opposingId = state.board[slotIndex]?.adversary?.adversaryId;
+  const opposingId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state),
     slotIndex,
@@ -124,7 +125,7 @@ function playerGate(state: RisingState, spiritId: string, slotIndex: number) {
 
 /** The gate verdict the adversary transition must reproduce for `adversaryId`@`slotIndex`. */
 function adversaryGate(state: RisingState, adversaryId: string, slotIndex: number) {
-  const opposingId = state.board[slotIndex]?.player?.spiritId;
+  const opposingId = topOfStack(state.board, slotIndex, 'player')?.spiritId;
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state),
     slotIndex,
@@ -189,7 +190,7 @@ describe('TheRisingPlacementGate — every consumer agrees with the one helper (
     const state = pinnedAdversaryBoard();
     const gateLegalSomewhere = [0, 1, 2, 3, 4].some(
       (slotIndex) =>
-        (state.board[slotIndex]?.adversary ?? null) === null
+        (state.board[slotIndex]?.adversary.length ?? 0) === 0
         && adversaryGate(state, WYNDHAM, slotIndex).legal,
     );
     // Slot 2 is the only face-off and it is legal, so the policy must place —

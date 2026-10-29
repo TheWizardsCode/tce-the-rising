@@ -21,6 +21,8 @@ import {
   HAND_CAP,
   canDraw,
   createInitialState,
+  stackMembers,
+  topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
@@ -75,17 +77,17 @@ function boardWith(
   spec: ReadonlyArray<readonly [number, SlotSpec]>,
 ): readonly BoardSlot[] {
   const slots: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
-    player: null,
-    adversary: null,
+    player: [],
+    adversary: [],
   }));
   for (const [slotIndex, entry] of spec) {
     slots[slotIndex] = {
       player: entry.player
-        ? { spiritId: entry.player, eraId: 'test-era', year: 0 }
-        : null,
+        ? [{ spiritId: entry.player, eraId: 'test-era', year: 0 }]
+        : [],
       adversary: entry.adversary
-        ? { adversaryId: entry.adversary, eraId: 'test-era' }
-        : null,
+        ? [{ adversaryId: entry.adversary, eraId: 'test-era' }]
+        : [],
     };
   }
   return slots;
@@ -122,7 +124,7 @@ function heldCards(state: RisingState): readonly string[] {
 /** Free adversary slots: slots where the adversary holds no card yet. */
 function freeSlots(state: RisingState): readonly number[] {
   return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).filter(
-    (slot) => state.board[slot]?.adversary === null,
+    (slot) => state.board[slot]?.adversary.length === 0,
   );
 }
 
@@ -467,7 +469,7 @@ describe('The Rising — confirmed invariants under the face-off policy', () => 
       // The adversary side is eventually full; each placement came from its hand.
       expect(placed).toHaveLength(BOARD_SLOT_COUNT);
       expect(placed.every((entry) => entry.includes('@'))).toBe(true);
-      expect(state.board.every((slot) => slot.adversary !== null)).toBe(true);
+      expect(state.board.every((slot) => slot.adversary.length > 0)).toBe(true);
     }
   });
 
@@ -834,7 +836,7 @@ function isGateLegalPlacement(
   if (!card) {
     return true;
   }
-  const occupantId = state.board[slotIndex]?.player?.spiritId;
+  const occupantId = topOfStack(state.board, slotIndex, 'player')?.spiritId;
   if (occupantId) {
     const occupant = ROSTER.spirits.find((candidate) => candidate.id === occupantId);
     return mayContestFigures(card, occupant);
@@ -940,8 +942,8 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
         // played): such a state is not a reachable one, so keep the board's
         // cards out of the hand — the policy must not re-play an on-board card.
         const onBoard = new Set(
-          board.flatMap((slot) =>
-            slot.adversary ? [slot.adversary.adversaryId] : [],
+          board.flatMap((_slot, index) =>
+            stackMembers(board, index, 'adversary').map((member) => member.adversaryId),
           ),
         );
         const base = createInitialState({ seed });
@@ -957,7 +959,7 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
           if (!round.result.legal) {
             // A rejected round is only ever the documented no-card case (full
             // adversary side or empty hand), never an ordering rejection.
-            const sideFull = before.board.every((slot) => slot.adversary !== null);
+            const sideFull = before.board.every((slot) => slot.adversary.length > 0);
             expect(
               sideFull || before.adversaryHand.length === 0,
               `seed ${seed}: round rejected (${round.result.reason ?? 'unknown'})`,
@@ -1447,7 +1449,7 @@ function resolverFaceOff(
     ...state,
     board: state.board.map((boardSlot, index) =>
       index === slotIndex
-        ? { ...boardSlot, adversary: { adversaryId, eraId: 'test-era' } }
+        ? { ...boardSlot, adversary: [{ adversaryId, eraId: 'test-era' }] }
         : boardSlot,
     ),
   };
@@ -1666,7 +1668,7 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
       });
 
       for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
-        if (state.board[slotIndex]?.adversary !== null) {
+        if (state.board[slotIndex]?.adversary.length > 0) {
           continue;
         }
         for (let attempt = 0; attempt < 3; attempt += 1) {

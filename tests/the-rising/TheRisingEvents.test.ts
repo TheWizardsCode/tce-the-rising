@@ -1047,9 +1047,11 @@ function boardAwaitingFinalPlay(): RisingState['board'] {
   for (let slot = 0; slot < 5; slot += 1) {
     slots.push({
       player:
-        slot < 4 ? { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 } : null,
-      adversary: { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
-    } as RisingState['board'][number]);
+        slot < 4
+          ? [{ spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 }]
+          : [],
+      adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+    });
   }
   return slots;
 }

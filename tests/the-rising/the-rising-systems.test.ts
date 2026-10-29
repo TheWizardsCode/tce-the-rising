@@ -20,6 +20,9 @@ import {
   BOARD_SLOT_COUNT,
   createInitialState,
   isRisingState,
+  stackDepth,
+  stackMembers,
+  topOfStack,
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -290,6 +293,94 @@ describe('The Rising — versioned save/load (AC3)', () => {
     expect(restored.phase).toBe('board-resolution');
   });
 
+  it('normalises a legacy single-placement save to one-card stacks (stacking epic, RISE-0MVSRU8Y3001CZGD)', () => {
+    // A v4 payload written before stacking carries the object form per side;
+    // the loader accepts it and normalises each placement into a one-card
+    // stack, so a resumed run behaves exactly like one that never stacked.
+    const base = sessionState();
+    const legacyWire = JSON.stringify({
+      ...base,
+      board: base.board.map((_slot, index) => ({
+        // The **legacy** object form (a single placement per side, or `null`) —
+        // the shape a v4 save written before stacking carries on the wire.
+        player:
+          index === 0
+            ? { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 }
+            : null,
+        adversary:
+          index === 2
+            ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
+            : null,
+      })),
+    });
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: THERISING_SAVE_SCHEMA_VERSION,
+      data: legacyWire,
+    });
+    expect(stackDepth(restored.board, 0, 'player')).toBe(1);
+    expect(stackDepth(restored.board, 0, 'adversary')).toBe(0);
+    expect(stackDepth(restored.board, 2, 'adversary')).toBe(1);
+    expect(stackMembers(restored.board, 0, 'player')[0]).toEqual({
+      spiritId: EARLIEST,
+      eraId: 'norman-lordship',
+      year: 1110,
+    });
+
+    // The normalised state re-serialises in the new array form and round-trips.
+    const resaved = serializeRisingStateVersioned(restored);
+    expect(deserializeRisingStateVersioned(resaved)).toEqual(restored);
+  });
+
+  it('round-trips a multi-member stack through the versioned save in order (stacking epic, RISE-0MVSRU8Y3001CZGD)', () => {
+    const base = sessionState();
+    const stacked: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? {
+              ...slot,
+              player: [
+                { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+                { spiritId: LATEST, eraId: 'norman-lordship', year: 1145 },
+              ],
+            }
+          : slot,
+      ),
+    };
+    const payload = serializeRisingStateVersioned(stacked);
+    // New saves write the array form.
+    const parsed = JSON.parse(payload.data) as { board: Array<{ player: unknown }> };
+    expect(Array.isArray(parsed.board[0].player)).toBe(true);
+    const restored = deserializeRisingStateVersioned(payload);
+    expect(restored).toEqual(stacked);
+    expect(
+      stackMembers(restored.board, 0, 'player').map((member) =>
+        'spiritId' in member ? member.spiritId : '',
+      ),
+    ).toEqual([EARLIEST, LATEST]);
+  });
+
+  it('rejects a malformed mixed-shape stack entry instead of loading it', () => {
+    const base = sessionState();
+    const malformedWire = JSON.stringify({
+      ...base,
+      board: base.board.map((slot, index) => ({
+        ...slot,
+        player: index === 0 ? [
+          { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+          null,
+        ] : [],
+        adversary: [],
+      })),
+    });
+    expect(() =>
+      deserializeRisingStateVersioned({
+        schemaVersion: THERISING_SAVE_SCHEMA_VERSION,
+        data: malformedWire,
+      }),
+    ).toThrow(/Invalid Rising state/);
+  });
+
   it('persists a progressiveFaceOff resolution and timeline shift with no schema change', () => {
     // The immediate-resolution events (`resolve-slot` / `shift-timeline`, see
     // RISE-0MVM8CQ6B002KMAZ) add no persisted field — their state shape is the
@@ -301,8 +392,8 @@ describe('The Rising — versioned save/load (AC3)', () => {
       board: sessionState().board.map((slot, index) =>
         index === 0
           ? {
-              player: { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
-              adversary: { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+              player: [{ spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 }],
+              adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }],
             }
           : slot,
       ),
@@ -338,7 +429,7 @@ describe('The Rising — versioned save/load (AC3)', () => {
     expect(payload.schemaVersion).toBe(THERISING_SAVE_SCHEMA_VERSION);
     const restored = deserializeRisingStateVersioned(payload);
     expect(restored).toEqual(shifted.state);
-    expect(restored.board[0]).toEqual({ player: null, adversary: null });
+    expect(restored.board[0]).toEqual({ player: [], adversary: [] });
     expect(restored.lastFaceOff).toEqual(shifted.state.lastFaceOff);
   });
 
@@ -710,7 +801,7 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     expect(round.play.adversaryVpGained).toBe(0);
     expect(round.state.adversaryVp).toBe(0);
     // The adversary card sits on the shared board.
-    expect(round.state.board[0]?.adversary?.adversaryId).toBe(ADVERSARY.id);
+    expect(topOfStack(round.state.board, 0, 'adversary')?.adversaryId).toBe(ADVERSARY.id);
     // The turn opened once, but no face-off fired and the clock never moves
     // here — both belong to the end-of-board resolution (confirmed loop).
     expect(round.state.turn).toBe(1);
@@ -723,7 +814,7 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     const occupied: RisingState = {
       ...adversarySession(),
       board: adversarySession().board.map((slot, index) =>
-        index === 0 ? { ...slot, adversary: { adversaryId: 'strongbow', eraId: 'era' } } : slot,
+        index === 0 ? { ...slot, adversary: [{ adversaryId: 'strongbow', eraId: 'era' }] } : slot,
       ),
     };
     const round = playAdversaryRound(occupied);
@@ -801,7 +892,7 @@ describe('The Rising — transcript vocabulary', () => {
       adversaryCard?.strength ?? 0,
       round.play.adversaryVpGained,
       round.state.adversaryVp,
-      round.state.board.filter((slot) => slot.adversary !== null).length,
+      round.state.board.filter((slot) => slot.adversary.length > 0).length,
       round.state.clock,
     );
     if (round.state.lastFaceOff) {
@@ -1154,11 +1245,11 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
       playerVp: 2,
       adversaryVp: 1,
       board: [
-        { player: spirit('wolfe-tone'), adversary: adversary('gerard-lake') },
-        { player: spirit('daniel-oconnell'), adversary: adversary('duke-of-wellington') },
-        { player: spirit('william-smith-obrien'), adversary: adversary('earl-clarendon-4th') },
-        { player: spirit('charles-stewart-parnell'), adversary: adversary('timothy-healy') },
-        { player: null, adversary: adversary('william-martin-murphy') },
+        { player: [spirit('wolfe-tone')], adversary: [adversary('gerard-lake')] },
+        { player: [spirit('daniel-oconnell')], adversary: [adversary('duke-of-wellington')] },
+        { player: [spirit('william-smith-obrien')], adversary: [adversary('earl-clarendon-4th')] },
+        { player: [spirit('charles-stewart-parnell')], adversary: [adversary('timothy-healy')] },
+        { player: [], adversary: [adversary('william-martin-murphy')] },
       ],
     };
   }
@@ -1247,11 +1338,11 @@ describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK
       hand: [LATEST],
       drawDeck: ['art-macmurrough-kavanagh'],
       board: [
-        { player: spirit(MIDDLE), adversary: adversary('henry-ii') },
-        { player: spirit(EARLIEST), adversary: adversary('strongbow') },
-        { player: spirit('thomas-davis'), adversary: adversary('robert-walpole') },
-        { player: spirit('lord-edward-fitzgerald'), adversary: null },
-        { player: null, adversary: null },
+        { player: [spirit(MIDDLE)], adversary: [adversary('henry-ii')] },
+        { player: [spirit(EARLIEST)], adversary: [adversary('strongbow')] },
+        { player: [spirit('thomas-davis')], adversary: [adversary('robert-walpole')] },
+        { player: [spirit('lord-edward-fitzgerald')], adversary: [] },
+        { player: [], adversary: [] },
       ],
     });
 

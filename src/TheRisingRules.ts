@@ -68,7 +68,11 @@ import {
   isSideFull as isStateSideFull,
   isSlotFree,
   isValidSlotIndex,
+  stackMembers,
+  stackDepth,
+  topOfStack,
   transition,
+  type AdversaryPlacement,
   type BoardSlot,
   type FaceOffDirection,
   type RisingState,
@@ -165,7 +169,13 @@ export function canPlaceFromHand(
   if (!state.hand.includes(spirit.id)) {
     return illegalAction(`${spirit.name} is not in hand.`);
   }
-  if (state.board.some((slot) => slot.player?.spiritId === spirit.id)) {
+  if (
+    state.board.some((_slot, index) =>
+      stackMembers(state.board, index, 'player').some(
+        (member) => member.spiritId === spirit.id,
+      ),
+    )
+  ) {
     return illegalAction(`${spirit.name} is already on the board.`);
   }
   if (!isValidSlotIndex(slotIndex)) {
@@ -174,7 +184,7 @@ export function canPlaceFromHand(
   if (!isSlotFreeForPlayer(state.board, slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is already occupied by a placed card.`);
   }
-  const opposing = state.board[slotIndex]?.adversary ?? null;
+  const opposing = topOfStack(state.board, slotIndex, 'adversary');
   // The single placement gate (RISE-0MVPAAGM3008OJAB): the slot's occupancy
   // decides which rule binds. A slot the adversary already holds is a
   // **face-off** gated by coexistence alone; an **empty** slot keeps the
@@ -196,7 +206,7 @@ export function isSlotFreeForPlayer(
   board: readonly BoardSlot[],
   slotIndex: number,
 ): boolean {
-  return isValidSlotIndex(slotIndex) && (board[slotIndex]?.player ?? null) === null;
+  return isValidSlotIndex(slotIndex) && stackDepth(board, slotIndex, 'player') === 0;
 }
 
 // ── Face-offs (confirmed board resolution) ────────────────
@@ -385,11 +395,13 @@ export function applyFaceOffOutcome(
     if (index !== resolution.slotIndex) {
       return slot;
     }
+    // A resolved side's **whole stack** leaves the board — a losing stack is
+    // never left half-removed (RISE-0MVSRU8Y3001CZGD).
     if (resolution.loserRemoved === 'adversary') {
-      return { ...slot, adversary: null };
+      return { ...slot, adversary: [] };
     }
     if (resolution.loserRemoved === 'player') {
-      return { ...slot, player: null };
+      return { ...slot, player: [] };
     }
     return slot;
   });
@@ -606,9 +618,12 @@ export {
  * Convert a {@link RisingState}'s per-slot board into the confirmed loop's
  * flat {@link LoopBoard} shape, looking figures up in the canonical rosters.
  *
- * Unknown ids are skipped: a card outside the roster cannot contribute a
- * strength or death date, so it is left out of face-off resolution. Pure — the
- * input state is never mutated.
+ * Each stack member becomes **one** {@link BoardCard} carrying its
+ * `stackIndex` (bottom to top), so a multi-member stack round-trips through
+ * {@link loopBoardToStateBoard} without losing order
+ * (RISE-0MVSRU8Y3001CZGD). Unknown ids are skipped: a card outside the roster
+ * cannot contribute a strength or death date, so it is left out of face-off
+ * resolution. Pure — the input state is never mutated.
  */
 export function stateBoardToLoopBoard(
   state: RisingState,
@@ -619,58 +634,82 @@ export function stateBoardToLoopBoard(
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     const boardSlot = state.board[slot];
     if (!boardSlot) continue;
-    if (boardSlot.player) {
+    stackMembers(state.board, slot, 'player').forEach((member, stackIndex) => {
       const spirit = roster.spirits.find(
-        (candidate) => candidate.id === boardSlot.player?.spiritId,
+        (candidate) => candidate.id === member.spiritId,
       );
-      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot));
-    }
-    if (boardSlot.adversary) {
+      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot, stackIndex));
+    });
+    stackMembers(state.board, slot, 'adversary').forEach((member, stackIndex) => {
       const adversary = adversaryDeck.find(
-        (candidate) => candidate.id === boardSlot.adversary?.adversaryId,
+        (candidate) => candidate.id === member.adversaryId,
       );
-      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot));
-    }
+      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot, stackIndex));
+    });
   }
   return { cards };
 }
 
 /**
- * Rebuild per-slot occupancy from a resolved/swept {@link LoopBoard}.
+ * Rebuild per-slot occupancy — per-side **stacks** — from a resolved/swept
+ * {@link LoopBoard}.
  *
- * Borrows the current board's length; every slot starts empty on both sides,
- * then the surviving cards repopulate it (swept/losing cards never come back).
- * Immutable: each slot is replaced, never mutated.
+ * Borrows the current board's length; every slot starts with empty stacks on
+ * both sides, then the surviving cards repopulate them, reordered by their
+ * `stackIndex` so a multi-member stack keeps its bottom-to-top order
+ * (swept/losing stacks never come back). Immutable: each slot is replaced,
+ * never mutated.
  */
 export function loopBoardToStateBoard(
   board: LoopBoard,
   current: readonly BoardSlot[],
 ): readonly BoardSlot[] {
-  const slots: BoardSlot[] = current.map(() => ({ player: null, adversary: null }));
+  const slots: BoardSlot[] = current.map(() => ({ player: [], adversary: [] }));
+  const playerMembers = new Map<number, Array<{ stackIndex: number; placement: SpiritPlacement }>>();
+  const adversaryMembers = new Map<
+    number,
+    Array<{ stackIndex: number; placement: AdversaryPlacement }>
+  >();
   for (const card of board.cards) {
-    const base = slots[card.slotIndex];
-    if (!base) continue;
     if (card.side === 'player') {
       const spirit = ROSTER.spirits.find((candidate) => candidate.id === card.cardId);
-      if (spirit) {
-        slots[card.slotIndex] = {
-          ...base,
-          player: {
-            spiritId: spirit.id,
-            eraId: spirit.eraId,
-            year: spirit.dateRange.from,
-          },
-        };
-      }
+      if (!spirit) continue;
+      const members = playerMembers.get(card.slotIndex) ?? [];
+      members.push({
+        stackIndex: card.stackIndex,
+        placement: {
+          spiritId: spirit.id,
+          eraId: spirit.eraId,
+          year: spirit.dateRange.from,
+        },
+      });
+      playerMembers.set(card.slotIndex, members);
     } else {
       const adversary = ADVERSARIES.find((candidate) => candidate.id === card.cardId);
-      if (adversary) {
-        slots[card.slotIndex] = {
-          ...base,
-          adversary: { adversaryId: adversary.id, eraId: adversary.eraId },
-        };
-      }
+      if (!adversary) continue;
+      const members = adversaryMembers.get(card.slotIndex) ?? [];
+      members.push({
+        stackIndex: card.stackIndex,
+        placement: { adversaryId: adversary.id, eraId: adversary.eraId },
+      });
+      adversaryMembers.set(card.slotIndex, members);
     }
+  }
+  for (const [slotIndex, members] of playerMembers) {
+    slots[slotIndex] = {
+      ...slots[slotIndex],
+      player: members
+        .sort((left, right) => left.stackIndex - right.stackIndex)
+        .map((member) => member.placement),
+    };
+  }
+  for (const [slotIndex, members] of adversaryMembers) {
+    slots[slotIndex] = {
+      ...slots[slotIndex],
+      adversary: members
+        .sort((left, right) => left.stackIndex - right.stackIndex)
+        .map((member) => member.placement),
+    };
   }
   return slots;
 }
@@ -1776,11 +1815,11 @@ export interface ProgressiveEndConditionEvaluation {
 
 /** The side occupying the last (rightmost) slot, player-first on a contested slot 4. */
 function lastSlotOccupant(state: RisingState): BoardSide | null {
-  const last = state.board[BOARD_SLOT_COUNT - 1];
-  if (last?.player) {
+  const slotIndex = BOARD_SLOT_COUNT - 1;
+  if (topOfStack(state.board, slotIndex, 'player') !== null) {
     return 'player';
   }
-  if (last?.adversary) {
+  if (topOfStack(state.board, slotIndex, 'adversary') !== null) {
     return 'adversary';
   }
   return null;
@@ -1827,9 +1866,10 @@ function sideHasLegalPlacement(
 ): boolean {
   const hand = sideHand(state, side);
   for (const slotIndex of sideFreeSlots(state, side)) {
-    const opposingId = side === 'player'
-      ? state.board[slotIndex]?.adversary?.adversaryId
-      : state.board[slotIndex]?.player?.spiritId;
+    const opposingId =
+      side === 'player'
+        ? topOfStack(state.board, slotIndex, 'adversary')?.adversaryId
+        : topOfStack(state.board, slotIndex, 'player')?.spiritId;
     // Occupancy — not resolvability — makes the slot a face-off. An occupant
     // whose id is outside the roster cannot be proven impossible, so the gate
     // treats the pair as contestable.

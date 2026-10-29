@@ -20,6 +20,15 @@
  * loading unchanged. A v5 clean break (and a `migrate` hook) is deliberately
  * absent; the state module records that decision and its reasoning.
  *
+ * The stack-aware board shape (`RISE-0MVSRU8Y3001CZGD`) is another **additive**
+ * extension, so the version again stays `4` and no `migrate` hook is due: a
+ * board slot's per-side value on the wire is **either** the legacy single
+ * placement (or `null`) **or** the new ordered-array stack, and
+ * `deserializeRisingState` normalises the legacy form to a one-card stack —
+ * exactly as it defaults the discard piles. New saves always write the array
+ * form (the in-memory state holds arrays), so a resumed legacy run behaves
+ * like one that never stacked.
+ *
  * @module src/TheRisingSaveLoad
  */
 

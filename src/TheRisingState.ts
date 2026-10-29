@@ -57,6 +57,7 @@ import { createSeededRng } from '@core-engine/SeededRng';
 import {
   ADVERSARIES,
   ROSTER,
+  deathYear,
   seedToNumber,
   type AdversaryDeck,
   type Roster,
@@ -110,6 +111,15 @@ import {
  * accepts every payload it accepted before, so there is no clean break and no
  * `TheRisingSaveLoad` migration hook is due. A v5 clean break remains the
  * fallback only if a future mechanic can no longer be expressed additively.
+ *
+ * The stack-aware board shape (RISE-0MVSRU8Y3001CZGD) is another **additive**
+ * extension — **no bump (`4` stays)**: the wire form of a board slot side may
+ * be the legacy single placement (or `null`) **or** the new ordered-array
+ * stack shape, and {@link deserializeRisingState} normalises the legacy form
+ * to a one-card stack exactly as it defaults the discarded piles. An older
+ * build reading a new stacked save fails the structural guard loudly rather
+ * than loading silently — accepted, as forward compatibility is not offered
+ * (recorded as a risky assumption on the item).
  */
 export const RISING_STATE_VERSION = 4;
 
@@ -180,14 +190,25 @@ export interface AdversaryPlacement {
 }
 
 /**
- * One slot of the shared board: at most one player card and at most one
- * adversary card per slot (a full board carries ten cards).
+ * One slot of the shared board: an ordered **stack** of same-side cards.
+ *
+ * The card-stacking epic (RISE-0MVOHRK1Z008MEN2) turns a slot into a per-side
+ * ordered list — a slot holds at most one **stack** per side, bottom to top,
+ * and a stack holds any number of same-side cards (no depth cap; the hand
+ * cap, deck size and board size limit it only indirectly). An empty side is
+ * the empty array.
+ *
+ * The stack-aware accessors ({@link stackMembers}, {@link stackDepth},
+ * {@link topOfStack}, {@link stackStrength},
+ * {@link stackRepresentativeDeathYear}) are the **single way** to read a
+ * side's stack (RISE-0MVSRU8Y3001CZGD): the rest of the codebase never
+ * indexes these arrays directly.
  */
 export interface BoardSlot {
-  /** The player's spirit in this slot, or `null` when the side is empty. */
-  readonly player: SpiritPlacement | null;
-  /** The adversary's card in this slot, or `null` when the side is empty. */
-  readonly adversary: AdversaryPlacement | null;
+  /** The player's stack in this slot, bottom to top (empty when the side is empty). */
+  readonly player: readonly SpiritPlacement[];
+  /** The adversary's stack in this slot, bottom to top (empty when the side is empty). */
+  readonly adversary: readonly AdversaryPlacement[];
 }
 
 /** Which play triggered a face-off. */
@@ -446,7 +467,7 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     drawDeck: remainingDeck,
     hand: [...startingHand],
     playerDiscard: [],
-    board: Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: null, adversary: null })),
+    board: Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: [], adversary: [] })),
     cloudedSpiritIds: [],
     lastPlacedSpiritId: null,
     lastFaceOff: null,
@@ -500,38 +521,186 @@ export function isValidSlotIndex(slotIndex: number): boolean {
   return Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < BOARD_SLOT_COUNT;
 }
 
-/** The player's placement at a board slot, or `null` when empty. */
+/** The player's placement at a board slot — the **top of the stack** (the
+ * most recently stacked member), or `null` when the side is empty. */
 export function playerAtSlot(
   board: readonly BoardSlot[],
   slotIndex: number,
 ): SpiritPlacement | null {
-  return isValidSlotIndex(slotIndex) ? (board[slotIndex]?.player ?? null) : null;
+  return topOfStack(board, slotIndex, 'player');
 }
 
-/** The adversary's placement at a board slot, or `null` when empty. */
+/** The adversary's card at a board slot — the **top of the stack**, or
+ * `null` when the side is empty. */
 export function adversaryAtSlot(
   board: readonly BoardSlot[],
   slotIndex: number,
 ): AdversaryPlacement | null {
-  return isValidSlotIndex(slotIndex) ? (board[slotIndex]?.adversary ?? null) : null;
+  return topOfStack(board, slotIndex, 'adversary');
+}
+
+// ── Stack-aware accessors (RISE-0MVSRU8Y3001CZGD) ──
+//
+// These five accessors are the **single way** to read a side's stack. No
+// caller indexes the per-side arrays directly outside them and the rules
+// layer's board conversions (`stateBoardToLoopBoard` /
+// `loopBoardToStateBoard`).
+
+/** Which side of a board slot a stack belongs to. */
+export type StackSide = 'player' | 'adversary';
+
+/**
+ * The members of a side's stack at a slot, bottom to top, or `[]` when the
+ * side is empty. The returned array is the stored one (read-only).
+ *
+ * The overloads narrow the member type by side so a caller reads
+ * `spiritId`/`adversaryId` without a cast.
+ */
+export function stackMembers(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: 'player',
+): readonly SpiritPlacement[];
+export function stackMembers(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: 'adversary',
+): readonly AdversaryPlacement[];
+export function stackMembers(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+): readonly (SpiritPlacement | AdversaryPlacement)[];
+export function stackMembers(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+): readonly (SpiritPlacement | AdversaryPlacement)[] {
+  if (!isValidSlotIndex(slotIndex)) {
+    return [];
+  }
+  return side === 'player' ? (board[slotIndex]?.player ?? []) : (board[slotIndex]?.adversary ?? []);
+}
+
+/** The depth of a side's stack at a slot (`0` when the side is empty). */
+export function stackDepth(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+): number {
+  return stackMembers(board, slotIndex, side).length;
 }
 
 /**
- * Whether a board slot is free **for a player placement**: no player card may
- * already occupy it (two player cards can never share a position). An
- * adversary card in the slot does not block a player placement — adversary
+ * The top of a side's stack at a slot — the most recently stacked member — or
+ * `null` when the side is empty.
+ *
+ * The overloads narrow the returned placement type by side, so no caller needs
+ * a cast to read its id.
+ */
+export function topOfStack(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: 'player',
+): SpiritPlacement | null;
+export function topOfStack(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: 'adversary',
+): AdversaryPlacement | null;
+export function topOfStack(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+): SpiritPlacement | AdversaryPlacement | null;
+export function topOfStack(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+): SpiritPlacement | AdversaryPlacement | null {
+  const members: readonly (SpiritPlacement | AdversaryPlacement)[] = stackMembers(
+    board,
+    slotIndex,
+    side,
+  );
+  return members.length === 0 ? null : (members[members.length - 1] ?? null);
+}
+
+/**
+ * The **base strength** of a side's stack at a slot: the sum of the member
+ * base strengths (resolved through the shipped rosters). An unknown member id
+ * is skipped — the same tolerance `stateBoardToLoopBoard` applies. An empty
+ * stack is `0`.
+ */
+export function stackStrength(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+  roster: Roster = ROSTER,
+  adversaryDeck: AdversaryDeck = ADVERSARIES,
+): number {
+  let total = 0;
+  if (side === 'player') {
+    for (const member of stackMembers(board, slotIndex, 'player')) {
+      const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
+      total += spirit?.strength ?? 0;
+    }
+  } else {
+    for (const member of stackMembers(board, slotIndex, 'adversary')) {
+      const adversary = adversaryDeck.find((candidate) => candidate.id === member.adversaryId);
+      total += adversary?.strength ?? 0;
+    }
+  }
+  return total;
+}
+
+/**
+ * A stack's **timeline year**: the latest member death year
+ * (`max(deathYear)`), resolved through the shipped rosters — the one accessor
+ * the ordering rule, the chronological bonus, the clock and the sweep read
+ * (parent AC2, RISE-0MVSRU8Y3001CZGD). `null` when the side is empty; an
+ * unknown member contributes no year.
+ */
+export function stackRepresentativeDeathYear(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+  roster: Roster = ROSTER,
+  adversaryDeck: AdversaryDeck = ADVERSARIES,
+): number | null {
+  let representative: number | null = null;
+  if (side === 'player') {
+    for (const member of stackMembers(board, slotIndex, 'player')) {
+      const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
+      if (!spirit) continue;
+      representative = Math.max(representative ?? 0, deathYear(spirit));
+    }
+  } else {
+    for (const member of stackMembers(board, slotIndex, 'adversary')) {
+      const adversary = adversaryDeck.find((candidate) => candidate.id === member.adversaryId);
+      if (!adversary) continue;
+      representative = Math.max(representative ?? 0, deathYear(adversary));
+    }
+  }
+  return representative;
+}
+
+/**
+ * Whether a board slot is free **for a player placement**: no player stack may
+ * already occupy it (two player stacks can never share a position). An
+ * adversary stack in the slot does not block a player placement — adversary
  * cards resolve at board resolution, not placement.
  */
 export function isSlotFree(board: readonly BoardSlot[], slotIndex: number): boolean {
-  return isValidSlotIndex(slotIndex) && (board[slotIndex]?.player ?? null) === null;
+  return isValidSlotIndex(slotIndex) && stackDepth(board, slotIndex, 'player') === 0;
 }
 
 /**
  * Whether a board slot is free **for an adversary placement**: no adversary
- * card may already occupy it.
+ * stack may already occupy it.
  */
 export function isAdversarySlotFree(board: readonly BoardSlot[], slotIndex: number): boolean {
-  return isValidSlotIndex(slotIndex) && (board[slotIndex]?.adversary ?? null) === null;
+  return isValidSlotIndex(slotIndex) && stackDepth(board, slotIndex, 'adversary') === 0;
 }
 
 /**
@@ -548,17 +717,15 @@ export function isAdversarySlotFree(board: readonly BoardSlot[], slotIndex: numb
  */
 function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
   const cards: BoardCard[] = [];
-  board.forEach((slot, slotIndex) => {
-    const spiritId = slot.player?.spiritId;
-    if (spiritId) {
-      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
-      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slotIndex));
-    }
-    const adversaryId = slot.adversary?.adversaryId;
-    if (adversaryId) {
-      const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
-      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slotIndex));
-    }
+  board.forEach((_slot, slotIndex) => {
+    stackMembers(board, slotIndex, 'player').forEach((member, stackIndex) => {
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === member.spiritId);
+      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slotIndex, stackIndex));
+    });
+    stackMembers(board, slotIndex, 'adversary').forEach((member, stackIndex) => {
+      const adversary = ADVERSARIES.find((candidate) => candidate.id === member.adversaryId);
+      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slotIndex, stackIndex));
+    });
   });
   return { cards };
 }
@@ -595,15 +762,15 @@ function adversaryPlacementRejection(
   if (!adversary) {
     return null;
   }
-  const spiritId = board[slotIndex]?.player?.spiritId;
-  const spirit = spiritId
-    ? ROSTER.spirits.find((candidate) => candidate.id === spiritId) ?? null
+  const playerPlacement = topOfStack(board, slotIndex, 'player');
+  const spirit = playerPlacement
+    ? ROSTER.spirits.find((candidate) => candidate.id === playerPlacement.spiritId) ?? null
     : null;
   const gate = evaluatePlacementGate({
     board: orderingBoard(board),
     slotIndex,
     candidate: adversary,
-    contested: spiritId !== undefined,
+    contested: playerPlacement !== null,
     opposing: spirit,
   });
   return gate.legal ? null : gate.reason;
@@ -706,11 +873,16 @@ function accept(state: RisingState): TransitionResult {
 /**
  * Whether every slot of the shared board holds **both** a player and an
  * adversary card — the moment face-offs resolve.
+ *
+ * A slot counts as one occupant per side **regardless of stack depth**: five
+ * occupied slots per side, not five cards (RISE-0MVSRU8Y3001CZGD, parent AC4).
  */
 export function isBoardFull(board: readonly BoardSlot[]): boolean {
   return (
     board.length === BOARD_SLOT_COUNT &&
-    board.every((slot) => slot.player !== null && slot.adversary !== null)
+    board.every((_slot, index) =>
+      stackDepth(board, index, 'player') > 0 && stackDepth(board, index, 'adversary') > 0,
+    )
   );
 }
 
@@ -721,10 +893,12 @@ export function isBoardFull(board: readonly BoardSlot[]): boolean {
  * trigger (RISE-0MVCG55LR0095AJJ, AC1): when a placement fills the
  * placement side's last slot while the other side still has a free slot, the
  * round stops normal draw-or-play and enters the placement-only `grace`
- * phase. A side is full independently of the other side's occupancy.
+ * phase. A side is full independently of the other side's occupancy. A stack
+ * counts as **one occupant** regardless of depth, so five occupied slots — not
+ * five cards — fill a side (RISE-0MVSRU8Y3001CZGD, parent AC4).
  */
 export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'adversary'): boolean {
-  return board.every((slot) => (side === 'player' ? slot.player : slot.adversary) !== null);
+  return board.every((_slot, index) => stackDepth(board, index, side) > 0);
 }
 
 /**
@@ -815,14 +989,24 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (!state.hand.includes(placement.spiritId)) {
         return reject(state, `Spirit "${placement.spiritId}" is not in hand.`);
       }
-      if (state.board.some((slot) => slot.player?.spiritId === placement.spiritId)) {
+      // A card already on the board — in **any** stack — cannot be played
+      // again (parent AC4: the economy is unchanged by stacking).
+      if (
+        state.board.some((_slot, index) =>
+          stackMembers(state.board, index, 'player').some(
+            (member) => member.spiritId === placement.spiritId,
+          ),
+        )
+      ) {
         return reject(state, `Spirit "${placement.spiritId}" is already on the board.`);
       }
       if (!isSlotFree(state.board, event.slotIndex)) {
         return reject(state, `Board slot ${event.slotIndex} already holds a player card.`);
       }
       const board = state.board.map((slot, index) =>
-        index === event.slotIndex ? { ...slot, player: placement } : slot,
+        index === event.slotIndex
+          ? { ...slot, player: [...stackMembers(state.board, index, 'player'), placement] }
+          : slot,
       );
       const playerSideFull = isSideFull(board, 'player');
       const adversarySideFull = isSideFull(board, 'adversary');
@@ -907,7 +1091,13 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (!state.adversaryHand.includes(placement.adversaryId)) {
         return reject(state, `Adversary "${placement.adversaryId}" is not in hand.`);
       }
-      if (state.board.some((slot) => slot.adversary?.adversaryId === placement.adversaryId)) {
+      if (
+        state.board.some((_slot, index) =>
+          stackMembers(state.board, index, 'adversary').some(
+            (member) => member.adversaryId === placement.adversaryId,
+          ),
+        )
+      ) {
         return reject(state, `Adversary "${placement.adversaryId}" is already on the board.`);
       }
       if (!isAdversarySlotFree(state.board, event.slotIndex)) {
@@ -927,7 +1117,9 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         return reject(state, placementRejection);
       }
       const board = state.board.map((slot, index) =>
-        index === event.slotIndex ? { ...slot, adversary: placement } : slot,
+        index === event.slotIndex
+          ? { ...slot, adversary: [...stackMembers(state.board, index, 'adversary'), placement] }
+          : slot,
       );
       const playerSideFull = isSideFull(board, 'player');
       const adversarySideFull = isSideFull(board, 'adversary');
@@ -1098,7 +1290,9 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       // alone would also wipe the other side's card of the same id on an
       // unrelated slot (the failure mode RISE-0MVNABLJG000FLRQ fixed), so the
       // side scope stays even though the decks' ids are now unique
-      // (RISE-0MVMX6BP8003JFMG).
+      // (RISE-0MVMX6BP8003JFMG). A resolved side's **whole stack** leaves the
+      // board — a losing stack is never left half-removed (parent AC2,
+      // RISE-0MVSRU8Y3001CZGD).
       const playerSideRemoved = removed.has(resolution.playerId);
       const adversarySideRemoved = removed.has(resolution.adversaryId);
       // Fold the disposal destinations into the existing arrays: the loser is
@@ -1131,20 +1325,24 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       return accept({
         ...state,
-        board: state.board.map((slot) => ({
-          player:
-            slot.player &&
-            playerSideRemoved &&
-            slot.player.spiritId === resolution.playerId
-              ? null
-              : slot.player,
-          adversary:
-            slot.adversary &&
-            adversarySideRemoved &&
-            slot.adversary.adversaryId === resolution.adversaryId
-              ? null
-              : slot.adversary,
-        })),
+        board: state.board.map((slot, index) => {
+          const playerTop = topOfStack(state.board, index, 'player');
+          const adversaryTop = topOfStack(state.board, index, 'adversary');
+          return {
+            player:
+              playerTop !== null &&
+              playerSideRemoved &&
+              playerTop.spiritId === resolution.playerId
+                ? []
+                : slot.player,
+            adversary:
+              adversaryTop !== null &&
+              adversarySideRemoved &&
+              adversaryTop.adversaryId === resolution.adversaryId
+                ? []
+                : slot.adversary,
+          };
+        }),
         playerVp: state.playerVp + resolution.playerVp,
         adversaryVp: state.adversaryVp + resolution.adversaryVp,
         drawDeck,
@@ -1184,7 +1382,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       return accept({
         ...state,
-        board: [...state.board.slice(1), { player: null, adversary: null }],
+        board: [...state.board.slice(1), { player: [], adversary: [] }],
       });
     }
 
@@ -1236,15 +1434,50 @@ function isAdversaryPlacement(value: unknown): value is AdversaryPlacement {
   );
 }
 
+/** A stack of spirit placements — every member must be a valid placement. */
+function isSpiritPlacementArray(value: unknown): value is readonly SpiritPlacement[] {
+  return Array.isArray(value) && value.every(isSpiritPlacement);
+}
+
+/** A stack of adversary placements — every member must be a valid placement. */
+function isAdversaryPlacementArray(value: unknown): value is readonly AdversaryPlacement[] {
+  return Array.isArray(value) && value.every(isAdversaryPlacement);
+}
+
+/**
+ * Structural guard for one payload board slot.
+ *
+ * Stacking (RISE-0MVSRU8Y3001CZGD) makes the wire form per-side **either** the
+ * legacy object/null shape **or** the new array shape. All are accepted here
+ * (and the loader normalises to arrays); malformed entries — an array holding
+ * a non-placement, or an array mixed with an object — are rejected.
+ */
 function isBoardSlot(value: unknown): value is BoardSlot {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
   const slot = value as Record<string, unknown>;
   return (
-    (slot.player === null || isSpiritPlacement(slot.player)) &&
-    (slot.adversary === null || isAdversaryPlacement(slot.adversary))
+    (slot.player === null ||
+      isSpiritPlacement(slot.player) ||
+      isSpiritPlacementArray(slot.player)) &&
+    (slot.adversary === null ||
+      isAdversaryPlacement(slot.adversary) ||
+      isAdversaryPlacementArray(slot.adversary))
   );
+}
+
+/**
+ * Normalise one payload side into the canonical array form.
+ *
+ * `null` / `undefined` (an empty legacy side) becomes `[]`; a single legacy
+ * placement becomes a one-card stack; an array passes through.
+ */
+function normaliseSide<T>(value: T | readonly T[] | null | undefined): readonly T[] {
+  if (value === null || value === undefined) {
+    return [];
+  }
+  return Array.isArray(value) ? (value as readonly T[]) : [value as T];
 }
 
 function isFaceOffRecord(value: unknown): value is FaceOffRecord {
@@ -1377,9 +1610,20 @@ export function deserializeRisingState(serialized: string): RisingState {
   if (!isRisingStatePayload(parsed)) {
     throw new Error('Invalid Rising state: structure does not match RisingState.');
   }
+  // Normalise each side of each slot into the canonical array form: a legacy
+  // v4 save written before stacking carries a single placement (or `null`) per
+  // side and must load as a one-card stack (the additive-extension precedent
+  // already used for the discard piles — no version bump).
+  const board = parsed.board.map((slot) => ({
+    player: normaliseSide(slot.player as SpiritPlacement | null | readonly SpiritPlacement[]),
+    adversary: normaliseSide(
+      slot.adversary as AdversaryPlacement | null | readonly AdversaryPlacement[],
+    ),
+  }));
   return {
     ...parsed,
     playerDiscard: [...(parsed.playerDiscard ?? [])],
     adversaryDiscard: [...(parsed.adversaryDiscard ?? [])],
+    board,
   };
 }

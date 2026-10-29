@@ -28,6 +28,8 @@ import {
   createInitialState,
   deserializeRisingState,
   serializeRisingState,
+  stackMembers,
+  topOfStack,
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -84,7 +86,7 @@ function withPlayer(
 ): RisingState {
   const board = state.board.map((slot, index) =>
     index === slotIndex
-      ? { ...slot, player: { spiritId, eraId: PLAYER_ERA, year } }
+      ? { ...slot, player: [{ spiritId, eraId: PLAYER_ERA, year }] }
       : slot,
   );
   return { ...state, board };
@@ -98,7 +100,7 @@ function withAdversary(
 ): RisingState {
   const board = state.board.map((slot, index) =>
     index === slotIndex
-      ? { ...slot, adversary: { adversaryId, eraId: PLAYER_ERA } }
+      ? { ...slot, adversary: [{ adversaryId, eraId: PLAYER_ERA }] }
       : slot,
   );
   return { ...state, board };
@@ -106,16 +108,22 @@ function withAdversary(
 
 /** Every card id (either side) currently on a state's board. */
 function boardCardIds(state: RisingState): string[] {
-  return state.board.flatMap((slot) => [
-    ...(slot.player ? [slot.player.spiritId] : []),
-    ...(slot.adversary ? [slot.adversary.adversaryId] : []),
+  return state.board.flatMap((_slot, index) => [
+    ...stackMembers(state.board, index, 'player').map((member) => member.spiritId),
+    ...stackMembers(state.board, index, 'adversary').map((member) => member.adversaryId),
   ]);
 }
 
 /** The slot a card occupies on a state's board, or `-1`. */
 function slotOf(state: RisingState, cardId: string): number {
   return state.board.findIndex(
-    (slot) => slot.player?.spiritId === cardId || slot.adversary?.adversaryId === cardId,
+    (_slot, index) =>
+      stackMembers(state.board, index, 'player').some(
+        (member) => member.spiritId === cardId,
+      ) ||
+      stackMembers(state.board, index, 'adversary').some(
+        (member) => member.adversaryId === cardId,
+      ),
   );
 }
 
@@ -152,7 +160,7 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     // The survivors moved one slot towards the present (slot 4 stays empty).
     expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(1);
     expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(2);
-    expect(folded.state.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: null, adversary: null });
+    expect(folded.state.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: [], adversary: [] });
     // The winner scored both cards: the loser's strength (2) + its own (3).
     expect(folded.state.playerVp).toBe(5);
     expect(folded.state.adversaryVp).toBe(0);
@@ -189,11 +197,15 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     // The player's Ormond card survives (slot 0 resolved with a shift, so it
     // slides slot 3 → 2); the adversary's Ormond card is gone.
     expect(
-      folded.state.board[2]?.player?.spiritId,
-      'the player card sharing the removed adversary name survives the shift',
+      topOfStack(folded.state.board, 2, 'player')?.spiritId,
+      'the player card survives the shift',
     ).toBe(ORMOND_EARL);
     expect(
-      folded.state.board.some((slot) => slot.adversary?.adversaryId === ORMOND_DUKE),
+      folded.state.board.some((_slot, index) =>
+        stackMembers(folded.state.board, index, 'adversary').some(
+          (member) => member.adversaryId === ORMOND_DUKE,
+        ),
+      ),
     ).toBe(false);
   });
 
@@ -207,10 +219,10 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     const board: LoopBoard = {
       cards: [
         // Slot 0: the player's 3 beats the adversary's 1 (a coexisting pair).
-        { cardId: 'richard-talbot-tyrconnell', side: 'player', slotIndex: 0, strength: 3, birthYear: 1630, deathYear: 1691 },
-        { cardId: COLLIDING, side: 'adversary', slotIndex: 0, strength: 1, birthYear: 1610, deathYear: 1688 },
+        { cardId: 'richard-talbot-tyrconnell', side: 'player', slotIndex: 0, stackIndex: 0, strength: 3, birthYear: 1630, deathYear: 1691 },
+        { cardId: COLLIDING, side: 'adversary', slotIndex: 0, stackIndex: 0, strength: 1, birthYear: 1610, deathYear: 1688 },
         // Slot 3: the player's own card of the loser's id (different dates).
-        { cardId: COLLIDING, side: 'player', slotIndex: 3, strength: 2, birthYear: 1359, deathYear: 1405 },
+        { cardId: COLLIDING, side: 'player', slotIndex: 3, stackIndex: 0, strength: 2, birthYear: 1359, deathYear: 1405 },
       ],
     };
     const resolution = resolveImmediateFaceOffs(board, { side: 'player', slotIndex: 0 });
@@ -305,7 +317,13 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
       placement: { spiritId: WEAK_SPIRIT, eraId: PLAYER_ERA, year: 1135 },
     }).state;
 
-    expect(placed.board.some((slot) => slot.player?.spiritId === WEAK_SPIRIT)).toBe(true);
+    expect(
+      placed.board.some((_slot, index) =>
+        stackMembers(placed.board, index, 'player').some(
+          (member) => member.spiritId === WEAK_SPIRIT,
+        ),
+      ),
+    ).toBe(true);
     expect(boardCardIds(placed)).not.toContain(STRONG_SPIRIT);
     expect(boardCardIds(placed)).not.toContain(STRONG_ADVERSARY);
   });
@@ -509,7 +527,7 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
       expect(folded.state.drawDeck).toEqual([]);
       // Both cards left, so the resolved non-zero slot is empty and no shift
       // happened (every other slot keeps its card).
-      expect(folded.state.board[2]).toEqual({ player: null, adversary: null });
+      expect(folded.state.board[2]).toEqual({ player: [], adversary: [] });
       expect(folded.state.board[0]).toEqual(before.board[0]);
       expect(folded.state.board[4]).toEqual(before.board[4]);
     },

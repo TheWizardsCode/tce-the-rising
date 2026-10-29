@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
-import { createInitialState, type RisingState } from '../../src/TheRisingState';
+import {
+  createInitialState,
+  stackMembers,
+  type RisingState,
+} from '../../src/TheRisingState';
 import {
   CONVERSATION_OPTION_COUNT,
   SPIRIT_DRAW_MEMORY_COST,
@@ -96,7 +100,13 @@ describe('TheRisingAdversary — one deterministic play per round (AC1/AC2)', ()
     expect(round.play.slotIndex).not.toBeNull();
     expect(round.close).toBeNull();
     // The adversary played onto the shared board.
-    expect(round.state.board.some((slot) => slot.adversary?.adversaryId === 'henry-ii')).toBe(true);
+    expect(
+      round.state.board.some((_slot, index) =>
+        stackMembers(round.state.board, index, 'adversary').some(
+          (member) => member.adversaryId === 'henry-ii',
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('is skipped (rejected) when the adversary deck is exhausted', () => {
