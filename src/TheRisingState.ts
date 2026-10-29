@@ -260,36 +260,41 @@ export interface BoardSlot {
 export type FaceOffDirection = 'player-play' | 'adversary-play';
 
 /**
- * A resolved board face-off: the two battling cards and their outcome.
+ * A resolved board face-off: the two battling stacks and their outcome.
  *
  * Written to {@link RisingState.lastFaceOff} whenever a face-off resolves so
  * the scene can animate the winner/loser and the VP pop, and so checkpoints
  * restore the most recent battle exactly.
  *
  * Under the immediate-resolution cadence (`progressiveFaceOff`) a slot-0
- * resolution removes **both** slot-0 cards — the winner's card leaves because
+ * resolution removes **both** slot-0 stacks — the winning stack leaves because
  * of the conveyor shift, not because it lost — but `loserRemoved` still names
  * the battle loser; the winner's departure is expressed by the
  * {@link SlotResolution} record the `shift-timeline` event follows.
+ *
+ * **Stacks (RISE-0MVSRUDWZ001OST1).** The record exposes each side's stack
+ * membership and summed base strength (optional so a record written before
+ * stacking folds unchanged); `spiritStrength` is the player stack's summed base
+ * strength.
  */
 export interface FaceOffRecord {
   /** The board slot the battle took place at. */
   readonly slotIndex: number;
-  /** The player's spirit id. */
+  /** The player stack's representative member id. */
   readonly spiritId: string;
-  /** The adversary id. */
+  /** The adversary stack's representative member id. */
   readonly adversaryId: string;
-  /** The player's base strength (before the placement bonus). */
+  /** The player stack's **summed base strength** (before the placement bonus). */
   readonly spiritStrength: number;
   /** The placement bonus applied to the player's strength (+1/+0). */
   readonly placementBonus: number;
-  /** The player's total strength (strength + bonus). */
+  /** The player's total strength (summed base + bonuses). */
   readonly playerTotal: number;
   /** The adversary's total strength. */
   readonly adversaryTotal: number;
   /** Whether the player won the battle (a tie is a player win). */
   readonly playerWon: boolean;
-  /** Which side's card was removed from the board (`null` on a tie). */
+  /** Which side's stack was removed from the board (`null` on a tie). */
   readonly loserRemoved: 'player' | 'adversary' | null;
   /** The victory points the player gained from the winner's scoring rule. */
   readonly playerVp: number;
@@ -297,6 +302,14 @@ export interface FaceOffRecord {
   readonly adversaryVp: number;
   /** Which play triggered the face-off. */
   readonly direction: FaceOffDirection;
+  /** The player's stack, bottom to top (absent on a record written before stacking). */
+  readonly spiritMembers?: readonly ResolvedStackMember[];
+  /** The adversary's stack, bottom to top (absent on a record written before stacking). */
+  readonly adversaryMembers?: readonly ResolvedStackMember[];
+  /** The player stack's summed base strength (`Σ spiritMembers[].strength`). */
+  readonly spiritBaseStrength?: number;
+  /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
+  readonly adversaryBaseStrength?: number;
 }
 
 /**
@@ -344,48 +357,85 @@ export interface PerSideSupport {
 export interface SlotResolution {
   /** The board slot that resolved. */
   readonly slotIndex: number;
-  /** The player's spirit id in the battle. */
+  /** The player stack's representative member id. */
   readonly playerId: string;
-  /** The adversary id in the battle. */
+  /** The adversary stack's representative member id. */
   readonly adversaryId: string;
-  /** The player's base strength (before the chronological bonus). */
+  /** The player stack's **summed base strength** (before the chronological bonus). */
   readonly playerStrength: number;
-  /** The player's chronological bonus (+1 / 0). */
+  /** The player's chronological bonus (+1 / 0), evaluated once per stack. */
   readonly playerBonus: number;
   /** The player's support: helper ids, base strengths and the support bonus (parent AC5). */
   readonly playerSupport: PerSideSupport;
   /** The adversary's support: helper ids, base strengths and the support bonus (parent AC5). */
   readonly adversarySupport: PerSideSupport;
-  /** The player's total strength (base + bonus). */
+  /** The player's total strength (summed base + bonuses). */
   readonly playerTotal: number;
   /** The adversary's total strength. */
   readonly adversaryTotal: number;
   /** The winning side (a tie is a player win). */
   readonly winner: BoardSide;
-  /** The removed losing card's id. */
+  /** The losing **stack**'s representative member id. */
   readonly loserCardId: string;
   /** Victory points the player gains this step (includes both-card VP at slot 0). */
   readonly playerVp: number;
   /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
   readonly adversaryVp: number;
-  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own card too). */
+  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own stack too). */
   readonly bothCardVp: boolean;
-  /** Every card id this step removes from the board (both slot-0 cards on a shift). */
+  /** Every card id this step removes from the board (every member of both
+   * slot-0 stacks on a shift, every member of the losing stack otherwise). */
   readonly removedCardIds: readonly string[];
   /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
   readonly shifted: boolean;
+  /**
+   * The player's stack, bottom to top (`RISE-0MVSRUDWZ001OST1`).
+   *
+   * Optional so a v4 record written before stacking still folds unchanged
+   * (purely additive — no new persisted field and no
+   * {@link RISING_STATE_VERSION} bump); the rules layer always populates it.
+   */
+  readonly playerMembers?: readonly ResolvedStackMember[];
+  /** The adversary's stack, bottom to top (optional for a pre-stacking record). */
+  readonly adversaryMembers?: readonly ResolvedStackMember[];
+  /** The player stack's summed base strength (`Σ playerMembers[].strength`). */
+  readonly playerBaseStrength?: number;
+  /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
+  readonly adversaryBaseStrength?: number;
   /**
    * The per-card disposal destinations this step records.
    *
    * Empty or absent under the shipped mechanics (a resolved card simply leaves
    * play with no zone bookkeeping). Under `instantFaceOff` **every** resolved
-   * card leaves the board with a destination: the loser is pushed to its
-   * owner's face-up discard pile (`discard`) and the winner is appended to the
-   * bottom of its owner's draw deck (`deck`). Optional so a v4 record written
-   * before the third mechanic still folds unchanged (purely additive — no new
-   * persisted field and no {@link RISING_STATE_VERSION} bump).
+   * card leaves the board with a destination: each member of the losing stack
+   * is pushed to its owner's face-up discard pile (`discard`) and each member of
+   * the winning stack is appended to the bottom of its owner's draw deck
+   * (`deck`). Optional so a v4 record written before the third mechanic still
+   * folds unchanged (purely additive — no new persisted field and no
+   * {@link RISING_STATE_VERSION} bump).
    */
   readonly disposals?: readonly SlotDisposal[];
+}
+
+/**
+ * One member of a side's stack as a fold input exposes it
+ * (`RISE-0MVSRUDWZ001OST1`).
+ *
+ * A structural mirror of the rules layer's `FaceOffStackMember` — the state
+ * module cannot import the rules layer (cycle), so the shape is declared here
+ * and the rules' record satisfies it structurally. Carries the member's id,
+ * base strength, death year and stack position so a consumer re-reading the
+ * record describes the stack without the board.
+ */
+export interface ResolvedStackMember {
+  /** The member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The member's **base** strength (`1`–`3`). */
+  readonly strength: number;
+  /** The member's death year. */
+  readonly deathYear: number;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
 }
 
 /**
@@ -1377,24 +1427,32 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           `Board slot ${resolution.slotIndex} is not contested: an immediate face-off needs a card from both sides.`,
         );
       }
+      // A resolution resolves the whole **stack** per side
+      // (RISE-0MVSRUDWZ001OST1), so its ids and removals are validated against
+      // the stack's members, not just the top card.
+      const playerStackIds = stackMembers(state.board, resolution.slotIndex, 'player').map(
+        (member) => member.spiritId,
+      );
+      const adversaryStackIds = stackMembers(state.board, resolution.slotIndex, 'adversary').map(
+        (member) => member.adversaryId,
+      );
       if (resolution.winner !== 'player' && resolution.winner !== 'adversary') {
         return reject(state, `Immediate face-off winner "${String(resolution.winner)}" is not one of the two sides.`);
       }
-      if (resolution.playerId !== playerCard.spiritId) {
+      if (!playerStackIds.includes(resolution.playerId)) {
         return reject(
           state,
-          `Immediate face-off player card "${resolution.playerId}" does not match the board's player card at slot ${resolution.slotIndex}.`,
+          `Immediate face-off player card "${resolution.playerId}" is not a member of the player's stack at slot ${resolution.slotIndex}.`,
         );
       }
-      if (resolution.adversaryId !== adversaryCard.adversaryId) {
+      if (!adversaryStackIds.includes(resolution.adversaryId)) {
         return reject(
           state,
-          `Immediate face-off adversary card "${resolution.adversaryId}" does not match the board's adversary card at slot ${resolution.slotIndex}.`,
+          `Immediate face-off adversary card "${resolution.adversaryId}" is not a member of the adversary's stack at slot ${resolution.slotIndex}.`,
         );
       }
       const loserSide: BoardSide = resolution.winner === 'player' ? 'adversary' : 'player';
-      const expectedLoserId =
-        loserSide === 'player' ? playerCard.spiritId : adversaryCard.adversaryId;
+      const losingStackIds = loserSide === 'player' ? playerStackIds : adversaryStackIds;
       const disposals = resolution.disposals ?? [];
       // Validate the disposal destinations structurally before folding them:
       // each must name a card on the side it claims, use a known zone and
@@ -1403,8 +1461,8 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       for (const disposal of disposals) {
         const onItsSide =
           disposal.side === 'player'
-            ? disposal.cardId === playerCard.spiritId
-            : disposal.cardId === adversaryCard.adversaryId;
+            ? playerStackIds.includes(disposal.cardId)
+            : adversaryStackIds.includes(disposal.cardId);
         if (!onItsSide) {
           return reject(
             state,
@@ -1443,10 +1501,11 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         return reject(state, 'Only a slot-0 both-card resolution shifts the timeline.');
       }
       // The removals are checked structurally so a persisted resolution can
-      // never clear a card the rules did not actually remove: the loser must be
-      // the losing side's card, a slot-0 shift clears exactly the two cards in
-      // the resolving slot, and every other step clears exactly the loser.
-      if (resolution.loserCardId !== expectedLoserId) {
+      // never clear a card the rules did not actually remove: the loser's
+      // representative must belong to the losing stack, a slot-0 shift clears
+      // every member of both stacks, and every other step clears every member
+      // of the losing stack plus every disposed card.
+      if (!losingStackIds.includes(resolution.loserCardId)) {
         return reject(
           state,
           `The losing card "${resolution.loserCardId}" is not on the losing side of slot ${resolution.slotIndex}.`,
@@ -1454,21 +1513,22 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       const removed = new Set(resolution.removedCardIds);
       if (resolution.shifted) {
+        const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
         if (
-          removed.size !== 2 ||
-          !removed.has(playerCard.spiritId) ||
-          !removed.has(adversaryCard.adversaryId)
+          removed.size !== bothStacks.size ||
+          ![...bothStacks].every((cardId) => removed.has(cardId))
         ) {
           return reject(
             state,
-            `A slot-0 shift removes both cards in slot ${resolution.slotIndex}, and nothing else.`,
+            `A slot-0 shift removes both cards in slot ${resolution.slotIndex} — every member of both stacks — and nothing else.`,
           );
         }
       } else {
-        // The loser always leaves; a disposing mechanic (`instantFaceOff`) also
-        // removes the winner to its deck, so the expected removals are the
-        // loser plus every card this step records a destination for.
-        const expectedRemovals = new Set<string>([expectedLoserId]);
+        // The losing stack always leaves whole; a disposing mechanic
+        // (`instantFaceOff`) also removes the winning stack, so the expected
+        // removals are the losing stack plus every card this step records a
+        // destination for.
+        const expectedRemovals = new Set<string>(losingStackIds);
         for (const disposal of disposals) {
           expectedRemovals.add(disposal.cardId);
         }
@@ -1478,20 +1538,24 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         if (!matchesRemovals) {
           return reject(
             state,
-            `An immediate face-off removes exactly the losing card "${expectedLoserId}".`,
+            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card.`,
           );
         }
       }
-      // The removal is **side-scoped**: a `spiritId` clears player slots and an
-      // `adversaryId` clears adversary slots. A removal keyed on the raw id
-      // alone would also wipe the other side's card of the same id on an
-      // unrelated slot (the failure mode RISE-0MVNABLJG000FLRQ fixed), so the
-      // side scope stays even though the decks' ids are now unique
-      // (RISE-0MVMX6BP8003JFMG). A resolved side's **whole stack** leaves the
-      // board — a losing stack is never left half-removed (parent AC2,
+      // The removal is **side-scoped** and **slot-scoped**: the losing side's
+      // whole stack leaves the resolving slot and nothing else does. A removal
+      // keyed on the raw id alone would also wipe the other side's card of the
+      // same id on an unrelated slot (the failure mode RISE-0MVNABLJG000FLRQ
+      // fixed), so the side scope stays even though the decks' ids are now
+      // unique (RISE-0MVMX6BP8003JFMG). A resolved side's **whole stack** leaves
+      // the board — a losing stack is never left half-removed (parent AC2,
       // RISE-0MVSRU8Y3001CZGD).
-      const playerSideRemoved = removed.has(resolution.playerId);
-      const adversarySideRemoved = removed.has(resolution.adversaryId);
+      //
+      // The winner's stack leaves only when the resolution removes it too (a
+      // slot-0 shift, or `instantFaceOff` disposing of it), which the
+      // removals-validation above has already pinned.
+      const playerSideRemoved = loserSide === 'player' || removed.has(resolution.playerId);
+      const adversarySideRemoved = loserSide === 'adversary' || removed.has(resolution.adversaryId);
       // Fold the disposal destinations into the existing arrays: the loser is
       // pushed to its owner's face-up discard pile and the winner appended to
       // the bottom of its owner's draw deck. Purely additive — no new persisted
@@ -1523,21 +1587,12 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       return accept({
         ...state,
         board: state.board.map((slot, index) => {
-          const playerTop = topOfStack(state.board, index, 'player');
-          const adversaryTop = topOfStack(state.board, index, 'adversary');
+          if (index !== resolution.slotIndex) {
+            return slot;
+          }
           return {
-            player:
-              playerTop !== null &&
-              playerSideRemoved &&
-              playerTop.spiritId === resolution.playerId
-                ? []
-                : slot.player,
-            adversary:
-              adversaryTop !== null &&
-              adversarySideRemoved &&
-              adversaryTop.adversaryId === resolution.adversaryId
-                ? []
-                : slot.adversary,
+            player: playerSideRemoved ? [] : slot.player,
+            adversary: adversarySideRemoved ? [] : slot.adversary,
           };
         }),
         playerVp: state.playerVp + resolution.playerVp,
@@ -1560,6 +1615,12 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           playerVp: resolution.playerVp,
           adversaryVp: resolution.adversaryVp,
           direction: event.direction,
+          // Stack membership and summed base strength ride on the record so a
+          // consumer never re-derives a total (RISE-0MVSRUDWZ001OST1).
+          spiritMembers: resolution.playerMembers,
+          adversaryMembers: resolution.adversaryMembers,
+          spiritBaseStrength: resolution.playerBaseStrength,
+          adversaryBaseStrength: resolution.adversaryBaseStrength,
         },
         // The cadence is an event inside an existing phase: the phase is
         // deliberately left unchanged so the outer loop continues with the

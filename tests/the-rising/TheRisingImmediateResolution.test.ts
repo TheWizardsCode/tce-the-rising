@@ -662,3 +662,127 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
     expect(boardCardIds(folded.state)).not.toContain(STRONG_ADVERSARY);
   });
 });
+
+// ── Stacked slots fold whole stacks (RISE-0MVSRUDWZ001OST1) ──────────────
+//
+// The immediate cadence resolves a **stack** per side: the arithmetic sums the
+// members' base strengths, the loser scores the losing stack's summed base
+// strength, and the losing stack leaves the board **whole**. The fold must
+// apply exactly that — no member of a losing stack may survive, and a slot-0
+// shift must clear every member of both stacks.
+
+/** Diarmait (strength 2) and Aoife (strength 1): contemporary, sum 3. */
+const stackingPlayerMembers = [WEAK_SPIRIT, LATE_SPIRIT];
+/** Strongbow and William Marshal: contemporary adversaries, sum 4. */
+const stackingAdversaryMembers = [STRONG_ADVERSARY, 'william-marshal'];
+
+/** Place a player **stack** at a slot, bottom to top (test fixture only). */
+function withPlayerStack(
+  state: RisingState,
+  slotIndex: number,
+  spiritIds: readonly string[],
+): RisingState {
+  const board = state.board.map((slot, index) =>
+    index === slotIndex
+      ? {
+          ...slot,
+          player: spiritIds.map((spiritId) => ({ spiritId, eraId: PLAYER_ERA, year: 1100 })),
+        }
+      : slot,
+  );
+  return { ...state, board };
+}
+
+/** Place an adversary **stack** at a slot, bottom to top (test fixture only). */
+function withAdversaryStack(
+  state: RisingState,
+  slotIndex: number,
+  adversaryIds: readonly string[],
+): RisingState {
+  const board = state.board.map((slot, index) =>
+    index === slotIndex
+      ? {
+          ...slot,
+          adversary: adversaryIds.map((adversaryId) => ({ adversaryId, eraId: PLAYER_ERA })),
+        }
+      : slot,
+  );
+  return { ...state, board };
+}
+
+describe('stacked immediate resolution removes the whole losing stack (RISE-0MVSRUDWZ001OST1)', () => {
+  it('sums the stacks, scores the losing stack’s summed base strength and clears every losing member', () => {
+    // Slot 2: the player's [2,1] (sum 3) loses to the adversary's [2,2] (sum 4).
+    const before = withAdversaryStack(
+      withPlayerStack(stateWith({ phase: 'idle' }), 2, stackingPlayerMembers),
+      2,
+      stackingAdversaryMembers,
+    );
+
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    expect(resolution.steps).toHaveLength(1);
+    expect(resolution.steps[0]).toMatchObject({
+      playerBaseStrength: 3,
+      adversaryBaseStrength: 4,
+      playerTotal: 3,
+      adversaryTotal: 4,
+      winner: 'adversary',
+      adversaryVp: 3, // the losing stack's summed base strength
+      shifted: false,
+    });
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    expect(folded.state.adversaryVp).toBe(3);
+
+    // The losing stack left whole…
+    expect(boardCardIds(folded.state)).toEqual([...stackingAdversaryMembers]);
+    expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
+    // …and the winning stack is untouched, order preserved.
+    expect(
+      stackMembers(folded.state.board, 2, 'adversary').map((member) => member.adversaryId),
+    ).toEqual([...stackingAdversaryMembers]);
+    // The record carries both sides' membership and summed base strength.
+    expect(folded.state.lastFaceOff).toMatchObject({
+      spiritStrength: 3,
+      spiritBaseStrength: 3,
+      adversaryBaseStrength: 4,
+      loserRemoved: 'player',
+    });
+    expect(folded.state.lastFaceOff?.spiritMembers?.map((member) => member.cardId)).toEqual([
+      ...stackingPlayerMembers,
+    ]);
+    expect(folded.state.lastFaceOff?.adversaryMembers?.map((member) => member.cardId)).toEqual([
+      ...stackingAdversaryMembers,
+    ]);
+  });
+
+  it('a slot-0 stacked resolution clears both stacks whole and scores both summed base strengths', () => {
+    // Slot 0: the player's [2,1] (sum 3) ties Henry II (3, contemporary with
+    // both members) — a tie is a player win, so the player scores its own
+    // summed base strength and nothing else.
+    const before = withAdversaryStack(
+      withPlayerStack(stateWith({ phase: 'idle' }), 0, stackingPlayerMembers),
+      0,
+      [COEXISTING_ADVERSARY],
+    );
+
+    const folded = foldImmediateResolution(
+      before,
+      resolveImmediateFaceOffs(stateBoardToLoopBoard(before), SLOT_ZERO_PLACEMENT),
+      'player-play',
+    );
+
+    expect(folded.rejected).toBeNull();
+    expect(folded.state.playerVp).toBe(3);
+    expect(folded.state.adversaryVp).toBe(0);
+    expect(folded.state.lastFaceOff?.playerWon).toBe(true);
+    expect(folded.state.lastFaceOff?.spiritBaseStrength).toBe(3);
+    // Every member of both slot-0 stacks left, so the shift leaves slot 0 empty.
+    expect(boardCardIds(folded.state)).toEqual([]);
+    expect(folded.state.board[0]).toEqual({ player: [], adversary: [] });
+  });
+});

@@ -3267,6 +3267,344 @@ describe('TheRisingRules — stacks read the representative death year (RISE-0MV
   });
 });
 
+// ── Summed stack arithmetic (RISE-0MVSRUDWZ001OST1) ─────────────────────────
+//
+// A slot holds a **stack** per side. Every resolution path sums the members'
+// base strengths, adds **one** chronological `+1` per stack, scores the losing
+// stack's summed base strength and removes the losing stack **whole**. The
+// worked examples below are the parent epic's fixtures
+// (RISE-0MVOHRK1Z008MEN2, AC3); the neighbours that grant a `+1` are synthetic
+// cards whose adult windows deliberately do not overlap the champion's, so the
+// support bonus is 0 and the example totals are exactly the base sum plus the
+// chronological bonus.
+
+/** One synthetic board card at an explicit stack position (`stackIndex`). */
+function stackMemberCard(
+  cardId: string,
+  side: BoardSide,
+  slotIndex: number,
+  stackIndex: number,
+  strength: number,
+  deathYear: number,
+  birthYear?: number,
+): BoardCard {
+  return { cardId, side, slotIndex, stackIndex, strength, deathYear, birthYear };
+}
+
+describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', () => {
+  it('[2,3] vs 3: the stack fights as 5, wins 3 VP and removes the whole losing stack', () => {
+    // Both sides occupy the end slot 4, so neither has an adjacent same-side
+    // stack: no chronological bonus and no support.
+    const resolution = resolveBoardFaceOffs(board([
+      stackMemberCard('p-two', 'player', 4, 0, 2, 1450, 1400),
+      stackMemberCard('p-three', 'player', 4, 1, 3, 1470, 1420),
+      stackMemberCard('a-three', 'adversary', 4, 0, 3, 1460, 1410),
+    ]));
+
+    expect(resolution.voidedSlots).toEqual([]);
+    const battle = resolution.faceOffs[0];
+    expect(battle).toMatchObject({
+      slotIndex: 4,
+      playerBaseStrength: 5,
+      playerStrength: 5,
+      adversaryBaseStrength: 3,
+      playerBonus: 0,
+      adversaryBonus: 0,
+      playerTotal: 5,
+      adversaryTotal: 3,
+      winner: 'player',
+      playerVp: 3,
+      adversaryVp: 0,
+    });
+    // Per-side stack membership is on the record, bottom to top.
+    expect(battle.playerMembers).toEqual([
+      { cardId: 'p-two', strength: 2, deathYear: 1450, stackIndex: 0 },
+      { cardId: 'p-three', strength: 3, deathYear: 1470, stackIndex: 1 },
+    ]);
+    expect(battle.adversaryMembers).toEqual([
+      { cardId: 'a-three', strength: 3, deathYear: 1460, stackIndex: 0 },
+    ]);
+    // The whole losing stack (one card here) leaves; the winner's stack stays.
+    expect(resolution.removedCardIds).toEqual(['a-three']);
+    expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(['p-two', 'p-three']);
+    expect(resolution.playerVpGained).toBe(3);
+    expect(resolution.adversaryVpGained).toBe(0);
+    // The winning **stack's representative** year feeds the death-date clock.
+    expect(resolution.winningDeathYears).toEqual([1470]);
+  });
+
+  it('[2,2] + bonus vs [3] + bonus: one +1 per stack, summed loser strength scores 3 VP', () => {
+    // Slot 1 holds the two-member player stack (TWO_CARD_STACK: 2 + 2, rep
+    // 1470) against a strength-3 adversary. The neighbours on slots 0 and 2 are
+    // in death-date order (so each side earns its single +1) but their adult
+    // windows do not overlap the champion's, so support stays 0 and the example
+    // totals are exactly `sum + 1` on both sides. Slots 0 and 2 tie, so the
+    // whole resolution scores the example's 3 VP.
+    const playerStack = TWO_CARD_STACK.members.map((member, stackIndex) =>
+      stackMemberCard(
+        member.cardId, 'player', TWO_CARD_STACK.slotIndex, stackIndex,
+        member.strength, member.deathYear, member.birthYear,
+      ),
+    );
+    const resolution = resolveBoardFaceOffs(board([
+      // Player: left dies earlier, right dies later — non-decreasing order.
+      stackMemberCard('p-left', 'player', 0, 0, 1, 1433, 1380),
+      ...playerStack,
+      stackMemberCard('p-right', 'player', 2, 0, 1, 1500, 1460),
+      // Adversary: the same shape on its own side, so it earns +1 too.
+      stackMemberCard('a-left', 'adversary', 0, 0, 1, 1430, 1380),
+      stackMemberCard('a-centre', 'adversary', 1, 0, 3, 1450, 1420),
+      stackMemberCard('a-right', 'adversary', 2, 0, 1, 1480, 1440),
+    ]));
+
+    const battle = resolution.faceOffs.find((candidate) => candidate.slotIndex === 1)!;
+    expect(battle.playerBaseStrength).toBe(4);
+    expect(battle.adversaryBaseStrength).toBe(3);
+    expect(battle.playerBonus).toBe(1); // one +1 for the whole stack
+    expect(battle.adversaryBonus).toBe(1);
+    expect(battle.playerSupport.bonus).toBe(0);
+    expect(battle.adversarySupport.bonus).toBe(0);
+    expect(battle.playerTotal).toBe(5);
+    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.winner).toBe('player');
+    // The winner scores the **losing stack's summed base strength**.
+    expect(battle.playerVp).toBe(3);
+    // The neighbouring slots tie on the same shape, and a tie is a player win
+    // that scores nothing — so the example's 3 VP is the whole award.
+    for (const slotIndex of [0, 2]) {
+      const tied = resolution.faceOffs.find((candidate) => candidate.slotIndex === slotIndex)!;
+      expect(tied.tie).toBe(true);
+      expect(tied.winner).toBe('player');
+      expect(tied.playerVp).toBe(0);
+      expect(tied.adversaryVp).toBe(0);
+    }
+    expect(resolution.playerVpGained).toBe(3);
+    expect(resolution.adversaryVpGained).toBe(0);
+    // The winning stack contributes its **representative** year — 1470, the
+    // latest member death year of the 1452/1470 pair — to the death-date clock.
+    expect(resolution.winningDeathYears).toEqual([1433, 1470, 1500]);
+  });
+
+  it('the losing stack leaves whole — every member card, and nothing else', () => {
+    // A deep player stack (1 + 1 + 1) loses to a strength-3 adversary: all
+    // three player cards leave together.
+    const resolution = resolveBoardFaceOffs(board([
+      stackMemberCard('deep-a', 'player', 2, 0, 1, 1452, 1400),
+      stackMemberCard('deep-b', 'player', 2, 1, 1, 1470, 1410),
+      stackMemberCard('deep-c', 'player', 2, 2, 1, 1480, 1420),
+      stackMemberCard('a-strong', 'adversary', 2, 0, 5, 1460, 1410),
+    ]));
+
+    const battle = resolution.faceOffs[0];
+    expect(battle.playerTotal).toBe(3);
+    expect(battle.adversaryTotal).toBe(5);
+    expect(battle.winner).toBe('adversary');
+    expect(resolution.removedCardIds).toEqual(['deep-a', 'deep-b', 'deep-c']);
+    expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(['a-strong']);
+    expect(resolution.adversaryVpGained).toBe(3);
+  });
+
+  it('voids a slot when any cross-stack member pair could not coexist', () => {
+    // The adversary's second member (born 1600) could never have met the
+    // player's stack, so the widened guard voids the slot although the first
+    // adversary member coexists.
+    const resolution = resolveBoardFaceOffs(board([
+      stackMemberCard('p-a', 'player', 1, 0, 2, 1452, 1400),
+      stackMemberCard('p-b', 'player', 1, 1, 2, 1470, 1416),
+      stackMemberCard('a-near', 'adversary', 1, 0, 1, 1455, 1420),
+      stackMemberCard('a-far', 'adversary', 1, 1, 3, 1650, 1600),
+    ]));
+
+    expect(resolution.voidedSlots).toEqual([1]);
+    expect(resolution.faceOffs).toEqual([]);
+    expect(resolution.removedCardIds).toEqual([]);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.winningDeathYears).toEqual([]);
+    expect(resolution.swept.cards).toHaveLength(4);
+  });
+
+  it('keeps legacy cards without a birth year contestable across stacks', () => {
+    const resolution = resolveBoardFaceOffs(board([
+      stackMemberCard('p-a', 'player', 1, 0, 2, 1452),
+      stackMemberCard('p-b', 'player', 1, 1, 1, 1470),
+      stackMemberCard('a-a', 'adversary', 1, 0, 2, 1455),
+    ]));
+
+    expect(resolution.voidedSlots).toEqual([]);
+    expect(resolution.faceOffs).toHaveLength(1);
+    expect(resolution.faceOffs[0]).toMatchObject({
+      playerBaseStrength: 3,
+      adversaryBaseStrength: 2,
+      winner: 'player',
+      playerVp: 2,
+    });
+  });
+
+  it('reads a single-card stack exactly as before stacking existed', () => {
+    // Regression pin: for one-member stacks the summed arithmetic equals the
+    // historical per-card arithmetic (base + one bonus, loser's base in VP).
+    const resolution = resolveBoardFaceOffs(bonuslessFullBoard());
+    for (const battle of resolution.faceOffs) {
+      expect(battle.playerMembers).toHaveLength(1);
+      expect(battle.adversaryMembers).toHaveLength(1);
+      expect(battle.playerBaseStrength).toBe(2);
+      expect(battle.adversaryBaseStrength).toBe(3);
+      expect(battle.playerStrength).toBe(2);
+      expect(battle.adversaryStrength).toBe(3);
+      expect(battle.playerVp).toBe(0);
+      expect(battle.adversaryVp).toBe(2);
+    }
+  });
+});
+
+describe('TheRisingRules — fill-triggered summed stack arithmetic (RISE-0MVSRUDWZ001OST1)', () => {
+  it('[2,2] unopposed: auto-wins its summed base strength (4 VP) and the stack stays in play', () => {
+    const resolution = resolveFillTriggeredBoard(buildStackedBoard([TWO_CARD_STACK]));
+
+    const outcome = resolution.slots.find((slot) => slot.slotIndex === TWO_CARD_STACK.slotIndex)!;
+    expect(outcome.contested).toBe(false);
+    expect(outcome.winner).toBe('player');
+    expect(outcome.playerBaseStrength).toBe(4);
+    expect(outcome.playerMembers.map((member) => member.cardId)).toEqual([
+      'fixture-two-2a',
+      'fixture-two-2b',
+    ]);
+    expect(outcome.adversaryMembers).toEqual([]);
+    expect(outcome.adversaryBaseStrength).toBe(0);
+    expect(outcome.playerVp).toBe(4);
+    expect(outcome.winningDeathYear).toBe(TWO_CARD_STACK.expectedRepresentativeDeathYear);
+    expect(resolution.playerVpGained).toBe(4);
+    expect(resolution.removedCardIds).toEqual([]);
+    // The auto-winning stack stays in play, whole.
+    expect(resolution.swept.cards.map((card) => card.cardId)).toEqual([
+      'fixture-two-2a',
+      'fixture-two-2b',
+    ]);
+  });
+
+  it('[1,1,1] vs [3] + bonus: 3 vs 4, the adversary scores the summed 3 VP and all three player cards leave', () => {
+    const resolution = resolveFillTriggeredBoard(board([
+      ...DEEP_STACK.members.map((member, stackIndex) =>
+        stackMemberCard(
+          member.cardId, 'player', DEEP_STACK.slotIndex, stackIndex,
+          member.strength, member.deathYear, member.birthYear,
+        ),
+      ),
+      stackMemberCard('a-centre', 'adversary', 2, 0, 3, 1470, 1420),
+      // The adversary's in-order but non-overlapping neighbours grant its +1.
+      stackMemberCard('a-left', 'adversary', 1, 0, 1, 1430, 1380),
+      stackMemberCard('a-right', 'adversary', 3, 0, 1, 1500, 1460),
+    ]));
+
+    const battle = resolution.slots.find((slot) => slot.slotIndex === 2)!;
+    expect(battle.contested).toBe(true);
+    expect(battle.playerBaseStrength).toBe(3);
+    expect(battle.playerTotal).toBe(3);
+    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.winner).toBe('adversary');
+    expect(battle.adversaryVp).toBe(3);
+    expect(battle.playerVp).toBe(0);
+    // The losing stack's representative (latest death year) names the loser.
+    expect(battle.loserCardId).toBe('fixture-deep-1c');
+    expect(resolution.removedCardIds).toEqual([
+      'fixture-deep-1a',
+      'fixture-deep-1b',
+      'fixture-deep-1c',
+    ]);
+    // The two unopposed adversary neighbours also auto-win 1 VP each, so the
+    // board total is 3 (the battle) + 1 + 1.
+    expect(resolution.adversaryVpGained).toBe(5);
+  });
+});
+
+describe('TheRisingRules — immediate resolution of stacked slots (RISE-0MVSRUDWZ001OST1)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** A slot-2 contest the player wins 5 vs 3, with no neighbours (no bonus or support). */
+  function stackedImmediateBoard(): LoopBoard {
+    return board([
+      stackMemberCard('p-two', 'player', 2, 0, 2, 1450, 1400),
+      stackMemberCard('p-three', 'player', 2, 1, 3, 1470, 1420),
+      stackMemberCard('a-three', 'adversary', 2, 0, 3, 1460, 1410),
+    ]);
+  }
+
+  it('records the summed totals and membership, and removes the whole losing stack', () => {
+    const resolution = resolveImmediateFaceOffs(stackedImmediateBoard(), {
+      side: 'player',
+      slotIndex: 2,
+    });
+
+    expect(resolution.steps).toHaveLength(1);
+    expect(resolution.steps[0]).toMatchObject({
+      slotIndex: 2,
+      playerStrength: 5,
+      adversaryStrength: 3,
+      playerBaseStrength: 5,
+      adversaryBaseStrength: 3,
+      playerTotal: 5,
+      adversaryTotal: 3,
+      winner: 'player',
+      playerVp: 3,
+      bothCardVp: false,
+      shifted: false,
+    });
+    expect(resolution.steps[0].playerMembers.map((member) => member.cardId)).toEqual([
+      'p-two',
+      'p-three',
+    ]);
+    expect(resolution.steps[0].removedCardIds).toEqual(['a-three']);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p-two', 'p-three']);
+    expect(resolution.playerVpGained).toBe(3);
+  });
+
+  it('under instantFaceOff disposes of every member of both stacks, per card', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const resolution = resolveImmediateFaceOffs(stackedImmediateBoard(), {
+      side: 'player',
+      slotIndex: 2,
+    });
+
+    const step = resolution.steps[0];
+    expect(step.disposals).toEqual([
+      { cardId: 'p-two', side: 'player', destination: 'deck' },
+      { cardId: 'p-three', side: 'player', destination: 'deck' },
+      { cardId: 'a-three', side: 'adversary', destination: 'discard' },
+    ]);
+    expect(step.removedCardIds).toEqual(['p-two', 'p-three', 'a-three']);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('a slot-0 stacked resolution scores both summed base strengths and removes both stacks whole', () => {
+    const resolution = resolveImmediateFaceOffs(board([
+      stackMemberCard('p-a', 'player', 0, 0, 2, 1450, 1400),
+      stackMemberCard('p-b', 'player', 0, 1, 2, 1470, 1416),
+      stackMemberCard('a-a', 'adversary', 0, 0, 3, 1460, 1410),
+      // A survivor on a later slot, to pin the conveyor shift.
+      stackMemberCard('survivor', 'player', 3, 0, 1, 1600, 1560),
+    ]), { side: 'player', slotIndex: 0 });
+
+    const step = resolution.steps[0];
+    expect(step).toMatchObject({
+      slotIndex: 0,
+      playerTotal: 4,
+      adversaryTotal: 3,
+      winner: 'player',
+      bothCardVp: true,
+      ownStrengthVp: 4, // the winner's summed base strength
+      playerVp: 7, // the losing stack's 3 + its own 4
+      shifted: true,
+    });
+    expect(step.removedCardIds).toEqual(['p-a', 'p-b', 'a-a']);
+    expect(resolution.board.cards).toEqual([
+      { cardId: 'survivor', side: 'player', slotIndex: 2, stackIndex: 0, strength: 1, deathYear: 1600, birthYear: 1560 },
+    ]);
+  });
+});
+
 // ── A play is one atomic action into one slot (RISE-0MVSRU9I8005A4PU) ────────
 //
 // A **play** is a one-card placement or a set of hand cards laid **together

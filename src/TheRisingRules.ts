@@ -636,6 +636,7 @@ export const CHRONOLOGICAL_BONUS = 1;
  */
 import {
   boardCardAt,
+  boardCardsAt,
   boardCardsCoexist,
   boardSideAt,
   canPlaceInOrder,
@@ -649,6 +650,7 @@ import {
 
 export {
   boardCardAt,
+  boardCardsAt,
   boardCardsCoexist,
   boardSideAt,
   canPlaceInOrder,
@@ -826,6 +828,76 @@ export function evaluateChronologicalBonus(
   return CHRONOLOGICAL_BONUS;
 }
 
+// ── Stack arithmetic (RISE-0MVSRUDWZ001OST1) ────────────────
+//
+// A side's slot holds a **stack** of same-side cards (the card-stacking epic,
+// RISE-0MVOHRK1Z008MEN2). Every resolution path reads the stack through the
+// three helpers below, so the renderer, transcript and tests never re-derive a
+// total:
+//
+// - {@link faceOffStackMembers} — the stack's members, bottom to top;
+// - {@link stackedBaseStrength} — `Σ member base strengths`;
+// - {@link stacksCannotCoexist} — the widened void guard.
+
+/**
+ * One member of a side's stack as a resolution record exposes it.
+ *
+ * Carrying the id, base strength, death year and stack position lets a
+ * consumer (renderer, transcript, test) describe a stacked side without
+ * re-reading the board.
+ */
+export interface FaceOffStackMember {
+  /** The member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The member's **base** strength (`1`–`3`). */
+  readonly strength: number;
+  /** The member's death year. */
+  readonly deathYear: number;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+}
+
+/**
+ * The members of a side's stack at a slot, bottom to top, as
+ * {@link FaceOffStackMember} records; `[]` when the side is empty.
+ */
+function faceOffStackMembers(
+  board: LoopBoard,
+  side: BoardSide,
+  slotIndex: number,
+): readonly FaceOffStackMember[] {
+  return boardCardsAt(board, side, slotIndex).map((card) => ({
+    cardId: card.cardId,
+    strength: card.strength,
+    deathYear: card.deathYear,
+    stackIndex: card.stackIndex,
+  }));
+}
+
+/** `Σ member base strengths` — the stack's base strength at a face-off. */
+function stackedBaseStrength(members: readonly FaceOffStackMember[]): number {
+  return members.reduce((total, member) => total + member.strength, 0);
+}
+
+/**
+ * Whether two facing stacks must resolve **void**: at least one member of one
+ * stack could never have been alive alongside some member of the other
+ * ({@link boardCardsCoexist} across every cross-stack pair).
+ *
+ * Widening the single-card guard to stacks is the stack-aware form of
+ * RISE-0MVLFQGU7002K8KY: a stack fights as one body, so one impossible pair
+ * makes the whole contest impossible. Legacy synthetic cards without a birth
+ * year stay contestable, exactly as {@link boardCardsCoexist} decides.
+ */
+function stacksCannotCoexist(
+  playerStack: readonly BoardCard[],
+  adversaryStack: readonly BoardCard[],
+): boolean {
+  return playerStack.some((playerCard) =>
+    adversaryStack.some((adversaryCard) => !boardCardsCoexist(playerCard, adversaryCard)),
+  );
+}
+
 // ── Supporting actors (RISE-0MVPWOYCN002TC0M) ────────────────
 
 /**
@@ -836,11 +908,18 @@ export function evaluateChronologicalBonus(
  * where else bonuses apply.
  */
 export interface SupportHelper {
-  /** The helper's spirit or adversary id. */
+  /**
+   * The helper stack's representative spirit or adversary id (its member with
+   * the latest death year — {@link boardCardAt}).
+   */
   readonly cardId: string;
   /** The board slot the helper occupies (immediately left or right of the champion). */
   readonly slotIndex: number;
-  /** The helper's **base** strength (`1`–`3`). */
+  /**
+   * The helper stack's **summed base strength** (`Σ member strengths`). A
+   * one-member stack reports its own strength, so the single-card read-out is
+   * unchanged (`1`–`3`); a deeper stack reports its sum.
+   */
   readonly strength: number;
 }
 
@@ -874,6 +953,12 @@ export interface SupportBonus {
  * Empty neighbours and opponent-side neighbours never contribute, so at most
  * two helpers can support a middle slot and one an end slot.
  *
+ * **Stacks (RISE-0MVSRUDWZ001OST1).** Under stacking a neighbour is an adjacent
+ * **stack**: it contributes **once**, with its **summed base strength**, and its
+ * eligibility is decided from its representative card (its latest-dying member,
+ * {@link boardCardAt}). A one-member neighbour therefore contributes exactly what
+ * it did before stacks existed, so the shipped single-card balance is unchanged.
+ *
  * **Additive (A2).** The value is reported on its own and stacks with
  * {@link evaluateChronologicalBonus}; it never replaces that +1.
  *
@@ -895,7 +980,7 @@ export function evaluateSupportBonus(
     if (neighbourIndex < 0 || neighbourIndex >= BOARD_SLOT_COUNT) {
       continue; // end slots have a single existing neighbour
     }
-    // `boardCardAt` is side-scoped: an opponent card in the slot is invisible.
+    // `boardCardAt` is side-scoped: an opponent stack in the slot is invisible.
     const neighbour = boardCardAt(board, side, neighbourIndex);
     if (!neighbour) {
       continue;
@@ -903,10 +988,12 @@ export function evaluateSupportBonus(
     if (!boardCardsCoexist(neighbour, champion)) {
       continue; // adult windows disjoint: the two could never have met
     }
+    // A neighbouring **stack** is one helper contributing its summed base
+    // strength (a one-member stack contributes exactly its own strength).
     helpers.push({
       cardId: neighbour.cardId,
       slotIndex: neighbourIndex,
-      strength: neighbour.strength,
+      strength: stackedBaseStrength(faceOffStackMembers(board, side, neighbourIndex)),
     });
   }
   const totalStrength = helpers.reduce((sum, helper) => sum + helper.strength, 0);
@@ -926,25 +1013,53 @@ export function evaluateSupportBonus(
 /**
  * A single resolved slot battle: totals, the winner and the VP delta.
  *
- * `winner` is the side whose card survives the slot; `loserCardId` names the
- * removed card. A **tie is a player win** with **no VP delta** (there is no
- * loser strength to score — F6 AC2 records the same rule).
+ * `winner` is the side whose **stack** survives the slot; `loserCardId` names
+ * the losing stack's representative member (its latest-dying card). A **tie is
+ * a player win** with **no VP delta** (there is no loser strength to score —
+ * F6 AC2 records the same rule).
+ *
+ * **Stacks (RISE-0MVSRUDWZ001OST1).** Each side exposes its **stack
+ * membership** ({@link playerMembers} / {@link adversaryMembers}) and its
+ * **summed base strength** ({@link playerBaseStrength} /
+ * {@link adversaryBaseStrength}) as well as the resulting totals, so the
+ * renderer, transcript and tests read one authoritative source instead of
+ * re-summing the board. A `+1` chronological bonus is still awarded **once per
+ * stack**, and support is still read **once per adjacent stack**.
  *
  * Each side's {@link SupportBonus} is the authoritative per-slot support
- * read-out (parent AC5): helper card ids, each helper's base strength and the
- * resulting `ceil(sum / 2)` bonus — so the renderer, the transcript, the
- * adversary policy and tests all read the same ids, strengths and bonus.
+ * read-out (parent AC5): helper card ids, each helper stack's summed base
+ * strength and the resulting `ceil(sum / 2)` bonus — so the renderer, the
+ * transcript, the adversary policy and tests all read the same ids, strengths
+ * and bonus.
  *
- * The totals are `base strength + chronological bonus (0/+1) + support bonus`
- * (parent AC1); support is additive and never replaces the +1 bonus.
+ * The totals are `summed base strength + chronological bonus (0/+1) + support
+ * bonus` (parent AC1/AC3); support is additive and never replaces the +1 bonus.
  */
 export interface SlotFaceOff {
   readonly slotIndex: number;
+  /** The player stack's representative member id (its latest-dying card). */
   readonly playerId: string;
+  /** The adversary stack's representative member id (its latest-dying card). */
   readonly adversaryId: string;
+  /**
+   * The player's **summed base strength** (`Σ member strengths`). Retained
+   * under its historical name so existing consumers keep reading the base
+   * strength of the side; equal to {@link playerBaseStrength}.
+   */
   readonly playerStrength: number;
+  /** The adversary's **summed base strength**; equal to {@link adversaryBaseStrength}. */
   readonly adversaryStrength: number;
+  /** The player's stack, bottom to top — its membership read-out. */
+  readonly playerMembers: readonly FaceOffStackMember[];
+  /** The adversary's stack, bottom to top — its membership read-out. */
+  readonly adversaryMembers: readonly FaceOffStackMember[];
+  /** The player stack's summed base strength (`Σ playerMembers[].strength`). */
+  readonly playerBaseStrength: number;
+  /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
+  readonly adversaryBaseStrength: number;
+  /** The player's chronological bonus (+1 / 0), evaluated once per stack. */
   readonly playerBonus: 0 | 1;
+  /** The adversary's chronological bonus (+1 / 0), evaluated once per stack. */
   readonly adversaryBonus: 0 | 1;
   /** The player's support: eligible helpers, their base strengths and the bonus. */
   readonly playerSupport: SupportBonus;
@@ -955,10 +1070,11 @@ export interface SlotFaceOff {
   readonly tie: boolean;
   readonly winner: BoardSide;
   readonly loser: BoardSide;
+  /** The losing **stack**'s representative member id. */
   readonly loserCardId: string;
-  /** The winner's side gains the loser's **base** strength in VP (0 on a tie). */
+  /** The winner's side gains the losing stack's **summed base strength** in VP (0 on a tie). */
   readonly playerVp: number;
-  /** The loser's **base** strength in VP for the adversary (0 on a tie). */
+  /** The losing stack's **summed base strength** in VP for the adversary (0 on a tie). */
   readonly adversaryVp: number;
 }
 
@@ -975,7 +1091,7 @@ export interface BoardFaceOffResolution {
   readonly winners: readonly BoardSide[];
   /** The death year of each slot's winning card, in slot order. */
   readonly winningDeathYears: readonly number[];
-  /** The ids of every losing card (removed after the resolution). */
+  /** The ids of every card of the losing stacks (removed after the resolution). */
   readonly removedCardIds: readonly string[];
   /** The player's total VP delta from all slots. */
   readonly playerVpGained: number;
@@ -999,21 +1115,25 @@ export interface BoardFaceOffResolution {
 /**
  * Resolve every slot of a **full** shared board (AC3).
  *
- * Per slot: total strength = base strength + {@link evaluateChronologicalBonus}
+ * Per slot: total strength = the side's **summed base strength** +
+ * {@link evaluateChronologicalBonus} (once per stack)
  * + {@link evaluateSupportBonus} (the supporting-actors bonus, parent AC1);
  * the **higher total wins**, a **tie is a player win**; the winner's side
- * **scores the loser's base strength** in VP (support never scores VP, parent
- * AC4), and the **losing card is removed** from the board (`swept`). Produces
- * an inspectable per-slot record carrying each side's {@link SupportBonus}.
+ * **scores the losing stack's summed base strength** in VP (support never
+ * scores VP, parent AC4), and the **entire losing stack is removed** from the
+ * board (`swept`) while the winning stack is untouched. Produces an
+ * inspectable per-slot record carrying each side's stack membership, summed
+ * base strength and {@link SupportBonus}.
  *
  * The fill-triggered path ({@link resolveFillTriggeredBoard}) composes this
  * function for contested slots, and the immediate path
- * ({@link resolveImmediateSlot}) reuses it — so the support arithmetic is
- * identical in both resolution paths (parent A3).
+ * ({@link resolveImmediateSlot}) reuses it — so the stack arithmetic is
+ * identical in every resolution path (parent A3).
  *
- * **Void slots (RISE-0MVLFQGU7002K8KY).** A contested slot whose two cards
- * could not have been alive at the same time is left unresolved: no battle, no
- * victory points either side, neither card removed (recorded in
+ * **Void slots (RISE-0MVLFQGU7002K8KY, widened by RISE-0MVSRUDWZ001OST1).** A
+ * contested slot is left unresolved when **any** member of one stack could not
+ * have been alive at the same time as **any** member of the other: no battle,
+ * no victory points either side, neither stack removed (recorded in
  * {@link BoardFaceOffResolution.voidedSlots}). This is a defensive net for a
  * legacy save or hand-built board — the placement gates make such a pair
  * unplayable in normal play.
@@ -1024,45 +1144,63 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
   const faceOffs: SlotFaceOff[] = [];
   const winners: BoardSide[] = [];
   const winningDeathYears: number[] = [];
-  const removed: BoardCard[] = [];
+  const removedCardKeys = new Set<string>();
+  const removedCardIds: string[] = [];
   const voidedSlots: number[] = [];
   let playerVpGained = 0;
   let adversaryVpGained = 0;
 
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const player = boardCardAt(board, 'player', slot);
-    const adversary = boardCardAt(board, 'adversary', slot);
-    if (!player || !adversary) {
+    // Read the **stacks**: a side's slot holds one or more members.
+    const playerStack = boardCardsAt(board, 'player', slot);
+    const adversaryStack = boardCardsAt(board, 'adversary', slot);
+    if (playerStack.length === 0 || adversaryStack.length === 0) {
       // Not a full board: leave this slot unresolved and move on (the caller
       // gates on isBoardFull in practice; this keeps the loop total).
       continue;
     }
-    if (!boardCardsCoexist(player, adversary)) {
+    if (stacksCannotCoexist(playerStack, adversaryStack)) {
       // An impossible contest: void the slot — no battle, no VP, no removal.
       voidedSlots.push(slot);
       continue;
     }
+    // The representative members carry the ids the record exposes and the
+    // death year the clock reads (latest member death year).
+    const player = boardCardAt(board, 'player', slot);
+    const adversary = boardCardAt(board, 'adversary', slot);
+    if (!player || !adversary) {
+      continue;
+    }
+    const playerMembers = faceOffStackMembers(board, 'player', slot);
+    const adversaryMembers = faceOffStackMembers(board, 'adversary', slot);
+    const playerBaseStrength = stackedBaseStrength(playerMembers);
+    const adversaryBaseStrength = stackedBaseStrength(adversaryMembers);
+    // One bonus and one support read-out **per stack**, never per member.
     const playerBonus = evaluateChronologicalBonus(board, 'player', slot);
     const adversaryBonus = evaluateChronologicalBonus(board, 'adversary', slot);
     const playerSupport = evaluateSupportBonus(board, 'player', slot);
     const adversarySupport = evaluateSupportBonus(board, 'adversary', slot);
-    const playerTotal = player.strength + playerBonus + playerSupport.bonus;
-    const adversaryTotal = adversary.strength + adversaryBonus + adversarySupport.bonus;
+    const playerTotal = playerBaseStrength + playerBonus + playerSupport.bonus;
+    const adversaryTotal = adversaryBaseStrength + adversaryBonus + adversarySupport.bonus;
     const tie = playerTotal === adversaryTotal;
     const playerWon = playerTotal >= adversaryTotal; // a tie is a player win
     const winner: BoardSide = playerWon ? 'player' : 'adversary';
     const loser: BoardSide = playerWon ? 'adversary' : 'player';
-    const winnerCard = playerWon ? player : adversary;
-    const loserCard = playerWon ? adversary : player;
-    const playerVp = playerWon && !tie ? loserCard.strength * FACE_OFF_VP_PER_STRENGTH : 0;
-    const adversaryVp = !playerWon ? loserCard.strength * FACE_OFF_VP_PER_STRENGTH : 0;
+    // The **whole** losing stack leaves; the winner's stack is untouched.
+    const losingMembers = playerWon ? adversaryMembers : playerMembers;
+    const playerVp = playerWon && !tie ? adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
+    const adversaryVp = !playerWon ? playerBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
 
     faceOffs.push({
       slotIndex: slot,
       playerId: player.cardId,
       adversaryId: adversary.cardId,
-      playerStrength: player.strength,
-      adversaryStrength: adversary.strength,
+      playerStrength: playerBaseStrength,
+      adversaryStrength: adversaryBaseStrength,
+      playerMembers,
+      adversaryMembers,
+      playerBaseStrength,
+      adversaryBaseStrength,
       playerBonus,
       adversaryBonus,
       playerSupport,
@@ -1072,28 +1210,38 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
       tie,
       winner,
       loser,
-      loserCardId: loserCard.cardId,
+      loserCardId: playerWon ? adversary.cardId : player.cardId,
       playerVp,
       adversaryVp,
     });
     winners.push(winner);
-    winningDeathYears.push(winnerCard.deathYear);
-    removed.push(loserCard);
+    winningDeathYears.push(playerWon ? player.deathYear : adversary.deathYear);
+    for (const member of losingMembers) {
+      removedCardIds.push(member.cardId);
+      // Keyed by side and slot as well as id: a card id that names both a
+      // spirit and an adversary (a hand-built board) must never sweep the
+      // other side's copy elsewhere on the board.
+      removedCardKeys.add(`${loser}:${slot}:${member.cardId}:${member.stackIndex}`);
+    }
     playerVpGained += playerVp;
     adversaryVpGained += adversaryVp;
   }
 
-  const removedIds = new Set(removed.map((card) => card.cardId));
   return {
     faceOffs,
     winners,
     winningDeathYears,
-    removedCardIds: removed.map((card) => card.cardId),
+    removedCardIds,
     playerVpGained,
     adversaryVpGained,
     voidedSlots,
     swept: {
-      cards: board.cards.filter((card) => !removedIds.has(card.cardId)),
+      cards: board.cards.filter(
+        (card) =>
+          !removedCardKeys.has(
+            `${card.side}:${card.slotIndex}:${card.cardId}:${card.stackIndex}`,
+          ),
+      ),
     },
   };
 }
@@ -1164,9 +1312,14 @@ export function boardFillStatus(board: LoopBoard): BoardFillStatus {
 /**
  * The outcome of one slot under a fill-triggered resolution.
  *
- * A slot is either **contested** (both sides hold a card — resolved exactly
- * as the end-of-board pipeline today), **unopposed** (a card on only one side
+ * A slot is either **contested** (both sides hold a stack — resolved exactly
+ * as the end-of-board pipeline today), **unopposed** (a stack on only one side
  * — an automatic win for that side), or **empty** (`winner: null`).
+ *
+ * Each side's **stack membership** and **summed base strength** ride on the
+ * record (RISE-0MVSRUDWZ001OST1) so the renderer, transcript and tests read one
+ * authoritative source. A side with no stack reports `[]` members and `0` base
+ * strength.
  */
 export interface FillTriggeredSlotOutcome {
   /** The board slot. */
@@ -1174,33 +1327,44 @@ export interface FillTriggeredSlotOutcome {
   /** Whether both sides occupied the slot (a real battle). */
   readonly contested: boolean;
   /**
-   * Whether the slot is **void**: both sides hold a card, but the two figures
-   * could never have been alive at the same time, so the slot is not fought
-   * (`winner`, `loser` and both totals are `null`, and no VP is awarded).
+   * Whether the slot is **void**: both sides hold a stack, but some member of
+   * one stack could never have been alive at the same time as some member of
+   * the other, so the slot is not fought (`winner`, `loser` and both totals are
+   * `null`, and no VP is awarded).
    */
   readonly void: boolean;
   /** The winning side, or `null` when the slot is empty on both sides or void. */
   readonly winner: BoardSide | null;
   /** The losing side, or `null` when the slot was unopposed, empty or void. */
   readonly loser: BoardSide | null;
-  /** The removed (losing) card id, or `null` when nothing was removed. */
+  /** The losing **stack**'s representative member id, or `null` when nothing
+   * was removed. */
   readonly loserCardId: string | null;
-  /** The player's total strength (base + chronological +1) in a contested
-   * battle, or `null` when the slot was unopposed. */
+  /** The player's stack, bottom to top (`[]` when the player is empty here). */
+  readonly playerMembers: readonly FaceOffStackMember[];
+  /** The adversary's stack, bottom to top (`[]` when the adversary is empty here). */
+  readonly adversaryMembers: readonly FaceOffStackMember[];
+  /** The player stack's summed base strength (`0` when the player is empty). */
+  readonly playerBaseStrength: number;
+  /** The adversary stack's summed base strength (`0` when the adversary is empty). */
+  readonly adversaryBaseStrength: number;
+  /** The player's total strength (summed base + chronological +1 + support) in
+   * a contested battle, or `null` when the slot was unopposed or void. */
   readonly playerTotal: number | null;
   /** The adversary's total strength in a contested battle, or `null` when the
-   * slot was unopposed. */
+   * slot was unopposed or void. */
   readonly adversaryTotal: number | null;
   /** Whether the contested battle was a tie (a tie is a player win). Always
    * `false` for unopposed slots. */
   readonly tie: boolean;
-  /** Victory points the player gains from this slot (the loser's strength on
-   * a contested win, the winning card's own strength on a player auto-win). */
+  /** Victory points the player gains from this slot (the losing stack's summed
+   * base strength on a contested win, the player stack's summed base strength
+   * on a player auto-win). */
   readonly playerVp: number;
   /** Victory points the adversary gains from this slot. */
   readonly adversaryVp: number;
-  /** The winning card's death year (drives the death-date clock), or `null`
-   * when the slot is empty. */
+  /** The winning stack's representative death year (drives the death-date
+   * clock), or `null` when the slot is empty or void. */
   readonly winningDeathYear: number | null;
 }
 
@@ -1241,16 +1405,18 @@ export interface FillTriggeredResolution {
  * Called when one side has filled all five slots (see {@link boardFillStatus}
  * `side-full`). Per slot:
  *
- * - **Contested** (both sides hold a card): resolved exactly as today via the
- *   existing end-of-board pipeline — total strength (base + the +1
- *   chronological bonus), the higher total wins, a tie is a player win, the
- *   loser is removed, and the winner's side scores the loser's strength in VP
- *   ({@link resolveBoardFaceOffs}). A pair that could not have been alive at
- *   the same time is **void** instead (no battle, no VP, no removal).
- * - **Unopposed** (a card on only one side): an automatic win for that side —
- *   it scores the winning card's **own** strength in VP at
- *   {@link FACE_OFF_VP_PER_STRENGTH}, and the card counts as a winning card so
- *   the death-date clock can advance to its death year.
+ * - **Contested** (both sides hold a stack): resolved exactly as today via the
+ *   existing end-of-board pipeline — summed base strength + the +1
+ *   chronological bonus + support, the higher total wins, a tie is a player
+ *   win, the **whole losing stack** is removed, and the winner's side scores the
+ *   losing stack's summed base strength in VP ({@link resolveBoardFaceOffs}). A
+ *   slot where any member of one stack could not have coexisted with any member
+ *   of the other is **void** instead (no battle, no VP, no removal).
+ * - **Unopposed** (a stack on only one side): an automatic win for that side —
+ *   it scores the stack's **summed base strength** in VP at
+ *   {@link FACE_OFF_VP_PER_STRENGTH}, the stack **stays in play**, and its
+ *   representative death year counts as a winning year so the death-date clock
+ *   can advance to it.
  * - **Empty**: no outcome.
  *
  * Pure and deterministic; composes {@link resolveBoardFaceOffs} for the
@@ -1273,6 +1439,12 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     const player = boardCardAt(board, 'player', slot);
     const adversary = boardCardAt(board, 'adversary', slot);
+    // Each side's stack membership and summed base strength, whether or not
+    // the slot ends up contested, so the record always describes the board.
+    const playerMembers = faceOffStackMembers(board, 'player', slot);
+    const adversaryMembers = faceOffStackMembers(board, 'adversary', slot);
+    const playerBaseStrength = stackedBaseStrength(playerMembers);
+    const adversaryBaseStrength = stackedBaseStrength(adversaryMembers);
     const faceOff = faceOffsBySlot.get(slot);
     if (faceOff) {
       // Contested — the existing face-off pipeline resolved this slot.
@@ -1285,6 +1457,10 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
         winner: faceOff.winner,
         loser: faceOff.loser,
         loserCardId: faceOff.loserCardId,
+        playerMembers,
+        adversaryMembers,
+        playerBaseStrength,
+        adversaryBaseStrength,
         playerTotal: faceOff.playerTotal,
         adversaryTotal: faceOff.adversaryTotal,
         tie: faceOff.tie,
@@ -1298,8 +1474,8 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       continue;
     }
     if (player && adversary) {
-      // Contested but void (the pair could not have coexisted): no battle, no
-      // VP either side, neither card removed.
+      // Contested but void (some member pair could not have coexisted): no
+      // battle, no VP either side, neither stack removed.
       voidedSlots.add(slot);
       slots.push({
         slotIndex: slot,
@@ -1308,6 +1484,10 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
         winner: null,
         loser: null,
         loserCardId: null,
+        playerMembers,
+        adversaryMembers,
+        playerBaseStrength,
+        adversaryBaseStrength,
         playerTotal: null,
         adversaryTotal: null,
         tie: false,
@@ -1318,9 +1498,9 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       continue;
     }
     if (player) {
-      // Player unopposed: an automatic win for the player scoring the card's
-      // own strength.
-      const vp = player.strength * FACE_OFF_VP_PER_STRENGTH;
+      // Player unopposed: an automatic win for the player scoring the stack's
+      // summed base strength. The stack stays in play.
+      const vp = playerBaseStrength * FACE_OFF_VP_PER_STRENGTH;
       playerVpGained += vp;
       winningDeathYears.push(player.deathYear);
       slots.push({
@@ -1330,6 +1510,10 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
         winner: 'player',
         loser: null,
         loserCardId: null,
+        playerMembers,
+        adversaryMembers,
+        playerBaseStrength,
+        adversaryBaseStrength,
         playerTotal: null,
         adversaryTotal: null,
         tie: false,
@@ -1339,8 +1523,8 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
       });
     } else if (adversary) {
       // Adversary unopposed: an automatic win for the adversary scoring the
-      // card's own strength.
-      const vp = adversary.strength * FACE_OFF_VP_PER_STRENGTH;
+      // stack's summed base strength. The stack stays in play.
+      const vp = adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH;
       adversaryVpGained += vp;
       winningDeathYears.push(adversary.deathYear);
       slots.push({
@@ -1350,6 +1534,10 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
         winner: 'adversary',
         loser: null,
         loserCardId: null,
+        playerMembers,
+        adversaryMembers,
+        playerBaseStrength,
+        adversaryBaseStrength,
         playerTotal: null,
         adversaryTotal: null,
         tie: false,
@@ -1365,6 +1553,10 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
         winner: null,
         loser: null,
         loserCardId: null,
+        playerMembers,
+        adversaryMembers,
+        playerBaseStrength,
+        adversaryBaseStrength,
         playerTotal: null,
         adversaryTotal: null,
         tie: false,
@@ -1399,16 +1591,17 @@ export function resolveFillTriggeredBoard(board: LoopBoard): FillTriggeredResolu
 // Two rules compose here:
 //
 // 1. **Immediate face-off** — the just-completed placement's contested slot
-//    resolves with the existing arithmetic (base strength + the
+//    resolves with the existing arithmetic (summed base strength + the
 //    {@link evaluateChronologicalBonus} +1, higher total wins, a tie is a
-//    player win, the loser's card leaves, the winner scores the loser's
-//    strength in VP).
+//    player win, the losing **stack** leaves whole, the winner scores the
+//    losing stack's summed base strength in VP).
 // 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** the
-//    winner additionally scores its **own** card's strength (VP for both
-//    cards, intake Q6 A), **both** slot-0 cards are removed (intake Q7 A), and
-//    the remaining cards shift one slot towards the present (slot *n* → *n*−1,
-//    slot 4 empties). If the shift re-contests slot 0 the resolution cascades
-//    in the same call (intake Q9 A) until slot 0 is uncontested or empty.
+//    winner additionally scores its **own** stack's summed base strength (VP
+//    for both sides, intake Q6 A), **both** slot-0 stacks are removed (intake
+//    Q7 A), and the remaining cards shift one slot towards the present (slot
+//    *n* → *n*−1, slot 4 empties). If the shift re-contests slot 0 the
+//    resolution cascades in the same call (intake Q9 A) until slot 0 is
+//    uncontested or empty.
 
 /** A just-completed placement that triggers immediate resolution. */
 export interface ImmediatePlacement {
@@ -1444,29 +1637,43 @@ export interface CardDisposal {
  * Carries the face-off arithmetic (winner, totals, tie) plus the VP awarded,
  * the cards removed and whether the timeline shifted — the ordered per-step
  * record the turn controller animates and the transcript logs.
+ *
+ * **Stacks (RISE-0MVSRUDWZ001OST1).** A step resolves a **stack** per side, so
+ * it exposes each side's stack membership and summed base strength alongside
+ * the totals. A losing stack leaves the board **whole** (`removedCardIds` names
+ * every member), a slot-0 shift removes **both** slot-0 stacks whole, and under
+ * `instantFaceOff` every member of both stacks is disposed of per card.
  */
 export interface ImmediateFaceOffStep {
   /** The slot that resolved this step. */
   readonly slotIndex: number;
-  /** The player's spirit id in the battle. */
+  /** The player stack's representative member id (its latest-dying card). */
   readonly playerId: string;
-  /** The adversary id in the battle. */
+  /** The adversary stack's representative member id (its latest-dying card). */
   readonly adversaryId: string;
-  /** The player's base strength (before the chronological bonus). */
+  /** The player's **summed base strength** (before any bonus). */
   readonly playerStrength: number;
-  /** The adversary's base strength (before the chronological bonus). */
+  /** The adversary's **summed base strength** (before any bonus). */
   readonly adversaryStrength: number;
-  /** The player's chronological bonus (+1 / 0). */
+  /** The player's stack, bottom to top — its membership read-out. */
+  readonly playerMembers: readonly FaceOffStackMember[];
+  /** The adversary's stack, bottom to top — its membership read-out. */
+  readonly adversaryMembers: readonly FaceOffStackMember[];
+  /** The player stack's summed base strength (`Σ playerMembers[].strength`). */
+  readonly playerBaseStrength: number;
+  /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
+  readonly adversaryBaseStrength: number;
+  /** The player's chronological bonus (+1 / 0), evaluated once per stack. */
   readonly playerBonus: 0 | 1;
-  /** The adversary's chronological bonus (+1 / 0). */
+  /** The adversary's chronological bonus (+1 / 0), evaluated once per stack. */
   readonly adversaryBonus: 0 | 1;
   /** The player's support: eligible helpers, their base strengths and the bonus (parent AC5). */
   readonly playerSupport: SupportBonus;
   /** The adversary's support: eligible helpers, their base strengths and the bonus (parent AC5). */
   readonly adversarySupport: SupportBonus;
-  /** The player's total strength (base + bonuses). */
+  /** The player's total strength (summed base + bonuses). */
   readonly playerTotal: number;
-  /** The adversary's total strength (base + bonuses). */
+  /** The adversary's total strength (summed base + bonuses). */
   readonly adversaryTotal: number;
   /** Whether the battle was a tie (a tie is a player win). */
   readonly tie: boolean;
@@ -1474,26 +1681,28 @@ export interface ImmediateFaceOffStep {
   readonly winner: BoardSide;
   /** The losing side. */
   readonly loser: BoardSide;
-  /** The removed losing card's id. */
+  /** The losing **stack**'s representative member id. */
   readonly loserCardId: string;
   /** Victory points the player gains this step (includes both-card VP at slot 0). */
   readonly playerVp: number;
   /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
   readonly adversaryVp: number;
   /** Whether the slot-0 both-card scoring rule applied (the winner scored its
-   * own card's strength as well). */
+   * own stack's summed base strength as well). */
   readonly bothCardVp: boolean;
-  /** Victory points the winner gained for **its own** card on a slot-0
+  /** Victory points the winner gained for **its own** stack on a slot-0
    * both-card resolution (`0` on every non-slot-0 step). Exposed so the
    * transcript and the renderer can present the both-card award without
    * re-deriving the scoring rule. */
   readonly ownStrengthVp: number;
-  /** Every card id removed from the board this step (both slot-0 cards on a
-   * slot-0 resolution, the losing card otherwise). */
+  /** Every card id removed from the board this step (every member of both
+   * slot-0 stacks on a slot-0 resolution, every member of the losing stack
+   * otherwise). */
   readonly removedCardIds: readonly string[];
-  /** The per-card disposal destinations this step records: the loser to its
-   * owner's face-up discard pile and, under `instantFaceOff`, the winner to the
-   * bottom of its owner's draw deck. Empty under the shipped mechanics. */
+  /** The per-card disposal destinations this step records: each member of the
+   * losing stack to its owner's face-up discard pile and, under
+   * `instantFaceOff`, each member of the winning stack to the bottom of its
+   * owner's draw deck. Empty under the shipped mechanics. */
   readonly disposals: readonly CardDisposal[];
   /** Whether the timeline shifted one slot left after this step. */
   readonly shifted: boolean;
@@ -1535,14 +1744,16 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
 /**
  * Resolve one contested slot and produce the step record plus the next board.
  *
- * Reuses {@link resolveBoardFaceOffs} for the arithmetic — the same totals,
- * tie rule, winner, loser and loser-strength VP as the end-of-board pipeline —
- * so the immediate path cannot drift from the `latestDeath` path. A slot-0
+ * Reuses {@link resolveBoardFaceOffs} for the arithmetic — the same summed
+ * totals, tie rule, winner, loser and loser-stack summed-base VP as the
+ * end-of-board pipeline — so the immediate path cannot drift from the
+ * `latestDeath` path. A losing **stack** leaves whole (every member). A slot-0
  * resolution (`shiftTimeline`) adds the both-card own-strength VP, removes
- * **both** cards and shifts the remaining timeline one slot left. Under a
- * disposing mechanic (`disposeWinner`, `instantFaceOff`) both cards also leave
- * a **non-slot-0** resolution, each with a recorded destination: the winner to
- * the bottom of its owner's draw deck, the loser to its owner's discard pile.
+ * **both** slot-0 stacks and shifts the remaining timeline one slot left. Under
+ * a disposing mechanic (`disposeWinner`, `instantFaceOff`) both stacks also
+ * leave a **non-slot-0** resolution, each member with a recorded destination:
+ * the winning stack's members to the bottom of their owner's draw deck, the
+ * losing stack's members to their owner's discard pile (Appendix Q6 = A).
  */
 function resolveImmediateSlot(
   board: LoopBoard,
@@ -1557,35 +1768,48 @@ function resolveImmediateSlot(
     return null;
   }
 
-  // Disposal policy: the loser always leaves to its owner's discard pile; under
-  // `instantFaceOff` the winner leaves too, appended to the bottom of its
-  // owner's draw deck (so it can be drawn and replayed later). The shipped
-  // mechanics record no destinations and keep the winner on the board.
+  const winnerMembers =
+    faceOff.winner === 'player' ? faceOff.playerMembers : faceOff.adversaryMembers;
+  const loserMembers =
+    faceOff.winner === 'player' ? faceOff.adversaryMembers : faceOff.playerMembers;
+
+  // Disposal policy: every member of the losing stack leaves to its owner's
+  // discard pile; under `instantFaceOff` every member of the winning stack
+  // leaves too, appended to the bottom of its owner's draw deck (so it can be
+  // drawn and replayed later). The shipped mechanics record no destinations and
+  // keep the winning stack on the board.
   const disposals: CardDisposal[] = disposeWinner
     ? [
-        {
-          cardId: faceOff.winner === 'player' ? faceOff.playerId : faceOff.adversaryId,
+        ...winnerMembers.map((member) => ({
+          cardId: member.cardId,
           side: faceOff.winner,
-          destination: 'deck',
-        },
-        { cardId: faceOff.loserCardId, side: faceOff.loser, destination: 'discard' },
+          destination: 'deck' as const,
+        })),
+        ...loserMembers.map((member) => ({
+          cardId: member.cardId,
+          side: faceOff.loser,
+          destination: 'discard' as const,
+        })),
       ]
     : [];
-  // A slot-0 shift removes both cards; a disposing non-zero resolution removes
-  // both cards too, so the resolved non-zero slot is left empty (no shift).
+  // A slot-0 shift removes both stacks; a disposing non-zero resolution
+  // removes both stacks too, so the resolved non-zero slot is left empty (no
+  // shift). Otherwise only the losing stack leaves.
   const removeBoth = shiftTimeline || disposeWinner;
-  const removedCardIds = removeBoth
-    ? [faceOff.playerId, faceOff.adversaryId]
-    : [faceOff.loserCardId];
-  const removed = new Set(removedCardIds);
+  const removedMembers = removeBoth
+    ? [...faceOff.playerMembers, ...faceOff.adversaryMembers]
+    : loserMembers;
+  const removedCardIds = removedMembers.map((member) => member.cardId);
+  const removedIds = new Set(removedCardIds);
 
-  // Slot 0 scores the winner its **own** card's strength (base strength, not
-  // the bonus-inflated total) in addition to the loser's strength.
-  const ownStrengthVp =
-    shiftTimeline
-      ? (faceOff.winner === 'player' ? faceOff.playerStrength : faceOff.adversaryStrength)
-        * FACE_OFF_VP_PER_STRENGTH
-      : 0;
+  // Slot 0 scores the winner its **own** stack's summed base strength (base
+  // strengths, not the bonus-inflated total) in addition to the losing stack's
+  // summed base strength.
+  const winnerBaseStrength =
+    faceOff.winner === 'player' ? faceOff.playerBaseStrength : faceOff.adversaryBaseStrength;
+  const ownStrengthVp = shiftTimeline
+    ? winnerBaseStrength * FACE_OFF_VP_PER_STRENGTH
+    : 0;
   const playerVp = faceOff.playerVp + (faceOff.winner === 'player' ? ownStrengthVp : 0);
   const adversaryVp =
     faceOff.adversaryVp + (faceOff.winner === 'adversary' ? ownStrengthVp : 0);
@@ -1597,10 +1821,13 @@ function resolveImmediateSlot(
     // a spirit and an adversary could wipe the other side's card elsewhere — so
     // the removal stays side-scoped even though `validateAdversaries` now
     // rejects a cross-deck id collision (RISE-0MVMX6BP8003JFMG).
-    if (card.side === 'player') {
-      return !(removed.has(faceOff.playerId) && card.cardId === faceOff.playerId);
+    const stackIsRemoved = removeBoth
+      ? true
+      : card.side === faceOff.loser;
+    if (!stackIsRemoved || card.slotIndex !== slotIndex) {
+      return true;
     }
-    return !(removed.has(faceOff.adversaryId) && card.cardId === faceOff.adversaryId);
+    return !removedIds.has(card.cardId);
   });
   const next: LoopBoard = {
     cards: shiftTimeline
@@ -1613,8 +1840,12 @@ function resolveImmediateSlot(
       slotIndex,
       playerId: faceOff.playerId,
       adversaryId: faceOff.adversaryId,
-      playerStrength: faceOff.playerStrength,
-      adversaryStrength: faceOff.adversaryStrength,
+      playerStrength: faceOff.playerBaseStrength,
+      adversaryStrength: faceOff.adversaryBaseStrength,
+      playerMembers: faceOff.playerMembers,
+      adversaryMembers: faceOff.adversaryMembers,
+      playerBaseStrength: faceOff.playerBaseStrength,
+      adversaryBaseStrength: faceOff.adversaryBaseStrength,
       playerBonus: faceOff.playerBonus,
       adversaryBonus: faceOff.adversaryBonus,
       playerSupport: faceOff.playerSupport,
@@ -1661,16 +1892,16 @@ export interface ResolveImmediateFaceOffsOptions {
  * - A placement that forms no contest (the slot is not occupied by both sides)
  *   resolves nothing and returns the input board unchanged.
  * - A contested **non-zero** slot resolves immediately with the existing
- *   face-off arithmetic; the loser's card leaves and the winner scores the
- *   loser's strength. There is no shift. As in the end-of-board pipeline
- *   (F6 AC2) a **tie** is a player win that removes the adversary card but
- *   scores no loser-strength VP.
- * - A contested **slot 0** additionally scores the winner its own card's
- *   strength, removes **both** slot-0 cards and shifts every remaining card
- *   one slot left (slot 4 empties). On a slot-0 tie the player wins and scores
- *   only its own card's strength (no loser-strength VP, as above). The shift
- *   can re-contest slot 0, which resolves again in the same call — a
- *   **cascade**.
+ *   face-off arithmetic; the losing **stack** leaves whole and the winner
+ *   scores the losing stack's **summed base strength**. There is no shift. As
+ *   in the end-of-board pipeline (F6 AC2) a **tie** is a player win that removes
+ *   the losing stack's members but scores no loser-strength VP.
+ * - A contested **slot 0** additionally scores the winner its own stack's
+ *   summed base strength, removes **both** slot-0 stacks (every member) and
+ *   shifts every remaining card one slot left (slot 4 empties). On a slot-0 tie
+ *   the player wins and scores only its own stack's summed base strength (no
+ *   loser-strength VP, as above). The shift can re-contest slot 0, which
+ *   resolves again in the same call — a **cascade**.
  * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
  *   drains two cards from slot 0, so at most five steps can run on a ten-card
  *   board. `cascadeTerminated` reports whether slot 0 ended the call

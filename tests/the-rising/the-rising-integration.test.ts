@@ -867,12 +867,18 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
       slots: [
         {
           slotIndex: 0, contested: true, void: false, winner: 'player', loser: 'adversary',
-          loserCardId: 'a0', playerTotal: 5, adversaryTotal: 3, tie: false,
+          loserCardId: 'a0',
+          // Stack membership is not exercised by this presentation fixture;
+          // the contested battle view is re-derived from the board.
+          playerMembers: [], adversaryMembers: [], playerBaseStrength: 0, adversaryBaseStrength: 0,
+          playerTotal: 5, adversaryTotal: 3, tie: false,
           playerVp: 2, adversaryVp: 0, winningDeathYear: 1200,
         },
         {
           slotIndex: 1, contested: false, void: false, winner: 'player', loser: null,
-          loserCardId: null, playerTotal: null, adversaryTotal: null, tie: false,
+          loserCardId: null,
+          playerMembers: [], adversaryMembers: [], playerBaseStrength: 0, adversaryBaseStrength: 0,
+          playerTotal: null, adversaryTotal: null, tie: false,
           playerVp: 3, adversaryVp: 0, winningDeathYear: 1210,
         },
       ],
@@ -944,12 +950,18 @@ describe('The Rising — one attack beat per contested slot (AC1/AC2/AC9)', () =
       slots: [
         {
           slotIndex: 0, contested: true, void: false, winner: 'player', loser: 'adversary',
-          loserCardId: 'henry-ii', playerTotal: 5, adversaryTotal: 3, tie: false,
+          loserCardId: 'henry-ii',
+          // Stack membership is not exercised by this presentation fixture;
+          // the contested battle view is re-derived from the board.
+          playerMembers: [], adversaryMembers: [], playerBaseStrength: 0, adversaryBaseStrength: 0,
+          playerTotal: 5, adversaryTotal: 3, tie: false,
           playerVp: 2, adversaryVp: 0, winningDeathYear: 1200,
         },
         {
           slotIndex: 1, contested: false, void: false, winner: 'player', loser: null,
-          loserCardId: null, playerTotal: null, adversaryTotal: null, tie: false,
+          loserCardId: null,
+          playerMembers: [], adversaryMembers: [], playerBaseStrength: 0, adversaryBaseStrength: 0,
+          playerTotal: null, adversaryTotal: null, tie: false,
           playerVp: 3, adversaryVp: 0, winningDeathYear: 1210,
         },
       ],
