@@ -952,6 +952,42 @@ describe('progressive cascade and history events', () => {
     expect(emittedOrder).toEqual(recordedOrder);
   });
 
+  it('emits game-end on the progressive path, which reaches the end without a board resolution', () => {
+    // The progressive mechanic ends the match from its own end-condition check
+    // (deck exhaustion / last-slot hand-at-cap), never through the end-of-board
+    // resolution, so `finishProgressiveGame` is its only game-end commit point
+    // (audit finding on parent AC3/AC6). The public route needs a whole cascade
+    // to that condition, so the commit point is driven directly here.
+    const base = playableState();
+    const state: RisingState = {
+      ...base,
+      playerVp: 7,
+      adversaryVp: 3,
+      clock: 1916,
+      gameOver: true,
+      phase: 'game-over',
+    };
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    (harness.controller as unknown as {
+      finishProgressiveGame(next: RisingState): void;
+    }).finishProgressiveGame(state);
+
+    expect(capture.ofName('game-end')).toEqual([
+      {
+        turn: state.turn,
+        outcome: 'won',
+        clock: 1916,
+        playerVp: 7,
+        adversaryVp: 3,
+      },
+    ]);
+    expect(transcriptSequence(recorder).map((event) => event.type)).toContain('game-end');
+  });
+
   it('emits undo/redo with the reversed action description and re-emits no action events', () => {
     const state = playableState();
     const emitter = new GameEventEmitter();

@@ -2259,7 +2259,10 @@ export class TheRisingTurnController {
    * is unchanged for `instantFaceOff`: most VP wins, a tie is a player win.
    */
   private finishProgressiveGame(state: RisingState): void {
-    this.transcript?.recordGameEnd(state);
+    // Record and emit through the shared helper: the progressive path reaches
+    // game end without the end-of-board resolution, so this is its only
+    // `game-end` emission point.
+    this.eventLog.gameEnd(state);
     this.transcript?.finalize(this.transcript.buildResult(state));
     this.animator.playGameResult(state.playerVp >= state.adversaryVp ? 'won' : 'lost');
     this.onGameEnd?.(state);
