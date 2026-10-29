@@ -1,5 +1,8 @@
 # Cadence review — contested-vs-empty placement split (RISE-0MVPAAGM3008OJAB)
 
+> **Historical — recorded under the removed mechanic; retained as removal evidence.** The figures in this report were measured while the death-date clock mechanic was still in the tree (removed by RISE-0MVRZKAKN002SFWM). No build can play that mechanic any more; the report is kept as the evidence that motivated its removal.
+
+
 The split makes **contested** placements legal on the coexistence rule alone, so a
 legal contemporary face-off is no longer withheld by an unrelated neighbour's death
 year. Empty-slot placements stay strictly ordered. Both directions were measured

@@ -1,6 +1,7 @@
 {
-  "generatedAt": "2026-10-27T20:45:46.022Z",
-  "baseCommit": "54c1625-dirty",
+  "historicalAnnotation": "historical — recorded under the removed mechanic; retained as removal evidence (the death-date clock mechanic was removed by RISE-0MVRZKAKN002SFWM, no build can play it)",
+  "generatedAt": "2026-10-25T18:50:28.904Z",
+  "baseCommit": "2aaec16-dirty",
   "mechanic": "latestDeath",
   "seeds": 250,
   "seedPrefix": "rising-sweep",
@@ -81,145 +82,133 @@
   "cadence": {
     "matches": 250,
     "mechanic": "latestDeath",
-    "averageBoards": 3.652,
-    "medianBoards": 3,
+    "averageBoards": 1.372,
+    "medianBoards": 1,
     "endReasons": {
-      "clock-1916": 104,
+      "clock-1916": 39,
       "last-slot": 0,
-      "deck-exhausted": 146,
+      "deck-exhausted": 211,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0
     },
-    "clockCapMatches": 104,
+    "clockCapMatches": 39,
     "lastSlotMatches": 0,
-    "deckExhaustedMatches": 146,
+    "deckExhaustedMatches": 211,
     "averageImmediateFaceOffs": 0,
     "averageTimelineShifts": 0,
     "overshootMatches": 0,
     "overshootRate": 0,
-    "rawOvershootMatches": 39,
-    "rawOvershootRate": 0.156,
-    "averageClockStep": 167.13,
+    "rawOvershootMatches": 23,
+    "rawOvershootRate": 0.092,
+    "averageClockStep": 237.68,
     "maxClockStep": 300,
     "p95ClockStep": 300
   },
   "boards": {
     "distribution": [
       [
-        3,
-        76
-      ],
-      [
-        4,
-        42
-      ],
-      [
-        5,
-        24
+        0,
+        104
       ],
       [
         1,
-        21
+        45
+      ],
+      [
+        3,
+        44
       ],
       [
         2,
-        21
+        37
       ],
       [
-        7,
-        19
+        4,
+        11
       ],
       [
-        0,
-        18
+        5,
+        7
       ],
       [
         6,
-        18
+        1
       ],
       [
-        8,
-        8
-      ],
-      [
-        9,
-        2
-      ],
-      [
-        11,
+        7,
         1
       ]
     ],
-    "singleBoardMatches": 21,
-    "singleBoardRate": 0.084,
-    "p50": 3,
-    "p90": 7,
-    "max": 11
+    "singleBoardMatches": 45,
+    "singleBoardRate": 0.18,
+    "p50": 1,
+    "p90": 3,
+    "max": 7
   },
   "turns": {
-    "average": 147.1,
-    "p50": 186,
+    "average": 172.84,
+    "p50": 194,
     "p90": 195,
-    "max": 198
+    "max": 197
   },
   "endClocks": {
     "distribution": [
       [
-        1916,
+        1169,
         104
       ],
       [
         1469,
-        24
+        46
       ],
       [
-        1169,
-        18
+        1916,
+        39
       ],
       [
         1769,
-        15
+        38
       ],
       [
         1915,
-        12
+        7
+      ],
+      [
+        1808,
+        2
+      ],
+      [
+        1847,
+        2
       ],
       [
         1898,
-        9
+        2
       ],
       [
-        1798,
-        8
+        1911,
+        2
       ],
       [
-        1867,
-        5
-      ],
-      [
-        1891,
-        5
-      ],
-      [
-        1702,
-        4
+        1513,
+        1
       ]
     ],
     "min": 1169,
-    "p50": 1898,
+    "p50": 1469,
     "max": 1916,
-    "average": 1779.36
+    "average": 1495.09
   },
   "clockSteps": {
-    "boardsMeasured": 913,
-    "p50": 147,
+    "boardsMeasured": 343,
+    "p50": 300,
     "p75": 300,
     "p90": 300,
     "p95": 300,
     "p99": 300,
     "max": 300,
-    "above100": 563,
+    "above100": 294,
     "above300": 0,
     "above600": 0
   },
@@ -230,46 +219,46 @@
     "clockCapAndOvershoot": 0
   },
   "rawOvershoot": {
-    "matches": 39,
-    "rate": 0.156,
+    "matches": 23,
+    "rate": 0.092,
     "years": [
       [
-        1928,
-        8
-      ],
-      [
         1927,
-        7
+        6
       ],
       [
         1953,
-        7
+        6
       ],
       [
         1926,
-        6
+        3
       ],
       [
-        1947,
-        6
+        1928,
+        3
       ],
       [
         1932,
-        4
+        2
+      ],
+      [
+        1947,
+        2
       ],
       [
         1939,
         1
       ]
     ],
-    "clockCapAndOvershoot": 36
+    "clockCapAndOvershoot": 13
   },
   "outcomes": {
-    "playerWins": 171,
-    "ties": 27,
-    "winRate": 0.684,
-    "averagePlayerVp": 9.36,
-    "averageAdversaryVp": 7.35
+    "playerWins": 208,
+    "ties": 117,
+    "winRate": 0.832,
+    "averagePlayerVp": 2.9,
+    "averageAdversaryVp": 2.02
   },
   "deadEnds": {
     "maskedStallMatches": 0,
@@ -339,7 +328,6 @@
       "rising-sweep-55",
       "rising-sweep-56",
       "rising-sweep-57",
-      "rising-sweep-58",
       "rising-sweep-59",
       "rising-sweep-60",
       "rising-sweep-61",
@@ -399,7 +387,6 @@
       "rising-sweep-115",
       "rising-sweep-116",
       "rising-sweep-117",
-      "rising-sweep-118",
       "rising-sweep-119",
       "rising-sweep-120",
       "rising-sweep-121",
@@ -450,7 +437,6 @@
       "rising-sweep-166",
       "rising-sweep-167",
       "rising-sweep-168",
-      "rising-sweep-169",
       "rising-sweep-170",
       "rising-sweep-171",
       "rising-sweep-172",
@@ -524,21 +510,21 @@
       "rising-sweep-240",
       "rising-sweep-241",
       "rising-sweep-242",
-      "rising-sweep-243",
       "rising-sweep-244",
       "rising-sweep-245",
       "rising-sweep-246",
+      "rising-sweep-247",
       "rising-sweep-248",
       "rising-sweep-249"
     ],
     "discards": {
-      "player": 9572,
-      "adversary": 9639
+      "player": 13008,
+      "adversary": 12960
     },
     "endReasons": {
-      "clock-1916": 104,
+      "clock-1916": 39,
       "last-slot": 0,
-      "deck-exhausted": 146,
+      "deck-exhausted": 211,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0

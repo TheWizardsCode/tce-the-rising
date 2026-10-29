@@ -1,5 +1,8 @@
 # Shared-timeline cadence drift (1,000 seeds)
 
+> **Historical — recorded under the removed mechanic; retained as removal evidence.** The figures in this report were measured while the death-date clock mechanic was still in the tree (removed by RISE-0MVRZKAKN002SFWM). No build can play that mechanic any more; the report is kept as the evidence that motivated its removal.
+
+
 Work item: **RISE-0MVO0UT10002J78S** — *Shared-rule sweep and cadence balance
 report*, the balance-verification slice of **RISE-0MVNZXRMZ001EZTC** (enforce
 shared-timeline order across both sides). Re-baselined by
@@ -30,25 +33,31 @@ re-baseline tree reproduces the same picture, with the differences shown by
 the drift columns being second-order sampling/harness drift rather than a
 rule change.
 
-## How to reproduce
+## How to reproduce (historical)
+
+These figures were measured on a tree that still carried the removed clock
+mechanic (the recorded base commits). The per-run `--mechanic` flag has since
+been removed (RISE-0MVRZKK34008WTXJ), so the current script always measures the
+build-resolved mechanic; on today's tree the command below records the shipped
+`progressiveFaceOff` cadence, not the historical one.
 
 ```bash
 # Re-baseline tree (shared-timeline rule; refreshes the accepted artefacts):
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath \
+npx vite-node scripts/rising-cadence-report.ts --seeds 1000 \
   --write docs/balance/rising-sweep-1000
 
 # Like-for-like pre-change tree (the parent epic's base commit, cf3a228):
 git worktree add --detach /tmp/rise-prechange cf3a228
 cd /tmp/rise-prechange && ln -s <repo>/node_modules node_modules \
   && git submodule update --init core
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath
+npx vite-node scripts/rising-cadence-report.ts --seeds 1000
 ```
 
-`--mechanic latestDeath` pins the confirmed death-clock loop. The committed
-baseline predates the `--mechanic` flag (the build default is now
-`progressiveFaceOff`, whose clock fields are inert), so `latestDeath` is the
-like-for-like mechanic for every figure here — the same one the 250-seed
-committed batches record.
+The historical runs pinned the removed death-clock loop explicitly; the
+committed figures here were measured before that flag existed. Every formatted
+figure is the like-for-like clock-era measurement for its tree — the same
+mechanic the 250-seed committed batches recorded — and is retained as removal
+evidence only.
 
 ## Dead-ends: zero in both runs
 

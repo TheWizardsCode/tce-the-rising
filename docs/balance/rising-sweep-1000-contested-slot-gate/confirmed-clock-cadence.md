@@ -1,5 +1,8 @@
 # Confirmed-clock cadence report
 
+> **Historical — recorded under the removed mechanic; retained as removal evidence.** The figures in this report were measured while the death-date clock mechanic was still in the tree (removed by RISE-0MVRZKAKN002SFWM). No build can play that mechanic any more; the report is kept as the evidence that motivated its removal.
+
+
 Generated 2026-10-28T14:13:30.542Z from base commit `cba4e5d-dirty` by `scripts/rising-cadence-report.ts`.
 
 ## Retune rule measured

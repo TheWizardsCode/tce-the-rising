@@ -44,8 +44,8 @@
  * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the
  * copy states only behaviour the build can actually play.
  *
- * The third mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is documented
- * with its **disposal** and **zone** invariants: a contested slot resolves with
+ * The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is
+ * documented with its **disposal** and **zone** invariants: a contested slot resolves with
  * the same arithmetic as `progressiveFaceOff`, but every resolved card then
  * leaves the board — the loser to its owner's face-up discard pile, the winner
  * appended to the bottom of its owner's draw deck so it can be drawn and

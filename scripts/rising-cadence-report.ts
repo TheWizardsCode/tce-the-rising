@@ -35,28 +35,29 @@
  *
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
- *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --json
- *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiveFaceOff --json
- *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic instantFaceOff --write docs/balance/rising-sweep-250-instantFaceOff
+ *   VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+ *     npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+ *     --compare --write docs/balance/rising-sweep-250-instantFaceOff
  *
  * The default seed prefix and count match the committed sweep test
  * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
  * the reproducible dead-end baseline required by RISE-0MVLJDRFV009EQO7 (AC3).
  *
- * **Mechanic selection (RISE-0MVM8CV06006B3AW).** Without `--mechanic` the
- * sweep measures the build-resolved mechanic ({@link getProgressionMechanic}).
- * Pass `--mechanic latestDeath|progressiveFaceOff|instantFaceOff` to pin one, so
- * the per-mechanic cadence comparison (end-to-end verification sweep, parent
- * epic AC8) is a like-for-like measurement of one mechanic. Under
- * `progressiveFaceOff` / `instantFaceOff` the clock-driven fields are inert by
- * design (the death clock is bypassed), so the report's clock-cadence sections
- * read as zero or empty and the meaningful cadence is
- * `averageImmediateFaceOffs`, `averageTimelineShifts`, the +1
- * chronological-bonus frequency, `turns` and the `last-slot` end-reason split.
- * `instantFaceOff` additionally reports the disposal recycling: how many
- * resolved face-offs were replayed by a winner that had returned from the
- * bottom of its owner's deck (RISE-0MVPXOHUW0084KDL AC1/AC2).
+ * **Mechanic selection (RISE-0MVRZKK34008WTXJ).** The sweep measures the
+ * **build-resolved** mechanic ({@link getProgressionMechanic}), selected with
+ * `VITE_RISING_PROGRESSION_MECHANIC`; the generated report names that measured
+ * mechanic in its metadata. There is deliberately no per-run `--mechanic`
+ * flag: it was removed with the retired clock mechanic, and passing it is a
+ * usage error naming its replacement. Under the shipped mechanics
+ * (`progressiveFaceOff` / `instantFaceOff`) the clock-driven fields are inert
+ * by design, so the report's clock-cadence sections read as zero or empty and
+ * the meaningful cadence is `averageImmediateFaceOffs`,
+ * `averageTimelineShifts`, the +1 chronological-bonus frequency, `turns` and the
+ * `last-slot` end-reason split. `instantFaceOff` additionally reports the
+ * disposal recycling: how many resolved face-offs were replayed by a winner
+ * that had returned from the bottom of its owner's deck
+ * (RISE-0MVPXOHUW0084KDL AC1/AC2).
  *
  * @module risingCadenceReport
  */
@@ -64,6 +65,7 @@
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../src/TheRisingState';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
 import {
@@ -119,15 +121,13 @@ const TRACEABILITY = [
   ['RISE-0MVPXOHUW0084KDL', 'Validation sweep: re-entry, sacrifice and 250-seed instantFaceOff cadence (this report)'],
 ] as const;
 
-interface ReportOptions {
+export interface ReportOptions {
   readonly seeds: number;
   readonly seedPrefix: string;
   readonly writeDir: string | null;
   readonly json: boolean;
-  /** The mechanic to sweep, or `null` to measure the build-resolved one. */
-  readonly mechanic: ProgressionMechanic | null;
   /**
-   * Whether to sweep the other two mechanics on the same batch so the report
+   * Whether to sweep every shipped mechanic on the same batch so the report
    * records the like-for-like per-mechanic comparison (RISE-0MVPXOHUW0084KDL
    * AC2). The shipped mechanics' committed reports are never modified; their
    * comparison columns are measured fresh on this run's tree.
@@ -158,12 +158,17 @@ function countAbove(sorted: readonly number[], threshold: number): number {
   return sorted.filter((value) => value > threshold).length;
 }
 
-function parseArgs(argv: readonly string[]): ReportOptions {
+/**
+ * Parse the CLI arguments.
+ *
+ * Exported so the argument contract (notably the removed `--mechanic` flag) can
+ * be unit-tested without spawning a process or running a sweep.
+ */
+export function parseArgs(argv: readonly string[]): ReportOptions {
   let seeds = 1000;
   let seedPrefix = 'rising-sweep';
   let writeDir: string | null = null;
   let json = false;
-  let mechanic: ProgressionMechanic | null = null;
   let compare = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -185,17 +190,19 @@ function parseArgs(argv: readonly string[]): ReportOptions {
     } else if (arg === '--compare') {
       compare = true;
     } else if (arg === '--mechanic') {
-      const value = argv[index + 1] ?? '';
-      if (value !== 'progressiveFaceOff' && value !== 'instantFaceOff') {
-        throw new Error(
-          `--mechanic expects progressiveFaceOff | instantFaceOff, got "${value}"`,
-        );
-      }
-      mechanic = value;
-      index += 1;
+      // Removed with the retired clock mechanic (RISE-0MVRZKK34008WTXJ AC1):
+      // the sweep always measures the build-resolved mechanic, so a stale
+      // reproduction command must fail loudly instead of pinning one silently.
+      throw new Error(
+        '--mechanic has been removed: the sweep measures the build-resolved ' +
+          'mechanic. Set VITE_RISING_PROGRESSION_MECHANIC before running the ' +
+          'script to choose between progressiveFaceOff and instantFaceOff.',
+      );
+    } else if (arg.startsWith('-')) {
+      throw new Error(`unknown option "${arg}"`);
     }
   }
-  return { seeds, seedPrefix, writeDir, json, mechanic, compare };
+  return { seeds, seedPrefix, writeDir, json, compare };
 }
 
 /** The base commit the measurement ran against (best effort, `-dirty` when the tree is dirty). */
@@ -261,7 +268,7 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
 }
 
 /** Build the machine-readable cadence payload for a sweep. */
-function buildReport(
+export function buildReport(
   sweep: HeadlessSweepSummary,
   options: ReportOptions,
   companionSweeps: readonly HeadlessSweepSummary[],
@@ -298,10 +305,30 @@ function buildReport(
   );
   const singleBoardMatches = boards.filter((count) => count === 1).length;
 
+  // The report must name the mechanic it measured unambiguously
+  // (RISE-0MVRZKK34008WTXJ AC1). A sweep plays exactly one mechanic, so a
+  // mixed/empty cadence means the run cannot be labelled and is an error.
+  if (cadence.mechanic === 'mixed' || cadence.mechanic === 'none') {
+    throw new Error(
+      `the sweep played no single mechanic (cadence mechanic: "${cadence.mechanic}"); ` +
+        'refusing to write a report that cannot name what it measured',
+    );
+  }
+  const measuredMechanic: ProgressionMechanic = cadence.mechanic;
+
   return {
     generatedAt: new Date().toISOString(),
     baseCommit: baseCommit(),
-    mechanic: cadence.mechanic,
+    /** The mechanic this sweep actually played, read back from the matches. */
+    mechanic: measuredMechanic,
+    /**
+     * How that mechanic was chosen: always the build configuration, since the
+     * per-run `--mechanic` pin was removed with the retired clock mechanic.
+     */
+    mechanicSelection: {
+      source: 'build-resolved',
+      variable: 'VITE_RISING_PROGRESSION_MECHANIC',
+    },
     seeds: options.seeds,
     seedPrefix: options.seedPrefix,
     clockStart: RISING_START_YEAR,
@@ -409,9 +436,9 @@ function buildReport(
       ).length,
     },
     /**
-     * The like-for-like figures of all three mechanics on the same seeded batch
-     * (RISE-0MVPXOHUW0084KDL AC2), measured in this run when `--compare` was
-     * given. The current sweep's column is first; the shipped mechanics'
+     * The like-for-like figures of every shipped mechanic on the same seeded
+     * batch (RISE-0MVPXOHUW0084KDL AC2), measured in this run when `--compare`
+     * was given. The current sweep's column is first; the shipped mechanics'
      * committed reports are never regenerated by this run.
      */
     comparison: [figuresOf(sweep), ...companionSweeps.map(figuresOf)],
@@ -444,21 +471,26 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '',
     `Generated ${report.generatedAt} from base commit \`${report.baseCommit}\` by \`scripts/rising-cadence-report.ts\`.`,
     '',
-    '## Retune rule measured',
+    '## Retune rule measured (historical)',
     '',
-    `- Per-board clock step cap: **${report.clockStepCap} years** (\`CONFIRMED_CLOCK_MAX_STEP_YEARS\`, \`src/TheRisingClock.ts\`)`,
-    `- Stored clock clamp: **${report.clockFinal}** (\`RISING_FINAL_YEAR\`) — the clock is never recorded after 1916`,
-    `- Rule: \`clock = min(min(max(clock, latest winning death year), clock + ${report.clockStepCap}), ${report.clockFinal})\``,
+    'The clock cadence below is reported for continuity with the committed historical',
+    'sweeps only: the death-date clock and its retune rule were removed with the',
+    'retired mechanic (RISE-0MVRZKAKN002SFWM), so under every shipped mechanic these',
+    'fields are **inert** (zero/empty).',
     '',
-    '**Overshoot** below is measured on the **stored end clock** after the clamp (the accepted',
-    "decision's definition, and the retune target). The **raw** latest winning death year is",
-    'reported separately as the cadence *input*: it is not clamped by the rule.',
+    `- Per-board clock step cap recorded by the historical rule: **${report.clockStepCap} years**`,
+    `- Stored clock clamp recorded by the historical rule: **${report.clockFinal}** (\`RISING_FINAL_YEAR\`)`,
+    `- Historical rule: \`clock = min(min(max(clock, latest winning death year), clock + ${report.clockStepCap}), ${report.clockFinal})\``,
+    '',
+    'When a historical sweep did record a live clock, **overshoot** was measured on the',
+    '**stored end clock** after the clamp. The **raw** latest winning death year is',
+    'reported separately as the cadence *input*: it was not clamped by the rule.',
     '',
     '## Sample',
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
     `- Deck: the shipped 66-spirit roster (\`src/data/adversaries.json\`)`,
-    `- Mechanic: **${report.mechanic}** (${mechanicDescription})`,
+    `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
     '',
     '## Headline cadence',
     '',
@@ -586,8 +618,8 @@ function renderComparisonSections(
     comparison.map(metric);
   const lines = [
     comparison.length > 1
-      ? 'All three progression mechanics, swept in this run over the **same** seeded batch.'
-      : 'Only the report\'s own mechanic was swept on this run (pass `--compare` to measure the other two).',
+      ? 'Every shipped progression mechanic, swept in this run over the **same** seeded batch.'
+      : 'Only the report\'s own mechanic was swept on this run (pass `--compare` to measure all shipped mechanics).',
     '',
     `| Metric | ${mechanics.join(' | ')} |`,
     `| --- | ${mechanics.map(() => '---').join(' | ')} |`,
@@ -647,10 +679,10 @@ function renderComparisonSections(
       '',
       '**Finding — the disposal favours the player materially.** The disposal board is',
       `sparser, and the +1 chronological bonus still fires on ${pct(report.chronologicalBonus.bonusRate)} of face-offs (so it is not unreachable),`,
-      `but the player win rate (${pct(report.outcomes.winRate)}, ties counted as wins) matches the legacy`,
-      "`latestDeath` figure and is materially above the shipped winner-stays",
+      `but the player win rate (${pct(report.outcomes.winRate)}, ties counted as wins) matches the retired`,
+      "clock mechanic's figure and is materially above the shipped winner-stays",
       `\`progressiveFaceOff\` one, while the victory-point totals (player ${report.outcomes.averagePlayerVp} vs`,
-      `adversary ${report.outcomes.averageAdversaryVp}) are the widest of the three. **Producer question:** acceptable`,
+      `adversary ${report.outcomes.averageAdversaryVp}) are the widest of the shipped mechanics. **Producer question:** acceptable`,
       'pacing, or a tuning follow-up once the mechanic is a ship candidate? No rule',
       'was tuned here.',
       '',
@@ -659,14 +691,13 @@ function renderComparisonSections(
   return lines;
 }
 
-function main(): void {
+export function main(): void {
   const options = parseArgs(process.argv.slice(2));
   const seeds = sweepSeeds(options.seeds, options.seedPrefix);
-  const sweep = runHeadlessSweep(
-    seeds,
-    options.mechanic === null ? {} : { mechanic: options.mechanic },
-  );
-  // `--compare` sweeps the other mechanics on the same batch so the report
+  // The sweep always measures the build-resolved mechanic; the generated
+  // report names what was measured (RISE-0MVRZKK34008WTXJ AC1).
+  const sweep = runHeadlessSweep(seeds);
+  // `--compare` sweeps every shipped mechanic on the same batch so the report
   // carries the like-for-like per-mechanic comparison (AC2). The shipped
   // mechanics' committed reports are never regenerated.
   const companionSweeps = options.compare
@@ -697,4 +728,13 @@ function main(): void {
   console.log(renderMarkdown(report));
 }
 
-main();
+// Run only when executed as a script (`tsx scripts/...`). Importing the module
+// from a test must not start a sweep.
+const invokedDirectly =
+  typeof process !== 'undefined' &&
+  process.argv[1] !== undefined &&
+  pathToFileURL(process.argv[1]).href === import.meta.url;
+
+if (invokedDirectly) {
+  main();
+}

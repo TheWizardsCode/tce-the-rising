@@ -74,12 +74,9 @@ import {
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 
-// This suite is the `latestDeath` regression gate: the shipped mechanic
-// defaults to `progressiveFaceOff`, so pin every scene/controller-driven test
-// here to the legacy cadence it was written against (RISE-0MVM8CS9S004ADDS).
-beforeEach(() => {
-  setProgressionMechanicOverride('latestDeath');
-});
+// The scene/controller tests in this file run the shipped default mechanic
+// (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS); the specs that need the other
+// shipped mechanic select it explicitly and this hook clears the override.
 afterEach(() => {
   resetProgressionMechanicOverride();
 });
@@ -1324,15 +1321,12 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
 // ── Conveyor shift and both-card VP feedback (progressiveFaceOff) ─────
 //
 // RISE-0MVM8CMMN004MDYR (parent AC8): browser-level proof of the shipped
-// conveyor mechanic in the **real** scene. The suite above is the
-// `latestDeath` regression gate and pins every scene-driven test to the legacy
-// cadence, so this block re-selects the default mechanic and drives a slot-0
-// face-off through the public interaction handlers: the cards slide one slot
-// left, slot 4 empties, the both-card award is presented distinctly from an
-// ordinary face-off, a multi-step cascade plays beat by beat, and the
-// transcript records one event per cascade step. The last test asserts the same
-// play is inert under `latestDeath`, so this spec coexists with the legacy
-// mechanic's suite.
+// conveyor mechanic in the **real** scene. This block selects the default
+// mechanic explicitly and drives a slot-0 face-off through the public
+// interaction handlers: the cards slide one slot left, slot 4 empties, the
+// both-card award is presented distinctly from an ordinary face-off, a
+// multi-step cascade plays beat by beat, and the transcript records one event
+// per cascade step.
 
 /** Every transcript event type the conveyor mechanic adds. */
 const PROGRESSIVE_EVENT_TYPES = [
@@ -1368,9 +1362,8 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
   let game: Phaser.Game | null = null;
 
   beforeEach(async () => {
-    // The shipped default, selected explicitly: the file-level `beforeEach`
-    // pins the legacy cadence for the interaction suite, and this nested hook
-    // runs after it.
+    // The shipped default, selected explicitly so the spec cannot inherit an
+    // override left behind by an earlier file.
     setProgressionMechanicOverride('progressiveFaceOff');
     await clearTurnCheckpoint(new SaveLoadStore());
   });

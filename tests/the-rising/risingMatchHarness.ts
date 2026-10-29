@@ -158,7 +158,7 @@ export function buildStackedBoard(stacks: readonly StackFixture[]): LoopBoard {
  */
 export type HeadlessEndReason =
   | 'clock-1916'    /** The clock reached {@link RISING_FINAL_YEAR} after a board resolved
-                    (`latestDeath` only). */
+                    (the retired clock mechanic only; always 0 now). */
   | 'last-slot'     /** One side occupies the last slot while the opposing side is at
                     the hand cap with no legal placement — the
                     `progressiveFaceOff` end condition (`evaluateProgressiveEndCondition`). */
@@ -375,8 +375,9 @@ export interface HeadlessMatchSummary {
    * each side's support read-out (helper card ids, base strengths and the
    * bonus) and the recorded totals — the end-to-end support record the harness
    * exposes to tests (RISE-0MVPWP59I0039SCW, parent AC5/AC9). Populated from
-   * `SlotFaceOff` under `latestDeath` and from `ImmediateFaceOffStep` under
-   * `progressiveFaceOff`, so both mechanics report the same shape.
+   * `ImmediateFaceOffStep` under both shipped mechanics (and from the retired
+   * clock mechanic's `SlotFaceOff` when a historical fixture requests it), so
+   * the record shape is the same everywhere.
    */
   readonly faceOffs: readonly HarnessFaceOffRecord[];
   /** Player turns taken (the state machine's `turn` counter). */
@@ -391,13 +392,13 @@ export interface HeadlessMatchSummary {
   readonly cardsRemoved: number;
   /**
    * How many immediate face-off steps resolved during the match — the
-   * `progressiveFaceOff` cadence. Zero under `latestDeath`, whose face-offs run
-   * inside the end-of-board resolution instead.
+   * `progressiveFaceOff` cadence. Always 0 for the retired clock mechanic,
+   * whose face-offs ran inside the end-of-board resolution instead.
    */
   readonly immediateFaceOffs: number;
   /**
-   * How many slot-0 conveyor shifts ran (one per slot-0 cascade step). Zero
-   * under `latestDeath`, which has no timeline shift.
+   * How many slot-0 conveyor shifts ran (one per slot-0 cascade step). Always
+   * 0 for the retired clock mechanic, which had no timeline shift.
    */
   readonly timelineShifts: number;
   /** The confirmed match outcome (most VP wins; a tie is a player win). */
@@ -458,8 +459,8 @@ export interface HeadlessMatchOptions {
   readonly mechanic?: ProgressionMechanic;
   /**
    * An optional transcript recorder the harness drives exactly as the turn
-   * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a `latestDeath` board
-   * resolution records its face-offs, death sweep and clock advance, a
+   * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a clock-era board
+   * resolution (historical only) records its face-offs, death sweep and clock advance, a
    * `progressiveFaceOff` cascade records its `immediate-face-off` steps (which
    * carry the support read-out), and a match-ending resolution records the
    * game end. Left undefined the harness records no transcript, exactly as
@@ -976,7 +977,7 @@ function runProgressiveMatch(
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
         // A full adversary side has no placement; drawing or discarding is the
-        // legal action (the same escape the latestDeath path uses).
+        // legal action (the same escape the retired clock path used).
         if (canDraw(state.adversaryHand, state.adversaryDeck).legal) {
           const draw = adversaryDraw(state);
           if (!draw.result.legal) {
@@ -1026,7 +1027,7 @@ function runProgressiveMatch(
     state = round.state;
 
     // Record the placement (and its coexistence verdict) exactly as the
-    // latestDeath path does, so the whole-match invariant tests can read it.
+    // retired clock path did, so the whole-match invariant tests can read it.
     if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
       const slotIndex = round.play.slotIndex;
       const adversaryId = round.play.adversaryId;
@@ -1183,9 +1184,9 @@ export interface CadenceSummary {
   readonly lastSlotMatches: number;
   /** Matches that ended by deck exhaustion. */
   readonly deckExhaustedMatches: number;
-  /** Mean immediate face-off steps per match (the `progressiveFaceOff` cadence; 0 under `latestDeath`). */
+  /** Mean immediate face-off steps per match (the `progressiveFaceOff` cadence; always 0 now that the clock mechanic is removed). */
   readonly averageImmediateFaceOffs: number;
-  /** Mean slot-0 timeline shifts per match (the `progressiveFaceOff` cadence; 0 under `latestDeath`). */
+  /** Mean slot-0 timeline shifts per match (the `progressiveFaceOff` cadence; always 0 now that the clock mechanic is removed). */
   readonly averageTimelineShifts: number;
   /**
    * Frequency of the +1 chronological bonus across the batch's resolved

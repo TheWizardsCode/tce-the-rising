@@ -1,4 +1,5 @@
 {
+  "historicalAnnotation": "the latestDeath entry in the comparison array is historical — recorded under the removed mechanic; retained as removal evidence",
   "generatedAt": "2026-10-28T17:41:06.422Z",
   "baseCommit": "daab826-dirty",
   "mechanic": "instantFaceOff",

@@ -2042,7 +2042,7 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
 
 // ── v5 save schema: `clock` leaves the state behind a v4→v5 migration ──────
 //
-// The death-date clock dies with the `latestDeath` mechanic
+// The death-date clock dies with the retired clock mechanic
 // (RISE-0MVRZKAKN002SFWM, parent RISE-0MVPY83CA00335W3): `clock` leaves
 // {@link RisingState}, the wire format and the structural guard, and
 // `RISING_STATE_VERSION` moves 4 → 5 behind a `migrate` hook so an existing v4

@@ -90,7 +90,13 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 
 ## Per-mechanic comparison (same 250 committed seeds)
 
-All three progression mechanics, swept in this run over the **same** seeded batch.
+Every progression mechanic available at the time, swept in this run over the
+**same** seeded batch.
+
+> **Historical column.** The `latestDeath` column is historical — recorded under
+> the removed mechanic; retained as removal evidence — and is shown only for the
+> like-for-like pacing comparison. No build can play that mechanic any more
+> (removed by RISE-0MVRZKAKN002SFWM).
 
 | Metric | instantFaceOff | latestDeath | progressiveFaceOff |
 | --- | --- | --- | --- |
@@ -134,10 +140,10 @@ near-unobservable on the shipped roster; no rule was tuned here.
 
 **Finding — the disposal favours the player materially.** The disposal board is
 sparser, and the +1 chronological bonus still fires on 41.1% of face-offs (so it is not unreachable),
-but the player win rate (68.4%, ties counted as wins) matches the legacy
-`latestDeath` figure and is materially above the shipped winner-stays
+but the player win rate (68.4%, ties counted as wins) matches the historical
+clock-era figure and is materially above the shipped winner-stays
 `progressiveFaceOff` one, while the victory-point totals (player 12.31 vs
-adversary 8.48) are the widest of the three. **Producer question:** acceptable
+adversary 8.48) are the widest of the shipped mechanics. **Producer question:** acceptable
 pacing, or a tuning follow-up once the mechanic is a ship candidate? No rule
 was tuned here.
 

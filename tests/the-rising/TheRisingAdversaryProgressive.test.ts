@@ -8,9 +8,9 @@
  * the clock is inert on that path.
  *
  * The existing policy suites (`TheRisingAdversaryPolicy.test.ts`,
- * `TheRisingAdversaryTimeline.test.ts`, `TheRisingAdversary.test.ts`) pin
- * `latestDeath` in their own files; this suite covers the `progressiveFaceOff`
- * objective set and the toggles between the two mechanics.
+ * `TheRisingAdversaryTimeline.test.ts`, `TheRisingAdversary.test.ts`) pin their
+ * own mechanic in their own files; this suite covers the `progressiveFaceOff`
+ * objective set and the toggles between the two shipped mechanics.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -273,9 +273,9 @@ describe('The Rising — the clock-sweep block does not exist under progressiveF
     resetProgressionMechanicOverride();
   });
 
-  it('is not earned on a winning placement that would sweep under latestDeath', () => {
-    // The legacy suite's sweep fixture: Maxwell (d. 1916) at slot 4 wins and
-    // its death year advances the clock past Diarmait (d. 1171) at slot 0.
+  it('is not earned on a winning placement that would sweep under the retired clock mechanic', () => {
+    // The historical sweep fixture: Maxwell (d. 1916) at slot 4 wins and its
+    // death year advanced the clock past Diarmait (d. 1171) at slot 0.
     const state = policyState({
       board: boardWith([
         [0, { player: 'diarmait-mac-murchada' }],
@@ -330,7 +330,7 @@ describe('The Rising — the adversary decision is deterministic under progressi
     expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 0 });
   });
 
-  it('draws to an empty hand with no winning play, exactly as under latestDeath', () => {
+  it('draws to an empty hand with no winning play, exactly as under the retired clock mechanic', () => {
     const state = policyState({
       board: boardWith([]),
       hand: [],
