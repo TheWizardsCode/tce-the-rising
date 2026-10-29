@@ -5,8 +5,8 @@
  * {@link RisingState} record, the deterministic {@link RisingPhase} state
  * machine, and the pure helpers the rules layer composes.
  *
- * Core loop (confirmed, RISE-0MV75X0CS0059QL1; side-full end-of-round
- * trigger RISE-0MVCG55LR0095AJJ):
+ * Core loop (confirmed, RISE-0MV75X0CS0059QL1; immediate face-off
+ * progression, RISE-0MVPY83CA00335W3):
  *
  *   A **shared board of 5 slots** — at most one **stack** per side per slot,
  *   where a stack holds any number of same-side cards (card stacking,
@@ -25,16 +25,12 @@
  *   **combined** occupied timeline — player *and* adversary cards — in
  *   non-decreasing order left → right. The `adversary-play` transition below
  *   rejects an illegal play with a readable `LegalityResult`, exactly like an
- *   occupied slot. A round ends as
- *   soon as **one side fills all five of its slots**: the
- *   opponent takes one final placement-only `grace` turn, then the board
- *   resolves (contested slots face off, unopposed cards auto-win); when a
- *   placement fills **both** sides the board resolves directly with no grace
- *   turn. Face-offs pair the cards in each slot (higher strength wins,
- *   tie = player), the loser's strength becomes the winner's VP, and losing
- *   cards are removed. The clock advances to the latest winning death date;
- *   cards whose death date precedes the clock are swept away. The game ends
- *   when the clock reaches 1916 or a draw deck is exhausted; most VP wins.
+ *   occupied slot. A contested slot resolves **immediately** through the
+ *   `resolve-slot` cadence below (higher strength + chronological bonus wins,
+ *   tie = player, the loser leaves, the winner scores the loser's strength);
+ *   a resolved slot 0 also scores its winner's own strength and shifts the
+ *   timeline one slot towards the present. The match ends when one side holds
+ *   the last slot and the other can neither draw nor place; most VP wins.
  *
  * **Symmetric coexistence gate (RISE-0MVLFQGU7002K8KY).** A slot may only be
  * contested by two figures who could have been alive at the same time: their
@@ -90,12 +86,9 @@ import {
  * there is no migration hook — and fail the structural guard rather than
  * loading silently.
  *
- * The `grace` phase added by the side-full end-of-round trigger
- * (RISE-0MVCG55LR0095AJJ) is an **additive** union extension — no version
- * bump (`4` stays): the structural guard accepts each phase member
- * independently, so existing v4 payloads without `grace` still load
- * unchanged. A v5 clean break is only a fallback if the guard could not
- * express the additive extension.
+ * The retired `grace` and `board-resolution` phases (side-full end-of-round
+ * trigger, RISE-0MVCG55LR0095AJJ) are gone with the legacy mechanic
+ * (RISE-0MVRZKAKN002SFWM): the v5 payload no longer names them.
  *
  * The discard action (RISE-0MVLJDX0J0070QXV) is another **additive** extension
  * — no bump (`4` stays): the `discard` phase joins the union, and the two
@@ -112,11 +105,11 @@ import {
  * are not part of the wire format, the resolved board/VP/`lastFaceOff` are
  * expressed entirely with existing fields, and the cadence runs inside the
  * existing phases (`place`, `draw`, …) rather than needing a phase of its own
- * (adding one would change the documented phase list — a `latestDeath`
- * observable this item must leave untouched). The structural guard therefore
- * accepts every payload it accepted before, so there is no clean break and no
- * `TheRisingSaveLoad` migration hook is due. A v5 clean break remains the
- * fallback only if a future mechanic can no longer be expressed additively.
+ * (adding one would have changed the documented phase list). The structural
+ * guard therefore accepted every payload it accepted before, so no clean break
+ * was due at that point. A clean break is only due when a mechanic can no
+ * longer be expressed additively — which is exactly what the clock removal
+ * below turned out to be.
  *
  * The stack-aware board shape (RISE-0MVSRU8Y3001CZGD) is another **additive**
  * extension — **no bump (`4` stays)**: the wire form of a board slot side may
@@ -126,8 +119,24 @@ import {
  * build reading a new stacked save fails the structural guard loudly rather
  * than loading silently — accepted, as forward compatibility is not offered
  * (recorded as a risky assumption on the item).
+ *
+ * **Bumped from `4` to `5`: `clock` leaves the state
+ * (RISE-0MVRZKAKN002SFWM).** The death-date clock belonged to the retired
+ * legacy progression mechanic and dies with it (parent RISE-0MVPY83CA00335W3),
+ * so `clock` is removed from {@link RisingState}, from the serialised payload
+ * and from the structural guard, and {@link RISING_STATE_VERSION} becomes `5`.
+ * Unlike every
+ * extension since v4 this **is** a clean break, so `risingStateSerializer` in
+ * `src/TheRisingSaveLoad` gains a `migrate` hook: a v4 payload — with or
+ * without the field — still loads, with `clock` dropped. Migration stays
+ * **forward-only**: a payload from a newer schema is still rejected.
+ *
+ * {@link RISING_START_YEAR} and {@link RISING_FINAL_YEAR} remain: they are the
+ * chronology's bounds, still quoted by the help copy. The immediate-resolution
+ * timeline shift does **not** read them (the shift is a pure board move), so
+ * they stay as content constants rather than state machinery.
  */
-export const RISING_STATE_VERSION = 4;
+export const RISING_STATE_VERSION = 5;
 
 /** The phase of a game session. */
 export type RisingPhase =
@@ -135,9 +144,7 @@ export type RisingPhase =
   | 'draw'            /** A card was drawn from the deck into a hand. */
   | 'place'           /** A card was placed on the shared board. */
   | 'discard'         /** A hand card was discarded to its side's face-up discard pile (escape hatch when no legal placement exists, RISE-0MVLJDX0J0070QXV). */
-  | 'grace'           /** One side filled all five slots; the opponent takes a single final placement before the round resolves (side-full end-of-round trigger, RISE-0MVCG55LR0095AJJ). */
-  | 'board-resolution' /** Board is full; face-offs resolve before the next round. */
-  | 'game-over';      /** Clock reached 1916 or a draw deck was exhausted. */
+  | 'game-over';      /** The match has ended (the last-slot end condition holds). */
 
 /** All phases. */
 export const RISING_PHASES: readonly RisingPhase[] = [
@@ -145,8 +152,6 @@ export const RISING_PHASES: readonly RisingPhase[] = [
   'draw',
   'place',
   'discard',
-  'grace',
-  'board-resolution',
   'game-over',
 ];
 
@@ -155,10 +160,10 @@ export function isRisingPhase(value: unknown): value is RisingPhase {
   return typeof value === 'string' && (RISING_PHASES as readonly string[]).includes(value);
 }
 
-/** The year the Rising clock starts at. */
+/** The year the Rising timeline starts at. */
 export const RISING_START_YEAR = 1169;
 
-/** The year the Rising clock reaches its final chapter (the Easter Rising). */
+/** The year the Rising timeline reaches its final chapter (the Easter Rising). */
 export const RISING_FINAL_YEAR = 1916;
 
 /** The number of cards dealt into the starting hand at session creation. */
@@ -465,8 +470,6 @@ export interface RisingState {
   readonly phase: RisingPhase;
   /** Deterministic seed the session was created with (as an integer). */
   readonly seed: number;
-  /** The Rising clock, as a year. */
-  readonly clock: number;
   /** Completed rounds so far. */
   readonly turn: number;
   /** Player spirit ids still in the draw deck (front is drawn next). */
@@ -495,7 +498,8 @@ export interface RisingState {
   readonly playerVp: number;
   /** Adversary victory points accrued from won face-offs. */
   readonly adversaryVp: number;
-  /** Whether the match has ended (clock reached 1916 or a deck was exhausted). */
+  /** Whether the match has ended (a draw deck was exhausted; under the legacy
+   * clock mechanic, the clock also ended it at 1916). */
   readonly gameOver: boolean;
 }
 
@@ -503,8 +507,6 @@ export interface RisingState {
 export interface CreateInitialStateOptions {
   /** Session seed (integer or string). Defaults to `0`. */
   readonly seed?: Seed;
-  /** Override the starting clock year (defaults to {@link RISING_START_YEAR}). */
-  readonly clock?: number;
   /** Explicit spirit draw deck order (defaults to the seeded roster shuffle). */
   readonly drawDeck?: readonly string[];
   /** Explicit starting hand (defaults to the first {@link STARTING_HAND_SIZE} of the deck). */
@@ -557,7 +559,6 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     version: RISING_STATE_VERSION,
     phase: 'idle',
     seed: seedToNumber(options.seed ?? 0),
-    clock: options.clock ?? RISING_START_YEAR,
     turn: 0,
     drawDeck: remainingDeck,
     hand: [...startingHand],
@@ -1001,8 +1002,6 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
  * the rules-computed {@link SlotResolution} into the state (removals, VP,
  * `lastFaceOff`); `shift-timeline` performs the left shift the record called
  * for. A cascade is the pair repeated until slot 0 is uncontested or empty.
- * `latestDeath` never emits either event, so its behaviour is untouched.
- *
  * `place-spirit` and `adversary-play` carry one slot's **play**
  * ({@link PlayEvent}, RISE-0MVSRUDCV0061WH0): one card, or several hand cards
  * laid together into the same slot, applied in one transition as the turn's
@@ -1017,7 +1016,6 @@ export type RisingEvent =
   | ({ readonly type: 'adversary-play' } & PlayEvent<AdversaryPlacement>)
   | { readonly type: 'adversary-discard'; readonly adversaryId: string }
   | { readonly type: 'end-turn' }
-  | { readonly type: 'resolve-board' }
   | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
   | { readonly type: 'shift-timeline' }
   | { readonly type: 'end-game' };
@@ -1088,21 +1086,6 @@ export function isBoardFull(board: readonly BoardSlot[]): boolean {
 }
 
 /**
- * Whether **one side** holds a card in all five shared-board slots.
- *
- * The pure per-side fullness predicate behind the side-full end-of-round
- * trigger (RISE-0MVCG55LR0095AJJ, AC1): when a placement fills the
- * placement side's last slot while the other side still has a free slot, the
- * round stops normal draw-or-play and enters the placement-only `grace`
- * phase. A side is full independently of the other side's occupancy. A stack
- * counts as **one occupant** regardless of depth, so five occupied slots — not
- * five cards — fill a side (RISE-0MVSRU8Y3001CZGD, parent AC4).
- */
-export function isSideFull(board: readonly BoardSlot[], side: 'player' | 'adversary'): boolean {
-  return board.every((_slot, index) => stackDepth(board, index, side) > 0);
-}
-
-/**
  * Whether a value is a non-negative whole-number of victory points.
  */
 function isVpAmount(value: unknown): value is number {
@@ -1119,40 +1102,24 @@ function isVpAmount(value: unknown): value is number {
  * Turn flow: `idle` → `draw` (card into hand) or `place` (card onto the board,
  * player or adversary). A side takes one action per turn; `end-turn` settles
  * the phase back to `idle`. A side may also **discard** one hand card at any
- * time (`idle`, `place` or the `grace` turn) via `discard-spirit` /
- * `adversary-discard` (RISE-0MVLJDX0J0070QXV): the turn becomes
- * draw-or-play-or-discard, the card moves to that side's face-up discard pile
- * (never reshuffled, never counted as deck exhaustion) and the phase becomes
- * `discard` until `end-turn` settles it — or `board-resolution` when the
- * discard was the single grace-turn action. When the last slot fills, the
- * state enters `board-resolution`; `resolve-board` settles the round back to
- * `idle`. `end-game` transitions to the terminal `game-over` phase.
- *
- * Side-full end-of-round trigger (RISE-0MVCG55LR0095AJJ): when a placement
- * fills all five slots of one side while the other side still has a free
- * slot, the state enters the placement-only `grace` phase — the opponent
- * takes one final placement, then the round resolves. A placement that fills
- * both sides keeps the existing `board-resolution` path with no grace turn;
- * when the opponent has nothing to place (empty hand) the round resolves
- * immediately with no grace action.
+ * time (`idle` or `place`) via `discard-spirit` / `adversary-discard`
+ * (RISE-0MVLJDX0J0070QXV): the turn becomes draw-or-play-or-discard, the card
+ * moves to that side's face-up discard pile (never reshuffled, never counted
+ * as deck exhaustion) and the phase becomes `discard` until `end-turn` settles
+ * it. `end-game` transitions to the terminal `game-over` phase.
  *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
  * VP, `lastFaceOff`) into the state, and `shift-timeline` slides the
  * timeline one slot towards the present after a slot-0 resolution cleared
- * both slot-0 cards. Both events are legal in every non-terminal phase — the
- * cadence is never coupled to the `grace`/`board-resolution` round structure,
- * which the `progressiveFaceOff` turn controller bypasses — and leave the
- * phase unchanged, so the caller continues with the other side.
+ * both slot-0 cards. Both events are legal in every non-terminal phase and
+ * leave the phase unchanged, so the caller continues with the other side.
  */
 export function transition(state: RisingState, event: RisingEvent): TransitionResult {
   switch (event.type) {
     case 'draw': {
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
-      }
-      if (state.phase === 'grace') {
-        return reject(state, 'The grace turn is placement-only: drawing is not allowed during it.');
       }
       if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot draw while in phase "${state.phase}".`);
@@ -1180,7 +1147,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
+      if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot place while in phase "${state.phase}".`);
       }
       const entries = playPlacements<SpiritPlacement>(event);
@@ -1233,27 +1200,9 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           ? { ...slot, player: [...stackMembers(state.board, index, 'player'), ...play] }
           : slot,
       );
-      const playerSideFull = isSideFull(board, 'player');
-      const adversarySideFull = isSideFull(board, 'adversary');
-      let phase: RisingPhase;
-      if (state.phase === 'grace') {
-        // The grace turn's single final placement always ends the round.
-        phase = 'board-resolution';
-      } else if (playerSideFull && adversarySideFull) {
-        // A placement that fills both sides runs the existing end-of-board
-        // resolution directly — no grace turn.
-        phase = 'board-resolution';
-      } else if (playerSideFull) {
-        // The player filled its own side first: the adversary takes one
-        // final placement — unless it has nothing to place, in which case
-        // the round resolves immediately with no grace action.
-        phase = state.adversaryHand.length === 0 ? 'board-resolution' : 'grace';
-      } else {
-        phase = 'place';
-      }
       const next: RisingState = {
         ...state,
-        phase,
+        phase: 'place',
         board,
         // The whole play leaves the hand in **one** transition: the play is
         // the turn's single action.
@@ -1267,7 +1216,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
+      if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
       if (!state.hand.includes(event.spiritId)) {
@@ -1275,8 +1224,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       return accept({
         ...state,
-        // The grace turn's single final action always ends the round.
-        phase: state.phase === 'grace' ? 'board-resolution' : 'discard',
+        phase: 'discard',
         hand: state.hand.filter((id) => id !== event.spiritId),
         playerDiscard: [...state.playerDiscard, event.spiritId],
       });
@@ -1286,7 +1234,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place' && state.phase !== 'grace') {
+      if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
       if (!state.adversaryHand.includes(event.adversaryId)) {
@@ -1294,8 +1242,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       return accept({
         ...state,
-        // The grace turn's single final action always ends the round.
-        phase: state.phase === 'grace' ? 'board-resolution' : 'discard',
+        phase: 'discard',
         adversaryHand: state.adversaryHand.filter((id) => id !== event.adversaryId),
         adversaryDiscard: [...state.adversaryDiscard, event.adversaryId],
       });
@@ -1305,10 +1252,11 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase === 'board-resolution') {
-        return reject(state, `Cannot place while in phase "${state.phase}".`);
-      }
-      if (state.phase !== 'idle' && state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'grace') {
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'draw' &&
+        state.phase !== 'place'
+      ) {
         return reject(state, `Cannot play an adversary while in phase "${state.phase}".`);
       }
       const entries = playPlacements<AdversaryPlacement>(event);
@@ -1366,27 +1314,9 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           ? { ...slot, adversary: [...stackMembers(state.board, index, 'adversary'), ...play] }
           : slot,
       );
-      const playerSideFull = isSideFull(board, 'player');
-      const adversarySideFull = isSideFull(board, 'adversary');
-      let phase: RisingPhase;
-      if (state.phase === 'grace') {
-        // The grace turn's single final placement always ends the round.
-        phase = 'board-resolution';
-      } else if (playerSideFull && adversarySideFull) {
-        // A placement that fills both sides runs the existing end-of-board
-        // resolution directly — no grace turn.
-        phase = 'board-resolution';
-      } else if (adversarySideFull) {
-        // The adversary filled its own side first: the player takes one
-        // final placement — unless it has nothing to place, in which case
-        // the round resolves immediately with no grace action.
-        phase = state.hand.length === 0 ? 'board-resolution' : 'grace';
-      } else {
-        phase = 'place';
-      }
       const next: RisingState = {
         ...state,
-        phase,
+        phase: 'place',
         board,
         // The whole play leaves the hand and lands in one transition: the
         // play is the turn's single action (one `turn` increment, as before).
@@ -1400,13 +1330,6 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
     case 'end-turn': {
       if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
         return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
-      }
-      return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
-    }
-
-    case 'resolve-board': {
-      if (state.phase !== 'board-resolution') {
-        return reject(state, `Cannot resolve the board while in phase "${state.phase}".`);
       }
       return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
     }
@@ -1648,11 +1571,8 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'game-over') {
         return reject(state, 'The game is already over.');
       }
-      if (state.phase !== 'board-resolution') {
-        // The confirmed loop ends the match after a board resolves (clock
-        // reaches 1916 or a deck runs out — F7 wires that evaluation in).
-        return reject(state, `The game can only end when the board resolves (phase "${state.phase}").`);
-      }
+      // The end condition is evaluated by the live caller (the last-slot
+      // condition); the state machine only records the terminal phase.
       return accept({ ...state, phase: 'game-over', gameOver: true });
     }
 
@@ -1775,6 +1695,12 @@ type RisingStatePayload = Omit<RisingState, 'playerDiscard' | 'adversaryDiscard'
  * The two discard piles are additive v4 fields: they must be string arrays
  * when present, and may be absent in a payload written before the discard
  * action landed. {@link isRisingState} additionally requires them.
+ *
+ * The retired `clock` field (v5, RISE-0MVRZKAKN002SFWM) is rejected like the
+ * other retired fields: a payload that claims the current schema but still
+ * carries it must not load silently. A **v4** payload carrying `clock` is
+ * migrated first — `risingStateSerializer.migrate` in
+ * `src/TheRisingSaveLoad` drops the field — so it never reaches this guard.
  */
 function isRisingStatePayload(value: unknown): value is RisingStatePayload {
   if (typeof value !== 'object' || value === null) {
@@ -1794,7 +1720,8 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
     'insightTarget' in state ||
     'difficulty' in state ||
     'activeSpiritId' in state ||
-    'activeTestimonyIndex' in state
+    'activeTestimonyIndex' in state ||
+    'clock' in state
   ) {
     return false;
   }
@@ -1802,7 +1729,6 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
     state.version === RISING_STATE_VERSION &&
     isRisingPhase(state.phase) &&
     typeof state.seed === 'number' &&
-    typeof state.clock === 'number' &&
     typeof state.turn === 'number' &&
     isStringArray(state.drawDeck) &&
     isStringArray(state.hand) &&
@@ -1828,8 +1754,9 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
  *
  * The retired v3 fields are a structural break: any payload carrying the v2
  * Spirit Row market, the v3 per-side timelines, the removed Memory/Insight/
- * conversation fields, or the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
- * must not load silently (AC2/AC4).
+ * conversation fields, the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
+ * or the retired death-date `clock` (v5, RISE-0MVRZKAKN002SFWM) must not load
+ * silently (AC2/AC4).
  *
  * Both discard piles are required here: an additive v4 payload written before
  * the discard action omits them and is normalised by
@@ -1854,6 +1781,11 @@ export function serializeRisingState(state: RisingState): string {
  * A v4 payload written before the discard piles were introduced (the additive
  * extension above) omits them; it loads with empty-array defaults and then
  * round-trips unchanged. Any other structural mismatch is rejected.
+ *
+ * This is the **current-schema** parser: a v4 payload (which carries
+ * `clock`) is migrated by `risingStateSerializer.migrate` in
+ * `src/TheRisingSaveLoad` before it arrives here, so `clock` never reaches
+ * this function from the save layer.
  *
  * @throws {Error} When the payload is not valid JSON or fails the structural
  *   {@link isRisingState} shape guard.

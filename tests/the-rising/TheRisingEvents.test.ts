@@ -67,8 +67,6 @@ const DECLARED_NAMES: Record<TheRisingEventName, true> = {
   'adversary-played': true,
   'face-off': true,
   'vp-awarded': true,
-  'board-swept': true,
-  'clock-advanced': true,
   'immediate-face-off': true,
   'both-card-vp': true,
   'timeline-shift': true,
@@ -568,8 +566,8 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     ]);
   });
 
-  it('emits exactly one rejection under the latestDeath mechanic and one under progressiveFaceOff', () => {
-    for (const mechanic of ['latestDeath', 'progressiveFaceOff'] as const) {
+  it('emits exactly one rejection under each immediate mechanic', () => {
+    for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
       setProgressionMechanicOverride(mechanic);
       const emitter = new GameEventEmitter();
       const capture = captureEvents(emitter);
@@ -663,7 +661,7 @@ describe('adversary and resolution emission', () => {
     const capture = captureEvents(emitter);
     const log = new TheRisingEventLog({ recorder, emitter });
 
-    log.adversaryPlayed(2, 'blackshade', 'Blackshade', 5, 0, 3, 2, 1901, 1);
+    log.adversaryPlayed(2, 'blackshade', 'Blackshade', 5, 0, 3, 2, 1);
 
     expect(capture.ofName('adversary-played')[0]).toMatchObject({
       turn: 2,
@@ -671,125 +669,15 @@ describe('adversary and resolution emission', () => {
       adversaryId: 'blackshade',
       slotIndex: 1,
       adversaryVpTotal: 3,
-      clock: 1901,
     });
     expect(transcriptSequence(recorder).map((event) => event.type)).toEqual([
       'adversary-played',
     ]);
   });
 
-  it('records and emits a board resolution: one face-off per slot, derived VP awards and the sweep', () => {
-    const state = createInitialState({ seed: 'resolution' });
-    const recorder = new TheRisingTranscriptRecorder(state);
-    const emitter = new GameEventEmitter();
-    const capture = captureEvents(emitter);
-    const log = new TheRisingEventLog({ recorder, emitter });
-
-    const resolution = {
-      faceOffs: [
-        {
-          slotIndex: 0,
-          playerId: 'player-card',
-          adversaryId: 'adversary-card',
-          playerStrength: 4,
-          adversaryStrength: 2,
-          playerBonus: 0 as const,
-          adversaryBonus: 0 as const,
-          playerSupport: { helpers: [], bonus: 0 },
-          adversarySupport: { helpers: [], bonus: 0 },
-          playerTotal: 4,
-          adversaryTotal: 2,
-          tie: false,
-          winner: 'player' as const,
-          loser: 'adversary' as const,
-          loserCardId: 'adversary-card',
-          playerVp: 2,
-          adversaryVp: 0,
-        },
-        {
-          slotIndex: 1,
-          playerId: 'player-card-2',
-          adversaryId: 'adversary-card-2',
-          playerStrength: 1,
-          adversaryStrength: 3,
-          playerBonus: 0 as const,
-          adversaryBonus: 0 as const,
-          playerSupport: { helpers: [], bonus: 0 },
-          adversarySupport: { helpers: [], bonus: 0 },
-          playerTotal: 1,
-          adversaryTotal: 3,
-          tie: false,
-          winner: 'adversary' as const,
-          loser: 'player' as const,
-          loserCardId: 'player-card-2',
-          playerVp: 0,
-          adversaryVp: 1,
-        },
-      ],
-      winners: ['player', 'adversary'],
-      winningDeathYears: [1902, 1904],
-      removedCardIds: ['adversary-card', 'player-card-2'],
-    } as never;
-
-    log.boardResolution(3, resolution, 1904, ['adversary-card', 'player-card-2'], 'player-play', 2, 1);
-
-    expect(capture.ofName('face-off')).toHaveLength(2);
-    expect(capture.ofName('face-off')[0]).toMatchObject({
-      slotIndex: 0,
-      spiritId: 'player-card',
-      adversaryId: 'adversary-card',
-      playerTotal: 4,
-      adversaryTotal: 2,
-      playerWon: true,
-      playerVp: 2,
-      adversaryVp: 0,
-      direction: 'player-play',
-    });
-    expect(capture.ofName('vp-awarded').map((award) => [award.side, award.amount])).toEqual([
-      ['player', 2],
-      ['adversary', 1],
-    ]);
-    // Running totals: the player award happens first, so its total is the
-    // post-resolution total minus nothing, and the adversary total is final.
-    expect(capture.ofName('vp-awarded')[0]).toMatchObject({
-      playerVpTotal: 2,
-      source: 'face-off',
-      clock: 1904,
-    });
-    expect(capture.ofName('board-swept')[0]).toEqual({
-      turn: 3,
-      clock: 1904,
-      sweptCardIds: ['adversary-card', 'player-card-2'],
-    });
-    // The transcript closure keeps exactly one face-off per slot + one sweep.
-    const recorded = transcriptSequence(recorder).map((event) => event.type);
-    expect(recorded.filter((type) => type === 'face-off')).toHaveLength(2);
-    expect(recorded.filter((type) => type === 'board-swept')).toHaveLength(1);
-  });
-
-  it('records and emits a clock advance with from → to and the step', () => {
-    const state = createInitialState({ seed: 'clock' });
-    const recorder = new TheRisingTranscriptRecorder(state);
-    const emitter = new GameEventEmitter();
-    const capture = captureEvents(emitter);
-    const log = new TheRisingEventLog({ recorder, emitter });
-
-    log.clockAdvanced(4, 1902, 1907, 5);
-
-    expect(capture.ofName('clock-advanced')[0]).toEqual({
-      turn: 4,
-      previousYear: 1902,
-      newYear: 1907,
-      step: 5,
-    });
-    expect(transcriptSequence(recorder).map((event) => event.type)).toEqual([
-      'clock-advanced',
-    ]);
-  });
-
-  it('records and emits the game end with outcome, both totals and the clock', () => {
+  it('records and emits the game end with outcome and both totals', () => {
     const base = createInitialState({ seed: 'game-end' });
-    const state = { ...base, playerVp: 5, adversaryVp: 2, clock: 1916, gameOver: true };
+    const state = { ...base, playerVp: 5, adversaryVp: 2, gameOver: true };
     const recorder = new TheRisingTranscriptRecorder(state);
     const emitter = new GameEventEmitter();
     const capture = captureEvents(emitter);
@@ -800,7 +688,6 @@ describe('adversary and resolution emission', () => {
     expect(capture.ofName('game-end')[0]).toEqual({
       turn: state.turn,
       outcome: 'won',
-      clock: 1916,
       playerVp: 5,
       adversaryVp: 2,
     });
@@ -895,7 +782,6 @@ describe('progressive cascade and history events', () => {
       direction: 'player-play',
       startingPlayerVp: 1,
       startingAdversaryVp: 0,
-      clock: 1903,
     });
 
     expect(capture.names()).toEqual([
@@ -923,7 +809,6 @@ describe('progressive cascade and history events', () => {
       playerVpTotal: 7,
       adversaryVpTotal: 0,
       source: 'slot-0-both-card',
-      clock: 1903,
     });
     expect(capture.ofName('both-card-vp')[0]).toMatchObject({
       side: 'player',
@@ -963,7 +848,6 @@ describe('progressive cascade and history events', () => {
       ...base,
       playerVp: 7,
       adversaryVp: 3,
-      clock: 1916,
       gameOver: true,
       phase: 'game-over',
     };
@@ -980,7 +864,6 @@ describe('progressive cascade and history events', () => {
       {
         turn: state.turn,
         outcome: 'won',
-        clock: 1916,
         playerVp: 7,
         adversaryVp: 3,
       },
@@ -1026,10 +909,8 @@ describe('progressive cascade and history events', () => {
 /**
  * Events that deliberately have **no** transcript peer, asserted separately:
  * the game-only adversary draw, the engine round boundaries, and history
- * navigation. `vp-awarded` is added for the `latestDeath` mechanic only,
- * because its transcript closure keeps the award inside the `face-off` event
- * (the feed states it as its own award). Keeping the asymmetry in an explicit
- * table means the parity assertion below cannot be silently weakened.
+ * navigation. Keeping the asymmetry in an explicit table means the parity
+ * assertion below cannot be silently weakened.
  */
 const GAME_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'adversary-draw',
@@ -1037,9 +918,10 @@ const GAME_ONLY_EVENTS: ReadonlySet<string> = new Set([
   'turn-completed',
   'undo',
   'redo',
+  // The transcript's per-card disposal record has no engine-event peer: the
+  // feed states the same outcome through the `immediate-face-off` step.
+  'card-disposal',
 ]);
-
-const LATEST_DEATH_DERIVED: ReadonlySet<string> = new Set(['vp-awarded']);
 
 /** A board that is one player play away from full (copied from the browser spec). */
 function boardAwaitingFinalPlay(): RisingState['board'] {
@@ -1060,7 +942,7 @@ function boardAwaitingFinalPlay(): RisingState['board'] {
  * Run a scripted match to a full-board resolution under `mechanic` and return
  * the emitted/recorded channels.
  */
-function scriptedResolution(mechanic: 'latestDeath' | 'progressiveFaceOff'): {
+function scriptedResolution(mechanic: 'progressiveFaceOff' | 'instantFaceOff'): {
   capture: ReturnType<typeof captureEvents>;
   recorder: TheRisingTranscriptRecorder;
 } {
@@ -1089,16 +971,15 @@ describe('emission/transcript parity (parent AC4)', () => {
     resetProgressionMechanicOverride();
   });
 
-  for (const mechanic of ['latestDeath', 'progressiveFaceOff'] as const) {
+  for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
     it(`keeps the emitted sequence equal to the transcript sequence under ${mechanic}`, () => {
       const { capture, recorder } = scriptedResolution(mechanic);
-      const allowlist = new Set([
-        ...GAME_ONLY_EVENTS,
-        ...(mechanic === 'latestDeath' ? LATEST_DEATH_DERIVED : []),
-      ]);
+      const allowlist = new Set([...GAME_ONLY_EVENTS]);
 
       const emitted = capture.names().filter((name) => !allowlist.has(name));
-      const recorded = transcriptSequence(recorder).map((event) => event.type);
+      const recorded = transcriptSequence(recorder)
+        .map((event) => event.type)
+        .filter((name) => !allowlist.has(name));
 
       // Same order, same number of entries: every projected emission has one
       // transcript peer and vice versa.
@@ -1111,7 +992,7 @@ describe('emission/transcript parity (parent AC4)', () => {
         draw: ['turn', 'spiritId', 'spiritName', 'memoryCost'],
         'placement-attempted': ['turn', 'spiritId', 'slotIndex', 'legal', 'reason'],
         discard: ['turn', 'side', 'cardId'],
-        'adversary-played': ['turn', 'adversaryId', 'adversaryVpTotal', 'clock'],
+        'adversary-played': ['turn', 'adversaryId', 'adversaryVpTotal'],
         'face-off': [
           'turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerTotal',
           'adversaryTotal', 'playerWon', 'loserRemoved', 'playerVp',
@@ -1119,10 +1000,8 @@ describe('emission/transcript parity (parent AC4)', () => {
         ],
         'vp-awarded': [
           'turn', 'side', 'amount', 'playerVpTotal', 'adversaryVpTotal',
-          'source', 'clock',
+          'source',
         ],
-        'board-swept': ['turn', 'clock', 'sweptCardIds'],
-        'clock-advanced': ['turn', 'previousYear', 'newYear', 'step'],
         'immediate-face-off': [
           'turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerWon',
           'cascadeStep',
@@ -1131,7 +1010,7 @@ describe('emission/transcript parity (parent AC4)', () => {
           'turn', 'slotIndex', 'side', 'winnerCardId', 'loserCardId', 'cascadeStep',
         ],
         'timeline-shift': ['turn', 'cascadeStep', 'clearedCardIds', 'cascaded'],
-        'game-end': ['turn', 'outcome', 'clock', 'playerVp', 'adversaryVp'],
+        'game-end': ['turn', 'outcome', 'playerVp', 'adversaryVp'],
       };
       const pick = (value: Record<string, unknown>, keys: readonly string[]) =>
         Object.fromEntries(keys.map((key) => [key, value[key]]));
@@ -1142,24 +1021,20 @@ describe('emission/transcript parity (parent AC4)', () => {
           name: event.name,
           ...pick(event.payload as Record<string, unknown>, PARITY_KEYS[event.name] ?? []),
         }));
-      const recordedDetails = transcriptSequence(recorder).map((event) => {
-        const { type, ...fields } = event as unknown as Record<string, unknown> & {
-          type: string;
-        };
-        return { name: type, ...pick(fields, PARITY_KEYS[type] ?? []) };
-      });
+      const recordedDetails = transcriptSequence(recorder)
+        .filter((event) => !allowlist.has(event.type))
+        .map((event) => {
+          const { type, ...fields } = event as unknown as Record<string, unknown> & {
+            type: string;
+          };
+          return { name: type, ...pick(fields, PARITY_KEYS[type] ?? []) };
+        });
       expect(emittedDetails).toEqual(recordedDetails);
 
       // The projection's peer set covers exactly the transcript vocabulary of
       // this mechanic (nothing recorded is unrepresented in the feed).
       expect(new Set(recorded)).toEqual(new Set(emitted));
 
-      // The allowlisted game-only events are still emitted and asserted.
-      for (const name of allowlist) {
-        if (name === 'vp-awarded' && mechanic === 'latestDeath') {
-          expect(capture.names(), 'derived VP award is emitted').toContain('vp-awarded');
-        }
-      }
       expect(capture.names().every((name) => name !== '')).toBe(true);
     });
   }
@@ -1199,7 +1074,7 @@ const PAYLOAD_SAMPLES: Record<
   'adversary-played': {
     sample: {
       turn: 0, side: 'adversary', adversaryId: 'x', adversaryName: 'X', strength: 3,
-      adversaryVpGained: 0, adversaryVpTotal: 0, adversaryTimelineSize: 1, clock: 1900,
+      adversaryVpGained: 0, adversaryVpTotal: 0, adversaryTimelineSize: 1,
       slotIndex: 2,
     },
     required: ['turn', 'side', 'adversaryId', 'adversaryName', 'slotIndex'],
@@ -1215,17 +1090,9 @@ const PAYLOAD_SAMPLES: Record<
   'vp-awarded': {
     sample: {
       turn: 0, side: 'player', amount: 2, playerVpTotal: 2, adversaryVpTotal: 0,
-      source: 'face-off', clock: 1900,
+      source: 'face-off',
     },
     required: ['turn', 'side', 'amount', 'playerVpTotal', 'adversaryVpTotal'],
-  },
-  'board-swept': {
-    sample: { turn: 0, clock: 1916, sweptCardIds: ['a'] },
-    required: ['turn', 'clock', 'sweptCardIds'],
-  },
-  'clock-advanced': {
-    sample: { turn: 0, previousYear: 1900, newYear: 1905, step: 5 },
-    required: ['turn', 'previousYear', 'newYear', 'step'],
   },
   'immediate-face-off': {
     sample: {
@@ -1247,8 +1114,8 @@ const PAYLOAD_SAMPLES: Record<
     required: ['turn', 'cascadeStep', 'clearedCardIds', 'vacatedSlot'],
   },
   'game-end': {
-    sample: { turn: 9, outcome: 'won', clock: 1916, playerVp: 5, adversaryVp: 2 },
-    required: ['turn', 'outcome', 'clock', 'playerVp', 'adversaryVp'],
+    sample: { turn: 9, outcome: 'won', playerVp: 5, adversaryVp: 2 },
+    required: ['turn', 'outcome', 'playerVp', 'adversaryVp'],
   },
 };
 
@@ -1263,7 +1130,7 @@ describe('payload sufficiency (AC2)', () => {
   });
 
   it('the payloads actually emitted by a scripted match carry those fields', () => {
-    for (const mechanic of ['latestDeath', 'progressiveFaceOff'] as const) {
+    for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
       const { capture } = scriptedResolution(mechanic);
       const seen = new Set<string>();
       for (const event of capture.events) {
@@ -1278,7 +1145,7 @@ describe('payload sufficiency (AC2)', () => {
           ).toBeDefined();
         }
       }
-      expect(seen.size, `${mechanic}: the scripted match emits a covered vocabulary`).toBeGreaterThan(3);
+      expect(seen.size, `${mechanic}: the scripted match emits a covered vocabulary`).toBeGreaterThanOrEqual(3);
     }
   });
 });

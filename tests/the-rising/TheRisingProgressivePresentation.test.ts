@@ -100,7 +100,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       direction: 'player-play',
       startingPlayerVp: 2,
       startingAdversaryVp: 5,
-      clock: state.clock,
     });
 
     expect(eventTypes(recorder.getTranscript().events)).toEqual([
@@ -133,7 +132,7 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
 
     // The award keeps the existing single-source shape — only the source grew.
     expect(Object.keys(award).sort()).toEqual(
-      ['adversaryVpTotal', 'amount', 'clock', 'playerVpTotal', 'side', 'source', 'turn', 'type'],
+      ['adversaryVpTotal', 'amount', 'playerVpTotal', 'side', 'source', 'turn', 'type'],
     );
     expect(award).toMatchObject({
       type: 'vp-awarded',
@@ -142,7 +141,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       source: 'slot-0-both-card',
       playerVpTotal: 6, // 2 starting + 4
       adversaryVpTotal: 5,
-      clock: state.clock,
     });
 
     // The both-card detail names both scored cards and the own-card award.
@@ -201,7 +199,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       direction: 'player-play',
       startingPlayerVp: 0,
       startingAdversaryVp: 0,
-      clock: state.clock,
     });
 
     const faceOff = recorder.getTranscript().events[0] as unknown as Record<string, unknown>;
@@ -222,7 +219,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       direction: 'adversary-play',
       startingPlayerVp: 0,
       startingAdversaryVp: 0,
-      clock: state.clock,
     });
 
     expect(eventTypes(recorder.getTranscript().events)).toEqual([
@@ -263,7 +259,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       direction: 'player-play',
       startingPlayerVp: 0,
       startingAdversaryVp: 0,
-      clock: state.clock,
     });
 
     expect(eventTypes(recorder.getTranscript().events)).toEqual([
@@ -290,8 +285,8 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
     const state = createInitialState({ seed: 'progressive-vp-compat' });
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    recorder.recordVpAwarded(state.turn, 'adversary', 2, 1, 3, 'face-off', state.clock);
-    recorder.recordVpAwarded(state.turn, 'player', 1, 2, 3, 'adversary-play', state.clock);
+    recorder.recordVpAwarded(state.turn, 'adversary', 2, 1, 3, 'face-off');
+    recorder.recordVpAwarded(state.turn, 'player', 1, 2, 3, 'adversary-play');
 
     const events = recorder.getTranscript().events;
     expect(events[0]).toMatchObject({ type: 'vp-awarded', source: 'face-off' });
@@ -302,24 +297,19 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
 // ── AC1: end-state copy and indication labels ──────────────
 
 describe('progressiveFaceOff end-state copy (AC1)', () => {
-  it('words the latestDeath end from the clock, unchanged', () => {
-    const state = { ...createInitialState({ seed: 'copy-latest' }), clock: 1916 };
-    expect(risingEndStateCopy(state, 'latestDeath')).toBe('The Rising reaches 1916.');
-  });
-
   it('words the progressive end from the last-slot occupancy', () => {
     const state = endStateWith('player');
-    expect(risingEndStateCopy(state, 'progressiveFaceOff')).toBe(
+    expect(risingEndStateCopy(state)).toBe(
       'Your timeline holds the last slot — the adversary could neither draw nor play.',
     );
-    expect(risingEndStateCopy(endStateWith('adversary'), 'progressiveFaceOff')).toBe(
+    expect(risingEndStateCopy(endStateWith('adversary'))).toBe(
       'The adversary holds the last slot — you could neither draw nor play.',
     );
   });
 
   it('falls back to neutral copy when neither side holds the last slot', () => {
     const state = createInitialState({ seed: 'copy-neutral' });
-    expect(risingEndStateCopy(state, 'progressiveFaceOff')).toBe(
+    expect(risingEndStateCopy(state)).toBe(
       'The timeline reaches the present.',
     );
   });
@@ -611,19 +601,6 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     ]);
   });
 
-  it('leaves the latestDeath flow untouched (no cascade, no immediate transcription)', () => {
-    setProgressionMechanicOverride('latestDeath');
-    const harness = makeProgressiveHarness(cascadeState());
-    placeAtSlotZero(harness);
-
-    expect(harness.controller.lastImmediateResolution).toBeNull();
-    const types = eventTypes(harness.transcript.getTranscript().events);
-    expect(types).not.toContain('immediate-face-off');
-    expect(types).not.toContain('timeline-shift');
-    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
-    expect(harness.animator.shiftTimelineCards).not.toHaveBeenCalled();
-  });
-
   it('restores the whole cascade as one undo step', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     const before = cascadeState();
@@ -686,8 +663,6 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
-    // The clock stayed bypassed: no advance and no death sweep.
-    expect(harness.current.clock).toBe(stuck.clock);
   });
 });
 
@@ -908,6 +883,5 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
-    expect(harness.current.clock).toBe(stuck.clock);
   });
 });

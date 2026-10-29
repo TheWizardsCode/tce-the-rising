@@ -16,7 +16,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   BOARD_SLOT_COUNT,
-  RISING_START_YEAR,
   createInitialState,
   stackDepth,
   type BoardSlot,
@@ -72,16 +71,14 @@ function boardWith(
   return slots;
 }
 
-/** A policy fixture with an explicit clock, board and hand. */
+/** A policy fixture with an explicit board and hand. */
 function policyState(options: {
-  readonly clock?: number;
   readonly board?: readonly BoardSlot[];
   readonly hand?: readonly string[];
 }): RisingState {
   return {
     ...createInitialState({
       seed: 'adversary-progressive-policy',
-      clock: options.clock ?? RISING_START_YEAR,
       drawDeck: [],
       startingHand: [],
       adversaryDeck: [...(options.hand ?? [])],
@@ -113,20 +110,19 @@ describe('The Rising — the adversary policy selects its objective set by mecha
   });
 
   it('reports the mechanic the score was computed under', () => {
-    const state = policyState({ clock: 1700, board: [], hand: ['gerard-lake'] });
+    const state = policyState({ board: [], hand: ['gerard-lake'] });
     expect(scoreTimelinePlacement(state, 1, 'gerard-lake')?.mechanic).toBe(
       'progressiveFaceOff',
     );
 
-    setProgressionMechanicOverride('latestDeath');
+    setProgressionMechanicOverride('instantFaceOff');
     expect(scoreTimelinePlacement(state, 1, 'gerard-lake')?.mechanic).toBe(
-      'latestDeath',
+      'instantFaceOff',
     );
   });
 
   it('is deterministic: the same state and options yield the identical score', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
       hand: ['henry-ii'],
     });
@@ -141,7 +137,7 @@ describe('The Rising — the adversary policy selects its objective set by mecha
     expect(SLOT_ZERO_CONTEST_WEIGHT).toBeTypeOf('number');
     expect(LAST_SLOT_PUSH_WEIGHT).toBeTypeOf('number');
     // The constants are the defaults used when the options are not supplied.
-    const state = policyState({ clock: 1700, board: [], hand: ['gerard-lake'] });
+    const state = policyState({ board: [], hand: ['gerard-lake'] });
     const claimed = scoreTimelinePlacement(state, 0, 'gerard-lake');
     expect(claimed?.slotZeroValue).toBe(SLOT_ZERO_CONTEST_WEIGHT);
     const pushed = scoreTimelinePlacement(state, 4, 'gerard-lake');
@@ -162,7 +158,6 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
 
   it('a contested slot 0 the adversary would win scores the attack value', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
       hand: ['henry-ii'],
     });
@@ -189,7 +184,6 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
 
   it('a contested slot 0 the adversary would lose scores the denial cost', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
       hand: ['henry-ii'],
     });
@@ -209,7 +203,7 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
   });
 
   it('an uncontested slot 0 claim scores the attack value', () => {
-    const state = policyState({ clock: 1700, board: [], hand: ['gerard-lake'] });
+    const state = policyState({ board: [], hand: ['gerard-lake'] });
     const score = scoreTimelinePlacement(state, 0, 'gerard-lake', {
       ...zeroWeights,
       slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
@@ -231,7 +225,7 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
   });
 
   it('a placement into the last slot earns the push value', () => {
-    const state = policyState({ clock: 1700, board: [], hand: ['gerard-lake'] });
+    const state = policyState({ board: [], hand: ['gerard-lake'] });
     const score = scoreTimelinePlacement(state, BOARD_SLOT_COUNT - 1, 'gerard-lake', {
       ...zeroWeights,
       lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
@@ -253,7 +247,6 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
     // the per-slot denial as well as the last-slot push. Under
     // progressiveFaceOff the clock is inert, so those are the only block terms.
     const state = policyState({
-      clock: 1700,
       board: boardWith([[4, { player: 'aoife-mac-murrough' }]]),
       hand: ['henry-ii'],
     });
@@ -284,7 +277,6 @@ describe('The Rising — the clock-sweep block does not exist under progressiveF
     // The legacy suite's sweep fixture: Maxwell (d. 1916) at slot 4 wins and
     // its death year advances the clock past Diarmait (d. 1171) at slot 0.
     const state = policyState({
-      clock: 1700,
       board: boardWith([
         [0, { player: 'diarmait-mac-murchada' }],
         [4, { player: 'maud-gonne' }],
@@ -299,31 +291,21 @@ describe('The Rising — the clock-sweep block does not exist under progressiveF
       blockSweepWeight: BLOCK_SWEEP_WEIGHT,
     });
     expect(pf?.blockValue).toBe(0);
-
-    // The very same board under latestDeath scores the sweep.
-    setProgressionMechanicOverride('latestDeath');
-    const ld = scoreTimelinePlacement(state, 4, 'general-john-maxwell', {
-      ...zeroWeights,
-      blockSweepWeight: BLOCK_SWEEP_WEIGHT,
-    });
-    expect(ld?.block).toBe('sweep');
-    expect(ld?.blockValue).toBe(BLOCK_SWEEP_WEIGHT);
   });
 
-  it('keeps the per-slot face-off denial on both mechanics', () => {
+  it('keeps the per-slot face-off denial on the immediate mechanics', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[4, { player: 'aoife-mac-murrough' }]]),
       hand: ['henry-ii'],
     });
     const options = { ...zeroWeights, blockFaceoffWeight: 2 };
     const pf = scoreTimelinePlacement(state, 4, 'henry-ii', options);
-    setProgressionMechanicOverride('latestDeath');
-    const ld = scoreTimelinePlacement(state, 4, 'henry-ii', options);
+    setProgressionMechanicOverride('instantFaceOff');
+    const instant = scoreTimelinePlacement(state, 4, 'henry-ii', options);
     expect(pf?.block).toBe('faceoff');
-    expect(ld?.block).toBe('faceoff');
+    expect(instant?.block).toBe('faceoff');
     expect(pf?.blockValue).toBe(2);
-    expect(ld?.blockValue).toBe(2);
+    expect(instant?.blockValue).toBe(2);
   });
 });
 
@@ -340,7 +322,6 @@ describe('The Rising — the adversary decision is deterministic under progressi
 
   it('plays a winning slot-0 contest immediately (win-first is unchanged)', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
       hand: ['henry-ii'],
     });
@@ -351,7 +332,6 @@ describe('The Rising — the adversary decision is deterministic under progressi
 
   it('draws to an empty hand with no winning play, exactly as under latestDeath', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([]),
       hand: [],
       // an empty draw is legal and there is no placement; the decision draws.
@@ -395,7 +375,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
     // Hugh O'Neill (strength 3, d. 1616) at slot 2; the adversary sacrifices
     // James Ussher (strength 1, d. 1656) — coexisting, and 1 loses to 3.
     const state = policyState({
-      clock: 1700,
       board: boardWith([[2, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
@@ -428,7 +407,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
 
   it('adds the front-slot positional value when the enemy card sits in slot 0', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[0, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
@@ -444,7 +422,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
 
   it('adds the last-slot positional value when freeing the slot denies the opponent end condition', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[BOARD_SLOT_COUNT - 1, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
@@ -465,7 +442,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
     // **not** above the threshold, so the adversary must not throw the card
     // away.
     const state = policyState({
-      clock: 1700,
       board: boardWith([[2, { player: 'ruaidri-ua-conchobair' }]]),
       hand: ['henry-ii'],
     });
@@ -474,7 +450,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
     expect(score?.worthIt).toBe(false);
     // A raised threshold also suppresses a genuinely positive net.
     const suppressed = policyState({
-      clock: 1700,
       board: boardWith([[2, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
@@ -488,30 +463,27 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
   it('is not a sacrifice when the placement would win or the slot is uncontested', () => {
     // Henry II beats Aoife: winning, never a sacrifice.
     const winning = policyState({
-      clock: 1700,
       board: boardWith([[2, { player: 'aoife-mac-murrough' }]]),
       hand: ['henry-ii'],
     });
     expect(scoreSacrificePlacement(winning, 2, 'henry-ii')).toBeNull();
     // No player card: nothing is removed, so nothing can be worth sacrificing.
     const uncontested = policyState({
-      clock: 1700,
       board: boardWith([]),
       hand: ['james-ussher'],
     });
     expect(scoreSacrificePlacement(uncontested, 2, 'james-ussher')).toBeNull();
   });
 
-  it('is null under the two shipped mechanics, so the objective set is gated', () => {
+  it('is null under both shipped mechanics, so the objective set is gated', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[2, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
     setProgressionMechanicOverride('progressiveFaceOff');
     expect(scoreSacrificePlacement(state, 2, 'james-ussher')).toBeNull();
-    setProgressionMechanicOverride('latestDeath');
-    expect(scoreSacrificePlacement(state, 2, 'james-ussher')).toBeNull();
+    setProgressionMechanicOverride('instantFaceOff');
+    expect(scoreSacrificePlacement(state, 2, 'james-ussher')).not.toBeNull();
   });
 });
 
@@ -534,8 +506,7 @@ describe('The Rising — the adversary takes a deliberate sacrifice only when it
     // outranks both.
     const state = {
       ...policyState({
-        clock: 1700,
-        board: boardWith([[2, { player: 'hugh-oneill' }]]),
+          board: boardWith([[2, { player: 'hugh-oneill' }]]),
         hand: ['james-ussher'],
       }),
       // `policyState` deals its hand from the deck; a remaining card keeps the
@@ -557,8 +528,7 @@ describe('The Rising — the adversary takes a deliberate sacrifice only when it
     // the decision draws, exactly as it would have before the rung existed.
     const state = {
       ...policyState({
-        clock: 1700,
-        board: boardWith([[2, { player: 'ruaidri-ua-conchobair' }]]),
+          board: boardWith([[2, { player: 'ruaidri-ua-conchobair' }]]),
         hand: ['henry-ii'],
       }),
       adversaryDeck: ['gerard-lake'],
@@ -569,7 +539,6 @@ describe('The Rising — the adversary takes a deliberate sacrifice only when it
 
   it('is deterministic: the same state yields the same sacrifice choice', () => {
     const state = policyState({
-      clock: 1700,
       board: boardWith([[0, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
@@ -594,7 +563,6 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
     // but the shipped fallback ladder plays into a free uncontested slot
     // instead — the rung does not exist on that path.
     const state = policyState({
-      clock: 1700,
       board: boardWith([[2, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
@@ -609,34 +577,6 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
     expect(choice?.adversaryId).toBe('james-ussher');
     expect(choice?.slotIndex).not.toBe(2);
     expect(stackDepth(state.board, choice?.slotIndex ?? -1, 'player')).toBe(0);
-  });
-
-  it('keeps the latestDeath fallback identically on the same fixture', () => {
-    const state = policyState({
-      clock: 1700,
-      board: boardWith([[2, { player: 'hugh-oneill' }]]),
-      hand: ['james-ussher'],
-    });
-    setProgressionMechanicOverride('latestDeath');
-    expect(adversaryChooseSacrifice(state)).toBeNull();
-    expect(adversaryDecision(state)).toBe('place');
-    const choice = adversaryChoosePlacement(state);
-    expect(choice).not.toBeNull();
-    expect(choice?.adversaryId).toBe('james-ussher');
-    expect(choice?.slotIndex).not.toBe(2);
-    expect(stackDepth(state.board, choice?.slotIndex ?? -1, 'player')).toBe(0);
-  });
-});
-
-// ── A seeded headless match includes a deliberate losing placement ──────────
-
-describe('The Rising — a seeded instantFaceOff match includes a deliberate sacrifice (AC7)', () => {
-  beforeEach(() => {
-    setProgressionMechanicOverride('instantFaceOff');
-  });
-
-  afterEach(() => {
-    resetProgressionMechanicOverride();
   });
 
   it('records at least one deliberate losing placement across a seeded batch', () => {

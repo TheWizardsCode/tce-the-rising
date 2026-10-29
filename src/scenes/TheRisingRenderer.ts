@@ -4,8 +4,8 @@
  *
  * The scene paints:
  *
- *   - the HUD — the Rising clock and both victory-point totals (the retired
- *     Memory/Insight economy is gone, AC4);
+ *   - the HUD — both victory-point totals (the retired Memory/Insight
+ *     economy and the death-date clock are gone, AC4);
  *   - the **shared 5-slot board** — each slot holds at most one player card and
  *     one adversary card, rendered offset above/below the slot centre;
  *   - the player's draw deck as a pile in the bottom-left corner and the
@@ -42,7 +42,6 @@ import type { RisingState } from '../TheRisingState';
 import { BOARD_SLOT_COUNT, HAND_CAP, topOfStack } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
 import { evaluateProgressiveEndCondition } from '../TheRisingRules';
-import { getProgressionMechanic, type ProgressionMechanic } from '../TheRisingProgression';
 import {
   boardSlotCentres,
   type TheRisingLayout,
@@ -224,8 +223,8 @@ interface BoardCardSprite {
 }
 
 /**
- * The painted objects of one unopposed auto-win indication (grace turn,
- * RISE-0MVCQUDRE005G9B6 AC6).
+ * The painted objects of one unopposed auto-win indication
+ * (RISE-0MVCQUDRE005G9B6 AC6).
  *
  * A slot that auto-wins paints a compact `AUTO WIN` badge with its `+N VP`
  * award on the winning side. Reuses the face-off panel constants and depth,
@@ -365,8 +364,6 @@ export class TheRisingRenderer {
 
   /** HUD: the player's victory-point total. */
   public readonly playerVpText: Phaser.GameObjects.Text;
-  /** HUD: the Rising clock year. */
-  public readonly clockText: Phaser.GameObjects.Text;
   /** HUD: the adversary's victory-point total. */
   public readonly adversaryVpText: Phaser.GameObjects.Text;
 
@@ -448,7 +445,6 @@ export class TheRisingRenderer {
     this.eraTitleById = new Map(ROSTER.eras.map((era) => [era.id, era.title]));
 
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
-    this.clockText = this.createHudText(layout.hud.clock, 'rising-clock', 0.5);
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
 
     // The player pile paints the game's green back and a bare-numeral count
@@ -1118,12 +1114,11 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Repaint only the HUD counters (both victory-point totals and the clock)
-   * without rebuilding the card rows.
+   * Repaint only the HUD counters (both victory-point totals) without
+   * rebuilding the card rows.
    */
   refreshHud(): void {
     this.playerVpText.setText(`Player VP ${this.state.playerVp}`);
-    this.clockText.setText(`Rising Clock ${this.state.clock}`);
     this.adversaryVpText.setText(`Adversary VP ${this.state.adversaryVp}`);
   }
 
@@ -1437,16 +1432,14 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Paint a compact `AUTO WIN +N VP` badge on an unopposed slot (grace turn,
-   * RISE-0MVCQUDRE005G9B6 AC6).
+   * Paint a compact `AUTO WIN +N VP` badge on an unopposed slot.
    *
-   * A fill-triggered resolution auto-wins each slot the winning side holds
-   * alone; this paints that win as a side-coloured `AUTO WIN` label with the
-   * winning card's own strength as the `+N VP` badge. The badge is tracked in
-   * the same indications map as the face-off panels, so it clears with
-   * {@link clearFaceOffIndications} when the previewed end-of-round settles
-   * (no lingering sprites). Presentation only — the rules state was settled
-   * by the controller before this runs.
+   * Paints a side-coloured `AUTO WIN` label with the winning card's own
+   * strength as the `+N VP` badge. The badge is tracked in the same
+   * indications map as the face-off panels, so it clears with
+   * {@link clearFaceOffIndications} when the previewed resolution settles (no
+   * lingering sprites). Presentation only — the rules state was settled by the
+   * controller before this runs.
    *
    * @returns the painted view, or `undefined` when the slot centre is missing.
    */
@@ -1721,7 +1714,6 @@ export class TheRisingRenderer {
     this.handView.destroy();
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();
-    this.clockText.destroy();
     this.adversaryVpText.destroy();
   }
 }
@@ -1729,24 +1721,14 @@ export class TheRisingRenderer {
 /**
  * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
  *
- * The two progression mechanics end differently, so the modal's detail line
- * must say which end happened: under `latestDeath` the Rising clock reaches its
- * final year, while under `progressiveFaceOff` a side occupies the last
+ * The surviving mechanics share one end condition: a side occupies the last
  * (rightmost) slot and the opponent can neither draw nor play. The copy is a
- * pure function of the settled state and the mechanic — presentation only, it
- * reads the pure end-condition evaluation rather than recomputing any rule.
+ * pure function of the settled state — presentation only, it reads the pure
+ * end-condition evaluation rather than recomputing any rule.
  *
- * @param state    - the settled (game-over) state.
- * @param mechanic - the progression mechanic to word the copy for (defaults to
- *                   the single resolved runtime flag).
+ * @param state - the settled (game-over) state.
  */
-export function risingEndStateCopy(
-  state: RisingState,
-  mechanic: ProgressionMechanic = getProgressionMechanic(),
-): string {
-  if (mechanic !== 'progressiveFaceOff') {
-    return `The Rising reaches ${state.clock}.`;
-  }
+export function risingEndStateCopy(state: RisingState): string {
   const evaluation = evaluateProgressiveEndCondition(state);
   if (evaluation.occupyingSide === 'player') {
     return 'Your timeline holds the last slot — the adversary could neither draw nor play.';

@@ -1,20 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES } from '../../src/TheRisingContent';
+import { evaluateConfirmedMatchOutcome } from '../../src/TheRisingRules';
 import {
-  resolveBoardFaceOffs,
-} from '../../src/TheRisingRules';
-import {
-  BOARD_SLOT_COUNT,
   HAND_CAP,
-  RISING_FINAL_YEAR,
   STARTING_HAND_SIZE,
   createInitialState,
-  isBoardFull,
-  topOfStack,
-  transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { evaluateConfirmedMatchOutcome, isConfirmedGameOver } from '../../src/TheRisingClock';
 import {
   adversaryDecision,
   adversaryDraw,
@@ -134,7 +126,7 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
     const runMatch = (seed: string) => {
       let state = createInitialState({ seed });
       const actions: string[] = [];
-      while (!isConfirmedGameOver(state.clock, state.drawDeck.length, state.adversaryDeck.length)) {
+      while (!state.gameOver && actions.length < 200) {
         const round: AdversaryRoundResult = playAdversaryRound(state);
         if (!round.result.legal) break;
         actions.push(
@@ -156,65 +148,6 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
 });
 
 describe('The Rising — end-of-board face-offs and adversary win (F8 AC3)', () => {
-  it('fills the adversary side and resolves end-of-board face-offs in the adversary’s favour', () => {
-    const playerIds = ['p0', 'p1', 'p2', 'p3', 'p4'];
-    const adversaryIds = ['a0', 'a1', 'a2', 'a3', 'a4'];
-    let state = createInitialState({
-      seed: 'adversary-board',
-      drawDeck: [],
-      adversaryDeck: [],
-      startingHand: playerIds,
-      adversaryHand: adversaryIds,
-    });
-    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      state = transition(state, {
-        type: 'place-spirit',
-        slotIndex: slot,
-        placement: { spiritId: playerIds[slot], eraId: 'era', year: 1100 + slot },
-      }).state;
-      state = transition(state, {
-        type: 'adversary-play',
-        slotIndex: slot,
-        placement: { adversaryId: adversaryIds[slot], eraId: 'era' },
-      }).state;
-    }
-    expect(state.phase).toBe('board-resolution');
-    expect(isBoardFull(state.board)).toBe(true);
-
-    // Every adversary card (strength 3) beats the player card (strength 1):
-    // the pure end-of-board resolution awards the adversary every slot and
-    // scores the loser's strength, making an adversary match victory reachable.
-    const resolution = resolveBoardFaceOffs({
-      cards: state.board.flatMap((_slot, index) => {
-        const player = topOfStack(state.board, index, 'player');
-        const adversary = topOfStack(state.board, index, 'adversary');
-        if (player === null || adversary === null) {
-          return [];
-        }
-        return [{
-          cardId: player.spiritId,
-          side: 'player' as const,
-          slotIndex: index,
-          stackIndex: 0,
-          strength: 1,
-          deathYear: 1100 + index,
-        }, {
-          cardId: adversary.adversaryId,
-          side: 'adversary' as const,
-          slotIndex: index,
-          stackIndex: 0,
-          strength: 3,
-          deathYear: 1200 + index,
-        }];
-      }),
-    });
-    expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
-    expect(resolution.faceOffs.every((battle) => battle.winner === 'adversary')).toBe(true);
-    // Each won slot scores the loser's strength (1), so the adversary accrues 5.
-    expect(resolution.adversaryVpGained).toBe(BOARD_SLOT_COUNT);
-    expect(evaluateConfirmedMatchOutcome(0, resolution.adversaryVpGained).winner).toBe('adversary');
-  });
-
   it('makes an adversary match victory reachable (most VP wins, tie = player)', () => {
     // Adversary leads 7–2 when the clock expires: the adversary wins.
     const outcome = evaluateConfirmedMatchOutcome(2, 7);
@@ -223,9 +156,6 @@ describe('The Rising — end-of-board face-offs and adversary win (F8 AC3)', () 
 
     // A tie is a player win.
     expect(evaluateConfirmedMatchOutcome(3, 3).winner).toBe('player');
-
-    // The clock expiring at 1916 is a game-over condition.
-    expect(isConfirmedGameOver(RISING_FINAL_YEAR, 5, 5)).toBe(true);
   });
 
   it('never awards own-play VP (the ADVERSARY_TURN_VP_PER_STRENGTH rule is retired)', () => {
@@ -253,7 +183,6 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     expect(round.draw?.drawn).toBe('c-card');
     expect(round.state.adversaryHand).toEqual(['a-card', 'c-card']);
     expect(round.play.adversaryId).toBeNull();
-    expect(round.close).toBeNull();
   });
 
   it('places the strongest hand card when the hand can fill the board', () => {
@@ -268,8 +197,6 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     // The placement never scores on its own; the clock stays put until the
     // board resolves (confirmed loop: no on-play face-off, no band advance).
     expect(round.play.faceOff).toBeNull();
-    expect(round.close).toBeNull();
-    expect(round.state.clock).toBe(state.clock);
   });
 
   it('rejects a round when the adversary has no cards left at all', () => {

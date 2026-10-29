@@ -10,12 +10,8 @@
  *     spent in the confirmed loop);
  *   - `placement-attempted` — a shared-board play was attempted (legal or
  *     illegal, with the rejection reason when illegal);
- *   - `face-off` — one slot of an end-of-board resolution resolved
+ *   - `face-off` — one slot of a face-off resolution resolved
  *     (winner/loser, totals and VP deltas);
- *   - `board-swept` — the death sweep removed every board card dead before
- *     the clock;
- *   - `clock-advanced` — the Rising clock advanced to the latest winning
- *     death date;
  *   - `discard` — a hand card was discarded to its side's face-up discard
  *     pile (the escape hatch when no legal placement exists);
  *   - `adversary-played` — the adversary played its next card under the
@@ -30,9 +26,8 @@
  *   - `card-disposal` — a resolved card left the board for its owner's zone:
  *     the loser to the face-up discard pile, and under `instantFaceOff` the
  *     winner to the **bottom** of its draw deck (RISE-0MVPXOD4E009V20N);
- *   - `game-end` — the session ended (the clock reached 1916, a draw deck ran
- *     out, or — under `progressiveFaceOff` — a side held the last slot while
- *     its opponent could neither draw nor play; most victory points wins).
+ *   - `game-end` — the session ended (a side held the last slot while its
+ *     opponent could neither draw nor play; most victory points wins).
  *
  * The retired resource vocabulary — `counter`, `wrong-play`,
  * `question-chosen` and `insight-awarded`, plus the conversation/Memory/
@@ -55,14 +50,14 @@ import type { BoardSlot, FaceOffDirection, RisingState } from './TheRisingState'
 import { BOARD_SLOT_COUNT, stackDepth } from './TheRisingState';
 import {
   evaluateConfirmedMatchOutcome,
-  evaluateVpOutcome,
-  type BoardFaceOffResolution,
   type CardDisposal,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
-  type RisingRaceOutcome,
   type SupportBonus,
 } from './TheRisingRules';
+
+/** The match outcome recorded in a transcript (`in-progress` while running). */
+export type RisingRaceOutcome = 'in-progress' | 'won' | 'lost' | 'tie';
 
 /** The game-type identifier used for transcripts and save games. */
 export const THERISING_GAME_TYPE = 'the-rising';
@@ -96,8 +91,8 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * the `immediate-face-off`, `both-card-vp` and `timeline-shift` events and two
  * `RisingVpSource` values **additively** — again no bump (`4` stays): the
  * snapshot and result are unchanged, the existing single-source `vp-awarded`
- * shape is untouched, and a `latestDeath` transcript simply never contains the
- * new events.
+ * shape is untouched, and a mechanic without the cascade simply never contains
+ * the new events.
  *
  * The supporting-actors bonus (RISE-0MVPWOZV9002B0OX, parent AC5) adds the
  * per-side support read-out (`playerSupport` / `adversarySupport`) to the
@@ -109,7 +104,7 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * `card-disposal` event **additively** — again no bump (`4` stays): the event
  * union gains one member, the snapshot and result are unchanged, and a
  * transcript recorded under a mechanic that keeps its winner on the board
- * (`latestDeath`, `progressiveFaceOff`) simply never contains the event.
+ * (`progressiveFaceOff`, `instantFaceOff`) simply never contains the event.
  */
 export const THERISING_TRANSCRIPT_VERSION = 4;
 
@@ -117,8 +112,6 @@ export const THERISING_TRANSCRIPT_VERSION = 4;
 export interface RisingTranscriptSnapshot {
   /** The session seed. */
   readonly seed: number;
-  /** The starting clock year. */
-  readonly clock: number;
   /** Per-slot occupancy of the shared 5-slot board, both sides. */
   readonly board: readonly BoardSlot[];
   /** Player spirit ids in hand at session creation. */
@@ -174,25 +167,6 @@ export interface RisingFaceOffEvent {
   readonly direction: 'player-play' | 'adversary-play';
 }
 
-/** The death sweep removed every board card dead before the clock (AC3). */
-export interface RisingBoardSweptEvent {
-  readonly type: 'board-swept';
-  readonly turn: number;
-  /** The clock year the sweep was evaluated against. */
-  readonly clock: number;
-  /** The ids of every card removed by the sweep (both sides). */
-  readonly sweptCardIds: readonly string[];
-}
-
-/** The Rising clock advanced to the latest winning death date. */
-export interface RisingClockAdvancedEvent {
-  readonly type: 'clock-advanced';
-  readonly turn: number;
-  readonly previousYear: number;
-  readonly newYear: number;
-  readonly step: number;
-}
-
 /** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
 export interface RisingDiscardEvent {
   readonly type: 'discard';
@@ -216,7 +190,6 @@ export interface RisingAdversaryPlayedEvent {
   readonly adversaryVpTotal: number;
   /** How many adversary cards sit on the shared board after the play. */
   readonly adversaryTimelineSize: number;
-  readonly clock: number;
 }
 
 /**
@@ -245,7 +218,6 @@ export interface RisingVpAwardedEvent {
   readonly playerVpTotal: number;
   readonly adversaryVpTotal: number;
   readonly source: RisingVpSource;
-  readonly clock: number;
 }
 
 /**
@@ -386,13 +358,12 @@ export interface RisingTimelineShiftEvent {
   readonly cascaded: boolean;
 }
 
-/** The session ended (the clock reached 1916 or a draw deck ran out). */
+/** The session ended (the last-slot end condition held). */
 export interface RisingGameEndEvent {
   readonly type: 'game-end';
   readonly turn: number;
   /** The match outcome: `won`/`lost`/`tie` (a tie is a player win). */
   readonly outcome: RisingRaceOutcome;
-  readonly clock: number;
   /** The player's final victory-point total. */
   readonly playerVp: number;
   /** The adversary's final victory-point total. */
@@ -404,8 +375,6 @@ export type TheRisingTranscriptEvent =
   | RisingDrawEvent
   | RisingPlacementAttemptedEvent
   | RisingFaceOffEvent
-  | RisingBoardSweptEvent
-  | RisingClockAdvancedEvent
   | RisingDiscardEvent
   | RisingAdversaryPlayedEvent
   | RisingVpAwardedEvent
@@ -419,7 +388,6 @@ export type TheRisingTranscriptEvent =
 export interface RisingTranscriptResult {
   /** The match outcome (`won`/`lost`/`tie`, or `in-progress`). */
   readonly outcome: RisingRaceOutcome;
-  readonly clock: number;
   readonly turn: number;
   /** Player cards on the shared board at the end. */
   readonly spiritsPlaced: number;
@@ -439,7 +407,6 @@ export interface TheRisingTranscript
 export function snapshotRisingState(state: RisingState): RisingTranscriptSnapshot {
   return {
     seed: state.seed,
-    clock: state.clock,
     // Copy each side's stack so the snapshot cannot alias the live board's
     // per-side arrays (RISE-0MVSRU8Y3001CZGD).
     board: state.board.map((slot) => ({
@@ -461,18 +428,18 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
  * The recorder owns a mutable transcript object (the base class's protected
  * field) and exposes typed `record*` helpers. Attach a {@link TranscriptStore}
  * with {@link attachAutoSave} to persist the transcript on every key event — a
- * discard, a completed turn (`clock-advanced`) and the finalized game end.
+ * discard and the finalized game end.
  *
- * The game end is resolved through the canonical match rules
- * ({@link evaluateConfirmedMatchOutcome}, gated by {@link evaluateVpOutcome}):
- * {@link recordGameEnd} and {@link buildResult} derive the match `outcome`
- * from the finalized state's victory-point totals and clock, so the transcript
- * can never disagree with the live state.
+ * The game end is resolved through the canonical match rule
+ * ({@link evaluateConfirmedMatchOutcome}): {@link recordGameEnd} and
+ * {@link buildResult} derive the match `outcome` from the finalized state's
+ * victory-point totals and terminal flag, so the transcript can never disagree
+ * with the live state.
  */
 export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisingTranscript> {
   /** Event types that trigger an auto-save (the significant milestones). */
   private static readonly AUTO_SAVE_EVENT_TYPES: ReadonlySet<TheRisingTranscriptEvent['type']> =
-    new Set<TheRisingTranscriptEvent['type']>(['clock-advanced', 'discard']);
+    new Set<TheRisingTranscriptEvent['type']>(['discard']);
 
   private store: TranscriptStore | null = null;
   private storeGameType: string = THERISING_GAME_TYPE;
@@ -533,56 +500,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     }) as RisingDrawEvent;
   }
 
-  /**
-   * Record one whole end-of-board resolution: one `face-off` event per slot and
-   * the `board-swept` death-sweep event (AC3).
-   *
-   * @param turn        - The round the resolution belongs to.
-   * @param resolution  - The pure per-slot face-off resolution.
-   * @param clock       - The clock year after the resolution (the sweep bound).
-   * @param sweptCardIds - The ids the death sweep removed (both sides).
-   * @param direction   - Which play triggered the resolution.
-   */
-  recordBoardResolution(
-    turn: number,
-    resolution: BoardFaceOffResolution,
-    clock: number,
-    sweptCardIds: readonly string[],
-    direction: 'player-play' | 'adversary-play' = 'player-play',
-  ): void {
-    for (const battle of resolution.faceOffs) {
-      this.recordFaceOff(turn, {
-        slotIndex: battle.slotIndex,
-        spiritId: battle.playerId,
-        adversaryId: battle.adversaryId,
-        spiritStrength: battle.playerStrength,
-        placementBonus: battle.playerBonus,
-        playerTotal: battle.playerTotal,
-        adversaryTotal: battle.adversaryTotal,
-        playerWon: battle.winner === 'player',
-        loserRemoved: battle.loser,
-        playerVp: battle.playerVp,
-        adversaryVp: battle.adversaryVp,
-        direction,
-      });
-    }
-    this.recordBoardSwept(turn, clock, sweptCardIds);
-  }
-
-  /** Record the death sweep of every board card dead before the clock. */
-  recordBoardSwept(
-    turn: number,
-    clock: number,
-    sweptCardIds: readonly string[],
-  ): RisingBoardSweptEvent {
-    return this.recordEvent({
-      type: 'board-swept',
-      turn,
-      clock,
-      sweptCardIds: [...sweptCardIds],
-    }) as RisingBoardSweptEvent;
-  }
-
   /** Record a timeline face-off and its outcome. */
   recordFaceOff(
     turn: number,
@@ -627,22 +544,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     return this.recordEvent(event) as RisingPlacementAttemptedEvent;
   }
 
-  /** Record a clock advance. */
-  recordClockAdvanced(
-    turn: number,
-    previousYear: number,
-    newYear: number,
-    step: number,
-  ): RisingClockAdvancedEvent {
-    return this.recordEvent({
-      type: 'clock-advanced',
-      turn,
-      previousYear,
-      newYear,
-      step,
-    }) as RisingClockAdvancedEvent;
-  }
-
   /** Record a discard of one hand card to its side's face-up discard pile. */
   recordDiscard(
     turn: number,
@@ -666,7 +567,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     adversaryVpGained: number,
     adversaryVpTotal: number,
     adversaryTimelineSize: number,
-    clock: number,
   ): RisingAdversaryPlayedEvent {
     return this.recordEvent({
       type: 'adversary-played',
@@ -677,7 +577,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       adversaryVpGained,
       adversaryVpTotal,
       adversaryTimelineSize,
-      clock,
     }) as RisingAdversaryPlayedEvent;
   }
 
@@ -689,7 +588,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     playerVpTotal: number,
     adversaryVpTotal: number,
     source: RisingVpSource,
-    clock: number,
   ): RisingVpAwardedEvent {
     return this.recordEvent({
       type: 'vp-awarded',
@@ -699,17 +597,15 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVpTotal,
       adversaryVpTotal,
       source,
-      clock,
     }) as RisingVpAwardedEvent;
   }
 
-  /** Record the session's end (the clock reached 1916 or a draw deck ran out). */
+  /** Record the session's end. */
   recordGameEnd(state: RisingState): RisingGameEndEvent {
     return this.recordEvent({
       type: 'game-end',
       turn: state.turn,
       outcome: this.matchOutcome(state),
-      clock: state.clock,
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
     }) as RisingGameEndEvent;
@@ -855,9 +751,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       readonly startingPlayerVp: number;
       /** The adversary's VP total before the cascade. */
       readonly startingAdversaryVp: number;
-      /** The Rising clock value stamped onto every award (static under
-       * `progressiveFaceOff` — the clock is bypassed, not advanced). */
-      readonly clock: number;
     },
   ): void {
     let playerVpTotal = options.startingPlayerVp;
@@ -891,7 +784,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
           playerVpTotal,
           adversaryVpTotal,
           step.bothCardVp ? 'slot-0-both-card' : 'immediate-face-off',
-          options.clock,
         );
       }
       this.recordBothCardVp(turn, step, cascadeStep, playerVpTotal, adversaryVpTotal);
@@ -928,7 +820,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     const adversaryCards = occupied('adversary');
     return {
       outcome: this.matchOutcome(state),
-      clock: state.clock,
       turn: state.turn,
       spiritsPlaced: playerCards,
       playerVp: state.playerVp,
@@ -940,18 +831,14 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   /**
    * Resolve the state's match outcome.
    *
-   * A match ends when the clock reaches 1916 **or** a draw deck runs out
-   * (confirmed loop, no re-shuffle). While it is still running the outcome is
-   * `in-progress`; once over, the side with the most victory points wins and a
-   * tie is a player win — derived from the canonical
-   * {@link evaluateConfirmedMatchOutcome} / {@link evaluateVpOutcome} rules so
-   * the transcript can never disagree with the live state.
+   * A match ends when the last-slot end condition holds (`state.gameOver`).
+   * While it is still running the outcome is `in-progress`; once over, the side
+   * with the most victory points wins and a tie is a player win — derived from
+   * the canonical {@link evaluateConfirmedMatchOutcome} rule so the transcript
+   * can never disagree with the live state.
    */
   private matchOutcome(state: RisingState): RisingRaceOutcome {
-    if (!state.gameOver && !evaluateVpOutcome(
-      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
-      state.clock,
-    ).expired) {
+    if (!state.gameOver) {
       return 'in-progress';
     }
     const confirmed = evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp);

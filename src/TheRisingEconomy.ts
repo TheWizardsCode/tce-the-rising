@@ -7,8 +7,7 @@
  * itself lives in the pure state module ({@link ./TheRisingState} `canDraw` /
  * `drawCard` / the `draw` transition); this module keeps the legacy economy
  * entry points as thin free-draw adapters so existing callers (turn
- * controller, clock, tests) keep compiling while the UI rework lands in
- * later children.
+ * controller, tests) keep compiling.
  *
  * The conversation helpers are retained as **retired stubs** for backward
  * compatibility: they never open a conversation and always report "no

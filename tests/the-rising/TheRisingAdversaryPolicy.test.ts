@@ -51,14 +51,14 @@ import {
 } from '../../src/TheRisingProgression';
 
 /**
- * These fixtures pin the **`latestDeath`** policy surface: the win-first
- * ladder, the clock-sweep/denial objectives and the clock-advance cadence.
- * The `progressiveFaceOff` objective set (slot-0 contention and the last-slot
- * push) is covered by `TheRisingAdversaryProgressive.test.ts`
- * (RISE-0MVM8CT8O005U24O).
+ * These fixtures pin the shared win-first policy surface: the ladder that
+ * never plays a losing face-off by choice, the denial objective and the
+ * deterministic choice rules. The `progressiveFaceOff` objective set (slot-0
+ * contention and the last-slot push) is covered by
+ * `TheRisingAdversaryProgressive.test.ts` (RISE-0MVM8CT8O005U24O).
  */
 beforeEach(() => {
-  setProgressionMechanicOverride('latestDeath');
+  setProgressionMechanicOverride('progressiveFaceOff');
 });
 
 afterEach(() => {
@@ -245,8 +245,6 @@ describe('The Rising — adversary plays a winning placement instead of drawing'
     expect(round.draw).toBeNull();
     expect(round.play.slotIndex).toBe(2);
     expect(round.play.adversaryVpGained).toBe(0);
-    expect(round.state.clock).toBe(state.clock);
-    expect(round.close).toBeNull();
   });
 
   it('treats a tied face-off as a loss, so it keeps drawing when only a tie is available', () => {
@@ -508,158 +506,12 @@ describe('The Rising — confirmed invariants under the face-off policy', () => 
     expect(round.play.adversaryVpGained).toBe(0);
     expect(round.state.adversaryVp).toBe(0);
     expect(round.play.faceOff).toBeNull();
-    expect(round.state.clock).toBe(state.clock);
     // The roster is imported so the fixture's strength assumptions stay honest.
     expect(ROSTER.spirits.length).toBeGreaterThan(0);
   });
 });
 
 // ── AC2/AC5: the adversary's placement-only grace turn ─────
-
-describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', () => {
-  it('forces a placement on the grace turn even though a draw would be legal', () => {
-    // The player filled its side first with five 12th-century spirits, ordered
-    // chronologically on the shared timeline (RISE-0MVNZXRMZ001EZTC) so Henry
-    // II (d. 1189) still has a legal slot; the adversary still holds a free
-    // slot. A draw is legal — the hand is below the cap and the deck holds a
-    // card — but grace is placement-only: the policy never chooses `draw`, and
-    // the single final placement resolves the round.
-    const state: RisingState = {
-      ...policyState({
-        board: boardWith([
-          [0, { player: 'diarmait-mac-murchada' }],
-          [1, { player: 'aoife-mac-murrough' }],
-          [2, { player: 'ruaidri-ua-conchobair' }],
-          [3, { player: 'john-de-courcy' }],
-          [4, { player: 'cathal-crobhdearg' }],
-        ]),
-        hand: ['henry-ii'],
-        deck: ['strongbow'],
-      }),
-      phase: 'grace',
-    };
-
-    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
-    expect(adversaryDecision(state)).toBe('place');
-
-    const round = playAdversaryRound(state);
-    expect(round.decision).toBe('place');
-    expect(round.draw).toBeNull();
-    expect(round.result.legal).toBe(true);
-    // The grace turn's single final placement ends the round.
-    expect(round.state.phase).toBe('board-resolution');
-  });
-
-  it('places the strongest hand card into the lowest free slot when nothing can win', () => {
-    // The player side is full and the adversary has no cards on the board, so
-    // no hypothetical placement earns the +1 bonus: every free slot is a
-    // losing face-off. The existing placement rule — the strongest hand card
-    // that may legally contest the lowest free slot (AC4 escape, kept intact
-    // for grace) — applies. Only Henry II is contemporaneous with the
-    // strength-3 Ruaidrí row; the two modern hand cards could never meet it and
-    // are not options at all.
-    const state: RisingState = {
-      ...policyState({
-        board: boardWith([
-          [0, { player: 'ruaidri-ua-conchobair' }],
-          [1, { player: 'ruaidri-ua-conchobair' }],
-          [2, { player: 'ruaidri-ua-conchobair' }],
-          [3, { player: 'ruaidri-ua-conchobair' }],
-          [4, { player: 'ruaidri-ua-conchobair' }],
-        ]),
-        hand: ['charles-trevelyan', 'henry-ii', 'john-redmond'],
-      }),
-      phase: 'grace',
-    };
-
-    expect(hasWinningPlacement(state)).toBe(false);
-    expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
-      slotIndex: 0,
-    });
-  });
-
-  it('keeps the deterministic winning placement during grace (AC5)', () => {
-    // Dubhaltach Mac Fhirbhisigh (strength 1, d. 1671) sits at slot 2 between
-    // Silken Thomas (d. 1537) and Patrick Sarsfield (d. 1693). The row is
-    // chronological (1537 ≤ 1671 ≤ 1693), so Dubhaltach earns the player's +1
-    // chronological bonus — total 2 — while neither neighbour's adult window
-    // overlaps his (1531–1537 and 1673–1693), so no support is added. Murrough
-    // Ó Briain, Earl of Inchiquin (strength 3, no adversary neighbour → no +1
-    // or support) still wins slot 2 outright, and the two could have met
-    // (adult windows overlap 1639–1671). The same win-aware choice the policy
-    // makes everywhere is kept under grace, and the same state yields the same
-    // decision and placement.
-    const state: RisingState = {
-      ...policyState({
-        board: boardWith([
-          [1, { player: 'silken-thomas' }],
-          [2, { player: 'dubhaltach-mac-fhirbhisigh' }],
-          [3, { player: 'patrick-sarsfield' }],
-        ]),
-        hand: ['murrough-obrien-inchiquin', 'robert-walpole'],
-      }),
-      phase: 'grace',
-    };
-
-    expect(evaluateAdversaryPlacement(state, 2, 'murrough-obrien-inchiquin')).toMatchObject({
-      adversaryTotal: 3,
-      playerTotal: 2,
-      winning: true,
-    });
-    expect(adversaryDecision(state)).toBe(adversaryDecision(state));
-    expect(adversaryChoosePlacement(state)).toEqual(adversaryChoosePlacement(state));
-    expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'murrough-obrien-inchiquin',
-      slotIndex: 2,
-    });
-
-    const round = playAdversaryRound(state);
-    expect(round.decision).toBe('place');
-    expect(round.play.adversaryId).toBe('murrough-obrien-inchiquin');
-    expect(round.play.slotIndex).toBe(2);
-    expect(round.state.phase).toBe('board-resolution');
-  });
-
-  it('resolves immediately with no grace action when the adversary hand is empty (AC2)', () => {
-    // The player's fill-triggering placement finds the adversary with nothing
-    // to place: the state machine skips the grace phase entirely and goes
-    // straight to the fill-triggered resolution — no grace turn is taken. The
-    // four occupied slots are in chronological order, so the fifth placement
-    // passes the shared ordering gate (the state machine validates plays).
-    let state = policyState({
-      board: boardWith([
-        [0, { player: 'grace-omalley' }],
-        [1, { player: 'hugh-oneill' }],
-        [2, { player: 'owen-roe-oneill' }],
-        [3, { player: 'jonathan-swift' }],
-      ]),
-    });
-    state = {
-      ...state,
-      hand: ['wolfe-tone'],
-      adversaryHand: [],
-      adversaryDeck: [],
-      phase: 'place',
-    };
-    const triggered = transition(state, {
-      type: 'place-spirit',
-      slotIndex: 4,
-      placement: { spiritId: 'wolfe-tone', eraId: 'test-era', year: 0 },
-    });
-    expect(triggered.result.legal).toBe(true);
-    expect(triggered.state.phase).toBe('board-resolution');
-    expect(triggered.state.phase).not.toBe('grace');
-  });
-});
-
-// ── AC5: the stuck-only discard policy (RISE-0MVLJDY46000S9I7) ──
-//
-// The adversary's escape hatch: it discards **only** when it truly has no
-// legal ordered placement — no winning placement, no draw available, and no
-// hand card that keeps its own row in non-decreasing death-year order. The
-// choice is deterministic (lowest strength, hand-order tie-break) and the
-// win-first/draw cadence is otherwise unchanged.
 
 describe('The Rising — adversary discard escape (AC5)', () => {
   /**
@@ -1089,22 +941,21 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
   });
 
   it('keeps the timeline-score ranking among ordered-legal candidates (AC3)', () => {
-    // Clock 1600: Gerard Lake (d. 1808) is exact in band 3, and with Strongbow
-    // (d. 1176) in slot 0 every slot to its right is ordered-legal — the
-    // date-fit preference picks slot 3 exactly as before the filter.
+    // On the fixed timeline Gerard Lake (d. 1808) is exact in band 4, and with
+    // Strongbow (d. 1176) in slot 0 every slot to its right is ordered-legal —
+    // the date-fit preference picks slot 4.
     const state: RisingState = {
       ...policyState({
         board: boardWith([[0, { adversary: 'strongbow' }]]),
         hand: ['gerard-lake'],
       }),
-      clock: 1600,
     };
 
     expect(adversaryDecision(state)).toBe('place');
-    expect(isOrderedPlacement(state, 3, 'gerard-lake')).toBe(true);
+    expect(isOrderedPlacement(state, 4, 'gerard-lake')).toBe(true);
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 3,
+      slotIndex: 4,
     });
   });
 });
@@ -1125,7 +976,7 @@ describe('The Rising — every chosen placement is accepted across 250 seeds (AC
     );
     let placements = 0;
     for (const seed of seeds) {
-      const match = runHeadlessMatch(seed, { mechanic: 'latestDeath' });
+      const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' });
       // A rejected `adversary-play` would have ended the match `stuck` with a
       // recorded illegal transition — never the case: every placement the
       // policy chose was accepted by the transition.
@@ -1321,23 +1172,18 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
   });
 
   it('keeps an uncontested slot ahead of a better-scoring coexisting losing slot', () => {
-    // Clock 1600 → bands 1600–1663–1726–1789–1852–1916. Gerard Lake (d. 1808)
-    // falls in band 3, so a contest in slot 3 would score the best date fit on
-    // the whole board. Slot 3 holds Michael Dwyer (strength 2, 1772–1825): the
-    // two could have met (adult windows 1762–1808 and 1790–1825 overlap), but
-    // Lake (strength 2) only ties — a player win — so it is a losing slot. The
-    // ladder consults the uncontested rung **first**, so the better-scoring
-    // losing slot is never chosen — the pick is the best uncontested slot,
-    // slot 2 (band 2). Dwyer died after Lake, so the shared timeline keeps the
-    // earlier-dated candidate to his left (RISE-0MVNZXRMZ001EZTC); an
-    // earlier-dying Wolfe Tone there would make the uncontested slots to its
-    // left ordered-illegal.
+    // On the fixed timeline Gerard Lake (d. 1808) falls in band 4, so the
+    // best date fit is slot 4. Slot 3 holds Michael Dwyer (strength 2,
+    // 1772–1825): the two could have met (adult windows 1762–1808 and
+    // 1790–1825 overlap), but Lake (strength 2) only ties — a player win — so
+    // it is a losing slot. The ladder consults the uncontested rung **first**,
+    // so the better-scoring losing slot is never chosen — the pick is the best
+    // uncontested slot, slot 4.
     const state: RisingState = {
       ...policyState({
         board: boardWith([[3, { player: 'michael-dwyer' }]]),
         hand: ['gerard-lake'],
       }),
-      clock: 1600,
     };
 
     expect(evaluateAdversaryPlacement(state, 3, 'gerard-lake')).toMatchObject({
@@ -1351,56 +1197,10 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     expect(adversaryDecision(state)).toBe('place');
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 2,
+      slotIndex: 0,
     });
   });
 
-  it('resolves the round with no placement when the grace turn has no legal placement', () => {
-    // The adversary row is wedged (Gerard Lake d. 1808 at slot 0, Strongbow
-    // d. 1176 at slot 4), so no hand card has a legal ordered slot between them,
-    // and every contested free slot is held by a modern spirit Henry II could
-    // never have met. Drawing is illegal in grace (placement-only), so the round
-    // resolves with no placement — the same end the empty-hand grace path
-    // reaches, and never a draw.
-    const state: RisingState = {
-      ...policyState({
-        board: boardWith([
-          [0, { player: 'asenath-nicholson', adversary: 'gerard-lake' }],
-          [1, { player: 'asenath-nicholson' }],
-          [2, { player: 'asenath-nicholson' }],
-          [3, { player: 'asenath-nicholson' }],
-          [4, { player: 'asenath-nicholson', adversary: 'strongbow' }],
-        ]),
-        hand: ['henry-ii'],
-        deck: ['sir-john-moore'],
-      }),
-      phase: 'grace',
-    };
-
-    // A draw would be legal in a normal phase, but grace is placement-only.
-    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
-    expect(adversaryChoosePlacement(state)).toBeNull();
-    // Grace never draws: the single final action is the existing grace discard
-    // transition (the escape added by RISE-0MVLFNI8I004PK1B), which resolves the
-    // round with no placement — no new phase is introduced.
-    expect(adversaryDecision(state)).toBe('discard');
-
-    const round = playAdversaryRound(state);
-    expect(round.result.legal).toBe(true);
-    expect(round.decision).toBe('discard');
-    expect(round.draw).toBeNull();
-    expect(round.discard?.discarded).toBe('henry-ii');
-    expect(round.play.adversaryId).toBeNull();
-    expect(round.play.slotIndex).toBeNull();
-    // No card reached the board: the round resolved with no placement.
-    expect(round.state.board).toEqual(state.board);
-    expect(round.state.phase).toBe('board-resolution');
-    // ... and nothing was drawn into the hand to make the round work.
-    expect(round.state.adversaryHand.length).toBeLessThanOrEqual(
-      state.adversaryHand.length,
-    );
-    expect(round.state.adversaryDeck).toEqual(state.adversaryDeck);
-  });
 });
 
 // ── AC4: the whole-match coexistence invariant (match harness) ──

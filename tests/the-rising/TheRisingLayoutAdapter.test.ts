@@ -297,8 +297,6 @@ describe('TheRisingLayoutAdapter', () => {
     const wide = { width: 1920, height: 1080 };
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
     expect(layout.viewport).toEqual(wide);
-    // The clock anchor tracks the viewport centre.
-    expect(layout.hud.clock.x).toBeCloseTo(wide.width / 2, 5);
     // The board band tracks the viewport width.
     expect(layout.board.left.x).toBeLessThan(layout.board.right.x);
     // The shipped canonical viewport is exported unchanged for callers.
@@ -336,7 +334,6 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
     // every HUD text item) stay on their original 5% centre line.
     expect(hudBottom).toBeCloseTo(0.07 * VIEWPORT.height, 6);
     expect(layout.hud.playerVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
-    expect(layout.hud.clock.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
     expect(layout.hud.adversaryVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
   });
 

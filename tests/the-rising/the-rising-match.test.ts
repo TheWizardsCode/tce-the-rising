@@ -19,8 +19,7 @@
  * escape was exercised on both sides rather than fudged.
  */
 import { describe, expect, it } from 'vitest';
-import { RISING_FINAL_YEAR, RISING_START_YEAR, stackMembers, transition } from '../../src/TheRisingState';
-import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../../src/TheRisingClock';
+import { stackMembers, transition } from '../../src/TheRisingState';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { FACE_OFF_VP_PER_STRENGTH, mayContestFigures } from '../../src/TheRisingRules';
 import { playAdversaryRound } from '../../src/TheRisingAdversary';
@@ -39,7 +38,6 @@ import {
   runHeadlessMatch,
   runHeadlessSweep,
   seededCardUniverse,
-  summariseCadence,
   sweepSeeds,
   zoneViolations,
   type HarnessFaceOffRecord,
@@ -54,16 +52,16 @@ import {
  * that asserts the clock-driven `latestDeath` figures opts in here. The
  * per-mechanic comparison lives in `TheRisingMechanicCadence.test.ts`.
  */
-const LEGACY_LATEST_DEATH = { mechanic: 'latestDeath' } as const;
+const SWEEP_OPTIONS = { mechanic: 'progressiveFaceOff' } as const;
 
 /** A deterministic batch of seeds for the sweep. */
 const SWEEP_SEEDS = Array.from({ length: 250 }, (_, index) => `rising-sweep-${index}`);
 
 /** Every end reason a clean match may report. */
-const CLEAN_END_REASONS = ['clock-1916', 'deck-exhausted'] as const;
+const CLEAN_END_REASONS = ['last-slot', 'deck-exhausted'] as const;
 
 function runSweep(): HeadlessMatchSummary[] {
-  return SWEEP_SEEDS.map((seed) => runHeadlessMatch(seed, LEGACY_LATEST_DEATH));
+  return SWEEP_SEEDS.map((seed) => runHeadlessMatch(seed, SWEEP_OPTIONS));
 }
 
 describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
@@ -79,36 +77,11 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
     }
   });
 
-  it('accumulates victory points and removes cards through face-offs and the death sweep', () => {
-    const summaries = runSweep();
-    // The sweep must actually exercise multi-board matches, not a single bounce:
-    // every resolution accrues at least one board and removes at least one card.
-    const multiBoard = summaries.filter((summary) => summary.boardsResolved >= 2);
-    expect(multiBoard.length).toBeGreaterThan(0);
-    for (const summary of multiBoard) {
-      expect(summary.cardsRemoved, `seed ${summary.seed} removed no cards`).toBeGreaterThan(0);
-      // VP comes only from resolved boards, so a resolved board leaves a total.
-      const totalVp = summary.playerVp + summary.adversaryVp;
-      expect(totalVp, `seed ${summary.seed} scored no victory points`).toBeGreaterThan(0);
-      expect(summary.playerVp).toBeGreaterThanOrEqual(0);
-      expect(summary.adversaryVp).toBeGreaterThanOrEqual(0);
-    }
-  });
-
   it('is fully deterministic: the same seed yields the same match', () => {
     for (const seed of SWEEP_SEEDS.slice(0, 40)) {
-      expect(runHeadlessMatch(seed, LEGACY_LATEST_DEATH)).toEqual(
-        runHeadlessMatch(seed, LEGACY_LATEST_DEATH),
+      expect(runHeadlessMatch(seed, SWEEP_OPTIONS)).toEqual(
+        runHeadlessMatch(seed, SWEEP_OPTIONS),
       );
-    }
-  });
-
-  it('reaches the 1916 clock end within a broad sweep', () => {
-    const summaries = runSweep();
-    const clockEnds = summaries.filter((summary) => summary.endReason === 'clock-1916');
-    expect(clockEnds.length, 'no match reached the 1916 clock end').toBeGreaterThan(0);
-    for (const summary of clockEnds) {
-      expect(summary.clock).toBeGreaterThanOrEqual(RISING_FINAL_YEAR);
     }
   });
 
@@ -121,308 +94,34 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
     // deck exhaustion, before the clock can reach 1916, without deadlocking.
     const shortDeck = ['diarmait-mac-murchada', 'ruaidri-ua-conchobair', 'aoife-mac-murrough', 'art-macmurrough-kavanagh'];
     const summary = runHeadlessMatch('short-deck', {
-      ...LEGACY_LATEST_DEATH,
+      ...SWEEP_OPTIONS,
       drawDeck: shortDeck,
       startingHand: shortDeck.slice(0, 2),
     });
     expect(summary.illegalTransitions).toEqual([]);
     expect(summary.endReason).toBe('deck-exhausted');
     expect(summary.gameOver).toBe(true);
-    expect(summary.clock).toBeLessThan(RISING_FINAL_YEAR);
-  });
-});
-
-describe('The Rising — confirmed-clock cadence measurement (RISE-0MVJZB2HT00239HH)', () => {
-  it('records the raw cadence inputs behind every resolved board', () => {
-    for (const summary of runSweep()) {
-      // One step per resolved board, never a backwards move, and the steps
-      // account for the whole clock span: this is the evidence base a retune
-      // decision is allowed to cite (AC1/AC4).
-      expect(summary.clockSteps, `seed ${summary.seed} step count`).toHaveLength(
-        summary.boardsResolved,
-      );
-      const totalAdvance = summary.clockSteps.reduce((total, step) => total + step, 0);
-      expect(totalAdvance, `seed ${summary.seed} clock arithmetic`).toBe(
-        summary.clock - RISING_START_YEAR,
-      );
-      for (const step of summary.clockSteps) {
-        expect(step, `seed ${summary.seed} negative clock step`).toBeGreaterThanOrEqual(0);
-        // Every step is capped at the retune's 300-year constant
-        // (RISE-0MVKU0ULC004MH6X, AC1).
-        expect(step, `seed ${summary.seed} uncapped clock step`).toBeLessThanOrEqual(
-          CONFIRMED_CLOCK_MAX_STEP_YEARS,
-        );
-      }
-      // The unclamped latest winning death year is the raw input; a match that
-      // ended at the 1916 cap must have had a winner at or beyond 1916.
-      expect(summary.latestWinningDeathYear).toBeGreaterThanOrEqual(RISING_START_YEAR);
-      if (summary.clock >= RISING_FINAL_YEAR) {
-        expect(
-          summary.latestWinningDeathYear,
-          `seed ${summary.seed} reached the cap without a timeline-overshooting winner`,
-        ).toBeGreaterThanOrEqual(RISING_FINAL_YEAR);
-      }
-      // The stored clock is capped at 1916 (RISE-0MVKU0ULC004MH6X, AC2).
-      expect(summary.clock, `seed ${summary.seed} stored clock`).toBeLessThanOrEqual(RISING_FINAL_YEAR);
-    }
-  });
-
-  it('aggregates boards, end-reason split, overshoot share and clock steps', () => {
-    const fixture = (
-      overrides: Partial<HeadlessMatchSummary> & Pick<HeadlessMatchSummary, 'seed'>,
-    ): HeadlessMatchSummary => ({
-      // The summary carries the settled state so a suite can audit its zones
-      // (RISE-0MVPXOACP002W94Z); a cadence fixture needs only a legal state.
-      finalState: createInitialState({ startingHand: [], adversaryHand: [], drawDeck: [], adversaryDeck: [] }),
-      gameOver: true,
-      mechanic: 'latestDeath',
-      endReason: 'clock-1916',
-      boardsResolved: 1,
-      turns: 10,
-      clock: RISING_FINAL_YEAR,
-      playerVp: 5,
-      adversaryVp: 3,
-      cardsRemoved: 6,
-      immediateFaceOffs: 0,
-      timelineShifts: 0,
-      outcome: { winner: 'player', tie: false, playerVp: 5, adversaryVp: 3 },
-      illegalTransitions: [],
-      maskedStalls: [],
-      adversaryPlacements: [],
-      winnerReentries: [],
-      faceOffs: [],
-      discards: { player: 0, adversary: 0 },
-      latestWinningDeathYear: RISING_FINAL_YEAR,
-      clockSteps: [RISING_FINAL_YEAR - RISING_START_YEAR],
-      ...overrides,
-    });
-
-    const cadence = summariseCadence([
-      fixture({ seed: 'a' }),
-      fixture({
-        seed: 'b',
-        endReason: 'deck-exhausted',
-        clock: 1669,
-        latestWinningDeathYear: 1669,
-        clockSteps: [500],
-      }),
-      fixture({ seed: 'c', boardsResolved: 2, clockSteps: [600, 147] }),
-      fixture({
-        seed: 'd',
-        boardsResolved: 3,
-        clock: 1927,
-        latestWinningDeathYear: 1953,
-        clockSteps: [200, 447, 111],
-      }),
-      fixture({
-        seed: 'e',
-        boardsResolved: 3,
-        endReason: 'deck-exhausted',
-        clock: 1516,
-        latestWinningDeathYear: 1927,
-        clockSteps: [100, 100, 147],
-      }),
-    ]);
-
-    expect(cadence.matches).toBe(5);
-    expect(cadence.mechanic).toBe('latestDeath');
-    expect(cadence.averageBoards).toBe(2);
-    expect(cadence.medianBoards).toBe(2);
-    expect(cadence.endReasons['clock-1916']).toBe(3);
-    expect(cadence.endReasons['deck-exhausted']).toBe(2);
-    expect(cadence.deckExhaustedMatches).toBe(2);
-    // Overshoot is measured on the **stored end clock** (AC3): only the one
-    // fixture whose stored clock is after 1916 counts, even though two fixtures
-    // carry a raw winning death year past the timeline.
-    expect(cadence.overshootMatches).toBe(1);
-    expect(cadence.overshootRate).toBe(0.2);
-    // The raw latest winning death year remains the documented cadence input.
-    expect(cadence.rawOvershootMatches).toBe(2);
-    expect(cadence.rawOvershootRate).toBe(0.4);
-    expect(cadence.averageClockStep).toBe(309.9);
-    expect(cadence.maxClockStep).toBe(747);
-    expect(cadence.p95ClockStep).toBe(747);
-  });
-
-  it('reports zeros for an empty batch instead of NaN', () => {
-    expect(summariseCadence([])).toEqual({
-      matches: 0,
-      mechanic: 'none',
-      averageBoards: 0,
-      medianBoards: 0,
-      endReasons: {
-        'clock-1916': 0,
-        'last-slot': 0,
-        'deck-exhausted': 0,
-        'masked-stall': 0,
-        stuck: 0,
-        'turn-cap': 0,
-      },
-      clockCapMatches: 0,
-      lastSlotMatches: 0,
-      deckExhaustedMatches: 0,
-      averageImmediateFaceOffs: 0,
-      averageTimelineShifts: 0,
-      chronologicalBonus: { faceOffs: 0, bonusFaceOffs: 0, bonusRate: 0, averageBonuses: 0 },
-      overshootMatches: 0,
-      overshootRate: 0,
-      rawOvershootMatches: 0,
-      rawOvershootRate: 0,
-      averageClockStep: 0,
-      maxClockStep: 0,
-      p95ClockStep: 0,
-    });
-  });
-});
-
-describe('The Rising — post-retune cadence targets (RISE-0MVKU0XAY0082QO6, AC2)', () => {
-  it('meets the accepted cadence targets on the committed 250-seed sweep', () => {
-    const summaries = runSweep();
-    const cadence = summariseCadence(summaries);
-    const matches = summaries.length;
-    const singleBoard = summaries.filter((summary) => summary.boardsResolved === 1).length;
-    const playerDiscards = summaries.reduce(
-      (total, summary) => total + summary.discards.player,
-      0,
-    );
-    const adversaryDiscards = summaries.reduce(
-      (total, summary) => total + summary.discards.adversary,
-      0,
-    );
-    // A tie is recorded as a player win by the harness (`ConfirmedMatchOutcome`),
-    // so `playerWins` already includes ties — do not count them twice.
-    const playerWins = summaries.filter((summary) => summary.outcome.winner === 'player').length;
-    const averageEndClock =
-      summaries.reduce((total, summary) => total + summary.clock, 0) / matches;
-    const averageTurns =
-      summaries.reduce((total, summary) => total + summary.turns, 0) / matches;
-
-    // The committed 250-seed batch is `rising-sweep-0` … `rising-sweep-249`.
-    // The producer accepted the post-shared-timeline cadence (RISE-0MVP7W0ZZ000PM3I;
-    // decision record `docs/balance/shared-timeline-cadence-decision.md`) and
-    // `docs/balance/rising-sweep-250/` holds that accepted baseline. The
-    // contested-vs-empty split (RISE-0MVPAAGM3008OJAB) makes legal contemporary
-    // face-offs reachable, which moves the cadence; the post-split measurement
-    // of this same batch is committed at
-    // `docs/balance/rising-sweep-250-contested-slot-gate/` and reviewed in
-    // `docs/balance/rising-sweep-1000-contested-slot-gate/cadence-review.md`,
-    // so the bands below are anchored to that report, not to the superseded
-    // pre-split figures.
-    //
-    // Post-split 250-seed figures (`latestDeath`): 8 single-board matches
-    // (3.2%); median 3 / mean 3.196 boards; 102 clock-cap (40.8%) and 148
-    // deck-exhausted (59.2%) ends; 37.85 / 37.79 discards per side per match;
-    // 72.0% player win rate (ties already counted as player wins); average end
-    // clock 1739.99; average match length 144.18 player turns. The face-off
-    // availability trades single-board matches (fewer matches die on their
-    // first board) for slightly shorter, more contended matches; the bands are
-    // deliberately tight around the measured figures so a real regression — a
-    // collapsed clock-cap share or doubled discards per side — fails rather
-    // than slipping through a vacuous bound. The residual coexistence grind is
-    // tracked in RISE-0MVMX5GFK000AFFQ.
-    expect(singleBoard, 'single-board matches').toBeGreaterThanOrEqual(4);
-    expect(singleBoard, 'single-board matches').toBeLessThanOrEqual(20);
-    expect(cadence.medianBoards, 'median boards').toBeGreaterThanOrEqual(2);
-    expect(cadence.medianBoards, 'median boards').toBeLessThanOrEqual(4);
-    expect(cadence.averageBoards, 'mean boards (lower bound)').toBeGreaterThanOrEqual(3);
-    expect(cadence.averageBoards, 'mean boards (over-correction guard)').toBeLessThanOrEqual(4.3);
-    // The clock-cap vs deck-exhaustion split is the head-line pacing target.
-    expect(cadence.clockCapMatches, 'clock-cap ends').toBeGreaterThanOrEqual(80);
-    expect(cadence.clockCapMatches, 'clock-cap ends').toBeLessThanOrEqual(130);
-    expect(cadence.deckExhaustedMatches, 'deck-exhausted ends').toBeGreaterThanOrEqual(120);
-    expect(cadence.deckExhaustedMatches, 'deck-exhausted ends').toBeLessThanOrEqual(170);
-    // Discards per side per match (the shared-timeline discard-through grind).
-    expect(playerDiscards / matches, 'player discards per match').toBeGreaterThanOrEqual(28);
-    expect(playerDiscards / matches, 'player discards per match').toBeLessThanOrEqual(50);
-    expect(adversaryDiscards / matches, 'adversary discards per match').toBeGreaterThanOrEqual(28);
-    expect(adversaryDiscards / matches, 'adversary discards per match').toBeLessThanOrEqual(50);
-    expect(playerWins / matches, 'player win rate (ties count as wins)').toBeGreaterThanOrEqual(
-      0.6,
-    );
-    expect(playerWins / matches, 'player win rate (ties count as wins)').toBeLessThanOrEqual(0.78);
-    expect(averageEndClock, 'average end clock').toBeGreaterThanOrEqual(1680);
-    expect(averageEndClock, 'average end clock').toBeLessThanOrEqual(1880);
-    expect(averageTurns, 'average match length (player turns)').toBeGreaterThanOrEqual(120);
-    expect(averageTurns, 'average match length (player turns)').toBeLessThanOrEqual(175);
-    // The sweep still resolves plenty of multi-board matches, so the cadence
-    // guard has not collapsed into a single-board-only suite.
-    expect(
-      summaries.filter((summary) => summary.boardsResolved >= 2).length,
-      'multi-board matches',
-    ).toBeGreaterThan(0);
-    // Every match ends on a rule-driven end (the clock cap or deck exhaustion).
-    expect(
-      cadence.clockCapMatches + cadence.deckExhaustedMatches,
-      'rule-driven ends',
-    ).toBe(cadence.matches);
-    expect(cadence.endReasons.stuck, 'stuck transitions').toBe(0);
-    expect(cadence.endReasons['turn-cap'], 'turn-cap ends').toBe(0);
-    // Overshoot is measured on the stored end clock, so the cap plus the 1916
-    // clamp drive it to zero even though the raw winning death years still pass
-    // the timeline.
-    expect(cadence.overshootMatches, 'overshooting matches').toBe(0);
-    expect(cadence.overshootRate, 'overshoot rate').toBe(0);
-    expect(cadence.maxClockStep, 'largest board step').toBeLessThanOrEqual(
-      CONFIRMED_CLOCK_MAX_STEP_YEARS,
-    );
-
-    // This batch is also the regression guard for the full-tableau pass: without
-    // it three seeds stall after one board (rising-sweep-45/54/284), which breaks
-    // the multi-board assertion above.
   });
 });
 
 describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
-  it('the discard replaced the pass: the former full-side stall seed resolves through a discard (AC1)', () => {
-    // rising-sweep-45 was the recorded full-side-at-hand-cap dead-end
-    // (RISE-0MVKYHNSM000NHQ9) that the first slice's `pass` fudge masked. The
-    // player's side fills after the first board, so every later player turn is
-    // a draw-or-discard cycle — the discard escape (RISE-0MVLJDY46000S9I7)
-    // must be what keeps the match moving, so the final discard pile is
-    // non-empty and no masked stall is recorded.
-    const summary = runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH);
-    expect(summary.maskedStalls).toEqual([]);
-    expect(summary.illegalTransitions).toEqual([]);
-    expect(summary.discards.player).toBeGreaterThan(0);
-    // The escape resolves the round rather than stalling: the match still ends
-    // on a rule-driven end with the confirmed-loop clock edge intact.
-    expect(['clock-1916', 'deck-exhausted']).toContain(summary.endReason);
-    expect(summary.gameOver).toBe(true);
-  });
-
-  it('a full adversary side also escapes through a draw-or-discard, not a pass (AC1)', () => {
-    // rising-sweep-3's adversary discards 31 times (every time the shared
-    // timeline leaves it with no ordered legal slot) while the player keeps
-    // playing; the pre-change harness passed for the old stall seeds (7
-    // adversarial masked stalls). The adversary's legal action is a draw while
-    // one is legal and the discard at the cap — so the sweep reports zero
-    // stalls and the adversary discard pile grew. The match ends on the 1916
-    // clock cap under the shared-timeline rule (RISE-0MVNZXRMZ001EZTC); either
-    // rule-driven end is accepted here.
-    const summary = runHeadlessMatch('rising-sweep-3', LEGACY_LATEST_DEATH);
-    expect(summary.maskedStalls).toEqual([]);
-    expect(summary.illegalTransitions).toEqual([]);
-    expect(summary.discards.adversary).toBeGreaterThan(0);
-    expect(['clock-1916', 'deck-exhausted']).toContain(summary.endReason);
-  });
-
   it('reports no masked stalls for a dead-end-free seed', () => {
-    expect(runHeadlessMatch('rising-sweep-0', LEGACY_LATEST_DEATH).maskedStalls).toEqual([]);
+    expect(runHeadlessMatch('rising-sweep-0', SWEEP_OPTIONS).maskedStalls).toEqual([]);
     // ...and neither does a seed whose player side never fills up.
-    expect(runHeadlessMatch('rising-sweep-2', LEGACY_LATEST_DEATH).maskedStalls).toEqual([]);
+    expect(runHeadlessMatch('rising-sweep-2', SWEEP_OPTIONS).maskedStalls).toEqual([]);
   });
 
   it('is deterministic: the same seed yields the same masked stalls and discards', () => {
-    expect(runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).maskedStalls).toEqual(
-      runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).maskedStalls,
+    expect(runHeadlessMatch('rising-sweep-45', SWEEP_OPTIONS).maskedStalls).toEqual(
+      runHeadlessMatch('rising-sweep-45', SWEEP_OPTIONS).maskedStalls,
     );
-    expect(runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).discards).toEqual(
-      runHeadlessMatch('rising-sweep-45', LEGACY_LATEST_DEATH).discards,
+    expect(runHeadlessMatch('rising-sweep-45', SWEEP_OPTIONS).discards).toEqual(
+      runHeadlessMatch('rising-sweep-45', SWEEP_OPTIONS).discards,
     );
   });
 
   it('the committed 250-seed sweep reports **zero** masked stalls and zero `stuck` outcomes (AC1/AC7)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS, LEGACY_LATEST_DEATH);
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, SWEEP_OPTIONS);
     expect(sweep.matches).toBe(SWEEP_SEEDS.length);
     expect(sweep.seeds).toEqual([...SWEEP_SEEDS]);
     // Every former stall seed (35 pre-change, including every side-full pass)
@@ -435,9 +134,10 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     expect(sweep.cadence.endReasons['masked-stall']).toBe(0);
     expect(sweep.cadence.endReasons.stuck).toBe(0);
     expect(sweep.cadence.endReasons['turn-cap']).toBe(0);
-    // Every match ends on a rule-driven end (the clock cap or deck exhaustion).
+    // Every match ends on a rule-driven end (the last-slot condition or deck
+    // exhaustion).
     expect(
-      sweep.cadence.clockCapMatches + sweep.cadence.deckExhaustedMatches,
+      sweep.cadence.lastSlotMatches + sweep.cadence.deckExhaustedMatches,
     ).toBe(SWEEP_SEEDS.length);
     // The escape was exercised, massively: nearly all seeds discard, both
     // sides. The discard (not a pass) is what keeps the former dead-ends
@@ -456,41 +156,6 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     const capped = runHeadlessMatch('rising-sweep-45', { maxTurns: 10 });
     expect(capped.endReason).toBe('turn-cap');
     expect(capped.maskedStalls).toEqual([]);
-  });
-
-  it('aggregates the clock and victory-point cadence in the sweep summary', () => {
-    const sweep = runHeadlessSweep(sweepSeeds(10), LEGACY_LATEST_DEATH);
-    expect(sweep.matches).toBe(10);
-    // Four of these ten seeds end at the 1916 clock cap and six on deck
-    // exhaustion at their last resolved board (the lowest is 1169 — a match
-    // that never completed a board). The median of 1851.5 is the half-way point
-    // between the two middle end clocks, so the median is no longer the cap.
-    // Since the contested-vs-empty split (RISE-0MVPAAGM3008OJAB) a legal
-    // contemporary face-off is no longer refused because a neighbouring card
-    // is out of date order, which lets matches resolve through contests
-    // instead of grinding every board to the clock cap; the measured cadence
-    // drift is recorded in
-    // docs/balance/rising-sweep-1000-contested-slot-gate/cadence-review.md.
-    // The figures are the seeded, deterministic baseline for the current rules.
-    expect(sweep.endClock).toEqual({
-      min: RISING_START_YEAR,
-      median: 1851.5,
-      max: RISING_FINAL_YEAR,
-      average: 1634.3,
-    });
-    expect(sweep.cadence.endReasons['clock-1916']).toBe(4);
-    expect(sweep.cadence.endReasons['deck-exhausted']).toBe(6);
-    const meanVp =
-      sweep.summaries.reduce((total, summary) => total + summary.playerVp, 0) / sweep.matches;
-    expect(sweep.victoryPoints.playerAverage).toBeCloseTo(meanVp, 2);
-    expect(sweep.victoryPoints.playerWins).toBe(
-      sweep.summaries.filter((summary) => summary.outcome.winner === 'player').length,
-    );
-    expect(sweep.victoryPoints.ties).toBe(
-      sweep.summaries.filter((summary) => summary.outcome.tie).length,
-    );
-    expect(sweep.victoryPoints.playerAverage).toBeGreaterThanOrEqual(0);
-    expect(sweep.victoryPoints.adversaryAverage).toBeGreaterThanOrEqual(0);
   });
 
   it('summarises an empty sweep without NaN', () => {
@@ -519,8 +184,8 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   });
 
   it('is deterministic: the same seeds yield the same sweep summary', () => {
-    expect(runHeadlessSweep(SWEEP_SEEDS.slice(0, 20), LEGACY_LATEST_DEATH)).toEqual(
-      runHeadlessSweep(SWEEP_SEEDS.slice(0, 20), LEGACY_LATEST_DEATH),
+    expect(runHeadlessSweep(SWEEP_SEEDS.slice(0, 20), SWEEP_OPTIONS)).toEqual(
+      runHeadlessSweep(SWEEP_SEEDS.slice(0, 20), SWEEP_OPTIONS),
     );
   });
 });
@@ -766,7 +431,7 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
     // A sample of the committed sweep batch under each mechanic: the same
     // seeds the whole-match suites already sweep, so no new seed surface.
     const summaries = [
-      ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, LEGACY_LATEST_DEATH)),
+      ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, SWEEP_OPTIONS)),
       ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' })),
     ];
     const battles = summaries.flatMap((summary) => summary.faceOffs);
@@ -828,7 +493,7 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
 
   it('AC5/AC9 — a small sweep completes without error and every contested slot carries the support read-out', () => {
     const sweeps = [
-      runHeadlessSweep(sweepSeeds(20), LEGACY_LATEST_DEATH),
+      runHeadlessSweep(sweepSeeds(20), SWEEP_OPTIONS),
       runHeadlessSweep(sweepSeeds(20), { mechanic: 'progressiveFaceOff' }),
     ];
     for (const sweep of sweeps) {
@@ -1057,7 +722,7 @@ describe('The Rising — instantFaceOff re-entry and deliberate sacrifice (RISE-
     // mechanics value no deliberate loss, so their seeded matches must record
     // zero `sacrifice` placements (a seeded whole-match guard on the policy
     // gating, complementary to the unit policy matrix).
-    for (const mechanic of ['latestDeath', 'progressiveFaceOff'] as const) {
+    for (const mechanic of ['progressiveFaceOff'] as const) {
       for (const seed of ['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2']) {
         const summary = runHeadlessMatch(seed, { mechanic });
         expect(

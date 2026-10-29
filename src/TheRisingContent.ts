@@ -141,7 +141,7 @@ export interface DateRange {
  *
  * Both {@link Spirit} and {@link Adversary} carry a documented `dateRange`,
  * so this single helper is the source of the death-year value the confirmed
- * chronological +1 placement bonus and the death-date clock operate on. The
+ * chronological +1 placement bonus operates on. The
  * canonical placement layout is retired (RISE-0MV75X0CS0059QL1), so `to` is
  * the death date used by the shared-board rules.
  *

@@ -65,7 +65,6 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../src/TheRisingState';
-import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../src/TheRisingClock';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
 import {
   runHeadlessSweep,
@@ -187,9 +186,9 @@ function parseArgs(argv: readonly string[]): ReportOptions {
       compare = true;
     } else if (arg === '--mechanic') {
       const value = argv[index + 1] ?? '';
-      if (value !== 'latestDeath' && value !== 'progressiveFaceOff' && value !== 'instantFaceOff') {
+      if (value !== 'progressiveFaceOff' && value !== 'instantFaceOff') {
         throw new Error(
-          `--mechanic expects latestDeath | progressiveFaceOff | instantFaceOff, got "${value}"`,
+          `--mechanic expects progressiveFaceOff | instantFaceOff, got "${value}"`,
         );
       }
       mechanic = value;
@@ -233,7 +232,7 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
   const turns = sweep.summaries.reduce((total, summary) => total + summary.turns, 0);
   return {
     mechanic: (sweep.cadence.mechanic === 'mixed' || sweep.cadence.mechanic === 'none'
-      ? 'latestDeath'
+      ? 'progressiveFaceOff'
       : sweep.cadence.mechanic) as ProgressionMechanic,
     averagePlayerTurns:
       sweep.summaries.length === 0 ? 0 : Math.round((turns / sweep.summaries.length) * 100) / 100,
@@ -307,7 +306,7 @@ function buildReport(
     seedPrefix: options.seedPrefix,
     clockStart: RISING_START_YEAR,
     clockFinal: RISING_FINAL_YEAR,
-    clockStepCap: CONFIRMED_CLOCK_MAX_STEP_YEARS,
+    clockStepCap: 300,
     baseline: PRE_RETUNE_BASELINE,
     traceability: TRACEABILITY.map(([id, description]) => ({ id, description })),
     cadence,
@@ -436,11 +435,9 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   const list = (entries: Array<[number, number]>) =>
     entries.map(([value, count]) => `${value}×${count}`).join(', ') || '—';
   const mechanicDescription =
-    report.mechanic === 'latestDeath'
-      ? 'the confirmed death-date clock loops the board cadence'
-      : report.mechanic === 'instantFaceOff'
-        ? 'the death-date clock is bypassed, the clock cadence fields below read zero/empty by design, and every resolved card leaves the board (loser to its owner\'s face-up discard pile, winner to the bottom of its owner\'s draw deck)'
-        : 'the death-date clock is bypassed, so the clock cadence fields below read zero/empty by design';
+    report.mechanic === 'instantFaceOff'
+      ? 'every resolved card leaves the board (loser to its owner\'s face-up discard pile, winner to the bottom of its owner\'s draw deck); the retired clock cadence fields read zero/empty by design'
+      : 'contested slots resolve immediately; the retired clock cadence fields read zero/empty by design';
 
   return [
     '# Confirmed-clock cadence report',

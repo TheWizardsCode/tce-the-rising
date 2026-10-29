@@ -41,21 +41,7 @@ import {
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
-import {
-  resolveBoardFaceOffs,
-  resolveFillTriggeredBoard,
-  loopBoardToStateBoard,
-  stateBoardToLoopBoard,
-  type BoardFaceOffResolution,
-  type FillTriggeredResolution,
-  type LoopBoard,
-} from '../../src/TheRisingRules';
 import { formatSupportReadOut, RISING_BOARD_CARD_OFFSET } from '../../src/scenes/TheRisingRenderer';
-import {
-  RISING_CARD_W,
-  RISING_HELPER_TUCK_INSET_FRACTION,
-} from '../../src/scenes/TheRisingConstants';
-import { attackBeatOffset } from '../../src/scenes/TheRisingAnimator';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import {
   resetProgressionMechanicOverride,
@@ -315,11 +301,6 @@ function makeHarness(options: {
   };
 }
 
-/** A content-backed loop board for a `(player, adversary)` board layout. */
-function loopBoard(pairs: Array<[string | null, string | null]>): LoopBoard {
-  return stateBoardToLoopBoard(sideState(pairs));
-}
-
 /** A `RisingState` whose board holds `pairs` (player id, adversary id) per slot. */
 function sideState(pairs: Array<[string | null, string | null]>): RisingState {
   const base = createInitialState({
@@ -335,171 +316,6 @@ function sideState(pairs: Array<[string | null, string | null]>): RisingState {
   }));
   return { ...base, board };
 }
-
-/** The settled state after a full-board resolution (losers removed). */
-function settledAfter(
-  before: RisingState,
-  resolution: BoardFaceOffResolution | FillTriggeredResolution,
-): RisingState {
-  return {
-    ...before,
-    board: loopBoardToStateBoard(resolution.swept, before.board),
-    playerVp: before.playerVp + resolution.playerVpGained,
-    adversaryVp: before.adversaryVp + resolution.adversaryVpGained,
-  };
-}
-
-/**
- * A full board whose face-offs give support on both sides, including an end
- * slot with a single helper: the adversary wins every contested slot, so its
- * helpers survive while the player's (removed as their own slot's loser) do
- * not — the graceful-degradation case, on the same fixture.
- */
-const FULL_BOARD: Array<[string | null, string | null]> = [
-  ['ruaidri-ua-conchobair', 'henry-ii'],
-  ['aoife-mac-murrough', 'king-john'],
-  ['cathal-crobhdearg', 'william-de-burgh'],
-  ['finghin-mac-carthaigh', 'maurice-fitzgerald-offaly'],
-  // Adult windows disjoint: a void slot with no battle, hence no tuck.
-  ['hugh-de-lacy', 'thomas-de-clare'],
-];
-
-/**
- * A side-full board (the player holds every slot, the adversary only some), so
- * the fill-triggered resolution mixes contested face-offs with auto-wins.
- */
-const SIDE_FULL_BOARD: Array<[string | null, string | null]> = [
-  ['ruaidri-ua-conchobair', 'henry-ii'],
-  ['aoife-mac-murrough', 'king-john'],
-  ['cathal-crobhdearg', 'william-de-burgh'],
-  ['hugh-de-lacy', null],
-  ['finghin-mac-carthaigh', null],
-];
-
-/** The tuck call for one slot, when the controller issued one. */
-function tuckAt(harness: Harness, slotIndex: number): TuckCall | undefined {
-  return harness.tucks.find((call) => call.slotIndex === slotIndex);
-}
-
-describe('end-of-board helper tucks (parent AC6)', () => {
-  it('tucks each side\u2019s surviving helpers behind the contested card and back on the pair beat', () => {
-    const before = sideState(FULL_BOARD);
-    const resolution = resolveBoardFaceOffs(loopBoard(FULL_BOARD));
-    const after = settledAfter(before, resolution);
-    const harness = makeHarness({ tracked: after });
-
-    harness.controller.applyBoardResolution(before, after, resolution);
-    // Every scheduled beat, captured before firing them.
-    const beatOffsets = harness.beats.map((beat) => beat.offset);
-    harness.fireBeats();
-
-    // One tuck beat per contested slot (the void slot 4 has no battle).
-    expect([...new Set(harness.tucks.map((call) => call.slotIndex))]).toEqual([0, 1, 2, 3]);
-
-    // Every tuck beat runs on that pair's attack offset — in parallel with the
-    // fight, so the per-slot beat budget is unchanged (AC9).
-    expect(beatOffsets).toContain(attackBeatOffset(0));
-    expect(beatOffsets).toContain(attackBeatOffset(3));
-    // Exactly one beat per contested slot: the tuck never adds a beat of its
-    // own to the gated timeline.
-    for (const slotIndex of [0, 1, 2, 3]) {
-      expect(beatOffsets.filter((offset) => offset === attackBeatOffset(slotIndex))).toHaveLength(1);
-    }
-
-    // Slot 0 is an **end slot**: the adversary's single surviving helper
-    // (king-john, base strength 3) tucks in behind the adversary champion from
-    // its own side of the slot, one inset short of the champion's centre.
-    const endSlot = tuckAt(harness, 0);
-    expect(endSlot).toBeDefined();
-    expect(endSlot?.moves.map((move) => move.cardId)).toEqual(['king-john']);
-    const endMove = endSlot!.moves[0];
-    expect(endMove.strength).toBe(3);
-    const adversaryChampion = championCentre(0, 'adversary');
-    expect(endMove.to).toEqual({
-      x: adversaryChampion.x + RISING_CARD_W * RISING_HELPER_TUCK_INSET_FRACTION,
-      y: adversaryChampion.y,
-    });
-    // It starts from (and returns to) its own board slot.
-    expect(endMove.from).toEqual({ x: SLOT_CENTRES[1].x, y: adversaryChampion.y });
-
-    // The player's slot-0 helper (aoife) lost her own contest in slot 1 and
-    // left the board, so no player tuck is issued there: the support rule
-    // never removes a helper, but a card that already left cannot tuck.
-    expect(endSlot!.moves.some((move) => move.cardId === 'aoife-mac-murrough')).toBe(false);
-
-    // Middle slot 1: the adversary's two helpers both step in behind their
-    // own champion — the one from the left slot tucks from the left, the one
-    // from the right slot from the right (parent AC6: "each side's").
-    const middle = harness.tucks.filter((call) => call.slotIndex === 1);
-    const middleMoves = middle.flatMap((call) => call.moves.map((move) => move.cardId));
-    expect(middleMoves.sort()).toEqual(['henry-ii', 'william-de-burgh'].sort());
-    const adversaryChampionOne = championCentre(1, 'adversary');
-    const inset = RISING_CARD_W * RISING_HELPER_TUCK_INSET_FRACTION;
-    const moves = middle.flatMap((call) => call.moves);
-    const leftHelper = moves.find((move) => move.cardId === 'henry-ii')!;
-    const rightHelper = moves.find((move) => move.cardId === 'william-de-burgh')!;
-    // Both tuck behind the adversary champion (never the player's).
-    expect(leftHelper.to.y).toBe(adversaryChampionOne.y);
-    expect(rightHelper.to.y).toBe(adversaryChampionOne.y);
-    // Approached from their own side of the contested slot, one inset short.
-    expect(leftHelper.to.x).toBe(adversaryChampionOne.x - inset);
-    expect(rightHelper.to.x).toBe(adversaryChampionOne.x + inset);
-
-    // No tuck ever outlives the board: every move targets a tracked sprite.
-    const trackedIds = new Set(harness.tracked().map((card) => card.cardId));
-    for (const call of harness.tucks) {
-      for (const move of call.moves) {
-        expect(trackedIds.has(move.cardId)).toBe(true);
-      }
-    }
-  });
-
-  it('drives the tuck beat for the fill-triggered (side-full) resolution too, and never for an auto-win slot', () => {
-    const before = sideState(SIDE_FULL_BOARD);
-    const resolution = resolveFillTriggeredBoard(loopBoard(SIDE_FULL_BOARD));
-    const after = settledAfter(before, resolution);
-    const harness = makeHarness({ tracked: after });
-
-    harness.controller.applyBoardResolution(before, after, resolution);
-    harness.fireBeats();
-
-    // Only the contested slots (0–2) get a tuck; the unopposed auto-wins on
-    // slots 3 and 4 have no support read-out and no helper to step in.
-    expect([...new Set(harness.tucks.map((call) => call.slotIndex))]).toEqual([0, 1, 2]);
-    expect(tuckAt(harness, 3)).toBeUndefined();
-    expect(tuckAt(harness, 4)).toBeUndefined();
-
-    // Slot 1's surviving helpers from both sides tuck behind their champions.
-    const slotOne = harness.tucks
-      .filter((call) => call.slotIndex === 1)
-      .flatMap((call) => call.moves.map((move) => `${move.cardId}:${move.strength}`));
-    expect(slotOne.sort()).toEqual(['henry-ii:3', 'cathal-crobhdearg:2'].sort());
-  });
-
-  it('requests the tuck beat under reduced motion too, so the animator can settle it without travel', () => {
-    const before = sideState(FULL_BOARD);
-    const resolution = resolveBoardFaceOffs(loopBoard(FULL_BOARD));
-    const after = settledAfter(before, resolution);
-    // Reduced motion fires every beat on the commit tick, so the scheduled
-    // tucks run before this call returns.
-    const harness = makeHarness({ tracked: after, reducedMotion: true });
-
-    harness.controller.applyBoardResolution(before, after, resolution);
-
-    // The controller still asks for the beat: the animator's reduced-motion
-    // path is what skips the travel, and the panel read-out carries the same
-    // information on the same tick (AC6).
-    expect(harness.tucks.length).toBeGreaterThan(0);
-    expect(harness.tucks.some((call) => call.moves.length > 0)).toBe(true);
-    // Every tuck still targets a live board card (nothing is removed).
-    const trackedIds = new Set(harness.tracked().map((card) => card.cardId));
-    for (const call of harness.tucks) {
-      for (const move of call.moves) {
-        expect(trackedIds.has(move.cardId)).toBe(true);
-      }
-    }
-  });
-});
 
 // ── Progressive cascade wiring (parent AC6) ────────────────
 

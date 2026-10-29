@@ -12,8 +12,7 @@
  * is a **face-off** gated by the contemporary rule alone, so a legal contest
  * may leave the combined row out of date order. It also states the
  * **discard** escape hatch (consumes the turn, face-up discard pile, draw again
- * next turn, legal during the grace turn where it ends the round)
- * (RISE-0MVLJE04R001BR4G).
+ * next turn) (RISE-0MVLJE04R001BR4G).
  *
  * The copy also states the **contemporary-only contest** rule
  * (RISE-0MVLFQGU7002K8KY, RISE-0MVLKAMKJ0014Y8R): a slot may only be
@@ -34,17 +33,16 @@
  * +1 chronological bonus, never scores VP and never removes a helper — with
  * the worked example the producer confirmed for player-facing copy.
  *
- * Dynamic values (the clock years, the face-off
- * victory-point constant, the board slot count, the hand cap and the active
- * progression mechanic) are interpolated from the live rules constants so
- * the help never drifts from the implementation — the retired Memory/Insight
- * values are gone with the confirmed core loop (RISE-0MV75X0CS0059QL1).
+ * Dynamic values (the face-off victory-point constant, the board slot count,
+ * the hand cap and the active progression mechanic) are interpolated from the
+ * live rules constants so the help never drifts from the implementation — the
+ * retired Memory/Insight values and the retired death-date clock copy are gone
+ * with the confirmed core loop (RISE-0MV75X0CS0059QL1).
  *
- * The **Progression Mechanics** section documents all three build-time mechanics
- * (`latestDeath`, `progressiveFaceOff` and `instantFaceOff`) and names the
- * mechanic the current build resolves (RISE-0MVM8CU5F00909WK,
- * RISE-0MVPXOG5S007Y1SS), so the copy states only behaviour the build can
- * actually play.
+ * The **Progression Mechanics** section documents both build-time mechanics
+ * (`progressiveFaceOff` and `instantFaceOff`) and names the mechanic the
+ * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the
+ * copy states only behaviour the build can actually play.
  *
  * The third mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is documented
  * with its **disposal** and **zone** invariants: a contested slot resolves with
@@ -68,12 +66,7 @@
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
 import { ADULT_AGE_MAX, ADULT_AGE_MIN } from './TheRisingContent';
-import {
-  BOARD_SLOT_COUNT,
-  HAND_CAP,
-  RISING_FINAL_YEAR,
-  RISING_START_YEAR,
-} from './TheRisingState';
+import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import {
   getProgressionMechanic,
@@ -84,16 +77,12 @@ import {
  * The dynamic values interpolated into the help copy.
  *
  * The Memory/Insight economy is retired by the confirmed core loop (AC2), so
- * the live values are the clock years, the face-off VP constant, the adult-age
- * bounds of the contemporary-only contest rule (RISE-0MVLFQGU7002K8KY), the
- * board slot count and hand cap the progression copy quotes, and the resolved
- * progression mechanic (RISE-0MVM8CU5F00909WK).
+ * the live values are the face-off VP constant, the adult-age bounds of the
+ * contemporary-only contest rule (RISE-0MVLFQGU7002K8KY), the board slot count
+ * and hand cap the progression copy quotes, and the resolved progression
+ * mechanic (RISE-0MVM8CU5F00909WK).
  */
 export interface RisingHelpValues {
-  /** The starting clock year. */
-  readonly startYear: number;
-  /** The final clock year (1916). */
-  readonly finalYear: number;
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
   /** Youngest age at which a figure can contest a slot ({@link ADULT_AGE_MIN}). */
@@ -126,8 +115,6 @@ interface RawHelpContent {
 /** The default interpolation values. */
 export function defaultRisingHelpValues(): RisingHelpValues {
   return {
-    startYear: RISING_START_YEAR,
-    finalYear: RISING_FINAL_YEAR,
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
     adultAgeMin: ADULT_AGE_MIN,
     adultAgeMax: ADULT_AGE_MAX,
