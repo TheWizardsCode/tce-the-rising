@@ -34,6 +34,8 @@ import {
   adversaryChoosePlacement,
   adversaryDecision,
   evaluateAdversaryPlacement,
+  orderAdversaryPlay,
+  playAdversaryRound,
   scoreTimelinePlacement,
   slotTimelineBand,
   timelineBandBoundary,
@@ -475,6 +477,48 @@ describe('The Rising — the split gate reaches the timeline policy (Test AC3)',
       adversaryId: 'raymond-fitzgerald',
       slotIndex: 0,
     });
+  });
+});
+
+// ── AC4 — deterministic stack shape for a play (Q7 = C) ────
+
+describe('The Rising — a play has a deterministic stack shape (parent AC4)', () => {
+  it('orders members by strength descending, then death year (later-dying on top), then card id', () => {
+    // Henry II (strength 3) is first; the strength-2 cards follow in death-year
+    // order (Strongbow d. 1176, William Marshal d. 1219, Gerard Lake d. 1808),
+    // so the later-dying card ends on top. The equal strength/death pair falls
+    // back to card id: charles-cornwallis before john-beresford.
+    expect(
+      orderAdversaryPlay(['gerard-lake', 'strongbow', 'henry-ii', 'william-marshal']),
+    ).toEqual(['henry-ii', 'strongbow', 'william-marshal', 'gerard-lake']);
+    expect(orderAdversaryPlay(['john-beresford', 'charles-cornwallis'])).toEqual([
+      'charles-cornwallis',
+      'john-beresford',
+    ]);
+  });
+
+  it('lays the chosen stack in that order and reproduces the same choice', () => {
+    // Ruaidrí (strength 3) holds slot 0. A single card loses 2 vs 3; Strongbow
+    // (2) and William Marshal (2) are contemporary and together win 4 vs 3, so
+    // the policy stacks them — strongest/death-year order, later-dying on top.
+    const state = timelineState({
+      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
+      hand: ['william-marshal', 'strongbow', 'gerard-lake'],
+    });
+
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'william-marshal',
+      slotIndex: 0,
+      adversaryIds: ['strongbow', 'william-marshal'],
+    });
+    // Deterministic: identical inputs produce the identical choice and stack.
+    expect(adversaryChoosePlacement(state)).toEqual(adversaryChoosePlacement(state));
+    const played = playAdversaryRound(state);
+    expect(played.result.legal).toBe(true);
+    expect(played.play.adversaryIds).toEqual(['strongbow', 'william-marshal']);
+    expect(
+      played.state.board[0]?.adversary.map((member) => member.adversaryId),
+    ).toEqual(['strongbow', 'william-marshal']);
   });
 });
 

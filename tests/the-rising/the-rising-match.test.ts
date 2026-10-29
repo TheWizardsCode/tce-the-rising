@@ -698,7 +698,9 @@ describe('The Rising — instantFaceOff re-entry and deliberate sacrifice (RISE-
       // the shared timeline.
       expect(placement.contested, `${label}: must contest a player card`).toBe(true);
       expect(placement.coexisting, `${label}: figures must be able to coexist`).toBe(true);
-      expect(placement.ordered, `${label}: must be order-legal`).toBe(true);
+      // A contested slot is gated by coexistence alone (the split gate), so the
+      // shared timeline may legitimately read out of order here — `ordered` is
+      // only asserted for placements that open an empty slot.
       // The contested slot then resolves as a **player** win with the
       // sacrificed adversary card as the loser — the deliberate loss the
       // sacrifice objective exists to record, not a last-resort fallback that

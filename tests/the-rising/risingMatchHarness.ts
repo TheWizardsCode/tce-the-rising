@@ -55,7 +55,7 @@ import { drawCard } from '../../src/TheRisingEconomy';
 import {
   adversaryDiscardCard,
   adversaryDraw,
-  evaluateAdversaryPlacement,
+  evaluateAdversaryPlay,
   playAdversaryRound,
   scoreSacrificePlacement,
 } from '../../src/TheRisingAdversary';
@@ -204,8 +204,16 @@ export interface MaskedStallRecord {
 export interface AdversaryPlacementRecord {
   /** The board slot the adversary played into. */
   readonly slotIndex: number;
-  /** The adversary card played. */
+  /** The adversary card played. For a multi-card play this is the play's
+   * representative (latest-dying) member; {@link adversaryIds} carries every
+   * card. */
   readonly adversaryId: string;
+  /**
+   * Every card of the play, in stack order (bottom → top,
+   * {@link orderAdversaryPlay}). A one-card placement is a one-element list, so
+   * a consumer reads the play's shape without branching on the mechanic.
+   */
+  readonly adversaryIds: readonly string[];
   /** The player card the slot held at the time, or `null` when uncontested. */
   readonly spiritId: string | null;
   /** Whether the player already occupied the slot (a contest existed). */
@@ -1030,11 +1038,12 @@ function runProgressiveMatch(
     if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
       const slotIndex = round.play.slotIndex;
       const adversaryId = round.play.adversaryId;
+      const adversaryIds = round.play.adversaryIds ?? [adversaryId];
       const spiritId = topOfStack(adversaryTurnState.board, slotIndex, 'player')?.spiritId ?? null;
-      const evaluation = evaluateAdversaryPlacement(
+      const evaluation = evaluateAdversaryPlay(
         adversaryTurnState,
         slotIndex,
-        adversaryId,
+        adversaryIds,
       );
       const placedAdversary = ADVERSARIES.find(
         (candidate) => candidate.id === adversaryId,
@@ -1042,6 +1051,7 @@ function runProgressiveMatch(
       adversaryPlacements.push({
         slotIndex,
         adversaryId,
+        adversaryIds,
         spiritId,
         contested: spiritId !== null,
         coexisting: evaluation?.coexisting ?? false,
@@ -1053,7 +1063,8 @@ function runProgressiveMatch(
             deathYear(placedAdversary),
           ),
         sacrifice:
-          scoreSacrificePlacement(adversaryTurnState, slotIndex, adversaryId)?.worthIt ?? false,
+          adversaryIds.length === 1 &&
+          (scoreSacrificePlacement(adversaryTurnState, slotIndex, adversaryId)?.worthIt ?? false),
       });
       const cascaded = applyCascade(state, 'adversary', slotIndex);
       if (cascaded === null) {
