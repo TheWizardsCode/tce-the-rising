@@ -296,6 +296,14 @@ function makeDrawHarness(
       getBasePosition: () => ({ x: 0, y: 0 }),
       getSprites: () => [],
     },
+    // The adversary round presents its placement flight from the hand row, so
+    // the harness supplies the hand view and its mode like the real renderer
+    // (the flight itself is a no-op here: no board sprite is ever returned).
+    adversaryHandView: {
+      getBasePosition: () => ({ x: 0, y: 0 }),
+      getSprites: () => [],
+    },
+    adversaryFacesHidden: true,
     findSpiritSprite: () => ({ x: 0, y: 0 }),
     showSpiritCardBack: vi.fn(),
     showSpiritFace: vi.fn(),

@@ -43,6 +43,7 @@ import {
   RISING_ATTACK_BEAT_DURATION,
   RISING_ANIM_DURATION,
   RISING_DEAL_FLIP_MS,
+  RISING_PLACE_REVEAL_MS,
   RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_OFFSET,
@@ -52,7 +53,7 @@ import {
   attackBeatOffset,
   splitBeatOffset,
 } from '../../src/scenes/TheRisingAnimator';
-import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
+import { RISING_CARD_H, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import { CARD_DATES_FONT_SIZE } from '../../src/scenes/TheRisingCardFace';
 import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
 import { EMBLEM_ORIGIN_STATEMENT } from '../../src/TheRisingAttribution';
@@ -65,7 +66,7 @@ import {
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
 import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, ILLEGAL_MOVE_TOAST_Y } from '@ui/constants';
-import { RISING_PLAYER_BACK_KEY } from '../../src/scenes/TheRisingDeckAssets';
+import { RISING_PLAYER_BACK_KEY, RISING_ADVERSARY_BACK_KEY } from '../../src/scenes/TheRisingDeckAssets';
 import { dismissIllegalMoveToast } from '@ui';
 
 import {
@@ -660,6 +661,204 @@ describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
 function waitMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+// ── Adversary placement flight (RISE-0MVN2IDVL002NA9C) ───────────────
+//
+// The adversary's placement mirrors the player's: the played card flies from
+// its hand slot to the shared-board slot it chose, face-down while the hand is
+// face-down, and reveals its face on landing. These tests drive the real scene
+// and assert the observable presentation — the sprite's start/rest positions
+// and the card-back overlay's lifetime — never the tween internals.
+
+describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * A state whose adversary round must **place**: its deck is empty and its
+   * hand holds two cards, so the policy plays the stronger one into slot 0
+   * (an empty slot, so the placement resolves nothing and keeps its flight).
+   */
+  function adversaryPlaceState(): RisingState {
+    return sessionState({ adversaryHand: ['strongbow', 'henry-ii'], adversaryDeck: [] });
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** The adversary hand sprite for a card, if the hand still renders it. */
+  function adversaryHandSprite(
+    scene: TheRisingScene,
+    adversaryId: string,
+  ): Phaser.GameObjects.GameObject | undefined {
+    return scene.boardRenderer.adversaryHandView
+      .getSprites()
+      .find((sprite) => sprite.name === `adversary-${adversaryId}`) as never;
+  }
+
+  /** The painted board card for an adversary, with the slot it occupies. */
+  function boardCardOf(scene: TheRisingScene, adversaryId: string) {
+    return scene.boardRenderer.findBoardCardAtSlot('adversary', adversaryId);
+  }
+
+  it('AC1/AC2 — the played card flies from its hand slot to the slot centre and reveals on landing', async () => {
+    const scene = await bootScene();
+    setState(scene, adversaryPlaceState());
+    const layout = scene.boardRenderer.getLayout();
+    const slotCentre = scene.boardRenderer.boardSlots()[0];
+    const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
+
+    // The hand position the player just saw, captured before the repaint.
+    const handSprite = adversaryHandSprite(scene, 'henry-ii') as unknown as {
+      x: number;
+      y: number;
+    };
+    expect(handSprite).toBeTruthy();
+    const handPosition = { x: handSprite.x, y: handSprite.y };
+    // The flight starts in the adversary hand row, above the shared board —
+    // not at the destination.
+    expect(handPosition.y).toBeLessThan(expected.y);
+    expect(Math.abs(handPosition.y - layout.adversaryHand.center.y)).toBeLessThan(
+      RISING_CARD_H,
+    );
+
+    const placeSpy = vi.spyOn(scene.animator, 'placeAdversaryOnBoard');
+    const flipSpy = vi.spyOn(scene.animator, 'flipCard');
+    scene.turnController.startAdversaryTurn();
+
+    expect(placeSpy).toHaveBeenCalledTimes(1);
+    // The flight targets the freshly painted board sprite, starting at the
+    // hand slot rather than teleporting into place.
+    const painted = boardCardOf(scene, 'henry-ii');
+    expect(painted?.slotIndex).toBe(0);
+    const card = painted!.sprite as unknown as {
+      x: number;
+      y: number;
+      getByName(name: string): Phaser.GameObjects.GameObject | null;
+    };
+    expect(card.x).toBeCloseTo(handPosition.x, 0);
+    expect(card.y).toBeCloseTo(handPosition.y, 0);
+    // Mid-flight the card is face-down: the adversary's orange deck back sits
+    // over the painted face (the same back its hand and deck paint).
+    const overlay = card.getByName('card-back-overlay-henry-ii') as
+      | Phaser.GameObjects.Image
+      | null;
+    expect(overlay).toBeTruthy();
+    expect(overlay!.texture.key).toBe(RISING_ADVERSARY_BACK_KEY);
+    // The hand's own deck back, never the retired shared `card_back` texture
+    // (RISE-0MVLFH6R6005P4AP: a card never changes colour between deck and
+    // hand).
+    expect(overlay!.texture.key).not.toBe('card_back');
+
+    // Once the landing beat completes the overlay is gone and the card rests
+    // exactly on its slot centre.
+    const deadline = Date.now() + RISING_PLACE_REVEAL_MS + 8000;
+    while (Date.now() < deadline) {
+      const live = boardCardOf(scene, 'henry-ii');
+      if (live && !(live.sprite as unknown as { getByName(n: string): unknown })
+        .getByName('card-back-overlay-henry-ii')) break;
+      await waitMs(50);
+    }
+    const landed = boardCardOf(scene, 'henry-ii');
+    expect(landed).toBeTruthy();
+    const settled = landed!.sprite as unknown as { x: number; y: number; getByName(n: string): unknown };
+    expect(settled.getByName('card-back-overlay-henry-ii')).toBeFalsy();
+    expect(settled.x).toBeCloseTo(expected.x, 0);
+    expect(settled.y).toBeCloseTo(expected.y, 0);
+    // The landing beat is a real flip, not a silent face swap.
+    expect(flipSpy).toHaveBeenCalledTimes(1);
+    // The round itself was never gated on the motion.
+    expect(scene.risingState.phase).not.toBe('place');
+  });
+
+  it('AC2 — a revealed hand flies face-up with no flip and no card back', async () => {
+    const scene = await bootScene();
+    setState(scene, adversaryPlaceState());
+    // The dev-only "Reveal AI Cards" toggle has already opened the hand.
+    scene.boardRenderer.setAdversaryFacesHidden(false);
+
+    const placeSpy = vi.spyOn(scene.animator, 'placeAdversaryOnBoard');
+    const flipSpy = vi.spyOn(scene.animator, 'flipCard');
+    scene.turnController.startAdversaryTurn();
+
+    expect(placeSpy).toHaveBeenCalledTimes(1);
+    expect(placeSpy.mock.calls[0][0].reveal).toBe(false);
+    const card = boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
+      getByName(name: string): Phaser.GameObjects.GameObject | null;
+    };
+    // Never forced back to a card back: the flight is face-up from the start.
+    expect(card.getByName('card-back-overlay-henry-ii')).toBeNull();
+
+    await waitMs(RISING_PLACE_REVEAL_MS + 400);
+    expect(flipSpy).not.toHaveBeenCalled();
+    expect(
+      (boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
+        getByName(name: string): Phaser.GameObjects.GameObject | null;
+      }).getByName('card-back-overlay-henry-ii'),
+    ).toBeNull();
+  });
+
+  it('AC4 — reduced motion lands the card instantly on its slot with the placement still presented', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, adversaryPlaceState());
+    const slotCentre = scene.boardRenderer.boardSlots()[0];
+    const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
+    const animator = scene.turnController.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+
+    const placeSpy = vi.spyOn(scene.animator, 'placeAdversaryOnBoard');
+    const flipSpy = vi.spyOn(scene.animator, 'flipCard');
+    scene.turnController.startAdversaryTurn();
+
+    // The same entry point is reached — the placement beat still plays — but
+    // the card is already at rest with its face showing on the same tick.
+    expect(placeSpy).toHaveBeenCalledTimes(1);
+    expect(flipSpy).not.toHaveBeenCalled();
+    const settled = boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
+      x: number;
+      y: number;
+      getByName(name: string): Phaser.GameObjects.GameObject | null;
+    };
+    expect(settled.x).toBeCloseTo(expected.x, 0);
+    expect(settled.y).toBeCloseTo(expected.y, 0);
+    expect(settled.getByName('card-back-overlay-henry-ii')).toBeNull();
+  });
+});
 
 /** Recursively collect every text object inside a Settings panel container. */
 function findPanelTextObjects(

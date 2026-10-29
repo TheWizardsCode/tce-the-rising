@@ -57,6 +57,7 @@ import {
   RISING_SWEEP_DURATION,
   RISING_FLIP_DURATION,
   RISING_DEAL_FLIP_MS,
+  RISING_PLACE_REVEAL_MS,
   TheRisingAnimator,
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
@@ -904,6 +905,130 @@ describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
     // No flip: no scaleX tween and no delayed flip callback.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(scene.time.delayedCall).not.toHaveBeenCalled();
+  });
+});
+
+// ── Adversary placement flight (RISE-0MVN2IDVL002NA9C) ─────
+
+describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
+  beforeEach(() => {
+    mocks.dealCard.mockClear();
+    mocks.placeCard.mockClear();
+    mocks.shakeIllegalMove.mockClear();
+    mocks.popTextOrIcon.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('exports one awaitable placement total derived from the shared durations (AC1/AC2)', () => {
+    // The placement reveal reuses the existing constants — no new hardcoded
+    // timings — and browser tests await this derived total.
+    expect(RISING_PLACE_REVEAL_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+  });
+
+  it('flies the played card through the player placement entry point (AC1/AC4)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const placeOnBoard = vi.spyOn(animator, 'placeOnBoard');
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+    });
+
+    // The adversary flight *is* the player's placement: one entry point, one
+    // motion helper, one SFX beat, so the two sides cannot diverge.
+    expect(placeOnBoard).toHaveBeenCalledTimes(1);
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    const opts = mocks.placeCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(opts.destX).toBe(300);
+    expect(opts.destY).toBe(400);
+    expect(opts.duration).toBe(RISING_ANIM_DURATION);
+    expect((opts.sfx as Record<string, string>).start).toBe(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    expect(soundManager.play).not.toHaveBeenCalled();
+  });
+
+  it('reveals the face only once the flight lands (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onReveal = vi.fn();
+    const onComplete = vi.fn();
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+      onReveal,
+      onComplete,
+    });
+
+    // Mid-flight the card is still face-down: no flip tween yet, and the
+    // reveal fires only after the shared flight duration.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onReveal).not.toHaveBeenCalled();
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+
+    // The landing beat flips the card: its midpoint swaps the face and its
+    // completion settles the placement.
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    close.onComplete?.();
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    const open = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    open.onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('flies a revealed hand face-up with no flip (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onReveal = vi.fn();
+    const onComplete = vi.fn();
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: false,
+      onReveal,
+      onComplete,
+    });
+
+    // No back overlay swap and no flip: a revealed hand is never forced back
+    // to a card back, and the flight is the plain player placement.
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onReveal).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('snaps the placement and the reveal under reduced motion (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onReveal = vi.fn();
+    const onComplete = vi.fn();
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+      onReveal,
+      onComplete,
+    });
+
+    // No travel tween, no flip tween and no delayed beat: the animator creates
+    // nothing itself, and the core helper is told to snap.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(true);
+    // The face is swapped and the placement settled on the same tick — the
+    // "a card was played" signal is never lost to the motion branch.
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
 

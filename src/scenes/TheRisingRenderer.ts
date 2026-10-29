@@ -20,6 +20,14 @@
  *     the dev-only "Reveal AI Cards" debug tool flips it for inspection);
  *     the confirmed loop has no per-side timeline.
  *
+ * Card movement is the animator's job, not the renderer's — but the renderer
+ * owns the **face-down presentation** both flights borrow: the card-back
+ * overlay helpers ({@link TheRisingRenderer.showSpiritCardBack} for the
+ * player's draw and {@link TheRisingRenderer.showAdversaryCardBack} for a card
+ * played out of the adversary's face-down hand) and the
+ * {@link TheRisingRenderer.showSpiritFace} swap that removes them at the
+ * reveal flip's midpoint.
+ *
  * Positioning comes entirely from {@link TheRisingLayout} (resolved from the
  * SLL document) — no hard-coded pixel positions. The old timeline/market
  * bands, the four band captions, the Clouded pile and the conversation
@@ -592,20 +600,55 @@ export class TheRisingRenderer {
    * can never outlive its card.
    */
   showSpiritCardBack(container: Phaser.GameObjects.Container, spiritId: string): void {
-    if (container.getByName(`card-back-overlay-${spiritId}`)) return;
-    const back = this.scene.add.image(0, 0, deckBackKey('player'));
-    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
-    back.setName(`card-back-overlay-${spiritId}`);
-    container.add(back);
+    this.addCardBackOverlay(container, spiritId, 'player');
   }
 
   /**
-   * Present a spirit card face-up again, removing the face-down overlay (the
-   * reveal flip's midpoint swap).
+   * Present an adversary card face-down with the adversary deck's card back
+   * overlay (RISE-0MVN2IDVL002NA9C AC2).
+   *
+   * A board placement paints the adversary's **face** (the shared board is
+   * public information), so the card played out of a face-down hand is shown
+   * face-down during its flight by laying the same orange back the adversary
+   * hand and draw deck paint (`deckBackKey('adversary')`) over it. The overlay
+   * reuses the shared name `card-back-overlay-<cardId>`, so the existing
+   * {@link showSpiritFace} removes it at the landing flip's midpoint — one
+   * reveal mechanism for both sides. A repaint rebuilds the board, so a stale
+   * overlay can never outlive its card.
+   */
+  showAdversaryCardBack(container: Phaser.GameObjects.Container, cardId: string): void {
+    this.addCardBackOverlay(container, cardId, 'adversary');
+  }
+
+  /**
+   * Present a card face-up again, removing the face-down overlay (the reveal
+   * flip's midpoint swap).
+   *
+   * Side-agnostic: the overlay is keyed by card id, so this removes the
+   * player's green back ({@link showSpiritCardBack}) and the adversary's orange
+   * one ({@link showAdversaryCardBack}) alike.
    */
   showSpiritFace(container: Phaser.GameObjects.Container, spiritId: string): void {
     const overlay = container.getByName(`card-back-overlay-${spiritId}`);
     if (overlay) overlay.destroy();
+  }
+
+  /**
+   * Add a card-sized face-down overlay in that side's deck-back texture.
+   *
+   * The single painting point for both sides' reveal idiom, so the overlay
+   * name, sizing and lazy-add guard cannot drift between them.
+   */
+  private addCardBackOverlay(
+    container: Phaser.GameObjects.Container,
+    cardId: string,
+    side: 'player' | 'adversary',
+  ): void {
+    if (container.getByName(`card-back-overlay-${cardId}`)) return;
+    const back = this.scene.add.image(0, 0, deckBackKey(side));
+    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    back.setName(`card-back-overlay-${cardId}`);
+    container.add(back);
   }
 
   /**
