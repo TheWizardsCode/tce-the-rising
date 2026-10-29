@@ -56,9 +56,10 @@ its empty-slot placements stay in shared-timeline order. Inside that limit it
 prefers a slot it would win against a contemporary, then an empty (uncontested)
 slot, and only when nothing better is legal a slot it would lose against a
 contemporary — the player faces no such win-first restraint. Its hand
-is **hidden information**: held cards
-render face-down (the shared card back) and are revealed only once played to
-the shared board. Dev builds add a session-only "Reveal AI Cards" entry to the
+is **hidden information**: held cards render face-down with the adversary's own
+orange deck back (so a card looks the same in the hand as on the deck it came
+from) and are revealed only once played to the shared board. Dev builds add a
+session-only "Reveal AI Cards" entry to the
 Settings panel's Debug Tools section so the hand can be inspected while
 debugging; production builds omit it. It keeps the win-first rule (it never
 passes over a winning placement, draws only while no placement can win and a
@@ -579,12 +580,15 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   `Origin: Original in-house artwork created for this project (no external
   source)` — never a repository link passed off as a source. The shared card back
   is preloaded during the scene's `preload()` through the core library's shared
-  card-asset helper (`preloadCardAssets`, at the rising card size) and still
-  governs the animated draw overlay and the face-down adversary hand; the
-  player's selected card design is honoured there, while the two visible draw
-  piles use game-specific CC0 backs (green player
-  `assets/games/the-rising/card-back-player.svg`, orange adversary
-  `assets/games/the-rising/card-back-adversary.svg`) loaded by the scene. The
+  card-asset helper (`preloadCardAssets`, at the rising card size) for core UI
+  and other card games that still paint it; the player's selected card design is
+  honoured there. The hands and the deal overlay no longer use it: each side's
+  back covers that side's deck, hand and deal overlay, so a face-down card always
+  matches the deck it came from. The two game-specific CC0 backs are green for
+  the player (`assets/games/the-rising/card-back-player.svg`) and orange for the
+  adversary (`assets/games/the-rising/card-back-adversary.svg`), loaded by the
+  scene and resolved for every face-down card through the single `deckBackKey`
+  helper. The
   core `ensureCardTextureFallbacks`, the game's `ensureDeckBackFallbacks` and
   the game's own `ensurePortraitTextureFallbacks` helpers cover runs where the
   artwork cannot be fetched (headless tests, asset-less distributions). The

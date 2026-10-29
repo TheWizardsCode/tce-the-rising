@@ -2,10 +2,11 @@
  * "Reveal AI Cards" debug tool and the game-side Debug Tools list
  * (RISE-0MVCFSM9B0019M8L).
  *
- * The adversary's hand is hidden information: it renders face-down (the shared
- * `card_back` texture) in every build. This module exposes the dev-only toggle
- * that flips the hand face-up for debugging, plus the scene's full dev-only
- * Debug Tools list.
+ * The adversary's hand is hidden information: it renders face-down in every
+ * build, using the adversary deck's own orange back (`deckBackKey('adversary')`)
+ * so a card looks the same in the hand as on the deck. This module exposes the
+ * dev-only toggle that flips the hand face-up for debugging, plus the scene's
+ * full dev-only Debug Tools list.
  *
  * The toggle is **session-only**: the reveal state lives in this module (the
  * scene resets it at the start of every session) and is never written to

@@ -35,6 +35,7 @@ import type { Card } from '@card-system/Card';
 import {
   RISING_ADVERSARY_BACK_KEY,
   RISING_PLAYER_BACK_KEY,
+  deckBackKey,
 } from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
@@ -581,20 +582,22 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Present a spirit hand card face-down by lazily adding a shared `card_back`
-   * overlay over its painted face (RISE-0MVCFRD8I007Z1W3).
+   * Present a spirit hand card face-down by lazily adding the player's deck
+   * back overlay over its painted face (RISE-0MVCFRD8I007Z1W3).
    *
    * Spirit faces are painted directly on the container (no face-down state),
    * so the drawn card is shown face-down during its flight by adding a
-   * card-sized `card_back` image on top. The overlay is named
-   * `card-back-overlay-<spiritId>` so unit/browser tests can locate it, and it
-   * is removed by {@link showSpiritFace} at the reveal flip's midpoint. A
-   * repaint (`refreshAll`) rebuilds the whole container, so a stale overlay
+   * card-sized back image on top. The back is `deckBackKey('player')` — the
+   * same green key the player's draw deck paints — so the card looks identical
+   * in the hand and on its deck (RISE-0MVLFH6R6005P4AP AC2). The overlay is
+   * named `card-back-overlay-<spiritId>` so unit/browser tests can locate it,
+   * and it is removed by {@link showSpiritFace} at the reveal flip's midpoint.
+   * A repaint (`refreshAll`) rebuilds the whole container, so a stale overlay
    * can never outlive its card.
    */
   showSpiritCardBack(container: Phaser.GameObjects.Container, spiritId: string): void {
     if (container.getByName(`card-back-overlay-${spiritId}`)) return;
-    const back = this.scene.add.image(0, 0, 'card_back');
+    const back = this.scene.add.image(0, 0, deckBackKey('player'));
     back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
     back.setName(`card-back-overlay-${spiritId}`);
     container.add(back);
@@ -827,14 +830,14 @@ export class TheRisingRenderer {
   /**
    * Paint an adversary card back as a self-contained container.
    *
-   * Reuses the shared `card_back` texture (already registered by
-   * `preloadCardAssets` — the draw-deck `PileView` paints it), fitted to the
-   * exact card size so every adversary-hand slot shows the same card back.
-   * No face text (name / dates / summary / strength) is painted, so a player
-   * cannot read the adversary's hand. The container keeps the
-   * `adversary-<id>` name and the same interactive rectangle as the face, so
-   * the draw-animation item's planned `findAdversarySprite` lookup
-   * (RISE-0MVCFRD8I007Z1W3) keeps working.
+   * Paints `deckBackKey('adversary')` — the same orange key the adversary draw
+   * pile uses — fitted to the exact card size, so every adversary-hand slot
+   * shows the back of the deck it was dealt from (RISE-0MVLFH6R6005P4AP AC1)
+   * and a card never changes colour between deck and hand. No face text (name /
+   * dates / summary / strength) is painted, so a player cannot read the
+   * adversary's hand. The container keeps the `adversary-<id>` name and the
+   * same interactive rectangle as the face, so the draw-animation item's
+   * planned `findAdversarySprite` lookup (RISE-0MVCFRD8I007Z1W3) keeps working.
    */
   private renderAdversaryCardBack(adversary: Adversary): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
@@ -845,7 +848,7 @@ export class TheRisingRenderer {
       Phaser.Geom.Rectangle.Contains,
     );
 
-    const back = this.scene.add.image(0, 0, 'card_back');
+    const back = this.scene.add.image(0, 0, deckBackKey('adversary'));
     back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
     back.setOrigin(0.5);
     back.setName(`adversary-card-back-${adversary.id}`);
@@ -1161,7 +1164,7 @@ export class TheRisingRenderer {
     if (this.scene.textures.exists(key)) {
       return key;
     }
-    return side === 'spirit' ? RISING_PLAYER_BACK_KEY : RISING_ADVERSARY_BACK_KEY;
+    return deckBackKey(side === 'spirit' ? 'player' : 'adversary');
   }
 
   // ── Shared board (confirmed loop) ────────────────────────

@@ -66,6 +66,7 @@ import {
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
 import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, ILLEGAL_MOVE_TOAST_Y } from '@ui/constants';
+import { RISING_PLAYER_BACK_KEY } from '../../src/scenes/TheRisingDeckAssets';
 import { dismissIllegalMoveToast } from '@ui';
 
 import {
@@ -2528,12 +2529,17 @@ describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
     // Click the draw deck: the front card (EARLIEST) is drawn and animated.
     await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
 
-    // While the flight is still running the card is face-down: the shared
-    // card-back overlay sits on the hand sprite.
+    // While the flight is still running the card is face-down: the player's
+    // green deck back overlay sits on the hand sprite (RISE-0MVLFH6R6005P4AP
+    // AC2 — the hand back is the side's deck back, not the shared `card_back`).
     const midFlight = handSpriteOf(scene, EARLIEST);
     expect(midFlight).toBeTruthy();
-    const overlayDuringFlight = midFlight!.getByName?.(`card-back-overlay-${EARLIEST}`);
+    const overlayDuringFlight = midFlight!.getByName?.(`card-back-overlay-${EARLIEST}`) as
+      | Phaser.GameObjects.Image
+      | undefined;
     expect(overlayDuringFlight).toBeTruthy();
+    expect(overlayDuringFlight!.texture.key).toBe(RISING_PLAYER_BACK_KEY);
+    expect(overlayDuringFlight!.texture.key).not.toBe('card_back');
 
     // After the deal + flip total elapses the overlay is gone — the card has
     // flipped face-up in place (the sprite is still the drawn hand card).

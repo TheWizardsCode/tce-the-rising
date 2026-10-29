@@ -4,14 +4,19 @@
  * The player and adversary each own a visible draw pile, and the two piles
  * carry **game-specific** backs so the sides are distinguishable at a glance:
  * a green back for the player and an orange back for the adversary
- * (RISE-0MVHAMUKD004NWQY AC2/AC3). The shared, design-selectable `card_back`
- * is left untouched, so the player's card-design preference still governs every
- * other card-back use (the adversary hand, the animated draw overlay).
+ * (RISE-0MVHAMUKD004NWQY AC2/AC3). The same rule covers every face-down card
+ * of that side — the pile, the hidden adversary hand and the player's
+ * face-down deal overlay all paint the side's deck back
+ * (RISE-0MVLFH6R6005P4AP), resolved through {@link deckBackKey}. The shared,
+ * design-selectable `card_back` is left untouched for core UI and other card
+ * games, but no hand paints it any more.
  *
  * The artwork is a colour derivative of the shared CC0 `card_back.svg`
  * (`public/assets/cards/card_back.svg`) with only its blue field recoloured, so
  * it stays CC0 and is attributed in `public/assets/CREDITS.md`.
  *
+ * - {@link deckBackKey} is the single side→back rule shared by the piles,
+ *   the hidden adversary hand and the player's deal overlay.
  * - {@link preloadDeckBackAssets} loads both SVGs during the scene preload
  *   under the keys the renderer reads back.
  * - {@link ensureDeckBackFallbacks} runs at create time and generates a
@@ -39,6 +44,23 @@ export const RISING_DECK_BACK_KEYS: Readonly<Record<RisingDeckSide, string>> = {
   player: RISING_PLAYER_BACK_KEY,
   adversary: RISING_ADVERSARY_BACK_KEY,
 };
+
+/**
+ * Resolve the back a face-down card of `side` paints.
+ *
+ * One rule for the whole of a side's card backs: the draw pile, the hidden
+ * adversary hand and the player's face-down deal overlay all use this helper,
+ * so a hand back is by construction the same key as that side's deck back and
+ * the two paths cannot drift apart (RISE-0MVLFH6R6005P4AP). It reads the
+ * already-exported {@link RISING_DECK_BACK_KEYS} map rather than declaring a
+ * second side→key mapping.
+ *
+ * @param side The side the card belongs to.
+ * @returns The texture key of that side's deck back.
+ */
+export function deckBackKey(side: RisingDeckSide): string {
+  return RISING_DECK_BACK_KEYS[side];
+}
 
 /**
  * Public-root-relative asset paths for the two backs.

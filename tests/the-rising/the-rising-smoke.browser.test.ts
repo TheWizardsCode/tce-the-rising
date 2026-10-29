@@ -272,8 +272,10 @@ describe('TheRisingScene smoke', () => {
 
   /**
    * RISE-0MVCFSM9B0019M8L AC1 — the adversary's hand is hidden information:
-   * by default every slot renders the shared `card_back` texture and no face
-   * text (name / strength / dates / summary) is painted.
+   * by default every slot renders a card back and no face text (name /
+   * strength / dates / summary) is painted. RISE-0MVLFH6R6005P4AP AC1 — that
+   * back is the adversary deck's own orange back, not the shared `card_back`,
+   * so a card looks the same in the hand as on the deck it came from.
    */
   it('renders the adversary hand face-down by default — card backs, no face text', async () => {
     const scene = await bootScene();
@@ -293,7 +295,8 @@ describe('TheRisingScene smoke', () => {
         | Phaser.GameObjects.Image
         | null;
       expect(back).toBeTruthy();
-      expect(back!.texture.key).toBe('card_back');
+      expect(back!.texture.key).toBe(RISING_ADVERSARY_BACK_KEY);
+      expect(back!.texture.key).not.toBe('card_back');
       expect(back!.texture.key).not.toBe('__MISSING');
       // No adversary face text may leak onto the back.
       const texts = sprite.list.filter(
@@ -302,6 +305,35 @@ describe('TheRisingScene smoke', () => {
       );
       expect(texts).toEqual([]);
     });
+  });
+
+  /**
+   * RISE-0MVLFH6R6005P4AP AC2 — the player's face-down deal overlay paints the
+   * green player deck back (not the shared blue `card_back`), and
+   * {@link TheRisingRenderer.showSpiritFace} still removes it at the flip
+   * midpoint.
+   */
+  it('paints the player deal overlay with the green player back and clears it on the flip', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+    const container = (renderer.handView.getSprites() as Phaser.GameObjects.Container[])[0];
+    expect(container).toBeTruthy();
+
+    renderer.showSpiritCardBack(container, spiritId);
+    // Idempotent: a second call must not stack a second overlay.
+    renderer.showSpiritCardBack(container, spiritId);
+    const overlays = container.list.filter(
+      (child) => child.name === `card-back-overlay-${spiritId}`,
+    ) as Phaser.GameObjects.Image[];
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0].texture.key).toBe(RISING_PLAYER_BACK_KEY);
+    expect(overlays[0].texture.key).not.toBe('card_back');
+    expect(overlays[0].texture.key).not.toBe('__MISSING');
+
+    // The flip-midpoint swap removes the overlay, leaving the face behind.
+    renderer.showSpiritFace(container, spiritId);
+    expect(container.getByName(`card-back-overlay-${spiritId}`)).toBeNull();
   });
 
   /**
