@@ -103,6 +103,20 @@ export const RISING_SLOT_HIGHLIGHT_FILL_COLOR = 0x8fd9a5;
 export const RISING_SLOT_HIGHLIGHT_FILL_ALPHA = 0.2;
 
 /**
+ * Vertical tolerance, in pixels, added above and below each board slot's drop
+ * zone.
+ *
+ * The drop zones tile the whole timeline row horizontally (one cell per slot,
+ * edge to edge) and this padding makes a release a few pixels above or below
+ * the card row land on the slot the player was aiming at. Before it, a release
+ * that missed a card-sized zone by a few pixels fell through to the drag-end
+ * "no drop target" branch: the card snapped back and shook without telling the
+ * player why, which read as a broken drag
+ * (RISE-0MVN2GP71001C6M5).
+ */
+export const RISING_SLOT_DROP_PADDING = 16;
+
+/**
  * Depth of a helper card while it is tucked behind the contested card.
  *
  * Board cards render at the default depth (`0`) and the slot placeholders at

@@ -77,7 +77,7 @@ import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
   TheRisingRenderer, type BothCardVpIndicationView
 } from './TheRisingRenderer';
-import { RISING_HELPER_TUCK_INSET_FRACTION } from './TheRisingConstants';
+import { RISING_HELPER_TUCK_INSET_FRACTION, RISING_SLOT_DROP_PADDING } from './TheRisingConstants';
 import {
   cascadeReleaseOffset,
   cascadeStepOffset,
@@ -271,6 +271,14 @@ export class TheRisingTurnController {
   /** The player's discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3). */
   private discardZone: Phaser.GameObjects.Zone | null = null;
   private gestureDragged = false;
+  /**
+   * True while the current drag was refused at pickup (`canPickUp` vetoed).
+   *
+   * A vetoed pickup already happened over the hand row, so it must be explained
+   * rather than mistaken for the "put the card back" cancellation the release
+   * handler suppresses (RISE-0MVN2GP71001C6M5 AC3).
+   */
+  private pickupVetoed = false;
   private attached = false;
 
   constructor(options: RisingTurnControllerOptions) {
@@ -314,9 +322,15 @@ export class TheRisingTurnController {
       onDragStart: (payload) => {
         this.gestureDragged = true;
         const data = payload.data as RisingDragData | undefined;
-        this.renderer.setBoardSlotHighlights(
-          data ? this.getValidDropSlots(data) : [],
-        );
+        const slots = data ? this.getValidDropSlots(data) : [];
+        this.renderer.setBoardSlotHighlights(slots);
+        // Lifting a card that no slot can take would otherwise look like a
+        // broken drag: no highlights, and every release refused. Say why
+        // straight away, before the player starts hunting for a slot
+        // (RISE-0MVN2GP71001C6M5 AC3).
+        if (data?.spiritId && slots.length === 0) {
+          this.explainNoLegalSlot(data.spiritId);
+        }
       },
       onDragEnd: () => {
         this.renderer.clearBoardSlotHighlights();
@@ -324,6 +338,15 @@ export class TheRisingTurnController {
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
         if (data?.spiritId) {
+          // A vetoed pickup is always explained; every other drag that ends
+          // without a drop target over the player's own hand row is a "put it
+          // back" cancellation and stays silent. Extracted before the check so
+          // the flag never outlives the drag it belongs to.
+          const vetoedAtPickup = this.pickupVetoed;
+          this.pickupVetoed = false;
+          if (!vetoedAtPickup && this.isReturnToHandRelease(payload.pointer)) {
+            return;
+          }
           // The reason comes from the drop zone's `illegalReason` resolver (or
           // the draggable's) via the core drag-drop payload; without one the
           // rejection falls back to the historical shake-only feedback.
@@ -650,12 +673,21 @@ export class TheRisingTurnController {
       this.selectedHandIndex = null;
       this.uiPhase = 'idle';
       this.renderer.handView.setSelected(null);
+      this.renderer.clearBoardSlotHighlights();
       return legalAction();
     }
     this.selectedHandIndex = handIndex;
     this.uiPhase = 'placing';
     this.renderer.handView.setSelectionLift(HAND_SELECTION_LIFT);
     this.renderer.handView.setSelected(handIndex);
+    // Selecting a card is the click half of the same gesture as picking it up:
+    // the slots that accept it highlight, and a card no slot can take is
+    // explained immediately (RISE-0MVN2GP71001C6M5 AC2/AC3).
+    const spiritId = state.hand[handIndex];
+    if (spiritId) {
+      this.highlightDropSlots(spiritId);
+      this.explainNoLegalSlot(spiritId);
+    }
     return legalAction();
   }
 
@@ -1521,14 +1553,25 @@ export class TheRisingTurnController {
           data,
           canPickUp: (payload) => {
             const dragged = payload.data as HandDragData | undefined;
-            return dragged ? this.getState().hand.includes(dragged.spiritId) : false;
+            const pickupable = dragged
+              ? this.getState().hand.includes(dragged.spiritId)
+              : false;
+            this.pickupVetoed = !pickupable;
+            if (!pickupable && dragged) {
+              // Inline reason: `resolveReason` only fills one when the callback
+              // left it unset, so this names the actual cause of the veto and
+              // the fallback below stays the "no drop target" explanation.
+              payload.reason = 'That card is no longer in your hand.';
+            }
+            return pickupable;
           },
-          // Explains a vetoed pickup: while the end-of-round resolution plays,
-          // the cards stay put and the player is told why.
+          // Explains a vetoed pickup and a release that hit no drop target —
+          // the case that used to shake the card without a word and made a
+          // missed drop look like a broken control (RISE-0MVN2GP71001C6M5 AC3).
           illegalReason: () =>
             this.resolutionSequenceActive
               ? 'The end-of-round resolution is still playing.'
-              : undefined,
+              : 'Release the card on a highlighted timeline slot or on your discard pile.',
           onDrop: (payload) => {
             const dragged = payload.data as HandDragData | undefined;
             if (!dragged) return;
@@ -1615,14 +1658,30 @@ export class TheRisingTurnController {
 
   /**
    * Rebuild the interactive board-slot zones (one per shared slot).
+   *
+   * The zones **tile** the timeline row: one cell per slot, edge to edge across
+   * the row envelope, with {@link RISING_SLOT_DROP_PADDING} of vertical
+   * tolerance. A card-sized zone at each slot left dead strips between slots and
+   * above/below the row that are visibly part of the timeline but hit no zone,
+   * so a near miss fell through to the drag-end branch and shook the card
+   * without a word — indistinguishable from a broken drag
+   * (RISE-0MVN2GP71001C6M5).
+   *
+   * Every cell still carries the **same** legality gate and reason resolver as
+   * the click path, so a wider hit area changes which slot a release resolves
+   * to, never which plays are legal.
    */
   private rebuildBoardSlotZones(): void {
     this.clearBoardSlotZones();
     const centres = this.renderer.boardSlots();
+    const pitch =
+      centres.length > 1 ? centres[1].x - centres[0].x : RISING_CARD_W;
+    const zoneWidth = Math.max(RISING_CARD_W, pitch);
+    const zoneHeight = RISING_CARD_H + RISING_SLOT_DROP_PADDING * 2;
     for (let slot = 0; slot < centres.length; slot += 1) {
       const position = centres[slot];
-      const zone = this.scene.add.zone(position.x, position.y, RISING_CARD_W, RISING_CARD_H);
-      zone.setRectangleDropZone(RISING_CARD_W, RISING_CARD_H);
+      const zone = this.scene.add.zone(position.x, position.y, zoneWidth, zoneHeight);
+      zone.setRectangleDropZone(zoneWidth, zoneHeight);
       zone.setName(`board-slot-${slot}`);
       zone.on('pointerdown', () => this.handleBoardSlotClick(slot));
 
@@ -1717,6 +1776,24 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Whether a drag that ended without a drop target was released over the
+   * player's own hand **cards** — i.e. the player put the card back.
+   *
+   * The card came out of the hand, so returning it there is an intentional
+   * cancel and must stay silent; a release anywhere else (the timeline strip, a
+   * slot the rules refuse, the HUD) is explained instead
+   * (RISE-0MVN2GP71001C6M5 AC3). The hand row's card band — not the whole
+   * overlapping bottom band — is the boundary, so a release just below the
+   * timeline is still treated as a miss and explained.
+   */
+  private isReturnToHandRelease(pointer: Phaser.Input.Pointer | undefined): boolean {
+    if (!pointer) return false;
+    const { center } = this.renderer.getLayout().hand;
+    const y = typeof pointer.worldY === 'number' ? pointer.worldY : pointer.y;
+    return y >= center.y - RISING_CARD_H / 2;
+  }
+
+  /**
    * The board slots that would legally accept the dragged card.
    */
   getValidDropSlots(data: RisingDragData): number[] {
@@ -1725,6 +1802,76 @@ export class TheRisingTurnController {
       if (this.canAcceptHandDrop(data.spiritId, slot)) slots.push(slot);
     }
     return slots;
+  }
+
+  /**
+   * Paint the drop highlights for one hand card (or clear them).
+   *
+   * One source of truth for the highlight path: the same
+   * {@link getValidDropSlots} the drag uses, so a selected card lights exactly
+   * the slots a drag of that card would accept (RISE-0MVN2GP71001C6M5 AC2). The
+   * help copy has always promised that a selected card shows its legal slots;
+   * only the drag path implemented it.
+   */
+  private highlightDropSlots(spiritId: string | null): void {
+    if (!spiritId) {
+      this.renderer.clearBoardSlotHighlights();
+      return;
+    }
+    const handIndex = this.getState().hand.indexOf(spiritId);
+    if (handIndex < 0) {
+      this.renderer.clearBoardSlotHighlights();
+      return;
+    }
+    this.renderer.setBoardSlotHighlights(
+      this.getValidDropSlots({ kind: 'hand', handIndex, spiritId }),
+    );
+  }
+
+  /**
+   * Explain why a hand card cannot be played into **any** timeline slot, and
+   * report whether that was the case.
+   *
+   * With ordered placement most hands hold a card that no slot accepts; the
+   * highlight set is then empty, and without this the player lifts the card,
+   * sees no guidance at all and every release is refused — which is exactly
+   * what "drag and drop doesn't work" looked like (RISE-0MVN2GP71001C6M5 AC3).
+   * The reason is the rules layer's, rendered through the single
+   * rejection-feedback choke point (toast only — the card is not being refused
+   * at a slot, so nothing shakes).
+   */
+  private explainNoLegalSlot(spiritId: string): boolean {
+    const handIndex = this.getState().hand.indexOf(spiritId);
+    if (handIndex < 0) return false;
+    const slots = this.getValidDropSlots({ kind: 'hand', handIndex, spiritId });
+    if (slots.length > 0) return false;
+    this.animator.rejectPlacement(null, this.noLegalSlotReason(spiritId));
+    return true;
+  }
+
+  /**
+   * The player-facing reason a hand card cannot be placed into any slot.
+   *
+   * Prefers the rules layer's own explanation when every slot reports the same
+   * one ("… must be placed at or after slot 1 (d. 1243)"), and falls back to a
+   * card-naming message when the slots disagree, so the player is never told
+   * nothing at all.
+   */
+  private noLegalSlotReason(spiritId: string): string {
+    const name = this.rosterById.get(spiritId)?.name ?? 'That spirit';
+    const reasons = new Set<string>();
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const result = this.handDropResult(spiritId, slot);
+      if (!result.legal && result.reason) reasons.add(result.reason);
+    }
+    if (this.resolutionSequenceActive) {
+      return 'The end-of-round resolution is still playing.';
+    }
+    if (reasons.size === 1) {
+      const [reason] = [...reasons];
+      return `${name} cannot be played: ${reason}`;
+    }
+    return `${name} cannot be played onto the timeline right now — discard it or play a different card.`;
   }
 
   /** Destroy and unregister the current board-slot zones. */
@@ -1747,13 +1894,21 @@ export class TheRisingTurnController {
 
   /** Re-apply the current hand selection (the renderer rebuild cleared it). */
   private reapplySelection(): void {
-    if (this.selectedHandIndex === null) return;
+    if (this.selectedHandIndex === null) {
+      this.renderer.clearBoardSlotHighlights();
+      return;
+    }
     if (this.selectedHandIndex >= this.getState().hand.length) {
       this.selectedHandIndex = null;
       this.uiPhase = 'idle';
+      this.renderer.clearBoardSlotHighlights();
       return;
     }
     this.renderer.handView.setSelected(this.selectedHandIndex);
+    // A repaint recreates the slot placeholders, so the selection's highlights
+    // are re-applied from the same legality source rather than left stale or
+    // cleared (RISE-0MVN2GP71001C6M5 AC2).
+    this.highlightDropSlots(this.getState().hand[this.selectedHandIndex] ?? null);
   }
 
   /** Play container-safe illegal-move feedback on a spirit card. */

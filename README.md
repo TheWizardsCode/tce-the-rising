@@ -116,6 +116,16 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    Existing cards are never re-sorted.
    Clicking the selected card again **deselects** it (a legal no-op) and returns
    you to the draw action, so you can change your mind mid-turn.
+
+   **Guidance, for click and drag alike.** While a card is selected for a click
+   or held for a drag, every slot that accepts it is highlighted and every slot
+   that does not stays dark; the two input paths share one legality source
+   (`getValidDropSlots` → `applyPlay`), so they can never disagree. A card that
+   **no** slot can take — common under ordered placement — is explained as soon
+   as it is picked up, so an empty highlight set is never mistaken for a broken
+   control. Releasing a dragged card back over your hand cards cancels the move
+   (the card returns, with no rejection feedback); releasing it anywhere else
+   that is not a slot or the discard pile explains where a card can go.
 3. **Discard** — select a hand card and click your **discard pile** (beside your
    deck), or drag the card onto it, to discard it. Discarding **consumes your
    turn**: the card moves face-up to your discard pile, where it stays — it is
@@ -562,7 +572,12 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   click with a selected card, drag-and-drop onto a slot (via the drag-drop
   `onIllegal` hook and its per-zone `illegalReason` resolvers), a refused draw
   and a refused discard all reach the routine through
-  `TheRisingAnimator.rejectPlacement`, so no rejection path is silent.
+  `TheRisingAnimator.rejectPlacement`, so no rejection path is silent. A card
+  that no slot can take is explained at pickup through the same routine
+  (`rejectPlacement(null, reason)`: toast only, nothing to shake), and a drag
+  released away from every drop target is explained by the draggable's
+  `illegalReason` resolver unless the player put the card back over their own
+  hand cards, which is a cancel rather than a refusal.
 - **Every feedback branch.** The toast is rendered independently of the shake
   branch, so it appears for tintable sprites, for the container-safe
   position-shake used by the `Container` spirit cards, and under reduced motion
