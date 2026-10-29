@@ -523,10 +523,28 @@ game-specific notes:
   shared `flipCard` helper cannot be used); its midpoint callback swaps the
   visible face. Durations are exported as `RISING_FLIP_DURATION` and the
   derived `RISING_DEAL_FLIP_MS`.
-- **Reduced motion** — the draw and reveal settle instantly (the card lands
-  face-up with no overlay and no tweens) while the deal/reveal SFX still play
-  in order; the animator plays them itself because the core helper's
-  reduced-motion branch is silent.
+- **Animated placement** — a played card flies from the hand to the slot it
+  was played into, for **both** sides: the player's card from the selected hand
+  card, and the adversary's from its position in the adversary hand row to the
+  slot its round decision chose. Both flights go through the one animator entry
+  point (`placeOnBoard`, over the shared `placeCard` tween at
+  `RISING_ANIM_DURATION` with `sfx-card-swap`), so their pace and audio cannot
+  diverge. An adversary card played out of a **face-down** hand shows the
+  adversary's card back in flight and reveals its face on landing (the same
+  `flipCard` reveal, awaited in tests as `RISING_PLACE_REVEAL_MS`); with the
+  dev-only *Reveal AI Cards* toggle on, the flight stays face-up and adds no
+  flip — a revealed hand is never forced back to a card back
+  (RISE-0MVN2IDVL002NA9C).
+- **Presentation only, never a gate** — every flight is fire-and-forget: the
+  rules state settles first and the round continues (or the cascade and the
+  end-of-board resolution play) without waiting for the card to land, so a
+  missing sprite simply means nothing flies. A placement that resolves a
+  cascade is not flown at all — the cascade owns the motion, exactly as for the
+  player's own placement.
+- **Reduced motion** — the draw, the reveal and the placement settle instantly
+  (the card lands painted correctly with no overlay, no travel and no added
+  delay) while the deal/reveal/place SFX still play in order; the animator
+  plays them itself because the core helper's reduced-motion branch is silent.
 
 ## Rejection feedback
 

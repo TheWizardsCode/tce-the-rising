@@ -8,11 +8,17 @@
  * but the illegal-move SFX still plays so feedback is never lost.
  *
  * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
- * dealing a drawn card into hand, placing a card onto a shared-board slot,
+ * dealing a drawn card into hand, placing a card onto a shared-board slot
+ * (both the player's and the adversary's — the adversary flight adds a landing
+ * reveal, RISE-0MVN2IDVL002NA9C),
  * per-slot face-off VP pops, the death sweep of removed cards, the per-pair
  * attack beat and split/dissolve of the
  * end-of-round resolution, and the final game-result sting. The retired
  * Insight pop is gone (the Memory/Insight economy is removed, AC4).
+ *
+ * A placement always goes through {@link TheRisingAnimator.placeOnBoard}: the
+ * adversary's flight is that same entry point plus an optional landing reveal,
+ * so the two sides' placement pacing and audio cannot diverge.
  *
  * @module src/scenes/TheRisingAnimator
  */
@@ -29,10 +35,12 @@ import { getProgressionMechanic } from '../TheRisingProgression';
 export const RISING_ANIM_DURATION = 380;
 
 /**
- * Duration (ms) of the in-place reveal flip after a drawn card lands.
+ * Duration (ms) of the in-place reveal flip after a card lands.
  *
  * The player's drawn card flies face-down from the deck and flips face-up in
- * place once the flight lands (RISE-0MVCFRD8I007Z1W3 AC1). The flip is a
+ * place once the flight lands (RISE-0MVCFRD8I007Z1W3 AC1); an adversary card
+ * played from a face-down hand does the same on its board slot
+ * (RISE-0MVN2IDVL002NA9C AC2). The flip is a
  * container-safe `scaleX` close/open tween ({@link TheRisingAnimator.flipCard})
  * that takes this long end-to-end (two half-duration tweens).
  */
@@ -46,6 +54,15 @@ export const RISING_FLIP_DURATION = 260;
  * hardcoded window, so re-pacing the draw is a one-constant change.
  */
 export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
+
+/**
+ * Total (ms) of an animated adversary placement: the hand → slot flight plus
+ * the in-place landing reveal flip (RISE-0MVN2IDVL002NA9C AC2).
+ *
+ * Browser tests await this one derived constant instead of a hardcoded
+ * window, so re-pacing the placement is a one-constant change.
+ */
+export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
 
 /** Duration (ms) of the death-sweep fade animation (confirmed loop AC4). */
 export const RISING_SWEEP_DURATION = 420;
@@ -469,6 +486,30 @@ export interface PlaceOnBoardOptions {
   readonly onComplete?: () => void;
 }
 
+/**
+ * Options for flying an adversary's played card from its hand onto a
+ * shared-board slot (RISE-0MVN2IDVL002NA9C).
+ *
+ * The flight itself is {@link PlaceOnBoardOptions} — the player's placement
+ * entry point — plus an optional landing reveal, so both sides share one
+ * motion and one audio beat.
+ */
+export interface PlaceAdversaryOnBoardOptions extends PlaceOnBoardOptions {
+  /**
+   * When true the card flies showing the shared card back and flips face-up on
+   * landing (the default face-down adversary hand). When false/absent the
+   * card flies face-up with no flip — a revealed hand is never forced back to
+   * a card back (RISE-0MVCFSM9B0019M8L).
+   */
+  readonly reveal?: boolean;
+  /**
+   * Called at the landing flip's midpoint (edge-on) so the caller can swap the
+   * visible face from face-down to face-up. Ignored when {@link reveal} is
+   * false/absent.
+   */
+  readonly onReveal?: () => void;
+}
+
 /** Options for one contested pair's attack beat (AC2). */
 export interface AttackCardOptions {
   /** The winning card that lunges and slashes. */
@@ -715,7 +756,9 @@ export class TheRisingAnimator {
   /**
    * Animate a hand card snapping onto its shared-board slot.
    *
-   * Plays `sfx-card-swap` at the start of the placement motion.
+   * Plays `sfx-card-swap` at the start of the placement motion. This is the
+   * single placement entry point: the adversary's flight
+   * ({@link placeAdversaryOnBoard}) delegates to it.
    */
   placeOnBoard(options: PlaceOnBoardOptions): Phaser.Tweens.Tween {
     const tween = placeCard({
@@ -730,6 +773,55 @@ export class TheRisingAnimator {
     });
     this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
     return tween;
+  }
+
+  /**
+   * Fly an adversary's played card from its hand slot onto the chosen
+   * shared-board slot, revealing its face on landing
+   * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC4).
+   *
+   * The flight **is** {@link placeOnBoard}: same `placeCard` snap, same
+   * {@link RISING_ANIM_DURATION} and the same `sfx-card-swap` beat, so the
+   * player's and the adversary's placements cannot diverge in pace or audio.
+   * All this entry point adds is the optional landing reveal — a
+   * container-safe {@link flipCard} over {@link RISING_FLIP_DURATION} whose
+   * midpoint lets the caller drop the card-back overlay and show the face.
+   *
+   * Under reduced motion the card lands instantly: no travel, no flip and no
+   * added delay (the reveal is applied on the same tick), while the placement
+   * beat is unchanged from the player's placement.
+   *
+   * Fire-and-forget: nothing waits on this flight, so a caller can hand the
+   * round on immediately. A missing/destroyed target is Phaser's concern, not
+   * this method's — the controller never calls it without a live sprite.
+   */
+  placeAdversaryOnBoard(options: PlaceAdversaryOnBoardOptions): Phaser.Tweens.Tween {
+    const reveal = options.reveal ?? false;
+    if (!reveal) {
+      // A revealed hand flies face-up: the player's placement, unchanged.
+      return this.placeOnBoard(options);
+    }
+    if (this.reducedMotion) {
+      // Snap first (placeCard sets the destination position synchronously in
+      // its reduced-motion branch), then swap the face on the same tick — no
+      // travel, no flip, no added delay.
+      const tween = this.placeOnBoard({
+        target: options.target,
+        destination: options.destination,
+      });
+      options.onReveal?.();
+      options.onComplete?.();
+      return tween;
+    }
+    return this.placeOnBoard({
+      target: options.target,
+      destination: options.destination,
+      onComplete: () => {
+        // The reveal starts only once the flight has landed, mirroring the
+        // draw's flight-then-flip beat (RISE-0MVCFRD8I007Z1W3).
+        this.flipCard(options.target, options.onReveal, options.onComplete);
+      },
+    });
   }
 
   /**

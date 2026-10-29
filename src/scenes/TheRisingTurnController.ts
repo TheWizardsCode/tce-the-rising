@@ -28,7 +28,11 @@
  *     {@link lastImmediateResolution}.
  *   - **Adversary round** — once the player's action settles, the adversary
  *     draws or places under the same cap (deterministic policy). A contesting
- *     placement runs the same immediate cascade.
+ *     placement runs the same immediate cascade. A draw flies into its hand
+ *     and a placement flies from the adversary hand onto its slot (revealing
+ *     its face on landing when the hand is face-down) — both *after* the new
+ *     state is applied, so the flight always targets the freshly painted
+ *     sprite and never gates the round (RISE-0MVN2IDVL002NA9C).
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -469,6 +473,81 @@ export class TheRisingTurnController {
     });
   }
 
+  /**
+   * Capture where an adversary's played card sits **before** the repaint, so
+   * its placement flight can start there (RISE-0MVN2IDVL002NA9C AC1).
+   *
+   * The rendered hand sprite is the source of truth — it is what the player
+   * just saw in the hand row. When that sprite is unavailable (a repaint
+   * between the decision and the presentation, a stubbed renderer) the hand
+   * row's own layout anchors stand in, so a flight always has a start point and
+   * never begins at the destination (which would teleport the card).
+   */
+  private captureAdversaryPlacementSource(adversaryId: string): { x: number; y: number } {
+    const sprite = this.renderer.findAdversarySprite(adversaryId);
+    if (sprite) return { x: sprite.x, y: sprite.y };
+    const handIndex = this.getState().adversaryHand.indexOf(adversaryId);
+    const base = handIndex >= 0
+      ? this.renderer.adversaryHandView.getBasePosition(handIndex)
+      : undefined;
+    if (base) return { x: base.x, y: base.y };
+    const layout = this.renderer.getLayout();
+    return { x: layout.adversaryHand.center.x, y: layout.adversaryHand.center.y };
+  }
+
+  /**
+   * Present an adversary's placement: fly the played card from the hand to the
+   * slot it chose and reveal its face on landing
+   * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC3).
+   *
+   * Runs **after** `applyState`, so it animates the freshly painted board
+   * sprite (never a stale one) and is fire-and-forget: nothing here gates
+   * `onRoundCompleted`, the progressive cascade cadence or the end-of-board
+   * resolution. A missing sprite — the common case when the placement itself
+   * resolved a cascade and the card left the board — is a no-op, mirroring the
+   * player's `animatePlacement`.
+   *
+   * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
+   * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
+   * flies face-up with no flip and never gets a card back forced onto it.
+   *
+   * @param adversaryId the adversary card that was played.
+   * @param slotIndex the slot the rules recorded for that play.
+   * @param resolutionSteps how many cascade steps resolved this placement;
+   *        a resolved cascade owns the motion — the placed card may itself be
+   *        removed or shifted — exactly as for the player's placement.
+   * @param source the card's captured hand position (always available: the
+   *        hand-row anchors are the fallback), so the flight never starts at
+   *        the destination and teleport the card.
+   */
+  private animateAdversaryPlacement(
+    adversaryId: string,
+    slotIndex: number,
+    resolutionSteps: number,
+    source: { x: number; y: number },
+  ): void {
+    if (resolutionSteps > 0) return;
+    // Locate by card id first: an immediate cascade can shift the timeline
+    // between the decision and the presentation, so the slot is a fallback.
+    const located = this.renderer.findBoardCardAtSlot('adversary', adversaryId)?.sprite
+      ?? this.renderer.findBoardCard('adversary', slotIndex);
+    if (!located) return;
+    const destination = { x: located.x, y: located.y };
+    located.x = source.x;
+    located.y = source.y;
+    const card = located as unknown as Phaser.GameObjects.Container;
+    // A face-down hand means the flight shows the card back and reveals on
+    // landing; a revealed hand stays face-up throughout.
+    const reveal = this.renderer.adversaryFacesHidden;
+    if (reveal) this.renderer.showAdversaryCardBack(card, adversaryId);
+    this.animator.placeAdversaryOnBoard({
+      target: card,
+      destination,
+      reveal,
+      onReveal: () => this.renderer.showSpiritFace(card, adversaryId),
+    });
+  }
+
   // ── Draw interaction (free draw, AC2) ────────────────────
 
   /**
@@ -872,7 +951,10 @@ export class TheRisingTurnController {
    * The adversary draws or places under the same cap by a deterministic policy
    * (`playAdversaryRound`). A placement that contests a slot runs the
    * immediate cascade; otherwise the round settles back to the idle phase so
-   * the player can act again.
+   * the player can act again. Either way the round's card movement is
+   * presented after the state is applied — a draw flies to the hand, a
+   * placement flies from the hand to its slot and reveals on landing
+   * (RISE-0MVN2IDVL002NA9C AC1/AC3).
    *
    * The auto adversary continuation is held back by the controller gate while
    * a cascade presentation plays (AC3): the scene's `onSpiritTurnSettled` only
@@ -904,7 +986,8 @@ export class TheRisingTurnController {
 
   /**
    * Animate the adversary's drawn card, when this round was a draw turn
-   * (RISE-0MVCFRD8I007Z1W3 AC3). No-op for place turns and missing ids.
+   * (RISE-0MVCFRD8I007Z1W3 AC3). No-op for place turns — a placement has its
+   * own flight ({@link animateAdversaryPlacement}) — and for missing ids.
    */
   private animateAdversaryDraw(result: AdversaryRoundResult): void {
     if (result.decision !== 'draw') return;
@@ -1309,7 +1392,9 @@ export class TheRisingTurnController {
    * exactly like the player's — under `instantFaceOff` its round's disposals
    * fold into `adversaryDiscard` / `adversaryDeck` and transcribe like the
    * player's. A draw or discard only settles the round and re-evaluates the
-   * end condition.
+   * end condition. This is the **only** adversary round path, so the placement
+   * flight here serves every adversary placement
+   * (RISE-0MVN2IDVL002NA9C AC3).
    */
   private startProgressiveAdversaryTurn(): AdversaryRoundResult {
     const before = this.getState();
@@ -1320,12 +1405,24 @@ export class TheRisingTurnController {
       return result;
     }
     if (result.play.adversaryId !== null && result.play.slotIndex !== null) {
+      // Capture the hand position *before* the repaint, then present the
+      // placement flight once the new state (and any cascade fold) is painted
+      // (RISE-0MVN2IDVL002NA9C AC1).
+      const adversaryId = result.play.adversaryId;
+      const slotIndex = result.play.slotIndex;
+      const source = this.captureAdversaryPlacementSource(adversaryId);
       const cascade = this.resolveProgressiveCascade(
         result.state,
-        { side: 'adversary', slotIndex: result.play.slotIndex },
+        { side: 'adversary', slotIndex },
         'adversary-play',
       );
       this.applyState(cascade.next);
+      this.animateAdversaryPlacement(
+        adversaryId,
+        slotIndex,
+        cascade.resolution.steps.length,
+        source,
+      );
       this.recordAdversaryRound(result);
       this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
       this.presentProgressiveCascade(result.state, cascade, () => {

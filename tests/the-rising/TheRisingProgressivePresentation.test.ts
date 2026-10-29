@@ -373,10 +373,19 @@ interface FakeBeat {
  * A controller harness with a fake scene/renderer/animator: beats are captured
  * so a test can fire them in order (full motion) or observe that reduced motion
  * already fired them (all on the commit tick).
+ *
+ * `boardSprite` is the (optional) freshly painted board card the presentation
+ * helpers look up; `facesHidden` mirrors the renderer's adversary-hand mode so
+ * a test can drive the revealed-hand branch.
  */
 function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
   let current = initial;
   const beats: FakeBeat[] = [];
+  const view: {
+    boardSprite: { x: number; y: number } | undefined;
+    facesHidden: boolean;
+    handSprite: { x: number; y: number } | undefined;
+  } = { boardSprite: undefined, facesHidden: true, handSprite: undefined };
   const renderer = {
     setState: vi.fn(),
     refreshAll: vi.fn(),
@@ -397,12 +406,21 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
       getBasePosition: () => ({ x: 0, y: 0 }),
       getSprites: () => [],
     },
+    adversaryHandView: {
+      getBasePosition: (index: number) => ({ x: 40 + index * 10, y: 120 }),
+      getSprites: () => [],
+    },
+    get adversaryFacesHidden(): boolean {
+      return view.facesHidden;
+    },
     findSpiritSprite: () => undefined,
-    findAdversarySprite: () => undefined,
+    findAdversarySprite: () => view.handSprite,
     showSpiritCardBack: vi.fn(),
+    showAdversaryCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
-    findBoardCard: () => undefined,
-    findBoardCardAtSlot: () => undefined,
+    findBoardCard: () => view.boardSprite,
+    findBoardCardAtSlot: () =>
+      view.boardSprite ? { slotIndex: 0, sprite: view.boardSprite } : undefined,
     detachBoardCard: () => undefined,
     setBoardFaceOffMarker: vi.fn(),
     showFaceOffIndication: () => undefined,
@@ -420,6 +438,7 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     dealFromMarket: vi.fn(),
     dealAdversaryCard: vi.fn(),
     placeOnBoard: vi.fn(),
+    placeAdversaryOnBoard: vi.fn(),
     sweepCard: vi.fn(),
     rejectPlacement: vi.fn(),
     playFaceOffSfxSequence: vi.fn(),
@@ -476,6 +495,7 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     animator,
     transcript,
     beats,
+    view,
     onSpiritTurnSettled,
     onRoundCompleted,
     onGameEnd,
@@ -663,6 +683,186 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
+  });
+});
+
+// ── Adversary placement flight (RISE-0MVN2IDVL002NA9C) ─────
+//
+// The adversary's placement presentation is wired into the one adversary
+// round path (the public `startAdversaryTurn`, which delegates to the
+// progressive round). These tests pin the controller-side contract: the hand
+// source is captured **before** the repaint, the animator entry point is
+// reached exactly once for a placement that stays on the board, the renderer
+// overlay is installed only for a face-down hand, and nothing about the round
+// completion changes.
+
+describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** An adversary round that must place: no deck left, two cards in hand. */
+  function adversaryPlaceState(): RisingState {
+    return createInitialState({
+      seed: 'adversary-placement-flight',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: ['strongbow', 'henry-ii'],
+    });
+  }
+
+  it('flies the placed card from its hand slot after the state is applied (AC1)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    // The hand renders the played card here, and the repaint puts the board
+    // card there — captured as separate objects so the flight source and the
+    // resting spot can be told apart.
+    const handSprite = { x: 512, y: 134 };
+    const boardSprite = { x: 260, y: 300 };
+    let spriteAtApply: { x: number; y: number } | undefined;
+    const applyState = harness.controller.applyState.bind(harness.controller);
+    vi.spyOn(harness.controller, 'applyState').mockImplementation((state) => {
+      applyState(state);
+      // The painted board card exists only once the new state is applied.
+      harness.view.boardSprite = boardSprite;
+      spriteAtApply = { ...boardSprite };
+    });
+    harness.view.handSprite = handSprite;
+
+    const result = harness.controller.startAdversaryTurn();
+
+    expect(result.decision).toBe('place');
+    expect(result.play.adversaryId).toBe('henry-ii');
+    // The painted board card was read *after* applyState (never a stale
+    // sprite), and it started the flight at the hand position the player just
+    // saw, not at its resting spot.
+    expect(spriteAtApply).toEqual({ x: 260, y: 300 });
+    expect(harness.animator.placeAdversaryOnBoard).toHaveBeenCalledTimes(1);
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    expect(options.target).toBe(boardSprite);
+    expect(options.destination).toEqual({ x: 260, y: 300 });
+    expect({ x: boardSprite.x, y: boardSprite.y }).toEqual(handSprite);
+    // The hand is face-down by default, so the flight shows the card back and
+    // asks for the landing reveal.
+    expect(options.reveal).toBe(true);
+    expect(harness.renderer.showAdversaryCardBack).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showAdversaryCardBack.mock.calls[0][1]).toBe('henry-ii');
+    // Fire-and-forget: the round still completed on the same tick.
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals the face at the landing beat and never before (AC2)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 260, y: 300 };
+
+    harness.controller.startAdversaryTurn();
+
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    // Until the animator reaches the landing midpoint the overlay is still in
+    // place, so the face is never pre-released.
+    expect(harness.renderer.showSpiritFace).not.toHaveBeenCalled();
+    options.onReveal?.();
+    expect(harness.renderer.showSpiritFace).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showSpiritFace.mock.calls[0][1]).toBe('henry-ii');
+  });
+
+  it('flies a revealed hand face-up with no overlay and no flip (AC2)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 260, y: 300 };
+    // The dev-only "Reveal AI Cards" toggle has already opened the hand.
+    harness.view.facesHidden = false;
+
+    harness.controller.startAdversaryTurn();
+
+    // The mode is read at play time: nothing forces a card back onto a
+    // revealed hand, and no reveal beat is requested.
+    expect(harness.renderer.showAdversaryCardBack).not.toHaveBeenCalled();
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    expect(options.reveal).toBe(false);
+  });
+
+  it('falls back to the hand-row anchors when the hand sprite is gone (AC1)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.boardSprite = { x: 260, y: 300 };
+
+    harness.controller.startAdversaryTurn();
+
+    // No hand sprite (a repaint raced the decision): the flight still starts
+    // from the hand row, never from the destination (which would teleport it).
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    expect({ x: harness.view.boardSprite.x, y: harness.view.boardSprite.y })
+      .toEqual({ x: 50, y: 120 });
+    expect(options.destination).toEqual({ x: 260, y: 300 });
+  });
+
+  it('leaves the motion to the cascade when the placement resolves a step (AC3)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    // The adversary's strongest card (henry-ii, strength 3) beats the player's
+    // strength-1 card in slot 0, so the policy plays into the contest and the
+    // placement resolves: the cascade owns the motion and the card never
+    // reaches the board to be flown.
+    const base = adversaryPlaceState();
+    const contested: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? { player: [{ spiritId: 'aoife-mac-murrough', eraId: 'gaelic', year: 1145 }], adversary: [] }
+          : slot,
+      ),
+    };
+    const harness = makeProgressiveHarness(contested);
+    harness.view.handSprite = { x: 512, y: 134 };
+
+    harness.controller.startAdversaryTurn();
+
+    expect(harness.controller.lastImmediateResolution?.steps.length).toBeGreaterThan(0);
+    // A cascade resolved, so no flight is presented — the same rule the
+    // player's placement follows.
+    expect(harness.animator.placeAdversaryOnBoard).not.toHaveBeenCalled();
+  });
+
+  it('presents no placement flight on a draw turn (AC3)', () => {
+    const state = createInitialState({
+      seed: 'adversary-draw-flight',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: ['strongbow'],
+      adversaryHand: [],
+    });
+    const harness = makeProgressiveHarness(state);
+
+    const result = harness.controller.startAdversaryTurn();
+
+    expect(result.decision).toBe('draw');
+    // Only the draw is presented; the placement entry point stays untouched.
+    expect(harness.animator.placeAdversaryOnBoard).not.toHaveBeenCalled();
+  });
+
+  it('presents no flight when the played card is no longer on the board (AC5)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    // A missing sprite is a no-op: no throw, no animation call.
+    harness.view.boardSprite = undefined;
+
+    expect(() => harness.controller.startAdversaryTurn()).not.toThrow();
+    expect(harness.animator.placeAdversaryOnBoard).not.toHaveBeenCalled();
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it('never mutates the rules state to present the flight (AC5)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 260, y: 300 };
+
+    const result = harness.controller.startAdversaryTurn();
+
+    // The settled state is exactly what the rules produced: the presentation
+    // moved a display object, not the board.
+    expect(harness.current).toBe(result.state);
+    expect(harness.current.adversaryHand).toEqual(['strongbow']);
+    expect(topOfStack(harness.current.board, 0, 'adversary')?.adversaryId).toBe('henry-ii');
   });
 });
 
