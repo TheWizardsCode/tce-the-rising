@@ -1327,6 +1327,100 @@ describe('split and dissolve beat (AC3)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+  it('splits and dissolves a whole losing stack as one unit, keeping the fixed sequence length', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const members = [
+      { target: { x: 100, y: 371.5, destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 100, y: 371.5 } },
+      { target: { x: 110, y: 371.5, destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 110, y: 371.5 } },
+      { target: { x: 120, y: 371.5, destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 120, y: 371.5 } },
+    ];
+
+    animator.splitAndDissolveCard({
+      target: members[2]!.target as never,
+      centre: members[2]!.centre,
+      label: 'Henry II',
+      halfColour: 0x2a1b1b,
+      stackMembers: members as never,
+      onComplete,
+    });
+
+    // Every member of the stack is hidden and split about its own centre: two
+    // halves each, all created on the same beat rather than one split per card
+    // in sequence, so the stack dies as one unit.
+    expect(scene.add.container).toHaveBeenCalledTimes(members.length * 2);
+    for (const member of members) {
+      expect(member.target.setAlpha).toHaveBeenCalledWith(0);
+    }
+    const halves = scene.add.container.mock.results.map((result) => result.value);
+    expect(halves[0].y).toBe(371.5 - RISING_CARD_H / 4);
+    expect(halves[1].y).toBe(371.5 + RISING_CARD_H / 4);
+    expect(halves[4].x).toBe(120);
+
+    // All the drifts start together and share the existing fixed duration, so
+    // the beat never grows with the stack's depth.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(members.length * 2);
+    for (const [index, call] of scene.tweens.add.mock.calls.entries()) {
+      expect(call[0]).toMatchObject({
+        targets: halves[index],
+        duration: RISING_SPLIT_SEPARATE_DURATION,
+      });
+    }
+
+    // Nothing is destroyed until every half of every member has faded.
+    const drifts = scene.tweens.add.mock.calls.map(
+      (call) => call[0] as { onComplete?: () => void },
+    );
+    for (const drift of drifts) drift.onComplete?.();
+    const fades = scene.tweens.add.mock.calls
+      .slice(drifts.length)
+      .map((call) => call[0] as { onComplete?: () => void });
+    expect(fades).toHaveLength(members.length * 2);
+    for (const fade of fades) {
+      expect(fade).toMatchObject({ alpha: 0, duration: RISING_DISSOLVE_DURATION });
+    }
+    fades[0]!.onComplete?.();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(members[0]!.target.destroy).not.toHaveBeenCalled();
+
+    for (const fade of fades.slice(1)) fade.onComplete?.();
+    for (const member of members) {
+      expect(member.target.destroy).toHaveBeenCalledTimes(1);
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards every member of a losing stack instantly under reduced motion', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const members = [
+      { target: { destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 100, y: 371.5 } },
+      { target: { destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 120, y: 371.5 } },
+    ];
+
+    animator.splitAndDissolveCard({
+      target: members[1]!.target as never,
+      centre: members[1]!.centre,
+      label: 'Henry II',
+      halfColour: 0x2a1b1b,
+      stackMembers: members as never,
+      onComplete,
+    });
+
+    // Reduced motion settles instantly — no halves, no tweens, every member
+    // gone at once.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.container).not.toHaveBeenCalled();
+    for (const member of members) {
+      expect(member.target.setAlpha).toHaveBeenCalledWith(0);
+      expect(member.target.destroy).toHaveBeenCalledTimes(1);
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
   it('composes attack + split/dissolve inside the per-slot pair budget (AC5)', () => {
     // The split runs in parallel with the winner's withdrawal, so the full
     // pair occupies the attack beat plus the split tail — still within the

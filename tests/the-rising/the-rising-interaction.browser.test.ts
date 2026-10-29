@@ -24,6 +24,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
+import { page } from 'vitest/browser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
 import { SaveLoadStore } from '@core-engine';
@@ -53,7 +54,11 @@ import {
   attackBeatOffset,
   splitBeatOffset,
 } from '../../src/scenes/TheRisingAnimator';
-import { RISING_CARD_H, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
+import {
+  RISING_CARD_H,
+  RISING_CARD_W,
+  THERISING_SFX_KEYS,
+} from '../../src/scenes/TheRisingConstants';
 import { CARD_DATES_FONT_SIZE } from '../../src/scenes/TheRisingCardFace';
 import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
 import { EMBLEM_ORIGIN_STATEMENT } from '../../src/TheRisingAttribution';
@@ -2828,5 +2833,274 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     expect(await waitForCondition(() => toastTexts(scene).length > 0, TOAST_APPEAR_LIMIT_MS)).toBe(true);
     expect(toastTexts(scene).join(' ')).toContain('timeline slot');
     expect(scene.risingState.hand).toContain(LATEST);
+  });
+});
+
+// ── Stacked-slot presentation (RISE-0MVSRUEZ0009O4QG) ───────
+//
+// A slot's side is a stack, and a stack must read as a stack at card size: a
+// fan of overlapping cards that never leaves the slot cell, a `×N` count and
+// the stack's **total** strength on the top card, per-side totals with member
+// counts in the contested-slot panel, and a stack summary in the card tooltip.
+// The screenshot sweep at the end pins the layout for one, two and deep stacks.
+
+describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  function playerPlacementOf(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  /** The five contemporary Norman-era spirits the deep-stack fixture uses. */
+  const DEEP_MEMBERS = [
+    'diarmait-mac-murchada', // strength 2
+    'ruaidri-ua-conchobair', // strength 3
+    'richard-de-clare-strongbow', // strength 3
+    'aoife-mac-murrough', // strength 1
+    'cathal-crobhdearg', // strength 2
+  ] as const;
+
+  /** A board with one-card, two-card and five-card player stacks plus a contested stack. */
+  function stackedBoard(): RisingState {
+    const empty = (): BoardSlot => ({ player: [], adversary: [] });
+    const board: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, empty);
+    board[0] = { player: [playerPlacementOf('john-de-courcy')], adversary: [] };
+    board[1] = {
+      player: [playerPlacementOf('diarmait-mac-murchada'), playerPlacementOf('ruaidri-ua-conchobair')],
+      adversary: [],
+    };
+    board[2] = {
+      player: [playerPlacementOf('aoife-mac-murrough')],
+      adversary: [
+        { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+        { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+      ],
+    };
+    board[3] = { player: DEEP_MEMBERS.map(playerPlacementOf), adversary: [] };
+    return sessionState({ board });
+  }
+
+  /** Depth-first search for a named display object inside a card container. */
+  function findNamed(
+    root: unknown,
+    name: string,
+  ): (Phaser.GameObjects.GameObject & { text?: string }) | undefined {
+    const node = root as {
+      name?: string;
+      list?: unknown[];
+    };
+    if (!node) return undefined;
+    if (node.name === name) {
+      return node as unknown as Phaser.GameObjects.GameObject & { text?: string };
+    }
+    for (const child of node.list ?? []) {
+      const hit = findNamed(child, name);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  it('fans a stack inside its slot cell, keeping the most recently played card on top', async () => {
+    const scene = await bootScene();
+    setState(scene, stackedBoard());
+    const renderer = scene.boardRenderer;
+    const slotCentre = renderer.boardSlots()[3]!;
+
+    const stack = renderer.findBoardStack('player', 3);
+    expect(stack).toHaveLength(DEEP_MEMBERS.length);
+
+    // The top of the stack sits at the slot centre; every card below it fans to
+    // the left, in stack order.
+    const xs = stack.map((card) => card.x);
+    for (let index = 1; index < xs.length; index += 1) {
+      expect(xs[index]!).toBeGreaterThan(xs[index - 1]!);
+    }
+    expect(xs[xs.length - 1]).toBeCloseTo(slotCentre.x, 5);
+
+    // The whole fan stays inside the slot cell and never reaches a neighbour.
+    const cellWidth =
+      renderer.getLayout().board.bounds.width! / BOARD_SLOT_COUNT;
+    const cellLeft = slotCentre.x - cellWidth / 2;
+    const cellRight = slotCentre.x + cellWidth / 2;
+    for (const card of stack) {
+      expect(card.x - RISING_CARD_W / 2).toBeGreaterThanOrEqual(cellLeft);
+      expect(card.x + RISING_CARD_W / 2).toBeLessThanOrEqual(cellRight);
+    }
+
+    // The stack is painted bottom → top, so the latest card covers the rest.
+    const display = scene.children.list;
+    expect(display.indexOf(stack[stack.length - 1]!)).toBeGreaterThan(
+      display.indexOf(stack[0]!),
+    );
+
+    // `findBoardCard` resolves the slot to that same top card.
+    const top = renderer.findBoardCard('player', 3) as Phaser.GameObjects.Container;
+    expect(top).toBe(stack[stack.length - 1]);
+  });
+
+  it('surfaces the stack total and the ×N count on the top card and hides single-card values below it', async () => {
+    const scene = await bootScene();
+    setState(scene, stackedBoard());
+    const renderer = scene.boardRenderer;
+    const stack = renderer.findBoardStack('player', 3);
+    const topId = DEEP_MEMBERS[DEEP_MEMBERS.length - 1]!;
+
+    // 2 + 3 + 3 + 1 + 2 = 11, not the top card's own 2.
+    const numeral = findNamed(stack[stack.length - 1], `strength-badge-numeral-${topId}`);
+    expect(numeral?.text).toBe('11');
+    const count = findNamed(stack[stack.length - 1], `stack-count-${topId}`);
+    expect(count?.text).toBe('×5');
+
+    // Covered members advertise no strength of their own, so the stack can
+    // never be read as a single card.
+    for (const [index, cardId] of DEEP_MEMBERS.slice(0, -1).entries()) {
+      expect(findNamed(stack[index], `strength-badge-numeral-${cardId}`)).toBeUndefined();
+      expect(findNamed(stack[index], `stack-count-${cardId}`)).toBeUndefined();
+    }
+
+    // A lone card keeps its own badge and gets no count pill.
+    const single = renderer.findBoardStack('player', 0);
+    expect(single).toHaveLength(1);
+    expect(findNamed(single[0], 'strength-badge-numeral-john-de-courcy')?.text).toBe('3');
+    expect(findNamed(single[0], 'stack-count-john-de-courcy')).toBeUndefined();
+  });
+
+  it('shows each side’s total strength with its member count in the contested-slot panel', async () => {
+    const scene = await bootScene();
+    setState(scene, stackedBoard());
+    const renderer = scene.boardRenderer;
+    const noSupport = { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 };
+
+    const battle: SlotFaceOff = {
+      slotIndex: 2,
+      playerId: 'aoife-mac-murrough',
+      adversaryId: 'strongbow',
+      playerStrength: 1,
+      adversaryStrength: 5,
+      playerMembers: [
+        { cardId: 'aoife-mac-murrough', strength: 1, deathYear: 1188, stackIndex: 0 },
+      ],
+      adversaryMembers: [
+        { cardId: 'henry-ii', strength: 3, deathYear: 1189, stackIndex: 0 },
+        { cardId: 'strongbow', strength: 2, deathYear: 1176, stackIndex: 1 },
+      ],
+      playerBaseStrength: 1,
+      adversaryBaseStrength: 5,
+      playerBonus: 0,
+      adversaryBonus: 0,
+      playerSupport: noSupport,
+      adversarySupport: noSupport,
+      playerTotal: 1,
+      adversaryTotal: 5,
+      tie: false,
+      winner: 'adversary',
+      loser: 'player',
+      loserCardId: 'aoife-mac-murrough',
+      playerVp: 0,
+      adversaryVp: 1,
+    };
+
+    const view = renderer.showFaceOffIndication(battle);
+    expect(view).toBeTruthy();
+    // The totals come from the record; the counts state how many cards made
+    // them, so a summed total is never read as one card's strength.
+    expect(view!.playerStrength.text).toBe('1');
+    expect(view!.adversaryStrength.text).toBe('5');
+    expect(view!.playerCountText.text).toBe('×1');
+    expect(view!.adversaryCountText.text).toBe('×2');
+  });
+
+  it('summarises the stack in the tooltip of any member, after that card’s own details', async () => {
+    const scene = await bootScene();
+    setState(scene, stackedBoard());
+    const renderer = scene.boardRenderer;
+    const stack = renderer.findBoardStack('player', 3);
+    const manager = scene.tooltipManager;
+    expect(manager).toBeTruthy();
+    const show = vi.spyOn(manager!, 'show');
+    const hide = vi.spyOn(manager!, 'hide');
+
+    const top = stack[stack.length - 1]!;
+    top.emit('pointerover', { worldX: 100, worldY: 200 });
+    expect(show).toHaveBeenCalledTimes(1);
+    // The overlay wraps to its own width, so compare against the unwrapped text.
+    const content = String(show.mock.calls[0]![0]).replace(/\s+/g, ' ');
+
+    // The hovered card's own details come first…
+    expect(content).toContain('Cathal Crobhdearg Ua Conchobair');
+    expect(content).toContain('Strength: 2');
+    // …then the compact stack summary: depth, total, representative year and
+    // every member with its own strength.
+    expect(content).toContain('Stack of 5');
+    expect(content).toContain('total strength 11');
+    expect(content).toContain('representative year 1224');
+    for (const memberId of DEEP_MEMBERS) {
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === memberId)!;
+      expect(content).toContain(spirit.name);
+      expect(content).toContain(`(strength ${spirit.strength})`);
+    }
+
+    top.emit('pointerout');
+    expect(hide).toHaveBeenCalled();
+  });
+
+  it('pins the stacked-slot layout for one, two and deep stacks (screenshot sweep)', async () => {
+    const scene = await bootScene();
+    setState(scene, stackedBoard());
+    expect(document.querySelector('#game-container canvas')).toBeTruthy();
+
+    // The geometry assertions above are the drift guard; these screenshots keep
+    // the rendered fan reviewable in the repository's `__screenshots__` style.
+    const cases = [
+      { name: 'stacked-slot-one-card', slot: 0 },
+      { name: 'stacked-slot-two-card', slot: 1 },
+      { name: 'stacked-slot-deep', slot: 3 },
+    ] as const;
+    for (const fixture of cases) {
+      const stack = scene.boardRenderer.findBoardStack('player', fixture.slot);
+      expect(stack.length, `${fixture.name} is missing its stack`).toBeGreaterThan(0);
+      await page.screenshot({
+        path: `__screenshots__/the-rising-interaction.browser.test.ts/${fixture.name}-1.png`,
+      });
+    }
   });
 });

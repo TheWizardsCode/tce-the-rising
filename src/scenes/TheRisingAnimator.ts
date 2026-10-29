@@ -426,9 +426,27 @@ export const RISING_END_ROUND_REDUCED_MS = 0;
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
 
+/**
+ * One card of a losing **stack**: its container and the board point it sits at.
+ *
+ * A stack's members are fanned inside one slot, so each member splits about its
+ * own centre — the beat then reads as the whole stack breaking apart at once
+ * (RISE-0MVSRUEZ0009O4QG, parent AC5).
+ */
+export interface SplitAndDissolveMember {
+  /** The member's card container, destroyed once both of its halves are gone. */
+  readonly target: RisingCardTarget;
+  /** The member's card centre in board coordinates. */
+  readonly centre: { x: number; y: number };
+}
+
 /** Options for splitting and dissolving a losing card. */
 export interface SplitAndDissolveOptions {
-  /** The losing card container that is being destroyed. */
+  /**
+   * The losing card container that is being destroyed — the loser's
+   * representative (top) card when {@link stackMembers} describes a stack, in
+   * which case every member is destroyed as well.
+   */
   readonly target: RisingCardTarget;
   /**
    * The point on the board where the loser sits — its card centre in board
@@ -445,6 +463,18 @@ export interface SplitAndDissolveOptions {
    * card face by the caller (shared spirit/adversary palette).
    */
   readonly halfColour: number;
+  /**
+   * Every card of the losing **stack**, bottom → top, when the loser is a stack
+   * rather than a single card (RISE-0MVSRUEZ0009O4QG).
+   *
+   * A stack loses as **one unit**, so every member splits about its own centre
+   * and the members dissolve together. The beat keeps its existing fixed length:
+   * the per-member splits all run in parallel inside one
+   * {@link RISING_SPLIT_AND_DISSOLVE_DURATION} sequence, never one after
+   * another. Absent (or empty) splits the single {@link target} exactly as
+   * before, so a one-card placement is byte-for-byte unchanged.
+   */
+  readonly stackMembers?: readonly SplitAndDissolveMember[];
   /**
    * Called once both halves have faded and the original target has been
    * destroyed.
@@ -1408,56 +1438,78 @@ export class TheRisingAnimator {
    * Under reduced motion everything snaps invisible instantly — no split
    * travel, no dissolve tween (AC8).
    *
+   * A losing **stack** splits as one unit: with {@link
+   * SplitAndDissolveOptions.stackMembers} every member splits about its own
+   * centre, all members' halves drift and fade in parallel, and the whole
+   * stack is destroyed together — the beat keeps its fixed length rather than
+   * growing one split per member (RISE-0MVSRUEZ0009O4QG).
+   *
    * Presentation only: the rules state is untouched.
    */
   splitAndDissolveCard(options: SplitAndDissolveOptions): void {
     const { target, centre, label, halfColour, onComplete } = options;
+    // A stack loses as one unit: split every member and dissolve them together
+    // (parent AC5). A single-card loss is the one-member case.
+    const members: readonly SplitAndDissolveMember[] =
+      options.stackMembers && options.stackMembers.length > 0
+        ? options.stackMembers
+        : [{ target, centre }];
     if (this.reducedMotion) {
-      // No split travel and no dissolve tween: the loser is simply gone, and
-      // the original container is destroyed (AC8).
-      (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
-      target.destroy();
+      // No split travel and no dissolve tween: the whole loser (every member of
+      // a stack) is simply gone, and each original container is destroyed
+      // (AC8).
+      for (const member of members) {
+        (member.target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
+        member.target.destroy();
+      }
       onComplete?.();
       return;
     }
-    // Hide the original card so only the two halves are visible while they
-    // separate; it is destroyed once both halves are gone.
-    (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
 
     const halfHeight = RISING_CARD_H / 2;
     // The slash runs lower-left to upper-right. Two half-height rectangles
-    // tile the card (upper half above the centre line, lower half below),
+    // tile each card (upper half above the centre line, lower half below),
     // each carrying the loser's label, then drift apart along the slash's
     // perpendicular so the card reads as split rather than merely faded.
     const driftX = RISING_CARD_W * RISING_SPLIT_DRIFT_FRACTION_W;
     const driftY = RISING_CARD_H * RISING_SPLIT_DRIFT_FRACTION;
-    const upperHalf = this.createSplitHalf(
-      centre.x,
-      centre.y - halfHeight / 2,
-      halfHeight,
-      halfColour,
-      label,
-    );
-    const lowerHalf = this.createSplitHalf(
-      centre.x,
-      centre.y + halfHeight / 2,
-      halfHeight,
-      halfColour,
-      label,
-    );
 
-    // Two halves, two destinations along the split diagonal: the upper half
-    // drifts up-left, the lower half down-right — a clean separation around
-    // the slash line.
-    this.separateAndDissolve(upperHalf, { x: -driftX, y: -driftY });
-    let remaining = 1;
+    // Every member's halves run in parallel, so the beat's length is the fixed
+    // {@link RISING_SPLIT_AND_DISSOLVE_DURATION} however deep the losing stack
+    // is — the sequence never grows with the stack.
+    let remaining = members.length * 2;
     const settle = (): void => {
       remaining -= 1;
       if (remaining > 0) return;
-      target.destroy();
+      for (const member of members) member.target.destroy();
       onComplete?.();
     };
-    this.separateAndDissolve(lowerHalf, { x: driftX, y: driftY }, settle);
+
+    for (const member of members) {
+      // Hide the original card so only the two halves are visible while they
+      // separate; each is destroyed once every half is gone.
+      (member.target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
+      const upperHalf = this.createSplitHalf(
+        member.centre.x,
+        member.centre.y - halfHeight / 2,
+        halfHeight,
+        halfColour,
+        label,
+      );
+      const lowerHalf = this.createSplitHalf(
+        member.centre.x,
+        member.centre.y + halfHeight / 2,
+        halfHeight,
+        halfColour,
+        label,
+      );
+
+      // Two halves, two destinations along the split diagonal: the upper half
+      // drifts up-left, the lower half down-right — a clean separation around
+      // the slash line.
+      this.separateAndDissolve(upperHalf, { x: -driftX, y: -driftY }, settle);
+      this.separateAndDissolve(lowerHalf, { x: driftX, y: driftY }, settle);
+    }
   }
 
   /**

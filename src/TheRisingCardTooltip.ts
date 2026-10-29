@@ -27,6 +27,7 @@
  *   Era: <era chapter title>
  *   Strength: <1|2|3>
  *   <description>
+ *   <stack summary block, when the card sits in a stack>
  *   <extra lines, e.g. portrait attribution>
  *
  * @module TheRisingCardTooltip
@@ -176,6 +177,60 @@ export function wrapTooltipText(
   return lines;
 }
 
+/** One member of a stack, as the tooltip names it. */
+export interface CardStackSummaryMember {
+  /** The member's full name as used on its own card face. */
+  readonly name: string;
+  /** The member's own base strength (`1`–`3`). */
+  readonly strength: number;
+}
+
+/**
+ * The compact stack read-out a stacked board card's tooltip carries.
+ *
+ * The member list and the summed total come from the rules' resolution and
+ * stack accessors (`stackMembers` / `stackStrength`), never from arithmetic in
+ * the renderer, so the tooltip, the face badge and the face-off panel can never
+ * disagree about a stack.
+ */
+export interface CardStackSummary {
+  /** Every member, bottom → top. */
+  readonly members: readonly CardStackSummaryMember[];
+  /** The stack's **summed base strength**. */
+  readonly totalStrength: number;
+  /** The stack's representative year (`max(deathYear)`), or `null` if unknown. */
+  readonly representativeDeathYear: number | null;
+}
+
+/**
+ * Compose the compact stack summary lines for a card tooltip.
+ *
+ * A one-card (or empty) side is not a stack: it gets no summary block, because
+ * its tooltip already states its own strength. A stack gets one headline line
+ * naming the depth, the total and the representative year, then one line per
+ * member with that member's own strength — so a player hovering any card of a
+ * stack can read the whole membership and never mistakes the stack for a
+ * single card (RISE-0MVSRUEZ0009O4QG, parent AC5).
+ *
+ * Pure and renderer-free (the caller wraps it with {@link wrapTooltipText}).
+ *
+ * @param summary The stack facts, or `undefined` for an unstacked card.
+ * @returns The summary lines, or `[]` when the side holds fewer than two cards.
+ */
+export function stackSummaryLines(summary: CardStackSummary | undefined): readonly string[] {
+  if (!summary || summary.members.length < 2) return [];
+  const count = summary.members.length;
+  const year =
+    summary.representativeDeathYear === null ? 'unknown' : String(summary.representativeDeathYear);
+  const lines: string[] = [
+    `Stack of ${count} — total strength ${summary.totalStrength}, representative year ${year}`,
+  ];
+  for (const member of summary.members) {
+    lines.push(`${member.name} (strength ${member.strength})`);
+  }
+  return lines;
+}
+
 /** Every fact a card tooltip must show about one card. */
 export interface CardTooltipSource {
   /** Full name as used on the card face. */
@@ -232,10 +287,15 @@ export function adversaryTooltipSource(
  * @param extraLines Optional additions appended after the description —
  *   the portrait attribution block, for example. Provided by the card
  *   tooltip's callers so the two stay decoupled.
+ * @param stackLines Optional compact stack summary ({
+ *   @link stackSummaryLines}) placed directly after the description and before
+ *   `extraLines`, so the hovered card's own details read first and the stack's
+ *   membership follows them.
  */
 export function cardTooltipLines(
   source: CardTooltipSource,
   extraLines: readonly string[] = [],
+  stackLines: readonly string[] = [],
 ): readonly string[] {
   const lines: string[] = [
     source.name,
@@ -244,8 +304,9 @@ export function cardTooltipLines(
     `Strength: ${source.strength}`,
     source.summary,
   ];
-  // A blank separator keeps an appended block (the portrait attribution) from
-  // reading as part of the description.
+  // A blank separator keeps an appended block (the stack summary, the portrait
+  // attribution) from reading as part of the description.
+  if (stackLines.length > 0) lines.push('', ...stackLines);
   if (extraLines.length > 0) lines.push('', ...extraLines);
   return lines;
 }
@@ -260,9 +321,10 @@ export function cardTooltipLines(
 export function cardTooltipContent(
   source: CardTooltipSource,
   extraLines: readonly string[] = [],
+  stackLines: readonly string[] = [],
   budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
 ): string {
-  return cardTooltipLines(source, extraLines)
+  return cardTooltipLines(source, extraLines, stackLines)
     .map((line) => wrapTooltipText(line, budget).join('\n'))
     .join('\n');
 }

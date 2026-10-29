@@ -47,6 +47,8 @@ import {
   type ScreenLayoutDocument,
 } from '@ui/screen-layout-schema';
 import risingLayoutJson from '../layouts/rising.layout.json';
+import { CARD_FACE_WIDTH } from './TheRisingCardFace';
+import { BOARD_SLOT_COUNT } from '../TheRisingState';
 
 /** The canonical The Rising viewport used to resolve SLL anchors. */
 export const THE_RISING_VIEWPORT = { width: 1280, height: 720 } as const;
@@ -364,4 +366,161 @@ export function createTheRisingLayout(
     },
     hand: buildBand('hand', viewport, layout),
   };
+}
+
+// ── Stacked-slot fan geometry (RISE-0MVSRUEZ0009O4QG) ────────
+//
+// A slot's side is a **stack** (RISE-0MVSRU8Y3001CZGD): several same-side cards
+// sharing one slot, bottom to top. The renderer paints it as a **fan** — the
+// top (most recently played) card sits at the slot centre and each card below
+// it is offset horizontally, so the stack reads as overlapping cards rather
+// than as one card. The geometry lives here, beside the board band maths, so
+// the renderer and the animator consume one helper and the layout tests can
+// pin it without Phaser.
+//
+// The budget is the **slot cell**: the board band's zone rect is split evenly
+// across the five slots (217.6 px at the shipped 1280×720 layout), so a 132 px
+// card face leaves ≈85 px of horizontal slack. The fan may spend half of that
+// either side of the card centre — less a small margin — and no more: beyond
+// that, deeper stacks **compress to the minimum offset** and the `×N` badge
+// carries the truth, so a stack of any depth never spills into a neighbour.
+
+/** The shipped board slot cell width in logical pixels (≈217.6 px). */
+export const BOARD_SLOT_CELL_WIDTH_PX =
+  (resolveZoneBounds('board').width ?? THE_RISING_VIEWPORT.width) / BOARD_SLOT_COUNT;
+
+/**
+ * Gap kept between a fanned stack's outermost card edge and its slot cell edge,
+ * in logical pixels — so a fully spread fan is inside the cell, not flush with
+ * it.
+ */
+export const BOARD_SLOT_CARD_SLACK_MARGIN_PX = 2;
+
+/**
+ * Preferred horizontal offset between adjacent fanned cards, in logical
+ * pixels: a comfortable sliver of the card below (its portrait edge and frame).
+ */
+export const RISING_STACK_FAN_PREFERRED_OFFSET_PX = 14;
+
+/**
+ * The minimum horizontal offset a fan compresses to, in logical pixels.
+ *
+ * Below this the slivers would no longer read as separate cards, so the fan
+ * stops spreading: deeper members collapse onto the outermost offset and the
+ * `×N` badge states the depth.
+ */
+export const RISING_STACK_FAN_MIN_OFFSET_PX = 5;
+
+/**
+ * Each side of the horizontal slack a fan may spend around its card centre at
+ * the shipped layout (≈40.8 px of the ≈85.6 px cell slack).
+ */
+export const RISING_STACK_FAN_MAX_SPREAD_PX = Math.max(
+  0,
+  (BOARD_SLOT_CELL_WIDTH_PX - CARD_FACE_WIDTH) / 2 - BOARD_SLOT_CARD_SLACK_MARGIN_PX,
+);
+
+/**
+ * Overrides for {@link stackFanOffsets}.
+ *
+ * Every value has a shipped default; the renderer supplies the max spread
+ * derived from its own resolved layout so a re-themed board recalculates the
+ * budget instead of inheriting the shipped one.
+ */
+export interface StackFanOptions {
+  /** Maximum absolute offset a member may take (half the cell slack). */
+  readonly maxSpread?: number;
+  /** Preferred offset between adjacent members. */
+  readonly preferredOffset?: number;
+  /** The offset the fan compresses to and never goes below. */
+  readonly minOffset?: number;
+}
+
+/**
+ * The width of one board slot **cell** — the board band's zone width split
+ * evenly across the slots.
+ *
+ * This is deliberately wider than the on-screen distance between two slot
+ * centres: the cell is the room a slot owns for its own content, which is the
+ * budget a fan may legally spend.
+ *
+ * @param band      The resolved board band.
+ * @param slotCount The number of slots the band is split across.
+ */
+export function boardSlotCellWidth(band: RisingBandLayout, slotCount: number): number {
+  const count = Math.max(1, Math.floor(slotCount));
+  const boundsWidth = band.bounds.width ?? 0;
+  const width = boundsWidth > 0 ? boundsWidth : band.maxWidth;
+  return width / count;
+}
+
+/**
+ * The horizontal slack a slot cell offers around one card face.
+ *
+ * @param cellWidth The slot cell width, from {@link boardSlotCellWidth}.
+ * @param cardWidth The rendered card face width (defaults to the shipped 132 px).
+ */
+export function boardSlotHorizontalSlack(
+  cellWidth: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+): number {
+  return Math.max(0, cellWidth - cardWidth);
+}
+
+/**
+ * How far either side of its centre a fanned card may travel inside its cell.
+ *
+ * @param cellWidth The slot cell width, from {@link boardSlotCellWidth}.
+ * @param cardWidth The rendered card face width (defaults to the shipped 132 px).
+ */
+export function boardSlotFanSpreadLimit(
+  cellWidth: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+): number {
+  return Math.max(0, boardSlotHorizontalSlack(cellWidth, cardWidth) / 2 - BOARD_SLOT_CARD_SLACK_MARGIN_PX);
+}
+
+/**
+ * The per-card horizontal offsets of a stack's fan, bottom → top.
+ *
+ * Index `0` is the bottom-most member and index `depth - 1` the **top** — the
+ * stack's last member in play order, which sits at offset `0` (the slot centre)
+ * and is painted last, so it covers the members below it. The members below fan
+ * to the **left**, which keeps the stack's top card on the slot centre it landed
+ * on and keeps the whole fan inside the slot cell.
+ *
+ * The step between adjacent members shrinks as the stack deepens (`maxSpread /
+ * (depth - 1)`), never exceeding the preferred offset and never dropping below
+ * the minimum offset. Once the fan is fully compressed the remaining members
+ * collapse onto the outermost offset — the geometry stops growing and the `×N`
+ * badge carries the depth, so an unlimited stack never overruns the cell.
+ *
+ * Pure and renderer-free (consumed by the renderer and the animator).
+ *
+ * @param depth   The stack's depth; `0` yields no offsets, `1` a single `0`.
+ * @param options Optional overrides; each defaults to the shipped geometry.
+ * @returns One offset per member, bottom → top, all within `[-maxSpread, 0]`.
+ */
+export function stackFanOffsets(depth: number, options: StackFanOptions = {}): readonly number[] {
+  const count = Math.max(0, Math.floor(depth));
+  if (count === 0) return [];
+  if (count === 1) return [0];
+  const maxSpread = Math.max(0, options.maxSpread ?? RISING_STACK_FAN_MAX_SPREAD_PX);
+  const preferred = Math.max(
+    1,
+    options.preferredOffset ?? RISING_STACK_FAN_PREFERRED_OFFSET_PX,
+  );
+  const minimum = Math.min(
+    preferred,
+    Math.max(1, options.minOffset ?? RISING_STACK_FAN_MIN_OFFSET_PX),
+  );
+  const steps = count - 1;
+  const step = Math.max(minimum, Math.min(preferred, maxSpread / steps));
+  const offsets: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const spread = Math.min((steps - index) * step, maxSpread);
+    // `spread` can be `0` for the top card; keep it a plain `0` (never `-0`).
+    offsets.push(spread === 0 ? 0 : -spread);
+  }
+  return offsets;
 }

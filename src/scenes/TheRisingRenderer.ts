@@ -47,18 +47,30 @@ import {
 } from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
 import type { RisingState } from '../TheRisingState';
-import { BOARD_SLOT_COUNT, HAND_CAP, topOfStack } from '../TheRisingState';
+import {
+  BOARD_SLOT_COUNT,
+  HAND_CAP,
+  stackDepth,
+  stackMembers,
+  stackRepresentativeDeathYear,
+  stackStrength,
+  topOfStack,
+  type AdversaryPlacement,
+  type SpiritPlacement,
+} from '../TheRisingState';
 import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
 import { evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
+  boardSlotCellWidth,
   boardSlotCentres,
+  boardSlotFanSpreadLimit,
+  stackFanOffsets,
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
   BADGE_CENTRE,
   BADGE_COLOURS,
   BADGE_NUMERAL_COLOURS,
-  BADGE_NUMERAL_FONT_SIZE,
   BADGE_RADIUS,
   CARD_ACCENT_REGION,
   CARD_ART_REGION,
@@ -69,10 +81,18 @@ import {
   CARD_NAME_FONT_SIZE,
   CARD_NAME_MAX_LINES,
   CARD_NAME_REGION,
+  CARD_STACK_COUNT_BACKGROUND,
+  CARD_STACK_COUNT_COLOUR,
+  CARD_STACK_COUNT_FONT_SIZE,
+  CARD_STACK_COUNT_REGION,
+  CARD_STACK_COUNT_STROKE,
   artFitScale,
+  badgeNumeralFontSize,
+  badgeStrengthValue,
+  formatStackCountLabel,
+  formatStackTotalLabel,
   regionCentre,
   toCardRelative,
-  type StrengthValue,
 } from './TheRisingCardFace';
 import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
 import { portraitAttribution } from '../TheRisingAttribution';
@@ -80,6 +100,9 @@ import {
   adversaryTooltipSource,
   cardTooltipContent,
   spiritTooltipSource,
+  stackSummaryLines,
+  type CardStackSummary,
+  type CardStackSummaryMember,
 } from '../TheRisingCardTooltip';
 import {
   RISING_CARD_H,
@@ -196,6 +219,40 @@ export interface BoardFaceOffMarker {
   readonly gainedVp: number;
   /** The board slot the battle took place at. */
   readonly slotIndex: number;
+}
+
+/**
+ * The stack surfacing a board face paints when it **tops** a multi-card stack
+ * (RISE-0MVSRUEZ0009O4QG, parent AC5).
+ *
+ * The values come straight from the state's stack accessors
+ * (`stackStrength` / `stackDepth`) — the renderer never re-derives a total —
+ * so the badge, the tooltip and the face-off panel always agree.
+ */
+export interface StackFaceSurfacing {
+  /** The stack's depth (`×N` on the count pill). */
+  readonly depth: number;
+  /** The stack's summed base strength (the badge numeral). */
+  readonly totalStrength: number;
+}
+
+/**
+ * What a board face paints beyond the card's own facts.
+ *
+ * Only board faces are affected: hand cards always show their own single-card
+ * strength badge and no stack summary.
+ */
+interface FaceSurfacingOptions {
+  /** Present on the top card of a multi-card stack: `×N` plus the stack total. */
+  readonly stack?: StackFaceSurfacing;
+  /**
+   * Suppress this card's own strength badge. Set on a stack's covered members:
+   * only the top card of a stack may show a strength, and it shows the stack's
+   * total, so no face ever advertises a misleading single-card value.
+   */
+  readonly hideStrength?: boolean;
+  /** The stack's tooltip summary, when the card sits in a multi-card stack. */
+  readonly stackSummary?: CardStackSummary;
 }
 
 /**
@@ -318,6 +375,14 @@ export interface FaceOffIndicationView {
   readonly playerStrength: Phaser.GameObjects.Text;
   /** The adversary's total strength text (`face-off-adversary-strength-<slot>`). */
   readonly adversaryStrength: Phaser.GameObjects.Text;
+  /**
+   * The player stack's member count (`face-off-player-count-<slot>`), painted as
+   * `×N` so a total is never read as the strength of one card
+   * (RISE-0MVSRUEZ0009O4QG, parent AC5).
+   */
+  readonly playerCountText: Phaser.GameObjects.Text;
+  /** The adversary stack's member count (`face-off-adversary-count-<slot>`). */
+  readonly adversaryCountText: Phaser.GameObjects.Text;
   /**
    * The player's support read-out (`face-off-player-support-<slot>`): the
    * eligible helper strengths plus that side's support bonus, straight from
@@ -549,17 +614,41 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Return the rendered card at a shared-board slot for one side, or `undefined`
-   * when the slot is empty on that side (the confirmed-loop contract).
+   * Return the rendered **top** card at a shared-board slot for one side, or
+   * `undefined` when the slot is empty on that side.
+   *
+   * Under stacking a slot holds a fan of same-side cards, so "the card at the
+   * slot" is the **top** of the stack — its last member, which is also the card
+   * that carries the stack's total strength and `×N` count. Use
+   * {@link findBoardStack} when every member matters.
    */
   findBoardCard(
     side: BoardSide,
     slotIndex: number,
   ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
-    const entry = this.boardSprites.find(
-      (candidate) => candidate.side === side && candidate.slotIndex === slotIndex,
-    );
-    return entry?.sprite;
+    for (let index = this.boardSprites.length - 1; index >= 0; index -= 1) {
+      const candidate = this.boardSprites[index];
+      if (candidate && candidate.side === side && candidate.slotIndex === slotIndex) {
+        return candidate.sprite;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Return every rendered card of a side's stack at a slot, **bottom → top**.
+   *
+   * The resolution beats treat a losing stack as one unit — every member splits
+   * and leaves together — so they need the whole stack, not just its top card
+   * (RISE-0MVSRUEZ0009O4QG, parent AC5). `[]` when the side is empty.
+   */
+  findBoardStack(
+    side: BoardSide,
+    slotIndex: number,
+  ): readonly Phaser.GameObjects.Container[] {
+    return this.boardSprites
+      .filter((candidate) => candidate.side === side && candidate.slotIndex === slotIndex)
+      .map((candidate) => candidate.sprite);
   }
 
   /**
@@ -687,12 +776,17 @@ export class TheRisingRenderer {
     side: BoardSide,
     slotIndex: number,
   ): Phaser.GameObjects.Container | undefined {
-    const index = this.boardSprites.findIndex(
-      (candidate) => candidate.side === side && candidate.slotIndex === slotIndex,
-    );
+    let index = -1;
+    for (let candidate = this.boardSprites.length - 1; candidate >= 0; candidate -= 1) {
+      const entry = this.boardSprites[candidate];
+      if (entry && entry.side === side && entry.slotIndex === slotIndex) {
+        index = candidate;
+        break;
+      }
+    }
     if (index < 0) return undefined;
     const [entry] = this.boardSprites.splice(index, 1);
-    return entry.sprite;
+    return entry?.sprite;
   }
 
   /**
@@ -815,6 +909,7 @@ export class TheRisingRenderer {
   private renderSpiritFace(
     zone: 'hand' | 'board',
     spirit: Spirit,
+    surfacing: FaceSurfacingOptions = {},
   ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
     container.setName(`${zone === 'hand' ? 'hand' : 'board'}-spirit-${spirit.id}`);
@@ -858,9 +953,9 @@ export class TheRisingRenderer {
         CARD_DATES_MAX_LINES,
       ),
     );
-    container.add(this.createStrengthBadge(spirit.strength, spirit.id));
+    container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
 
-    this.attachCardTooltip(container, () => this.cardTooltipText(spirit));
+    this.attachCardTooltip(container, () => this.cardTooltipText(spirit, surfacing.stackSummary));
 
     return container;
   }
@@ -904,7 +999,10 @@ export class TheRisingRenderer {
    * threat apart from their own spirits at a glance. `Strength N` text is
    * gone and the description lives in the tooltip.
    */
-  private renderAdversaryFace(adversary: Adversary): Phaser.GameObjects.Container {
+  private renderAdversaryFace(
+    adversary: Adversary,
+    surfacing: FaceSurfacingOptions = {},
+  ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
     container.setName(`adversary-${adversary.id}`);
 
@@ -942,9 +1040,11 @@ export class TheRisingRenderer {
         CARD_DATES_MAX_LINES,
       ),
     );
-    container.add(this.createStrengthBadge(adversary.strength, adversary.id));
+    container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
 
-    this.attachCardTooltip(container, () => this.cardTooltipText(adversary));
+    this.attachCardTooltip(container, () =>
+      this.cardTooltipText(adversary, surfacing.stackSummary),
+    );
 
     return container;
   }
@@ -1049,8 +1149,14 @@ export class TheRisingRenderer {
    * The composition is renderer-free ({@link cardTooltipContent}) so its
    * wrapping is unit-tested without Phaser; this method only resolves the era
    * title and the manifest entry and feeds them in.
+   *
+   * A board card that sits in a **stack** additionally carries the compact
+   * stack summary block ({@link stackSummaryLines}): the members' names and
+   * individual strengths, the summed total and the representative year
+   * (RISE-0MVSRUEZ0009O4QG, parent AC5). The total is the one the rules/state
+   * accessors supplied — never re-derived here.
    */
-  private cardTooltipText(card: Spirit | Adversary): string {
+  private cardTooltipText(card: Spirit | Adversary, stackSummary?: CardStackSummary): string {
     const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
     const side: PortraitSide = 'testimonies' in card ? 'spirit' : 'adversary';
     const attribution = portraitAttribution(card.id, side);
@@ -1059,6 +1165,7 @@ export class TheRisingRenderer {
         ? spiritTooltipSource(card, eraTitle)
         : adversaryTooltipSource(card, eraTitle),
       attribution?.lines ?? [],
+      stackSummaryLines(stackSummary),
     );
   }
 
@@ -1099,38 +1206,95 @@ export class TheRisingRenderer {
   /**
    * Paint the circular strength badge from the shared badge metrics.
    *
-   * The badge contains only the numeral (1–3) on a value-specific background
-   * colour shared by both faces. The badge circle and its numeral are named
+   * The badge shows the **summed** strength of the side that owns the card:
+   * the card's own value on an ordinary placement, or the **stack total** when
+   * the card tops a stack (`surfacing.stack`) — never a single-card value that
+   * would understate a stack (RISE-0MVSRUEZ0009O4QG, parent AC5). A covered
+   * stack member (`surfacing.hideStrength`) paints no badge at all: only the
+   * top card carries the stack's strength.
+   *
+   * The badge circle's colour is keyed by the displayed value clamped to the
+   * 1–3 palette ({@link badgeStrengthValue}), and its numeral shrinks as the
+   * value gains digits ({@link badgeNumeralFontSize}) so a summed total stays
+   * inside the rim. The circle and its numeral are named
    * (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit and browser
-   * tests can locate them.
+   * tests can locate them; a stack's top card additionally gets the `×N` count
+   * pill (`stack-count-<id>`) from {@link createStackCountBadge}.
    */
   private createStrengthBadge(
-    strength: StrengthValue,
+    strength: number,
     cardId: string,
+    surfacing: FaceSurfacingOptions = {},
   ): Phaser.GameObjects.Container {
+    const group = this.scene.add.container(0, 0, []);
+    group.setName(`strength-badge-group-${cardId}`);
+    if (surfacing.hideStrength && !surfacing.stack) return group;
+
+    const displayed = surfacing.stack ? surfacing.stack.totalStrength : strength;
+    const colour = BADGE_COLOURS[badgeStrengthValue(displayed)];
+    const numeralColour = BADGE_NUMERAL_COLOURS[badgeStrengthValue(displayed)];
     const centre = toCardRelative(BADGE_CENTRE);
 
-    const badge = this.scene.add.circle(
-      centre.x,
-      centre.y,
-      BADGE_RADIUS,
-      BADGE_COLOURS[strength],
-    );
+    const badge = this.scene.add.circle(centre.x, centre.y, BADGE_RADIUS, colour);
     badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
     badge.setName(`strength-badge-${cardId}`);
 
     const numeral = this.scene.add
-      .text(centre.x, centre.y, String(strength), {
-        fontSize: `${BADGE_NUMERAL_FONT_SIZE}px`,
+      .text(centre.x, centre.y, formatStackTotalLabel(displayed), {
+        fontSize: `${badgeNumeralFontSize(displayed)}px`,
         fontStyle: 'bold',
-        color: BADGE_NUMERAL_COLOURS[strength],
+        color: numeralColour,
         fontFamily: FONT_FAMILY,
       })
       .setOrigin(0.5);
     numeral.setName(`strength-badge-numeral-${cardId}`);
 
-    const group = this.scene.add.container(0, 0, [badge, numeral]);
-    group.setName(`strength-badge-group-${cardId}`);
+    group.add([badge, numeral]);
+    if (surfacing.stack && surfacing.stack.depth > 1) {
+      group.add(this.createStackCountBadge(surfacing.stack.depth, cardId));
+    }
+    return group;
+  }
+
+  /**
+   * Paint the compact `×N` stack-count pill below the strength badge.
+   *
+   * The pill exists so a deep stack's depth stays legible even when the fan has
+   * compressed to its minimum offset — the geometry stops growing, the count
+   * carries the truth (parent AC5). It sits in the shared
+   * {@link CARD_STACK_COUNT_REGION} and is named `stack-count-badge-<id>` /
+   * `stack-count-<id>`.
+   */
+  private createStackCountBadge(depth: number, cardId: string): Phaser.GameObjects.Container {
+    const centre = toCardRelative(regionCentre(CARD_STACK_COUNT_REGION));
+
+    const pill = this.scene.add.rectangle(
+      centre.x,
+      centre.y,
+      CARD_STACK_COUNT_REGION.width,
+      CARD_STACK_COUNT_REGION.height,
+      CARD_STACK_COUNT_BACKGROUND,
+      0.92,
+    );
+    pill.setStrokeStyle(1, CARD_STACK_COUNT_STROKE, 0.85);
+    const rounded = pill as unknown as { setRounded?: (radius: number) => void };
+    if (typeof rounded.setRounded === 'function') {
+      rounded.setRounded(CARD_STACK_COUNT_REGION.height / 2);
+    }
+    pill.setName(`stack-count-badge-${cardId}`);
+
+    const label = this.scene.add
+      .text(centre.x, centre.y, formatStackCountLabel(depth), {
+        fontSize: `${CARD_STACK_COUNT_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: CARD_STACK_COUNT_COLOUR,
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    label.setName(`stack-count-${cardId}`);
+
+    const group = this.scene.add.container(0, 0, [pill, label]);
+    group.setName(`stack-count-group-${cardId}`);
     return group;
   }
 
@@ -1222,7 +1386,15 @@ export class TheRisingRenderer {
 
   /**
    * (Re)build the shared board: the five slot placeholders and both sides'
-   * cards, from `state.board` per-slot occupancy.
+   * **stacks**, from `state.board` per-slot occupancy.
+   *
+   * A side's stack is painted as a **fan** (RISE-0MVSRUEZ0009O4QG): every member
+   * is drawn, bottom → top, each below the top offset horizontally by
+   * {@link stackFanOffsets} so the stack reads as overlapping cards and stays
+   * inside its slot cell at any depth. The **top of the stack** — its last
+   * member in the play order the rules apply — sits at the slot centre, carries
+   * the stack's total strength and the `×N` count pill, and is the card the
+   * resolution/undo lookups resolve to.
    */
   private rebuildBoard(): void {
     this.clearBoard();
@@ -1230,45 +1402,114 @@ export class TheRisingRenderer {
 
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       const centre = this.boardSlotPosition(slot);
+      this.paintBoardStack(slot, centre, 'player');
+      this.paintBoardStack(slot, centre, 'adversary');
+    }
+  }
 
-      const playerPlacement = topOfStack(this.state.board, slot, 'player');
-      if (playerPlacement) {
-        const spirit = this.rosterById.get(playerPlacement.spiritId);
-        if (spirit) {
-          const sprite = this.renderSpiritFace('board', spirit);
-          sprite.setPosition(centre.x, centre.y + RISING_BOARD_CARD_OFFSET);
-          sprite.setData('boardSide', 'player');
-          sprite.setData('boardSlot', slot);
-          sprite.setData('cardId', spirit.id);
-          this.scene.add.existing(sprite);
-          this.boardSprites.push({
-            side: 'player',
-            slotIndex: slot,
-            cardId: spirit.id,
-            sprite,
-          });
-        }
+  /**
+   * Paint one side's stack at a slot as a fan of card faces.
+   *
+   * Everything the faces surface — the depth, the summed strength and the
+   * representative year — is read through the state's stack accessors, so the
+   * renderer never re-derives a total (parent AC5, epic AC3).
+   */
+  private paintBoardStack(
+    slot: number,
+    centre: { x: number; y: number },
+    side: BoardSide,
+  ): void {
+    const depth = stackDepth(this.state.board, slot, side);
+    if (depth === 0) return;
+
+    const offsets = stackFanOffsets(depth, { maxSpread: this.stackFanSpreadLimit() });
+    const totalStrength = stackStrength(this.state.board, slot, side);
+    const y = centre.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
+    const stackSummary =
+      depth > 1
+        ? this.boardStackSummary(
+            slot,
+            side,
+            totalStrength,
+            stackRepresentativeDeathYear(this.state.board, slot, side),
+          )
+        : undefined;
+
+    const members = stackMembers(this.state.board, slot, side);
+    members.forEach((member, index) => {
+      const cardId =
+        side === 'player'
+          ? (member as SpiritPlacement).spiritId
+          : (member as AdversaryPlacement).adversaryId;
+      const isTop = index === depth - 1;
+      const surfacing: FaceSurfacingOptions = {
+        ...(isTop && depth > 1
+          ? { stack: { depth, totalStrength } satisfies StackFaceSurfacing }
+          : {}),
+        // Only a stack's top card shows a strength, and it shows the total, so
+        // a covered member never advertises its own single-card value.
+        ...(depth > 1 && !isTop ? { hideStrength: true } : {}),
+        ...(stackSummary ? { stackSummary } : {}),
+      };
+
+      let sprite: Phaser.GameObjects.Container | undefined;
+      if (side === 'player') {
+        const spirit = this.rosterById.get(cardId);
+        if (spirit) sprite = this.renderSpiritFace('board', spirit, surfacing);
+      } else {
+        const adversary = this.adversaryById.get(cardId);
+        if (adversary) sprite = this.renderAdversaryFace(adversary, surfacing);
       }
+      if (!sprite) return;
 
-      const adversaryPlacement = topOfStack(this.state.board, slot, 'adversary');
-      if (adversaryPlacement) {
-        const adversary = this.adversaryById.get(adversaryPlacement.adversaryId);
-        if (adversary) {
-          const sprite = this.renderAdversaryFace(adversary);
-          sprite.setPosition(centre.x, centre.y - RISING_BOARD_CARD_OFFSET);
-          sprite.setData('boardSide', 'adversary');
-          sprite.setData('boardSlot', slot);
-          sprite.setData('cardId', adversary.id);
-          this.scene.add.existing(sprite);
-          this.boardSprites.push({
-            side: 'adversary',
-            slotIndex: slot,
-            cardId: adversary.id,
-            sprite,
-          });
-        }
+      sprite.setPosition(centre.x + (offsets[index] ?? 0), y);
+      sprite.setData('boardSide', side);
+      sprite.setData('boardSlot', slot);
+      sprite.setData('cardId', cardId);
+      sprite.setData('stackIndex', index);
+      sprite.setData('stackDepth', depth);
+      this.scene.add.existing(sprite);
+      this.boardSprites.push({ side, slotIndex: slot, cardId, sprite });
+    });
+  }
+
+  /**
+   * The stack read-out a board card's tooltip carries: every member's name and
+   * own base strength, plus the summed total and representative year the stack
+   * accessors supplied.
+   */
+  private boardStackSummary(
+    slot: number,
+    side: BoardSide,
+    totalStrength: number,
+    representativeDeathYear: number | null,
+  ): CardStackSummary {
+    const summaryMembers: CardStackSummaryMember[] = [];
+    if (side === 'player') {
+      for (const member of stackMembers(this.state.board, slot, 'player')) {
+        const spirit = this.rosterById.get(member.spiritId);
+        if (spirit) summaryMembers.push({ name: spirit.name, strength: spirit.strength });
+      }
+    } else {
+      for (const member of stackMembers(this.state.board, slot, 'adversary')) {
+        const adversary = this.adversaryById.get(member.adversaryId);
+        if (adversary) summaryMembers.push({ name: adversary.name, strength: adversary.strength });
       }
     }
+    return {
+      members: summaryMembers,
+      totalStrength,
+      representativeDeathYear,
+    };
+  }
+
+  /**
+   * How far either side of its centre a fanned card may travel in this layout's
+   * slot cell — derived from the resolved board band, so a re-themed board
+   * recalculates the budget rather than inheriting the shipped one.
+   */
+  private stackFanSpreadLimit(): number {
+    return boardSlotFanSpreadLimit(boardSlotCellWidth(this.layout.board, BOARD_SLOT_COUNT));
   }
 
   /**
@@ -1396,6 +1637,19 @@ export class TheRisingRenderer {
     adversaryStrength.setName(`face-off-adversary-strength-${slot}`);
     container.add(adversaryStrength);
 
+    // Each side's **member count** rides beside its total (parent AC5): a
+    // stacked side's total is a sum, so the panel states how many cards make
+    // it. Straight from the record's membership — never re-derived.
+    const adversaryCount = this.scene.add
+      .text(40, -26, formatStackCountLabel(battle.adversaryMembers.length), {
+        fontSize: '11px',
+        color: '#c9b9a0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    adversaryCount.setName(`face-off-adversary-count-${slot}`);
+    container.add(adversaryCount);
+
     const divider = this.scene.add.rectangle(0, 0, 48, 2, RISING_FACE_OFF_DIVIDER_COLOR);
     divider.setName(`face-off-divider-${slot}`);
     container.add(divider);
@@ -1436,6 +1690,16 @@ export class TheRisingRenderer {
     playerStrength.setName(`face-off-player-strength-${slot}`);
     container.add(playerStrength);
 
+    const playerCount = this.scene.add
+      .text(40, 26, formatStackCountLabel(battle.playerMembers.length), {
+        fontSize: '11px',
+        color: '#c9b9a0',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    playerCount.setName(`face-off-player-count-${slot}`);
+    container.add(playerCount);
+
     // Highlight behind the winning side's strength (AC1 winner highlight).
     const winnerHighlight = this.scene.add.rectangle(
       0,
@@ -1464,6 +1728,8 @@ export class TheRisingRenderer {
       container,
       playerStrength,
       adversaryStrength,
+      playerCountText: playerCount,
+      adversaryCountText: adversaryCount,
       playerSupportText: playerSupport,
       adversarySupportText: adversarySupport,
       divider,

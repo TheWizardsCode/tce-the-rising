@@ -1356,6 +1356,11 @@ export class TheRisingTurnController {
    * cascade started from, which is where the slide starts. Cards that did not
    * move (including the newly placed one when its slot was untouched by the
    * shift) are left resting.
+   *
+   * A surviving **stack** slides as one unit: every member's own sprite is
+   * located by its card id, so the whole fan travels together instead of only
+   * its top card moving and the covered members jumping
+   * (RISE-0MVSRUEZ0009O4QG, parent AC5).
    */
   private slideTimelineShift(beforeCascade: RisingState, settled: RisingState): void {
     const oldSlots = new Map<string, number>();
@@ -1380,15 +1385,18 @@ export class TheRisingTurnController {
       for (const entry of entries) {
         const oldSlot = oldSlots.get(`${entry.side}:${entry.id}`);
         if (oldSlot === undefined || oldSlot === index) continue;
-        const sprite = this.renderer.findBoardCard(entry.side, index);
+        // Locate the member's **own** sprite: a stacked side's fan has one
+        // sprite per card, so a slot lookup would slide only the top card.
+        const sprite = this.renderer.findBoardCardAtSlot(entry.side, entry.id)?.sprite;
         const from = slotCentres[oldSlot];
-        if (!sprite || !from) continue;
+        const to = slotCentres[index];
+        if (!sprite || !from || !to) continue;
+        // The sprite already rests at its post-shift fan position, so its
+        // pre-shift position is that position less the slot-to-slot delta —
+        // which keeps a fanned member's own horizontal offset intact.
         moves.push({
           target: sprite as unknown as RisingCardTarget,
-          from: {
-            x: from.x,
-            y: from.y + (entry.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-          },
+          from: { x: sprite.x - (to.x - from.x), y: sprite.y - (to.y - from.y) },
           to: { x: sprite.x, y: sprite.y },
         });
       }
