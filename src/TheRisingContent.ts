@@ -274,6 +274,35 @@ export function adultWindowFromYears(birthYear: number, deathYear: number): Adul
 }
 
 /**
+ * Whether two adult windows share at least one year — the **single**
+ * definition of "contemporary" (RISE-0MVSRU9I8005A4PU).
+ *
+ * The windows are inclusive intervals, so a shared **boundary year** counts as
+ * an overlap; an empty window (`from > to`, a figure who died before reaching
+ * {@link ADULT_AGE_MIN}) never overlaps anything. Because the windows are
+ * contiguous, requiring pairwise overlap across a set of figures is equivalent
+ * to requiring **one year in which every one of them was an adult** — which is
+ * exactly the stacking rule's "figures who could all have been alive at the
+ * same time".
+ *
+ * Every consumer routes through this helper — {@link lifetimesOverlap},
+ * `boardCardsCoexist` and `mayContestFigures` in `./TheRisingOrdering`, and
+ * therefore the placement gate, the stacking eligibility rule and the
+ * contested-slot rule — so there is exactly one place the overlap is decided.
+ * Pure and renderer-free.
+ *
+ * @param a The first figure's inclusive adult window.
+ * @param b The second figure's inclusive adult window.
+ * @returns `true` when the two windows intersect (boundary years inclusive).
+ */
+export function adultWindowsOverlap(a: AdultWindow, b: AdultWindow): boolean {
+  if (a.from > a.to || b.from > b.to) {
+    return false;
+  }
+  return a.from <= b.to && b.from <= a.to;
+}
+
+/**
  * Resolve a figure id (spirit or adversary) to the figure itself.
  *
  * Search order is spirits first; that order is only unambiguous because the
@@ -342,10 +371,7 @@ export function lifetimesOverlap(
   if (!window || !other) {
     return false;
   }
-  if (window.from > window.to || other.from > other.to) {
-    return false;
-  }
-  return window.from <= other.to && other.from <= window.to;
+  return adultWindowsOverlap(window, other);
 }
 
 /** A deterministic seed: an integer or a string hashed to one. */

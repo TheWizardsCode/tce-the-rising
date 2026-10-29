@@ -19,6 +19,7 @@ import {
   TIMELINE_END_YEAR,
   adultWindow,
   adultWindowFromYears,
+  adultWindowsOverlap,
   deathYear,
   getSpiritsByEra,
   lifetimesOverlap,
@@ -770,6 +771,41 @@ describe('TheRisingContent — adult window (coexistence spec AC1)', () => {
 
   it('returns null for an unknown figure id (documented, never throws)', () => {
     expect(adultWindow('no-such-figure')).toBeNull();
+  });
+});
+
+// ── The one "contemporary" definition (RISE-0MVSRU9I8005A4PU) ───────────────
+//
+// Every overlap in the game — the contested-slot rule, the same-side stacking
+// rule and the id-keyed `lifetimesOverlap` — reads this one helper, so the
+// boundary and empty-window behaviour can only be defined once.
+
+describe('TheRisingContent — adultWindowsOverlap (one definition of contemporary)', () => {
+  it.each([
+    { name: 'a clear overlap', a: { from: 1151, to: 1189 }, b: { from: 1116, to: 1198 }, overlaps: true },
+    { name: 'a shared boundary year (inclusive)', a: { from: 1418, to: 1440 }, b: { from: 1440, to: 1490 }, overlaps: true },
+    { name: 'windows one year apart', a: { from: 1418, to: 1440 }, b: { from: 1441, to: 1490 }, overlaps: false },
+    { name: 'disjoint centuries', a: { from: 1151, to: 1189 }, b: { from: 1810, to: 1855 }, overlaps: false },
+    { name: 'a contained window', a: { from: 1151, to: 1189 }, b: { from: 1160, to: 1170 }, overlaps: true },
+    { name: 'an empty window on the left', a: { from: 1218, to: 1217 }, b: { from: 1151, to: 1189 }, overlaps: false },
+    { name: 'an empty window on the right', a: { from: 1151, to: 1189 }, b: { from: 1218, to: 1217 }, overlaps: false },
+  ])('$name', ({ a, b, overlaps }) => {
+    expect(adultWindowsOverlap(a, b)).toBe(overlaps);
+    // Symmetric: the rule never depends on argument order.
+    expect(adultWindowsOverlap(b, a)).toBe(overlaps);
+  });
+
+  it('agrees with lifetimesOverlap for every fixture pair (one rule, two adapters)', () => {
+    const fixtures = WINDOW_ROSTER.spirits;
+    for (const first of fixtures) {
+      for (const second of fixtures) {
+        const byWindow = adultWindowsOverlap(
+          adultWindowFromYears(first.dateRange.from, first.dateRange.to),
+          adultWindowFromYears(second.dateRange.from, second.dateRange.to),
+        );
+        expect(lifetimesOverlap(first.id, second.id, WINDOW_ROSTER)).toBe(byWindow);
+      }
+    }
   });
 });
 

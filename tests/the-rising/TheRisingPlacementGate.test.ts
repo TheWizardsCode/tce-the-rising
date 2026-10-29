@@ -258,3 +258,43 @@ describe('TheRisingPlacementGate — every consumer agrees with the one helper (
     expect(reason).toContain('timeline must stay in order');
   });
 });
+
+describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MVSRU9I8005A4PU)', () => {
+  it('agrees with the player gate for a multi-card play into an empty slot', () => {
+    const state = boardState({ cards: {}, hand: [DAVITT, 'maud-gonne'] });
+    const gate = evaluatePlacementGate({
+      board: stateBoardToLoopBoard(state),
+      slotIndex: 1,
+      candidate: spirit(DAVITT),
+      contested: false,
+      opposing: null,
+      playmates: [spirit('maud-gonne')],
+      ownMembers: [],
+    });
+    expect(gate.legal).toBe(true);
+    expect(canPlaceFromHand(state, [DAVITT, 'maud-gonne'], 1)).toEqual(gate);
+  });
+
+  it('agrees with the player gate when a play card cannot join the target stack', () => {
+    // Slot 0 holds Anna Parnell (window 1870–1911); Thomas Francis Meagher
+    // (window 1841–1867) can never have been her contemporary, so the whole
+    // play is refused and the copy names Meagher and Anna.
+    const state = boardState({
+      cards: { 0: { player: ANNA } },
+      hand: [DAVITT, 'thomas-francis-meagher'],
+    });
+    const gate = evaluatePlacementGate({
+      board: stateBoardToLoopBoard(state),
+      slotIndex: 0,
+      candidate: spirit(DAVITT),
+      contested: false,
+      opposing: null,
+      playmates: [spirit('thomas-francis-meagher')],
+      ownMembers: [spirit(ANNA)],
+    });
+    expect(gate.legal).toBe(false);
+    expect(gate.legal ? '' : gate.reason).toContain('Thomas Francis Meagher');
+    expect(gate.legal ? '' : gate.reason).toContain('Anna Parnell');
+    expect(canPlaceFromHand(state, [DAVITT, 'thomas-francis-meagher'], 0)).toEqual(gate);
+  });
+});

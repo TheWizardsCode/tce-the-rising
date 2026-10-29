@@ -53,6 +53,7 @@ import {
 } from './TheRisingState';
 import {
   adultWindowFromYears,
+  adultWindowsOverlap,
   deathYear,
   type Adversary,
   type Spirit,
@@ -98,8 +99,9 @@ export interface BoardCard {
 }
 
 /**
- * The confirmed shared board: a flat set of {@link BoardCard}s, at most one
- * card per side per slot.
+ * The confirmed shared board: a flat set of {@link BoardCard}s, one per card of
+ * every per-side **stack** (a side's stack at a slot is the set of cards
+ * sharing its `slotIndex`, ordered by `stackIndex`).
  */
 export interface LoopBoard {
   readonly cards: readonly BoardCard[];
@@ -144,7 +146,10 @@ export function figureToBoardCard(
  * Two figures coexist iff their **adult windows** —
  * `[birth + 18, min(birth + 70, death)]`, the shared {@link adultWindow}
  * convention — intersect, a shared boundary year counting as an overlap
- * (RISE-0MVLFQGU7002K8KY).
+ * (RISE-0MVLFQGU7002K8KY). The overlap itself is decided by the one shared
+ * helper {@link adultWindowsOverlap} (RISE-0MVSRU9I8005A4PU), so the stacking
+ * gate, this predicate and the figure-level {@link mayContestFigures} cannot
+ * drift apart.
  *
  * Defensive by design: a card without a `birthYear` (a hand-built legacy card
  * that predates birth-year semantics) cannot be proven impossible, so the pair
@@ -154,16 +159,33 @@ export function boardCardsCoexist(a: BoardCard, b: BoardCard): boolean {
   if (a.birthYear === undefined || b.birthYear === undefined) {
     return true;
   }
-  const windowA = adultWindowFromYears(a.birthYear, a.deathYear);
-  const windowB = adultWindowFromYears(b.birthYear, b.deathYear);
-  if (windowA.from > windowA.to || windowB.from > windowB.to) {
-    return false;
-  }
-  return windowA.from <= windowB.to && windowB.from <= windowA.to;
+  return adultWindowsOverlap(
+    adultWindowFromYears(a.birthYear, a.deathYear),
+    adultWindowFromYears(b.birthYear, b.deathYear),
+  );
 }
 
 /** A figure carrying the date range the coexistence rule reads. */
 type DatedFigure = Pick<Spirit | Adversary, 'dateRange'>;
+
+/**
+ * Whether two dated figures could have been alive at the same time.
+ *
+ * The figure-level adapter onto the one shared overlap helper
+ * ({@link adultWindowsOverlap}): it turns each figure's `dateRange` into the
+ * `[birth + 18, min(birth + 70, death)]` window and asks the helper. Reached by
+ * both the contested-slot rule ({@link mayContestFigures}) and the stacking
+ * eligibility rule ({@link findPlayCoexistenceConflict}, which asks
+ * {@link mayContestFigures} per pair), so "same-side stack mates" and
+ * "opposing contestants" share one definition of "contemporary"
+ * (RISE-0MVSRU9I8005A4PU).
+ */
+function figuresCoexist(a: DatedFigure, b: DatedFigure): boolean {
+  return adultWindowsOverlap(
+    adultWindowFromYears(a.dateRange.from, a.dateRange.to),
+    adultWindowFromYears(b.dateRange.from, b.dateRange.to),
+  );
+}
 
 /**
  * Whether two figures may contest a slot.
@@ -180,7 +202,10 @@ type DatedFigure = Pick<Spirit | Adversary, 'dateRange'>;
  *
  * Unknown figures (a legacy or synthetic fixture id) are treated as
  * **contestable**: the gate cannot invent a lifespan, so it must keep such
- * fixtures playable. Pure, deterministic and renderer-free.
+ * fixtures playable. The overlap itself is decided by the one shared helper
+ * {@link adultWindowsOverlap}, so a contested face-off and a same-side stack
+ * read the same "contemporary" definition (RISE-0MVSRU9I8005A4PU). Pure,
+ * deterministic and renderer-free.
  */
 export function mayContestFigures(
   figure: DatedFigure | null | undefined,
@@ -189,12 +214,7 @@ export function mayContestFigures(
   if (!figure || !opponent) {
     return true;
   }
-  const windowA = adultWindowFromYears(figure.dateRange.from, figure.dateRange.to);
-  const windowB = adultWindowFromYears(opponent.dateRange.from, opponent.dateRange.to);
-  if (windowA.from > windowA.to || windowB.from > windowB.to) {
-    return false;
-  }
-  return windowA.from <= windowB.to && windowB.from <= windowA.to;
+  return figuresCoexist(figure, opponent);
 }
 
 /**
@@ -214,6 +234,112 @@ export function describeCoexistenceRejection(
     `Cannot play ${card} into slot ${slotIndex}: ${card} and ${opponent} `
     + 'could not have been alive at the same time, so the slot cannot be contested.'
   );
+}
+
+/**
+ * Which figures in a play could not have been alive at the same time, and why
+ * (RISE-0MVSRU9I8005A4PU).
+ *
+ * `card` is always a card **in the play** — the offending card the rejection
+ * copy names — and `other` is the figure it cannot join: a member of the
+ * side's existing stack (`stack`), another card of the same play (`play`), or
+ * the opposing card in a contested slot (`contest`).
+ */
+export interface PlayCoexistenceConflict {
+  /** The card in the play whose adult window does not overlap. */
+  readonly card: GateFigure;
+  /** The existing member, playmate or opposing card it cannot join. */
+  readonly other: GateFigure;
+  /** Where the constraining figure sits: the target stack, the play, or the contest. */
+  readonly scope: 'stack' | 'play' | 'contest';
+}
+
+/**
+ * The first pair in a play that could not have been alive at the same time, or
+ * `null` when every pair coexists.
+ *
+ * A play is **atomic** (RISE-0MVSRU9I8005A4PU): every card must share an adult
+ * year with every card already in the target stack, with every **other** card
+ * of the same play, and — when the slot is contested — with the opposing card
+ * there. Because the adult windows are contiguous, satisfying every pair is
+ * the same as finding one year in which **all** of them were adults, which is
+ * what a stack means. The overlap itself is decided by the one shared helper
+ * {@link adultWindowsOverlap} (via {@link mayContestFigures}), so the rules
+ * layer carries no inline window comparison of its own.
+ *
+ * The scan is deterministic and reports the **first** conflict, so a rejection
+ * always names the same offending card: existing stack members bottom → top,
+ * then the play's other cards in play order, then the opposing card.
+ *
+ * @param input.play     The play's figures, in play order.
+ * @param input.members  The side's stack already in the target slot, bottom → top.
+ * @param input.opposing The opposing figure in a contested slot, or `null`.
+ */
+export function findPlayCoexistenceConflict(input: {
+  readonly play: readonly GateFigure[];
+  readonly members?: readonly GateFigure[];
+  readonly opposing?: GateFigure | null;
+}): PlayCoexistenceConflict | null {
+  const members = input.members ?? [];
+  const opposing = input.opposing ?? null;
+  for (const card of input.play) {
+    for (const member of members) {
+      if (!mayContestFigures(card, member)) {
+        return { card, other: member, scope: 'stack' };
+      }
+    }
+  }
+  for (let index = 0; index < input.play.length; index += 1) {
+    for (let other = index + 1; other < input.play.length; other += 1) {
+      if (!mayContestFigures(input.play[index], input.play[other])) {
+        return { card: input.play[index], other: input.play[other], scope: 'play' };
+      }
+    }
+  }
+  if (opposing) {
+    for (const card of input.play) {
+      if (!mayContestFigures(card, opposing)) {
+        return { card, other: opposing, scope: 'contest' };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The reader-facing rejection message for a play that cannot form one stack.
+ *
+ * The contested case keeps the shipped copy verbatim
+ * ({@link describeCoexistenceRejection}) — a one-card contest reads exactly as
+ * it always has. A same-side clash (with an existing stack member or with
+ * another card of the play) says instead that the figures cannot share a
+ * stack, and always names the offending card and the figure it cannot join.
+ */
+export function describePlayCoexistenceRejection(
+  conflict: PlayCoexistenceConflict,
+  slotIndex: number,
+): string {
+  if (conflict.scope === 'contest') {
+    return describeCoexistenceRejection(conflict.card.name, conflict.other.name, slotIndex);
+  }
+  return (
+    `Cannot play ${conflict.card.name} into slot ${slotIndex}: ${conflict.card.name} and `
+    + `${conflict.other.name} could not have been alive at the same time, so they `
+    + 'cannot share a stack.'
+  );
+}
+
+/** The play's latest-dying card — the one carrying the stack's timeline year. */
+function latestDyingCard(play: readonly GateFigure[]): GateFigure {
+  return play.reduce((latest, card) => (deathYear(card) > deathYear(latest) ? card : latest));
+}
+
+/** The latest death year across a set of figures, or `null` when it is empty. */
+function latestDeathYear(figures: readonly GateFigure[]): number | null {
+  if (figures.length === 0) {
+    return null;
+  }
+  return figures.reduce((latest, figure) => Math.max(latest, deathYear(figure)), -Infinity);
 }
 
 /**
@@ -433,6 +559,21 @@ export interface PlacementGateInput {
    * {@link mayContestFigures} applies).
    */
   readonly opposing: GateFigure | null;
+  /**
+   * The **other cards of the same play** (the candidate excluded), in play
+   * order. A multi-card play is validated as one atomic action
+   * (RISE-0MVSRU9I8005A4PU): every card must coexist with every other card of
+   * the play, with every existing stack member and with the opposing card.
+   * Omitted for a one-card play, which is the ordinary placement.
+   */
+  readonly playmates?: readonly GateFigure[];
+  /**
+   * The placing side's **own stack already in the target slot**, bottom → top.
+   * Stacking (RISE-0MVSRU9I8005A4PU) lets a play extend an existing own stack,
+   * so the candidate and its playmates must coexist with every member here.
+   * Omitted (empty) when the side's stack is empty.
+   */
+  readonly ownMembers?: readonly GateFigure[];
 }
 
 /**
@@ -457,36 +598,88 @@ export interface PlacementGateInput {
  *
  * Pure, deterministic and renderer-free: the same inputs always yield the same
  * {@link LegalityResult}, with the copy built by
- * {@link describeCoexistenceRejection} / {@link describeOrderingViolations} so
- * the player gate, the state machine and the toast surface cannot diverge.
+ * {@link describePlayCoexistenceRejection} / {@link describeOrderingViolations}
+ * so the player gate, the state machine and the toast surface cannot diverge.
+ *
+ * **One play, one action** (RISE-0MVSRU9I8005A4PU). The gate validates a
+ * **play** — the candidate plus its {@link PlacementGateInput.playmates} — as
+ * one atomic action against the target slot's own stack
+ * ({@link PlacementGateInput.ownMembers}):
+ *
+ * - **Eligibility** — every card of the play must share an adult year with
+ *   every existing stack member, every other card of the play, and the
+ *   opposing card when the slot is contested
+ *   ({@link findPlayCoexistenceConflict}, one shared overlap helper). The
+ *   first conflict rejects the whole play, naming the offending card.
+ * - **Ordering** — checked **once**, on the final stack shape: the resulting
+ *   representative year (`max(deathYear)` over the existing members and every
+ *   card of the play) must keep the combined timeline non-decreasing
+ *   left → right ({@link findOrderingViolations}). Because the check runs on
+ *   the final shape, a batch cannot sneak an out-of-order card past the rule;
+ *   and because a play that does not raise the stack's timeline year cannot
+ *   introduce a violation, adding an earlier-dying card to a stack is always
+ *   legal. A target slot's occupants stay exempt: `findOrderingViolations`
+ *   ignores the candidate slot itself.
  */
 export function evaluatePlacementGate(input: PlacementGateInput): LegalityResult {
-  const { board, slotIndex, candidate, contested, opposing } = input;
+  const {
+    board,
+    slotIndex,
+    candidate,
+    contested,
+    opposing,
+    playmates = [],
+    ownMembers = [],
+  } = input;
   if (!isValidSlotIndex(slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is not a valid board slot.`);
   }
+  const play: readonly GateFigure[] = [candidate, ...playmates];
+  // Eligibility, as one atomic check over the final stack shape. The opposing
+  // card is only consulted for a contested slot — an unresolvable occupant
+  // stays contestable, exactly as `mayContestFigures` treats a `null`.
+  const conflict = findPlayCoexistenceConflict({
+    play,
+    members: ownMembers,
+    opposing: contested ? opposing : null,
+  });
+  if (conflict) {
+    return illegalAction(describePlayCoexistenceRejection(conflict, slotIndex));
+  }
   if (contested) {
-    if (!mayContestFigures(candidate, opposing)) {
-      return illegalAction(
-        describeCoexistenceRejection(
-          candidate.name,
-          opposing?.name ?? 'the card already in the slot',
-          slotIndex,
-        ),
-      );
-    }
+    // A face-off is gated by coexistence alone (RISE-0MVPAAGM3008OJAB): the
+    // neighbours' death years never constrain a contest.
     return legalAction();
   }
-  const violations = findOrderingViolations(board, slotIndex, deathYear(candidate));
-  if (violations.length === 0) {
+  // Ordering, once per play, fed the resulting stack's representative year.
+  const offending = latestDyingCard(play);
+  const playYear = deathYear(offending);
+  const memberYear = latestDeathYear(ownMembers);
+  if (memberYear !== null && playYear <= memberYear) {
+    // The play cannot raise the stack's timeline year, so the ordering verdict
+    // is exactly the one the existing stack already has: an earlier-dying card
+    // can never break the order.
+    return legalAction();
+  }
+  const violations = findOrderingViolations(board, slotIndex, playYear);
+  // Violations the existing stack already had (a legal contest may leave the
+  // row non-monotonic) are not attributed to the play.
+  const existing = memberYear === null
+    ? []
+    : findOrderingViolations(board, slotIndex, memberYear);
+  const introduced = violations.filter(
+    (violation) =>
+      !existing.some(
+        (prior) =>
+          prior.slotIndex === violation.slotIndex
+          && prior.side === violation.side
+          && prior.deathYear === violation.deathYear,
+      ),
+  );
+  if (introduced.length === 0) {
     return legalAction();
   }
   return illegalAction(
-    describeOrderingViolations(
-      violations,
-      candidate.name,
-      deathYear(candidate),
-      slotIndex,
-    ),
+    describeOrderingViolations(introduced, offending.name, playYear, slotIndex),
   );
 }
