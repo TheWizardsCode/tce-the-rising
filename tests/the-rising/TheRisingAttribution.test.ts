@@ -206,9 +206,12 @@ describe('portraitAttribution — manifest-derived credit (AC1/AC3)', () => {
 });
 
 describe('portraitAttribution — emblem cards (AC2)', () => {
-  it('shows the explicit in-house CC0 credit for all 91 emblem cards', () => {
+  it('shows the explicit in-house CC0 credit for every emblem card', () => {
     const emblems = ENTRIES.filter((entry) => entry.kind === 'emblem');
-    expect(emblems.length).toBe(91);
+    // The deck is emblems-as-the-exception after the RISE-0MVN327BK0037UST
+    // sourcing sweep (it began at 91 emblems and now holds 31), so pin the
+    // post-sweep count and keep the per-card credit assertions below.
+    expect(emblems.length).toBe(31);
     for (const entry of emblems) {
       const attribution = attributionOf(entry);
       expect(attribution.kind, `${entry.cardId} kind`).toBe('emblem');
@@ -263,7 +266,7 @@ describe('portraitAttribution — original source, not a repository (AC4)', () =
     const longest = ENTRIES.reduce((longest, entry) =>
       entry.sourceUrl.length > longest.sourceUrl.length ? entry : longest,
     );
-    expect(longest.sourceUrl.length).toBe(115);
+    expect(longest.sourceUrl.length).toBe(177);
     const wrapped = wrapTooltipText(
       `${ATTRIBUTION_LABELS.sourceUrl} ${longest.sourceUrl}`,
     );
@@ -298,8 +301,8 @@ describe('portraitAttribution — longest real values (AC5)', () => {
     const longestUrl = ENTRIES.reduce((a, b) => (b.sourceUrl.length > a.sourceUrl.length ? b : a));
 
     expect(longestSource.source.length).toBe(58);
-    expect(longestAuthor.author.length).toBe(52);
-    expect(longestUrl.sourceUrl.length).toBe(115);
+    expect(longestAuthor.author.length).toBe(53);
+    expect(longestUrl.sourceUrl.length).toBe(177);
 
     for (const entry of [longestSource, longestAuthor, longestUrl]) {
       expectLinesFitBudget(cardTooltip(entry));
