@@ -56,9 +56,9 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
   });
 
-  it('describes all three mechanics by name', () => {
+  it('describes both surviving mechanics by name', () => {
     const text = allHelpText();
-    expect(text).toContain('latestDeath');
+    expect(text).not.toContain('latestDeath');
     expect(text).toContain('progressiveFaceOff');
     expect(text).toContain('instantFaceOff');
   });
@@ -77,9 +77,9 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     // Same arithmetic as progressiveFaceOff, including the slot-0 both-card VP
     // and the cascade.
     expect(text).toMatch(/exactly the same arithmetic as `progressiveFaceOff`/);
-    expect(text).toMatch(/cascades until slot 0 is uncontested or empty/);
+    expect(text).toMatch(/cascading until slot 0 is uncontested or empty/);
     // The end condition and the strategic-sacrifice objective are named.
-    expect(text).toMatch(/same end condition/);
+    expect(text).toMatch(/end condition is the same as/);
     expect(text).toMatch(/strategic-sacrifice objective/);
   });
 
@@ -94,10 +94,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     );
 
     // An injected override changes the named mechanic without touching the rest.
-    setProgressionMechanicOverride('latestDeath');
-    const legacy = allHelpText();
-    expect(legacy).toContain('This build plays latestDeath.');
-    expect(legacy).not.toContain('This build plays progressiveFaceOff.');
+    setProgressionMechanicOverride('instantFaceOff');
+    const instant = allHelpText();
+    expect(instant).toContain('This build plays instantFaceOff.');
+    expect(instant).not.toContain('This build plays progressiveFaceOff.');
 
     setProgressionMechanicOverride('progressiveFaceOff');
     expect(allHelpText()).toContain('This build plays progressiveFaceOff.');
@@ -124,7 +124,6 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     const values = defaultRisingHelpValues();
     expect(values.boardSlotCount).toBe(BOARD_SLOT_COUNT);
     expect(values.handCap).toBe(HAND_CAP);
-    expect(values.finalYear).toBe(RISING_FINAL_YEAR);
     expect(values.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
 
     const text = allHelpText(values);
@@ -145,20 +144,8 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
       handCap: 9,
       faceOffVpPerStrength: 3,
     });
-    expect(text).toContain('fills all 7 of its board slots');
     expect(text).toContain('9-card cap');
     expect(text).toContain('3 victory point per point of strength');
-  });
-
-  it('keeps the latestDeath copy accurate and explicitly qualified', () => {
-    const text = allHelpText();
-    // The legacy round-end rule is still documented, but attributed to its mechanic.
-    expect(text).toMatch(/Under the `latestDeath` progression mechanic, when a side has filled all five/);
-    expect(text).toMatch(/one placement-only grace turn/);
-    expect(text).toMatch(/Rising Clock/);
-    expect(text).toMatch(/most victory points wins/);
-    // The win condition is no longer stated as clock-only.
-    expect(text).toMatch(/under `progressiveFaceOff` it ends when one side occupies the last slot/);
   });
 
   it('authors the mechanic names and figures behind placeholders in the JSON copy', () => {
@@ -168,7 +155,6 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(raw).not.toContain('This build plays progressiveFaceOff.');
     expect(raw).toContain('{{progressionMechanic}}');
     expect(raw).toContain('{{handCap}}');
-    expect(raw).toContain('{{boardSlotCount}}');
     expect(raw).toContain('{{faceOffVpPerStrength}}');
     // No hard-coded face-off VP figure in the copy.
     expect(raw).not.toMatch(/at 1 victory point per point/);

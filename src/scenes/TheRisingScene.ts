@@ -102,7 +102,7 @@ export const GAME_INFO = {
   sceneKey: 'TheRisingScene',
   title: '1916: The Rising',
   description:
-    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order before the Rising clock reaches 1916.',
+    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order to carry the last slot before the adversary can answer.',
   thumbnail: 'games/the-rising/thumbnail',
 } as const;
 
@@ -582,7 +582,7 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * Clear the finished session's checkpoint when the clock reaches 1916 (AC4).
+   * Clear the finished session's checkpoint when the match ends (AC4).
    *
    * Hooked to the turn controller's game-end finalisation, which fires after
    * the end-of-round autosave, so a finished game is never re-saved after

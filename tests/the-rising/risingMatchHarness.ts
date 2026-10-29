@@ -63,11 +63,9 @@ import {
   evaluatePlacementGate,
   evaluateProgressiveEndCondition,
   foldImmediateResolution,
-  loopBoardToStateBoard,
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
-  type BoardFaceOffResolution,
   type BoardCard,
   type BoardSide,
   type CardDisposal,
@@ -83,12 +81,9 @@ import {
   type ProgressionMechanic,
 } from '../../src/TheRisingProgression';
 import {
-  advanceClockToLatestWinning,
   evaluateConfirmedMatchOutcome,
-  isConfirmedGameOver,
-  sweepBoardByClock,
   type ConfirmedMatchOutcome,
-} from '../../src/TheRisingClock';
+} from '../../src/TheRisingRules';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Seed } from '../../src/TheRisingContent';
 import type { StackFixture } from './stackFixtures';
@@ -199,8 +194,6 @@ export interface MaskedStallRecord {
   readonly side: MaskedStallSide;
   /** The state's completed-round counter when the stall was hit. */
   readonly turn: number;
-  /** The Rising clock when the stall was hit. */
-  readonly clock: number;
 }
 
 /**
@@ -387,7 +380,7 @@ export interface HeadlessMatchSummary {
   readonly faceOffs: readonly HarnessFaceOffRecord[];
   /** Player turns taken (the state machine's `turn` counter). */
   readonly turns: number;
-  /** The Rising clock at the end. */
+  /** Retired clock cadence (always `0`): the death-date clock is gone. */
   readonly clock: number;
   /** The player's accumulated victory points. */
   readonly playerVp: number;
@@ -427,17 +420,9 @@ export interface HeadlessMatchSummary {
    * rather than a pass.
    */
   readonly discards: Readonly<{ player: number; adversary: number }>;
-  /**
-   * The **highest winning-card death year** seen at any board resolution, taken
-   * *before* the `CONFIRMED_CLOCK_MAX_STEP_YEARS` cap and the 1916 clamp
-   * (the clock's start year when no board ever resolved). This is the **raw
-   * cadence input** the confirmed clock is derived from
-   * (RISE-0MVJZB2HT00239HH, AC1). It is reported for traceability only: the
-   * balance target is measured on the **stored end clock** ({@link clock}),
-   * which is what the cap and the clamp govern (AC3).
-   */
+  /** Retired raw clock cadence input (always `0`): the clock is gone. */
   readonly latestWinningDeathYear: number;
-  /** The clock advance of every board resolution, in resolution order. */
+  /** Retired clock advances (always empty): the clock is gone. */
   readonly clockSteps: readonly number[];
 }
 
@@ -467,8 +452,7 @@ export interface HeadlessMatchOptions {
    *
    * Defaults to the build-resolved mechanic (`getProgressionMechanic()`), so a
    * sweep measures the mechanic the build actually plays unless a caller asks
-   * for the other one. An explicit value is how a test pins the legacy
-   * `latestDeath` cadence regardless of the build default.
+   * for the other one.
    */
   readonly mechanic?: ProgressionMechanic;
   /**
@@ -524,13 +508,6 @@ function playerDecision(
   const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
   const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
 
-  if (state.phase === 'grace') {
-    // The grace turn is a single final action and drawing is illegal there
-    // (placement-only): place when an ordered-legal slot exists, otherwise
-    // discard — which resolves the round instead of stalling
-    // (RISE-0MVLFNI8I004PK1B AC4).
-    return hasOrderedLegalPlayerPlacement(state) ? 'place' : 'discard';
-  }
   if (unfilled === 0) {
     // The side is full: drawing is a legal action that hands the round to the
     // adversary; at the hand cap the discard escape replaces the old pass
@@ -703,75 +680,6 @@ function placementFor(spiritId: string): SpiritPlacement {
   };
 }
 
-/**
- * Settle a `draw`/`place`/`discard` phase back to `idle` — the turn
- * controller's settle step (the v4 state machine keeps the phase until an
- * `end-turn`). Returns the settled state, or `null` when the settle was
- * rejected (recorded as an illegal transition through `illegalTransitions`).
- * A state already in the `idle` phase is returned unchanged.
- */
-function settleTurn(
-  state: RisingState,
-  illegalTransitions: string[],
-): RisingState | null {
-  if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
-    return state;
-  }
-  const ended = transition(state, { type: 'end-turn' });
-  if (!ended.result.legal) {
-    illegalTransitions.push(`end-turn rejected: ${ended.result.reason ?? 'unknown'}`);
-    return null;
-  }
-  return ended.state;
-}
-
-/** The result of resolving a full board through the confirmed-loop primitives. */
-interface BoardResolutionStep {
-  readonly state: RisingState;
-  readonly gameOver: boolean;
-  /** The full per-slot resolution (the transcript and the E2E record read it). */
-  readonly resolution: BoardFaceOffResolution;
-  /** The ids the **death sweep** removed (face-off losers are excluded). */
-  readonly deathSweptIds: readonly string[];
-  /** Cards removed from the board by this resolution (losers + death sweep). */
-  readonly cardsRemoved: number;
-  /** The raw latest winning-card death year (before the 1916 clamp). */
-  readonly latestWinningDeathYear: number;
-  /** The clock advance this resolution applied (never negative). */
-  readonly clockStep: number;
-}
-
-/** Copy one end-of-board `SlotFaceOff` into the harness's shared record shape. */
-function recordEndOfBoardFaceOff(battle: SlotFaceOff): HarnessFaceOffRecord {
-  return {
-    slotIndex: battle.slotIndex,
-    playerId: battle.playerId,
-    adversaryId: battle.adversaryId,
-    playerStrength: battle.playerStrength,
-    adversaryStrength: battle.adversaryStrength,
-    playerBonus: battle.playerBonus,
-    adversaryBonus: battle.adversaryBonus,
-    playerSupport: battle.playerSupport,
-    adversarySupport: battle.adversarySupport,
-    playerTotal: battle.playerTotal,
-    adversaryTotal: battle.adversaryTotal,
-    tie: battle.tie,
-    winner: battle.winner,
-    loser: battle.loser,
-    loserCardId: battle.loserCardId,
-    playerVp: battle.playerVp,
-    adversaryVp: battle.adversaryVp,
-    // An end-of-board battle removes its own losing champion; there is no
-    // slot-0 both-card rule on this path.
-    removedCardIds: [battle.loserCardId],
-    ownStrengthVp: 0,
-    bothCardVp: false,
-    // The end-of-board path never disposes to a zone (only `instantFaceOff`'s
-    // immediate path does), so this is always empty.
-    disposals: [],
-  };
-}
-
 /** Copy one immediate `ImmediateFaceOffStep` into the harness's shared record shape. */
 function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecord {
   return {
@@ -800,393 +708,11 @@ function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecor
 }
 
 /**
- * Resolve a full board exactly as `TheRisingTurnController.computeBoardResolution`
- * does: per-slot face-offs, VP accrual, the monotonic death-date clock advance,
- * the death sweep and the game-over check. Pure.
- */
-function resolveBoard(state: RisingState): BoardResolutionStep {
-  const loopBoard = stateBoardToLoopBoard(state);
-  const resolution = resolveBoardFaceOffs(loopBoard);
-  const latestWinningDeathYear =
-    resolution.winningDeathYears.length > 0
-      ? Math.max(...resolution.winningDeathYears)
-      : state.clock;
-  const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
-  const swept = sweepBoardByClock(resolution.swept, clock);
-  const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
-  const cardsRemoved = loopBoard.cards.length - swept.cards.length;
-  // The death sweep's removals only: the face-off losers left `resolution.swept`
-  // already, so anything missing from `swept` now was dead before the clock.
-  // Key on side + id so a census can never confuse the two decks' entries.
-  const survivors = new Set(swept.cards.map((card) => `${card.side}:${card.cardId}`));
-  const deathSweptIds = resolution.swept.cards
-    .filter((card) => !survivors.has(`${card.side}:${card.cardId}`))
-    .map((card) => card.cardId);
-  return {
-    state: {
-      ...state,
-      phase: gameOver ? 'game-over' : 'idle',
-      board: loopBoardToStateBoard(swept, state.board),
-      playerVp: state.playerVp + resolution.playerVpGained,
-      adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
-      clock,
-      gameOver,
-    },
-    gameOver,
-    resolution,
-    deathSweptIds,
-    cardsRemoved,
-    latestWinningDeathYear,
-    clockStep: clock - state.clock,
-  };
-}
-
-/** Derive the terminal end reason from a finished state. */
-function endReasonOf(state: RisingState): HeadlessEndReason {
-  return state.clock >= RISING_FINAL_YEAR ? 'clock-1916' : 'deck-exhausted';
-}
-
-/**
- * Play one complete `latestDeath` headless match for `seed`.
+ * Settle an action back to `idle` so the other side may act.
  *
- * The loop mirrors the interactive round: one player action followed by one
- * adversary round; whichever fills the shared board triggers the end-of-board
- * resolution immediately, ending the match when the clock reaches 1916 or a
- * draw deck is exhausted. Every transition is checked for legality and the
- * loop is bounded by `maxTurns`, so a genuine deadlock is reported as
- * `'stuck'`/`'turn-cap'` rather than hanging.
- */
-function runLatestDeathMatch(
-  seed: Seed,
-  options: HeadlessMatchOptions = {},
-): HeadlessMatchSummary {
-  const maxTurns = options.maxTurns ?? 2000;
-  let state = createInitialState({
-    seed,
-    ...(options.drawDeck !== undefined ? { drawDeck: options.drawDeck } : {}),
-    ...(options.startingHand !== undefined ? { startingHand: options.startingHand } : {}),
-    ...(options.adversaryDeck !== undefined ? { adversaryDeck: options.adversaryDeck } : {}),
-    ...(options.adversaryHand !== undefined ? { adversaryHand: options.adversaryHand } : {}),
-  });
-  const illegalTransitions: string[] = [];
-  const clockSteps: number[] = [];
-  const maskedStalls: MaskedStallRecord[] = [];
-  const adversaryPlacements: AdversaryPlacementRecord[] = [];
-  const faceOffs: HarnessFaceOffRecord[] = [];
-  let latestWinningDeathYear = state.clock;
-  let boardsResolved = 0;
-  let cardsRemoved = 0;
-  let endReason: HeadlessEndReason = 'turn-cap';
-  let guard = 0;
-
-  /**
-   * Resolve a full board, folding the step into the match's counters and
-   * records. When a transcript recorder is attached, the same face-off /
-   * death-sweep / clock-advance events the turn controller records are
-   * emitted (RISE-0MVPWP59I0039SCW, parent AC5).
-   */
-  const settleBoard = (
-    previous: RisingState,
-    direction: 'player-play' | 'adversary-play',
-  ): void => {
-    const step = resolveBoard(previous);
-    state = step.state;
-    boardsResolved += 1;
-    cardsRemoved += step.cardsRemoved;
-    clockSteps.push(step.clockStep);
-    latestWinningDeathYear = Math.max(latestWinningDeathYear, step.latestWinningDeathYear);
-    for (const battle of step.resolution.faceOffs) {
-      faceOffs.push(recordEndOfBoardFaceOff(battle));
-    }
-    if (options.transcript) {
-      options.transcript.recordBoardResolution(
-        previous.turn,
-        step.resolution,
-        state.clock,
-        step.deathSweptIds,
-        direction,
-      );
-      options.transcript.recordClockAdvanced(
-        previous.turn,
-        previous.clock,
-        state.clock,
-        step.clockStep,
-      );
-    }
-  };
-
-  while (guard < maxTurns) {
-    guard += 1;
-
-    // ── Player action: draw or place (one action) ──
-    if ((process.env.TRACE_FULL)) {
-      const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
-      const advUnfilled = state.board.filter((slot) => slot.adversary.length === 0).length;
-      console.error(`TOP guard=${guard} turn=${state.turn} phase=${state.phase} plUnfilled=${unfilled} advUnfilled=${advUnfilled} hand=${state.hand.length} deck=${state.drawDeck.length} advHand=${state.adversaryHand.length} advDeck=${state.adversaryDeck.length} clock=${state.clock}`);
-    }
-    const decision = playerDecision(state);
-    if (decision === 'stuck') {
-      if ((process.env.TRACE_STUCK)) {
-        const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
-        console.error(`STUCK seed=${seed} phase=${state.phase} turn=${state.turn} unfilled=${unfilled} hand=${state.hand.length} deck=${state.drawDeck.length} adversaryHand=${state.adversaryHand.length} adversaryDeck=${state.adversaryDeck.length} clock=${state.clock} pvp=${state.playerVp} avp=${state.adversaryVp}`);
-      }
-      // The hand and the draw deck are both exhausted (whether or not the
-      // player still has an unfilled slot): the confirmed loop ends the match
-      // "when a draw deck runs out", so this is a legitimate deck-exhaustion
-      // end decided by the current victory-point totals — NOT an internal
-      // hard-fail (kept distinct from a rejected-transition deadlock) and not a
-      // dead-end (there is genuinely no card left to play, draw or discard).
-      endReason = 'deck-exhausted';
-      break;
-    }
-    if (decision === 'draw') {
-      const drawn = drawCard(state);
-      if (!drawn.result.legal) {
-        illegalTransitions.push(`player draw rejected: ${drawn.result.reason ?? 'unknown'}`);
-        endReason = 'stuck';
-        break;
-      }
-      state = drawn.state;
-    } else if (decision === 'discard') {
-      const spiritId = playerDiscardChoice(state);
-      const discarded = transition(state, { type: 'discard-spirit', spiritId });
-      if (!discarded.result.legal) {
-        illegalTransitions.push(
-          `player discard rejected: ${discarded.result.reason ?? 'unknown'}`,
-        );
-        endReason = 'stuck';
-        break;
-      }
-      state = discarded.state;
-      // A discard leaves the state in the `discard` phase until the turn is
-      // ended (the controller's own settle step). Settle it here so the
-      // adversary round starts from a phase it accepts — the discard was this
-      // turn's player action.
-      const settledPlayer = settleTurn(state, illegalTransitions);
-      if (settledPlayer === null) {
-        endReason = 'stuck';
-        break;
-      }
-      state = settledPlayer;
-    } else if (decision === 'place') {
-      const choice = playerOrderedChoice(state);
-      if (choice === null) {
-        // The decision promised an ordered-legal placement but the choice came
-        // back empty — a genuine dead-end the ordering/discard rules did not
-        // remove (both predicates share `canPlaceInOrder`, so this is a bug the
-        // sweep must surface, not a case to fudge).
-        maskedStalls.push({ side: 'player', turn: state.turn, clock: state.clock });
-        if ((process.env.TRACE_PASS)) {
-          console.error(`PASS seed=${seed} turn=${state.turn} clock=${state.clock} hand=${state.hand.length} deck=${state.drawDeck.length} (decision=place but no ordered-legal placement)`);
-        }
-        endReason = 'masked-stall';
-        break;
-      }
-      const spiritId = choice.spiritId;
-      const slotIndex = choice.slotIndex;
-      const placed = transition(state, {
-        type: 'place-spirit',
-        slotIndex,
-        placement: placementFor(spiritId),
-      });
-      if (!placed.result.legal) {
-        illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
-        endReason = 'stuck';
-        break;
-      }
-      state = placed.state;
-    }
-
-    // A player play may fill the board and resolve immediately.
-    if (state.phase === 'board-resolution') {
-      settleBoard(state, 'player-play');
-    }
-    if (state.gameOver) {
-      endReason = endReasonOf(state);
-      break;
-    }
-
-    // ── Adversary round: one deterministic draw, place or discard ──
-    const adversaryTurnState = state;
-    const round = playAdversaryRound(state);
-    if (!round.result.legal) {
-      if (adversarySideFull(round.state)) {
-        // The adversary's side is full, so no placement exists. The side is
-        // **not** dead-ended though: drawing is a legal action while one is
-        // legal, and the discard is the escape at the hand cap — the same
-        // policy `adversaryDecision` uses when it cannot place
-        // (RISE-0MVLJDZ3H008G5VY AC1/AC2, replacing the pre-change pass that
-        // merely handed the turn back). The player's action phase is settled
-        // to `idle` first, exactly as the turn controller settles a turn
-        // before the adversary acts, because the discard transition accepts
-        // only idle/place/grace.
-        const settled = settleTurn(state, illegalTransitions);
-        if (settled === null) {
-          endReason = 'stuck';
-          break;
-        }
-        state = settled;
-        if (canDraw(state.adversaryHand, state.adversaryDeck).legal) {
-          const draw = adversaryDraw(state);
-          if (!draw.result.legal) {
-            illegalTransitions.push(
-              `adversary draw rejected: ${draw.result.reason ?? 'unknown'}`,
-            );
-            endReason = 'stuck';
-            break;
-          }
-          state = draw.state;
-        } else if (state.adversaryHand.length > 0) {
-          const discard = adversaryDiscardCard(state);
-          if (!discard.result.legal) {
-            illegalTransitions.push(
-              `adversary discard rejected: ${discard.result.reason ?? 'unknown'}`,
-            );
-            endReason = 'stuck';
-            break;
-          }
-          state = discard.state;
-        } else {
-          // No draw and no discard: the adversary's hand and deck are both
-          // spent, so the confirmed "draw deck runs out" end applies.
-          endReason = 'deck-exhausted';
-          break;
-        }
-        // The draw/discard was the adversary's own action: settle it so the
-        // player may act again from the idle phase.
-        const settledRound = settleTurn(state, illegalTransitions);
-        if (settledRound === null) {
-          endReason = 'stuck';
-          break;
-        }
-        state = settledRound;
-        continue;
-      }
-      if (process.env.DUMP_STATE) {
-        console.error('DUMP_STATE_BEGIN');
-        console.error(JSON.stringify(state));
-        console.error('DUMP_STATE_END');
-      }
-      if (
-        state.adversaryHand.length === 0 &&
-        state.adversaryDeck.length === 0
-      ) {
-        // The adversary has exhausted hand and deck with no legal action left:
-        // the confirmed loop ends the match "when a draw deck runs out" (a
-        // legitimate end, mirroring the player branch) — not an internal
-        // hard-fail.
-        if ((process.env.TRACE_STUCK)) {
-          console.error(`ADV-EMPTY seed=${seed} phase=${state.phase} turn=${state.turn} clock=${state.clock} pvp=${state.playerVp} avp=${state.adversaryVp}`);
-        }
-        endReason = 'deck-exhausted';
-        break;
-      }
-      illegalTransitions.push(`adversary round rejected: ${round.result.reason ?? 'unknown'}`);
-      endReason = 'stuck';
-      break;
-    }
-    state = round.state;
-
-    // Record the placement (and its coexistence verdict) for the seeded
-    // whole-match invariant tests (RISE-0MVLFQGU7002K8KY).
-    if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
-      const slotIndex = round.play.slotIndex;
-      const adversaryId = round.play.adversaryId;
-      const spiritId = topOfStack(adversaryTurnState.board, slotIndex, 'player')?.spiritId ?? null;
-      const evaluation = evaluateAdversaryPlacement(
-        adversaryTurnState,
-        slotIndex,
-        adversaryId,
-      );
-      const placedAdversary = ADVERSARIES.find(
-        (candidate) => candidate.id === adversaryId,
-      );
-      adversaryPlacements.push({
-        slotIndex,
-        adversaryId,
-        spiritId,
-        contested: spiritId !== null,
-        coexisting: evaluation?.coexisting ?? false,
-        ordered:
-          placedAdversary === undefined
-          || canPlaceInOrder(
-            stateBoardToLoopBoard(adversaryTurnState),
-            slotIndex,
-            deathYear(placedAdversary),
-          ),
-        sacrifice:
-          scoreSacrificePlacement(adversaryTurnState, slotIndex, adversaryId)?.worthIt ?? false,
-      });
-    }
-
-    if (state.phase === 'board-resolution') {
-      settleBoard(state, 'adversary-play');
-    }
-    if (state.gameOver) {
-      endReason = endReasonOf(state);
-      break;
-    }
-
-    // ── Settle the round back to idle so the player may act again ──
-    // The `discard` phase is included: the adversary may now take the discard
-    // escape (RISE-0MVLJDY46000S9I7 AC5), and a lingering `discard` phase
-    // would reject the player's next placement (`place-spirit` accepts only
-    // idle/place/grace), exactly as the turn controller settles it.
-    const settled = settleTurn(state, illegalTransitions);
-    if (settled === null) {
-      endReason = 'stuck';
-      break;
-    }
-    state = settled;
-  }
-
-  // Mirror the turn controller: a match-ending resolution stamps the game end
-  // and finalizes the transcript (the deck-exhaustion ends that never set
-  // `gameOver` are rule ends, not board resolutions, and record no game-end).
-  if (options.transcript && state.gameOver) {
-    options.transcript.recordGameEnd(state);
-    options.transcript.finalize(options.transcript.buildResult(state));
-  }
-
-  return {
-    seed,
-    mechanic: 'latestDeath',
-    finalState: state,
-    gameOver: state.gameOver || endReason === 'clock-1916' || endReason === 'deck-exhausted',
-    endReason,
-    boardsResolved,
-    turns: state.turn,
-    clock: state.clock,
-    playerVp: state.playerVp,
-    adversaryVp: state.adversaryVp,
-    cardsRemoved,
-    outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
-    illegalTransitions,
-    maskedStalls,
-    adversaryPlacements,
-    // The end-of-board cadence keeps its winner on the board and disposes
-    // nothing, so no card can return from a deck bottom here.
-    winnerReentries: [],
-    faceOffs,
-    discards: {
-      player: state.playerDiscard.length,
-      adversary: state.adversaryDiscard.length,
-    },
-    latestWinningDeathYear,
-    clockSteps,
-    immediateFaceOffs: 0,
-    timelineShifts: 0,
-  };
-}
-
-/**
- * Settle the legacy round phases out of the `progressiveFaceOff` loop.
- *
- * Mirrors `TheRisingTurnController.settleProgressivePhase`: the v4 machine still
- * models the retired end-of-board cadence, so a placement or discard can leave
- * the shell in `grace` / `board-resolution` / `draw` / `place` / `discard`. The
- * conveyor mechanic has no grace turn and no board-resolution round, so those
- * phases are normalised back to `idle` and the clock is never touched.
+ * Mirrors `TheRisingTurnController.settleProgressivePhase`: a placement or
+ * discard leaves the shell in `draw` / `place` / `discard`, and an `end-turn`
+ * transition normalises it.
  *
  * Returns `null` when an `end-turn` is rejected (recorded as an illegal
  * transition), so a caller can fail the match loudly instead of hanging.
@@ -1196,9 +722,6 @@ function settleProgressivePhase(
   illegalTransitions: string[],
 ): RisingState | null {
   let next = state;
-  if (next.phase === 'grace' || next.phase === 'board-resolution') {
-    next = { ...next, phase: 'idle' };
-  }
   if (next.phase === 'draw' || next.phase === 'place' || next.phase === 'discard') {
     const ended = transition(next, { type: 'end-turn' });
     if (!ended.result.legal) {
@@ -1344,7 +867,6 @@ function runProgressiveMatch(
           direction: side === 'player' ? 'player-play' : 'adversary-play',
           startingPlayerVp: placedState.playerVp,
           startingAdversaryVp: placedState.adversaryVp,
-          clock: placedState.clock,
         },
       );
     }
@@ -1385,7 +907,7 @@ function runProgressiveMatch(
     } else {
       const choice = playerOrderedChoice(state);
       if (choice === null) {
-        maskedStalls.push({ side: 'player', turn: state.turn, clock: state.clock });
+        maskedStalls.push({ side: 'player', turn: state.turn });
         endReason = 'masked-stall';
         break;
       }
@@ -1546,7 +1068,7 @@ function runProgressiveMatch(
     endReason,
     boardsResolved: 0,
     turns: state.turn,
-    clock: state.clock,
+    clock: 0,
     playerVp: state.playerVp,
     adversaryVp: state.adversaryVp,
     cardsRemoved,
@@ -1560,7 +1082,7 @@ function runProgressiveMatch(
       player: state.playerDiscard.length,
       adversary: state.adversaryDiscard.length,
     },
-    latestWinningDeathYear: state.clock,
+    latestWinningDeathYear: 0,
     clockSteps: [],
     immediateFaceOffs,
     timelineShifts,
@@ -1568,13 +1090,12 @@ function runProgressiveMatch(
 }
 
 /**
- * Play one complete headless match for `seed` under either progression
- * mechanic (RISE-0MVM8CU5F00909WK).
+ * Play one complete headless match for `seed` under either surviving
+ * progression mechanic (RISE-0MVM8CU5F00909WK).
  *
- * The switch is explicit and defaults to the build-resolved mechanic
+ * The switch defaults to the build-resolved mechanic
  * ({@link getProgressionMechanic}), so a sweep measures what the build ships
- * unless the caller asks for the other mechanic. `latestDeath` keeps the
- * documented clock cadence; `progressiveFaceOff` / `instantFaceOff` drive the
+ * unless the caller asks for the other mechanic. Both mechanics drive the
  * immediate cascade and the last-slot end condition, differing only in the
  * disposal of resolved cards (`instantFaceOff` sends every resolved card to
  * its owner's deck bottom / discard pile).
@@ -1586,16 +1107,12 @@ export function runHeadlessMatch(
   const requested = options.mechanic ?? getProgressionMechanic();
   // The adversary policy reads the mechanic from the single build-time resolver
   // (RISE-0MVM8CT8O005U24O), so an explicit per-match switch must pin that
-  // resolver for the duration of the match — otherwise a `latestDeath` match
-  // would be played by a `progressiveFaceOff` policy on an unfixed build.
-  // Restore whatever the caller had pinned (a suite may pin the legacy mechanic
-  // for its fixtures), never unconditionally clear it.
+  // resolver for the duration of the match. Restore whatever the caller had
+  // pinned, never unconditionally clear it.
   const previous = getProgressionMechanic();
   setProgressionMechanicOverride(requested);
   try {
-    return requested === 'latestDeath'
-      ? runLatestDeathMatch(seed, options)
-      : runProgressiveMatch(seed, options, requested);
+    return runProgressiveMatch(seed, options, requested);
   } finally {
     setProgressionMechanicOverride(previous);
   }

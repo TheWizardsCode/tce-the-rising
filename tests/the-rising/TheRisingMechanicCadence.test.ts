@@ -5,28 +5,22 @@
  * The parent epic's per-rule acceptance tests pin the contract; this file is
  * the **whole-match** evidence the verification sweep item exists to produce.
  * It drives the seeded {@link runHeadlessMatch} harness over the committed
- * 250-seed batch under **each** progression mechanic — including the third,
- * `instantFaceOff` (RISE-0MVPXOHUW0084KDL, parent AC8) — and asserts:
+ * 250-seed batch under **each** surviving progression mechanic
+ * (`progressiveFaceOff` and `instantFaceOff`, RISE-0MVPXOHUW0084KDL) and
+ * asserts:
  *
  * - **AC1** — every match reaches a terminal end reason with no deadlock, no
- *   illegal transition and no masked stall (`latestDeath`,
- *   `progressiveFaceOff` and `instantFaceOff`);
+ *   illegal transition and no masked stall;
  * - **AC2** — the like-for-like cadence figures a pacing comparison needs
  *   (turns to end, immediate face-offs / timeline shifts, chronological-bonus
  *   frequency, end-reason split, VP spread), so
  *   `scripts/rising-cadence-report.ts --mechanic …` and this suite cannot
- *   drift apart;
- * - **AC3** — `latestDeath` reproduces the recorded post-coexistence
- *   baseline, so the delta against `docs/balance/confirmed-clock-cadence.json`
- *   is the already-tracked ordered-placement / coexistence drift
- *   (RISE-0MVMX5GFK000AFFQ), not a regression introduced by the
- *   `progressiveFaceOff` mechanic.
+ *   drift apart.
  *
  * The suite comments record the measured figures (deterministic for the
  * committed seeds); the generated reports land in `docs/balance/`.
  */
 import { describe, expect, it } from 'vitest';
-import { RISING_START_YEAR } from '../../src/TheRisingState';
 import {
   runHeadlessMatch,
   runHeadlessSweep,
@@ -39,7 +33,6 @@ const SWEEP_SEEDS = sweepSeeds(250);
 
 /** The only legitimate terminal end reasons per mechanic (AC1). */
 const TERMINAL_END_REASONS = {
-  latestDeath: ['clock-1916', 'deck-exhausted'],
   progressiveFaceOff: ['last-slot', 'deck-exhausted'],
   instantFaceOff: ['last-slot', 'deck-exhausted'],
 } as const;
@@ -74,30 +67,6 @@ function assertCleanSweep(sweep: HeadlessSweepSummary): void {
 }
 
 describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8CV06006B3AW)', () => {
-  it('latestDeath: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'latestDeath' });
-    assertCleanSweep(sweep);
-    expect(sweep.cadence.mechanic).toBe('latestDeath');
-    // Every end is a rule-driven end of the legacy mechanic: the clock cap or
-    // the draw-deck-exhaustion rule. No `last-slot` (that mechanic has no
-    // conveyor end) and no blocked/no-legal-end taxonomy.
-    for (const summary of sweep.summaries) {
-      expect(
-        TERMINAL_END_REASONS.latestDeath,
-        `seed ${summary.seed} ended as "${summary.endReason}"`,
-      ).toContain(summary.endReason);
-    }
-    // AC3 cross-check: both legitimate latestDeath end reasons are reachable
-    // in the committed batch (measured: 39 clock-cap, 211 deck-exhausted —
-    // the recorded post-coexistence split), so the comparison against the
-    // committed cadence baseline is not vacuous.
-    expect(sweep.cadence.clockCapMatches, 'clock-cap ends').toBeGreaterThan(0);
-    expect(sweep.cadence.deckExhaustedMatches, 'deck-exhaustion ends').toBeGreaterThan(0);
-    expect(sweep.cadence.clockCapMatches + sweep.cadence.deckExhaustedMatches).toBe(
-      sweep.matches,
-    );
-  }, SWEEP_TIMEOUT);
-
   it('progressiveFaceOff: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
     const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'progressiveFaceOff' });
     assertCleanSweep(sweep);
@@ -122,7 +91,6 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     expect(sweep.cadence.averageTimelineShifts, 'timeline shifts per match').toBeGreaterThan(0);
     for (const summary of sweep.summaries) {
       expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
-      expect(summary.clock, `seed ${summary.seed} advanced the clock`).toBe(RISING_START_YEAR);
       expect(summary.clockSteps).toEqual([]);
     }
   }, SWEEP_TIMEOUT);
@@ -166,28 +134,20 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
   }, SWEEP_TIMEOUT);
 
   it('reports like-for-like cadence figures a pacing comparison can cite (AC2)', () => {
-    const latest = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'latestDeath' });
     const progressive = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'progressiveFaceOff' });
     const instant = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff' });
-    assertCleanSweep(latest);
     assertCleanSweep(progressive);
     assertCleanSweep(instant);
 
-    // Turns to end: the conveyor loop ends a match faster than the full-board
-    // fill-and-resolve loop (measured: 172.8 vs 26.1 average player turns).
     // The disposal version takes longer than the winner-stays version because
-    // every resolved slot empties and must be refought (measured: 60.4 vs
-    // 35.9) — still far under the legacy loop.
+    // every resolved slot empties and must be refought.
     const averageTurns = (sweep: HeadlessSweepSummary): number =>
       sweep.summaries.reduce((total, summary) => total + summary.turns, 0) / sweep.matches;
-    expect(averageTurns(progressive)).toBeLessThan(averageTurns(latest));
-    expect(averageTurns(instant)).toBeLessThan(averageTurns(latest));
     expect(averageTurns(progressive)).toBeLessThan(averageTurns(instant));
 
     // Immediate cadence: the disposal empties every resolved slot, so
     // `instantFaceOff` re-contests and resolves more face-offs and shifts per
-    // match than the winner-stays `progressiveFaceOff` (measured: 11.84 vs
-    // 8.24 face-offs, 2.28 vs 1.03 shifts).
+    // match than the winner-stays `progressiveFaceOff`.
     expect(instant.cadence.averageImmediateFaceOffs).toBeGreaterThan(
       progressive.cadence.averageImmediateFaceOffs,
     );
@@ -195,26 +155,18 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
       progressive.cadence.averageTimelineShifts,
     );
 
-    // End-reason split: each mechanic's ends come from its own rule surface
-    // (already asserted per-sweep above) — the three splits are disjoint.
-    expect(latest.cadence.lastSlotMatches).toBe(0);
-    expect(progressive.cadence.clockCapMatches).toBe(0);
-    expect(instant.cadence.clockCapMatches).toBe(0);
-
     // Chronological-bonus frequency (AC2): the +1 bonus must fire on a
     // material share of face-offs under every mechanic — the balance risk was
     // that `instantFaceOff`'s sparser board could starve it, which the sweep
-    // shows it does not (measured: 100% latestDeath, 64.4% progressiveFaceOff,
-    // 41.1% instantFaceOff of face-offs).
-    for (const sweep of [latest, progressive, instant]) {
+    // shows it does not.
+    for (const sweep of [progressive, instant]) {
       expect(sweep.cadence.chronologicalBonus.bonusFaceOffs, 'bonus face-offs').toBeGreaterThan(0);
       expect(sweep.cadence.chronologicalBonus.bonusRate, 'bonus face-off rate').toBeGreaterThan(0.3);
     }
 
-    // VP spread: both sides score on all three mechanics, so the sweep
-    // measures a contest, not a one-sided rout, and the averages bookend the
-    // tie rule.
-    for (const sweep of [latest, progressive, instant]) {
+    // VP spread: both sides score on both mechanics, so the sweep measures a
+    // contest, not a one-sided rout, and the averages bookend the tie rule.
+    for (const sweep of [progressive, instant]) {
       expect(sweep.victoryPoints.playerAverage, 'average player VP').toBeGreaterThan(0);
       expect(sweep.victoryPoints.adversaryAverage, 'average adversary VP').toBeGreaterThan(0);
       expect(sweep.victoryPoints.ties, 'ties').toBeGreaterThanOrEqual(0);

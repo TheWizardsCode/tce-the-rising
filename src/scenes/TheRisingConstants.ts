@@ -31,7 +31,7 @@ export const THERISING_SFX_KEYS = {
   INSIGHT_REVEAL: COMMON_SFX_KEYS.SCORE_REVEAL,
   /** Generic UI click. */
   UI_CLICK: COMMON_SFX_KEYS.UI_CLICK,
-  /** The clock advances at end of turn. */
+  /** Generic turn-change transition. */
   TURN_CHANGE: COMMON_SFX_KEYS.TURN_CHANGE,
   /** The session was won. */
   GAME_WIN: 'sfx-game-win',

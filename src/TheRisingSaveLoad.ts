@@ -28,8 +28,8 @@
  * arrays), so a resumed legacy run behaves like one that never stacked.
  *
  * **v4 → v5: the death-date `clock` leaves the state
- * (RISE-0MVRZKAKN002SFWM).** The clock belongs to the `latestDeath` mechanic
- * (parent RISE-0MVPY83CA00335W3), which is being removed, so `clock` is gone
+ * (RISE-0MVRZKAKN002SFWM).** The clock belonged to the retired legacy mechanic
+ * (parent RISE-0MVPY83CA00335W3), so `clock` is gone
  * from {@link RisingState}, from the wire format and from the structural guard,
  * and `RISING_STATE_VERSION` moves `4` → `5`. This is the first clean break
  * since v4, so {@link risingStateSerializer} now provides the core's optional

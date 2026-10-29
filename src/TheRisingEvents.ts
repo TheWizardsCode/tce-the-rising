@@ -26,14 +26,12 @@
  * | `placement-attempted` | {@link TheRisingPlacementAttemptedPayload}         | A shared-board play is attempted (legal, or illegal with the reason) | Dev overlay, replay |
  * | `discard`             | {@link TheRisingDiscardPayload}                    | A hand card is discarded to its side's face-up discard pile          | Dev overlay, replay |
  * | `adversary-played`    | {@link TheRisingAdversaryPlayedPayload}            | The adversary plays its next card under the shared-board policy      | Dev overlay, replay |
- * | `face-off`            | {@link TheRisingFaceOffPayload}                    | One slot of an end-of-board resolution resolves                      | Dev overlay, replay |
+ * | `face-off`            | {@link TheRisingFaceOffPayload}                    | One slot of a face-off resolution resolves                           | Dev overlay, replay |
  * | `vp-awarded`          | {@link TheRisingVpAwardedPayload}                  | Victory points are awarded to one side                               | Dev overlay, replay |
- * | `board-swept`         | {@link TheRisingBoardSweptPayload}                 | The death sweep removes every board card dead before the clock       | Dev overlay, replay |
- * | `clock-advanced`      | {@link TheRisingClockAdvancedPayload}              | The Rising clock advances to the latest winning death date           | Dev overlay, replay |
  * | `immediate-face-off`  | {@link TheRisingImmediateFaceOffPayload}           | One `progressiveFaceOff` cascade step resolves on placement          | Dev overlay, replay |
  * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | A slot-0 resolution scores the winner for **both** cards             | Dev overlay, replay |
  * | `timeline-shift`      | {@link TheRisingTimelineShiftPayload}              | A slot-0 resolution clears both cards and slides the timeline left   | Dev overlay, replay |
- * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (clock reaches 1916, a deck runs out, or the last-slot end condition holds) | Dev overlay, replay |
+ * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (the last-slot end condition holds)                 | Dev overlay, replay |
  * | `undo` / `redo`       | engine {@link UndoPayload} / {@link RedoPayload}   | The player undoes or redoes an action (engine names reused)          | Dev overlay, replay |
  *
  * Round boundaries reuse the **engine's** `turn-started` / `turn-completed`
@@ -83,17 +81,13 @@
 
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
 import type { GamePhase } from '@core-engine/GameState';
-import { evaluateConfirmedMatchOutcome } from './TheRisingClock';
 import type { TheRisingTranscriptRecorder } from './TheRisingTranscript';
-import type { BoardFaceOffResolution } from './TheRisingRules';
 import type { FaceOffDirection } from './TheRisingState';
-import type { ImmediateFaceOffResolution } from './TheRisingRules';
+import { evaluateConfirmedMatchOutcome, type ImmediateFaceOffResolution } from './TheRisingRules';
 import { BOARD_SLOT_COUNT, type RisingState } from './TheRisingState';
 import type {
   RisingAdversaryPlayedEvent,
-  RisingBoardSweptEvent,
   RisingBothCardVpEvent,
-  RisingClockAdvancedEvent,
   RisingDiscardEvent,
   RisingFaceOffEvent,
   RisingGameEndEvent,
@@ -192,14 +186,6 @@ export interface TheRisingFaceOffPayload
 export interface TheRisingVpAwardedPayload
   extends Omit<RisingVpAwardedEvent, 'type'> {}
 
-/** The death sweep removed every board card dead before the clock. */
-export interface TheRisingBoardSweptPayload
-  extends Omit<RisingBoardSweptEvent, 'type'> {}
-
-/** The Rising clock advanced to the latest winning death date. */
-export interface TheRisingClockAdvancedPayload
-  extends Omit<RisingClockAdvancedEvent, 'type'> {}
-
 /** One immediate (`progressiveFaceOff`) cascade step resolved on placement. */
 export interface TheRisingImmediateFaceOffPayload
   extends Omit<RisingImmediateFaceOffEvent, 'type'> {}
@@ -212,7 +198,7 @@ export interface TheRisingBothCardVpPayload
 export interface TheRisingTimelineShiftPayload
   extends Omit<RisingTimelineShiftEvent, 'type'> {}
 
-/** The session ended (the clock reached 1916, a deck ran out, or the last-slot end held). */
+/** The session ended (the last-slot end condition held). */
 export interface TheRisingGameEndPayload
   extends Omit<RisingGameEndEvent, 'type'> {}
 
@@ -233,8 +219,6 @@ export interface TheRisingEventMap {
   'adversary-played': TheRisingAdversaryPlayedPayload;
   'face-off': TheRisingFaceOffPayload;
   'vp-awarded': TheRisingVpAwardedPayload;
-  'board-swept': TheRisingBoardSweptPayload;
-  'clock-advanced': TheRisingClockAdvancedPayload;
   'immediate-face-off': TheRisingImmediateFaceOffPayload;
   'both-card-vp': TheRisingBothCardVpPayload;
   'timeline-shift': TheRisingTimelineShiftPayload;
@@ -303,7 +287,7 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'adversary-played',
-    payload: 'turn, side, adversaryId, adversaryName, strength, slotIndex?, VP fields, clock',
+    payload: 'turn, side, adversaryId, adversaryName, strength, slotIndex?, VP fields',
     whenEmitted: 'The adversary plays its next card under the shared-board policy.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
@@ -315,20 +299,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'vp-awarded',
-    payload: 'turn, side, amount, both running totals, source, clock',
+    payload: 'turn, side, amount, both running totals, source',
     whenEmitted: 'Victory points are awarded to one side.',
-    consumer: 'Dev "Game Events" overlay, replay',
-  },
-  {
-    name: 'board-swept',
-    payload: 'turn, clock, sweptCardIds',
-    whenEmitted: 'The death sweep removes every board card dead before the clock.',
-    consumer: 'Dev "Game Events" overlay, replay',
-  },
-  {
-    name: 'clock-advanced',
-    payload: 'turn, previousYear, newYear, step',
-    whenEmitted: 'The Rising clock advances to the latest winning death date.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
@@ -351,8 +323,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'game-end',
-    payload: 'turn, outcome, clock, both VP totals',
-    whenEmitted: 'The session ends (clock 1916, deck exhaustion, or the last-slot end condition).',
+    payload: 'turn, outcome, both VP totals',
+    whenEmitted: 'The session ends (the last-slot end condition holds).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
 ];
@@ -591,7 +563,6 @@ export class TheRisingEventLog {
     adversaryVpGained: number,
     adversaryVpTotal: number,
     adversaryTimelineSize: number,
-    clock: number,
     slotIndex?: number,
   ): void {
     this.recorder?.recordAdversaryPlayed(
@@ -602,7 +573,6 @@ export class TheRisingEventLog {
       adversaryVpGained,
       adversaryVpTotal,
       adversaryTimelineSize,
-      clock,
     );
     const payload: TheRisingAdversaryPlayedPayload = {
       turn,
@@ -612,122 +582,10 @@ export class TheRisingEventLog {
       adversaryVpGained,
       adversaryVpTotal,
       adversaryTimelineSize,
-      clock,
       side: 'adversary',
       ...(slotIndex === undefined ? {} : { slotIndex }),
     };
     this.emitter?.emit('adversary-played', payload);
-  }
-
-  // ── Resolution events (parent AC3) ──────────────────────
-
-  /**
-   * Record and emit a whole board resolution: one `face-off` per contested
-   * slot (both card ids, both totals, winner, VP deltas), the `vp-awarded`
-   * derived from each battle's VP delta (the transcript's single-source award
-   * for this path lives inside the face-off, so the feed states it as an award
-   * too), and one `board-swept`.
-   *
-   * One recording call, one emission per battle, all at the resolution's
-   * commit point — never from the gated reveal timeline (child AC6).
-   *
-   * @param playerVpAfter    - Player VP total **after** the whole resolution.
-   * @param adversaryVpAfter - Adversary VP total **after** the whole resolution.
-   */
-  boardResolution(
-    turn: number,
-    resolution: BoardFaceOffResolution,
-    clock: number,
-    sweptCardIds: readonly string[],
-    direction: 'player-play' | 'adversary-play',
-    playerVpAfter: number,
-    adversaryVpAfter: number,
-  ): void {
-    this.recorder?.recordBoardResolution(turn, resolution, clock, sweptCardIds, direction);
-
-    // Per-battle running VP totals, derived from the post-resolution totals so
-    // the award payloads state the running score at each award.
-    let playerRunning = playerVpAfter;
-    let adversaryRunning = adversaryVpAfter;
-    const awards = [...resolution.faceOffs].reverse().map((battle) => {
-      const running = {
-        battle,
-        playerVpTotal: playerRunning,
-        adversaryVpTotal: adversaryRunning,
-      };
-      playerRunning -= battle.playerVp;
-      adversaryRunning -= battle.adversaryVp;
-      return running;
-    }).reverse();
-
-    for (const { battle, playerVpTotal, adversaryVpTotal } of awards) {
-      const payload: TheRisingFaceOffPayload = {
-        turn,
-        slotIndex: battle.slotIndex,
-        spiritId: battle.playerId,
-        adversaryId: battle.adversaryId,
-        spiritStrength: battle.playerStrength,
-        placementBonus: battle.playerBonus,
-        playerTotal: battle.playerTotal,
-        adversaryTotal: battle.adversaryTotal,
-        playerWon: battle.winner === 'player',
-        loserRemoved: battle.loser,
-        playerVp: battle.playerVp,
-        adversaryVp: battle.adversaryVp,
-        direction,
-      };
-      this.emitter?.emit('face-off', payload);
-
-      if (battle.playerVp > 0 || battle.adversaryVp > 0) {
-        const side = battle.playerVp > 0 ? 'player' : 'adversary';
-        const amount = side === 'player' ? battle.playerVp : battle.adversaryVp;
-        const award: TheRisingVpAwardedPayload = {
-          turn,
-          side,
-          amount,
-          playerVpTotal,
-          adversaryVpTotal,
-          source: 'face-off',
-          clock,
-        };
-        this.emitter?.emit('vp-awarded', award);
-      }
-    }
-
-    this.emitter?.emit('board-swept', {
-      turn,
-      clock,
-      sweptCardIds: [...sweptCardIds],
-    });
-  }
-
-  /** Record and emit a victory-point award (progressive path and derived awards). */
-  vpAwarded(
-    turn: number,
-    side: 'player' | 'adversary',
-    amount: number,
-    playerVpTotal: number,
-    adversaryVpTotal: number,
-    source: TheRisingVpAwardedPayload['source'],
-    clock: number,
-  ): void {
-    this.recorder?.recordVpAwarded(
-      turn, side, amount, playerVpTotal, adversaryVpTotal, source, clock,
-    );
-    this.emitter?.emit('vp-awarded', {
-      turn, side, amount, playerVpTotal, adversaryVpTotal, source, clock,
-    });
-  }
-
-  /** Record and emit a clock advance (from → to, plus the step). */
-  clockAdvanced(
-    turn: number,
-    previousYear: number,
-    newYear: number,
-    step: number,
-  ): void {
-    this.recorder?.recordClockAdvanced(turn, previousYear, newYear, step);
-    this.emitter?.emit('clock-advanced', { turn, previousYear, newYear, step });
   }
 
   /**
@@ -748,7 +606,6 @@ export class TheRisingEventLog {
       readonly direction: FaceOffDirection;
       readonly startingPlayerVp: number;
       readonly startingAdversaryVp: number;
-      readonly clock: number;
     },
   ): void {
     this.recorder?.recordImmediateResolution(turn, resolution, options);
@@ -791,7 +648,6 @@ export class TheRisingEventLog {
           playerVpTotal,
           adversaryVpTotal,
           source: step.bothCardVp ? 'slot-0-both-card' : 'immediate-face-off',
-          clock: options.clock,
         });
       }
 
@@ -840,7 +696,7 @@ export class TheRisingEventLog {
     );
   }
 
-  /** Record and emit the end of the session (outcome + both VP totals + clock). */
+  /** Record and emit the end of the session (outcome + both VP totals). */
   gameEnd(state: RisingState): void {
     this.recorder?.recordGameEnd(state);
     const { winner, tie } = evaluateConfirmedMatchOutcome(
@@ -851,7 +707,6 @@ export class TheRisingEventLog {
     this.emitter?.emit('game-end', {
       turn: state.turn,
       outcome,
-      clock: state.clock,
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
     });

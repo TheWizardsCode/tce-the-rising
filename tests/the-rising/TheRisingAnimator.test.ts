@@ -425,20 +425,6 @@ describe('TheRisingAnimator', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('pops the clock advance and plays the turn-change SFX once', () => {
-    const scene = makeScene();
-    const soundManager = makeSoundManager();
-    const animator = new TheRisingAnimator(scene as never, soundManager);
-
-    animator.popClockAdvance(1322, { x: 640, y: 60 });
-
-    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
-    expect((mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>).label)
-      .toBe('Rising Clock 1322');
-    expect(soundManager.play).toHaveBeenCalledTimes(1);
-    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.TURN_CHANGE);
-  });
-
   it('plays the win or loss sting for a finished session and nothing while in progress', () => {
     const scene = makeScene();
     const soundManager = makeSoundManager();
@@ -1343,8 +1329,8 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op under latestDeath but still completes the beat', () => {
-    setProgressionMechanicOverride('latestDeath');
+  it('is a no-op for a mechanic without the cascade but still completes the beat', () => {
+    setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const onComplete = vi.fn();
@@ -1413,8 +1399,8 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op under latestDeath for the shift too', () => {
-    setProgressionMechanicOverride('latestDeath');
+  it('is a no-op for a mechanic without the cascade for the shift too', () => {
+    setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const onComplete = vi.fn();

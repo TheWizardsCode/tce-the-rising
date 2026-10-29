@@ -10,14 +10,11 @@
  *   - the deterministic adversary shared-board round.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CompoundCommand, UndoRedoManager } from '@core-engine/UndoRedoManager';
+import { UndoRedoManager } from '@core-engine/UndoRedoManager';
 import { SaveLoadStore } from '@core-engine/SaveLoad';
 import type { TranscriptStore } from '@core-engine/transcript';
 
 import {
-  RISING_FINAL_YEAR,
-  RISING_START_YEAR,
-  BOARD_SLOT_COUNT,
   createInitialState,
   isRisingState,
   stackDepth,
@@ -28,23 +25,7 @@ import {
 } from '../../src/TheRisingState';
 import { ROSTER, ADVERSARIES, ADULT_AGE_MIN, ADULT_AGE_MAX, type Adversary } from '../../src/TheRisingContent';
 import { drawCard } from '../../src/TheRisingEconomy';
-import {
-  DEFAULT_CLOCK_BAND_YEARS,
-  advanceClock,
-  advanceClockToLatestWinning,
-  completeTurn,
-  isConfirmedGameOver,
-  sweepBoardByClock,
-} from '../../src/TheRisingClock';
-import {
-  FACE_OFF_VP_PER_STRENGTH,
-  applyPlay,
-  evaluateVpOutcome,
-  loopBoardToStateBoard,
-  resolveBoardFaceOffs,
-  stateBoardToLoopBoard,
-  type BoardFaceOffResolution,
-} from '../../src/TheRisingRules';
+import { FACE_OFF_VP_PER_STRENGTH, applyPlay } from '../../src/TheRisingRules';
 import {
   playAdversaryRound,
   type AdversaryRoundResult,
@@ -66,12 +47,7 @@ import {
   saveTurnCheckpoint,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
-import {
-  AdvanceClockCommand,
-  DiscardSpiritCommand,
-  PlaceSpiritCommand,
-  ResolveBoardCommand,
-} from '../../src/scenes/TheRisingCommands';
+import { DiscardSpiritCommand } from '../../src/scenes/TheRisingCommands';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
   THERISING_HELP_HEADINGS,
@@ -79,10 +55,6 @@ import {
   defaultRisingHelpValues,
   interpolateHelpText,
 } from '../../src/TheRisingHelpContent';
-import {
-  runHeadlessMatch,
-  sweepSeeds,
-} from './risingMatchHarness';
 
 const EARLIEST = 'diarmait-mac-murchada'; // 1110
 const MIDDLE = 'ruaidri-ua-conchobair'; // 1116
@@ -142,12 +114,10 @@ describe('The Rising — transcript recording (AC2)', () => {
     const turn = playTurn(sessionState(), EARLIEST);
     recorder.recordDraw(turn.turn, EARLIEST, 'Diarmait Mac Murchada', 0, 0);
     recorder.recordPlacementAttempted(turn.turn, EARLIEST, 0, true);
-    recorder.recordClockAdvanced(turn.turn, RISING_START_YEAR, turn.after.clock, 75);
 
     expect(transcript.events.map((event) => event.type)).toEqual([
       'draw',
       'placement-attempted',
-      'clock-advanced',
     ]);
     expect(transcript.events[0]).toMatchObject({ type: 'draw', spiritId: EARLIEST, memoryRemaining: 0 });
     expect(transcript.events[1]).toMatchObject({ legal: true });
@@ -195,13 +165,7 @@ describe('The Rising — transcript recording (AC2)', () => {
     state = playTurn(state, EARLIEST, 0).after;
     state = playTurn(state, LATEST, 1).after;
     state = playTurn(state, MIDDLE, 2).after;
-    state = { ...state, clock: RISING_FINAL_YEAR, playerVp: 7, adversaryVp: 4 };
-
-    const evaluation = evaluateVpOutcome(
-      { playerVp: state.playerVp, adversaryVp: state.adversaryVp },
-      state.clock,
-    );
-    expect(evaluation.outcome).toBe('won');
+    state = { ...state, gameOver: true, playerVp: 7, adversaryVp: 4 };
 
     recorder.recordGameEnd(state);
     const transcript = recorder.finalize(recorder.buildResult(state));
@@ -227,8 +191,8 @@ describe('The Rising — transcript recording (AC2)', () => {
     recorder.recordPlacementAttempted(0, EARLIEST, 0, true);
     expect(save).not.toHaveBeenCalled();
 
-    // The completed-turn clock advance is a key milestone.
-    recorder.recordClockAdvanced(0, RISING_START_YEAR, RISING_START_YEAR + 75, 75);
+    // A discard is a key milestone.
+    recorder.recordDiscard(0, 'player', EARLIEST);
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith(
       THERISING_GAME_TYPE,
@@ -269,7 +233,7 @@ describe('The Rising — versioned save/load (AC3)', () => {
 
   it('round-trips a state through the versioned payload helpers', () => {
     const state = sessionState({
-      phase: 'board-resolution',
+      phase: 'place',
       adversaryDeck: ['strongbow'],
       activeAdversaryId: 'henry-ii',
       playerVp: 5,
@@ -290,7 +254,7 @@ describe('The Rising — versioned save/load (AC3)', () => {
     expect(restored.drawDeck).toEqual(state.drawDeck);
     expect(restored.playerVp).toBe(5);
     expect(restored.adversaryVp).toBe(3);
-    expect(restored.phase).toBe('board-resolution');
+    expect(restored.phase).toBe('place');
   });
 
   it('normalises a legacy single-placement save to one-card stacks (stacking epic, RISE-0MVSRU8Y3001CZGD)', () => {
@@ -381,12 +345,11 @@ describe('The Rising — versioned save/load (AC3)', () => {
     ).toThrow(/Invalid Rising state/);
   });
 
-  it('persists a progressiveFaceOff resolution and timeline shift with no schema change', () => {
+  it('persists a progressiveFaceOff resolution and timeline shift within the current schema', () => {
     // The immediate-resolution events (`resolve-slot` / `shift-timeline`, see
-    // RISE-0MVM8CQ6B002KMAZ) add no persisted field — their state shape is the
-    // existing v4 shape — so the schema version stays 4 and a clean break is
-    // NOT due (the item records that decision with its reasoning).
-    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(4);
+    // RISE-0MVM8CQ6B002KMAZ) add no persisted field of their own, so they ride
+    // on the current schema (v5, for the clock removal).
+    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(5);
     const contested: RisingState = {
       ...sessionState({ phase: 'place' }),
       board: sessionState().board.map((slot, index) =>
@@ -438,9 +401,18 @@ describe('The Rising — versioned save/load (AC3)', () => {
     expect(() =>
       deserializeRisingStateVersioned({ ...payload, schemaVersion: payload.schemaVersion + 1 }),
     ).toThrow(/Incompatible save version/);
+    // An older payload is migrated, never a hard failure; a payload too old to
+    // carry the current shape (v3) still fails the structural guard.
     expect(() =>
-      deserializeRisingStateVersioned({ ...payload, schemaVersion: payload.schemaVersion - 1 }),
-    ).toThrow(/Incompatible save version/);
+      deserializeRisingStateVersioned({
+        schemaVersion: 3,
+        data: JSON.stringify({
+          ...JSON.parse(payload.data),
+          version: 3,
+          difficulty: 'normal',
+        }),
+      }),
+    ).toThrow();
   });
 
   it('rejects a payload whose data is not a valid state', () => {
@@ -454,7 +426,7 @@ describe('The Rising — versioned save/load (AC3)', () => {
 
   it('restores the draw deck and hand exactly from a checkpoint', async () => {
     const store = new SaveLoadStore({ localStoragePrefix: 'the-rising-test' });
-    const state = sessionState({ drawDeck: ['x', 'y'], hand: [EARLIEST], clock: 1400 });
+    const state = sessionState({ drawDeck: ['x', 'y'], hand: [EARLIEST] });
 
     await saveTurnCheckpoint(store, state);
     const restored = await loadTurnCheckpoint(store);
@@ -475,67 +447,6 @@ describe('The Rising — versioned save/load (AC3)', () => {
 
 // ── AC4: Compound undo/redo command ─────────────────────────
 
-describe('The Rising — compound placement/clock command (AC4)', () => {
-  it('applies the placement then the clock, and reverses them in order', () => {
-    const { before, placed, after } = playTurn(sessionState(), EARLIEST);
-
-    const applied: RisingState[] = [];
-    const animatePlacement = vi.fn();
-    const controller = {
-      applyState: (state: RisingState) => applied.push(state),
-      applyStateHudOnly: (state: RisingState) => applied.push(state),
-      animatePlacement,
-    } as unknown as ConstructorParameters<typeof PlaceSpiritCommand>[0];
-
-    const compound = new CompoundCommand([
-      new PlaceSpiritCommand(controller, before, placed, EARLIEST, undefined),
-      new AdvanceClockCommand(controller, placed, after),
-    ]);
-
-    compound.execute();
-    expect(applied).toEqual([placed, after]);
-    expect(animatePlacement).toHaveBeenCalledTimes(1);
-
-    compound.undo();
-    expect(applied).toEqual([placed, after, placed, before]);
-  });
-
-  it('invalidates the redo stack after a new action (standard stack semantics)', () => {
-    const before = sessionState();
-    const placed = sessionState({ turn: 1 });
-    const after = sessionState({ turn: 2, clock: 1300 });
-    const applied: RisingState[] = [];
-    const controller = {
-      applyState: (state: RisingState) => applied.push(state),
-      applyStateHudOnly: (state: RisingState) => applied.push(state),
-      animatePlacement: vi.fn(),
-    } as unknown as ConstructorParameters<typeof PlaceSpiritCommand>[0];
-
-    const manager = new UndoRedoManager();
-    manager.execute(new CompoundCommand([
-      new PlaceSpiritCommand(controller, before, placed, EARLIEST, undefined),
-      new AdvanceClockCommand(controller, placed, after),
-    ]));
-
-    expect(manager.canUndo()).toBe(true);
-    expect(manager.canRedo()).toBe(false);
-
-    manager.undo();
-    expect(manager.canRedo()).toBe(true);
-
-    manager.redo();
-    expect(manager.canRedo()).toBe(false);
-
-    // A new action after an undo clears the redo stack.
-    manager.undo();
-    expect(manager.canRedo()).toBe(true);
-    manager.execute(new CompoundCommand([new AdvanceClockCommand(controller, before, after)]));
-    expect(manager.canRedo()).toBe(false);
-  });
-});
-
-// ── AC5: Difficulty presets (removed) ────────────────────────
-
 describe('The Rising — difficulty presets removed (AC5)', () => {
   it('drops the difficulty field from the initial state', () => {
     const state = createInitialState();
@@ -547,17 +458,6 @@ describe('The Rising — difficulty presets removed (AC5)', () => {
     expect(isRisingState(withDifficulty)).toBe(false);
   });
 
-  it('uses the single fixed clock band for every session', () => {
-    // Every session shares the fixed band: clocks advance identically for all
-    // players (the difficulty-derived band is removed).
-    const state = createInitialState();
-    const advanced = advanceClock(state);
-    expect(advanced.step).toBe(DEFAULT_CLOCK_BAND_YEARS);
-    expect(advanced.newYear).toBe(RISING_START_YEAR + DEFAULT_CLOCK_BAND_YEARS);
-    // The clock clamps at the final year.
-    const nearEnd = createInitialState({ clock: RISING_FINAL_YEAR - 1 });
-    expect(advanceClock(nearEnd).newYear).toBe(RISING_FINAL_YEAR);
-  });
 });
 
 // ── AC6: Help content ───────────────────────────────────────
@@ -583,34 +483,26 @@ describe('The Rising — help content (AC6)', () => {
     const allText = sections.map((section) => section.body ?? '').join('\n');
 
     expect(allText).not.toMatch(/\{\{\w+\}\}/);
-    expect(values.startYear).toBe(RISING_START_YEAR);
-    expect(values.finalYear).toBe(RISING_FINAL_YEAR);
-    expect(allText).toContain(String(RISING_FINAL_YEAR));
+
     expect(allText.toLowerCase()).toContain('free'); // the free-draw copy
     expect(values.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
   });
 
-  it('documents the side-full end-of-round rule, the placement-only grace turn and the unopposed auto-win (RISE-0MVCG55LR0095AJJ, AC9)', () => {
+  it('documents the immediate face-off resolution and the last-slot end condition', () => {
     const text = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n')
       .toLowerCase();
-    // The side-full trigger: one side filling all five slots ends the round.
-    expect(text).toMatch(/fills? all five|all five of its (board )?slots/);
-    // The placement-only grace turn: the opponent's final placement, drawing rejected.
-    expect(text).toMatch(/grace turn|placement-only/);
-    expect(text).toMatch(/drawing is not allowed|draw.*rejected/);
-    // The unopposed auto-win: the winning card scores its own strength in VP.
-    expect(text).toMatch(/auto.?win|unopposed/);
-    expect(text).toMatch(/own strength/);
+    // Immediate resolution: the contest resolves the moment it is formed.
+    expect(text).toMatch(/resolves the moment it is formed/);
+    expect(text).toMatch(/last slot/);
   });
 
-  it('documents the +1 chronological bonus and the death-date clock', () => {
+  it('documents the +1 chronological bonus and the match outcome', () => {
     const text = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n');
     expect(text).toMatch(/\+1 chronological bonus/i);
-    expect(text).toMatch(/death date/i);
     expect(text).toMatch(/most victory points/i);
     expect(text).toMatch(/shared board|five board slots|five-slot board/i);
   });
@@ -637,7 +529,7 @@ describe('The Rising — help content (AC6)', () => {
     expect(controls).toMatch(/shared board|board slot/i);
   });
 
-  it('documents ordered placement, the discard escape and the grace-turn discard (RISE-0MVLJE04R001BR4G)', () => {
+  it('documents ordered placement and the discard escape (RISE-0MVLJE04R001BR4G)', () => {
     const text = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n');
@@ -669,11 +561,9 @@ describe('The Rising — help content (AC6)', () => {
     expect(lower).toMatch(/never reshuffled/);
     expect(lower).toMatch(/next turn can draw/);
 
-    // Grace turn: drawing rejected, action is a placement or a discard, and a
-    // grace discard ends the round.
-    expect(lower).toMatch(/grace turn/);
-    expect(lower).toMatch(/drawing is not allowed/);
-    expect(lower).toMatch(/grace discard ends the round/);
+    // The immediate loop is described: no grace turn and no end-of-board beat.
+    expect(lower).toMatch(/no grace turn/);
+    expect(lower).toMatch(/resolves the moment it is formed/);
   });
 
   it('documents the contemporary-only contest rule in every rules section (RISE-0MVLKANYR001KJF8 AC2)', () => {
@@ -761,7 +651,7 @@ describe('The Rising — help content (AC6)', () => {
   });
 
   it('leaves unknown placeholders untouched', () => {
-    expect(interpolateHelpText('Value {{finalYear}} and {{unknown}}', { finalYear: 7 })).toBe(
+    expect(interpolateHelpText('Value {{handCap}} and {{unknown}}', { handCap: 7 })).toBe(
       'Value 7 and {{unknown}}',
     );
   });
@@ -806,8 +696,6 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     // here — both belong to the end-of-board resolution (confirmed loop).
     expect(round.state.turn).toBe(1);
     expect(round.play.faceOff).toBeNull();
-    expect(round.close).toBeNull();
-    expect(round.state.clock).toBe(RISING_START_YEAR);
   });
 
   it('plays to the next free slot when the lowest is occupied', () => {
@@ -826,7 +714,7 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     const runSequence = (seed: string) => {
       let state = createInitialState({ seed });
       const sequence: string[] = [];
-      while (state.adversaryDeck.length > 0 && state.clock < RISING_FINAL_YEAR) {
+      while (state.adversaryDeck.length > 0 && !state.gameOver) {
         const round: AdversaryRoundResult = playAdversaryRound(state);
         if (!round.result.legal) break;
         sequence.push(round.play.adversaryId ?? '');
@@ -893,31 +781,19 @@ describe('The Rising — transcript vocabulary', () => {
       round.play.adversaryVpGained,
       round.state.adversaryVp,
       round.state.board.filter((slot) => slot.adversary.length > 0).length,
-      round.state.clock,
     );
     if (round.state.lastFaceOff) {
       recorder.recordFaceOff(state.turn, round.state.lastFaceOff);
     }
-    if (round.close?.clock) {
-      recorder.recordClockAdvanced(
-        state.turn,
-        round.close.clock.previousYear,
-        round.close.clock.newYear,
-        round.close.clock.step,
-      );
-    }
-
     const events = recorder.getTranscript().events.map((event) => event.type);
     expect(events).toContain('adversary-played');
-    // The clock advances only when a board resolves — never on an adversary
-    // placement (confirmed death-date clock; F9 scene wires the resolution).
-    expect(events).not.toContain('clock-advanced');
+
   });
 
   it('records the victory-point race result when finalizing', () => {
     const state: RisingState = {
       ...sessionState(),
-      clock: RISING_FINAL_YEAR,
+      gameOver: true,
       playerVp: 7,
       adversaryVp: 4,
     };
@@ -986,13 +862,8 @@ describe('The Rising — discard transcript event (RISE-0MVLJDX0J0070QXV)', () =
     expect(discarded.drawDeck).toEqual(state.drawDeck);
     expect(discarded.gameOver).toBe(false);
     // Deck exhaustion reads the draw decks only — the discard pile never counts.
-    expect(
-      isConfirmedGameOver(
-        discarded.clock,
-        discarded.drawDeck.length,
-        discarded.adversaryDeck.length,
-      ),
-    ).toBe(false);
+    expect(discarded.drawDeck.length).toBeGreaterThan(0);
+    expect(discarded.adversaryDeck.length).toBeGreaterThan(0);
   });
 });
 
@@ -1045,7 +916,6 @@ describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
     const { before, after } = discardFarmer();
     expect(after.drawDeck).toEqual(before.drawDeck);
     expect(after.board).toEqual(before.board);
-    expect(after.clock).toBe(before.clock);
   });
 });
 
@@ -1081,7 +951,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
 
   it('AC1 — autosaves a settled session onto the turn-start run slot', async () => {
     const store = createControllableStore();
-    const state = sessionState({ turn: 4, clock: 1385, playerVp: 3, adversaryVp: 2 });
+    const state = sessionState({ turn: 4, playerVp: 3, adversaryVp: 2 });
 
     requestRisingAutosave(store, state);
 
@@ -1107,7 +977,7 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
 
   it('AC2 — with a checkpoint, offers Resume and New Game for the restored state', async () => {
     const store = createControllableStore();
-    const state = sessionState({ turn: 4, clock: 1385, playerVp: 3, adversaryVp: 2 });
+    const state = sessionState({ turn: 4, playerVp: 3, adversaryVp: 2 });
     await saveTurnCheckpoint(store, state);
 
     const freshStart = vi.fn();
@@ -1189,362 +1059,6 @@ describe('The Rising — autosave and resume decision paths (F1 red specs)', () 
 });
 
 // ── Persistence, transcript and undo/redo v4 (RISE-0MV9MDTK5004M0RK) ──
-
-describe('The Rising — persistence, transcript and undo/redo v4 (RISE-0MV9MDTK5004M0RK)', () => {
-  beforeEach(() => {
-    vi.stubGlobal('indexedDB', undefined);
-    vi.stubGlobal('localStorage', createLocalStorageMock());
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  /** A spirit placement for a board-slot fixture. */
-  function spirit(id: string): { spiritId: string; eraId: string; year: number } {
-    return { spiritId: id, eraId: 'era', year: 0 };
-  }
-
-  /** An adversary placement for a board-slot fixture. */
-  function adversary(id: string): { adversaryId: string; eraId: string } {
-    return { adversaryId: id, eraId: 'era' };
-  }
-
-  /**
-   * A board one player play away from full (slots 0–3 hold both sides, slot 4
-   * holds only the adversary), with the final spirit in hand. The last play
-   * fills the board and triggers the compound resolution.
-   *
-   * Chronological player row (RISE-0MVLJDUTM006NQIL, AC6): wolfe-tone (d.
-   * 1798) ≤ daniel-oconnell (d. 1847) ≤ william-smith-obrien (d. 1864) ≤
-   * charles-stewart-parnell (d. 1891) ≤ james-connolly (d. 1916). Slot 1 stays
-   * a strength tie (daniel-oconnell 2 + the +1 bonus = the Duke of Wellington
-   * 2 + the +1 bonus) so the transcript's tie-slot assertions are unchanged: a
-   * player win with no VP.
-   *
-   * Every contested pair is **contemporaneous** (RISE-0MVLFQGU7002K8KY): the
-   * adversary row mirrors the player's century (Gerard Lake d. 1808, the Duke
-   * of Wellington d. 1852, Clarendon d. 1870, Timothy Healy d. 1916, William
-   * Martin Murphy d. 1916), so each slot is contestable and resolves normally
-   * rather than being voided.
-   */
-  function boardAwaitingFinalPlay(): RisingState {
-    return {
-      ...createInitialState({
-        seed: 'v4-persistence',
-        drawDeck: [],
-        adversaryDeck: [],
-        startingHand: [],
-        adversaryHand: [],
-      }),
-      phase: 'idle',
-      turn: 3,
-      hand: ['james-connolly'],
-      drawDeck: ['hugh-oneill'],
-      adversaryDeck: ['richard-ii'],
-      playerVp: 2,
-      adversaryVp: 1,
-      board: [
-        { player: [spirit('wolfe-tone')], adversary: [adversary('gerard-lake')] },
-        { player: [spirit('daniel-oconnell')], adversary: [adversary('duke-of-wellington')] },
-        { player: [spirit('william-smith-obrien')], adversary: [adversary('earl-clarendon-4th')] },
-        { player: [spirit('charles-stewart-parnell')], adversary: [adversary('timothy-healy')] },
-        { player: [], adversary: [adversary('william-martin-murphy')] },
-      ],
-    };
-  }
-
-  /**
-   * Resolve a full-board state through the public confirmed-loop primitives
-   * (the same composition the controller/undo commands use) and return the
-   * resolved state, the per-slot resolution and the death-swept ids.
-   */
-  function resolveFullBoard(state: RisingState): {
-    readonly after: RisingState;
-    readonly resolution: BoardFaceOffResolution;
-    readonly sweptCardIds: string[];
-  } {
-    const board = stateBoardToLoopBoard(state);
-    const resolution = resolveBoardFaceOffs(board);
-    const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
-    const swept = sweepBoardByClock(resolution.swept, clock);
-    const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
-    const survivingIds = new Set(swept.cards.map((card) => card.cardId));
-    const sweptCardIds = resolution.swept.cards
-      .filter((card) => !survivingIds.has(card.cardId))
-      .map((card) => card.cardId);
-    return {
-      after: {
-        ...state,
-        phase: gameOver ? 'game-over' : 'idle',
-        board: loopBoardToStateBoard(swept, state.board),
-        playerVp: state.playerVp + resolution.playerVpGained,
-        adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
-        clock,
-        gameOver,
-      },
-      resolution,
-      sweptCardIds,
-    };
-  }
-
-  it('AC1 — a finished (game-over) state with a populated board round-trips exactly', async () => {
-    const store = new SaveLoadStore({ localStoragePrefix: 'v4-save-game-over' });
-    const state: RisingState = {
-      ...boardAwaitingFinalPlay(),
-      phase: 'game-over',
-      gameOver: true,
-      clock: RISING_FINAL_YEAR,
-      playerVp: 9,
-      adversaryVp: 3,
-    };
-
-    await saveTurnCheckpoint(store, state);
-    const restored = await loadTurnCheckpoint(store);
-
-    expect(restored).toEqual(state);
-    expect(restored?.gameOver).toBe(true);
-    expect(restored?.board).toEqual(state.board);
-    expect(restored?.hand).toEqual(state.hand);
-    expect(restored?.adversaryHand).toEqual(state.adversaryHand);
-    expect(restored?.drawDeck).toEqual(state.drawDeck);
-    expect(restored?.adversaryDeck).toEqual(state.adversaryDeck);
-    expect(restored?.clock).toBe(RISING_FINAL_YEAR);
-  });
-
-  it('AC2 — the versioned seam rejects a legacy retired-shape payload', () => {
-    const legacyState = {
-      ...createInitialState({ seed: 'legacy-seam', drawDeck: [] }),
-      timeline: [],
-      memory: 10,
-      insightTarget: 45,
-      difficulty: 'normal',
-    } as unknown;
-    expect(() =>
-      deserializeRisingStateVersioned({
-        schemaVersion: THERISING_SAVE_SCHEMA_VERSION,
-        data: JSON.stringify(legacyState),
-      }),
-    ).toThrow(/Invalid Rising state/);
-  });
-
-  it('AC5 — a board saved before the ordered-placement rule (out of order) round-trips unchanged', async () => {
-    const store = new SaveLoadStore({ localStoragePrefix: 'v4-save-pre-rule-board' });
-    // A save written before RISE-0MVLJDUTM006NQIL: the player's cards are
-    // deliberately NOT in non-decreasing left → right order (MIDDLE d. 1198
-    // sits left of EARLIEST d. 1171). The rule must not re-sort, migrate or
-    // reject it on load — it gates new placements only.
-    const state = sessionState({
-      hand: [LATEST],
-      drawDeck: ['art-macmurrough-kavanagh'],
-      board: [
-        { player: [spirit(MIDDLE)], adversary: [adversary('henry-ii')] },
-        { player: [spirit(EARLIEST)], adversary: [adversary('strongbow')] },
-        { player: [spirit('thomas-davis')], adversary: [adversary('robert-walpole')] },
-        { player: [spirit('lord-edward-fitzgerald')], adversary: [] },
-        { player: [], adversary: [] },
-      ],
-    });
-
-    await saveTurnCheckpoint(store, state);
-    const restored = await loadTurnCheckpoint(store);
-
-    expect(restored).toEqual(state);
-    // The pre-rule placements are untouched: no chronological re-sort and no
-    // migration happened on load.
-    expect(restored?.board).toEqual(state.board);
-    expect(restored?.hand).toEqual(state.hand);
-  });
-
-  it('AC3 — records one face-off per slot and the board-swept death sweep for a resolution', () => {
-    const recorder = new TheRisingTranscriptRecorder(sessionState());
-    const prePlay = boardAwaitingFinalPlay();
-    const played = applyPlay(prePlay, 'james-connolly', BOARD_SLOT_COUNT - 1);
-    expect(played.result.legal).toBe(true);
-    expect(played.state.phase).toBe('board-resolution');
-
-    const { after, resolution, sweptCardIds } = resolveFullBoard(played.state);
-    recorder.recordBoardResolution(played.state.turn, resolution, after.clock, sweptCardIds, 'player-play');
-    recorder.recordClockAdvanced(
-      played.state.turn,
-      played.state.clock,
-      after.clock,
-      after.clock - played.state.clock,
-    );
-
-    const events = recorder.getTranscript().events;
-    expect(events.filter((event) => event.type === 'face-off')).toHaveLength(BOARD_SLOT_COUNT);
-    expect(events.map((event) => event.type)).toContain('board-swept');
-
-    // The contested slot 1 records the support-inflated battle: daniel
-    // (2 + chronological 1 + support 3 = 6) beats the duke (2 + chronological
-    // 1 + support 2 = 5), scoring the loser's base strength.
-    const slot1 = events.find(
-      (event) => event.type === 'face-off' && event.slotIndex === 1,
-    );
-    expect(slot1).toMatchObject({
-      type: 'face-off',
-      spiritId: 'daniel-oconnell',
-      adversaryId: 'duke-of-wellington',
-      playerWon: true,
-      loserRemoved: 'adversary',
-      playerVp: 2,
-    });
-
-    // The swept cards are exactly those dead before the clock (a non-empty
-    // death sweep on both sides).
-    const sweptEvent = events.find((event) => event.type === 'board-swept');
-    expect(sweptEvent).toMatchObject({ type: 'board-swept', clock: after.clock });
-    // The swept cards are exactly those dead before the clock: under the
-    // step-capped rule the clock stops at 1469 (1169 + 300), so every winner
-    // (all dated ≥ 1798) survives — the death sweep is a no-op for this board,
-    // and the event still records the new clock.
-    expect(sweptEvent?.sweptCardIds).toEqual(sweptCardIds);
-    expect(sweptEvent?.sweptCardIds.length).toBe(0);
-    expect(events.find((event) => event.type === 'clock-advanced')).toMatchObject({
-      type: 'clock-advanced',
-      newYear: after.clock,
-    });
-  });
-
-  it('AC3 — records a decisive game-end when a draw deck runs out before 1916', () => {
-    const recorder = new TheRisingTranscriptRecorder(sessionState());
-    const state: RisingState = {
-      ...sessionState(),
-      phase: 'game-over',
-      gameOver: true,
-      clock: 1300,
-      playerVp: 7,
-      adversaryVp: 5,
-    };
-
-    recorder.recordGameEnd(state);
-    const transcript = recorder.finalize(recorder.buildResult(state));
-
-    expect(transcript.events[transcript.events.length - 1]).toMatchObject({
-      type: 'game-end',
-      outcome: 'won',
-      clock: 1300,
-      playerVp: 7,
-      adversaryVp: 5,
-    });
-    expect(transcript.results).toMatchObject({
-      outcome: 'won',
-      playerVp: 7,
-      adversaryVp: 5,
-      clock: 1300,
-    });
-  });
-
-  it('AC3 — a running match (no game-over) still reports in-progress', () => {
-    const recorder = new TheRisingTranscriptRecorder(sessionState());
-    const state: RisingState = { ...sessionState(), gameOver: false, clock: 1300, playerVp: 7, adversaryVp: 5 };
-    const transcript = recorder.finalize(recorder.buildResult(state));
-    expect(transcript.results?.outcome).toBe('in-progress');
-  });
-
-  it('AC4 — one undo restores the board, VP and clock exactly across a compound board resolution', () => {
-    const prePlay = boardAwaitingFinalPlay();
-    const played = applyPlay(prePlay, 'james-connolly', BOARD_SLOT_COUNT - 1);
-    expect(played.result.legal).toBe(true);
-    expect(played.state.phase).toBe('board-resolution');
-    const { after, resolution } = resolveFullBoard(played.state);
-
-    const applied: RisingState[] = [];
-    const host = {
-      applyState: (s: RisingState) => applied.push(s),
-      applyStateHudOnly: (s: RisingState) => applied.push(s),
-      animatePlacement: vi.fn(),
-      applyBoardResolution: (_before: RisingState, a: RisingState, _r: BoardFaceOffResolution) =>
-        applied.push(a),
-    } as unknown as ConstructorParameters<typeof ResolveBoardCommand>[0];
-
-    const command = new CompoundCommand([
-      new PlaceSpiritCommand(host, prePlay, played.state, 'james-connolly', undefined),
-      new ResolveBoardCommand(host, played.state, after, resolution),
-    ]);
-
-    command.execute();
-    expect(applied[applied.length - 1]).toEqual(after);
-
-    command.undo();
-    const undone = applied[applied.length - 1];
-    expect(undone).toEqual(prePlay);
-    expect(undone.board).toEqual(prePlay.board);
-    expect(undone.playerVp).toBe(prePlay.playerVp);
-    expect(undone.adversaryVp).toBe(prePlay.adversaryVp);
-    expect(undone.clock).toBe(prePlay.clock);
-  });
-});
-
-// ── 1916 reachability and soft-lock note ─────────────────────
-
-/**
- * Systems-level confirmation that the coexisting-only contest gate left the
- * confirmed core loop finishable (RISE-0MVLKAP9O002SLNV, AC3): with contested
- * slots rarer the match might grind (no legal placement anywhere → a masked
- * stall, the soft-lock the producer deferred to RISE-0MVLFNI8I004PK1B), so
- * this suite pins a seeded batch end-to-end through {@link runHeadlessMatch}.
- * It deliberately asserts only the reachability/soft-lock property — the
- * cadence numbers, VP totals and end-reason split are the seeded baseline
- * pinned by the match sweep and the drift is recorded as a linked follow-up
- * (RISE-0MVMX5GFK000AFFQ), never tuned here.
- */
-describe('The Rising — the match still reaches 1916 with no observed soft-lock (RISE-0MVLKAP9O002SLNV, AC3)', () => {
-  it('reaches the 1916 clock end in the committed seed batch', () => {
-    const seeds = sweepSeeds(10);
-    // The 1916 clock cap is a `latestDeath` property: the harness now defaults
-    // to the build-resolved mechanic (`progressiveFaceOff`), so this latestDeath
-    // reachability check pins the legacy mechanic explicitly.
-    const summaries = seeds.map((seed) =>
-      runHeadlessMatch(seed, { mechanic: 'latestDeath' }),
-    );
-    // Every seed ends on a rule-driven end: no masked stall (a side with no
-    // legal action at all), no rejected transition, no turn-cap — i.e. no
-    // observed soft-lock anywhere in the batch.
-    for (const summary of summaries) {
-      expect(summary.illegalTransitions, `seed ${summary.seed}`).toEqual([]);
-      expect(summary.maskedStalls, `seed ${summary.seed}`).toEqual([]);
-      expect(['clock-1916', 'deck-exhausted'], `seed ${summary.seed}`).toContain(
-        summary.endReason,
-      );
-    }
-    // Contested-slot rarity must not have priced the 1916 end out of reach:
-    // the committed 10-seed batch still resolves boards late enough to cap at
-    // the Rising clock (the match sweep pins two of these ten seeds on the
-    // clock cap; this only asserts the end stays reachable).
-    expect(
-      summaries.filter((summary) => summary.endReason === 'clock-1916').length,
-      'no seed reached 1916',
-    ).toBeGreaterThan(0);
-    // Soft-locks are the direct danger of the rarer-contest world: assert the
-    // batch also plays through the maxTurns window without a masked stall, so
-    // the no-soft-lock claim holds mid-match, not just at the end.
-    for (const seed of seeds) {
-      const capped = runHeadlessMatch(seed, {
-        mechanic: 'latestDeath',
-        maxTurns: 5,
-      });
-      expect(capped.maskedStalls, `seed ${seed} (5-turn prefix)`).toEqual([]);
-    }
-  });
-});
-
-// ── Clock cadence note ──────────────────────────────────────
-
-describe('The Rising — clock cadence (F8 scope flag)', () => {
-  it('keeps completeTurn as a pure board-resolution closer without a clock double-advance', () => {
-    // Board resolution closes via resolve-board; the round's single clock
-    // advance happens in endAdversaryRound. completeTurn remains a pure utility
-    // that is not part of the scene round loop.
-    const state = sessionState();
-    const idle = createInitialState();
-    const attempted = completeTurn(idle);
-    expect(attempted.result.legal).toBe(false);
-    expect(attempted.clock).toBeNull();
-    void state;
-  });
-});
 
 /** A minimal in-memory localStorage implementation for the unit project. */
 function createLocalStorageMock(): Storage {

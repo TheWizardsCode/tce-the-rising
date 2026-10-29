@@ -3,8 +3,8 @@
  * game-specific anchor points and band bounds.
  *
  * The SLL document (`src/layouts/rising.layout.json`) is the single source of
- * truth for every UI position in the game: the HUD (both victory-point totals
- * and the Rising clock), the adversary draw deck and hand, the shared 5-slot
+ * truth for every UI position in the game: the HUD (both victory-point totals),
+ * the adversary draw deck and hand, the shared 5-slot
  * board, the player draw deck, the player hand and — the discard slice
  * (RISE-0MVLJDY46000S9I7 AC1) — each side's face-up discard pile
  * (player `discard` beside the player draw deck, `adversaryDiscard` beside
@@ -89,7 +89,6 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
   hud: {
     left: { x: 0.02, y: 0.05 },
     playerVp: { x: 0.28, y: 0.05 },
-    clock: { x: 0.5, y: 0.05 },
     adversaryVp: { x: 0.68, y: 0.05 },
     right: { x: 0.98, y: 0.05 },
   },
@@ -263,7 +262,6 @@ export interface TheRisingLayout {
   readonly hud: {
     readonly left: PixelPoint;
     readonly playerVp: PixelPoint;
-    readonly clock: PixelPoint;
     readonly adversaryVp: PixelPoint;
     readonly right: PixelPoint;
   };
@@ -346,7 +344,6 @@ export function createTheRisingLayout(
     hud: {
       left: resolveAnchor('hud', 'left', viewport, layout),
       playerVp: resolveAnchor('hud', 'playerVp', viewport, layout),
-      clock: resolveAnchor('hud', 'clock', viewport, layout),
       adversaryVp: resolveAnchor('hud', 'adversaryVp', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
     },

@@ -9,8 +9,8 @@
  *
  * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
  * dealing a drawn card into hand, placing a card onto a shared-board slot,
- * per-slot face-off VP pops, the Rising clock advance, the death sweep of
- * clock-swept cards, the per-pair attack beat and split/dissolve of the
+ * per-slot face-off VP pops, the death sweep of removed cards, the per-pair
+ * attack beat and split/dissolve of the
  * end-of-round resolution, and the final game-result sting. The retired
  * Insight pop is gone (the Memory/Insight economy is removed, AC4).
  *
@@ -154,7 +154,7 @@ if (RISING_HELPER_TUCK_BEAT_DURATION > RISING_ATTACK_BEAT_DURATION) {
 //
 // The gated end-of-round presentation plays beat-by-beat: the final placement
 // that fills the shared board → death sweep → one face-off reveal per slot
-// (each held long enough to read) → winning-card VP fly-in → clock/VP pops,
+// (each held long enough to read) → winning-card VP fly-in → VP pops,
 // then the queued continuation callbacks release. The inter-beat pauses below
 // are the step gaps; they sum with the existing per-step durations
 // (RISING_ANIM_DURATION, RISING_SWEEP_DURATION, RISING_REVEAL_LANDING_GAP,
@@ -274,7 +274,7 @@ export function splitBeatOffset(slotIndex: number): number {
   return attackBeatOffset(slotIndex) + RISING_ATTACK_LUNGE_DURATION;
 }
 
-/** Pause (ms) between the winning-card fly-in landing and the clock/VP pops. */
+/** Pause (ms) between the winning-card fly-in landing and the VP pops. */
 export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 800;
 
 // ── progressiveFaceOff cascade (RISE-0MVM8CS9S004ADDS, AC2) ──
@@ -285,8 +285,8 @@ export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 800;
 // per-slot cadence the gated end-of-round reveal already owns
 // (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a multi-step cascade plays
 // out beat by beat instead of as a single jump-cut, and the sequence total is
-// a derived constant browser and unit tests can await. Under `latestDeath`
-// {@link TheRisingAnimator.playCascadeStep} and
+// a derived constant browser and unit tests can await. Under a mechanic that
+// does not use the cascade, {@link TheRisingAnimator.playCascadeStep} and
 // {@link TheRisingAnimator.shiftTimelineCards} are no-ops (they still invoke
 // their completion callbacks so a caller that skips animation never drops a
 // transcript event).
@@ -331,7 +331,7 @@ export function cascadeReleaseOffset(stepCount: number): number {
  */
 export const RISING_CASCADE_REDUCED_MS = 0;
 
-/** Hold (ms) after the clock/VP pops before the gated continuations release. */
+/** Hold (ms) after the VP pops before the gated continuations release. */
 export const RISING_END_ROUND_TOTALS_HOLD = 800;
 
 /** Number of board slots the reveal timeline is paced for (a full board). */
@@ -360,7 +360,7 @@ export const RISING_END_ROUND_FLY_IN_OFFSET =
   RISING_END_ROUND_REVEAL_OFFSET + RISING_END_ROUND_REVEAL_WINDOW +
   RISING_END_ROUND_REVEAL_HOLD;
 
-/** Offset (ms) from the resolution trigger to the clock/VP pops. */
+/** Offset (ms) from the resolution trigger to the VP pops. */
 export const RISING_END_ROUND_TOTALS_OFFSET =
   RISING_END_ROUND_FLY_IN_OFFSET +
   RISING_REVEAL_LANDING_GAP +
@@ -733,15 +733,15 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Fade and shrink a card away — the death sweep of dead-before-the-clock
-   * removals that have no pair beat of their own.
+   * Fade and shrink a card away — a board removal that has no pair beat of its
+   * own.
    *
    * Contested face-off losers are **not** swept here: they are detached from
    * the board sprite set before the repaint and destroyed by their own pair's
    * split/dissolve beat (RISE-0MVFSAUCT004YMMO).
    *
-   * Plays no SFX (the phase's VP/clock pops are the audio); under reduced
-   * motion the card is hidden instantly.
+   * Plays no SFX (the phase's VP pops are the audio); under reduced motion the
+   * card is hidden instantly.
    */
   sweepCard(
     target: RisingCardTarget,
@@ -854,25 +854,6 @@ export class TheRisingAnimator {
       target: null,
       reason,
       soundKey: '',
-    });
-  }
-
-  /**
-   * Pop the advanced Rising Clock year and play the shared turn-change SFX.
-   *
-   * The SFX plays once regardless of reduced motion so the turn transition is
-   * always audible.
-   */
-  popClockAdvance(year: number, at?: { x: number; y: number }): void {
-    this.playSfx(THERISING_SFX_KEYS.TURN_CHANGE);
-    if (!at) return;
-    void popTextOrIcon({
-      scene: this.scene,
-      x: at.x,
-      y: at.y,
-      label: `Rising Clock ${year}`,
-      reducedMotion: this.reducedMotion,
-      style: { color: '#e8e2d0' },
     });
   }
 
@@ -1043,9 +1024,10 @@ export class TheRisingAnimator {
    * controller schedules one call per step at {@link cascadeStepOffset}, so a
    * multi-step cascade plays out beat by beat instead of as a jump-cut.
    *
-   * **No-op under `latestDeath`** (AC2): the progression mechanic is read from
-   * the single resolver, and nothing is tweened. The completion callback is
-   * still invoked so a caller never stalls its own sequencing. Under reduced
+   * **No-op for a mechanic without the cascade** (AC2): the progression
+   * mechanic is read from the single resolver, and nothing is tweened. The
+   * completion callback is still invoked so a caller never stalls its own
+   * sequencing. Under reduced
    * motion the beat snaps and the impact SFX still plays (the outcome is
    * audible, only travel is skipped — the existing reduced-motion contract).
    */
@@ -1199,7 +1181,8 @@ export class TheRisingAnimator {
    * presentation only: the card is placed back at {@link TimelineShiftCardMove.from}
    * and tweened to {@link TimelineShiftCardMove.to} over the existing placement
    * duration. Under reduced motion every card snaps to its destination with no
-   * travel. No-op under `latestDeath`; the completion callback still fires.
+   * travel. No-op for a mechanic without the cascade; the completion callback
+   * still fires.
    */
   shiftTimelineCards(
     moves: readonly TimelineShiftCardMove[],

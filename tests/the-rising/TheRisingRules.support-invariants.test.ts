@@ -8,7 +8,7 @@
  * removal rule, determinism, the void slot or the unopposed auto-win.
  *
  * Every assertion goes through a real resolver entry point
- * ({@link resolveBoardFaceOffs}, {@link resolveFillTriggeredBoard},
+ * ({@link resolveBoardFaceOffs},
  * {@link resolveImmediateFaceOffs}); no face-off arithmetic is re-implemented
  * here. Fixtures are hand-built so they stay valid once the support bonus
  * starts reading adjacency: the same-side "helpers" in these boards are exactly
@@ -19,7 +19,6 @@ import { describe, expect, it } from 'vitest';
 import {
   FACE_OFF_VP_PER_STRENGTH,
   resolveBoardFaceOffs,
-  resolveFillTriggeredBoard,
   resolveImmediateFaceOffs,
   type BoardCard,
   type BoardSide,
@@ -208,18 +207,6 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
     expect(resolveBoardFaceOffs(boardFixture)).toEqual(resolveBoardFaceOffs(boardFixture));
     expect(boardFixture).toEqual(boardBefore);
 
-    const fillFixture = board([
-      card('p0', 'player', 0, 1, 1100),
-      card('p1', 'player', 1, 2, 1200),
-      card('p2', 'player', 2, 3, 1300),
-      card('p3', 'player', 3, 2, 1400),
-      card('p4', 'player', 4, 1, 1500),
-      card('a2', 'adversary', 2, 2, 1250),
-    ]);
-    const fillBefore = structuredClone(fillFixture);
-    expect(resolveFillTriggeredBoard(fillFixture)).toEqual(resolveFillTriggeredBoard(fillFixture));
-    expect(fillFixture).toEqual(fillBefore);
-
     const immediateFixture = championWithNeighbourBoard();
     const immediateBefore = structuredClone(immediateFixture);
     const placement = { side: 'player', slotIndex: 1 } as const;
@@ -251,18 +238,7 @@ function voidSlotBoard(): LoopBoard {
   ]);
 }
 
-/** A player-side-full board of unopposed cards (no adversary anywhere). */
-function unopposedBoard(): LoopBoard {
-  return board([
-    card('p0', 'player', 0, 1, 1100),
-    card('p1', 'player', 1, 2, 1200),
-    card('p2', 'player', 2, 1, 1300),
-    card('p3', 'player', 3, 2, 1400),
-    card('p4', 'player', 4, 1, 1500),
-  ]);
-}
-
-describe('TheRisingRules — face-off safety net: void and auto-win safety (parent AC7)', () => {
+describe('TheRisingRules — face-off safety net: void-slot safety (parent AC7)', () => {
   it('voids a non-coexisting slot with no VP and no removal on the end-of-board path (parent AC7)', () => {
     const resolution = resolveBoardFaceOffs(voidSlotBoard());
     expect(resolution.faceOffs).toHaveLength(0);
@@ -282,68 +258,4 @@ describe('TheRisingRules — face-off safety net: void and auto-win safety (pare
     expect(resolution.winningDeathYears).toEqual([]);
   });
 
-  it('voids the slot on the fill-triggered path without disturbing the unopposed slots (parent AC7)', () => {
-    const resolution = resolveFillTriggeredBoard(voidSlotBoard());
-    expect(resolution.slots[1]).toMatchObject({
-      slotIndex: 1,
-      contested: true,
-      void: true,
-      winner: null,
-      loser: null,
-      loserCardId: null,
-      playerTotal: null,
-      adversaryTotal: null,
-      tie: false,
-      playerVp: 0,
-      adversaryVp: 0,
-    });
-    expect(resolution.voidedSlots).toEqual([1]);
-    // Neither void champion is removed or scored...
-    expect(resolution.removedCardIds).not.toContain('p-champion');
-    expect(resolution.removedCardIds).not.toContain('a-champion');
-    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual(
-      expect.arrayContaining(['p-champion', 'a-champion']),
-    );
-    expect(resolution.winningDeathYears).not.toContain(LATE_DEATH);
-    expect(resolution.winningDeathYears).not.toContain(EARLY_DEATH);
-    // ...while the two unopposed flanks auto-win on their **own** base
-    // strength only — neither the void slot nor a neighbouring card inflates
-    // the award.
-    for (const slotIndex of [0, 2]) {
-      expect(resolution.slots[slotIndex]).toMatchObject({
-        contested: false,
-        void: false,
-        winner: 'player',
-        playerTotal: null,
-        playerVp: 1 * FACE_OFF_VP_PER_STRENGTH,
-        adversaryVp: 0,
-        winningDeathYear: 1300,
-      });
-    }
-    expect(resolution.playerVpGained).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
-    expect(resolution.adversaryVpGained).toBe(0);
-  });
-
-  it('scores an unopposed auto-win its own base strength, never a bonus (parent AC7)', () => {
-    // Slot 2 is bonus-eligible (both same-side neighbours are occupied and
-    // ordered), yet an unopposed slot has no battle: no total, no bonus, no
-    // removal — just the lone card's own strength in VP.
-    const resolution = resolveFillTriggeredBoard(unopposedBoard());
-    expect(resolution.slots[2]).toMatchObject({
-      contested: false,
-      void: false,
-      winner: 'player',
-      loser: null,
-      playerTotal: null,
-      adversaryTotal: null,
-      playerVp: 1 * FACE_OFF_VP_PER_STRENGTH,
-      adversaryVp: 0,
-    });
-    // No card is removed by an auto-win, and the award is exactly the sum of
-    // the lone cards' base strengths (1 + 2 + 1 + 2 + 1).
-    expect(resolution.removedCardIds).toEqual([]);
-    expect(resolution.swept.cards).toHaveLength(5);
-    expect(resolution.playerVpGained).toBe(7 * FACE_OFF_VP_PER_STRENGTH);
-    expect(resolution.adversaryVpGained).toBe(0);
-  });
 });

@@ -11,7 +11,7 @@
  *     "Your Hand") are gone;
  *   - the shared board and both hands render through the renderer, and
  *     adversary cards placed on the board resolve through `findBoardCard`;
- *   - the HUD (both victory-point totals, Rising Clock) is created, visible
+ *   - the HUD (both victory-point totals) is created, visible
  *     and repaints from the live state; the retired Memory/Insight bands are
  *     gone.
  *
@@ -221,16 +221,14 @@ describe('TheRisingScene smoke', () => {
     expect(renderer.handLabel).toBeUndefined();
   });
 
-  it('shows a visible HUD with both victory-point totals and the Rising Clock — no Memory/Insight bands', async () => {
+  it('shows a visible HUD with both victory-point totals — no Memory/Insight bands', async () => {
     const scene = await bootScene();
 
     expect(scene.boardRenderer.playerVpText.visible).toBe(true);
     expect(scene.boardRenderer.adversaryVpText.visible).toBe(true);
-    expect(scene.boardRenderer.clockText.visible).toBe(true);
 
     expect(scene.boardRenderer.playerVpText.text).toContain('Player VP');
     expect(scene.boardRenderer.adversaryVpText.text).toContain('Adversary VP');
-    expect(scene.boardRenderer.clockText.text).toContain('Rising Clock');
 
     const retired = scene.boardRenderer as unknown as {
       memoryText?: unknown;

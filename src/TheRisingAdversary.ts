@@ -14,10 +14,6 @@
  * the policy **discards** the deterministic lowest-strength hand card instead
  * ({@link adversaryChooseDiscard} / {@link adversaryDiscardCard},
  * RISE-0MVLJDY46000S9I7 AC5) so the game never stalls.
- * When the shared board enters the placement-only `grace` phase
- * (RISE-0MVCG55LR0095AJJ), the policy never draws: the single final grace
- * turn is forced to place ({@link adversaryDecision} gates `draw` away) and
- * the round resolves after that placement.
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
  *
@@ -39,11 +35,8 @@
  * both sides and can award the adversary the match. The adversary never earns
  * own-play VP — the retired `ADVERSARY_TURN_VP_PER_STRENGTH` rule is gone; it
  * scores only via won slots (F8 AC4). **Neither a draw nor a place turn
- * advances the clock**: the confirmed death-date clock moves only when the
- * shared board resolves ({@link ./TheRisingClock.advanceClockToLatestWinning}),
- * and {@link playAdversaryRound} therefore always reports `close: null`. The
- * legacy {@link endAdversaryRound} band-cadence helper remains for direct unit
- * tests only.
+ * advances a clock** — there is no death-date clock any more; the surviving
+ * mechanics resolve each contested slot immediately.
  *
  * **Support-arithmetic parity (RISE-0MVPWP18U007YOSU).** Face-off totals are
  * computed with the **same** shared helpers the resolver uses
@@ -56,7 +49,7 @@
  * **Timeline-aware placement (RISE-0MVEWCLVV006WN8L).** Slot index is a
  * timeline axis: the +1 chronological bonus already rewards an adversary row
  * whose death years do not decrease from slot 0 to slot 4. The policy therefore
- * maps the **remaining** timeline (`state.clock` → {@link RISING_FINAL_YEAR})
+ * maps the **timeline** ({@link RISING_START_YEAR} → {@link RISING_FINAL_YEAR})
  * onto the five slots as five equal, half-open bands
  * ({@link timelineBandIndex} / {@link slotTimelineBand}) and combines three
  * objectives into one exported score ({@link scoreTimelinePlacement}):
@@ -68,16 +61,14 @@
  *    decrease in death year after the insertion costs
  *    {@link ORDER_VIOLATION_PENALTY}, so a date-consistent alternative is
  *    preferred and a reachable +1 chronological bonus is not thrown away.
- * 3. **Block value** — a winning placement whose death year would advance the
- *    clock past a player card in another slot (so the death sweep removes it)
- *    earns {@link BLOCK_SWEEP_WEIGHT}; a winning placement that beats an
- *    earlier-dated player card in the contested slot earns
- *    {@link BLOCK_FACEOFF_WEIGHT}. The sweep outranks the per-slot denial.
+ * 3. **Block value** — a winning placement that beats an earlier-dated player
+ *    card in the contested slot earns {@link BLOCK_FACEOFF_WEIGHT} (the
+ *    retired death sweep's {@link BLOCK_SWEEP_WEIGHT} is only reachable on the
+ *    non-immediate objective set).
  *
  * The score only **ranks inside** the win-first decision: the adversary still
- * plays a winning placement immediately, still draws only when no placement can
- * win and a draw is legal, and still never draws during the placement-only
- * `grace` turn ({@link adversaryDecision}). Ties resolve deterministically by
+ * plays a winning placement immediately and draws only when no placement can
+ * win and a draw is legal. Ties resolve deterministically by
  * score, then face-off margin (winning set) or strength (fallback), then the
  * lowest slot, then the earliest death year, then hand order. All four weights
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
@@ -86,9 +77,8 @@
  * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O).** The build-time flag
  * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
  * policy: the policy surface above stays shared and deterministic. Under
- * `latestDeath` the clock objectives apply (the sweep block and the per-slot
- * denial). Under `progressiveFaceOff` the clock is inert, so the sweep block is
- * never earned; instead the score adds **slot-0 contention**
+ * `progressiveFaceOff` the sweep block is never earned; instead the score adds
+ * **slot-0 contention**
  * ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or claiming the front earns it,
  * losing the front that hands the player the both-card bonus costs it) and the
  * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
@@ -111,10 +101,8 @@
  *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
- * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the end-of-board face-off
- *   resolution (the only place conflicts are scored);
- * - {@link ./TheRisingClock} — the death-date clock, advanced only when a
- *   board resolves.
+ * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the shared face-off
+ *   arithmetic (the only place conflicts are scored).
  *
  * Every function is deterministic: the same state and seed yield the same
  * turns.
@@ -146,11 +134,6 @@ import {
   type RisingState,
 } from './TheRisingState';
 import {
-  advanceClock,
-  type ClockAdvanceResult,
-  type ClockOptions,
-} from './TheRisingClock';
-import {
   boardCardAt,
   boardCardsCoexist,
   evaluateChronologicalBonus,
@@ -167,7 +150,7 @@ import {
   type ProgressionMechanic,
 } from './TheRisingProgression';
 /** Options accepted by the adversary-turn helpers. */
-export interface AdversaryTurnOptions extends ClockOptions {
+export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
   readonly deck?: AdversaryDeck;
   /** Roster to resolve the paired-spirit strength from (defaults to {@link ROSTER}). */
@@ -176,19 +159,20 @@ export interface AdversaryTurnOptions extends ClockOptions {
   readonly dateFitWeight?: number;
   /** Cost of one adjacent own-order violation (defaults to {@link ORDER_VIOLATION_PENALTY}). */
   readonly orderViolationPenalty?: number;
-  /** Value of a clock-sweep block (defaults to {@link BLOCK_SWEEP_WEIGHT}). */
+  /** Value of a sweep block (defaults to {@link BLOCK_SWEEP_WEIGHT}). */
   readonly blockSweepWeight?: number;
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
   readonly blockFaceoffWeight?: number;
   /**
    * Value of a **slot-0** contest or claim under `progressiveFaceOff`
-   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}). Ignored under
-   * `latestDeath`.
+   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}). Ignored on the other
+   * objective sets.
    */
   readonly slotZeroContestWeight?: number;
   /**
    * Value of a placement into the **last** slot under `progressiveFaceOff`
-   * (defaults to {@link LAST_SLOT_PUSH_WEIGHT}). Ignored under `latestDeath`.
+   * (defaults to {@link LAST_SLOT_PUSH_WEIGHT}). Ignored on the other
+   * objective sets.
    */
   readonly lastSlotPushWeight?: number;
   /** Value per point of enemy strength a strategic sacrifice removes under
@@ -251,9 +235,9 @@ export const ORDER_VIOLATION_PENALTY = 2;
  *   +{@link SLOT_ZERO_CONTEST_WEIGHT}: holding the front denies the player the
  *   same bonus and keeps the pressure on the end condition.
  *
- * The clock is inert under `progressiveFaceOff`, so the sweep objective does
- * not exist on that path: a winning placement's only block component is the
- * per-slot face-off denial, and {@link BLOCK_SWEEP_WEIGHT} is not consulted.
+ * The sweep objective does not exist under `progressiveFaceOff`: a winning
+ * placement's only block component is the per-slot face-off denial, and
+ * {@link BLOCK_SWEEP_WEIGHT} is not consulted.
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
 export const SLOT_ZERO_CONTEST_WEIGHT = 3;
@@ -353,8 +337,8 @@ export interface TimelineBand {
   readonly endYear: number;
 }
 
-/** Clamp a year to the Rising clock's span. */
-function clampClockYear(year: number): number {
+/** Clamp a year to the Rising timeline's span. */
+function clampTimelineYear(year: number): number {
   if (!Number.isFinite(year)) {
     return RISING_START_YEAR;
   }
@@ -367,10 +351,10 @@ function clampClockYear(year: number): number {
  * Integer-safe: the remaining span is divided with integer flooring, so
  * consecutive bands meet exactly (`endYear` of one band equals the `startYear`
  * of the next) with no floating-point drift when the span does not divide
- * evenly by five. Clamped when the clock has reached {@link RISING_FINAL_YEAR}.
+ * evenly by five.
  */
-export function timelineBandBoundary(clock: number, bandIndex: number): number {
-  const start = clampClockYear(clock);
+export function timelineBandBoundary(startYear: number, bandIndex: number): number {
+  const start = clampTimelineYear(startYear);
   const span = RISING_FINAL_YEAR - start;
   const index = Math.max(0, Math.min(TIMELINE_BAND_COUNT, Math.trunc(bandIndex)));
   return start + Math.floor((span * index) / TIMELINE_BAND_COUNT);
@@ -378,15 +362,15 @@ export function timelineBandBoundary(clock: number, bandIndex: number): number {
 
 /**
  * The band a board slot stands for: five equal, half-open bands over the
- * **remaining** timeline `[clock, RISING_FINAL_YEAR]`, monotonic in slot index
+ * timeline `[startYear, RISING_FINAL_YEAR]`, monotonic in slot index
  * (slot 0 earliest).
  */
-export function slotTimelineBand(clock: number, slotIndex: number): TimelineBand {
+export function slotTimelineBand(startYear: number, slotIndex: number): TimelineBand {
   const index = Math.max(0, Math.min(TIMELINE_BAND_COUNT - 1, Math.trunc(slotIndex)));
   return {
     index,
-    startYear: timelineBandBoundary(clock, index),
-    endYear: timelineBandBoundary(clock, index + 1),
+    startYear: timelineBandBoundary(startYear, index),
+    endYear: timelineBandBoundary(startYear, index + 1),
   };
 }
 
@@ -394,20 +378,18 @@ export function slotTimelineBand(clock: number, slotIndex: number): TimelineBand
  * The band a death year falls into: `0` (earliest slot) to
  * `{@link TIMELINE_BAND_COUNT}`−1 (latest slot).
  *
- * Death years older than the clock clamp to the first band and years past 1916
- * clamp to the last; once the clock has reached 1916 every year reports band 0
- * (the remaining timeline is empty, so no placement can improve its date fit).
+ * Death years older than the start clamp to the first band and years past 1916
+ * clamp to the last; an empty timeline reports band 0 (no placement can
+ * improve its date fit).
  */
-export function timelineBandIndex(clock: number, deathYear: number): number {
-  const start = clampClockYear(clock);
+export function timelineBandIndex(startYear: number, deathYear: number): number {
+  const start = clampTimelineYear(startYear);
   if (RISING_FINAL_YEAR - start <= 0) {
-    // The remaining timeline is empty once the clock has reached 1916: there is
-    // no band left to improve, so every year reports the first band.
     return 0;
   }
-  const year = clampClockYear(deathYear);
+  const year = clampTimelineYear(deathYear);
   for (let band = TIMELINE_BAND_COUNT - 1; band >= 1; band -= 1) {
-    if (year >= timelineBandBoundary(clock, band)) {
+    if (year >= timelineBandBoundary(startYear, band)) {
       return band;
     }
   }
@@ -420,8 +402,12 @@ export function timelineBandIndex(clock: number, deathYear: number): number {
  * band (an early card in a late slot) and negative when the slot is earlier
  * (a late card parked early — the denial lever).
  */
-export function dateFitDistance(clock: number, deathYear: number, slotIndex: number): number {
-  return slotTimelineBand(clock, slotIndex).index - timelineBandIndex(clock, deathYear);
+export function dateFitDistance(
+  startYear: number,
+  deathYear: number,
+  slotIndex: number,
+): number {
+  return slotTimelineBand(startYear, slotIndex).index - timelineBandIndex(startYear, deathYear);
 }
 
 /** The components of the timeline score for one hypothetical placement. */
@@ -436,9 +422,9 @@ export interface TimelinePlacementScore {
   readonly blockValue: number;
   /** The mechanic the score was computed under (from the build-time flag). */
   readonly mechanic: ProgressionMechanic;
-  /** The weighted slot-0 contest/claim value — zero under `latestDeath`. */
+  /** The weighted slot-0 contest/claim value — zero outside `progressiveFaceOff`. */
   readonly slotZeroValue: number;
-  /** The weighted last-slot push value — zero under `latestDeath`. */
+  /** The weighted last-slot push value — zero outside `progressiveFaceOff`. */
   readonly lastSlotValue: number;
   /** The combined weighted score; higher is better. */
   readonly score: number;
@@ -471,16 +457,15 @@ function ownOrderViolations(board: LoopBoard): number {
  * objective set is selected by the build-time progression mechanic
  * ({@link getProgressionMechanic}):
  *
- * - **`latestDeath`** — the clock block objectives: a **winning** placement
- *   that advances the sweep past a player card earns {@link BLOCK_SWEEP_WEIGHT}
- *   and a winning denial of an earlier-dated player card earns
- *   {@link BLOCK_FACEOFF_WEIGHT}. Block value is only earned by a **winning**
- *   placement: a lost slot removes nothing and cannot move the clock.
- * - **`progressiveFaceOff`** — the conveyor objectives: the clock is inert, so
- *   the sweep block is never earned (only the per-slot face-off denial still
- *   counts); a slot-0 placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the
+ * - **`progressiveFaceOff`** — the conveyor objectives: the sweep block is
+ *   never earned (only the per-slot face-off denial still counts); a slot-0
+ *   placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the
  *   winning/claiming/losing rule, and a placement into the last slot scores
  *   {@link LAST_SLOT_PUSH_WEIGHT} (RISE-0MVM8CT8O005U24O).
+ * - **Other objective sets** (e.g. `instantFaceOff`) — the win/denial blocks
+ *   only: a winning placement that would sweep an earlier-dated player card
+ *   earns {@link BLOCK_SWEEP_WEIGHT} and a winning denial of an earlier-dated
+ *   player card earns {@link BLOCK_FACEOFF_WEIGHT}.
  *
  * Returns `null` for an illegal placement (occupied slot, unknown card, or a
  * contested slot whose two figures could never have been alive at the same
@@ -507,13 +492,16 @@ export function scoreTimelinePlacement(
 
   const mechanic: ProgressionMechanic = getProgressionMechanic();
   const progressive = mechanic === 'progressiveFaceOff';
-  const dateFit = dateFitDistance(state.clock, candidate.deathYear, slotIndex);
+  // The mechanics no longer carry a moving clock, so the timeline bands are
+  // anchored at the fixed start year (behaviourally identical to the live loop,
+  // which never advanced the clock).
+  const dateFit = dateFitDistance(RISING_START_YEAR, candidate.deathYear, slotIndex);
   const orderViolations = ownOrderViolations(board);
   const playerCards = board.cards.filter((card) => card.side === 'player');
   const contested = boardCardAt(board, 'player', slotIndex);
-  // Under `progressiveFaceOff` the clock is inert: a winning placement can
-  // never sweep opponent cards, so the sweep block does not exist on that
-  // path. The per-slot face-off denial still counts on both mechanics.
+  // Under `progressiveFaceOff` a winning placement can never sweep opponent
+  // cards, so the sweep block does not exist on that path. The per-slot
+  // face-off denial still counts on every objective set.
   const sweep =
     !progressive &&
     evaluation.winning &&
@@ -962,29 +950,11 @@ function loopBoardWithPlacement(
  *   discards the lowest-strength hand card so a draw is possible again. The
  *   discard only ever fires when a draw is impossible and placement is
  *   hopeless, so the win-first/draw cadence is otherwise unchanged.
- * - **Place** during the `grace` phase (RISE-0MVCG55LR0095AJJ AC2): the
- *   single final grace turn is placement-only, so `draw` is never chosen
- *   there even when a draw would otherwise be legal.
  */
 export function adversaryDecision(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryDecision {
-  // The grace turn is placement-only (RISE-0MVCG55LR0095AJJ AC2): the single
-  // final grace placement is forced, so `draw` is never chosen during the
-  // `grace` phase — even when the hand is below the cap and the deck holds a
-  // card. An empty hand never reaches grace (the state machine resolves the
-  // round immediately instead), so a grace state always has a placement.
-  if (state.phase === 'grace') {
-    // The grace turn is a single final action and drawing is illegal there
-    // (placement-only). Coexistence plus ordered placement can leave the grace
-    // hand with no legal slot at all; the single final action then resolves the
-    // round **with no placement**, through the existing grace discard
-    // transition (RISE-0MVLFNI8I004PK1B AC3/AC4) — the same end the empty-hand
-    // grace path reaches, with no new phase and no draw
-    // (RISE-0MVLKAMKJ0014Y8R AC3).
-    return hasLegalOrderedAdversaryPlacement(state, options) ? 'place' : 'discard';
-  }
   if (freeAdversarySlots(state).length === 0) {
     return 'place';
   }
@@ -1565,32 +1535,6 @@ export function adversaryDiscardCard(
   return { state: discarded.state, result: legalAction(), discarded: adversaryId };
 }
 
-/** The outcome of closing the adversary turn. */
-export interface AdversaryRoundClose {
-  /** The next state (the original state when the round could not close). */
-  readonly state: RisingState;
-  /** Whether the round closed. */
-  readonly result: LegalityResult;
-  /** The clock advance for the completed round, or `null` when rejected. */
-  readonly clock: ClockAdvanceResult | null;
-}
-
-/**
- * Close the adversary turn with the legacy band cadence.
- *
- * The confirmed loop advances the death-date clock only when the board
- * resolves; {@link playAdversaryRound} never moves the clock. This helper
- * remains a pure, reusable band-cadence step (one fixed band per completed
- * round) for legacy callers and direct unit tests, not the live loop.
- */
-export function endAdversaryRound(
-  state: RisingState,
-  options: AdversaryTurnOptions = {},
-): AdversaryRoundClose {
-  const clock = advanceClock(state, options);
-  return { state: clock.state, result: legalAction(), clock };
-}
-
 /**
  * The outcome of a whole headless adversary turn under the F8 policy
  * (plus the discard escape, RISE-0MVLJDY46000S9I7 AC5).
@@ -1600,7 +1544,7 @@ export function endAdversaryRound(
  * **places** the strongest hand card at the lowest free board slot (face-offs
  * stay reserved for the end-of-board resolution), or — when no hand card has
  * a legal ordered placement and no draw is legal — **discards** the
- * lowest-strength hand card. The clock never moves here.
+ * lowest-strength hand card.
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */
@@ -1613,8 +1557,6 @@ export interface AdversaryRoundResult {
   readonly draw: AdversaryDrawResult | null;
   /** The adversary play that opened the turn (`adversaryId: null` on a draw). */
   readonly play: AdversaryPlayResult;
-  /** The turn's close, or `null` when the turn drew instead of placing. */
-  readonly close: AdversaryRoundClose | null;
   /** The discard, or `null` when the turn drew or placed (RISE-0MVLJDY46000S9I7 AC5). */
   readonly discard: AdversaryDiscardResult | null;
 }
@@ -1643,16 +1585,9 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * resolution, so a placement never scores on its own). When it says
  * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
  * placement and no draw is legal), the turn discards the deterministic
- * lowest-strength hand card to the adversary's face-up pile. During the
- * `grace` phase the policy never draws (RISE-0MVCG55LR0095AJJ AC2): a legal
- * placement resolves the round, and when coexisting/ordered placement leaves no
- * legal slot the grace turn resolves the round **with no placement** via that
- * same discard transition (RISE-0MVLKAMKJ0014Y8R AC3) — no new state phase is
- * introduced, and the result mirrors the empty-hand resolution end state. **The
- * clock never moves here** — the confirmed death-date clock advances only when a
- * board resolves
- * ({@link ./TheRisingClock.advanceClockToLatestWinning}), so
- * `close` is always `null`.
+ * lowest-strength hand card to the adversary's face-up pile. A contested
+ * placement resolves immediately in the caller's cascade; this helper only
+ * places.
  */
 export function playAdversaryRound(
   state: RisingState,
@@ -1667,7 +1602,6 @@ export function playAdversaryRound(
       decision: 'draw',
       draw,
       play: noAdversaryPlay(draw.state),
-      close: null,
       discard: null,
     };
   }
@@ -1679,13 +1613,12 @@ export function playAdversaryRound(
       decision: 'discard',
       draw: null,
       play: noAdversaryPlay(discard.state),
-      close: null,
       discard,
     };
   }
   const play = beginAdversaryTurn(state, options);
   if (!play.result.legal) {
-    return { state, result: play.result, decision: 'place', draw: null, play, close: null, discard: null };
+    return { state, result: play.result, decision: 'place', draw: null, play, discard: null };
   }
-  return { state: play.state, result: play.result, decision: 'place', draw: null, play, close: null, discard: null };
+  return { state: play.state, result: play.result, decision: 'place', draw: null, play, discard: null };
 }
