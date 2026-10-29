@@ -29,6 +29,7 @@ import {
   RISING_FINAL_YEAR,
 } from '../../src/TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from '../../src/TheRisingRules';
+import { ADULT_AGE_MAX, ADULT_AGE_MIN } from '../../src/TheRisingContent';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -47,10 +48,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     resetProgressionMechanicOverride();
   });
 
-  it('documents a Progression Mechanics section between Supporting Actors and Saving', () => {
+  it('documents a Progression Mechanics section between Stacking and Saving', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Progression Mechanics');
     const index = THERISING_HELP_HEADINGS.indexOf('Progression Mechanics');
-    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Supporting Actors');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Stacking');
     expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
   });
 
@@ -164,5 +165,74 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(interpolateHelpText('{{progressionMechanic}}', {
       progressionMechanic: 'progressiveFaceOff',
     })).toBe('progressiveFaceOff');
+  });
+});
+
+/**
+ * The stacking help copy (RISE-0MVSRUGLB001KNO4, documentation slice of the
+ * card-stacking epic RISE-0MVOHRK1Z008MEN2).
+ *
+ * The in-game help must describe the rule the code enforces: same-side stacks
+ * gated by the shared adult window, a **one-action multi-card play** into a
+ * single slot, the summed base strength and summed VP, the whole-stack sweep
+ * and the representative-year consequence — and the eligibility ages must be
+ * interpolated from the live constants, never hard-coded.
+ */
+describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
+  it('places a Stacking section between Supporting Actors and Progression Mechanics', () => {
+    expect(THERISING_HELP_HEADINGS).toContain('Stacking');
+    const index = THERISING_HELP_HEADINGS.indexOf('Stacking');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Supporting Actors');
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Progression Mechanics');
+  });
+
+  it('states the stacking rule, the eligibility window and no depth cap', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/share a slot/);
+    expect(text).toMatch(/adult lifetime/);
+    expect(text).toMatch(/boundary years inclusive/);
+    expect(text).toMatch(/every card already in the stack/);
+    expect(text).toMatch(/no depth cap/);
+  });
+
+  it('states the one-action multi-card play into a single slot, atomically', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/One action lays several cards/);
+    expect(text).toMatch(/single action/);
+    expect(text).toMatch(/same\*\* slot/);
+    expect(text).toMatch(/one action per card/);
+    expect(text).toMatch(/atomic/);
+  });
+
+  it('states the summed strength and summed VP of a stack', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/base strength is the sum of its members' strengths/);
+    expect(text).toMatch(/once per stack/);
+    expect(text).toMatch(/losing stack's summed base strength/);
+  });
+
+  it('states the whole-stack sweep and the representative-year consequence', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/whole losing stack leaves the board/);
+    expect(text).toMatch(/never removed member by member/);
+    expect(text).toMatch(/early-dying card riding a later-dying stack-mate stays in play past its own death year/);
+    expect(text).toMatch(/one occupant/);
+  });
+
+  it('records the member-ordering rule', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/strength descending/);
+    expect(text).toMatch(/later-dying card on top/);
+    expect(text).toMatch(/then card id/);
+  });
+
+  it('interpolates the live eligibility ages and leaves no unknown placeholder', () => {
+    const text = allHelpText();
+    expect(text).toContain(`birth + ${ADULT_AGE_MIN}`);
+    expect(text).toContain(`min(birth + ${ADULT_AGE_MAX}, death)`);
+    expect(text).not.toMatch(/\{\{\w+\}\}/);
+    // The raw copy stays placeholder-driven, never a hard-coded age.
+    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMin}}');
+    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMax}}');
   });
 });

@@ -33,6 +33,21 @@
  * +1 chronological bonus, never scores VP and never removes a helper — with
  * the worked example the producer confirmed for player-facing copy.
  *
+ * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
+ * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking
+ * rule: same-side cards share a slot when every pair's adult lifetime overlaps
+ * (the same window the contemporary rule uses), **one action lays several
+ * cards** into a **single** slot atomically, a stack fights as one body with
+ * its members' strengths summed and one +1 bonus and one support read per
+ * stack, the winner scores the losing stack's summed base strength, the
+ * **whole losing stack** leaves the board and a stack is one slot occupant.
+ * It also records the member-ordering rule (strength descending, later-dying
+ * on top, then card id) and the representative-year consequence: because a
+ * stack is never removed member by member, an early-dying card riding a
+ * later-dying stack-mate survives past its own death year. The copy matches
+ * {@link ./TheRisingRules.orderSpiritPlay} and the summed arithmetic the
+ * resolver ships, so it never describes a rule the code does not enforce.
+ *
  * Dynamic values (the face-off victory-point constant, the board slot count,
  * the hand cap and the active progression mechanic) are interpolated from the
  * live rules constants so the help never drifts from the implementation — the

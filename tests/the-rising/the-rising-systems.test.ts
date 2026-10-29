@@ -468,6 +468,7 @@ describe('The Rising — help content (AC6)', () => {
     expect(THERISING_HELP_HEADINGS).toEqual([
       'How to Play',
       'Supporting Actors',
+      'Stacking',
       'Progression Mechanics',
       'Saving and Resuming',
       'Features',

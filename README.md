@@ -113,6 +113,15 @@ Each turn is a single decision — **draw**, **play** or **discard**:
      contemporary contest may therefore leave the combined timeline
      non-monotonic — that is intended (the operator's rule), and it is the one
      case where the row is allowed to read out of order.
+   - **Stacking and combined plays** — a slot you already hold is not closed to
+     you: you may lay one card onto your own stack, or lay **several hand cards
+     together** into the same slot as the turn's **single action**, whenever
+     every card joining the stack overlaps every member already there (and
+     every other card in the play) and the resulting stack keeps the shared
+     timeline in order (see
+     [Stacking and combined plays](#stacking-and-combined-plays)). A multi-card
+     play must land in **one** slot; cards spread across different slots cost
+     one action each.
 
    Existing cards are never re-sorted.
    Clicking the selected card again **deselects** it (a legal no-op) and returns
@@ -140,19 +149,56 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    legal placement and no draw is legal.
 5. **Immediate resolution** — a contested slot resolves **the moment it is
    formed**, inside the same action and with no grace turn and no end-of-round
-   beat: the two cards compare **total strength** — base strength plus the
-   **+1 chronological bonus** when a card sits in date order beside its
-   same-side neighbours, plus the **support bonus** from adjacent same-side
-   allies (see [Supporting actors](#supporting-actors)) — the higher total wins
-   (a tie is a player win), the winner's side **scores the loser's base
-   strength** in victory points (the support bonus never scores VP), and the
-   losing card leaves the board. When **slot 0** resolves the winner
-   additionally scores **its own card's** strength (victory points for both
-   cards), both slot-0 cards leave the board, and every remaining card **shifts
-   one slot towards the present** (slot *n* moves to slot *n*−1 and slot 4
-   empties); if that shift contests slot 0 again it resolves again,
-   **cascading** until slot 0 is uncontested or empty. A card that sits alone
-   in a slot scores nothing on its own: points come only from won face-offs.
+   beat: each side's **stack** compares **total strength** — the **summed base
+   strength** of its members plus the **+1 chronological bonus** when a stack
+   sits in date order beside its same-side neighbours, plus the **support
+   bonus** from adjacent same-side stacks (see
+   [Supporting actors](#supporting-actors) and
+   [Stacking and combined plays](#stacking-and-combined-plays)) — the higher
+   total wins (a tie is a player win), the winner's side **scores the losing
+   stack's summed base strength** in victory points (the support bonus never
+   scores VP), and the **whole losing stack** leaves the board. When **slot 0**
+   resolves the winner additionally scores **its own stack's summed base
+   strength** (victory points for both stacks), both slot-0 stacks leave the
+   board, and every remaining card **shifts one slot towards the present**
+   (slot *n* moves to slot *n*−1 and slot 4 empties); if that shift contests
+   slot 0 again it resolves again, **cascading** until slot 0 is uncontested or
+   empty. A stack that sits alone in a slot scores nothing on its own: points
+   come only from won face-offs.
+
+### Stacking and combined plays
+
+A slot may hold a **stack** of one side's cards — several of your spirits, or
+several of the adversary's — rather than a single card. Two or more same-side
+cards share a slot when every pair of them could have been alive at the same
+time: each candidate must share an adult year with every card already in the
+stack and with every other card in the play (the same `birth + 18` →
+`min(birth + 70, death)` windows as the
+[contemporary rule](#who-may-contest-a-slot)). There is **no depth cap** —
+only the hand, the deck and the five-slot board limit a stack.
+
+**One action, one slot.** Select two or more hand cards and click the target
+slot, or drag any one of the selected cards onto it, to lay them **all at
+once** as the turn's **single action** — the extra cards are not free, and a
+play never spreads across slots (playing into two different slots stays one
+action per card). The play is **atomic**: if any card fails a gate, nothing is
+placed and the hand is unchanged. The members are laid in a fixed order —
+strength descending, the later-dying card on top of an equal-strength pair,
+then card id — so the stack, its undo step and the adversary's own stack are
+reproducible.
+
+**One body, one bonus.** A stack fights as one: its **base strength is the
+sum of its members' strengths**, it earns the **+1 chronological bonus once per
+stack** (not once per card), and a neighbouring stack lends
+[support](#supporting-actors) once with its summed base strength. The winner's
+side scores the **losing stack's summed base strength** in victory points.
+
+**Whole-stack sweep.** The **entire losing stack leaves the board** — never
+half of it — while the winning stack stays in play, and a stack counts as **one
+occupant** of its slot for the end condition. Its timeline year is its **latest
+member death year** (`max` over the members), so an early-dying card riding a
+later-dying stack-mate stays in play past its own death year; a stack is never
+removed member by member.
 
 ### Progression mechanics
 
@@ -213,6 +259,15 @@ strength would win the face-off; inside that limit it prefers a slot it would
 win against a contemporary, then an empty (uncontested) slot, and only when
 nothing better is legal a slot it would lose against a contemporary.
 
+**Stacks and coexistence.** A stack accepts a new card only when the
+coexistence gate passes **member against member**: the candidate must overlap
+the adult lifetime of **every** card already in the stack it joins, every other
+card of the same play, and — when the slot is contested — the opposing stack,
+so a single impossible pair makes the whole play illegal. The **void-slot**
+guard is widened the same way: a contested slot whose two stacks contain any
+impossible pair resolves **void**, with no battle, no victory points to either
+side and neither stack removed.
+
 **Birth-year semantics.** A card's `dateRange.from` is its birth year — the
 figure's documented year of birth, or a flagged estimate — and `dateRange.to`
 is its death year. An estimated birth is always displayed circa-marked (a
@@ -264,13 +319,13 @@ How a match ends is the same under both shipped mechanics —
 no legal placement**. The deck need not be empty — that distinction is what
 makes the condition playable.
 
-Victory points come from **won face-offs**: a won face-off scores the loser's
-**base** strength (1–3 — the support bonus never scores VP), and resolving
-slot 0 also scores the winner its **own** card's strength. Neither side scores
-merely for playing a card, and a card sitting alone in a slot scores nothing.
-The side with the most victory points wins; a **tie is a
-player win**, on both mechanics. Both totals render in the HUD. The confirmed
-match outcome is
+Victory points come from **won face-offs**: a won face-off scores the **losing
+stack's summed base strength** (each member 1–3 — the support bonus never scores
+VP), and resolving slot 0 also scores the winner its **own stack's summed base
+strength**. Neither side scores merely for playing a card, and a stack sitting
+alone in a slot scores nothing. The side with the most victory points wins; a
+**tie is a player win**, on both mechanics. Both totals render in the HUD. The
+confirmed match outcome is
 the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and
 Insight-target solitaire helpers, the Memory/Insight economy and the
 conversation mechanic have all been removed.

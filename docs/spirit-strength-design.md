@@ -174,3 +174,14 @@ built on the authored death dates above:
 
 The score only ranks inside the unchanged win-first decision; all four weights
 are exported constants overridable through `AdversaryTurnOptions`.
+
+## Card stacking
+
+Strength is **summed** when same-side cards share a slot: the card-stacking
+epic (RISE-0MVOHRK1Z008MEN2) lets a slot hold a **stack** whose base strength
+is the sum of its members' strengths, with the `+1` chronological bonus and the
+support bonus earned **once per stack**. The 1–3 authored values above remain
+the per-card scale that stack sums are built from. The full rule, the worked
+arithmetic examples and the balance consequences (summed-VP inflation and the
+adversary's stacking appetite) are recorded in
+[`docs/card-stacking-design.md`](card-stacking-design.md).

@@ -43,6 +43,8 @@ import {
   type BoardSide,
   type LoopBoard,
 } from '../../src/TheRisingRules';
+import { buildStackedBoard } from './risingMatchHarness';
+import { TWO_CARD_STACK } from './stackFixtures';
 
 const README = readFileSync(
   fileURLToPath(new URL('../../README.md', import.meta.url)),
@@ -90,6 +92,11 @@ const HELP_JSON = readFileSync(
 
 const DESIGN_DOC = readFileSync(
   fileURLToPath(new URL('../../docs/spirit-strength-design.md', import.meta.url)),
+  'utf-8',
+);
+
+const STACKING_DESIGN_DOC = readFileSync(
+  fileURLToPath(new URL('../../docs/card-stacking-design.md', import.meta.url)),
   'utf-8',
 );
 
@@ -270,15 +277,25 @@ function shippedAdversary(adversaryId: string): (typeof ADVERSARIES)[number] {
   return found;
 }
 
-/** A board card fixture for the support worked examples (no birth year ⇒ contestable). */
+/** A board card fixture for the support and stacking worked examples. */
 function boardCard(
   cardId: string,
   side: BoardSide,
   slotIndex: number,
   strength: number,
   deathYear: number,
+  birthYear?: number,
+  stackIndex = 0,
 ): BoardCard {
-  return { cardId, side, slotIndex, stackIndex: 0, strength, deathYear };
+  return {
+    cardId,
+    side,
+    slotIndex,
+    stackIndex,
+    strength,
+    deathYear,
+    ...(birthYear === undefined ? {} : { birthYear }),
+  };
 }
 
 /**
@@ -302,7 +319,7 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     );
     const index = headings.indexOf('Supporting Actors');
     expect(headings[index - 1]).toBe('How to Play');
-    expect(headings[index + 1]).toBe('Progression Mechanics');
+    expect(headings[index + 1]).toBe('Stacking');
   });
 
   it('states eligibility: adjacent same-side ally whose adult window overlaps', () => {
@@ -655,5 +672,197 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     // side holding the last slot against a capped opponent with no legal play.
     expect(helpWinning).toMatch(/occupies the last/);
     expect(victory).toMatch(/occupies the last/);
+  });
+});
+
+/**
+ * The README stacking copy (RISE-0MVSRUGLB001KNO4, the documentation slice of
+ * the card-stacking epic RISE-0MVOHRK1Z008MEN2).
+ *
+ * The README is the maintained rules reference outside the game, so the
+ * core-loop, "Who may contest a slot" and "Victory and defeat" sections must
+ * state the delivered stacking rule: same-side stacks gated by the shared
+ * adult window, the one-action multi-card play into a single slot, the summed
+ * base strength and summed VP, and the whole-stack sweep.
+ */
+describe('README stacking copy (RISE-0MVSRUGLB001KNO4)', () => {
+  it('states stacking and the one-action multi-card play in the core loop', () => {
+    const coreLoop = section('Core loop');
+    expect(coreLoop).toMatch(/stacking and combined plays/);
+    expect(coreLoop).toMatch(/several hand cards/);
+    expect(coreLoop).toMatch(/single action/);
+    expect(coreLoop).toMatch(/must land in \*\*one\*\* slot/);
+    expect(coreLoop).toMatch(/summed base/);
+    expect(coreLoop).toMatch(/whole losing stack/);
+  });
+
+  it('adds a Stacking and combined plays section with the rule and arithmetic', () => {
+    const stacking = section('Stacking and combined plays');
+    expect(stacking).toMatch(/no depth cap/);
+    expect(stacking).toMatch(/adult year/);
+    expect(stacking).toMatch(/single action/);
+    expect(stacking).toMatch(/atomic/);
+    expect(stacking).toMatch(/base strength is the sum of its members' strengths/);
+    expect(stacking).toMatch(/once per stack/);
+    expect(stacking).toMatch(/strength descending/);
+    expect(stacking).toMatch(/later-dying card on top/);
+    expect(stacking).toMatch(/entire losing stack leaves the board/);
+    expect(stacking).toMatch(
+      /early-dying card riding a later-dying stack-mate stays in play past its own death year/,
+    );
+  });
+
+  it('notes stack coexistence in who may contest a slot', () => {
+    const contest = section('Who may contest a slot');
+    expect(contest).toMatch(/stacks and coexistence/);
+    expect(contest).toMatch(/member against member/);
+    expect(contest).toMatch(/every\*\* card already in the stack/);
+    expect(contest).toMatch(/void-slot/);
+    expect(contest).toMatch(/neither stack removed/);
+  });
+
+  it('records the summed VP in victory and defeat', () => {
+    const victory = section('Victory and defeat');
+    expect(victory).toMatch(/losing stack's summed base strength/);
+    expect(victory).toMatch(/own stack's summed base strength/);
+  });
+});
+
+/**
+ * The stacking design note (RISE-0MVSRUGLB001KNO4).
+ *
+ * `docs/card-stacking-design.md` records the rule, the worked arithmetic, the
+ * whole-stack sweep consequence and the balance considerations a designer
+ * needs. The committed figures are pinned to the delivered resolver below.
+ */
+describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
+  const doc = collapse(STACKING_DESIGN_DOC);
+
+  it('records the rule, eligibility, one-action play and member ordering', () => {
+    expect(doc).toMatch(/adult lifetime/);
+    expect(doc).toMatch(/birth \+ 18/);
+    expect(doc).toMatch(/min\(birth \+ 70, death\)/);
+    expect(doc).toMatch(/single action/);
+    expect(doc).toMatch(/atomic/);
+    expect(doc).toMatch(/strength descending/);
+    expect(doc).toMatch(/later-dying card ends \*\*on top\*\*/);
+  });
+
+  it('records the four worked arithmetic examples', () => {
+    expect(doc).toMatch(/\[2,3\]/);
+    expect(doc).toMatch(/2 \+ 3 = 5/);
+    expect(doc).toMatch(/\[2,2\]/);
+    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
+    expect(doc).toMatch(/3 \+ 1 = 4/);
+    expect(doc).toMatch(/unopposed/);
+    expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
+    expect(doc).toMatch(/\[1,1,1\]/);
+    expect(doc).toMatch(/1 \+ 1 \+ 1 = 3/);
+  });
+
+  it('records the whole-stack sweep consequence and representative year', () => {
+    expect(doc).toMatch(/whole losing stack leaves the board/);
+    expect(doc).toMatch(/never swept or removed member by/);
+    expect(doc).toMatch(
+      /early-dying card riding a later-dying stack-mate therefore stays in play past its own death year/,
+    );
+  });
+
+  it('records the balance considerations', () => {
+    expect(doc).toMatch(/summed vp inflation/);
+    expect(doc).toMatch(/ai stacking appetite/);
+    expect(doc).toMatch(/15/);
+    expect(doc).toMatch(/no-op suppression/);
+  });
+});
+
+/**
+ * The design note's worked examples against the delivered arithmetic.
+ *
+ * Each figure below is computed by the shipped `resolveBoardFaceOffs`, so the
+ * committed copy is pinned to the resolver rather than to a hand-written
+ * arithmetic (mirroring the support worked-example discipline).
+ */
+describe('card-stacking design-doc examples match the delivered arithmetic (RISE-0MVSRUGLB001KNO4)', () => {
+  const doc = collapse(STACKING_DESIGN_DOC);
+
+  it('[2,3] vs 3 → 5 vs 3, player wins 3 VP', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-two', 'player', 4, 2, 1450, 1400, 0),
+        boardCard('p-three', 'player', 4, 3, 1470, 1420, 1),
+        boardCard('a-three', 'adversary', 4, 3, 1460, 1410, 0),
+      ],
+    };
+    const battle = resolveBoardFaceOffs(board).faceOffs[0];
+    expect(battle.playerTotal).toBe(5);
+    expect(battle.adversaryTotal).toBe(3);
+    expect(battle.playerVp).toBe(3);
+    expect(doc).toMatch(/\[2,3\].*2 \+ 3 = 5/);
+    expect(doc).toMatch(/player wins \*\*3 vp\*\*/);
+  });
+
+  it('[2,2] + bonus vs [3] + bonus → 5 vs 4, player wins 3 VP', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-left', 'player', 0, 1, 1433, 1380, 0),
+        boardCard('p-two-a', 'player', 1, 2, 1452, 1400, 0),
+        boardCard('p-two-b', 'player', 1, 2, 1470, 1416, 1),
+        boardCard('p-right', 'player', 2, 1, 1500, 1460, 0),
+        boardCard('a-left', 'adversary', 0, 1, 1430, 1380, 0),
+        boardCard('a-centre', 'adversary', 1, 3, 1450, 1420, 0),
+        boardCard('a-right', 'adversary', 2, 1, 1480, 1440, 0),
+      ],
+    };
+    const battle = resolveBoardFaceOffs(board).faceOffs.find(
+      (candidate) => candidate.slotIndex === 1,
+    )!;
+    expect(battle.playerBaseStrength).toBe(4);
+    expect(battle.adversaryBaseStrength).toBe(3);
+    expect(battle.playerBonus).toBe(1);
+    expect(battle.adversaryBonus).toBe(1);
+    expect(battle.playerSupport.bonus).toBe(0);
+    expect(battle.adversarySupport.bonus).toBe(0);
+    expect(battle.playerTotal).toBe(5);
+    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.playerVp).toBe(3);
+    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
+    expect(doc).toMatch(/3 \+ 1 = 4/);
+  });
+
+  it('[2,2] unopposed → no battle and no VP, the stack stays whole', () => {
+    const resolution = resolveBoardFaceOffs(buildStackedBoard([TWO_CARD_STACK]));
+    expect(resolution.faceOffs).toEqual([]);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.removedCardIds).toEqual([]);
+    expect(doc).toMatch(/\[2,2\]`? unopposed/);
+    expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
+  });
+
+  it('[1,1,1] vs [3] + bonus → 3 vs 4, adversary scores 3 VP and removes all three', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('deep-a', 'player', 2, 1, 1452, 1400, 0),
+        boardCard('deep-b', 'player', 2, 1, 1470, 1410, 1),
+        boardCard('deep-c', 'player', 2, 1, 1480, 1420, 2),
+        boardCard('a-centre', 'adversary', 2, 3, 1470, 1420, 0),
+        boardCard('a-left', 'adversary', 1, 1, 1430, 1380, 0),
+        boardCard('a-right', 'adversary', 3, 1, 1500, 1460, 0),
+      ],
+    };
+    const resolution = resolveBoardFaceOffs(board);
+    const battle = resolution.faceOffs.find(
+      (candidate) => candidate.slotIndex === 2,
+    )!;
+    expect(battle.playerBaseStrength).toBe(3);
+    expect(battle.adversaryBaseStrength).toBe(3);
+    expect(battle.adversaryBonus).toBe(1);
+    expect(battle.playerTotal).toBe(3);
+    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.winner).toBe('adversary');
+    expect(battle.adversaryVp).toBe(3);
+    expect(resolution.removedCardIds).toEqual(['deep-a', 'deep-b', 'deep-c']);
+    expect(doc).toMatch(/1 \+ 1 \+ 1 = 3/);
+    expect(doc).toMatch(/adversary wins \*\*3 vp\*\*/);
   });
 });
