@@ -81,6 +81,8 @@ import { RISING_HELPER_TUCK_INSET_FRACTION, RISING_SLOT_DROP_PADDING } from './T
 import {
   cascadeReleaseOffset,
   cascadeStepOffset,
+  dragFanOffsets,
+  type DragFanMember,
   type HelperTuckMove,
   type RisingCardTarget,
   type TimelineShiftCardMove,
@@ -101,6 +103,16 @@ export type RisingUiPhase = 'idle' | 'placing';
 
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
+
+/**
+ * The toast shown when a multi-card drag's fan straddles two timeline slots.
+ *
+ * One action lands in **one** slot (RISE-0MVOHRK1Z008MEN2): a play that would
+ * spread across slots is refused as a whole, so the copy says exactly what the
+ * player has to do — aim the whole selection at a single slot.
+ */
+export const MULTI_CARD_ONE_SLOT_REASON =
+  'A multi-card play must land in one slot — move the whole selection over a single timeline slot.';
 
 /** Data attached to a draggable hand card. */
 export interface HandDragData {
@@ -194,8 +206,55 @@ export class TheRisingTurnController {
   /** The shared undo/redo history for plays. */
   public readonly undoRedo: UndoRedoManager;
 
-  /** The currently selected hand index, or `null`. */
-  public selectedHandIndex: number | null = null;
+  /**
+   * The selected hand positions, in hand order (empty when nothing is
+   * selected).
+   *
+   * The **multi-card selection model** (RISE-0MVSRUFHX004YPO6, parent AC5):
+   * clicking a hand card toggles it in and out of this set, so the player can
+   * gather two or more cards and lay them together as one action. Every
+   * consumer — the grouped highlight, the legal-slot highlights, the drag fan
+   * and the play the rules validate — reads this one list, so the gesture, the
+   * hover and the landed stack can never disagree.
+   */
+  private selection: number[] = [];
+
+  /**
+   * The **pressed** (most recently selected) hand index, or `null`.
+   *
+   * The historical single-selection accessor, kept as a view over
+   * {@link selection}: reading it yields the last-added card, and assigning to
+   * it replaces the whole selection with that one card (or clears it with
+   * `null`). Callers that only ever select one card therefore behave exactly
+   * as before.
+   */
+  public get selectedHandIndex(): number | null {
+    return this.selection.length > 0
+      ? this.selection[this.selection.length - 1]!
+      : null;
+  }
+
+  public set selectedHandIndex(value: number | null) {
+    this.selection = value === null ? [] : [value];
+  }
+
+  /** The selected hand positions, in hand order (a copy). */
+  public get selectedHandIndexes(): readonly number[] {
+    return [...this.selection];
+  }
+
+  /** How many hand cards are currently selected. */
+  public get selectionCount(): number {
+    return this.selection.length;
+  }
+
+  /**
+   * The multi-card drag fan currently held by the pointer, or `null`.
+   *
+   * Present only while a drag that started on a selected card is in flight;
+   * the members are the selection's hand sprites (including the pressed card).
+   */
+  private dragFan: readonly DragFanMember[] | null = null;
 
   /** The current UI interaction mode. */
   public uiPhase: RisingUiPhase = 'idle';
@@ -280,6 +339,34 @@ export class TheRisingTurnController {
    */
   private pickupVetoed = false;
   private attached = false;
+  /**
+   * The scene-level drag listener that keeps a multi-card fan under the
+   * pointer, kept by reference so {@link destroy} can remove exactly it.
+   */
+  private readonly onSceneDrag = (
+    _pointer: Phaser.Input.Pointer,
+    gameObject: Phaser.GameObjects.GameObject,
+    dragX: number,
+    dragY: number,
+  ): void => {
+    if (!this.dragFan) return;
+    // Only the card the pointer actually holds drives the fan; any other drag
+    // (the fan is one gesture) is ignored.
+    if (!this.dragFan.some((member) => member.target === gameObject)) return;
+    this.animator.moveDragFan(this.dragFan, { x: dragX, y: dragY });
+  };
+
+  /**
+   * The Escape-key handler: clears the pending selection.
+   *
+   * A multi-card selection is cleared only by an explicit cancel (Escape), by
+   * toggling every card back off, or by a successful play — never by a
+   * rejection, which leaves the hand and the selection untouched.
+   */
+  private readonly onEscape = (): void => {
+    if (this.selection.length === 0) return;
+    this.clearSelection();
+  };
 
   constructor(options: RisingTurnControllerOptions) {
     this.scene = options.scene;
@@ -305,16 +392,15 @@ export class TheRisingTurnController {
   // ── Lifecycle ───────────────────────────────────────────
 
   /**
-   * Install the input wiring: selection lift, drag-and-drop manager, hand card
-   * pointer handlers, the draw-deck hit zone and the board drop/click slots.
+   * Install the input wiring: the multi-card selection, drag-and-drop manager,
+   * hand card pointer handlers, the draw-deck hit zone and the board
+   * drop/click slots.
    *
    * Idempotent — a second call is a no-op.
    */
   attach(): void {
     if (this.attached) return;
     this.attached = true;
-
-    this.renderer.handView.setSelectionLift(HAND_SELECTION_LIFT);
 
     this.dragManager = createDragDropManager({
       scene: this.scene,
@@ -324,6 +410,13 @@ export class TheRisingTurnController {
         const data = payload.data as RisingDragData | undefined;
         const slots = data ? this.getValidDropSlots(data) : [];
         this.renderer.setBoardSlotHighlights(slots);
+        // The drag carries the **whole** selection as one fan when the pressed
+        // card is part of it (parent AC5): every selected card is animated
+        // with the pointer, so the player sees the size and shape of the play
+        // before release.
+        if (data) {
+          this.beginSelectionDrag(data.handIndex, payload.gameObject);
+        }
         // Lifting a card that no slot can take would otherwise look like a
         // broken drag: no highlights, and every release refused. Say why
         // straight away, before the player starts hunting for a slot
@@ -334,6 +427,7 @@ export class TheRisingTurnController {
       },
       onDragEnd: () => {
         this.renderer.clearBoardSlotHighlights();
+        this.endSelectionDrag();
       },
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
@@ -355,6 +449,11 @@ export class TheRisingTurnController {
       },
     });
 
+    // Registered after the drag manager so the pressed card's position has
+    // already been applied when the fan's followers are placed around it.
+    this.scene.input.on('drag', this.onSceneDrag);
+    this.scene.input.keyboard?.on('keydown-ESC', this.onEscape);
+
     this.refresh();
   }
 
@@ -364,6 +463,9 @@ export class TheRisingTurnController {
     this.clearDiscardZone();
     this.unregisterDraggables();
     this.clearBoardSlotZones();
+    this.scene.input.off('drag', this.onSceneDrag);
+    this.scene.input.keyboard?.off('keydown-ESC', this.onEscape);
+    this.endSelectionDrag();
     this.dragManager?.destroy();
     this.dragManager = null;
     this.attached = false;
@@ -645,16 +747,18 @@ export class TheRisingTurnController {
   // ── Hand interaction ────────────────────────────────────
 
   /**
-   * Select a hand card for play and switch the UI into placing mode, or
-   * deselect it when the already-selected card is clicked again.
+   * Toggle a hand card in or out of the selection (parent AC5).
    *
-   * The deselect gesture (RISE-0MVE8EHGP008T1YS) is a toggle: clicking the
-   * currently selected card again cancels the pending play — `selectedHandIndex`
-   * returns to `null`, `uiPhase` returns to `'idle'` and the renderer clears the
-   * visual selection (`handView.setSelected(null)` drops the card back to its
-   * resting row position), so the free-draw action is available again. A
-   * deselect is a legal no-op over the pure rules state: no hand/VP/board
-   * mutation happens on select/deselect cycles.
+   * A click **adds** a card to the pending play, and clicking an already
+   * selected card **removes** it again; emptying the selection returns to the
+   * idle draw-or-play state and frees the free draw. Selection is a legal
+   * no-op over the pure rules state — no hand/VP/board mutation happens on
+   * select/deselect cycles — and it is cleared only on a successful play or an
+   * explicit cancel (Escape, or toggling the last card off).
+   *
+   * Every selected card is raised and outlined as one group, the selection
+   * count is surfaced, and the slots that accept the **whole** selection
+   * highlight, so the affordance always matches the play the rules validate.
    */
   handleHandCardClick(handIndex: number): LegalityResult {
     const state = this.getState();
@@ -667,66 +771,53 @@ export class TheRisingTurnController {
     if (handIndex < 0 || handIndex >= state.hand.length) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
-    // Deselect gesture: clicking the already-selected card again cancels the
-    // pending play and returns to the idle draw-or-play state (legal no-op).
-    if (handIndex === this.selectedHandIndex) {
-      this.selectedHandIndex = null;
-      this.uiPhase = 'idle';
-      this.renderer.handView.setSelected(null);
-      this.renderer.clearBoardSlotHighlights();
-      return legalAction();
-    }
-    this.selectedHandIndex = handIndex;
-    this.uiPhase = 'placing';
-    this.renderer.handView.setSelectionLift(HAND_SELECTION_LIFT);
-    this.renderer.handView.setSelected(handIndex);
-    // Selecting a card is the click half of the same gesture as picking it up:
-    // the slots that accept it highlight, and a card no slot can take is
-    // explained immediately (RISE-0MVN2GP71001C6M5 AC2/AC3).
-    const spiritId = state.hand[handIndex];
-    if (spiritId) {
-      this.highlightDropSlots(spiritId);
-      this.explainNoLegalSlot(spiritId);
-    }
+    // Toggle: a card already in the pending play is removed from it, a new one
+    // joins it. The list stays in hand order so it reads (and drags) in row
+    // order regardless of the click sequence.
+    const next = this.selection.includes(handIndex)
+      ? this.selection.filter((index) => index !== handIndex)
+      : [...this.selection, handIndex].sort((left, right) => left - right);
+    this.setSelection(next);
+    // A card no slot can take is explained immediately, and the slots that
+    // accept the whole selection highlight (RISE-0MVN2GP71001C6M5 AC2/AC3).
+    this.explainNoLegalSlotForSelection();
     return legalAction();
   }
 
   // ── Shared-board play (ordered placement) ────────────────
 
   /**
-   * Play the selected hand card at a board slot.
+   * Play the whole pending selection at a board slot (parent AC5).
    *
-   * Ordered placement: the slot is legal only when it is empty and the
-   * card's death year keeps the player's occupied row non-decreasing left →
-   * right (RISE-0MVLFNI8I004PK1B), so the highlight path and this click path
-   * share one legality source. A legal play animates the card, resolves any
-   * contest it forms through the cascade, and settles the player action; an
-   * illegal one shakes the card and leaves the board untouched.
+   * Ordered placement: the slot must accept **every** card of the selection —
+   * one-card plays and multi-card plays go through the same atomic gate
+   * (RISE-0MVSRU9I8005A4PU) — so the highlight path and this click path share
+   * one legality source. A legal play animates every card, resolves any
+   * contest it forms through the cascade, and settles the player action as
+   * one step; an illegal one shakes the play's last card, names the offending
+   * card in the rules reason and leaves the hand **and** the selection
+   * untouched.
    */
   handleBoardSlotClick(slotIndex: number): LegalityResult {
-    const state = this.getState();
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
-    if (this.selectedHandIndex === null) {
+    if (this.selection.length === 0) {
       return illegalAction('Select a card in hand before playing.');
     }
-    const spiritId = state.hand[this.selectedHandIndex];
-    if (!spiritId) {
+    const play = this.selectionSpirits();
+    if (play.length === 0) {
       return illegalAction('The selected hand card is no longer available.');
     }
-    const spirit = this.rosterById.get(spiritId);
-    if (!spirit) {
-      return illegalAction(`Unknown spirit "${spiritId}".`);
-    }
-    const source = this.renderer.handView.getBasePosition(this.selectedHandIndex);
-    return this.commitPlay(spirit, slotIndex, source);
+    return this.commitPlay(play, slotIndex, this.selectionSources());
   }
 
   /**
    * Place a dragged hand card at a board slot.
    *
-   * The drag is the same play the click flow performs.
+   * The drag is the same play the click flow performs: when the pressed card is
+   * part of the pending selection the **whole** selection lands, otherwise the
+   * pressed card is the whole play.
    */
   handleHandDrop(handIndex: number, slotIndex: number): LegalityResult {
     const state = this.getState();
@@ -737,23 +828,27 @@ export class TheRisingTurnController {
     if (!spiritId) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
-    const spirit = this.rosterById.get(spiritId);
-    if (!spirit) {
+    const playIndexes = this.playHandIndexes(handIndex);
+    const play = this.spiritsAt(playIndexes);
+    if (play.length === 0) {
       return illegalAction(`Unknown spirit "${spiritId}".`);
     }
-    this.selectedHandIndex = handIndex;
-    const source = this.renderer.handView.getBasePosition(handIndex);
-    return this.commitPlay(spirit, slotIndex, source);
+    this.setSelection(playIndexes);
+    return this.commitPlay(play, slotIndex, this.sourcesAt(playIndexes));
   }
 
   // ── Discard interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
 
   /**
-   * Handle a click on the player's discard zone: discard the selected hand
-   * card to the face-up discard pile (the escape hatch when ordered placement
-   * leaves no legal slot). With no selection the click is rejected; an
-   * illegal discard (wrong phase, card not in hand) is rejected with the
-   * rules reason and leaves the state untouched.
+   * Handle a click on the player's discard zone: discard the **pressed** hand
+   * card (the last card added to the selection) to the face-up discard pile
+   * (the escape hatch when ordered placement leaves no legal slot).
+   *
+   * A discard is per card — only a play is batched — so a multi-card selection
+   * is not discarded as a group; the pressed card leaves and the whole
+   * selection clears. With no selection the click is rejected; an illegal
+   * discard (wrong phase, card not in hand) is rejected with the rules reason
+   * and leaves the state untouched.
    */
   handleDiscardZoneClick(): LegalityResult {
     const state = this.getState();
@@ -819,8 +914,7 @@ export class TheRisingTurnController {
       return discarded.result;
     }
 
-    this.selectedHandIndex = null;
-    this.uiPhase = 'idle';
+    this.clearSelection();
     // One record-and-emit call: the transcript peer plus the live `discard`
     // event, at the commit point (parent AC3).
     this.eventLog.discard(
@@ -846,39 +940,57 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Validate and commit a play, then settle the player action.
+   * Validate and commit a **play** — one card, or the whole pending selection —
+   * then settle the player action.
+   *
+   * The play is validated atomically through the shared gate
+   * (RISE-0MVSRUDCV0061WH0): if any card is refused, nothing is placed, the
+   * hand is unchanged and the selection survives so the player can adjust it.
+   * A legal play lays every card in one transition as the turn's single
+   * action, resolves any contest through the cascade, and is recorded as
+   * **one** reversible command, so a single undo restores the previous stack
+   * and the whole hand.
    *
    * When the play fills the shared board, the end-of-board resolution runs
    * immediately; otherwise the adversary round is offered through
    * {@link onSpiritTurnSettled}.
+   *
+   * @param play    The cards laid together, in hand order.
+   * @param slotIndex The single slot every card lands in.
+   * @param sources Each card's captured hand position, keyed by card id.
    */
   private commitPlay(
-    spirit: Spirit,
+    play: readonly Spirit[],
     slotIndex: number,
-    source: { x: number; y: number } | undefined,
+    sources: ReadonlyMap<string, { x: number; y: number }>,
   ): LegalityResult {
     const state = this.getState();
-    const played = applyPlay(state, spirit, slotIndex);
+    const played = applyPlay(state, play, slotIndex);
     if (!played.result.legal) {
       // One record-and-emit call at the rejection commit point: the live feed
       // carries the verbatim rules `reason`, before any rejection feedback
-      // plays (parent AC3).
+      // plays (parent AC3). The play's last card is shaken (the selection
+      // keeps the whole hand on screen); a rejection is atomic, and the
+      // selection stays so the player can fix the play.
+      const affected = play[play.length - 1]!;
       this.eventLog.placementAttempted(
-        state.turn, 'player', spirit.id, slotIndex, false, played.result.reason,
+        state.turn, 'player', affected.id, slotIndex, false, played.result.reason,
       );
       // The explanation is shown through the single rejection-feedback choke
-      // point, so the toast text is the rules-layer `reason` verbatim.
-      this.rejectSpirit(spirit.id, played.result.reason);
+      // point, so the toast text is the rules-layer `reason` verbatim and
+      // names the offending card.
+      this.rejectSpirit(affected.id, played.result.reason);
       return played.result;
     }
 
-    this.selectedHandIndex = null;
+    this.clearSelection();
     this.uiPhase = 'idle';
 
     // The placement may contest a slot immediately — resolve the cascade, fold
     // it into one undo step and present it beat by beat.
+    const topOfPlay = played.placement?.spiritId ?? play[play.length - 1]!.id;
     this.eventLog.placementAttempted(
-      state.turn, 'player', spirit.id, slotIndex, true, undefined, played.state.phase,
+      state.turn, 'player', topOfPlay, slotIndex, true, undefined, played.state.phase,
     );
     const cascade = this.resolveProgressiveCascade(
       played.state,
@@ -888,13 +1000,17 @@ export class TheRisingTurnController {
     this.recordProgressiveTranscript(state.turn, played.state, cascade, 'player-play');
     // One undo step: the placement plus every cascade fold. The placement
     // flight is skipped when a step resolved, because the cascade owns the
-    // motion (the placed card may itself be removed or shifted).
+    // motion (the placed card may itself be removed or shifted). Every card of
+    // a multi-card play flies from its own hand position.
+    const cascadeOwnsMotion = cascade.resolution.steps.length > 0;
     this.undoRedo.execute(new PlaceSpiritCommand(
       this,
       state,
       cascade.next,
-      spirit.id,
-      cascade.resolution.steps.length === 0 ? source : undefined,
+      play.map((spirit) => ({
+        spiritId: spirit.id,
+        source: cascadeOwnsMotion ? undefined : sources.get(spirit.id),
+      })),
     ));
     this.presentProgressiveCascade(played.state, cascade, () => {
       if (cascade.over) {
@@ -1506,8 +1622,7 @@ export class TheRisingTurnController {
     } finally {
       this.historyReplay = false;
     }
-    this.selectedHandIndex = null;
-    this.uiPhase = 'idle';
+    this.clearSelection();
     this.eventLog.undone(command?.description);
     return true;
   }
@@ -1699,6 +1814,14 @@ export class TheRisingTurnController {
         canAccept: (payload) => {
           const dragged = payload.data as RisingDragData | undefined;
           if (!dragged) return false;
+          // A multi-card drag whose fan straddles two slot cells is refused
+          // before the rules are asked: one action lands in **one** slot, so
+          // the toast says so instead of silently choosing the leader's slot
+          // (parent AC5).
+          if (this.selectionDragSpansSlots(slot)) {
+            payload.reason = MULTI_CARD_ONE_SLOT_REASON;
+            return false;
+          }
           return this.canAcceptHandDrop(dragged.spiritId, slot);
         },
         // Explains a refused drop onto this slot (the zone resolver wins over
@@ -1706,6 +1829,9 @@ export class TheRisingTurnController {
         illegalReason: (payload) => {
           const dragged = payload.data as RisingDragData | undefined;
           if (!dragged) return undefined;
+          if (this.selectionDragSpansSlots(slot)) {
+            return MULTI_CARD_ONE_SLOT_REASON;
+          }
           return this.handDropRejectionReason(dragged.spiritId, slot);
         },
       });
@@ -1713,7 +1839,13 @@ export class TheRisingTurnController {
     }
   }
 
-  /** Whether a dragged hand card may be dropped at a board slot. */
+  /**
+   * Whether a dragged hand card may be dropped at a board slot.
+   *
+   * Legality is evaluated for the **whole play** the gesture carries: the
+   * pending selection when the pressed card belongs to it, otherwise just the
+   * pressed card. A drop is only offered where every card can land.
+   */
   private canAcceptHandDrop(spiritId: string, slotIndex: number): boolean {
     if (this.resolutionSequenceActive) return false;
     return this.handDropResult(spiritId, slotIndex).legal;
@@ -1724,14 +1856,17 @@ export class TheRisingTurnController {
    * layer's player-facing explanation for an illegal one.
    *
    * One legality source for the highlight path, the click path and the
-   * drag-drop rejection reason (mirrors {@link canAcceptHandDrop}).
+   * drag-drop rejection reason (mirrors {@link canAcceptHandDrop}). The play is
+   * the pending selection when the pressed card is part of it, so a highlight
+   * can never advertise a slot that would refuse one of the selected cards.
    */
   private handDropResult(spiritId: string, slotIndex: number): LegalityResult {
     const state = this.getState();
     if (!state.hand.includes(spiritId)) {
       return illegalAction('That card is no longer in hand.');
     }
-    return applyPlay(state, spiritId, slotIndex).result;
+    const play = this.playSpiritIdsFor(spiritId);
+    return applyPlay(state, play, slotIndex).result;
   }
 
   /**
@@ -1803,6 +1938,9 @@ export class TheRisingTurnController {
 
   /**
    * The board slots that would legally accept the dragged card.
+   *
+   * The play is the pending selection when the pressed card belongs to it, so
+   * the highlights advertise exactly the slots the whole gang can land in.
    */
   getValidDropSlots(data: RisingDragData): number[] {
     const slots: number[] = [];
@@ -1813,42 +1951,61 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Paint the drop highlights for one hand card (or clear them).
+   * Paint the drop highlights for the current selection (or clear them).
    *
    * One source of truth for the highlight path: the same
-   * {@link getValidDropSlots} the drag uses, so a selected card lights exactly
-   * the slots a drag of that card would accept (RISE-0MVN2GP71001C6M5 AC2). The
-   * help copy has always promised that a selected card shows its legal slots;
-   * only the drag path implemented it.
+   * {@link getValidDropSlots} the drag uses, so the selection lights exactly
+   * the slots a drag of it would accept (RISE-0MVN2GP71001C6M5 AC2).
    */
-  private highlightDropSlots(spiritId: string | null): void {
+  private highlightDropSlotsForSelection(): void {
+    if (this.selection.length === 0) {
+      this.renderer.clearBoardSlotHighlights();
+      return;
+    }
+    const pressed = this.selection[this.selection.length - 1]!;
+    const spiritId = this.getState().hand[pressed];
     if (!spiritId) {
       this.renderer.clearBoardSlotHighlights();
       return;
     }
-    const handIndex = this.getState().hand.indexOf(spiritId);
-    if (handIndex < 0) {
-      this.renderer.clearBoardSlotHighlights();
-      return;
-    }
     this.renderer.setBoardSlotHighlights(
-      this.getValidDropSlots({ kind: 'hand', handIndex, spiritId }),
+      this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId }),
     );
   }
 
   /**
-   * Explain why a hand card cannot be played into **any** timeline slot, and
-   * report whether that was the case.
+   * Explain why the pending selection cannot be played into **any** timeline
+   * slot, and report whether that was the case.
    *
    * With ordered placement most hands hold a card that no slot accepts; the
-   * highlight set is then empty, and without this the player lifts the card,
+   * highlight set is then empty, and without this the player lifts the cards,
    * sees no guidance at all and every release is refused — which is exactly
    * what "drag and drop doesn't work" looked like (RISE-0MVN2GP71001C6M5 AC3).
    * The reason is the rules layer's, rendered through the single
-   * rejection-feedback choke point (toast only — the card is not being refused
-   * at a slot, so nothing shakes).
+   * rejection-feedback choke point (toast only — the cards are not being
+   * refused at a slot, so nothing shakes).
+   */
+  private explainNoLegalSlotForSelection(): boolean {
+    if (this.selection.length === 0) return false;
+    const pressed = this.selection[this.selection.length - 1]!;
+    const spiritId = this.getState().hand[pressed];
+    if (!spiritId) return false;
+    const slots = this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId });
+    if (slots.length > 0) return false;
+    this.animator.rejectPlacement(null, this.noLegalSlotReasonForSelection());
+    return true;
+  }
+
+  /**
+   * Explain why a hand card cannot be played into **any** timeline slot.
+   *
+   * Kept for the drag path, which knows only the pressed card: when that card
+   * belongs to the pending selection the whole play is explained instead.
    */
   private explainNoLegalSlot(spiritId: string): boolean {
+    if (this.selection.length > 0 && this.selection.includes(this.getState().hand.indexOf(spiritId))) {
+      return this.explainNoLegalSlotForSelection();
+    }
     const handIndex = this.getState().hand.indexOf(spiritId);
     if (handIndex < 0) return false;
     const slots = this.getValidDropSlots({ kind: 'hand', handIndex, spiritId });
@@ -1858,18 +2015,39 @@ export class TheRisingTurnController {
   }
 
   /**
-   * The player-facing reason a hand card cannot be placed into any slot.
+   * The player-facing reason the pending selection cannot be placed into any
+   * slot.
+   *
+   * Prefers the rules layer's own explanation when every slot reports the same
+   * one, and falls back to a group-naming message when the slots disagree, so
+   * the player is never told nothing at all. The rules reason already names the
+   * offending card of an atomic rejection.
+   */
+  private noLegalSlotReasonForSelection(): string {
+    const ids = this.selection
+      .map((index) => this.getState().hand[index])
+      .filter((id): id is string => id !== undefined);
+    if (ids.length === 0) return 'Select a card in hand before playing.';
+    return this.noLegalSlotReason(ids);
+  }
+
+  /**
+   * The player-facing reason a hand card — or a whole play — cannot be placed
+   * into any slot.
    *
    * Prefers the rules layer's own explanation when every slot reports the same
    * one ("… must be placed at or after slot 1 (d. 1243)"), and falls back to a
    * card-naming message when the slots disagree, so the player is never told
    * nothing at all.
    */
-  private noLegalSlotReason(spiritId: string): string {
-    const name = this.rosterById.get(spiritId)?.name ?? 'That spirit';
+  private noLegalSlotReason(spiritOrIds: string | readonly string[]): string {
+    const ids = typeof spiritOrIds === 'string' ? [spiritOrIds] : spiritOrIds;
+    const name = ids
+      .map((id) => this.rosterById.get(id)?.name ?? 'That spirit')
+      .join(' + ');
     const reasons = new Set<string>();
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      const result = this.handDropResult(spiritId, slot);
+      const result = applyPlay(this.getState(), ids, slot).result;
       if (!result.legal && result.reason) reasons.add(result.reason);
     }
     if (this.resolutionSequenceActive) {
@@ -1879,7 +2057,9 @@ export class TheRisingTurnController {
       const [reason] = [...reasons];
       return `${name} cannot be played: ${reason}`;
     }
-    return `${name} cannot be played onto the timeline right now — discard it or play a different card.`;
+    return ids.length > 1
+      ? `${name} cannot be played together onto the timeline right now — discard them or play different cards.`
+      : `${name} cannot be played onto the timeline right now — discard it or play a different card.`;
   }
 
   /** Destroy and unregister the current board-slot zones. */
@@ -1900,23 +2080,170 @@ export class TheRisingTurnController {
     this.registeredDraggables = [];
   }
 
-  /** Re-apply the current hand selection (the renderer rebuild cleared it). */
+  /** Re-apply the current hand selection after a repaint. */
   private reapplySelection(): void {
-    if (this.selectedHandIndex === null) {
-      this.renderer.clearBoardSlotHighlights();
+    const handSize = this.getState().hand.length;
+    const stillValid = this.selection.filter((index) => index < handSize);
+    if (stillValid.length !== this.selection.length) {
+      this.setSelection(stillValid);
       return;
     }
-    if (this.selectedHandIndex >= this.getState().hand.length) {
-      this.selectedHandIndex = null;
-      this.uiPhase = 'idle';
-      this.renderer.clearBoardSlotHighlights();
-      return;
-    }
-    this.renderer.handView.setSelected(this.selectedHandIndex);
+    this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
     // A repaint recreates the slot placeholders, so the selection's highlights
     // are re-applied from the same legality source rather than left stale or
     // cleared (RISE-0MVN2GP71001C6M5 AC2).
-    this.highlightDropSlots(this.getState().hand[this.selectedHandIndex] ?? null);
+    this.highlightDropSlotsForSelection();
+  }
+
+  /**
+   * Replace the pending selection, repainting the grouped highlight and the
+   * legal-slot highlights from the one selection model (parent AC5).
+   */
+  private setSelection(indexes: readonly number[]): void {
+    this.selection = [...indexes];
+    this.uiPhase = this.selection.length > 0 ? 'placing' : 'idle';
+    this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
+    this.highlightDropSlotsForSelection();
+  }
+
+  /**
+   * Clear the pending selection (a successful play, Escape, or the hand
+   * repainting under a shorter hand).
+   */
+  private clearSelection(): void {
+    this.selection = [];
+    this.uiPhase = 'idle';
+    this.renderer.clearHandSelection();
+    this.renderer.clearBoardSlotHighlights();
+  }
+
+  /**
+   * The hand positions forming the play for a gesture that pressed
+   * `handIndex`: the pending selection when the pressed card belongs to it,
+   * otherwise just that card.
+   */
+  private playHandIndexes(handIndex: number): number[] {
+    return this.selection.includes(handIndex) ? [...this.selection] : [handIndex];
+  }
+
+  /** The play's card ids for a gesture that pressed `spiritId`. */
+  private playSpiritIdsFor(spiritId: string): readonly string[] {
+    const handIndex = this.getState().hand.indexOf(spiritId);
+    if (handIndex < 0) return [spiritId];
+    return this.spiritsAt(this.playHandIndexes(handIndex)).map((spirit) => spirit.id);
+  }
+
+  /** Resolve hand positions to spirits, skipping anything no longer in hand. */
+  private spiritsAt(handIndexes: readonly number[]): Spirit[] {
+    const state = this.getState();
+    const spirits: Spirit[] = [];
+    for (const handIndex of handIndexes) {
+      const spiritId = state.hand[handIndex];
+      const spirit = spiritId ? this.rosterById.get(spiritId) : undefined;
+      if (spirit) spirits.push(spirit);
+    }
+    return spirits;
+  }
+
+  /** The pending selection resolved to spirits, in hand order. */
+  private selectionSpirits(): Spirit[] {
+    return this.spiritsAt(this.selection);
+  }
+
+  /** Each pending-selection card's resting hand position, keyed by card id. */
+  private selectionSources(): ReadonlyMap<string, { x: number; y: number }> {
+    return this.sourcesAt(this.selection);
+  }
+
+  /** Each listed hand card's resting hand position, keyed by card id. */
+  private sourcesAt(
+    handIndexes: readonly number[],
+  ): ReadonlyMap<string, { x: number; y: number }> {
+    const state = this.getState();
+    const sources = new Map<string, { x: number; y: number }>();
+    for (const handIndex of handIndexes) {
+      const spiritId = state.hand[handIndex];
+      const base = this.renderer.handView.getBasePosition(handIndex);
+      if (spiritId && base) sources.set(spiritId, base);
+    }
+    return sources;
+  }
+
+  /**
+   * Start carrying the pending selection as one drag fan
+   * (RISE-0MVSRUFHX004YPO6, parent AC5).
+   *
+   * A one-card play has no fan: the drag manager already moves the single card
+   * and nothing else has to follow. A multi-card play moves **every** selected
+   * card with the pressed one, so the player sees the size and shape of the
+   * play before release.
+   */
+  private beginSelectionDrag(handIndex: number, leader: Phaser.GameObjects.GameObject): void {
+    this.endSelectionDrag();
+    const playIndexes = this.playHandIndexes(handIndex);
+    if (playIndexes.length < 2) return;
+    const sprites = this.renderer.handView.getSprites();
+    const offsets = dragFanOffsets(playIndexes, handIndex);
+    const members: DragFanMember[] = [];
+    playIndexes.forEach((selectedHandIndex, position) => {
+      const sprite = sprites[selectedHandIndex] as
+        | (Phaser.GameObjects.GameObject &
+            Phaser.GameObjects.Components.Transform &
+            Phaser.GameObjects.Components.Depth)
+        | undefined;
+      const base = this.renderer.handView.getBasePosition(selectedHandIndex);
+      const offset = offsets[position];
+      if (!sprite || !base || !offset) return;
+      members.push({
+        target: sprite as unknown as RisingCardTarget,
+        from: base,
+        offset,
+        depth: sprite.depth,
+      });
+    });
+    if (members.length < 2) return;
+    // The pressed card is passed **last** so the animator paints it on top of
+    // its followers — the card under the pointer stays the card under the
+    // fingertip.
+    const leaderIndex = members.findIndex((member) => member.target === leader);
+    if (leaderIndex >= 0 && leaderIndex !== members.length - 1) {
+      const [pressedMember] = members.splice(leaderIndex, 1);
+      if (pressedMember) members.push(pressedMember);
+    }
+    this.dragFan = members;
+    const pressedTarget = members[members.length - 1]!.target;
+    this.animator.beginDragFan(members, { x: pressedTarget.x, y: pressedTarget.y });
+  }
+
+  /** End the drag fan, returning every card to its resting hand position. */
+  private endSelectionDrag(): void {
+    if (this.dragFan) {
+      this.animator.endDragFan(this.dragFan);
+    }
+    this.dragFan = null;
+  }
+
+  /**
+   * Whether the drag fan currently held over the timeline straddles two board
+   * slots — i.e. the player is aiming the selection at more than one slot.
+   *
+   * One action lands in **one** slot (parent AC1/AC5), so a fan whose cards
+   * cover two cells is refused with {@link MULTI_CARD_ONE_SLOT_REASON} rather
+   * than silently choosing the pressed card's slot. A one-card drag never
+   * straddles anything (it is the card under the pointer).
+   */
+  private selectionDragSpansSlots(slotIndex: number): boolean {
+    if (!this.dragFan) return false;
+    const centres = this.renderer.boardSlots();
+    if (centres.length < 2) return false;
+    const pitch = centres[1]!.x - centres[0]!.x;
+    if (pitch <= 0) return false;
+    for (const member of this.dragFan) {
+      const landing = Math.round((member.target.x - centres[0]!.x) / pitch);
+      const clamped = Math.max(0, Math.min(centres.length - 1, landing));
+      if (clamped !== slotIndex) return true;
+    }
+    return false;
   }
 
   /** Play container-safe illegal-move feedback on a spirit card. */

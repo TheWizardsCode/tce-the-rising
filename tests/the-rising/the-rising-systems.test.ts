@@ -47,7 +47,7 @@ import {
   saveTurnCheckpoint,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
-import { DiscardSpiritCommand } from '../../src/scenes/TheRisingCommands';
+import { DiscardSpiritCommand, PlaceSpiritCommand } from '../../src/scenes/TheRisingCommands';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
   THERISING_HELP_HEADINGS,
@@ -916,6 +916,60 @@ describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
     const { before, after } = discardFarmer();
     expect(after.drawDeck).toEqual(before.drawDeck);
     expect(after.board).toEqual(before.board);
+  });
+});
+
+// ── AC4: one-step undo of a multi-card play (RISE-0MVSRUFHX004YPO6) ──
+//
+// A play — one card or a whole batch — is one reversible command: undo
+// restores the previous stack and the whole hand, and redo replays every card
+// of the batch.
+
+describe('The Rising — PlaceSpiritCommand multi-card undo/redo (AC4)', () => {
+  function batchPlay() {
+    const before = sessionState({ hand: [EARLIEST, MIDDLE] });
+    const played = applyPlay(before, [EARLIEST, MIDDLE], 2);
+    expect(played.result.legal).toBe(true);
+    return { before, after: played.state };
+  }
+
+  it('restores the previous stack and the whole hand in one undo, then replays the batch', () => {
+    const { before, after } = batchPlay();
+    expect(after.hand).toEqual([]);
+    expect(stackMembers(after.board, 2, 'player').map((member) => member.spiritId)).toEqual([
+      MIDDLE,
+      EARLIEST,
+    ]);
+
+    const applied: RisingState[] = [];
+    const animated: string[] = [];
+    const host = {
+      applyState: (state: RisingState) => applied.push(state),
+      animatePlacement: (spiritId: string) => animated.push(spiritId),
+    } as unknown as ConstructorParameters<typeof PlaceSpiritCommand>[0];
+
+    const manager = new UndoRedoManager();
+    manager.execute(new PlaceSpiritCommand(host, before, after, [
+      { spiritId: MIDDLE, source: { x: 100, y: 600 } },
+      { spiritId: EARLIEST, source: { x: 240, y: 600 } },
+    ]));
+    // One command, one state swap, and every card of the batch animated.
+    expect(applied[applied.length - 1]).toEqual(after);
+    expect(animated).toEqual([MIDDLE, EARLIEST]);
+
+    manager.undo();
+    const undone = applied[applied.length - 1]!;
+    expect(undone).toEqual(before);
+    expect(undone.hand).toEqual([EARLIEST, MIDDLE]);
+    expect(stackMembers(undone.board, 2, 'player')).toEqual([]);
+
+    manager.redo();
+    const redone = applied[applied.length - 1]!;
+    expect(redone.hand).toEqual([]);
+    expect(stackMembers(redone.board, 2, 'player').map((member) => member.spiritId)).toEqual([
+      MIDDLE,
+      EARLIEST,
+    ]);
   });
 });
 

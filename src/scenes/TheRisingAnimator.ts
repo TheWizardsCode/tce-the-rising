@@ -506,6 +506,58 @@ export interface DealFromMarketOptions {
   readonly onComplete?: () => void;
 }
 
+/**
+ * Depth applied to every card of a multi-card drag fan.
+ *
+ * Just below {@link ../ui.DEFAULT_DRAG_DEPTH} (1000), which the drag-drop
+ * manager gives the pressed card: the leader stays visibly on top of its
+ * followers, while the whole gang still floats above the hand row and the
+ * board cards.
+ */
+export const RISING_DRAG_FAN_DEPTH = 999;
+
+/**
+ * Centre-to-centre gap (px) between adjacent cards of a multi-card drag fan.
+ *
+ * Deliberately much tighter than the hand row's spacing ({@link RISING_CARD_W}
+ * + gap): the whole gang has to stay inside one board-slot cell while it is
+ * held over the timeline, so the player can read which single slot the play
+ * would land in. It still reads as a fan rather than a single card.
+ */
+export const RISING_DRAG_FAN_GAP = 26;
+
+/** One card carried by a multi-card drag fan. */
+export interface DragFanMember {
+  /** The card's display object (a hand-row container). */
+  readonly target: RisingCardTarget;
+  /** The card's resting hand position, restored when the drag ends. */
+  readonly from: { x: number; y: number };
+  /** Offset from the pressed card's centre while the fan is held. */
+  readonly offset: { x: number; y: number };
+  /** The card's resting depth, restored when the drag ends. */
+  readonly depth: number;
+}
+
+/**
+ * The per-card offsets of a multi-card drag fan, relative to the pressed card.
+ *
+ * The cards keep their **hand order**, so the gang reads as the selection the
+ * player built: the pressed card sits at the anchor and its neighbours fan out
+ * to the left and right by {@link RISING_DRAG_FAN_GAP}. A one-card play yields
+ * one zero offset. Pure and deterministic, so the controller's drag wiring and
+ * the animator's fan motion share one geometry instead of each deriving it.
+ */
+export function dragFanOffsets(
+  handIndexes: readonly number[],
+  leaderHandIndex: number,
+  gap: number = RISING_DRAG_FAN_GAP,
+): readonly { x: number; y: number }[] {
+  return handIndexes.map((handIndex) => ({
+    x: (handIndex - leaderHandIndex) * gap,
+    y: 0,
+  }));
+}
+
 /** Options for placing a spirit on a shared-board slot. */
 export interface PlaceOnBoardOptions {
   /** The card display object to animate. */
@@ -781,6 +833,67 @@ export class TheRisingAnimator {
     }
     this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
     return tween;
+  }
+
+  /**
+   * Begin carrying a multi-card drag fan
+   * (RISE-0MVSRUFHX004YPO6, parent AC5).
+   *
+   * Every member of the selection — not just the pressed card — is moved to
+   * the anchor plus its own fan offset and raised to
+   * {@link RISING_DRAG_FAN_DEPTH}, so the player sees the **size and shape** of
+   * the whole play before release. The drag-drop manager moves the pressed
+   * card; {@link moveDragFan} keeps the rest of the gang with it.
+   *
+   * Position-only presentation: no rules state is read or written.
+   */
+  beginDragFan(members: readonly DragFanMember[], anchor: { x: number; y: number }): void {
+    members.forEach((member, index) => {
+      member.target.x = anchor.x + member.offset.x;
+      member.target.y = anchor.y + member.offset.y;
+      const target = member.target as unknown as {
+        setDepth?: (depth: number) => void;
+      };
+      // Later members sit on top: the pressed card is passed last, so it stays
+      // the card under the pointer's fingertip.
+      target.setDepth?.(RISING_DRAG_FAN_DEPTH - (members.length - 1 - index));
+    });
+  }
+
+  /**
+   * Keep the whole drag fan under the pointer as it moves.
+   *
+   * Applied instantly (the pointer drives it frame by frame), so the gang
+   * never lags behind the pressed card and the drop hover always matches the
+   * cards the player is holding.
+   */
+  moveDragFan(members: readonly DragFanMember[], anchor: { x: number; y: number }): void {
+    for (const member of members) {
+      member.target.x = anchor.x + member.offset.x;
+      member.target.y = anchor.y + member.offset.y;
+    }
+  }
+
+  /**
+   * End a multi-card drag fan: every member snaps back to its resting hand
+   * position and depth.
+   *
+   * Deliberately instant rather than tweened: on a successful drop the state
+   * swap repaints (and destroys) these sprites on the same tick — each card's
+   * own landing flight starts from its captured hand position — and on a
+   * refused drop the pressed card's snap-back tween would otherwise leave the
+   * followers drifting separately. Reduced motion behaves identically because
+   * there is no motion to suppress.
+   */
+  endDragFan(members: readonly DragFanMember[]): void {
+    for (const member of members) {
+      member.target.x = member.from.x;
+      member.target.y = member.from.y;
+      const target = member.target as unknown as {
+        setDepth?: (depth: number) => void;
+      };
+      target.setDepth?.(member.depth);
+    }
   }
 
   /**

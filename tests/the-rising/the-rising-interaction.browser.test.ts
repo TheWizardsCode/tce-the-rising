@@ -366,7 +366,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(selected.legal).toBe(true);
     expect(scene.turnController.selectedHandIndex).toBe(0);
     expect(scene.turnController.uiPhase).toBe('placing');
-    expect(scene.boardRenderer.handView.getSelected()).toBe(0);
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(1);
 
     // The same-card click is a legal no-op: the selection clears and the
     // renderer returns the card to its resting row position.
@@ -374,7 +374,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(deselected.legal).toBe(true);
     expect(scene.turnController.selectedHandIndex).toBeNull();
     expect(scene.turnController.uiPhase).toBe('idle');
-    expect(scene.boardRenderer.handView.getSelected()).toBeNull();
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(0);
 
     // After deselecting, the draw action is accepted again — a free draw (no
     // "A turn is already in progress." rejection).
@@ -404,31 +404,35 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
 
     expect(scene.turnController.selectedHandIndex).toBeNull();
     expect(scene.turnController.uiPhase).toBe('idle');
-    expect(scene.boardRenderer.handView.getSelected()).toBeNull();
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(0);
     expect(scene.risingState.hand).toEqual(snapshot.hand);
     expect(scene.risingState.playerVp).toBe(snapshot.playerVp);
     expect(scene.risingState.adversaryVp).toBe(snapshot.adversaryVp);
     expect(scene.risingState.board).toEqual(snapshot.board);
   });
 
-  it('AC4 — selecting a different hand card still switches the selection, and deselect stays available', async () => {
+  it('AC4 — clicking another card adds it to the selection, and deselect stays available', async () => {
     const scene = await bootScene();
     setState(scene, sessionState({ hand: [EARLIEST, MIDDLE] }));
 
     scene.turnController.handleHandCardClick(0);
     expect(scene.turnController.selectedHandIndex).toBe(0);
-    expect(scene.boardRenderer.handView.getSelected()).toBe(0);
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(1);
 
-    // A different card switches the selection (existing behaviour preserved).
+    // A second card joins the pending play rather than replacing it (parent
+    // AC5: the hand supports selecting more than one card).
     scene.turnController.handleHandCardClick(1);
-    expect(scene.turnController.selectedHandIndex).toBe(1);
-    expect(scene.boardRenderer.handView.getSelected()).toBe(1);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(2);
 
-    // The deselect path remains available from the switched state.
+    // Deselecting the pressed card leaves the first card selected; deselecting
+    // it too returns to the idle state.
     scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0]);
+    scene.turnController.handleHandCardClick(0);
     expect(scene.turnController.selectedHandIndex).toBeNull();
     expect(scene.turnController.uiPhase).toBe('idle');
-    expect(scene.boardRenderer.handView.getSelected()).toBeNull();
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(0);
   });
 });
 
@@ -3102,5 +3106,286 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
         path: `__screenshots__/the-rising-interaction.browser.test.ts/${fixture.name}-1.png`,
       });
     }
+  });
+});
+
+describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX004YPO6)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    localStorage.removeItem('tce-ui-reduced-motion');
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * Replace the scene's state and repaint (the controller reads via closure).
+   *
+   * The adversary hand is left empty and its deck holds a single card, so the
+   * auto round that follows a play draws (it cannot place) and never contests
+   * the slot under test — the assertions see the player's own play.
+   */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  function sessionWithoutAdversaryPlays(overrides: Partial<RisingState> = {}): RisingState {
+    return sessionState({
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      ...overrides,
+    });
+  }
+
+  /** The live reason toasts on the scene at the shared toast depth. */
+  function toastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
+  /** Drag from (sx,sy) and pause before release, so the fan can be inspected. */
+  async function dragAndHold(
+    scene: TheRisingScene,
+    sx: number,
+    sy: number,
+    dx: number,
+    dy: number,
+  ): Promise<() => Promise<void>> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    const at = (type: string, x: number, y: number) =>
+      canvas.dispatchEvent(new MouseEvent(type, {
+        clientX: rect.left + (x / scene.scale.width) * rect.width,
+        clientY: rect.top + (y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+    at('mousedown', sx, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', sx + 6, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return async () => {
+      at('mouseup', dx, dy);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    };
+  }
+
+  function playerStack(scene: TheRisingScene, slot: number): readonly string[] {
+    return (scene.risingState.board[slot]?.player ?? []).map((member) => member.spiritId);
+  }
+
+  it('groups the selection: both cards lift and outline, the count shows and only accepting slots highlight', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST, MIDDLE] }));
+    const renderer = scene.boardRenderer;
+
+    scene.turnController.handleHandCardClick(0);
+    // One card selected: no group read-out yet, the single card is lifted.
+    expect(scene.turnController.selectionCount).toBe(1);
+    expect(renderer.handSelectionCountText).toBeNull();
+
+    scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+    expect(scene.turnController.selectionCount).toBe(2);
+    // The group is outlined per card and the selection count is surfaced.
+    expect(renderer.getHandSelectionHighlights()).toHaveLength(2);
+    expect(renderer.handSelectionCountText?.text).toBe('2 selected');
+
+    // Both cards are raised out of the hand row.
+    const sprites = renderer.handView.getSprites() as Array<{ y: number }>;
+    for (let index = 0; index < 2; index += 1) {
+      const base = renderer.handView.getBasePosition(index)!;
+      expect(sprites[index]!.y).toBeLessThan(base.y);
+    }
+
+    // The legal target slots are exactly those the whole play accepts.
+    const highlighted = renderer
+      .getBoardSlotRects()
+      .map((rect, slot) => (rect.getData('validDrop') ? slot : -1))
+      .filter((slot) => slot >= 0);
+    const expected: number[] = [];
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (applyPlay(scene.risingState, [EARLIEST, MIDDLE], slot).result.legal) {
+        expected.push(slot);
+      }
+    }
+    expect(highlighted).toEqual(expected);
+
+    // Toggling the pressed card out returns to the single-card selection.
+    scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0]);
+    expect(renderer.getHandSelectionHighlights()).toHaveLength(1);
+    expect(renderer.handSelectionCountText).toBeNull();
+  });
+
+  it('lays the whole selection with a click on the target slot, and one undo restores the stack and the hand', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST, MIDDLE] }));
+    const target = scene.boardRenderer.boardSlots()[2];
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    const click = (type: string) =>
+      canvas.dispatchEvent(new MouseEvent(type, {
+        clientX: rect.left + (target.x / scene.scale.width) * rect.width,
+        clientY: rect.top + (target.y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+    click('mousedown');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    click('mouseup');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // Both cards landed in the one slot as a single action, in the
+    // deterministic stack order (strength descending).
+    expect(playerStack(scene, 2)).toEqual([MIDDLE, EARLIEST]);
+    expect(scene.risingState.hand).toEqual([]);
+    // Selection is cleared only on a successful play.
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(0);
+
+    // One undo restores the previous stack and the whole hand.
+    expect(scene.turnController.undo()).toBe(true);
+    expect(playerStack(scene, 2)).toEqual([]);
+    expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE]);
+  });
+
+  it('dragging any selected card carries the whole selection as one fan and lands it as the same stack', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST, MIDDLE] }));
+    const renderer = scene.boardRenderer;
+    const target = renderer.boardSlots()[2];
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    const pressed = renderer.handView.getBasePosition(1)!;
+    const follower = renderer.handView.getSprites()[0] as unknown as { x: number; y: number };
+    const followerRestX = follower.x;
+
+    // Press the second selected card and hold it over the slot.
+    const release = await dragAndHold(scene, pressed.x, pressed.y, target.x, target.y);
+
+    // Every selected card is animated with the drag: the other member of the
+    // gang left its resting hand position and travelled with the pressed card.
+    expect(follower.x).not.toBeCloseTo(followerRestX, 1);
+    expect(Math.abs(follower.x - target.x)).toBeLessThan(RISING_CARD_W);
+
+    await release();
+
+    // The drag lands exactly the stack the click path lands.
+    expect(playerStack(scene, 2)).toEqual([MIDDLE, EARLIEST]);
+    expect(scene.risingState.hand).toEqual([]);
+
+    // …and it is one undo step.
+    expect(scene.turnController.undo()).toBe(true);
+    expect(playerStack(scene, 2)).toEqual([]);
+    expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE]);
+  });
+
+  it('blocks a drag whose fan straddles two slots with a one-slot toast, leaving the hand untouched', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const renderer = scene.boardRenderer;
+    const centres = renderer.boardSlots();
+    const pitch = centres[1]!.x - centres[0]!.x;
+    const target = centres[2]!;
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    scene.turnController.handleHandCardClick(2);
+
+    const pressed = renderer.handView.getBasePosition(1)!;
+    // Aim the pressed card near the slot's right edge: the fan's outer card
+    // then falls in the neighbouring cell, so the play would span two slots.
+    const release = await dragAndHold(
+      scene,
+      pressed.x,
+      pressed.y,
+      target.x + pitch / 2 - 12,
+      target.y,
+    );
+    await release();
+
+    const toasts = toastTexts(scene);
+    expect(toasts.some((text) => text.includes('A multi-card play must land in one slot'))).toBe(true);
+    // Nothing landed and the hand is unchanged.
+    expect(playerStack(scene, 2)).toEqual([]);
+    expect(playerStack(scene, 3)).toEqual([]);
+    expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE, LATEST]);
+  });
+
+  it('rejects a non-contemporary batch atomically, names the offending card and keeps the hand and selection', async () => {
+    const scene = await bootScene();
+    const DISJOINT = 'art-macmurrough-kavanagh';
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST, DISJOINT] }));
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+
+    const refused = scene.turnController.handleBoardSlotClick(2);
+    expect(refused.legal).toBe(false);
+
+    // The toast carries the rules reason verbatim and names the offending card.
+    const toasts = toastTexts(scene);
+    expect(toasts.some((text) => /Art Mac Murrough Kavanagh|Diarmait Mac Murchada/.test(text))).toBe(true);
+
+    // Nothing was placed, the hand is untouched and the selection survives.
+    expect(playerStack(scene, 2)).toEqual([]);
+    expect(scene.risingState.hand).toEqual([EARLIEST, DISJOINT]);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+  });
+
+  it('settles a multi-card landing instantly under reduced motion', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST, MIDDLE] }));
+    const animator = scene.turnController.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    const placed = scene.turnController.handleBoardSlotClick(2);
+
+    // The landing beat is instant: the stack is final on the same tick.
+    expect(placed.legal).toBe(true);
+    expect(playerStack(scene, 2)).toEqual([MIDDLE, EARLIEST]);
+    expect(scene.risingState.hand).toEqual([]);
   });
 });

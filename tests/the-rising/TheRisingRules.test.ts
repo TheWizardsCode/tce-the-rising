@@ -40,6 +40,7 @@ import {
   isBoardFull,
   mayContestFigures,
   loopBoardToStateBoard,
+  orderSpiritPlay,
   resolveBoardFaceOffs,
   resolveFaceOff,
   resolveImmediateFaceOffs,
@@ -2660,6 +2661,48 @@ describe('TheRisingRules — play enumeration (RISE-0MVSRU8FA008O1W4)', () => {
     const oversized = Array.from({ length: HAND_CAP + 1 }, (_, index) => `card-${index}`);
 
     expect(() => enumerateHandPlays(oversized)).toThrow(RangeError);
+  });
+});
+
+// ── Deterministic play order and the play-aware apply (RISE-0MVSRUFHX004YPO6) ──
+//
+// The UI can hand the same selection over in any click order; the rules put
+// it in one canonical stack order (strength descending, death year, then id —
+// Appendix Q7 = C) and commit the whole batch through the single atomic
+// `place-spirit` transition, so the landed stack and its one-step undo never
+// depend on which card the player pressed first.
+
+describe('TheRisingRules — deterministic play order and multi-card apply (RISE-0MVSRUFHX004YPO6)', () => {
+  it('orders a play by strength descending, then death year, then id', () => {
+    // c (3) first, then b (2), then the tied strength-1 pair by id.
+    expect(orderSpiritPlay(['a', 'c', 'b'], ROSTER)).toEqual(['c', 'b', 'a']);
+    expect(orderSpiritPlay(['j', 'a'], ROSTER)).toEqual(['a', 'j']);
+    // Unknown ids sort after known cards, by id, so the order stays total.
+    expect(orderSpiritPlay(['zzz', 'c'], ROSTER)).toEqual(['c', 'zzz']);
+  });
+
+  it('applies a multi-card play as one transition, in the ordered stack shape', () => {
+    const played = applyPlay(playState(['a', 'j']), ['j', 'a'], 0, ROSTER);
+
+    expect(played.result.legal).toBe(true);
+    expect(played.state.hand).toEqual([]);
+    expect(
+      stackMembers(played.state.board, 0, 'player').map((member) => member.spiritId),
+    ).toEqual(['a', 'j']);
+    // The result reports the top of the laid stack.
+    expect(played.placement?.spiritId).toBe('j');
+  });
+
+  it('refuses a play whose cards could not coexist, leaving the state untouched', () => {
+    const before = playState(['a', 'b']);
+    const refused = applyPlay(before, ['a', 'b'], 0, ROSTER);
+
+    expect(refused.result.legal).toBe(false);
+    const reason = rejectionReason(refused.result);
+    expect(reason).toMatch(/could not have been alive at the same time/);
+    expect(refused.state).toBe(before);
+    expect(stackMembers(refused.state.board, 0, 'player')).toEqual([]);
+    expect(refused.state.hand).toEqual(['a', 'b']);
   });
 });
 

@@ -241,6 +241,8 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         adversaryVpText: { x: 0, y: 0, text: '' },
         setBoardSlotHighlights: vi.fn(),
         clearBoardSlotHighlights: vi.fn(),
+        setHandSelection: vi.fn(),
+        clearHandSelection: vi.fn(),
       } as never,
       animator: {
         reducedMotion: false,
@@ -328,19 +330,24 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
       expect(harness.current.board).toEqual(snapshot.board);
     });
 
-    it('AC4 — selecting a different card still switches the selection and the deselect path remains available', () => {
+    it('AC4 — clicking another card adds it to the selection, and the deselect path stays available', () => {
       const harness = makeHarness(sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
 
       harness.controller.handleHandCardClick(0);
       expect(harness.controller.selectedHandIndex).toBe(0);
+      expect(harness.controller.selectionCount).toBe(1);
 
-      // Selecting another card switches the selection (existing behaviour).
+      // Selecting another card adds it to the pending play (parent AC5).
       harness.controller.handleHandCardClick(1);
+      expect(harness.controller.selectedHandIndexes).toEqual([0, 1]);
       expect(harness.controller.selectedHandIndex).toBe(1);
       expect(harness.controller.uiPhase).toBe('placing');
 
-      // The deselect path is available from the switched state.
+      // Deselecting the pressed card leaves the first card selected, and
+      // deselecting it too returns to the idle state.
       harness.controller.handleHandCardClick(1);
+      expect(harness.controller.selectedHandIndexes).toEqual([0]);
+      harness.controller.handleHandCardClick(0);
       expect(harness.controller.selectedHandIndex).toBeNull();
       expect(harness.controller.uiPhase).toBe('idle');
     });
@@ -357,6 +364,60 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
       harness.controller.refresh();
       expect(harness.controller.selectedHandIndex).toBeNull();
       expect(harness.controller.uiPhase).toBe('idle');
+    });
+  });
+
+  // ── Multi-card selection, one-action landing and one-step undo
+  // (RISE-0MVSRUFHX004YPO6) ──────────────────────────────────
+
+  describe('The Rising — multi-card play (RISE-0MVSRUFHX004YPO6)', () => {
+    const DISJOINT = 'art-macmurrough-kavanagh';
+
+    it('lays the whole selection into one slot as one action, undone in one step', () => {
+      const initial = sessionState({ hand: [EARLIEST, MIDDLE] });
+      const harness = makeHarness(initial);
+
+      harness.controller.handleHandCardClick(0);
+      harness.controller.handleHandCardClick(1);
+      expect(harness.controller.selectedHandIndexes).toEqual([0, 1]);
+
+      const played = harness.controller.handleBoardSlotClick(2);
+      expect(played.legal).toBe(true);
+      // Both cards landed in the same slot and both left the hand — one
+      // action, not one per card.
+      expect(
+        harness.current.board[2]?.player.map((member) => member.spiritId),
+      ).toEqual([MIDDLE, EARLIEST]);
+      expect(harness.current.hand).toEqual([]);
+      // A successful play clears the selection.
+      expect(harness.controller.selectedHandIndex).toBeNull();
+
+      // One undo restores the previous stack and the whole hand.
+      expect(harness.controller.undo()).toBe(true);
+      expect(harness.current.hand).toEqual([EARLIEST, MIDDLE]);
+      expect(harness.current.board[2]?.player).toEqual([]);
+    });
+
+    it('refuses a non-contemporary batch atomically, naming the offending card', () => {
+      const initial = sessionState({ hand: [EARLIEST, DISJOINT] });
+      const harness = makeHarness(initial);
+
+      harness.controller.handleHandCardClick(0);
+      harness.controller.handleHandCardClick(1);
+
+      const refused = harness.controller.handleBoardSlotClick(2);
+      expect(refused.legal).toBe(false);
+      // The reason names a card of the refused play, verbatim from the rules
+      // gate (the atomic batch rejection).
+      if (refused.legal) throw new Error('expected the batch play to be refused');
+      expect(refused.reason).toMatch(/Art Mac Murrough Kavanagh|Diarmait Mac Murchada/);
+      expect(refused.reason).toMatch(/could not have been alive at the same time/);
+
+      // Nothing was placed and the hand is untouched…
+      expect(harness.current.board[2]?.player).toEqual([]);
+      expect(harness.current.hand).toEqual([EARLIEST, DISJOINT]);
+      // …and the selection survives so the player can adjust the play.
+      expect(harness.controller.selectedHandIndexes).toEqual([0, 1]);
     });
   });
 

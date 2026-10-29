@@ -157,6 +157,17 @@ export { RISING_CARD_H };
 /** Horizontal gap between spirit cards in a row, in logical pixels. */
 export const RISING_CARD_GAP = 10;
 
+/** Stroke colour of a selected hand card's grouped highlight (a warm gold). */
+export const RISING_HAND_SELECTION_COLOUR = 0xf5c542;
+
+/**
+ * Alpha of the soft wash painted behind a selected hand card.
+ *
+ * Low enough that the card face stays readable while the grouped selection is
+ * unmistakable, and drawn **behind** the card so it never tints the portrait.
+ */
+export const RISING_HAND_SELECTION_ALPHA = 0.35;
+
 /** Vertical offset of a card from its board slot centre. */
 export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * CARD_BOARD_STACK_OFFSET_RATIO;
 
@@ -500,6 +511,23 @@ export class TheRisingRenderer {
   private readonly boardSlotPositions: readonly { x: number; y: number }[];
   /** Every rendered board card, per side/slot. */
   private boardSprites: BoardCardSprite[] = [];
+  /**
+   * Grouped multi-card selection highlights, one per selected hand card
+   * (RISE-0MVSRUFHX004YPO6).
+   *
+   * Painted behind the cards so the selection reads as a group without tinting
+   * any card face; cleared and rebuilt whenever the selection changes or the
+   * hand row is repainted.
+   */
+  private handSelectionHighlights: Phaser.GameObjects.Rectangle[] = [];
+  /**
+   * The `N selected` read-out above the hand row, or `null` while fewer than
+   * two cards are selected.
+   *
+   * Public so the interaction tests can read the surfaced selection count
+   * without reaching into private state.
+   */
+  public handSelectionCountText: Phaser.GameObjects.Text | null = null;
   /** Painted per-slot resolution indications, keyed by board slot (AC1). */
   private faceOffIndications = new Map<number, FaceOffIndicationView | AutoWinIndicationView>();
   /** Slot-0 both-card VP indications (`progressiveFaceOff`, AC1). */
@@ -1565,6 +1593,100 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint the grouped highlight for the hand's current multi-card selection
+   * (RISE-0MVSRUFHX004YPO6, parent AC5).
+   *
+   * One source of truth for the selection presentation: every selected card is
+   * raised out of the hand row by `lift`, gets a gold outline and a soft wash
+   * **behind** its face, and — once two or more cards are selected — a
+   * `N selected` read-out appears above the row. Passing an empty list clears
+   * the group and returns every card to its resting row position.
+   *
+   * Presentation only: the selection itself (and its legality) lives in the
+   * turn controller, so the highlight can never disagree with the play the
+   * rules validate.
+   *
+   * @param handIndexes The selected hand positions, in hand order.
+   * @param lift        Distance (px) to raise each selected card by.
+   */
+  setHandSelection(handIndexes: readonly number[], lift = 0): void {
+    this.clearHandSelection();
+    const sprites = this.handView.getSprites() as Array<
+      Phaser.GameObjects.GameObject &
+        Phaser.GameObjects.Components.Transform &
+        Phaser.GameObjects.Components.Depth
+    >;
+    const selected = [...new Set(handIndexes)].filter(
+      (index) => index >= 0 && index < sprites.length,
+    );
+
+    // Return every card to its resting row position first, so deselecting a
+    // card (or clearing the group) always drops it back down.
+    sprites.forEach((sprite, index) => {
+      const base = this.handView.getBasePosition(index);
+      if (base) {
+        sprite.x = base.x;
+        sprite.y = base.y;
+      }
+    });
+    if (selected.length === 0) return;
+
+    for (const index of selected) {
+      const sprite = sprites[index];
+      const base = this.handView.getBasePosition(index);
+      if (!sprite || !base) continue;
+
+      const highlight = this.scene.add.rectangle(
+        base.x,
+        base.y - lift,
+        RISING_CARD_W + 8,
+        RISING_CARD_H + 8,
+        RISING_HAND_SELECTION_COLOUR,
+        RISING_HAND_SELECTION_ALPHA,
+      );
+      highlight.setStrokeStyle(3, RISING_HAND_SELECTION_COLOUR, 1);
+      const rounded = highlight as unknown as { setRounded?: (radius: number) => void };
+      if (typeof rounded.setRounded === 'function') {
+        rounded.setRounded(10);
+      }
+      highlight.setName(`hand-selection-highlight-${sprite.name}`);
+      highlight.setDepth(sprite.depth - 0.4);
+      this.handSelectionHighlights.push(highlight);
+
+      sprite.y = base.y - lift;
+    }
+
+    if (selected.length > 1) {
+      const label = this.scene.add
+        .text(this.layout.hand.center.x, this.layout.hand.center.y - RISING_CARD_H / 2 - 16, '', {
+          fontSize: '18px',
+          fontStyle: 'bold',
+          color: '#f5c542',
+          fontFamily: FONT_FAMILY,
+        })
+        .setOrigin(0.5, 0.5)
+        .setName('hand-selection-count');
+      label.setText(`${selected.length} selected`);
+      this.handSelectionCountText = label;
+    }
+  }
+
+  /** Clear the grouped hand selection and its count read-out. */
+  clearHandSelection(): void {
+    for (const highlight of this.handSelectionHighlights) {
+      highlight.destroy();
+    }
+    this.handSelectionHighlights = [];
+    this.handSelectionCountText?.destroy();
+    this.handSelectionCountText = null;
+  }
+
+  /** The grouped hand-selection highlights, in selection order. */
+  getHandSelectionHighlights(): readonly Phaser.GameObjects.Rectangle[] {
+    return [...this.handSelectionHighlights];
+  }
+
+  /**
    * Paint the per-slot face-off marker on a surviving (winning) board card.
    *
    * Called after an end-of-board resolution repaints the board; the marker is
@@ -2015,6 +2137,7 @@ export class TheRisingRenderer {
   /** Destroy every display object owned by the renderer. */
   destroy(): void {
     this.clearFaceOffIndications();
+    this.clearHandSelection();
     this.clearBoard();
     this.drawDeckPile.destroy();
     this.adversaryDeckPile.destroy();

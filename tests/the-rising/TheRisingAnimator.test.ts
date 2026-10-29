@@ -61,10 +61,12 @@ import {
   TheRisingAnimator,
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
+  RISING_DRAG_FAN_GAP,
   attackBeatOffset,
   cascadeReleaseOffset,
   cascadeShiftOffset,
   cascadeStepOffset,
+  dragFanOffsets,
   pairBeatFits,
   splitBeatOffset,
 } from '../../src/scenes/TheRisingAnimator';
@@ -1822,5 +1824,67 @@ describe('helper tuck beat (parent AC6)', () => {
     // The tuck's own slide → hold → return window fits the same per-slot beat
     // budget a non-final pair is allowed (an exact sum boundary is inclusive).
     expect(pairBeatFits([RISING_HELPER_TUCK_BEAT_DURATION])).toBe(true);
+  });
+
+  // ── Multi-card drag fan (RISE-0MVSRUFHX004YPO6, parent AC5) ──
+
+  it('fans the selection out from the pressed card at the shared gap, in hand order', () => {
+    // The leader sits at the anchor; its neighbours fan out symmetrically by
+    // the gap, so the whole gang stays inside one board-slot cell.
+    expect(dragFanOffsets([0, 1, 2], 1)).toEqual([
+      { x: -RISING_DRAG_FAN_GAP, y: 0 },
+      { x: 0, y: 0 },
+      { x: RISING_DRAG_FAN_GAP, y: 0 },
+    ]);
+    // A gap that keeps the widest hand-cap fan inside a slot cell.
+    expect(RISING_DRAG_FAN_GAP).toBeLessThan(RISING_CARD_W / 2);
+    expect(dragFanOffsets([2], 2)).toEqual([{ x: 0, y: 0 }]);
+  });
+
+  it('carries every selected card with the pointer and returns them on release', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const pressed = makeHelperSprite(500, 620);
+    const other = makeHelperSprite(400, 620);
+    const members = [
+      { target: other as never, from: { x: 400, y: 620 }, offset: { x: -RISING_DRAG_FAN_GAP, y: 0 }, depth: 1 },
+      { target: pressed as never, from: { x: 500, y: 620 }, offset: { x: 0, y: 0 }, depth: 2 },
+    ];
+
+    animator.beginDragFan(members, { x: 520, y: 600 });
+    // Both cards arrived with the gang, raised above the board…
+    expect(other).toMatchObject({ x: 520 - RISING_DRAG_FAN_GAP, y: 600 });
+    expect(pressed).toMatchObject({ x: 520, y: 600 });
+    expect(other.depth).toBeGreaterThan(2);
+    expect(pressed.depth).toBeGreaterThan(other.depth);
+
+    // …they follow the pointer as one fan…
+    animator.moveDragFan(members, { x: 700, y: 420 });
+    expect(other).toMatchObject({ x: 700 - RISING_DRAG_FAN_GAP, y: 420 });
+    expect(pressed).toMatchObject({ x: 700, y: 420 });
+
+    // …and release returns each card to its own resting hand position.
+    animator.endDragFan(members);
+    expect(other).toMatchObject({ x: 400, y: 620, depth: 1 });
+    expect(pressed).toMatchObject({ x: 500, y: 620, depth: 2 });
+  });
+
+  it('carries and returns a fan under reduced motion exactly as it does otherwise', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const card = makeHelperSprite(100, 620);
+    const members = [
+      { target: card as never, from: { x: 100, y: 620 }, offset: { x: RISING_DRAG_FAN_GAP, y: 0 }, depth: 0 },
+    ];
+
+    animator.beginDragFan(members, { x: 300, y: 400 });
+    expect(card).toMatchObject({ x: 300 + RISING_DRAG_FAN_GAP, y: 400 });
+    animator.moveDragFan(members, { x: 320, y: 410 });
+    expect(card).toMatchObject({ x: 320 + RISING_DRAG_FAN_GAP, y: 410 });
+    animator.endDragFan(members);
+    expect(card).toMatchObject({ x: 100, y: 620 });
+    // Position-only presentation: no tweens are scheduled for the fan.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
   });
 });

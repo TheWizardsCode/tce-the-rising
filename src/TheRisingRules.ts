@@ -54,6 +54,7 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
   ROSTER,
+  deathYear,
   type Adversary,
   type AdversaryDeck,
   type Roster,
@@ -73,6 +74,7 @@ import {
   type BoardSlot,
   type FaceOffDirection,
   type RisingState,
+  type SlotPlacement,
   type SpiritPlacement,
 } from './TheRisingState';
 import {
@@ -355,7 +357,53 @@ export interface PlayResult {
 }
 
 /**
- * Validate and commit a play of one hand card to a slot.
+ * Order a **play**'s cards into the deterministic stack shape (Appendix
+ * Q7 = C): **strength descending**, ties broken by **death year** with the
+ * later-dying card on top, then by card id.
+ *
+ * The array is the order the cards are laid (bottom → top): the `place-spirit`
+ * transition appends a play in this order, so the resulting stack is exactly
+ * this list. Equal-strength cards are laid earlier-dying first, which leaves
+ * the later-dying card on top; card id breaks any remaining tie. Unknown ids
+ * (a synthetic card outside the supplied roster) sort after known cards, by
+ * id, so the order stays total and deterministic.
+ *
+ * This is the player-side counterpart of `orderAdversaryPlay`: the selection
+ * UI, the drag fan and the landed stack all read the same order, so a batch
+ * lands (and a one-step undo replays) identically no matter which card the
+ * player pressed or in which order the cards were selected.
+ */
+export function orderSpiritPlay(
+  cardIds: readonly string[],
+  roster: Roster = ROSTER,
+): readonly string[] {
+  const byId = new Map(roster.spirits.map((card) => [card.id, card] as const));
+  return [...cardIds].sort((leftId, rightId) => {
+    const left = byId.get(leftId);
+    const right = byId.get(rightId);
+    if (left && !right) {
+      return -1;
+    }
+    if (!left && right) {
+      return 1;
+    }
+    if (left && right) {
+      if (left.strength !== right.strength) {
+        return right.strength - left.strength;
+      }
+      const leftDeath = deathYear(left);
+      const rightDeath = deathYear(right);
+      if (leftDeath !== rightDeath) {
+        // Earlier-dying first, so the later-dying card ends **on top**.
+        return leftDeath - rightDeath;
+      }
+    }
+    return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
+  });
+}
+
+/**
+ * Validate and commit a **play** of one or more hand cards to a slot.
  *
  * Ordered placement (RISE-0MVLFNI8I004PK1B; shared-timeline scope
  * RISE-0MVNZXRMZ001EZTC; stacking RISE-0MVSRUDCV0061WH0): the play must keep
@@ -363,46 +411,65 @@ export interface PlayResult {
  * non-decreasing representative-death-year order left → right (via
  * {@link canPlaceFromHand}) and may extend the player's own stack in the
  * target slot; an illegal play is rejected and the state is returned
- * untouched. The single-card event it emits is normalised to a one-element
- * play by the state machine, so this wrapper shares the one apply path with a
- * multi-card play. The placement awards Insight
- * ({@link scorePlacement}) and, when an adversary card occupies the slot,
- * resolves the face-off: the loser is removed from its side's timeline and
- * the winner's side scores the loser's strength in victory points. A legal
- * play leaves the state in the `resolved` phase.
+ * untouched. A bare spirit/id is the same thing as a one-element play, so
+ * single-card callers need no branch.
+ *
+ * The play is laid in the deterministic {@link orderSpiritPlay} order
+ * (strength descending, death year, then id), so the stack shape — and the
+ * one-step undo that replays it — is reproducible. The state machine applies
+ * the whole play in **one** `place-spirit` transition (the turn's single
+ * action), and, when an adversary card occupies the slot, the face-off
+ * resolves outside this helper through the `resolve-slot` cadence. A legal
+ * play leaves the state in the `place` phase.
  */
 export function applyPlay(
   state: RisingState,
-  spiritOrId: Spirit | string,
+  spiritOrIds: readonly (Spirit | string)[] | Spirit | string,
   slotIndex: number,
   roster: Roster = ROSTER,
   _deck: AdversaryDeck = ADVERSARIES,
 ): PlayResult {
-  const legality = canPlaceFromHand(state, spiritOrId, slotIndex, roster);
+  const legality = canPlaceFromHand(state, spiritOrIds, slotIndex, roster);
   if (!legality.legal) {
     return { state, result: legality, placementBonus: null, placement: null, faceOff: null, score: null };
   }
-  const spirit =
-    typeof spiritOrId === 'string'
-      ? roster.spirits.find((candidate) => candidate.id === spiritOrId)
-      : spiritOrId;
-  if (!spirit) {
-    return {
-      state,
-      result: illegalAction(`Unknown spirit "${String(spiritOrId)}".`),
-      placementBonus: null,
-      placement: null,
-      faceOff: null,
-      score: null,
-    };
+  const play = Array.isArray(spiritOrIds) ? spiritOrIds : [spiritOrIds];
+  const spirits: Spirit[] = [];
+  for (const entry of play) {
+    const spirit =
+      typeof entry === 'string'
+        ? roster.spirits.find((candidate) => candidate.id === entry)
+        : entry;
+    if (!spirit) {
+      return {
+        state,
+        result: illegalAction(`Unknown spirit "${String(entry)}".`),
+        placementBonus: null,
+        placement: null,
+        faceOff: null,
+        score: null,
+      };
+    }
+    spirits.push(spirit);
   }
 
-  const placement: SpiritPlacement = {
-    spiritId: spirit.id,
-    eraId: spirit.eraId,
-    year: spirit.dateRange.from,
-  };
-  const placed = transition(state, { type: 'place-spirit', slotIndex, placement });
+  const byId = new Map(spirits.map((spirit) => [spirit.id, spirit] as const));
+  const orderedIds = orderSpiritPlay(
+    spirits.map((spirit) => spirit.id),
+    roster,
+  );
+  const placements = orderedIds.map((spiritId): SlotPlacement<SpiritPlacement> => {
+    const spirit = byId.get(spiritId)!;
+    return {
+      slotIndex,
+      placement: {
+        spiritId,
+        eraId: spirit.eraId,
+        year: spirit.dateRange.from,
+      },
+    };
+  });
+  const placed = transition(state, { type: 'place-spirit', placements });
   if (!placed.result.legal) {
     return { state, result: placed.result, placementBonus: null, placement: null, faceOff: null, score: null };
   }
@@ -418,7 +485,8 @@ export function applyPlay(
     // The canonical placement bonus is retired; the confirmed +1 chronological
     // bonus is board-level (RISE-0MV75X0CS0059QL1).
     placementBonus: 0,
-    placement,
+    // The play's **top** card — the last member of the laid stack.
+    placement: placements[placements.length - 1]?.placement ?? null,
     faceOff: null,
     score,
   };

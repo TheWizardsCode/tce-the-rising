@@ -432,6 +432,8 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     adversaryVpText: { x: 0, y: 0, text: '' },
     setBoardSlotHighlights: vi.fn(),
     clearBoardSlotHighlights: vi.fn(),
+    setHandSelection: vi.fn(),
+    clearHandSelection: vi.fn(),
   };
   const animator = {
     reducedMotion,

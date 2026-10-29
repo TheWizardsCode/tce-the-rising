@@ -7,6 +7,12 @@
  * discard is a {@link DiscardSpiritCommand}. Both swap the whole state, so one
  * undo reverses the action — and every cascade fold it caused — exactly.
  *
+ * A **play** may lay several hand cards together into one slot as the turn's
+ * single action (RISE-0MVOHRK1Z008MEN2): {@link PlaceSpiritCommand} therefore
+ * carries every card of the play, so a multi-card play is still one undo step
+ * and replays every card's flight on redo. A one-card play is the one-element
+ * case, which keeps the single-card path unchanged.
+ *
  * This module is deliberately renderer-free: it depends only on the `Command`
  * contract and a minimal {@link RisingCommandHost}, so it can be unit-tested in
  * Node without a Phaser scene.
@@ -24,13 +30,26 @@ export interface RisingCommandHost {
   animatePlacement(spiritId: string, source: { x: number; y: number } | undefined): void;
 }
 
+/** One card of a play and the hand position it flew from. */
+export interface PlayPlacementFlight {
+  /** The card's stable id. */
+  readonly spiritId: string;
+  /**
+   * The card's resting hand position, captured before the play, so undo/redo
+   * replays the flight from the same spot. Absent when the cascade owns the
+   * motion (the placed card may itself be removed or shifted).
+   */
+  readonly source?: { x: number; y: number } | undefined;
+}
+
 /**
  * A reversible placement command (the placement half of a turn).
  *
- * Swaps the whole {@link RisingState} before/after the placement (hand →
- * timeline + Insight). `execute()` also replays the place animation from the
- * captured source position, so both the original placement and a redo animate
- * identically.
+ * Swaps the whole {@link RisingState} before/after the play (hand → board
+ * slot(s)) and replays the place animation from each captured source position,
+ * so both the original placement and a redo animate identically. The play is
+ * **one** command however many cards it lays: one undo restores the previous
+ * stack and the whole hand, including every card of a batch.
  */
 export class PlaceSpiritCommand implements Command {
   readonly description: string;
@@ -39,15 +58,17 @@ export class PlaceSpiritCommand implements Command {
     private readonly host: RisingCommandHost,
     private readonly before: RisingState,
     private readonly after: RisingState,
-    private readonly spiritId: string,
-    private readonly source: { x: number; y: number } | undefined,
+    private readonly placements: readonly PlayPlacementFlight[],
   ) {
-    this.description = `Place ${spiritId} on the board`;
+    const ids = placements.map((placement) => placement.spiritId);
+    this.description = `Place ${ids.join(' + ')} on the board`;
   }
 
   execute(): void {
     this.host.applyState(this.after);
-    this.host.animatePlacement(this.spiritId, this.source);
+    for (const placement of this.placements) {
+      this.host.animatePlacement(placement.spiritId, placement.source);
+    }
   }
 
   undo(): void {
