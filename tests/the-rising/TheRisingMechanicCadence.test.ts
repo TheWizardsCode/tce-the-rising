@@ -14,8 +14,8 @@
  * - **AC2** — the like-for-like cadence figures a pacing comparison needs
  *   (turns to end, immediate face-offs / timeline shifts, chronological-bonus
  *   frequency, end-reason split, VP spread), so
- *   `scripts/rising-cadence-report.ts --mechanic …` and this suite cannot
- *   drift apart.
+ *   the generated `scripts/rising-cadence-report.ts` report and this suite
+ *   cannot drift apart.
  *
  * The suite comments record the measured figures (deterministic for the
  * committed seeds); the generated reports land in `docs/balance/`.
@@ -175,7 +175,7 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
   }, 240_000);
 
   it('is deterministic under progressiveFaceOff: the same seed yields the same match', () => {
-    // latestDeath determinism is already pinned by the legacy sweep suite; the
+    // Clock-era determinism is pinned by the historical sweep suite; the
     // conveyor mechanic needs the same guarantee so the committed evidence
     // files reproduce byte-for-byte.
     for (const seed of SWEEP_SEEDS.slice(0, 20)) {

@@ -1,18 +1,16 @@
 /**
- * Help copy for all three play progression mechanics (RISE-0MVM8CU5F00909WK,
+ * Help copy for the shipped play progression mechanics (RISE-0MVM8CU5F00909WK,
  * RISE-0MVPXOG5S007Y1SS).
  *
- * The epic ships three build-time mechanics (`latestDeath`,
- * `progressiveFaceOff` and `instantFaceOff`), so the in-game help must describe
- * all three and name the one the build actually plays. These tests pin that
- * contract:
+ * The game ships two build-time mechanics (`progressiveFaceOff` and
+ * `instantFaceOff`), so the in-game help must describe both and name the one
+ * the build actually plays. These tests pin that contract:
  *
- * - all three mechanics are documented, with the rules that belong to each,
+ * - both surviving mechanics are documented, with the rules that belong to
+ *   each, and no retired mechanic's copy survives,
  * - the active mechanic is interpolated from the live flag (never hard-coded),
  * - the figures quoted in the copy come from the live rules constants, so the
  *   help cannot drift from the implementation,
- * - the legacy `latestDeath` copy is still accurate (it is not deleted, and it
- *   is explicitly qualified rather than presented as the only rule set),
  * - `instantFaceOff` documents its disposal (loser to discard, winner to the
  *   bottom of its owner's deck), its presentation on the existing surfaces and
  *   the reuse of the `progressiveFaceOff` end condition.
@@ -58,7 +56,7 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
 
   it('describes both surviving mechanics by name', () => {
     const text = allHelpText();
-    expect(text).not.toContain('latestDeath');
+    expect(text).toMatch(/Two progression mechanics exist/);
     expect(text).toContain('progressiveFaceOff');
     expect(text).toContain('instantFaceOff');
   });
@@ -151,8 +149,7 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
   it('authors the mechanic names and figures behind placeholders in the JSON copy', () => {
     const raw = JSON.stringify(helpContentJson);
     // The active mechanic is a placeholder, never a literal in the JSON.
-    expect(raw).not.toContain('This build plays latestDeath.');
-    expect(raw).not.toContain('This build plays progressiveFaceOff.');
+    expect(raw).not.toMatch(/This build plays [A-Za-z]+\./);
     expect(raw).toContain('{{progressionMechanic}}');
     expect(raw).toContain('{{handCap}}');
     expect(raw).toContain('{{faceOffVpPerStrength}}');

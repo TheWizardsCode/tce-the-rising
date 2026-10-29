@@ -45,12 +45,12 @@ import {
 } from './risingMatchHarness';
 
 /**
- * The legacy mechanic, pinned explicitly.
+ * The shipped default mechanic, pinned explicitly.
  *
  * The harness's default is the build-resolved mechanic (which is
- * `progressiveFaceOff` unless a build sets the flag), so every cadence test
- * that asserts the clock-driven `latestDeath` figures opts in here. The
- * per-mechanic comparison lives in `TheRisingMechanicCadence.test.ts`.
+ * `progressiveFaceOff` unless a build sets the flag), so the cadence tests pin
+ * it here to stay independent of the environment. The per-mechanic comparison
+ * lives in `TheRisingMechanicCadence.test.ts`.
  */
 const SWEEP_OPTIONS = { mechanic: 'progressiveFaceOff' } as const;
 
@@ -323,11 +323,10 @@ describe('The Rising — every swept placement obeys the split gate (RISE-0MVO0U
  *   strength, ties are player wins with no VP, and the helpers that
  *   supported a champion are never removed by that battle.
  *
- * The transcript's `latestDeath` `face-off` event shape predates the support
- * slices and carries no support read-out (slice 3 added it to
- * `immediate-face-off` additively, and only the shipped mechanic's events
- * exercise it); the harness's per-slot record is the latestDeath read-out
- * this suite asserts.
+ * The transcript's legacy `face-off` event shape predates the support slices
+ * and carries no support read-out (slice 3 added it to `immediate-face-off`
+ * additively, and only the shipped mechanic's events exercise it); the
+ * harness's per-slot record is the read-out this suite asserts.
  */
 describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', () => {
   /** Assert the AC1 total agreement for one recorded battle. */

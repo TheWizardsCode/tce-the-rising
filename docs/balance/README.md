@@ -6,27 +6,34 @@ harness (`tests/the-rising/risingMatchHarness.ts`) via
 `scripts/rising-cadence-report.ts`. No document here changes a rule — a retune
 decision is a separate, linked work item.
 
-Reproduce any sweep:
+Reproduce a sweep on the current tree. The report always measures the
+**build-resolved** mechanic and names it in its metadata — the per-run
+`--mechanic` flag was removed with the retired clock mechanic, so passing it is
+a usage error:
 
 ```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath --write docs/balance/rising-sweep-1000
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --write docs/balance/rising-sweep-250
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath --json
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+  --write docs/balance/rising-sweep-250-instantFaceOff
 ```
 
-Each sweep is one progression mechanic. Pass `--mechanic` to pin it
-(otherwise the build-resolved mechanic is measured):
-
-```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --write docs/balance/rising-sweep-250-latestDeath
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiveFaceOff --write docs/balance/rising-sweep-250-progressiveFaceOff
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic instantFaceOff --write docs/balance/rising-sweep-250-instantFaceOff
-```
-
-Add `--compare` to sweep all three mechanics on the same batch and record the
+Add `--compare` to sweep every shipped mechanic on the same batch and record the
 like-for-like per-mechanic comparison table in one report.
 
-## Clock cadence and the confirmed loop
+The `rising-sweep-250-clock/`, `rising-sweep-250-clock-support/`,
+`rising-sweep-250/` and `rising-sweep-1000/` directories are **historical —
+recorded under the removed mechanic; retained as removal evidence**. They are
+deliberately never regenerated: their figures are the record of the dead-end
+measurements that motivated the removal, not a description of the game that
+ships.
+
+## Clock cadence and the confirmed loop (historical)
+
+The death-date clock and its confirmed loop were removed by
+RISE-0MVRZKAKN002SFWM. Everything in this section is **historical — recorded
+under the removed mechanic; retained as removal evidence**; no build can play it
+any more.
 
 - [`confirmed-clock-cadence-decision.md`](./confirmed-clock-cadence-decision.md) —
   the accepted decision: per-board clock step cap + `1916` clamp, with the
@@ -53,14 +60,15 @@ like-for-like per-mechanic comparison table in one report.
 
 ## Raw sweep reports
 
-- [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — the
-  retained 250-seed committed sweep (the batch the unit suite runs), re-baselined
-  on the post-shared-timeline tree by RISE-0MVPXMKZI001I8E8; the suite's pinned
-  cadence targets are anchored to this batch.
-- [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) — the
-  1,000-seed sweep required by the dead-end elimination acceptance criteria,
-  regenerated on the post-shared-timeline re-baseline tree as the accepted
-  reference.
+- [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — **historical
+  — recorded under the removed mechanic; retained as removal evidence.** The
+  retained 250-seed committed clock-era sweep (the batch the unit suite runs),
+  re-baselined on the post-shared-timeline tree by RISE-0MVPXMKZI001I8E8.
+- [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) — **historical
+  — recorded under the removed mechanic; retained as removal evidence.** The
+  1,000-seed clock-era sweep required by the dead-end elimination acceptance
+  criteria, regenerated on the post-shared-timeline re-baseline tree as the
+  accepted reference.
 - [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md)
   — the shared-timeline rule's 1,000-seed cadence drift (RISE-0MVO0UT10002J78S):
   the committed-baseline comparison, the like-for-like attribution against the
@@ -73,26 +81,27 @@ JSON twin (`confirmed-clock-cadence.md` / `.json`).
 
 ## Per-mechanic comparison
 
-- [`rising-sweep-250-latestDeath/`](./rising-sweep-250-latestDeath/confirmed-clock-cadence.md)
-  and
-  [`rising-sweep-250-progressiveFaceOff/`](./rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.md)
-  — the end-to-end verification sweep (RISE-0MVM8CV06006B3AW): the same
-  committed 250-seed batch played under each progression mechanic, with every
-  match reaching a terminal end and no deadlock, illegal transition or masked
-  stall. Under `progressiveFaceOff` the clock-cadence fields are inert by design
-  (the death clock is bypassed), so its cadence is read from turns to end, the
-  `last-slot` end-reason split, immediate face-offs and timeline shifts.
+- [`rising-sweep-250-clock/`](./rising-sweep-250-clock/confirmed-clock-cadence.md)
+  — **historical — recorded under the removed mechanic; retained as removal
+  evidence** (formerly `rising-sweep-250-latestDeath/`; history preserved by
+  `git mv`). The 250-seed batch played under the removed clock mechanic.
+- [`rising-sweep-250-progressiveFaceOff/`](./rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.md)
+  — the shipped default, measured on the same committed 250-seed batch
+  (RISE-0MVM8CV06006B3AW), with every match reaching a terminal end and no
+  deadlock, illegal transition or masked stall. Under `progressiveFaceOff` the
+  clock-cadence fields are inert by design, so its cadence is read from turns to
+  end, the `last-slot` end-reason split, immediate face-offs and timeline shifts.
 
   **These two reports are the pre-support baseline** (generated before the
   supporting-actors slices landed). The support trees' like-for-like
   re-measurements are the `-support` directories below.
 
-  The `latestDeath` figures here reproduce the post-coexistence baseline recorded
-  by the unit suite; the delta against the older `confirmed-clock-cadence.json`
+  The clock-era figures here reproduce the post-coexistence baseline recorded by
+  the unit suite; the delta against the older `confirmed-clock-cadence.json`
   headline is the ordered-placement / symmetric-coexistence drift tracked in
   RISE-0MVMX5GFK000AFFQ, not a regression from the new mechanic.
 
-The third build-time mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
+The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
 the immediate cadence and the `progressiveFaceOff` end condition, so its cadence
 is read the same way — turns to end, the `last-slot` end-reason split, immediate
 face-offs, timeline shifts and the +1 chronological-bonus frequency — with its
@@ -105,14 +114,16 @@ separately, alongside the adversary's deliberate sacrifices.
 - [`rising-sweep-250-instantFaceOff/`](./rising-sweep-250-instantFaceOff/confirmed-clock-cadence.md)
   — the validation sweep: the same committed 250-seed batch under
   `instantFaceOff`, every match terminating by the `last-slot` rule with no
-  deadlock, illegal transition or masked stall, and the same table measuring all
-  **three** mechanics in one run (`--compare`) for the like-for-like pacing
-  decision.
+  deadlock, illegal transition or masked stall, and the same table measuring
+  every mechanic available at the time in one run (`--compare`) for the
+  like-for-like pacing decision.
 
-Reproduce it with:
+Reproduce it with (the build variable selects the mechanic; there is no
+`--mechanic` flag):
 
 ```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic instantFaceOff \
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
   --compare --write docs/balance/rising-sweep-250-instantFaceOff
 ```
 
@@ -120,6 +131,11 @@ The report names its base commit as `daab826-dirty`: it was generated on the
 validation-sweep tree with that slice's test, script and documentation changes
 in progress. Those changes touch no rule, so the figures are exactly what the
 committed tree plays.
+
+> **Historical column.** The `latestDeath` column below is historical — recorded
+> under the removed mechanic; retained as removal evidence — and is shown only
+> for the like-for-like pacing comparison. No build can play it any more
+> (removed by RISE-0MVRZKAKN002SFWM).
 
 | Metric (same 250 seeds) | `latestDeath` | `progressiveFaceOff` | `instantFaceOff` |
 | --- | --- | --- | --- |
@@ -135,11 +151,11 @@ committed tree plays.
 | Winners replayed from the deck bottom | 0 | 0 | 0 |
 | Deliberate adversary sacrifices | 0 | 0 | 1127 |
 
-**Observed pacing.** The disposal version sits between the two shipped
-mechanics: it lasts ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
+**Observed pacing.** Of the shipped mechanics the disposal version is the
+longer one: it lasts ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
 turns) because every resolved slot empties and must be refought, which also
 raises its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
-timeline shifts per match). Its end mix is the most uniform of the three — every
+timeline shifts per match). Its end mix is the most uniform of the two — every
 match ends on the `last-slot` condition — and the +1 chronological bonus stays
 reachable (41.1% of face-offs) despite the sparser board, so the parent epic's
 "unreachable bonus" risk did not materialise.
@@ -155,9 +171,9 @@ reachable (41.1% of face-offs) despite the sparser board, so the parent epic's
    and is replayed), and it is not a stall — but if the recycling is meant to be
    a *felt* mechanic, its draw-last position makes it near-unobservable.
 2. **The disposal favours the player.** The player win rate (68.4%, ties counted
-   as wins) matches `latestDeath` and is materially above `progressiveFaceOff`
-   (50.0%), and the victory-point totals (12.31 / 8.48) are the widest of the
-   three mechanics. Whether that is acceptable pacing, or wants a tuning
+   as wins) matches the historical clock-era figure and is materially above
+   `progressiveFaceOff` (50.0%), and the victory-point totals (12.31 / 8.48) are
+   the widest of the shipped mechanics. Whether that is acceptable pacing, or wants a tuning
    follow-up, is a producer decision.
 
 The adversary's strategic sacrifice is **exercised**, not dormant: 1,127
@@ -179,7 +195,9 @@ placement choices, so cadence moves on the support tree.
 The post-support re-measurement (RISE-0MVPWP59I0039SCW) replays the **same**
 250-seed committed batch through the same report script:
 
-- [`rising-sweep-250-latestDeath-support/`](./rising-sweep-250-latestDeath-support/confirmed-clock-cadence.md)
+- [`rising-sweep-250-clock-support/`](./rising-sweep-250-clock-support/confirmed-clock-cadence.md)
+  — **historical — recorded under the removed mechanic; retained as removal
+  evidence** (formerly `rising-sweep-250-latestDeath-support/`)
 - [`rising-sweep-250-progressiveFaceOff-support/`](./rising-sweep-250-progressiveFaceOff-support/confirmed-clock-cadence.md)
 
 The reports name their base commit as `54c1625-dirty` because they were
@@ -188,6 +206,10 @@ changes in progress; those changes touch no rule, so the figures are exactly
 what the committed support tree plays.
 
 ### Observed swing (250-seed batch, pre-support → post-support)
+
+> The clock-mechanic columns are **historical — recorded under the removed
+> mechanic; retained as removal evidence**; the `progressiveFaceOff` columns are
+> the shipped default.
 
 | Metric | `latestDeath` pre | `latestDeath` post | `progressiveFaceOff` pre | `progressiveFaceOff` post |
 | --- | --- | --- | --- | --- |
@@ -203,10 +225,10 @@ what the committed support tree plays.
 | Average player turns per match | 172.84 | 147.10 | 26.05 | 35.86 |
 
 **Verdict — material.** Support raises the recorded score spread substantially
-(average victory points roughly triple under `latestDeath` and rise ~70% under
-`progressiveFaceOff`) and shifts the match mix: `latestDeath` matches now last
-more boards and end at the 1916 cap far more often, while ties collapse
-(`latestDeath` 117 → 27) and the player's win rate falls 0.83 → 0.68 as the
+(average victory points roughly triple under the historical clock-era mechanic
+and rise ~70% under `progressiveFaceOff`) and shifts the match mix: the
+clock-era matches now last more boards and end at the 1916 cap far more often,
+while ties collapse (117 → 27) and the player's win rate falls 0.83 → 0.68 as the
 adversary's supported totals hold more slots. `progressiveFaceOff` resolves
 more contests per match (immediate face-offs 5.35 → 8.24) and splits the wins
 almost evenly (0.50). This is the expected consequence of a bonus that can add

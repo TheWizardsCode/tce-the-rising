@@ -34,9 +34,10 @@ the accepted behaviour is that item's AC target from here on.
   renderer-free full-match harness.
 - Report: `scripts/rising-cadence-report.ts`, which emits the cadence statistics.
 - Samples: **1,000 seeds** (`rising-sweep-0` … `rising-sweep-999`); deck: the shipped
-  66-spirit roster (`src/data/adversaries.json`); mechanic pinned to **`latestDeath`** (the
-  confirmed death-date clock loop — the build default is now `progressiveFaceOff`, whose
-  clock fields are inert, so `latestDeath` is the like-for-like mechanic).
+  66-spirit roster (`src/data/adversaries.json`); mechanic: the **removed death-date
+  clock loop** — historical, recorded under the removed mechanic and retained as removal
+  evidence (RISE-0MVRZKAKN002SFWM). The current script measures the build-resolved
+  mechanic, so these figures cannot be regenerated on today's tree.
 - Post-change tree: `b129298` (acceptance-time measurement); re-baseline tree: `f758c5e`
   (RISE-0MVPXMKZI001I8E8 — the tree the committed artefacts are regenerated on); committed
   baseline tree: `ff55ab4`; like-for-like pre-change tree: `cf3a228` (per-side ordering
@@ -45,14 +46,15 @@ the accepted behaviour is that item's AC target from here on.
 
   ```bash
   # Re-baseline tree (shared-timeline rule; refreshes the accepted artefacts):
-  npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath \
+  # historical — run on a tree that still carried the removed clock mechanic.
+  npx vite-node scripts/rising-cadence-report.ts --seeds 1000 \
     --write docs/balance/rising-sweep-1000
 
   # Like-for-like pre-change tree (the parent epic's base commit):
   git worktree add --detach /tmp/rise-prechange cf3a228
   cd /tmp/rise-prechange && ln -s <repo>/node_modules node_modules \
     && git submodule update --init core
-  npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --mechanic latestDeath
+  npx vite-node scripts/rising-cadence-report.ts --seeds 1000
   ```
 
 - Raw data: [`rising-sweep-1000/confirmed-clock-cadence.md`](./rising-sweep-1000/confirmed-clock-cadence.md)

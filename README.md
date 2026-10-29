@@ -18,15 +18,14 @@ order** — the card's death year keeps the **whole shared timeline**, player
 while a slot the **other side already holds** is a **face-off**, legal whenever
 the two figures' adult lifetimes overlap, even when that leaves the combined row
 out of date order. The **discard** action is the escape hatch when no card in
-hand can be legally placed. A round ends as soon as one
-side fills all five of its timeline slots — the other side takes one final
-**placement-only grace turn** (its single action is a legal placement or a
-discard), then every slot resolves: contested
-slots in a **face-off**, a slot holding a single card as an automatic win for
-its side. The **Rising clock** advances towards the latest winning card's death
-date — never backwards, by **at most 300 years per board**, and **clamped at
-1916**; the side with the most **victory points** when the clock reaches 1916
-(or a deck runs out) wins.
+hand can be legally placed. A contested slot resolves **the moment it is
+formed**, inside the same action: the higher total strength wins (a tie is a
+player win), the loser's card leaves the board and the winner's side scores the
+loser's strength in **victory points**; when **slot 0** resolves the winner
+scores both cards, both leave the board and every remaining card shifts one
+slot towards the present, cascading until slot 0 is uncontested or empty. The
+side with the most **victory points** wins when one side **occupies the last
+slot** while the opponent is at its hand cap with no legal placement.
 
 ## The game
 
@@ -66,7 +65,7 @@ passes over a winning placement, draws only while no placement can win and a
 draw is legal, and **discards** its lowest-strength hand card only when no hand
 card has a legal placement and no draw is legal), and inside that rule
 it reads the five slots as a timeline running
-from the current Rising Clock year to 1916: a card whose death year falls in a
+towards 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
 (so its +1 chronological bonus is not thrown away), and it treats blocking as a
 weighted objective — a winning card whose death date would sweep your placed
@@ -76,15 +75,17 @@ constants that balance tooling can override without touching policy code.
 
 ### Core loop
 
-The ordered steps below are the **`latestDeath`** cadence. Three progression
-mechanics ship in the same game and the **build** selects one of them —
-`latestDeath`, `progressiveFaceOff` (the **default**) and `instantFaceOff` — with
-the `VITE_RISING_PROGRESSION_MECHANIC` build variable, so two players of the
-same build always play the same loop and there is no in-game switch and no saved
+The ordered steps below are the **shipped loop**. Two progression mechanics ship
+in the same game and the **build** selects one of them —
+`progressiveFaceOff` (the **default**) and `instantFaceOff` — with the
+`VITE_RISING_PROGRESSION_MECHANIC` build variable, so two players of the same
+build always play the same loop and there is no in-game switch and no saved
 preference (see
-[Build-time gameplay configuration](#build-time-gameplay-configuration)). The two
-immediate mechanics replace steps 5–7, and the
-[Progression mechanics](#progression-mechanics) section below states their rules.
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). Both
+are **immediate**: a contested slot resolves as it is formed, so there is no
+grace turn and no end-of-board resolution. The
+[Progression mechanics](#progression-mechanics) section below states each
+mechanic's rules.
 
 Each turn is a single decision — **draw**, **play** or **discard**:
 
@@ -116,6 +117,16 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    Existing cards are never re-sorted.
    Clicking the selected card again **deselects** it (a legal no-op) and returns
    you to the draw action, so you can change your mind mid-turn.
+
+   **Guidance, for click and drag alike.** While a card is selected for a click
+   or held for a drag, every slot that accepts it is highlighted and every slot
+   that does not stays dark; the two input paths share one legality source
+   (`getValidDropSlots` → `applyPlay`), so they can never disagree. A card that
+   **no** slot can take — common under ordered placement — is explained as soon
+   as it is picked up, so an empty highlight set is never mistaken for a broken
+   control. Releasing a dragged card back over your hand cards cancels the move
+   (the card returns, with no rejection feedback); releasing it anywhere else
+   that is not a slot or the discard pile explains where a card can go.
 3. **Discard** — select a hand card and click your **discard pile** (beside your
    deck), or drag the card onto it, to discard it. Discarding **consumes your
    turn**: the card moves face-up to your discard pile, where it stays — it is
@@ -127,46 +138,27 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    discards by its deterministic policy, obeying the same hand cap and the same
    contested-vs-empty placement gate; it discards only when no hand card has a
    legal placement and no draw is legal.
-5. **Side full** — a round ends as soon as **one side fills all five of its
-   timeline slots** while the other side still has a free slot. The opponent
-   takes one final **placement-only grace turn** — drawing is rejected during
-   it, and its single final action is a legal placement or a discard (a
-   grace discard ends the round exactly as a grace placement does) — and the
-   board then resolves even though that side is not full. When the same
-   placement fills both sides, the round resolves directly with no grace turn.
-6. **Board resolution** — each slot resolves: a **contested** slot's two cards
-   (only contemporaries may contest a slot — see
-   [Who may contest a slot](#who-may-contest-a-slot)) compare **total
-   strength** — base strength plus the **+1 chronological bonus** when a card
-   sits in date order beside its same-side neighbours, plus the **support
-   bonus** from adjacent same-side allies (see
-   [Supporting actors](#supporting-actors)) — the higher total wins
+5. **Immediate resolution** — a contested slot resolves **the moment it is
+   formed**, inside the same action and with no grace turn and no end-of-round
+   beat: the two cards compare **total strength** — base strength plus the
+   **+1 chronological bonus** when a card sits in date order beside its
+   same-side neighbours, plus the **support bonus** from adjacent same-side
+   allies (see [Supporting actors](#supporting-actors)) — the higher total wins
    (a tie is a player win), the winner's side **scores the loser's base
    strength** in victory points (the support bonus never scores VP), and the
-   losing card is removed; a slot holding a card on
-   **only one side** is an **automatic win** for that side, scoring the winning
-   card's **own strength** in victory points.
-7. **Clock and sweep** — the **Rising clock** advances towards the latest winning
-   card's death date (never backwards), by **at most 300 years per board**
-   (`CONFIRMED_CLOCK_MAX_STEP_YEARS`) and **clamped at 1916**
-   (`RISING_FINAL_YEAR`), so a stored clock is never recorded after the end of
-   the Rising. Every board card whose death date is before the clock is swept
-   away. The next board then begins with the remaining cards and the hands kept
-   as they are.
+   losing card leaves the board. When **slot 0** resolves the winner
+   additionally scores **its own card's** strength (victory points for both
+   cards), both slot-0 cards leave the board, and every remaining card **shifts
+   one slot towards the present** (slot *n* moves to slot *n*−1 and slot 4
+   empties); if that shift contests slot 0 again it resolves again,
+   **cascading** until slot 0 is uncontested or empty. A card that sits alone
+   in a slot scores nothing on its own: points come only from won face-offs.
 
 ### Progression mechanics
 
 The progression mechanic is chosen when the game is built, so it is identical
 for every player of a build. The rules layer stays pure and deterministic under
-all three, which is what makes seeded matches and balance sweeps reproducible.
-
-**`latestDeath`** — the death-date clock loop described in the
-[core loop](#core-loop): a round ends only when one side fills all five of its
-slots (the opponent then takes one placement-only grace turn), every contested
-slot resolves at the end of the round, the Rising clock then advances towards
-the latest winning card's death date by at most 300 years and never backwards,
-clamped at 1916, and every board card dated before the clock is swept away. The
-match ends when the clock reaches 1916 or a draw deck runs out.
+both, which is what makes seeded matches and balance sweeps reproducible.
 
 **`progressiveFaceOff`** (the default) — the immediate conveyor loop: there is
 **no grace turn, no end-of-board resolution and no clock**. A slot contested by a
@@ -177,8 +169,7 @@ resolves, the winner additionally scores **its own card's** strength (victory
 points for both cards), both slot-0 cards are removed, and every remaining card
 shifts one slot towards the present (slot *n* moves to slot *n*−1 and slot 4
 empties); if the shift contests slot 0 again it resolves again, cascading until
-slot 0 is uncontested or empty. The death-date clock is bypassed on this path,
-so the clock HUD does not drive victory.
+slot 0 is uncontested or empty.
 
 **`instantFaceOff`** — the immediate loop with disposal: a contested slot
 resolves on placement with exactly the same arithmetic as `progressiveFaceOff`
@@ -232,11 +223,11 @@ as a record and a record is never hedged as a guess. The card face renders
 marker the data carries is exactly what the player sees.
 
 **Void-slot legacy guard.** The placement gates make a non-contemporary
-contest unplayable in normal play, but board resolution still defends against a
-legacy save or a hand-built board that predates the rule: a contested pair that
-could not have coexisted resolves as **void** — no battle, no victory points to
-either side and neither card removed — and it feeds neither the winners nor the
-death-date clock. A board card without a birth year (a legacy or synthetic
+contest unplayable in normal play, but face-off resolution still defends
+against a legacy save or a hand-built board that predates the rule: a contested
+pair that could not have coexisted resolves as **void** — no battle, no victory
+points to either side and neither card removed. A board card without a birth
+year (a legacy or synthetic
 fixture) cannot be proven impossible, so it is treated as contestable.
 
 ### Supporting actors
@@ -266,24 +257,20 @@ weak allies and a single strong one lend the same support.
 
 ### Victory and defeat
 
-How the match ends depends on the progression mechanic the build plays (see
-[Progression mechanics](#progression-mechanics)):
+How a match ends is the same under both shipped mechanics —
+`progressiveFaceOff` and `instantFaceOff` (see
+[Progression mechanics](#progression-mechanics)): one side **occupies the last
+(rightmost) slot** while the opposing side's hand is at its **cap of five with
+no legal placement**. The deck need not be empty — that distinction is what
+makes the condition playable.
 
-- **`latestDeath`** — the session ends when the **Rising clock** reaches **1916**
-  after a board resolves, or sooner when either draw deck runs out (there is no
-  re-shuffle).
-- **`progressiveFaceOff`** and **`instantFaceOff`** — the clock is bypassed, so
-  the session ends when one side **occupies the last (rightmost) slot** while the
-  opposing side's hand is at its **cap of five with no legal placement**; the
-  deck need not be empty. A side that can neither draw nor play ends the match
-  the same way under `latestDeath`.
-
-Victory points come from **won slots**: a won face-off scores the loser's
-strength (1–3 — the support bonus never scores VP), and an unopposed card that
-auto-wins its slot scores its **own** strength (1–3). A tie in a slot awards
-nothing, and neither side scores merely for playing a card. The side with the most victory points wins; a **tie is a
-player win**, on every mechanic. Both totals render in the HUD, and the HUD also
-shows the current clock year. The confirmed match outcome is
+Victory points come from **won face-offs**: a won face-off scores the loser's
+**base** strength (1–3 — the support bonus never scores VP), and resolving
+slot 0 also scores the winner its **own** card's strength. Neither side scores
+merely for playing a card, and a card sitting alone in a slot scores nothing.
+The side with the most victory points wins; a **tie is a
+player win**, on both mechanics. Both totals render in the HUD. The confirmed
+match outcome is
 the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and
 Insight-target solitaire helpers, the Memory/Insight economy and the
 conversation mechanic have all been removed.
@@ -294,14 +281,13 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 
 ### End-of-match dialog
 
-When the match ends — the clock reaching 1916 after a board resolves under
-`latestDeath`, one side holding the last slot while the opponent is capped with
-no legal placement under `progressiveFaceOff`/`instantFaceOff`, or either
-draw deck running out (including the "the adversary could neither draw nor
-play" dead end) — the result is presented in a **dialog centred on the game
-viewport**. The dialog appears only after the final beat of the gated
-end-of-round sequence finishes, so the deciding face-offs and the VP flight
-stay readable first (see [Face-off resolution feedback](#face-off-resolution-feedback)).
+When the match ends — one side holding the last slot while the opponent is
+capped with no legal placement, or either draw deck running out (including the
+"the adversary could neither draw nor play" dead end) — the result is presented
+in a **dialog centred on the game
+viewport**. The dialog appears only after the deciding face-off beats finish, so
+the face-offs and the VP flight stay readable first (see
+[Face-off resolution feedback](#face-off-resolution-feedback)).
 
 It is built from the shared engine overlay (`createGameOverOverlay`) rather
 than a game-local layout: a full-viewport, input-blocking backdrop, a box
@@ -330,8 +316,8 @@ play is unaffected.
 ### Saving and resuming
 
 The game saves automatically after **every state-changing card action** —
-drawing, playing, discarding, an adversary play or discard, a grace placement
-or a board resolution (face-offs and auto-wins), and undo/redo — to a single
+drawing, playing, discarding, an adversary play or discard, a face-off
+resolution, and undo/redo — to a single
 local save slot. Saves
 are fire-and-forget: a storage failure never interrupts play, so closing the
 tab never loses your progress.
@@ -339,12 +325,12 @@ tab never loses your progress.
 When you next open the game and an **unfinished** session is stored, a
 **Resume Saved Game?** prompt offers two choices:
 
-- **Resume** restores the checkpointed session exactly — turn, phase, clock,
+- **Resume** restores the checkpointed session exactly — turn, phase,
   victory points, the remaining draw and adversary decks, both hands and the
   shared board.
 - **New Game** clears the checkpoint and starts a fresh session.
 
-A finished game (the clock reaching 1916) and choosing New Game both clear the
+A finished game (a decided match) and choosing New Game both clear the
 checkpoint, so a completed session is never offered for resume. Replay mode
 neither reads nor writes the player's checkpoint. Persistence reuses the shared
 `SaveLoadStore` / `CheckpointManager` over the single `turn-start` run slot.
@@ -496,10 +482,10 @@ mechanic.
 |------|---------|
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
-| `src/` | Game code: content, rules, economy, clock, adversary turn, scene, renderer, animator and turn controller. |
+| `src/` | Game code: content, rules, economy, adversary turn, scene, renderer, animator and turn controller. |
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and stuck-only discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands, both VP totals and the clock. |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
@@ -562,7 +548,12 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   click with a selected card, drag-and-drop onto a slot (via the drag-drop
   `onIllegal` hook and its per-zone `illegalReason` resolvers), a refused draw
   and a refused discard all reach the routine through
-  `TheRisingAnimator.rejectPlacement`, so no rejection path is silent.
+  `TheRisingAnimator.rejectPlacement`, so no rejection path is silent. A card
+  that no slot can take is explained at pickup through the same routine
+  (`rejectPlacement(null, reason)`: toast only, nothing to shake), and a drag
+  released away from every drop target is explained by the draggable's
+  `illegalReason` resolver unless the player put the card back over their own
+  hand cards, which is a cancel rather than a refusal.
 - **Every feedback branch.** The toast is rendered independently of the shake
   branch, so it appears for tintable sprites, for the container-safe
   position-shake used by the `Container` spirit cards, and under reduced motion
@@ -646,7 +637,7 @@ are reproducible:
 tf generate --recipe card-combo-hit --seed 45 \
   --output public/assets/audio/the-rising/slash-impact.wav
 
-# Face-off reveal/impact — played at the start of board resolution
+# Face-off reveal/impact — played at the start of a face-off resolution
 tf generate --recipe card-treasure-reveal --seed 42 \
   --output public/assets/audio/the-rising/face-off-reveal.wav
 
@@ -665,8 +656,8 @@ played only through `SoundManager`/`safePlaySound`.
 
 ### Face-off resolution feedback
 
-When the shared board resolves — whether both sides filled every slot or one
-side filled first (the fill-triggered end-of-round) — each contested slot is
+When the shared board resolves — a placement forms a contested slot and it
+resolves immediately — each contested slot is
 presented in slot order as a **slash → split/dissolve → indication reveal**
 beat. The total sequence length is unchanged: the whole gated sequence still
 lands on the same fixed total, `RISING_END_ROUND_TOTAL_MS`:
@@ -675,9 +666,7 @@ lands on the same fixed total, `RISING_END_ROUND_TOTAL_MS`:
   lunges at the losing card, a bright slash stroke crosses the loser (the
   `sfx-slash-impact` hit fires), and the winner withdraws to its rest
   position. The loser is **not** swept instantly — it survives the resolution
-  repaint so it can be cut in its own pair's beat. An unopposed slot that
-  auto-wins has no loser to strike, so it gets no beat and paints a compact
-  `AUTO WIN` badge with its `+N VP` award instead.
+  repaint so it can be cut in its own pair's beat.
 - **Split/dissolve** — once the slash lands, the losing card splits into two
   halves along the cut; they separate, both fade out and the loser is
   destroyed, so the hit visibly takes the card off the board.
@@ -698,13 +687,11 @@ lands on the same fixed total, `RISING_END_ROUND_TOTAL_MS`:
   `sfx-float-in-whoosh`). The copy is disposable: a winner **stays in play**,
   so its board card is never consumed by the flight and remains visible at
   its slot afterwards.
-- **Settle** — the landing tick (`sfx-land-tick`) plays, the clock/VP pops
-  report the award and the new clock, and the flight copies are gone. Only
-  the cards the resolution genuinely removed (contested losers, and
-  dead-before-the-clock cards under the death-date clock) have left the
-  board; every surviving card — each face-off winner and each unopposed
-  auto-win — is still on it. The death-date clock advance and the sweep of
-  dead-before-the-clock cards commit with the resolution itself.
+- **Settle** — the landing tick (`sfx-land-tick`) plays, the VP pops
+  report the award, and the flight copies are gone. Only
+  the cards the resolution genuinely removed (contested losers) have left the
+  board; every surviving card — each face-off winner and any card that sits
+  alone in a slot — is still on it.
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge,
 no slash stroke, no split travel and no dissolve tween: the winner does not
@@ -727,8 +714,8 @@ All content is commemorative and source-backed rather than partisan.
 Every significant action is emitted once, at the point the rules commit it,
 through the engine's typed `GameEventEmitter`. The vocabulary **mirrors the
 session transcript 1:1** (draw, legal and rejected placement with its reason,
-discard, adversary play, per-slot face-off with both totals, VP award, board
-sweep, clock advance, the `progressiveFaceOff` cascade steps, game end, and
+discard, adversary play, per-slot face-off with both totals, VP award, the
+`progressiveFaceOff` cascade steps, game end, and
 `undo` / `redo` reusing the engine's names), so the live feed and the durable
 record cannot drift: each action is recorded **and** emitted from one shared
 helper call (`TheRisingEventLog`), never from an animation callback.

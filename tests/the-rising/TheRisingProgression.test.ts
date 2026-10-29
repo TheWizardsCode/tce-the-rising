@@ -40,17 +40,17 @@ const validRawInputs: ReadonlyArray<ProgressionMechanic> = [
 const unparseableInputs: ReadonlyArray<unknown> = [
   '',
   '   ',
-  'LatestDeath',
-  'latest',
+  'LegacyMechanic',
+  'legacy',
   'progressive_face_off',
   null,
   42,
   true,
-  ['latestDeath'],
+  ['legacyMechanic'],
   { mechanic: 'instantFaceOff' },
   Symbol('progression'),
   () => 'instantFaceOff',
-  'latestDeath',
+  'legacyMechanic',
 ];
 
 describe('TheRisingProgression — exposed contract (AC1)', () => {
@@ -98,23 +98,27 @@ describe('parseProgressionMechanic — valid values', () => {
   });
 });
 
-describe('retired `latestDeath` value (AC7)', () => {
-  it('is no longer a union member or a value-list entry', () => {
-    expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain('latestDeath');
-    expect(isProgressionMechanic('latestDeath')).toBe(false);
-    expect(parseProgressionMechanic('latestDeath').source).toBe('invalid');
+describe('a retired mechanic value (AC7)', () => {
+  it('is not a union member or a value-list entry', () => {
+    // The retirement is pinned structurally: the union holds exactly the two
+    // shipped mechanics (the first test above), so any retired name is rejected
+    // by the type and by the runtime guard alike.
+    const retired = 'legacyMechanic';
+    expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain(retired);
+    expect(isProgressionMechanic(retired)).toBe(false);
+    expect(parseProgressionMechanic(retired).source).toBe('invalid');
   });
 
-  it('falls a build configured with latestDeath back to progressiveFaceOff with one diagnostic', async () => {
+  it('falls a build configured with a retired value back to progressiveFaceOff with one diagnostic', async () => {
     const mod = await freshModule();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'latestDeath');
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'legacyMechanic');
 
     expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
 
     const resolution = mod.getProgressionMechanicResolution();
     expect(resolution.source).toBe('invalid');
-    expect(resolution.diagnostic).toContain('latestDeath');
+    expect(resolution.diagnostic).toContain('legacyMechanic');
     expect(resolution.diagnostic).toContain('progressiveFaceOff');
     expect(warn).toHaveBeenCalledTimes(1);
   });
@@ -148,7 +152,7 @@ describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
     expect(resolution.raw).toBe('oldest-death');
     expect(resolution.diagnostic).toContain('progressiveFaceOff');
     expect(resolution.diagnostic).toContain('instantFaceOff');
-    expect(resolution.diagnostic).not.toContain('latestDeath');
+    expect(resolution.diagnostic).toContain(PROGRESSION_MECHANIC_ENV_VAR);
   });
 
   it('never throws on unparseable or non-string inputs and always reports the default', () => {
@@ -164,8 +168,8 @@ describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
   });
 
   it('is pure: repeated calls with the same input give the same result', () => {
-    const first = parseProgressionMechanic('LatestDeath');
-    const second = parseProgressionMechanic('LatestDeath');
+    const first = parseProgressionMechanic('LegacyMechanic');
+    const second = parseProgressionMechanic('LegacyMechanic');
 
     expect(second).toEqual(first);
   });
@@ -179,8 +183,8 @@ describe('isProgressionMechanic — type guard', () => {
 
   it('rejects anything else, including the default for blank input', () => {
     expect(isProgressionMechanic('')).toBe(false);
-    expect(isProgressionMechanic('latestDeath')).toBe(false);
-    expect(isProgressionMechanic('LatestDeath')).toBe(false);
+    expect(isProgressionMechanic('legacyMechanic')).toBe(false);
+    expect(isProgressionMechanic('LegacyMechanic')).toBe(false);
     expect(isProgressionMechanic(undefined)).toBe(false);
     expect(isProgressionMechanic(42)).toBe(false);
   });

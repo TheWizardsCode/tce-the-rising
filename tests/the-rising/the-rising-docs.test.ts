@@ -499,7 +499,7 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     expect(note).toMatch(/post-support/);
     expect(note).toMatch(/RISE-0MVPWP59I0039SCW/i);
     // The re-measurement reports are committed in the directory and linked.
-    expect(BALANCE_README).toMatch(/rising-sweep-250-latestDeath-support/);
+    expect(BALANCE_README).toMatch(/rising-sweep-250-clock-support/);
     expect(BALANCE_README).toMatch(/rising-sweep-250-progressiveFaceOff-support/);
     // The swing verdict and its follow-up tuning item are recorded.
     expect(BALANCE_README).toMatch(/material/);
@@ -569,14 +569,16 @@ describe('ordering rejection copy names the constraining card from either side',
 });
 
 /**
- * The README progression-mechanic copy (RISE-0MVLFZZDM006YXPI AC8).
+ * The README progression-mechanic copy (RISE-0MVLFZZDM006YXPI AC8,
+ * RISE-0MVRZKK34008WTXJ AC3).
  *
- * Three progression mechanics ship behind one build-time switch, and the
+ * Two progression mechanics ship behind one build-time switch, and the
  * switch's default is the immediate conveyor loop. The README is the maintained
  * rules reference outside the game, so its core-loop and victory/defeat
- * sections must describe the mechanic a build actually plays — not only the
- * incumbent `latestDeath` cadence — and must name every mechanic the flag
- * accepts, the default, and the end condition each mechanic uses.
+ * sections must describe the mechanic a build actually plays, must name every
+ * mechanic the flag accepts, the default, and the end condition each mechanic
+ * uses, and must not describe the retired clock/grace/end-of-board loop that no
+ * build can play.
  *
  * Drift is pinned against the shipped constants ({@link PROGRESSION_MECHANICS},
  * {@link DEFAULT_PROGRESSION_MECHANIC}, {@link PROGRESSION_MECHANIC_ENV_VAR}), so
@@ -595,9 +597,10 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     expect(coreLoop).toMatch(
       new RegExp(`${DEFAULT_PROGRESSION_MECHANIC.toLowerCase()}[^.]*default|default[^.]*${DEFAULT_PROGRESSION_MECHANIC.toLowerCase()}`),
     );
-    // The ordered steps that follow are the incumbent cadence, so the copy has
-    // to say so instead of presenting them as the only loop.
-    expect(coreLoop).toMatch(/latestdeath`? cadence|steps below[^.]*latestdeath/);
+    // The loop the steps describe is the shipped immediate loop; a retained
+    // legacy cadence would contradict the copy the game actually plays.
+    expect(coreLoop).toMatch(/both\s+are \*\*immediate\*\*/);
+    expect(coreLoop).not.toMatch(/placement-only grace turn/);
   });
 
   it('describes the immediate cadence of the conveyor mechanics', () => {
@@ -618,15 +621,14 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     expect(mechanics).toMatch(/bypass|no clock/);
   });
 
-  it('states each mechanic’s end condition in victory and defeat', () => {
+  it('names the end condition in victory and defeat', () => {
     const victory = section('Victory and defeat');
 
     for (const mechanic of PROGRESSION_MECHANICS) {
       expect(victory).toContain(mechanic.toLowerCase());
     }
-    // latestDeath keeps the clock end; the immediate mechanics end on the last
-    // slot while the opponent is capped and has no legal placement.
-    expect(victory).toMatch(/1916/);
+    // The immediate mechanics end on the last slot while the opponent is
+    // capped and has no legal placement.
     expect(victory).toMatch(/last \(rightmost\) slot|last slot/);
     expect(victory).toMatch(/cap/);
     expect(victory).toMatch(/no legal placement/);

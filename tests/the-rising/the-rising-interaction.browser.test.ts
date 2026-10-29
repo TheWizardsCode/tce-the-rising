@@ -74,12 +74,9 @@ import {
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 
-// This suite is the `latestDeath` regression gate: the shipped mechanic
-// defaults to `progressiveFaceOff`, so pin every scene/controller-driven test
-// here to the legacy cadence it was written against (RISE-0MVM8CS9S004ADDS).
-beforeEach(() => {
-  setProgressionMechanicOverride('latestDeath');
-});
+// The scene/controller tests in this file run the shipped default mechanic
+// (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS); the specs that need the other
+// shipped mechanic select it explicitly and this hook clears the override.
 afterEach(() => {
   resetProgressionMechanicOverride();
 });
@@ -1324,15 +1321,12 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
 // ── Conveyor shift and both-card VP feedback (progressiveFaceOff) ─────
 //
 // RISE-0MVM8CMMN004MDYR (parent AC8): browser-level proof of the shipped
-// conveyor mechanic in the **real** scene. The suite above is the
-// `latestDeath` regression gate and pins every scene-driven test to the legacy
-// cadence, so this block re-selects the default mechanic and drives a slot-0
-// face-off through the public interaction handlers: the cards slide one slot
-// left, slot 4 empties, the both-card award is presented distinctly from an
-// ordinary face-off, a multi-step cascade plays beat by beat, and the
-// transcript records one event per cascade step. The last test asserts the same
-// play is inert under `latestDeath`, so this spec coexists with the legacy
-// mechanic's suite.
+// conveyor mechanic in the **real** scene. This block selects the default
+// mechanic explicitly and drives a slot-0 face-off through the public
+// interaction handlers: the cards slide one slot left, slot 4 empties, the
+// both-card award is presented distinctly from an ordinary face-off, a
+// multi-step cascade plays beat by beat, and the transcript records one event
+// per cascade step.
 
 /** Every transcript event type the conveyor mechanic adds. */
 const PROGRESSIVE_EVENT_TYPES = [
@@ -1368,9 +1362,8 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
   let game: Phaser.Game | null = null;
 
   beforeEach(async () => {
-    // The shipped default, selected explicitly: the file-level `beforeEach`
-    // pins the legacy cadence for the interaction suite, and this nested hook
-    // runs after it.
+    // The shipped default, selected explicitly so the spec cannot inherit an
+    // override left behind by an earlier file.
     setProgressionMechanicOverride('progressiveFaceOff');
     await clearTurnCheckpoint(new SaveLoadStore());
   });
@@ -2507,5 +2500,333 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     }
     // It persisted for the full dwell rather than fading out early.
     expect(Date.now() - shownAt).toBeGreaterThanOrEqual(ILLEGAL_MOVE_TOAST_DWELL_MS - 100);
+  });
+});
+
+// ── Timeline drop guidance (RISE-0MVN2GP71001C6M5) ──────────
+//
+// The producer reported that "drag and drop onto the timeline doesn't work":
+// the card lifted, **no** slot highlighted, the release snapped it back and
+// nothing explained why (click-to-place worked, but it showed no highlights
+// either). Three separate gaps produced that experience and each is pinned
+// here:
+//
+//   1. the click/selection half of the gesture never highlighted the slots that
+//      accept the card (only the drag half did), so the promised guidance
+//      appeared for neither input path;
+//   2. a card no slot can take — the common case under ordered placement — was
+//      silent at pickup: no highlights and, until the drop, no explanation;
+//   3. the drop zones were card-sized rectangles, leaving dead strips between
+//      and around them, so a near miss fell through to the drag-end branch:
+//      the card shook with no explanation, which reads as a broken control.
+describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => {
+  let game: Phaser.Game | null = null;
+
+  /** Ceiling for the reason toast to appear after a rejection. */
+  const TOAST_APPEAR_LIMIT_MS = 2_000;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    dismissIllegalMoveToast(scene);
+    scene.turnController.refresh();
+  }
+
+  type PointerStep = { type: 'mousedown' | 'mousemove' | 'mouseup'; x: number; y: number };
+
+  /** Dispatch native DOM pointer events at scene coordinates, in order. */
+  async function dispatchPointer(
+    scene: TheRisingScene,
+    steps: readonly PointerStep[],
+  ): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    for (const step of steps) {
+      canvas.dispatchEvent(new MouseEvent(step.type, {
+        clientX: rect.left + (step.x / scene.scale.width) * rect.width,
+        clientY: rect.top + (step.y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    // Let Phaser process the final pointer-up's drag-end/drop dispatch.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
+  async function simulateDrag(
+    scene: TheRisingScene,
+    sx: number,
+    sy: number,
+    dx: number,
+    dy: number,
+  ): Promise<void> {
+    await dispatchPointer(scene, [
+      { type: 'mousedown', x: sx, y: sy },
+      { type: 'mousemove', x: sx + 6, y: sy },
+      { type: 'mousemove', x: dx, y: dy },
+      { type: 'mouseup', x: dx, y: dy },
+    ]);
+  }
+
+  /** The live reason toasts on the scene (the surface the player sees). */
+  function toastsIn(scene: TheRisingScene): Phaser.GameObjects.Text[] {
+    return scene.children.list.filter(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text
+        && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+    );
+  }
+
+  /** The text of each live reason toast (empty when none is shown). */
+  function toastTexts(scene: TheRisingScene): string[] {
+    return toastsIn(scene).map((toast) => toast.text);
+  }
+
+  /** Slot indices whose placeholder is currently painted as a valid drop. */
+  function highlightedSlots(scene: TheRisingScene): number[] {
+    return scene.boardRenderer
+      .getBoardSlotRects()
+      .map((rect, index) => (rect.getData('validDrop') === true ? index : -1))
+      .filter((index) => index >= 0);
+  }
+
+  /**
+   * A board where the player has hugh-de-lacy (d. 1243) at slot 1 and the hand
+   * holds aoife-mac-murrough (d. 1188): only slot 0 keeps the shared row
+   * non-decreasing, so exactly one slot accepts the card.
+   */
+  function oneLegalSlotState(): RisingState {
+    const base = sessionState({
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryDeck: ['robert-fitzstephen'],
+      adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 1
+        ? { ...slot, player: [{ spiritId: 'hugh-de-lacy', eraId: 'norman-lordship', year: 1176 }] }
+        : slot,
+    );
+    return { ...base, board };
+  }
+
+  /**
+   * A board where the player's own hugh-de-lacy (d. 1243) holds slot 0 and the
+   * hand holds aoife-mac-murrough (d. 1188): the row can never stay
+   * non-decreasing after that card, and the stack veto independently refuses to
+   * extend it (1188 and 1243 could not have been alive together), so **no**
+   * slot accepts the card and the player must discard instead. This is the "no
+   * highlight, every drop refused" case the producer hit.
+   */
+  function noLegalSlotState(): RisingState {
+    const base = sessionState({
+      hand: [LATEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryDeck: ['robert-fitzstephen'],
+      adversaryHand: ['henry-ii', 'henry-ii', 'henry-ii', 'henry-ii', 'strongbow'],
+    });
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? { ...slot, player: [{ spiritId: 'hugh-de-lacy', eraId: 'norman-lordship', year: 1176 }] }
+          : slot,
+      ),
+    };
+  }
+
+  it('AC2 — selecting a hand card highlights exactly the slots that accept it', async () => {
+    const scene = await bootScene();
+    setState(scene, oneLegalSlotState());
+    expect(highlightedSlots(scene)).toEqual([]);
+
+    scene.turnController.handleHandCardClick(0);
+
+    // The click half of the gesture now guides the player exactly like a drag:
+    // only slot 0 keeps the shared timeline in order.
+    expect(highlightedSlots(scene)).toEqual([0]);
+    expect(
+      scene.turnController.getValidDropSlots({ kind: 'hand', handIndex: 0, spiritId: LATEST }),
+    ).toEqual([0]);
+  });
+
+  it('AC2 — deselecting the card clears the highlights again', async () => {
+    const scene = await bootScene();
+    setState(scene, oneLegalSlotState());
+
+    scene.turnController.handleHandCardClick(0);
+    expect(highlightedSlots(scene)).toEqual([0]);
+
+    // Clicking the selected card again cancels the pending play.
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(highlightedSlots(scene)).toEqual([]);
+  });
+
+  it('AC2 — a drag highlights the legal slots while the card is held and clears them on release', async () => {
+    const scene = await bootScene();
+    setState(scene, oneLegalSlotState());
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const target = scene.boardRenderer.boardSlots()[3];
+    expect(source).toBeTruthy();
+
+    // Hold the card over the timeline: the guidance is visible for the whole
+    // drag, before any release decision is made.
+    await dispatchPointer(scene, [
+      { type: 'mousedown', x: source!.x, y: source!.y },
+      { type: 'mousemove', x: source!.x + 6, y: source!.y },
+      { type: 'mousemove', x: target.x, y: target.y },
+    ]);
+    expect(highlightedSlots(scene)).toEqual([0]);
+
+    await dispatchPointer(scene, [{ type: 'mouseup', x: target.x, y: target.y }]);
+    expect(highlightedSlots(scene)).toEqual([]);
+  });
+
+  it('AC3 — a card that no slot can take is explained as soon as it is selected, instead of failing silently', async () => {
+    const scene = await bootScene();
+    setState(scene, noLegalSlotState());
+    expect(
+      scene.turnController.getValidDropSlots({ kind: 'hand', handIndex: 0, spiritId: LATEST }),
+    ).toEqual([]);
+
+    scene.turnController.handleHandCardClick(0);
+
+    // Nothing highlights (correctly — no slot is legal), and the player is told
+    // why instead of being left to guess, naming the card that cannot be played.
+    expect(highlightedSlots(scene)).toEqual([]);
+    expect(await waitForCondition(() => toastTexts(scene).length > 0, TOAST_APPEAR_LIMIT_MS)).toBe(true);
+    expect(toastTexts(scene).join(' ')).toContain('Aoife Mac Murrough');
+  });
+
+  it('AC3 — a card that no slot can take is explained as soon as it is picked up for a drag', async () => {
+    const scene = await bootScene();
+    setState(scene, noLegalSlotState());
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    expect(source).toBeTruthy();
+
+    await dispatchPointer(scene, [
+      { type: 'mousedown', x: source!.x, y: source!.y },
+      { type: 'mousemove', x: source!.x + 6, y: source!.y },
+      { type: 'mousemove', x: source!.x + 60, y: source!.y - 40 },
+    ]);
+
+    expect(highlightedSlots(scene)).toEqual([]);
+    expect(await waitForCondition(() => toastTexts(scene).length > 0, TOAST_APPEAR_LIMIT_MS)).toBe(true);
+    expect(toastTexts(scene).join(' ')).toContain('Aoife Mac Murrough');
+  });
+
+  it('AC3 — a release a few pixels below the slot row still lands on that slot instead of failing silently', async () => {
+    const scene = await bootScene();
+    setState(scene, oneLegalSlotState());
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const slot = scene.boardRenderer.boardSlots()[0];
+    expect(source).toBeTruthy();
+
+    // 90 px below the slot centre: outside the old card-sized zone (half the
+    // card height is 81.5 px) but still inside the visible timeline row, and
+    // exactly the kind of near miss that used to shake the card and say
+    // nothing at all.
+    await simulateDrag(scene, source!.x, source!.y, slot.x, slot.y + 90);
+
+    expect(await waitForCondition(() => !scene.risingState.hand.includes(LATEST), TOAST_APPEAR_LIMIT_MS)).toBe(true);
+    expect(toastTexts(scene)).toEqual([]);
+  });
+
+  it('AC3 — a refused drop shows the rules reason in a visible toast above the board', async () => {
+    const scene = await bootScene();
+    setState(scene, oneLegalSlotState());
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const target = scene.boardRenderer.boardSlots()[3];
+    expect(source).toBeTruthy();
+
+    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+
+    const expected = applyPlay(scene.risingState, LATEST, 3);
+    expect(expected.result.legal).toBe(false);
+    const reason = expected.result.legal ? '' : expected.result.reason;
+
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
+    const [toast] = toastsIn(scene);
+    expect(toast.visible).toBe(true);
+    expect(toast.alpha).toBe(1);
+    expect(toast.depth).toBeGreaterThan(0);
+    expect(toast.x).toBeGreaterThanOrEqual(0);
+    expect(toast.x).toBeLessThanOrEqual(GAME_W);
+    expect(toast.y).toBeGreaterThanOrEqual(0);
+    expect(toast.y).toBeLessThanOrEqual(GAME_H);
+    // The refused card is still in hand and the slot still empty.
+    expect(scene.risingState.hand).toContain(LATEST);
+    expect(scene.risingState.board[3]?.player).toEqual([]);
+  });
+
+  it('AC3 — releasing the card back over the hand row cancels it without rejection feedback', async () => {
+    const scene = await bootScene();
+    setState(scene, oneLegalSlotState());
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const handRow = scene.boardRenderer.getLayout().hand;
+    const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+    expect(source).toBeTruthy();
+
+    // Put it back: released inside the player's own hand row, which is not a
+    // drop target. Returning the card is a cancel, not an illegal move.
+    await simulateDrag(scene, source!.x, source!.y, handRow.center.x, handRow.center.y);
+
+    expect(rejectSpy).not.toHaveBeenCalled();
+    expect(toastTexts(scene)).toEqual([]);
+    expect(scene.risingState.hand).toContain(LATEST);
+  });
+
+  it('AC3 — a release that misses the timeline entirely is explained, not left as a bare shake', async () => {
+    const scene = await bootScene();
+    setState(scene, oneLegalSlotState());
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    const layout = scene.boardRenderer.getLayout();
+    const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+    expect(source).toBeTruthy();
+
+    // Released over the HUD strip (above the timeline): a miss, so the player
+    // is told where a card can go instead of seeing an unexplained shake.
+    await simulateDrag(scene, source!.x, source!.y, layout.hud.playerVp.x, layout.hud.playerVp.y);
+
+    expect(rejectSpy).toHaveBeenCalled();
+    expect(await waitForCondition(() => toastTexts(scene).length > 0, TOAST_APPEAR_LIMIT_MS)).toBe(true);
+    expect(toastTexts(scene).join(' ')).toContain('timeline slot');
+    expect(scene.risingState.hand).toContain(LATEST);
   });
 });

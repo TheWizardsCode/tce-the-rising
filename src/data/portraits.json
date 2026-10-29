@@ -237,22 +237,22 @@
     {
       "cardId": "strongbow",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-strongbow.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-strongbow.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Image_of_Richard_de_Clare.jpg"
     },
     {
       "cardId": "william-marshal",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-william-marshal.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-william-marshal.png",
+      "source": "Wikimedia Commons",
+      "author": "Richard Gough",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:William_Marshal.jpg"
     },
     {
       "cardId": "richard-ii",
@@ -447,22 +447,22 @@
     {
       "cardId": "richard-de-clare-strongbow",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-richard-de-clare-strongbow.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-richard-de-clare-strongbow.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Image_of_Richard_de_Clare.jpg"
     },
     {
       "cardId": "john-de-courcy",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-john-de-courcy.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-john-de-courcy.png",
+      "source": "Wikimedia Commons (after a pre-1924 portrait)",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_John_de_Courcy_(1150-1219).jpg"
     },
     {
       "cardId": "cathal-crobhdearg",
@@ -537,12 +537,12 @@
     {
       "cardId": "silken-thomas",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-silken-thomas.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-silken-thomas.png",
+      "source": "Wikimedia Commons",
+      "author": "Attributed to Anthony van Dyck",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Thomas_FitzGerald,_10th_Earl_of_Kildare.jpg"
     },
     {
       "cardId": "sorley-boy-macdonnell",
@@ -597,22 +597,22 @@
     {
       "cardId": "felim-oneill-kinard",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-felim-oneill-kinard.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-felim-oneill-kinard.png",
+      "source": "Wikimedia Commons",
+      "author": "English School",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_Phelim_O%E2%80%99Neill.png"
     },
     {
       "cardId": "maire-rua-obrien",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-maire-rua-obrien.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-maire-rua-obrien.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:M%C3%A1ire_Rua_O%27Brien.jpg"
     },
     {
       "cardId": "dubhaltach-mac-fhirbhisigh",
@@ -627,12 +627,12 @@
     {
       "cardId": "richard-talbot-tyrconnell",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-richard-talbot-tyrconnell.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-richard-talbot-tyrconnell.png",
+      "source": "Wikimedia Commons",
+      "author": "John Bulfinch",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Richard_Talbot_1st_Earl_of_Tyrconnell.jpg"
     },
     {
       "cardId": "daibhidh-o-bruadair",
@@ -647,12 +647,12 @@
     {
       "cardId": "turlough-ocarolan",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-turlough-ocarolan.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-turlough-ocarolan.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Maurice_O%27Connor.jpg"
     },
     {
       "cardId": "aogan-o-rahaille",
@@ -687,12 +687,12 @@
     {
       "cardId": "brian-merriman",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-brian-merriman.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-brian-merriman.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Brian_Merriman_miniature.jpg"
     },
     {
       "cardId": "father-john-murphy",
@@ -707,62 +707,62 @@
     {
       "cardId": "michael-dwyer",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-michael-dwyer.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-michael-dwyer.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Dwyer.jpg"
     },
     {
       "cardId": "robert-emmet",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-robert-emmet.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-robert-emmet.png",
+      "source": "Wikimedia Commons",
+      "author": "John Comerford",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:RobertEmmetWatercolor.png"
     },
     {
       "cardId": "anne-devlin",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-anne-devlin.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-anne-devlin.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Portrait-of-anne-devlin.jpg"
     },
     {
       "cardId": "william-smith-obrien",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-william-smith-obrien.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-william-smith-obrien.png",
+      "source": "Wikimedia Commons",
+      "author": "George Francis Mulvany",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Portrait_of_William_Smith_O%27Brien_P1934.jpg"
     },
     {
       "cardId": "james-fintan-lalor",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-james-fintan-lalor.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-james-fintan-lalor.png",
+      "source": "Wikimedia Commons",
+      "author": "not identified",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:James_Fintan_Lalor_(Young_Irelander).jpg"
     },
     {
       "cardId": "john-mitchel",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-john-mitchel.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-john-mitchel.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:John_Mitchel_(Young_Ireland).JPG"
     },
     {
       "cardId": "margaret-aylward",
@@ -777,112 +777,112 @@
     {
       "cardId": "john-omahony",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-john-omahony.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-john-omahony.png",
+      "source": "Wikimedia Commons",
+      "author": "US War Department",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:John_Francis_O%27Mahony,_with_coat_(cropped).jpg"
     },
     {
       "cardId": "thomas-francis-meagher",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-thomas-francis-meagher.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-thomas-francis-meagher.png",
+      "source": "Wikimedia Commons",
+      "author": "Mathew B. Brady, circa 1823- 15 Jan 1896",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Thomas_Francis_Meagher_(cropped).jpg"
     },
     {
       "cardId": "jeremiah-odonovan-rossa",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-jeremiah-odonovan-rossa.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-jeremiah-odonovan-rossa.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown photographer",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Jeremiah_O%27Donovan_Rossa,_circa_1900_to_1910_(cropped).png"
     },
     {
       "cardId": "john-devoy",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-john-devoy.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-john-devoy.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown (Bain News Service, publisher)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:John_Devoy.jpg"
     },
     {
       "cardId": "fanny-parnell",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-fanny-parnell.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-fanny-parnell.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fanny_Parnell,_circa_1870s.jpg"
     },
     {
       "cardId": "anna-parnell",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-anna-parnell.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-anna-parnell.png",
+      "source": "Wikimedia Commons",
+      "author": "Henry O\u2019Shea of Limerick",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Anna_Parnell_c1878.jpg"
     },
     {
       "cardId": "lady-augusta-gregory",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-lady-augusta-gregory.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-lady-augusta-gregory.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Lady_gregory.jpg"
     },
     {
       "cardId": "wb-yeats",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-wb-yeats.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-wb-yeats.png",
+      "source": "Wikimedia Commons",
+      "author": "George Charles Beresford",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:William_Butler_Yeats_by_George_Charles_Beresford.jpg"
     },
     {
       "cardId": "eva-gore-booth",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-eva-gore-booth.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-eva-gore-booth.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Eva_Selina_Laura_Gore-Booth_(c._late1880s).jpg"
     },
     {
       "cardId": "roger-casement",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-roger-casement.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-roger-casement.png",
+      "source": "Wikimedia Commons",
+      "author": "Sarah Purser",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Portrait_of_Roger_Casement_P557.jpg"
     },
     {
       "cardId": "james-larkin",
       "side": "spirit",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/spirit-james-larkin.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-james-larkin.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:James_Larkin,_circa_1910_(cropped).png"
     },
     {
       "cardId": "william-de-burgh",
@@ -897,12 +897,12 @@
     {
       "cardId": "king-john",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-king-john.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-king-john.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown (effigy, Worcester Cathedral)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Jan_tomb.jpg"
     },
     {
       "cardId": "maurice-fitzgerald-offaly",
@@ -937,12 +937,12 @@
     {
       "cardId": "raymond-fitzgerald",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-raymond-fitzgerald.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-raymond-fitzgerald.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown artist of the 13th century",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:National_Library_of_Ireland_MS_700_f77v_Raymond_de_Gros.jpg"
     },
     {
       "cardId": "john-de-bermingham",
@@ -977,42 +977,42 @@
     {
       "cardId": "thomas-cromwell",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-thomas-cromwell.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-thomas-cromwell.png",
+      "source": "Wikimedia Commons",
+      "author": "Hans Holbein the Younger",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Cromwell,Thomas(1EEssex)01.jpg"
     },
     {
       "cardId": "sir-john-perrot",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-john-perrot.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-john-perrot.png",
+      "source": "Wikimedia Commons",
+      "author": "George Powle",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:John_Perrot.png"
     },
     {
       "cardId": "sir-henry-sidney",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-henry-sidney.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-henry-sidney.png",
+      "source": "Wikimedia Commons",
+      "author": "After Arnold Bronckorst",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Henry_Sidney.jpg"
     },
     {
       "cardId": "robert-devereux-essex",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-robert-devereux-essex.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-robert-devereux-essex.png",
+      "source": "Wikimedia Commons",
+      "author": "After Marcus Gheeraerts the Younger",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Robert_Devereux,_2nd_Earl_of_Essex_by_Marcus_Gheeraerts_the_Younger.jpg"
     },
     {
       "cardId": "sir-henry-docwra",
@@ -1027,72 +1027,72 @@
     {
       "cardId": "james-ussher",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-james-ussher.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-james-ussher.png",
+      "source": "Wikimedia Commons",
+      "author": "After Peter Lely",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:James_Ussher_by_Sir_Peter_Lely.jpg"
     },
     {
       "cardId": "murrough-obrien-inchiquin",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-murrough-obrien-inchiquin.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-murrough-obrien-inchiquin.png",
+      "source": "Wikimedia Commons",
+      "author": "John Michael Wright (1617\u20131694)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Murrough_O%27Brien,_1st_Earl_of_Inchiquin_by_Wright,_John_Michael.jpg"
     },
     {
       "cardId": "sir-james-ware",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-james-ware.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-james-ware.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown (after a Trinity College Dublin manuscript)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir.James.Ware.png"
     },
     {
       "cardId": "frederick-schomberg",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-frederick-schomberg.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-frederick-schomberg.png",
+      "source": "Wikimedia Commons",
+      "author": "Attributed to Adriaen van der Werff",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Adrian_van_der_Werff_Portrait_Friedrich_von_Schomberg.jpg"
     },
     {
       "cardId": "sir-william-petty",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-william-petty.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-william-petty.png",
+      "source": "Wikimedia Commons",
+      "author": "Isaac Fuller",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:SirWilliamPetty.jpg"
     },
     {
       "cardId": "hugh-boulter",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-hugh-boulter.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-hugh-boulter.png",
+      "source": "Wikimedia Commons",
+      "author": "Unidentified painter",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Bp_Hugh_Boulter.jpg"
     },
     {
       "cardId": "william-king-dublin",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-william-king-dublin.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-william-king-dublin.png",
+      "source": "Wikimedia Commons",
+      "author": "Attributed to Ralph Holland",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:WilliamKing.jpg"
     },
     {
       "cardId": "john-beresford",
@@ -1107,32 +1107,32 @@
     {
       "cardId": "john-hely-hutchinson",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-john-hely-hutchinson.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-john-hely-hutchinson.png",
+      "source": "Wikimedia Commons",
+      "author": "Joshua Reynolds",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Portrait_of_Rt_Hon._John_Hely-Hutchinson_.PNG"
     },
     {
       "cardId": "frederick-hervey-bristol",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-frederick-hervey-bristol.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-frederick-hervey-bristol.png",
+      "source": "Wikimedia Commons",
+      "author": "\u00c9lisabeth Louise Vig\u00e9e Le Brun",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Vig%C3%A9e_le_Brun_Lord_Bristol.jpg"
     },
     {
       "cardId": "sir-john-moore",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-john-moore.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-john-moore.png",
+      "source": "Wikimedia Commons",
+      "author": "Sir Thomas Lawrence",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_John_Moore_by_Sir_Thomas_Lawrence.jpg"
     },
     {
       "cardId": "thomas-judkin-fitzgerald",
@@ -1157,172 +1157,172 @@
     {
       "cardId": "henry-charles-sirr",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-henry-charles-sirr.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-henry-charles-sirr.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Photograph_of_Henry_Charles_Sirr.jpg"
     },
     {
       "cardId": "earl-clarendon-4th",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-earl-clarendon-4th.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-earl-clarendon-4th.png",
+      "source": "Wikimedia Commons",
+      "author": "John Watkins",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:George_Villiers,_4th_Earl_of_Clarendon.jpg"
     },
     {
       "cardId": "sir-robert-peel",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-robert-peel.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-robert-peel.png",
+      "source": "Wikimedia Commons",
+      "author": "Henry William Pickersgill",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_Robert_Peel,_2nd_Bt_by_Henry_William_Pickersgill-detail.jpg"
     },
     {
       "cardId": "sir-george-grey",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-george-grey.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-george-grey.png",
+      "source": "Wikimedia Commons",
+      "author": "John & Charles Watkins",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_George_Grey,_2nd_Baronet.jpg"
     },
     {
       "cardId": "william-monsell-emly",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-william-monsell-emly.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-william-monsell-emly.png",
+      "source": "Wikimedia Commons",
+      "author": "John Watkins",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:William_Monsell,_Lord_Emly.jpg"
     },
     {
       "cardId": "william-ewart-gladstone",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-william-ewart-gladstone.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-william-ewart-gladstone.png",
+      "source": "Wikimedia Commons",
+      "author": "Samuel Alexander Walker",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:William_Ewart_Gladstone,_1892_(cropped).jpg"
     },
     {
       "cardId": "earl-carlisle-7th",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-earl-carlisle-7th.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-earl-carlisle-7th.png",
+      "source": "Wikimedia Commons",
+      "author": "Thomas Cranfield, published by Mason & Co",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:7th_Earl_of_Carlisle-edit.jpg"
     },
     {
       "cardId": "lord-salisbury",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-lord-salisbury.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-lord-salisbury.png",
+      "source": "Wikimedia Commons",
+      "author": "Elliott & Fry",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Robert-Gascoyne-Cecil-3rd-Marquess-of-Salisbury_(cropped).jpg"
     },
     {
       "cardId": "sir-william-harcourt",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-william-harcourt.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-william-harcourt.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_William_Harcourt.jpg"
     },
     {
       "cardId": "duke-devonshire-8th",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-duke-devonshire-8th.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-duke-devonshire-8th.png",
+      "source": "Wikimedia Commons",
+      "author": "Alexander Bassano",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Spencer_Cavendish,_8th_Duke_of_Devonshire.jpg"
     },
     {
       "cardId": "arthur-balfour",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-arthur-balfour.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-arthur-balfour.png",
+      "source": "Wikimedia Commons",
+      "author": "Bain News Service, publisher",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:A.J._Balfour_LCCN2014682753_(cropped).jpg"
     },
     {
       "cardId": "george-wyndham",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-george-wyndham.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-george-wyndham.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:George_Wyndham.jpg"
     },
     {
       "cardId": "lord-dunraven",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-lord-dunraven.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-lord-dunraven.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:4thEarlOfDunraven.jpg"
     },
     {
       "cardId": "augustine-birrell",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-augustine-birrell.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-augustine-birrell.png",
+      "source": "Wikimedia Commons",
+      "author": "George Grantham Bain Collection (Library of Congress)",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Augustine_Birrell.jpg"
     },
     {
       "cardId": "sir-basil-thomson",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-basil-thomson.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-basil-thomson.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir-Basil-Home-Thomson.jpg"
     },
     {
       "cardId": "sir-george-askwith",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-sir-george-askwith.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-sir-george-askwith.png",
+      "source": "Wikimedia Commons",
+      "author": "Bassano Ltd",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:George_Askwith,_1st_Baron_Askwith,_in_1921.jpg"
     },
     {
       "cardId": "james-butler-1st-duke-ormond",
       "side": "adversary",
-      "kind": "emblem",
-      "asset": "assets/games/the-rising/portraits/adversary-james-butler-1st-duke-ormond.svg",
-      "source": "In-house (CC0 emblem)",
-      "author": "Tableau Card Engine",
-      "licence": "CC0-1.0",
-      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-james-butler-1st-duke-ormond.png",
+      "source": "Wikimedia Commons",
+      "author": "Anonymous",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Peter_Lely_(1618-1680)_(style_of)_-_James_Butler_(1611%E2%80%931688),_1st_Duke_of_Ormonde,_in_Garter_Robes_-_1171123_-_National_Trust.jpg"
     }
   ]
 }

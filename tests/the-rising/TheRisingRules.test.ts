@@ -1446,9 +1446,9 @@ function bonuslessBoardFillers(side: BoardSide, fromSlot: number): BoardCard[] {
 // plus a just-completed placement, resolves the contest the placement formed,
 // scores slot 0 with the both-card rule (winner additionally scores its own
 // strength, both slot-0 cards leave, the timeline shifts n -> n-1 and slot 4
-// empties) and cascades until slot 0 is uncontested or empty. The existing
-// `latestDeath` helpers are untouched — their suites below are the regression
-// gate.
+// empties) and cascades until slot 0 is uncontested or empty. The retired
+// clock mechanic's historical helpers are untouched — their suites below are
+// the regression gate for the historical evidence.
 
 describe('TheRisingRules — immediate contested placement (AC2)', () => {
   it('resolves a contested slot the moment both sides occupy it', () => {
