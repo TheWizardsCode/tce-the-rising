@@ -671,7 +671,7 @@ export class TheRisingEventLog {
         playerTotal: battle.playerTotal,
         adversaryTotal: battle.adversaryTotal,
         playerWon: battle.winner === 'player',
-        loserRemoved: battle.tie ? null : battle.loser,
+        loserRemoved: battle.loser,
         playerVp: battle.playerVp,
         adversaryVp: battle.adversaryVp,
         direction,

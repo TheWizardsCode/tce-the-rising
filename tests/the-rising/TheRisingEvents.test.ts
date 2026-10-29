@@ -1102,6 +1102,52 @@ describe('emission/transcript parity (parent AC4)', () => {
       // transcript peer and vice versa.
       expect(emitted).toEqual(recorded);
 
+      // Not just the names: the peers must agree on the action's identity and
+      // outcome (card ids, slot, totals, winner, VP deltas, …) — the same
+      // fields the transcript records for that event.
+      const PARITY_KEYS: Record<string, readonly string[]> = {
+        draw: ['turn', 'spiritId', 'spiritName', 'memoryCost'],
+        'placement-attempted': ['turn', 'spiritId', 'slotIndex', 'legal', 'reason'],
+        discard: ['turn', 'side', 'cardId'],
+        'adversary-played': ['turn', 'adversaryId', 'adversaryVpTotal', 'clock'],
+        'face-off': [
+          'turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerTotal',
+          'adversaryTotal', 'playerWon', 'loserRemoved', 'playerVp',
+          'adversaryVp', 'direction',
+        ],
+        'vp-awarded': [
+          'turn', 'side', 'amount', 'playerVpTotal', 'adversaryVpTotal',
+          'source', 'clock',
+        ],
+        'board-swept': ['turn', 'clock', 'sweptCardIds'],
+        'clock-advanced': ['turn', 'previousYear', 'newYear', 'step'],
+        'immediate-face-off': [
+          'turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerWon',
+          'cascadeStep',
+        ],
+        'both-card-vp': [
+          'turn', 'slotIndex', 'side', 'winnerCardId', 'loserCardId', 'cascadeStep',
+        ],
+        'timeline-shift': ['turn', 'cascadeStep', 'clearedCardIds', 'cascaded'],
+        'game-end': ['turn', 'outcome', 'clock', 'playerVp', 'adversaryVp'],
+      };
+      const pick = (value: Record<string, unknown>, keys: readonly string[]) =>
+        Object.fromEntries(keys.map((key) => [key, value[key]]));
+
+      const emittedDetails = capture.events
+        .filter((event) => !allowlist.has(event.name))
+        .map((event) => ({
+          name: event.name,
+          ...pick(event.payload as Record<string, unknown>, PARITY_KEYS[event.name] ?? []),
+        }));
+      const recordedDetails = transcriptSequence(recorder).map((event) => {
+        const { type, ...fields } = event as unknown as Record<string, unknown> & {
+          type: string;
+        };
+        return { name: type, ...pick(fields, PARITY_KEYS[type] ?? []) };
+      });
+      expect(emittedDetails).toEqual(recordedDetails);
+
       // The projection's peer set covers exactly the transcript vocabulary of
       // this mechanic (nothing recorded is unrepresented in the feed).
       expect(new Set(recorded)).toEqual(new Set(emitted));
@@ -1211,6 +1257,26 @@ describe('payload sufficiency (AC2)', () => {
       for (const field of required) {
         expect(sample[field], `${name} must carry \`${field}\``).toBeDefined();
       }
+    }
+  });
+
+  it('the payloads actually emitted by a scripted match carry those fields', () => {
+    for (const mechanic of ['latestDeath', 'progressiveFaceOff'] as const) {
+      const { capture } = scriptedResolution(mechanic);
+      const seen = new Set<string>();
+      for (const event of capture.events) {
+        const required = PAYLOAD_SAMPLES[event.name as TheRisingEventName]?.required;
+        if (!required) continue; // engine round boundaries (allowlisted)
+        seen.add(event.name);
+        const payload = event.payload as Record<string, unknown>;
+        for (const field of required) {
+          expect(
+            payload[field],
+            `${mechanic}: emitted ${event.name} must carry \`${field}\``,
+          ).toBeDefined();
+        }
+      }
+      expect(seen.size, `${mechanic}: the scripted match emits a covered vocabulary`).toBeGreaterThan(3);
     }
   });
 });

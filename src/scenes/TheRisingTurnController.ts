@@ -981,14 +981,13 @@ export class TheRisingTurnController {
       this.eventLog.placementAttempted(
         state.turn, 'player', spirit.id, slotIndex, true, undefined, played.state.phase,
       );
-      // Queue the end-of-round continuation before the compound runs: the
-      // resolution commits immediately, but the callbacks (`onRoundCompleted`,
-      // `onSpiritTurnSettled`, `onGameEnd`) stay queued until the final beat
-      // of the gated presentation, so the next round cannot begin — or repaint
-      // over — the sequence mid-play (AC2/AC3). The rules state settled
-      // inside the compound resolution below.
+      // Record and emit the resolution **at the rules commit** (never from the
+      // gated presentation — parent AC3); only the callbacks are queued for the
+      // final beat, so the next round cannot begin — or repaint over — the
+      // sequence mid-play (AC2/AC3).
+      this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
       this.deferResolutionContinuation(() => {
-        this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
+        this.completeResolutionPresentation(resolved);
         if (resolved.gameOver) return;
         this.notifyTurnSettled(resolved.next, resolved.next.phase);
       });
@@ -1045,12 +1044,11 @@ export class TheRisingTurnController {
     direction: 'player-play' | 'adversary-play',
   ): RisingState {
     const resolved = this.computeBoardResolution(state);
-    // Queue the end-of-round transcript/continuation callbacks until the
-    // final beat of the gated presentation (AC2) — the adversary's resolution
-    // is presented like the player's, then `onRoundCompleted`/`onGameEnd`
-    // fire when the sequence completes.
+    // Events at the rules commit; only the presentation callbacks wait for the
+    // gated sequence's final beat (AC2/AC3).
+    this.recordResolutionTranscript(state.turn, state.clock, resolved, direction);
     this.deferResolutionContinuation(() => {
-      this.recordResolutionTranscript(state.turn, state.clock, resolved, direction);
+      this.completeResolutionPresentation(resolved);
     });
     this.applyBoardResolution(state, resolved.next, resolved.resolution);
     return resolved.next;
@@ -1540,10 +1538,28 @@ export class TheRisingTurnController {
       resolved.next.clock,
       resolved.next.clock - beforeClock,
     );
-    this.onRoundCompleted?.(resolved.next);
     if (resolved.gameOver) {
       this.eventLog.gameEnd(resolved.next);
       this.transcript?.finalize(this.transcript.buildResult(resolved.next));
+    }
+  }
+
+  /**
+   * Run the resolution's **presentation** callbacks (`onRoundCompleted`, the
+   * game-result animation and `onGameEnd`).
+   *
+   * Kept separate from {@link recordResolutionTranscript} so the events are
+   * recorded and emitted at the rules commit while the callbacks stay on the
+   * gated presentation's final beat (AC2/AC3): a skipped or reduced-motion
+   * sequence can never lose an event, and the next round still cannot begin
+   * mid-play.
+   */
+  private completeResolutionPresentation(resolved: {
+    next: RisingState;
+    gameOver: boolean;
+  }): void {
+    this.onRoundCompleted?.(resolved.next);
+    if (resolved.gameOver) {
       this.animator.playGameResult(
         resolved.next.playerVp >= resolved.next.adversaryVp ? 'won' : 'lost',
       );
@@ -1830,6 +1846,10 @@ export class TheRisingTurnController {
         discard: null,
       };
       if (forced.state.phase === 'board-resolution') {
+        // The grace placement resolves the board: record/emit the action
+        // before the resolution so the adversary's own play (and slot choice)
+        // is visible in the feed, exactly once (parent AC3/AC5).
+        this.recordAdversaryRound(result, forced.state);
         this.resolveEndOfBoard(forced.state, 'adversary-play');
         return result;
       }
@@ -1844,6 +1864,9 @@ export class TheRisingTurnController {
       return result;
     }
     if (result.state.phase === 'board-resolution') {
+      // A board-filling adversary placement: record/emit the action before the
+      // resolution (parent AC3/AC5), never only its effects.
+      this.recordAdversaryRound(result, result.state);
       this.resolveEndOfBoard(result.state, 'adversary-play');
       return result;
     }
@@ -1880,11 +1903,14 @@ export class TheRisingTurnController {
   }
 
   /** Record the adversary's play, draw, discard and clock events when present. */
-  private recordAdversaryRound(result: AdversaryRoundResult): void {
+  private recordAdversaryRound(
+    result: AdversaryRoundResult,
+    stateOverride?: RisingState,
+  ): void {
     // Emission must not depend on a transcript recorder being attached: with
     // only the emitter (or neither) the guard falls through correctly.
     if (!this.eventLog.hasSinks) return;
-    const state = this.getState();
+    const state = stateOverride ?? this.getState();
     const play = result.play;
     if (play.adversaryId !== null) {
       const adversary = this.adversaryById.get(play.adversaryId);
