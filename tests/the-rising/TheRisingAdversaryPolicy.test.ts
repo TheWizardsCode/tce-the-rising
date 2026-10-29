@@ -624,13 +624,15 @@ describe('The Rising — the adversary grace turn is placement-only (AC2/AC5)', 
   it('resolves immediately with no grace action when the adversary hand is empty (AC2)', () => {
     // The player's fill-triggering placement finds the adversary with nothing
     // to place: the state machine skips the grace phase entirely and goes
-    // straight to the fill-triggered resolution — no grace turn is taken.
+    // straight to the fill-triggered resolution — no grace turn is taken. The
+    // four occupied slots are in chronological order, so the fifth placement
+    // passes the shared ordering gate (the state machine validates plays).
     let state = policyState({
       board: boardWith([
-        [0, { player: 'patrick-pearse' }],
-        [1, { player: 'grace-omalley' }],
-        [2, { player: 'hugh-oneill' }],
-        [3, { player: 'owen-roe-oneill' }],
+        [0, { player: 'grace-omalley' }],
+        [1, { player: 'hugh-oneill' }],
+        [2, { player: 'owen-roe-oneill' }],
+        [3, { player: 'jonathan-swift' }],
       ]),
     });
     state = {

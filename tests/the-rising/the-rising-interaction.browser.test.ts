@@ -2714,9 +2714,11 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
   }
 
   /**
-   * A board where the player has ruaidri-ua-conchobair (d. 1198) at slot 1 and
-   * the hand holds aoife-mac-murrough (d. 1188): only slot 0 keeps the row
-   * non-decreasing; slots 2–4 are out of order.
+   * A board where the player has hugh-de-lacy (d. 1243) at slot 1 and the hand
+   * holds aoife-mac-murrough (d. 1188): only slot 0 keeps the row
+   * non-decreasing; slots 2–4 are out of order. The slot-1 figure is also too
+   * late to share an adult year with Aoife, so an own-occupied slot is not a
+   * legal stacking target here either (RISE-0MVSRUDCV0061WH0).
    */
   function orderedHighlightState(): RisingState {
     const base = sessionState({
@@ -2727,7 +2729,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     });
     const board = base.board.map((slot, index) =>
       index === 1
-        ? { ...slot, player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }] }
+        ? { ...slot, player: [{ spiritId: 'hugh-de-lacy', eraId: 'norman-lordship', year: 1176 }] }
         : slot,
     );
     return { ...base, board };
@@ -2763,7 +2765,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     expect(rejected.legal).toBe(false);
     const rejectedReason = rejected.legal ? '' : rejected.reason;
     expect(rejectedReason).toContain('slot 1');
-    expect(rejectedReason).toContain('1198');
+    expect(rejectedReason).toContain('1243');
     expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
 

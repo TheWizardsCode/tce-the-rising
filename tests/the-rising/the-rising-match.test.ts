@@ -19,10 +19,11 @@
  * escape was exercised on both sides rather than fudged.
  */
 import { describe, expect, it } from 'vitest';
-import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../../src/TheRisingState';
+import { RISING_FINAL_YEAR, RISING_START_YEAR, stackMembers, transition } from '../../src/TheRisingState';
 import { CONFIRMED_CLOCK_MAX_STEP_YEARS } from '../../src/TheRisingClock';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { FACE_OFF_VP_PER_STRENGTH, mayContestFigures } from '../../src/TheRisingRules';
+import { playAdversaryRound } from '../../src/TheRisingAdversary';
 import {
   createAdversaryDeck,
   createInitialState,
@@ -34,6 +35,7 @@ import {
 } from '../../src/TheRisingTranscript';
 import {
   lostCards,
+  playHandCards,
   runHeadlessMatch,
   runHeadlessSweep,
   seededCardUniverse,
@@ -1064,5 +1066,41 @@ describe('The Rising — instantFaceOff re-entry and deliberate sacrifice (RISE-
         ).toBe(false);
       }
     }
+  });
+});
+
+// ── A stacked play is one action through the harness (RISE-0MVSRUDCV0061WH0) ──
+//
+// The harness drives the same public transition the turn controller uses. This
+// pins that a multi-card play lands as **one** stacked action there too — so a
+// stacked board is exercised end-to-end through the harness's single play path
+// rather than a parallel one.
+
+describe('TheRisingMatch — a stacked play is one action through the harness (RISE-0MVSRUDCV0061WH0)', () => {
+  it('lays a two-card play in one action and the match continues from the stacked board', () => {
+    // Davitt (window 1864–1906) and Gonne (1884–1923) share an adult year.
+    const DAVITT = 'michael-davitt';
+    const GONNE = 'maud-gonne';
+    const state = createInitialState({
+      seed: 'stacked-play',
+      drawDeck: [DAVITT, GONNE],
+      startingHand: [DAVITT, GONNE],
+    });
+
+    const played = playHandCards(state, 1, [DAVITT, GONNE]);
+    expect(played.result.legal).toBe(true);
+    expect(
+      stackMembers(played.state.board, 1, 'player').map((member) => member.spiritId),
+    ).toEqual([DAVITT, GONNE]);
+    expect(played.state.hand).toEqual([]);
+
+    // The harness's own turn settle accepts the post-play phase, and the
+    // adversary round runs from the stacked board with no illegal transition.
+    const settled = transition(played.state, { type: 'end-turn' });
+    expect(settled.result.legal).toBe(true);
+    expect(settled.state.phase).toBe('idle');
+    const round = playAdversaryRound(settled.state);
+    expect(round.result.legal).toBe(true);
+    expect(round.state).not.toBe(settled.state);
   });
 });

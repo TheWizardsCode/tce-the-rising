@@ -32,6 +32,7 @@ import {
   type RisingPhase,
   type RisingState,
   type SlotResolution,
+  type SlotPlacement,
   type SpiritPlacement,
   type PerSideSupport,
 } from '../../src/TheRisingState';
@@ -361,7 +362,7 @@ describe('TheRisingState — v4 phase state machine (AC3)', () => {
     expect(clash.state).toBe(occupied);
   });
 
-  it('rejects an adversary play out of hand and an occupied adversary slot', () => {
+  it('rejects an adversary play out of hand and an adversary slot it cannot join', () => {
     const state = createInitialState({ adversaryHand: [ADVERSARY_ID] });
     const notInHand = transition(state, {
       type: 'adversary-play',
@@ -371,12 +372,16 @@ describe('TheRisingState — v4 phase state machine (AC3)', () => {
     expect(notInHand.result.legal).toBe(false);
     expect(notInHand.state).toBe(state);
 
+    // Stacking (RISE-0MVSRUDCV0061WH0) makes an own-occupied slot a **legal**
+    // target when the cards could have been alive at the same time, so this
+    // fixture holds a figure Henry II could never have met: Gerard Lake
+    // (d. 1808) against Henry II (adult window 1151–1189). The whole play is
+    // refused and the state is untouched.
     const occupied: RisingState = {
       ...state,
       board: state.board.map((slot, index) =>
-        index === 0 ? { ...slot, adversary: [{ adversaryId: 'strongbow', eraId: 'era' }] } : slot,
+        index === 0 ? { ...slot, adversary: [{ adversaryId: 'gerard-lake', eraId: 'era' }] } : slot,
       ),
-      adversaryHand: state.adversaryHand.filter((id) => id !== 'strongbow'),
     };
     const clash = transition(occupied, {
       type: 'adversary-play',
@@ -384,6 +389,9 @@ describe('TheRisingState — v4 phase state machine (AC3)', () => {
       placement: { adversaryId: ADVERSARY_ID, eraId: 'norman-lordship' },
     });
     expect(clash.result.legal).toBe(false);
+    if (!clash.result.legal) {
+      expect(clash.result.reason).toMatch(/alive at the same time/);
+    }
     expect(clash.state).toBe(occupied);
   });
 
@@ -2655,5 +2663,286 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
     expect(placed.result.legal).toBe(false);
     expect(placed.result.legal ? null : placed.result.reason).toContain('already on the board');
     expect(placed.state).toBe(state);
+  });
+});
+
+// ── A play is one atomic action into one slot (RISE-0MVSRUDCV0061WH0) ──
+//
+// The card-stacking epic (RISE-0MVOHRK1Z008MEN2) turns `place-spirit` and
+// `adversary-play` into **plays**: one card, or several hand cards laid
+// together into the same slot, applied in one transition as the turn's single
+// action. Every gate runs once over the play's final stack shape, so a play
+// that fails anything places nothing and leaves the hand untouched.
+
+/** Michael Davitt (1846–1906, adult window 1864–1906). */
+const DAVITT_CARD = 'michael-davitt';
+/** Maud Gonne (1866–1953, adult window 1884–1923). */
+const MAUD_CARD = 'maud-gonne';
+/** Anna Parnell (1852–1911, adult window 1870–1911). */
+const ANNA_CARD = 'anna-parnell';
+/** Constance Markievicz (1868–1927, adult window 1886–1927). */
+const MARKIEVICZ_CARD = 'constance-markievicz';
+/** Thomas Francis Meagher (1823–1867, adult window 1841–1867). */
+const MEAGHER_CARD = 'thomas-francis-meagher';
+
+/** A committed placement for a shipped spirit, with its real era and year. */
+function shippedCard(spiritId: string): SpiritPlacement {
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+  return {
+    spiritId,
+    eraId: spirit?.eraId ?? 'unknown',
+    year: spirit?.dateRange.from ?? 0,
+  };
+}
+
+/** One placement of a play targeting `slotIndex`. */
+function at(slotIndex: number, spiritId: string): SlotPlacement<SpiritPlacement> {
+  return { slotIndex, placement: shippedCard(spiritId) };
+}
+
+/** A committed adversary placement for a shipped adversary. */
+function adversaryCard(adversaryId: string): { adversaryId: string; eraId: string } {
+  return { adversaryId, eraId: 'era' };
+}
+
+describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDCV0061WH0)', () => {
+  it('lays several hand cards into one slot in a single transition', () => {
+    const state = createInitialState({ startingHand: [DAVITT_CARD, MAUD_CARD], drawDeck: [] });
+    const played = transition(state, {
+      type: 'place-spirit',
+      placements: [at(1, DAVITT_CARD), at(1, MAUD_CARD)],
+    });
+    expect(played.result.legal).toBe(true);
+    expect(
+      stackMembers(played.state.board, 1, 'player').map((member) => member.spiritId),
+    ).toEqual([DAVITT_CARD, MAUD_CARD]);
+    // Every card of the play left the hand in that one transition.
+    expect(played.state.hand).toEqual([]);
+    // One action: the phase advanced once and the turn never ticked per card.
+    expect(played.state.phase).toBe('place');
+    expect(played.state.turn).toBe(state.turn);
+    expect(played.state.lastPlacedSpiritId).toBe(MAUD_CARD);
+  });
+
+  it('extends an existing own stack, with no depth cap', () => {
+    const base = createInitialState({
+      startingHand: [DAVITT_CARD, MAUD_CARD, MARKIEVICZ_CARD],
+      drawDeck: [],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 2 ? { ...slot, player: [shippedCard(ANNA_CARD)] } : slot,
+    );
+    const state: RisingState = { ...base, board };
+    const played = transition(state, {
+      type: 'place-spirit',
+      placements: [at(2, DAVITT_CARD), at(2, MAUD_CARD), at(2, MARKIEVICZ_CARD)],
+    });
+    expect(played.result.legal).toBe(true);
+    expect(
+      stackMembers(played.state.board, 2, 'player').map((member) => member.spiritId),
+    ).toEqual([ANNA_CARD, DAVITT_CARD, MAUD_CARD, MARKIEVICZ_CARD]);
+    expect(stackDepth(played.state.board, 2, 'player')).toBe(4);
+    expect(played.state.hand).toEqual([]);
+  });
+
+  it('refuses the whole play when one card cannot join, leaving board and hand untouched', () => {
+    // Meagher (window 1841–1867) and Markievicz (window 1886–1927) share no
+    // adult year, so they are not one stack. Each alone is a legal opening
+    // play, which attributes the refusal to the offending card.
+    const state = createInitialState({ startingHand: [MARKIEVICZ_CARD, MEAGHER_CARD] });
+    const before = structuredClone(state);
+    const rejected = transition(state, {
+      type: 'place-spirit',
+      placements: [at(0, MARKIEVICZ_CARD), at(0, MEAGHER_CARD)],
+    });
+    expect(rejected.result.legal).toBe(false);
+    if (!rejected.result.legal) {
+      expect(rejected.result.reason).toContain('Constance Markievicz');
+      expect(rejected.result.reason).toContain('Thomas Francis Meagher');
+      expect(rejected.result.reason).toContain('cannot share a stack');
+    }
+    expect(rejected.state).toBe(state);
+    expect(rejected.state).toEqual(before);
+    expect(
+      transition(state, { type: 'place-spirit', placements: [at(0, MARKIEVICZ_CARD)] }).result
+        .legal,
+    ).toBe(true);
+    expect(
+      transition(state, { type: 'place-spirit', placements: [at(0, MEAGHER_CARD)] }).result.legal,
+    ).toBe(true);
+  });
+
+  it('refuses a play that spans two slots in one event', () => {
+    const state = createInitialState({ startingHand: [DAVITT_CARD, MAUD_CARD] });
+    const before = structuredClone(state);
+    const rejected = transition(state, {
+      type: 'place-spirit',
+      placements: [at(0, DAVITT_CARD), at(1, MAUD_CARD)],
+    });
+    expect(rejected.result.legal).toBe(false);
+    if (!rejected.result.legal) {
+      expect(rejected.result.reason).toMatch(/single board slot/);
+    }
+    expect(rejected.state).toEqual(before);
+    // Two slots stay two actions.
+    expect(
+      transition(state, { type: 'place-spirit', placements: [at(0, DAVITT_CARD)] }).result.legal,
+    ).toBe(true);
+  });
+
+  it('refuses a repeated card and a card already stacked on the board', () => {
+    const state = createInitialState({ startingHand: [DAVITT_CARD, MAUD_CARD] });
+    const repeated = transition(state, {
+      type: 'place-spirit',
+      placements: [at(0, DAVITT_CARD), at(0, DAVITT_CARD)],
+    });
+    expect(repeated.result.legal).toBe(false);
+    if (!repeated.result.legal) {
+      expect(repeated.result.reason).toMatch(/more than once/);
+    }
+    expect(repeated.state).toBe(state);
+
+    // A card already in any stack cannot be played again, even inside a batch.
+    const stacked = withCards(state, [['player', 3, DAVITT_CARD]]);
+    const onBoard = transition(stacked, {
+      type: 'place-spirit',
+      placements: [at(0, MAUD_CARD), at(0, DAVITT_CARD)],
+    });
+    expect(onBoard.result.legal).toBe(false);
+    if (!onBoard.result.legal) {
+      expect(onBoard.result.reason).toContain('already on the board');
+    }
+    expect(onBoard.state).toBe(stacked);
+  });
+
+  it('treats a single placement as a one-element play, so existing callers need no branch', () => {
+    const state = createInitialState({ startingHand: [DAVITT_CARD, MAUD_CARD] });
+    const legacy = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 1,
+      placement: shippedCard(DAVITT_CARD),
+    });
+    const play = transition(state, {
+      type: 'place-spirit',
+      placements: [at(1, DAVITT_CARD)],
+    });
+    expect(legacy.result.legal).toBe(true);
+    expect(play).toEqual(legacy);
+  });
+
+  it('applies an adversary play in one action and stacks on the adversary side', () => {
+    // Strongbow (window 1148–1176), Henry II (1151–1189) and William Marshal
+    // (1164–1216) all share an adult year, so the three are one legal stack.
+    const state = createInitialState({
+      adversaryHand: ['strongbow', 'henry-ii', 'william-marshal'],
+      drawDeck: [],
+    });
+    const played = transition(state, {
+      type: 'adversary-play',
+      placements: [
+        { slotIndex: 2, placement: adversaryCard('strongbow') },
+        { slotIndex: 2, placement: adversaryCard('henry-ii') },
+        { slotIndex: 2, placement: adversaryCard('william-marshal') },
+      ],
+    });
+    expect(played.result.legal).toBe(true);
+    expect(
+      stackMembers(played.state.board, 2, 'adversary').map((member) => member.adversaryId),
+    ).toEqual(['strongbow', 'henry-ii', 'william-marshal']);
+    expect(played.state.adversaryHand).toEqual([]);
+    // One action costs one turn, not one per card.
+    expect(played.state.turn).toBe(state.turn + 1);
+    expect(played.state.activeAdversaryId).toBe('william-marshal');
+  });
+
+  it('counts a slot as one occupant however deep the stack is', () => {
+    // Four occupied player slots — one of them a two-member stack — and a
+    // hand that can extend that stack: stacking changes no fullness, and the
+    // fifth occupied **slot** (not the sixth card) fills the side.
+    const base = createInitialState({
+      startingHand: ['extra-a', 'extra-b', 'filler'],
+      adversaryHand: ['a-card'],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    const board = base.board.map((_slot, index) => {
+      if (index === BOARD_SLOT_COUNT - 1) {
+        return { player: [], adversary: [] };
+      }
+      const player =
+        index === 0
+          ? [placement('p0', 1100), placement('p0b', 1150)]
+          : [placement(`p${index}`, 1100 + index)];
+      return { player, adversary: [adversaryPlacement(`a${index}`)] };
+    });
+    const state: RisingState = { ...base, board };
+    expect(isSideFull(state.board, 'player')).toBe(false);
+
+    const stacked = transition(state, {
+      type: 'place-spirit',
+      placements: [at(0, 'extra-a'), at(0, 'extra-b')],
+    });
+    expect(stacked.result.legal).toBe(true);
+    expect(stackDepth(stacked.state.board, 0, 'player')).toBe(4);
+    expect(isSideFull(stacked.state.board, 'player')).toBe(false);
+
+    const filled = transition(stacked.state, {
+      type: 'place-spirit',
+      placements: [at(BOARD_SLOT_COUNT - 1, 'filler')],
+    });
+    expect(filled.result.legal).toBe(true);
+    expect(isSideFull(filled.state.board, 'player')).toBe(true);
+    expect(stackDepth(filled.state.board, 0, 'player')).toBe(4);
+  });
+
+  it('refuses an adversary play atomically, and a play spanning slots', () => {
+    // Strongbow (window 1148–1176) and Gerard Lake (window 1762–1808) can
+    // never share an adult year, so the pair is not one stack; each alone is a
+    // legal opening play at an empty slot.
+    const state = createInitialState({
+      adversaryHand: ['strongbow', 'gerard-lake'],
+      drawDeck: [],
+    });
+    const before = structuredClone(state);
+    const rejected = transition(state, {
+      type: 'adversary-play',
+      placements: [
+        { slotIndex: 0, placement: adversaryCard('strongbow') },
+        { slotIndex: 0, placement: adversaryCard('gerard-lake') },
+      ],
+    });
+    expect(rejected.result.legal).toBe(false);
+    expect(rejected.state).toBe(state);
+    expect(rejected.state).toEqual(before);
+
+    const spanning = transition(state, {
+      type: 'adversary-play',
+      placements: [
+        { slotIndex: 0, placement: adversaryCard('strongbow') },
+        { slotIndex: 1, placement: adversaryCard('gerard-lake') },
+      ],
+    });
+    expect(spanning.result.legal).toBe(false);
+    if (!spanning.result.legal) {
+      expect(spanning.result.reason).toMatch(/single board slot/);
+    }
+    expect(spanning.state).toEqual(before);
+  });
+
+  it('leaves the draw and hand-cap rules untouched', () => {
+    const state = createInitialState({
+      drawDeck: [DAVITT_CARD, MAUD_CARD, MARKIEVICZ_CARD],
+      startingHand: [DAVITT_CARD, MAUD_CARD],
+    });
+    const played = transition(state, {
+      type: 'place-spirit',
+      placements: [at(0, DAVITT_CARD), at(0, MAUD_CARD)],
+    });
+    // The batch spent the turn's single action and left the hand free to draw.
+    expect(played.state.hand).toEqual([]);
+    expect(canDraw(played.state.hand, played.state.drawDeck).legal).toBe(true);
+    const drawn = transition(played.state, { type: 'draw' });
+    expect(drawn.result.legal).toBe(true);
+    expect(drawn.state.hand).toEqual([MARKIEVICZ_CARD]);
   });
 });

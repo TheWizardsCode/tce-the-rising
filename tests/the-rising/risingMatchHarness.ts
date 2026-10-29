@@ -49,6 +49,7 @@ import {
   transition,
   type RisingState,
   type SpiritPlacement,
+  type TransitionResult,
 } from '../../src/TheRisingState';
 import { drawCard } from '../../src/TheRisingEconomy';
 import {
@@ -701,6 +702,32 @@ function placementFor(spiritId: string): SpiritPlacement {
     eraId: spirit?.eraId ?? '',
     year: spirit?.dateRange.from ?? 0,
   };
+}
+
+/**
+ * Play a whole one-slot play through the public `place-spirit` transition.
+ *
+ * A play (RISE-0MVSRUDCV0061WH0) is one card or several hand cards laid into
+ * the **same** slot; it costs the turn's single action and applies atomically,
+ * so a batch either moves every card or leaves the board and hand untouched
+ * (RISE-0MVSRUDCV0061WH0). The harness uses this one entry point for a player
+ * play, exactly as the turn controller and later stacking slices do, so a
+ * stacked board is exercised through the same path as an ordinary placement.
+ *
+ * @param state     The state the play is made in.
+ * @param slotIndex The single slot every card of the play lands in.
+ * @param spiritIds The play's card ids, in play order.
+ * @returns The transition result (a rejection returns the input state).
+ */
+export function playHandCards(
+  state: RisingState,
+  slotIndex: number,
+  spiritIds: readonly string[],
+): TransitionResult {
+  return transition(state, {
+    type: 'place-spirit',
+    placements: spiritIds.map((spiritId) => ({ slotIndex, placement: placementFor(spiritId) })),
+  });
 }
 
 /**
