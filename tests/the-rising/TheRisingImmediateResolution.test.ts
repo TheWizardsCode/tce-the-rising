@@ -616,12 +616,14 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
       const restored = deserializeRisingState(serializeRisingState(folded.state));
 
       // The deck-bottom winner and the discarded loser both survive as the
-      // existing arrays — so no new persisted field and no version bump.
+      // existing arrays — so the disposal added no new persisted field and
+      // needed no bump of its own (the version is 5 for the clock removal,
+      // RISE-0MVRZKAKN002SFWM).
       expect(restored.drawDeck).toEqual(folded.state.drawDeck);
       expect(restored.adversaryDiscard).toEqual(folded.state.adversaryDiscard);
       expect(restored.drawDeck[restored.drawDeck.length - 1]).toBe(STRONG_SPIRIT);
       expect(restored.adversaryDiscard).toContain(STRONG_ADVERSARY);
-      expect(RISING_STATE_VERSION, 'the disposal must not bump the state version').toBe(4);
+      expect(RISING_STATE_VERSION, 'the disposal must not bump the state version').toBe(5);
       expect(restored.version).toBe(RISING_STATE_VERSION);
     },
   );

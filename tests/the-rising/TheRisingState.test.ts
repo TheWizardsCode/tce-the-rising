@@ -4,7 +4,6 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   RISING_PHASES,
-  RISING_START_YEAR,
   RISING_STATE_VERSION,
   STARTING_HAND_SIZE,
   adversaryAtSlot,
@@ -45,6 +44,12 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  THERISING_SAVE_SCHEMA_VERSION,
+  deserializeRisingStateVersioned,
+  risingStateSerializer,
+  serializeRisingStateVersioned,
+} from '../../src/TheRisingSaveLoad';
 
 /** An empty per-side support read-out (no eligible helpers). */
 const EMPTY_SUPPORT: PerSideSupport = {
@@ -89,12 +94,13 @@ function adversaryAt(state: RisingState, adversaryId: string, slotIndex: number)
   return { ...state, board };
 }
 
-describe('TheRisingState — v4 initial state (AC1)', () => {
+describe('TheRisingState — v5 initial state (AC1)', () => {
   it('creates a serialisable idle state', () => {
     const state = createInitialState();
     expect(state.version).toBe(RISING_STATE_VERSION);
     expect(state.phase).toBe('idle');
-    expect(state.clock).toBe(RISING_START_YEAR);
+    // The death-date clock left the state with the v5 schema (RISE-0MVRZKAKN002SFWM).
+    expect('clock' in state).toBe(false);
     expect(state.turn).toBe(0);
     expect(state.gameOver).toBe(false);
     expect(state.board).toHaveLength(BOARD_SLOT_COUNT);
@@ -874,15 +880,20 @@ describe('TheRisingState — stack-aware save/load (dual shape, RISE-0MVSRU8Y300
     expect(isRisingState(malformed)).toBe(false);
   });
 
-  it('keeps RISING_STATE_VERSION at 4 (additive extension, no migration hook)', () => {
-    expect(RISING_STATE_VERSION).toBe(4);
+  it('keeps the stack shape additive, with the version at its current value', () => {
+    // The stack shape itself added no persisted field beyond the normalised
+    // array form, so it needed no bump of its own. The version is now 5 for a
+    // different reason — the death-date clock left the state
+    // (RISE-0MVRZKAKN002SFWM) — so this pins the current version rather than
+    // the value the extension landed under.
+    expect(RISING_STATE_VERSION).toBe(5);
   });
 });
 
-describe('TheRisingState — v4 serialisation and legacy rejection (AC4)', () => {
-  it('bumps the state version to 4', () => {
-    expect(RISING_STATE_VERSION).toBe(4);
-    const state = createInitialState({ seed: 'v4-schema' });
+describe('TheRisingState — v5 serialisation and legacy rejection (AC4)', () => {
+  it('bumps the state version to 5', () => {
+    expect(RISING_STATE_VERSION).toBe(5);
+    const state = createInitialState({ seed: 'v5-schema' });
     expect(state.version).toBe(RISING_STATE_VERSION);
   });
 
@@ -1267,7 +1278,6 @@ describe('TheRisingState — grace purity and serialisation (AC5/AC7)', () => {
     const handSnapshot = [...near.hand];
     const adversaryHandSnapshot = [...near.adversaryHand];
     const vpSnapshot = { player: near.playerVp, adversary: near.adversaryVp };
-    const clockSnapshot = near.clock;
 
     const event = {
       type: 'place-spirit',
@@ -1288,10 +1298,9 @@ describe('TheRisingState — grace purity and serialisation (AC5/AC7)', () => {
     expect(near.adversaryHand).toEqual(adversaryHandSnapshot);
     expect(near.playerVp).toBe(vpSnapshot.player);
     expect(near.adversaryVp).toBe(vpSnapshot.adversary);
-    expect(near.clock).toBe(clockSnapshot);
   });
 
-  it('round-trips a grace-phase state and restores board, hands, decks, VP, clock and phase exactly (AC7)', () => {
+  it('round-trips a grace-phase state and restores board, hands, decks, VP and phase exactly (AC7)', () => {
     const near = nearFullBoard();
     const grace = transition(near, {
       type: 'place-spirit',
@@ -1312,7 +1321,8 @@ describe('TheRisingState — grace purity and serialisation (AC5/AC7)', () => {
     expect(restored.adversaryDeck).toEqual(grace.adversaryDeck);
     expect(restored.playerVp).toBe(grace.playerVp);
     expect(restored.adversaryVp).toBe(grace.adversaryVp);
-    expect(restored.clock).toBe(grace.clock);
+    // The death-date clock is not part of the state any more (v5).
+    expect('clock' in restored).toBe(false);
   });
 
   it('additive extension: existing v4 payloads without grace still load (no version bump)', () => {
@@ -1364,7 +1374,6 @@ describe('TheRisingState — discard action (AC1/AC2)', () => {
     // A discard touches neither the board nor the deck, and never reshuffles.
     expect(discarded.state.board).toEqual(state.board);
     expect(discarded.state.drawDeck).toEqual(['spirit-c']);
-    expect(discarded.state.clock).toBe(state.clock);
   });
 
   it('moves a chosen adversary hand card to the adversary discard pile (AC2)', () => {
@@ -1574,13 +1583,15 @@ describe('TheRisingState — discard persistence (AC4)', () => {
     expect(isRisingState(restored)).toBe(true);
   });
 
-  it('defaults a v4 payload written before the discard piles to empty arrays (additive, version stays 4)', () => {
+  it('defaults a payload written before the discard piles to empty arrays (additive, no bump of its own)', () => {
     const current = createInitialState({ seed: 'legacy-discard' });
     const { playerDiscard: _playerDiscard, adversaryDiscard: _adversaryDiscard, ...legacy } = current;
 
-    // The version is unchanged: the fields are additive, not a clean break.
-    expect(RISING_STATE_VERSION).toBe(4);
-    expect(legacy.version).toBe(4);
+    // The fields are additive, not a clean break, so they needed no bump of
+    // their own; the version is 5 because the death-date clock left the state
+    // (RISE-0MVRZKAKN002SFWM).
+    expect(RISING_STATE_VERSION).toBe(5);
+    expect(legacy.version).toBe(5);
 
     const restored = deserializeRisingState(JSON.stringify(legacy));
     expect(restored.playerDiscard).toEqual([]);
@@ -2310,10 +2321,11 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
     }).state;
     const shifted = transition(resolved, { type: 'shift-timeline' }).state;
 
-    expect(RISING_STATE_VERSION).toBe(4);
-    expect(shifted.version).toBe(4);
+    expect(RISING_STATE_VERSION).toBe(5);
+    expect(shifted.version).toBe(5);
     // The two events add no persisted field: the state shape is exactly the
-    // existing v4 shape, so no clean break (and no SaveLoad migration) is due.
+    // current shape, so they needed no clean break of their own (the v5 bump
+    // is the clock's, RISE-0MVRZKAKN002SFWM).
     expect(Object.keys(shifted).sort()).toEqual(Object.keys(createInitialState()).sort());
     expect(isRisingState(shifted)).toBe(true);
 
@@ -2643,5 +2655,156 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
     expect(placed.result.legal).toBe(false);
     expect(placed.result.legal ? null : placed.result.reason).toContain('already on the board');
     expect(placed.state).toBe(state);
+  });
+});
+
+// ── v5 save schema: `clock` leaves the state behind a v4→v5 migration ──────
+//
+// The death-date clock dies with the `latestDeath` mechanic
+// (RISE-0MVRZKAKN002SFWM, parent RISE-0MVPY83CA00335W3): `clock` leaves
+// {@link RisingState}, the wire format and the structural guard, and
+// `RISING_STATE_VERSION` moves 4 → 5 behind a `migrate` hook so an existing v4
+// save still loads. These assertions were written **before** the schema change
+// and are unchanged by it.
+
+/**
+ * A v4 wire payload: the current state shape plus the retired `clock` field.
+ *
+ * A real v4 save carries `clock` (the death-date year) and `version: 4`; both
+ * are what the migration has to deal with.
+ */
+function v4WirePayload(overrides: Partial<RisingState> = {}): string {
+  return JSON.stringify({
+    ...createInitialState({ seed: 'v4-fixture' }),
+    version: 4,
+    clock: 1400,
+    ...overrides,
+  });
+}
+
+describe('TheRisingState — v5 schema: clock removed, v4 payloads migrated', () => {
+  it('bumps the state version to 5', () => {
+    expect(RISING_STATE_VERSION).toBe(5);
+    expect(createInitialState().version).toBe(RISING_STATE_VERSION);
+    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(RISING_STATE_VERSION);
+    expect(risingStateSerializer.schemaVersion).toBe(RISING_STATE_VERSION);
+  });
+
+  it('holds no clock on the state and writes none into the serialised payload', () => {
+    const state = createInitialState();
+    expect(Object.keys(state)).not.toContain('clock');
+    expect('clock' in state).toBe(false);
+
+    const wire = JSON.parse(serializeRisingState(state)) as Record<string, unknown>;
+    expect(Object.keys(wire)).not.toContain('clock');
+    expect('clock' in wire).toBe(false);
+  });
+
+  it('rejects a current-schema payload that still carries clock', () => {
+    // `clock` is a retired field, rejected like the v3 leftovers — a save that
+    // claims v5 but still carries it must not load silently.
+    const state = createInitialState();
+    expect(isRisingState({ ...state, clock: 1169 })).toBe(false);
+    expect(() => deserializeRisingState(JSON.stringify({ ...state, clock: 1169 }))).toThrow(
+      /structure does not match/,
+    );
+  });
+
+  it('loads a v4 payload carrying clock, yielding a state with no clock property', () => {
+    const state = createInitialState({ seed: 'v4-fixture' });
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: 4,
+      data: v4WirePayload(),
+    });
+
+    expect('clock' in restored).toBe(false);
+    expect(restored).toEqual(state);
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('preserves the rest of a v4 payload across the migration', () => {
+    // A mid-match v4 save: the clock is the only thing the migration drops.
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: 4,
+      data: v4WirePayload({
+        phase: 'place',
+        turn: 4,
+        playerVp: 7,
+        adversaryVp: 3,
+        gameOver: false,
+      }),
+    });
+
+    expect('clock' in restored).toBe(false);
+    expect(restored.phase).toBe('place');
+    expect(restored.turn).toBe(4);
+    expect(restored.playerVp).toBe(7);
+    expect(restored.adversaryVp).toBe(3);
+    expect(restored.version).toBe(RISING_STATE_VERSION);
+  });
+
+  it('round-trips a v5 payload unchanged', () => {
+    const state = createInitialState({ seed: 'v5-round-trip', drawDeck: [SPIRIT_ID] });
+    const payload = serializeRisingStateVersioned(state);
+
+    expect(payload.schemaVersion).toBe(RISING_STATE_VERSION);
+    expect(JSON.parse(payload.data)).toEqual(JSON.parse(serializeRisingState(state)));
+    expect(deserializeRisingStateVersioned(payload)).toEqual(state);
+
+    // …and a re-save is byte-identical to the first save.
+    expect(serializeRisingStateVersioned(deserializeRisingStateVersioned(payload))).toEqual(payload);
+  });
+
+  it('still rejects a payload from a newer schema', () => {
+    // Forward-migrate-only is unchanged: a v6 save is never guessed at.
+    const payload = serializeRisingStateVersioned(createInitialState());
+    expect(() =>
+      deserializeRisingStateVersioned({ ...payload, schemaVersion: RISING_STATE_VERSION + 1 }),
+    ).toThrow(/Incompatible save version/);
+    expect(() =>
+      deserializeRisingStateVersioned({ ...payload, schemaVersion: 6 }),
+    ).toThrow(/Incompatible save version/);
+  });
+
+  it('is total: a v4 payload that already lacks clock migrates without throwing', () => {
+    const state = createInitialState({ seed: 'v4-no-clock' });
+    const withoutClock = JSON.stringify({ ...state, version: 4 });
+
+    expect(() =>
+      deserializeRisingStateVersioned({ schemaVersion: 4, data: withoutClock }),
+    ).not.toThrow();
+    const restored = deserializeRisingStateVersioned({ schemaVersion: 4, data: withoutClock });
+    expect('clock' in restored).toBe(false);
+    expect(restored).toEqual(state);
+  });
+
+  it('reports a malformed v4 payload with the canonical loader error, not a migration crash', () => {
+    // The hook is total: it passes anything it cannot migrate straight through
+    // so the structural parser owns the diagnosis.
+    expect(() =>
+      deserializeRisingStateVersioned({ schemaVersion: 4, data: 'not json' }),
+    ).toThrow(/not valid JSON/);
+    expect(() =>
+      deserializeRisingStateVersioned({ schemaVersion: 4, data: 'null' }),
+    ).toThrow(/structure does not match/);
+  });
+
+  it('migrates as a pure function of the payload', () => {
+    const migrate = risingStateSerializer.migrate;
+    expect(typeof migrate).toBe('function');
+
+    const v4 = v4WirePayload();
+    const first = migrate!(v4, 4);
+    const second = migrate!(v4, 4);
+
+    // Deterministic: same input, same output — no clock, no randomness.
+    expect(first).toBe(second);
+    // The migrated data is current-schema shaped: no clock, version bumped.
+    const migrated = JSON.parse(first) as Record<string, unknown>;
+    expect('clock' in migrated).toBe(false);
+    expect(migrated.version).toBe(RISING_STATE_VERSION);
+    // Pure: the input payload is not mutated.
+    expect(v4).toContain('"clock"');
+    expect((JSON.parse(v4) as Record<string, unknown>).version).toBe(4);
   });
 });

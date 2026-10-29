@@ -109,8 +109,9 @@ import {
  * (adding one would change the documented phase list — a `latestDeath`
  * observable this item must leave untouched). The structural guard therefore
  * accepts every payload it accepted before, so there is no clean break and no
- * `TheRisingSaveLoad` migration hook is due. A v5 clean break remains the
- * fallback only if a future mechanic can no longer be expressed additively.
+ * `TheRisingSaveLoad` migration hook is due at that point. A clean break is
+ * only due when a mechanic can no longer be expressed additively — which is
+ * exactly what the clock removal below turned out to be.
  *
  * The stack-aware board shape (RISE-0MVSRU8Y3001CZGD) is another **additive**
  * extension — **no bump (`4` stays)**: the wire form of a board slot side may
@@ -120,8 +121,24 @@ import {
  * build reading a new stacked save fails the structural guard loudly rather
  * than loading silently — accepted, as forward compatibility is not offered
  * (recorded as a risky assumption on the item).
+ *
+ * **Bumped from `4` to `5`: `clock` leaves the state
+ * (RISE-0MVRZKAKN002SFWM).** The death-date clock is the `latestDeath`
+ * mechanic's and dies with it (parent RISE-0MVPY83CA00335W3), so `clock` is
+ * removed from {@link RisingState}, from the serialised payload and from the
+ * structural guard, and {@link RISING_STATE_VERSION} becomes `5`. Unlike every
+ * extension since v4 this **is** a clean break, so `risingStateSerializer` in
+ * `src/TheRisingSaveLoad` gains a `migrate` hook: a v4 payload — with or
+ * without the field — still loads, with `clock` dropped. Migration stays
+ * **forward-only**: a payload from a newer schema is still rejected.
+ *
+ * {@link RISING_START_YEAR} and {@link RISING_FINAL_YEAR} remain: they are the
+ * timeline's bounds, still quoted by the help copy and read by the surviving
+ * VP-race evaluation (`evaluateVpOutcome`). The immediate-resolution timeline
+ * shift does **not** read them (verified — the shift is a pure board move), so
+ * they leave with the last consumer rather than here.
  */
-export const RISING_STATE_VERSION = 4;
+export const RISING_STATE_VERSION = 5;
 
 /** The phase of a game session. */
 export type RisingPhase =
@@ -149,10 +166,10 @@ export function isRisingPhase(value: unknown): value is RisingPhase {
   return typeof value === 'string' && (RISING_PHASES as readonly string[]).includes(value);
 }
 
-/** The year the Rising clock starts at. */
+/** The year the Rising timeline starts at. */
 export const RISING_START_YEAR = 1169;
 
-/** The year the Rising clock reaches its final chapter (the Easter Rising). */
+/** The year the Rising timeline reaches its final chapter (the Easter Rising). */
 export const RISING_FINAL_YEAR = 1916;
 
 /** The number of cards dealt into the starting hand at session creation. */
@@ -370,8 +387,6 @@ export interface RisingState {
   readonly phase: RisingPhase;
   /** Deterministic seed the session was created with (as an integer). */
   readonly seed: number;
-  /** The Rising clock, as a year. */
-  readonly clock: number;
   /** Completed rounds so far. */
   readonly turn: number;
   /** Player spirit ids still in the draw deck (front is drawn next). */
@@ -400,7 +415,8 @@ export interface RisingState {
   readonly playerVp: number;
   /** Adversary victory points accrued from won face-offs. */
   readonly adversaryVp: number;
-  /** Whether the match has ended (clock reached 1916 or a deck was exhausted). */
+  /** Whether the match has ended (a draw deck was exhausted; under the legacy
+   * clock mechanic, the clock also ended it at 1916). */
   readonly gameOver: boolean;
 }
 
@@ -408,8 +424,6 @@ export interface RisingState {
 export interface CreateInitialStateOptions {
   /** Session seed (integer or string). Defaults to `0`. */
   readonly seed?: Seed;
-  /** Override the starting clock year (defaults to {@link RISING_START_YEAR}). */
-  readonly clock?: number;
   /** Explicit spirit draw deck order (defaults to the seeded roster shuffle). */
   readonly drawDeck?: readonly string[];
   /** Explicit starting hand (defaults to the first {@link STARTING_HAND_SIZE} of the deck). */
@@ -462,7 +476,6 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     version: RISING_STATE_VERSION,
     phase: 'idle',
     seed: seedToNumber(options.seed ?? 0),
-    clock: options.clock ?? RISING_START_YEAR,
     turn: 0,
     drawDeck: remainingDeck,
     hand: [...startingHand],
@@ -1517,6 +1530,12 @@ type RisingStatePayload = Omit<RisingState, 'playerDiscard' | 'adversaryDiscard'
  * The two discard piles are additive v4 fields: they must be string arrays
  * when present, and may be absent in a payload written before the discard
  * action landed. {@link isRisingState} additionally requires them.
+ *
+ * The retired `clock` field (v5, RISE-0MVRZKAKN002SFWM) is rejected like the
+ * other retired fields: a payload that claims the current schema but still
+ * carries it must not load silently. A **v4** payload carrying `clock` is
+ * migrated first — `risingStateSerializer.migrate` in
+ * `src/TheRisingSaveLoad` drops the field — so it never reaches this guard.
  */
 function isRisingStatePayload(value: unknown): value is RisingStatePayload {
   if (typeof value !== 'object' || value === null) {
@@ -1536,7 +1555,8 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
     'insightTarget' in state ||
     'difficulty' in state ||
     'activeSpiritId' in state ||
-    'activeTestimonyIndex' in state
+    'activeTestimonyIndex' in state ||
+    'clock' in state
   ) {
     return false;
   }
@@ -1544,7 +1564,6 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
     state.version === RISING_STATE_VERSION &&
     isRisingPhase(state.phase) &&
     typeof state.seed === 'number' &&
-    typeof state.clock === 'number' &&
     typeof state.turn === 'number' &&
     isStringArray(state.drawDeck) &&
     isStringArray(state.hand) &&
@@ -1570,8 +1589,9 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
  *
  * The retired v3 fields are a structural break: any payload carrying the v2
  * Spirit Row market, the v3 per-side timelines, the removed Memory/Insight/
- * conversation fields, or the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
- * must not load silently (AC2/AC4).
+ * conversation fields, the dropped difficulty preset (RISE-0MV9MDUKS005BRMH)
+ * or the retired death-date `clock` (v5, RISE-0MVRZKAKN002SFWM) must not load
+ * silently (AC2/AC4).
  *
  * Both discard piles are required here: an additive v4 payload written before
  * the discard action omits them and is normalised by
@@ -1596,6 +1616,11 @@ export function serializeRisingState(state: RisingState): string {
  * A v4 payload written before the discard piles were introduced (the additive
  * extension above) omits them; it loads with empty-array defaults and then
  * round-trips unchanged. Any other structural mismatch is rejected.
+ *
+ * This is the **current-schema** parser: a v4 payload (which carries
+ * `clock`) is migrated by `risingStateSerializer.migrate` in
+ * `src/TheRisingSaveLoad` before it arrives here, so `clock` never reaches
+ * this function from the save layer.
  *
  * @throws {Error} When the payload is not valid JSON or fails the structural
  *   {@link isRisingState} shape guard.

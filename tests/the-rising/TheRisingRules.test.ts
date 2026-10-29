@@ -2826,13 +2826,15 @@ describe('TheRisingRules — progressive end condition (AC5)', () => {
 // still loads — the void guard then protects the impossible pair at resolution.
 
 describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)', () => {
-  it('round-trips a v4 checkpoint holding a non-coexisting pair (no version bump)', () => {
+  it('round-trips a legacy checkpoint holding a non-coexisting pair (board shape unchanged)', () => {
     const state = legacyCheckpointState();
     const serialised = serializeRisingState(state);
-    // No schema break: the payload still carries the v4 version and the slot
-    // shape is still exactly `{ player, adversary }` (BoardSlot unchanged).
-    expect(RISING_STATE_VERSION).toBe(4);
-    expect(JSON.parse(serialised).version).toBe(4);
+    // The board shape is still exactly `{ player, adversary }` (BoardSlot
+    // unchanged), so the coexistence rule needed no break of its own. The
+    // version is 5 because the death-date clock left the state
+    // (RISE-0MVRZKAKN002SFWM).
+    expect(RISING_STATE_VERSION).toBe(5);
+    expect(JSON.parse(serialised).version).toBe(5);
     for (const slot of state.board) {
       expect(Object.keys(slot).sort()).toEqual(['adversary', 'player']);
     }

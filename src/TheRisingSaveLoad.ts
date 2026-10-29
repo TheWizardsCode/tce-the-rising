@@ -15,19 +15,29 @@
  *
  * The immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ)
  * adds only events (`resolve-slot` / `shift-timeline`) and no persisted field,
- * so it needs **no schema change**: `RISING_STATE_VERSION` stays `4` and v4
- * payloads — including states that have lived through a timeline shift — keep
- * loading unchanged. A v5 clean break (and a `migrate` hook) is deliberately
- * absent; the state module records that decision and its reasoning.
+ * so it needed **no schema change** — it landed while `RISING_STATE_VERSION` was
+ * still `4`, and v4 payloads — including states that have lived through a
+ * timeline shift — kept loading unchanged.
  *
  * The stack-aware board shape (`RISE-0MVSRU8Y3001CZGD`) is another **additive**
- * extension, so the version again stays `4` and no `migrate` hook is due: a
- * board slot's per-side value on the wire is **either** the legacy single
- * placement (or `null`) **or** the new ordered-array stack, and
- * `deserializeRisingState` normalises the legacy form to a one-card stack —
- * exactly as it defaults the discard piles. New saves always write the array
- * form (the in-memory state holds arrays), so a resumed legacy run behaves
- * like one that never stacked.
+ * extension, so no version bump was due for it either: a board slot's per-side
+ * value on the wire is **either** the legacy single placement (or `null`)
+ * **or** the new ordered-array stack, and `deserializeRisingState` normalises
+ * the legacy form to a one-card stack — exactly as it defaults the discard
+ * piles. New saves always write the array form (the in-memory state holds
+ * arrays), so a resumed legacy run behaves like one that never stacked.
+ *
+ * **v4 → v5: the death-date `clock` leaves the state
+ * (RISE-0MVRZKAKN002SFWM).** The clock belongs to the `latestDeath` mechanic
+ * (parent RISE-0MVPY83CA00335W3), which is being removed, so `clock` is gone
+ * from {@link RisingState}, from the wire format and from the structural guard,
+ * and `RISING_STATE_VERSION` moves `4` → `5`. This is the first clean break
+ * since v4, so {@link risingStateSerializer} now provides the core's optional
+ * `migrate` hook: a v4 payload — with or without the field — is accepted with
+ * `clock` dropped. Migration stays **forward-only** (the core rejects a payload
+ * from a newer schema), and it is a **pure function of the payload**: no I/O,
+ * no time, no randomness, and no throw when a v4 payload already lacks
+ * `clock`.
  *
  * @module src/TheRisingSaveLoad
  */
@@ -58,16 +68,60 @@ export const THERISING_SAVE_SCHEMA_VERSION = RISING_STATE_VERSION;
 export type RisingSerializedState = string;
 
 /**
+ * Migrate a serialised state written by an older schema to the current one.
+ *
+ * **v4 → v5 (RISE-0MVRZKAKN002SFWM):** drop the retired death-date `clock` and
+ * stamp the payload with {@link RISING_STATE_VERSION}. A v4 payload that has
+ * already lost the field migrates to the same shape, so the migration is
+ * **total** — it never throws on a well-formed payload, whatever it carries.
+ *
+ * Pure by construction: the payload string is parsed, edited and re-serialised,
+ * with no I/O, no time and no randomness, so the same input always yields the
+ * same output. Older payloads still fail downstream: a v3 payload keeps its
+ * retired fields and is rejected by the structural guard, so this hook is
+ * forward-migration, never a compatibility shim. A payload that is not JSON at
+ * all, or not a JSON object, is passed through untouched so
+ * {@link deserializeRisingState} reports it with its canonical message instead
+ * of this hook raising a `TypeError`/`SyntaxError`.
+ *
+ * @param data - The serialised state, shaped for `fromVersion`.
+ * @param fromVersion - The schema version that wrote `data`.
+ */
+export function migrateRisingSerializedState(
+  data: RisingSerializedState,
+  fromVersion: number,
+): RisingSerializedState {
+  if (fromVersion >= RISING_STATE_VERSION) {
+    return data;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    return data;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return data;
+  }
+  const migrated = parsed as Record<string, unknown>;
+  delete migrated.clock;
+  migrated.version = RISING_STATE_VERSION;
+  return JSON.stringify(migrated);
+}
+
+/**
  * The Rising's versioned save serializer.
  *
  * `serialize` / `deserialize` delegate to the state module's structural
- * helpers; the schema version is the state format version. No `migrate` hook
- * is provided, so any version mismatch is a hard failure.
+ * helpers; the schema version is the state format version. The `migrate` hook
+ * forward-migrates an older payload (v4 → v5 drops `clock`); a payload from a
+ * newer schema is still a hard failure.
  */
 export const risingStateSerializer: SaveSerializer<RisingState, RisingSerializedState> = {
   schemaVersion: THERISING_SAVE_SCHEMA_VERSION,
   serialize: (state) => serializeRisingState(state),
   deserialize: (data) => deserializeRisingState(data),
+  migrate: (data, fromVersion) => migrateRisingSerializedState(data, fromVersion),
 };
 
 /** Serialize a state into a version-tagged payload. */
@@ -80,8 +134,11 @@ export function serializeRisingStateVersioned(
 /**
  * Restore a state from a version-tagged payload.
  *
- * @throws {Error} When the payload's schema version does not match the
- *   serializer (forward or backward incompatibility) or the payload fails the
+ * A v4 payload is forward-migrated (its retired `clock` is dropped) before the
+ * structural guard runs, so existing v4 saves keep loading after the v5 bump.
+ *
+ * @throws {Error} When the payload's schema version is newer than the
+ *   serializer (forward compatibility is not offered) or the payload fails the
  *   structural state guard.
  */
 export function deserializeRisingStateVersioned(
