@@ -109,17 +109,31 @@ describe('Portrait manifest — completeness (AC1, AC5)', () => {
     }
   });
 
-  it('disambiguates a figure that appears on both sides under the same id', () => {
-    const both = SPIRIT_IDS.filter((id) => ADVERSARY_IDS.includes(id));
-    for (const id of both) {
-      const spirit = portraitEntry(id, 'spirit');
-      const adversary = portraitEntry(id, 'adversary');
-      expect(spirit, `missing spirit portrait for "${id}"`).toBeDefined();
-      expect(adversary, `missing adversary portrait for "${id}"`).toBeDefined();
-      expect(spirit!.asset).not.toBe(adversary!.asset);
-      expect(spirit!.side).toBe('spirit');
-      expect(adversary!.side).toBe('adversary');
-    }
+  it('keys entries by side as well as id, so a lookup never crosses decks', () => {
+    // Shipped ids are unique across the two decks (`validateAdversaries`
+    // rejects a spirit/adversary collision as `id-collides-with-spirit`), so
+    // there is no shipped figure to disambiguate. The side key is still load
+    // bearing: it is what makes a spirit lookup and an adversary lookup
+    // independent, and it keeps the key space unambiguous should a future
+    // collision ever reach the manifest.
+    expect(SPIRIT_IDS.filter((id) => ADVERSARY_IDS.includes(id))).toEqual([]);
+
+    const spiritId = SPIRIT_IDS[0]!;
+    const adversaryId = ADVERSARY_IDS[0]!;
+
+    const spirit = portraitEntry(spiritId, 'spirit');
+    expect(spirit, `missing spirit portrait for "${spiritId}"`).toBeDefined();
+    expect(spirit!.side).toBe('spirit');
+    expect(spirit!.cardId).toBe(spiritId);
+
+    const adversary = portraitEntry(adversaryId, 'adversary');
+    expect(adversary, `missing adversary portrait for "${adversaryId}"`).toBeDefined();
+    expect(adversary!.side).toBe('adversary');
+    expect(adversary!.cardId).toBe(adversaryId);
+
+    // The same id read from the other deck does not resolve to this entry.
+    expect(portraitEntry(spiritId, 'adversary')).toBeUndefined();
+    expect(portraitEntry(adversaryId, 'spirit')).toBeUndefined();
   });
 });
 

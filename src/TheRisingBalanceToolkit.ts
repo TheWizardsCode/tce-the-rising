@@ -29,13 +29,19 @@
  * matches is left completely untouched, which is what makes a second
  * `--write` run a no-op with stable content and mtime.
  *
- * ## One id names two cards
+ * ## Card ids key the solver input
  *
- * `james-butler-ormond` is the shipped id of both a spirit and an adversary.
- * The solver keys strengths by card id, so both occurrences share one value.
- * {@link buildBalanceInput} therefore refuses a card list in which the two
- * occurrences disagree, rather than silently letting the later one win: the
- * data must be consistent before it can be rewritten.
+ * Every figure id identifies exactly one figure across both decks —
+ * `validateAdversaries` rejects a spirit/adversary collision as
+ * `id-collides-with-spirit` (RISE-0MVMX6BP8003JFMG) — but the solver and the
+ * authored strength files still key strengths by card id alone. The two Ormond
+ * figures illustrate why that matters: the 3rd Earl spirit is
+ * `james-butler-ormond` and the 1st Duke adversary is
+ * `james-butler-1st-duke-ormond`, so each carries its own value.
+ * {@link buildBalanceInput} therefore keeps a defensive guard: a card list in
+ * which one id occurs twice with disagreeing strengths is refused rather than
+ * silently letting the later occurrence win. Shipped content cannot trigger it;
+ * the guard protects non-shipped or hand-built decks from a silent overwrite.
  *
  * @module TheRisingBalanceToolkit
  */
@@ -196,9 +202,11 @@ interface MutableEra {
  * Assemble the solver input from the card list.
  *
  * Era chapters keep the order in which they first appear; within a chapter a
- * side keeps the card order supplied. A card id shared by two cards must carry
- * the same strength and gender on both (see the module comment), otherwise
- * this throws: the data cannot be rewritten consistently.
+ * side keeps the card order supplied. Ids are unique across the two decks in
+ * shipped content, so every card normally contributes its own strength and
+ * gender. A non-shipped card list may still repeat an id; repeats must carry
+ * the same strength and gender on both occurrences (see the module comment),
+ * otherwise this throws because the data cannot be rewritten consistently.
  *
  * @param cards The authored cards of both decks, grouped by era by the caller.
  * @param options Optional target total (defaults to

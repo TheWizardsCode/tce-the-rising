@@ -98,10 +98,13 @@ export const PORTRAIT_MANIFEST: PortraitManifest = manifest as PortraitManifest;
 /**
  * The composite key identifying a portrait entry.
  *
- * Card ids are unique within a deck, but a spirit and an adversary may describe
- * the same figure under the same id (the roster has one such pair), so the
- * portrait manifest — a single global map — keys entries by **side + id**, not
- * id alone.
+ * Card ids are unique across the two decks in shipped content
+ * (`validateAdversaries` rejects a spirit/adversary collision as
+ * `id-collides-with-spirit`, RISE-0MVMX6BP8003JFMG), but a spirit and an
+ * adversary are still separate cards even when they describe the same figure.
+ * The portrait manifest is a single global map, so it keys entries by
+ * **side + id**, not id alone — the side is part of a card's identity, not a
+ * workaround for a collision.
  */
 export function portraitEntryKey(side: PortraitSide, cardId: string): string {
   return `${side}:${cardId}`;
@@ -153,8 +156,10 @@ export const PORTRAIT_TEXTURE_PREFIX = 'portrait-';
  *
  * The scene preload loads each card under this key and the card-face renderer
  * reads it back, so a missing source asset can be detected by its key rather
- * than by scraping the canvas. The side prefix keeps a spirit and an adversary
- * with the same figure id from colliding in the global texture cache.
+ * than by scraping the canvas. The side prefix keeps the two decks' cards
+ * independent in the global texture cache: a spirit and an adversary are
+ * distinct cards (each id identifies one figure, so shipped ids never collide)
+ * and the cache key mirrors the side-scoped identity.
  *
  * @param cardId A spirit or adversary id.
  * @param side Which deck the card belongs to.
