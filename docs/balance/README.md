@@ -241,3 +241,19 @@ kept for the before/after comparison.
 
 No dead-ends, illegal transitions, `masked-stall` or `turn-cap` ends appear in
 either post-support sweep — the discard escape still keeps every match moving.
+
+### Post-tune re-measurement and the accepted decision
+
+- [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md) — the
+  accepted decision (**tune**, magnitude only): the `+2` per-slot cap with its
+  exact rule and constant, the intake answers and envelope it is measured
+  against, the rejected alternatives, the fallback step, and the attribution of
+  the residual miss.
+- [`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)
+  — the post-tune re-measurement on the **same** committed 250-seed batch,
+  generated at base commit `01bbb37`. The sweep is clean (every match ends on a
+  rule-driven end, zero masked stalls, illegal transitions, `stuck` or
+  `turn-cap` ends) but it **misses the agreed envelope**; the decision record
+  shows the support cap is balance-neutral on that tree and localises the drift
+  to the later `cf9043b` (adversary stacks and batch plays), filed as
+  RISE-0MVUWCAMF006KGWH.
