@@ -4,8 +4,8 @@
  * Under the conveyor mechanic the adversary keeps the same deterministic,
  * documented policy surface but the objective set follows the build-time flag:
  * slot-0 contention (the both-card bonus and the cascade) and the last-slot
- * end-condition push are scored, and the clock-sweep block disappears because
- * the clock is inert on that path.
+ * end-condition push are scored. The block objective is the per-slot face-off
+ * denial on both surviving mechanics — there is no clock-sweep block.
  *
  * The existing policy suites (`TheRisingAdversaryPolicy.test.ts`,
  * `TheRisingAdversaryTimeline.test.ts`, `TheRisingAdversary.test.ts`) pin their
@@ -22,7 +22,6 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import {
-  BLOCK_SWEEP_WEIGHT,
   SACRIFICE_COST_WEIGHT,
   SACRIFICE_ENEMY_STRENGTH_WEIGHT,
   SACRIFICE_FRONT_SLOT_WEIGHT,
@@ -92,7 +91,6 @@ function policyState(options: {
 const zeroWeights = {
   dateFitWeight: 0,
   orderViolationPenalty: 0,
-  blockSweepWeight: 0,
   blockFaceoffWeight: 0,
   slotZeroContestWeight: 0,
   lastSlotPushWeight: 0,
@@ -244,8 +242,8 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
   it('combines the last-slot push with a per-slot face-off denial', () => {
     // Henry II (d. 1189, strength 3) at the last slot wins versus Aoife (d. 1188,
     // strength 1): the contested card is earlier-dated, so the placement earns
-    // the per-slot denial as well as the last-slot push. Under
-    // progressiveFaceOff the clock is inert, so those are the only block terms.
+    // the per-slot denial as well as the last-slot push — the only two terms
+    // that are non-zero here.
     const state = policyState({
       board: boardWith([[4, { player: 'aoife-mac-murrough' }]]),
       hand: ['henry-ii'],
@@ -262,9 +260,9 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
   });
 });
 
-// ── The clock-sweep objective is inert under progressiveFaceOff ──
+// ── The block objective is the per-slot denial on every mechanic ──
 
-describe('The Rising — the clock-sweep block does not exist under progressiveFaceOff', () => {
+describe('The Rising — the block objective is the per-slot face-off denial', () => {
   beforeEach(() => {
     setProgressionMechanicOverride('progressiveFaceOff');
   });
@@ -273,27 +271,27 @@ describe('The Rising — the clock-sweep block does not exist under progressiveF
     resetProgressionMechanicOverride();
   });
 
-  it('is not earned on a winning placement that would sweep under the retired clock mechanic', () => {
-    // The historical sweep fixture: Maxwell (d. 1916) at slot 4 wins and its
-    // death year advanced the clock past Diarmait (d. 1171) at slot 0.
+  it('earns no block for a removal outside the contested slot (the retired death sweep)', () => {
+    // Maxwell (d. 1916) placed in the empty last slot is uncontested and dies
+    // long after Diarmait (d. 1171) in slot 0. Under the retired latestDeath
+    // mechanic that board-wide removal earned the sweep block; the surviving
+    // mechanics must not pay for it on either path.
     const state = policyState({
-      board: boardWith([
-        [0, { player: 'diarmait-mac-murchada' }],
-        [4, { player: 'maud-gonne' }],
-      ]),
-      hand: ['william-iii', 'general-john-maxwell'],
+      board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
+      hand: ['general-john-maxwell'],
     });
-
-    // Under progressiveFaceOff the clock is inert: sweeping the board is not an
-    // objective, so blockSweepWeight cannot change the score of this placement.
-    const pf = scoreTimelinePlacement(state, 4, 'general-john-maxwell', {
-      ...zeroWeights,
-      blockSweepWeight: BLOCK_SWEEP_WEIGHT,
-    });
-    expect(pf?.blockValue).toBe(0);
+    for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
+      setProgressionMechanicOverride(mechanic);
+      const score = scoreTimelinePlacement(state, 4, 'general-john-maxwell', {
+        ...zeroWeights,
+        blockFaceoffWeight: 2,
+      });
+      expect(score?.block).toBe('none');
+      expect(score?.blockValue).toBe(0);
+    }
   });
 
-  it('keeps the per-slot face-off denial on the immediate mechanics', () => {
+  it('keeps the per-slot face-off denial on both surviving mechanics', () => {
     const state = policyState({
       board: boardWith([[4, { player: 'aoife-mac-murrough' }]]),
       hand: ['henry-ii'],

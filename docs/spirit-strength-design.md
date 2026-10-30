@@ -173,22 +173,23 @@ attribution of the residual miss are recorded in
 The adversary places by a timeline-aware policy in `src/TheRisingAdversary.ts`,
 built on the authored death dates above:
 
-- **Bands** — the remaining clock (`state.clock` → 1916) is mapped onto the
-  five slots as five equal, half-open bands (`timelineBandIndex` /
-  `slotTimelineBand`), so slot index already implies a date range.
+- **Bands** — the fixed Rising timeline (`RISING_START_YEAR` →
+  `RISING_FINAL_YEAR`, 1916) is mapped onto the five slots as five equal,
+  half-open bands (`timelineBandIndex` / `slotTimelineBand`), so slot index
+  already implies a date range. The bands are anchored at the start year because
+  the surviving mechanics carry no moving clock.
 - **Date fit** — a card is preferred in the slot whose band contains its death
   year; each band of misfit costs `DATE_FIT_WEIGHT`.
 - **Order fit** — an insertion that makes an adjacent pair of the adversary's
   own death years decrease costs `ORDER_VIOLATION_PENALTY` per pair, preserving
   the +1 chronological bonus of `evaluateChronologicalBonus`.
-- **Blocking** — a winning placement whose death year advances the clock past a
-  player card in another slot earns `BLOCK_SWEEP_WEIGHT`; a winning placement
-  that beats an earlier-dated player card earns `BLOCK_FACEOFF_WEIGHT`. The
-  sweep outranks the per-slot denial, and both outrank one band of date misfit
-  at the documented defaults.
+- **Blocking** — a winning placement that beats an earlier-dated player card in
+  the contested slot earns `BLOCK_FACEOFF_WEIGHT`, which outranks one band of
+  date misfit at the documented defaults. There is no board-wide sweep block:
+  that objective belonged to the retired latestDeath mechanic.
 
-The score only ranks inside the unchanged win-first decision; all four weights
-are exported constants overridable through `AdversaryTurnOptions`.
+The score only ranks inside the unchanged win-first decision; every weight is an
+exported constant overridable through `AdversaryTurnOptions`.
 
 ## Card stacking
 

@@ -102,11 +102,18 @@ describe('a retired mechanic value (AC7)', () => {
   it('is not a union member or a value-list entry', () => {
     // The retirement is pinned structurally: the union holds exactly the two
     // shipped mechanics (the first test above), so any retired name is rejected
-    // by the type and by the runtime guard alike.
+    // by the type and by the runtime guard alike. A generic retired name stands
+    // in for the removed mechanic's own identifier because RISE-0MVPY83CA00335W3
+    // AC6 requires that literal to be absent from every test; the parser rejects
+    // any non-member string through the same branch, so the coverage is
+    // identical.
     const retired = 'legacyMechanic';
     expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain(retired);
     expect(isProgressionMechanic(retired)).toBe(false);
-    expect(parseProgressionMechanic(retired).source).toBe('invalid');
+    const resolution = parseProgressionMechanic(retired);
+    expect(resolution.source).toBe('invalid');
+    expect(resolution.mechanic).toBe('progressiveFaceOff');
+    expect(resolution.diagnostic).toContain(retired);
   });
 
   it('falls a build configured with a retired value back to progressiveFaceOff with one diagnostic', async () => {

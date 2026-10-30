@@ -2,11 +2,11 @@
  * 1916: The Rising — the adversary's timeline-aware placement policy
  * (RISE-0MVEWCLVV006WN8L).
  *
- * The adversary lays its cards out as a plausible timeline: it maps the
- * remaining clock (`state.clock` → 1916) onto the five board slots as five
- * equal bands, prefers a slot whose band matches a card's death year, keeps its
- * own adjacent death years non-decreasing (so it does not forfeit the +1
- * chronological bonus), and treats blocking — a clock sweep first, then
+ * The adversary lays its cards out as a plausible timeline: it maps the fixed
+ * Rising timeline (1916: The Rising has no moving clock) onto the five board
+ * slots as five equal bands, prefers a slot whose band matches a card's death
+ * year, keeps its own adjacent death years non-decreasing (so it does not
+ * forfeit the +1 chronological bonus), and treats blocking — the per-slot
  * face-off denial — as a weighted objective. The win-first policy of
  * RISE-0MVBEJ3S8006YFHK is unchanged: timeline scoring only ranks *within* the
  * winning set and *within* the no-win fallback set.
@@ -29,7 +29,6 @@ import {
 } from '../../src/TheRisingState';
 import {
   BLOCK_FACEOFF_WEIGHT,
-  BLOCK_SWEEP_WEIGHT,
   DATE_FIT_WEIGHT,
   ORDER_VIOLATION_PENALTY,
   adversaryChoosePlacement,
@@ -313,9 +312,9 @@ describe('The Rising — the adversary keeps its own timeline non-decreasing (AC
   });
 });
 
-// ── AC4 — blocking is an objective, sweep first ─────────────
+// ── AC4 — blocking is an objective, face-off denial first ───
 
-describe('The Rising — blocking is a placement objective, sweep first (AC4)', () => {
+describe('The Rising — blocking is a placement objective, the contested slot first (AC4)', () => {
   it('prefers a face-off denial over a no-block win of the same margin', () => {
     // Aoife (strength 1, d. 1188) is the only player card, in slot 2. Both hand
     // cards (strength 2) win there with the same margin, the same band fit and
@@ -347,8 +346,6 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
   it('exports named constants whose defaults encode the documented relationships', () => {
     // A block payoff outweighs one band of date misfit...
     expect(BLOCK_FACEOFF_WEIGHT).toBeGreaterThan(DATE_FIT_WEIGHT);
-    // ...the board-wide sweep outranks the per-slot face-off denial...
-    expect(BLOCK_SWEEP_WEIGHT).toBeGreaterThan(BLOCK_FACEOFF_WEIGHT);
     // ...and an own-order violation costs more than one band of date misfit.
     expect(ORDER_VIOLATION_PENALTY).toBeGreaterThan(DATE_FIT_WEIGHT);
   });

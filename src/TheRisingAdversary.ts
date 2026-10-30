@@ -87,9 +87,10 @@
  *    {@link ORDER_VIOLATION_PENALTY}, so a date-consistent alternative is
  *    preferred and a reachable +1 chronological bonus is not thrown away.
  * 3. **Block value** — a winning placement that beats an earlier-dated player
- *    card in the contested slot earns {@link BLOCK_FACEOFF_WEIGHT} (the
- *    retired death sweep's {@link BLOCK_SWEEP_WEIGHT} is only reachable on the
- *    non-immediate objective set).
+ *    card in the contested slot earns {@link BLOCK_FACEOFF_WEIGHT}. The block
+ *    objective is the per-slot face-off denial on every mechanic: the retired
+ *    latestDeath board-wide death sweep no longer exists, so nothing scores a
+ *    removal outside the contested slot.
  *
  * The score only **ranks inside** the win-first decision: the adversary still
  * plays a winning placement immediately and draws only when no placement can
@@ -101,9 +102,9 @@
  *
  * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O).** The build-time flag
  * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
- * policy: the policy surface above stays shared and deterministic. Under
- * `progressiveFaceOff` the sweep block is never earned; instead the score adds
- * **slot-0 contention**
+ * policy: the policy surface above stays shared and deterministic. The block
+ * objective is the per-slot face-off denial on both surviving mechanics; the
+ * `progressiveFaceOff` set adds **slot-0 contention**
  * ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or claiming the front earns it,
  * losing the front that hands the player the both-card bonus costs it) and the
  * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
@@ -186,8 +187,6 @@ export interface AdversaryTurnOptions {
   readonly dateFitWeight?: number;
   /** Cost of one adjacent own-order violation (defaults to {@link ORDER_VIOLATION_PENALTY}). */
   readonly orderViolationPenalty?: number;
-  /** Value of a sweep block (defaults to {@link BLOCK_SWEEP_WEIGHT}). */
-  readonly blockSweepWeight?: number;
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
   readonly blockFaceoffWeight?: number;
   /**
@@ -236,7 +235,6 @@ export const TIMELINE_BAND_COUNT = BOARD_SLOT_COUNT;
  * - {@link ORDER_VIOLATION_PENALTY} = 2 (an own-order violation costs more than
  *   one band)
  * - {@link BLOCK_FACEOFF_WEIGHT} = 2 (a denial outweighs one band)
- * - {@link BLOCK_SWEEP_WEIGHT} = 4 (a sweep outranks a denial)
  */
 export const DATE_FIT_WEIGHT = 1;
 
@@ -262,9 +260,9 @@ export const ORDER_VIOLATION_PENALTY = 2;
  *   +{@link SLOT_ZERO_CONTEST_WEIGHT}: holding the front denies the player the
  *   same bonus and keeps the pressure on the end condition.
  *
- * The sweep objective does not exist under `progressiveFaceOff`: a winning
- * placement's only block component is the per-slot face-off denial, and
- * {@link BLOCK_SWEEP_WEIGHT} is not consulted.
+ * The block objective does not change with the mechanic: a winning placement's
+ * only block component is the per-slot face-off denial, which these weights
+ * combine with the slot-0 value.
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
 export const SLOT_ZERO_CONTEST_WEIGHT = 3;
@@ -347,9 +345,6 @@ export const SACRIFICE_COST_WEIGHT = 1;
  * weight and this threshold tune together.
  */
 export const SACRIFICE_THRESHOLD = 0;
-
-/** Default value of a winning placement whose death year sweeps a player card (see {@link DATE_FIT_WEIGHT}). */
-export const BLOCK_SWEEP_WEIGHT = 4;
 
 /** Default value of a winning placement that denies an earlier-dated player card (see {@link DATE_FIT_WEIGHT}). */
 export const BLOCK_FACEOFF_WEIGHT = 2;
@@ -443,8 +438,8 @@ export interface TimelinePlacementScore {
   readonly dateFit: number;
   /** How many adjacent own pairs would decrease in death year after insertion. */
   readonly orderViolations: number;
-  /** The strongest block the placement earns. */
-  readonly block: 'sweep' | 'faceoff' | 'none';
+  /** The block the placement earns (an earlier-dated opponent in the contested slot, or none). */
+  readonly block: 'faceoff' | 'none';
   /** The weighted block value added to the score. */
   readonly blockValue: number;
   /** The mechanic the score was computed under (from the build-time flag). */
@@ -503,15 +498,17 @@ export function scoreTimelinePlacement(
  * objective set is selected by the build-time progression mechanic
  * ({@link getProgressionMechanic}):
  *
- * - **`progressiveFaceOff`** — the conveyor objectives: the sweep block is
- *   never earned (only the per-slot face-off denial still counts); a slot-0
- *   placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the
- *   winning/claiming/losing rule, and a placement into the last slot scores
+ * - **`progressiveFaceOff`** — the conveyor objectives: a slot-0 placement
+ *   scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the winning/claiming/losing
+ *   rule, and a placement into the last slot scores
  *   {@link LAST_SLOT_PUSH_WEIGHT} (RISE-0MVM8CT8O005U24O).
- * - **Other objective sets** (e.g. `instantFaceOff`) — the win/denial blocks
- *   only: a winning placement that would sweep an earlier-dated player card
- *   earns {@link BLOCK_SWEEP_WEIGHT} and a winning denial of an earlier-dated
- *   player card earns {@link BLOCK_FACEOFF_WEIGHT}.
+ * - **`instantFaceOff`** — the immediate resolution, with no conveyor terms:
+ *   the score is the block value, the date fit and the own-order penalty.
+ *
+ * The block component is the same on every mechanic: a winning placement that
+ * denies an **earlier-dated** player card in the contested slot earns
+ * {@link BLOCK_FACEOFF_WEIGHT}. There is no board-wide sweep block — that
+ * objective belonged to the retired latestDeath mechanic.
  *
  * The date fit and the block decision read the **resulting stack's
  * representative year** (`max(deathYear)` over the existing members and the
@@ -551,24 +548,16 @@ export function scoreTimelinePlay(
   // which never advanced the clock).
   const dateFit = dateFitDistance(RISING_START_YEAR, candidateDeathYear, slotIndex);
   const orderViolations = ownOrderViolations(board);
-  const playerCards = board.cards.filter((card) => card.side === 'player');
   const contested = boardCardAt(board, 'player', slotIndex);
-  // Under `progressiveFaceOff` a winning placement can never sweep opponent
-  // cards, so the sweep block does not exist on that path. The per-slot
-  // face-off denial still counts on every objective set.
-  const sweep =
-    !progressive &&
-    evaluation.winning &&
-    playerCards.some(
-      (card) => card.slotIndex !== slotIndex && card.deathYear < candidateDeathYear,
-    );
+  // The block objective is the per-slot face-off denial, on every mechanic: the
+  // retired latestDeath death sweep no longer exists, so a removal outside the
+  // contested slot earns nothing.
   const denial =
     evaluation.winning && contested !== undefined && contested.deathYear < candidateDeathYear;
-  const block: TimelinePlacementScore['block'] = sweep ? 'sweep' : denial ? 'faceoff' : 'none';
-  const blockValue = progressive
-    ? (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0)
-    : (sweep ? weightOption(options.blockSweepWeight, BLOCK_SWEEP_WEIGHT) : 0) +
-      (denial ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT) : 0);
+  const block: TimelinePlacementScore['block'] = denial ? 'faceoff' : 'none';
+  const blockValue = denial
+    ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT)
+    : 0;
 
   // Slot-0 contention and the last-slot end-condition push (`progressiveFaceOff`
   // only). A slot-0 placement wins the front (both-card bonus + cascade), loses
@@ -1712,7 +1701,7 @@ function playCandidates(
  *
  * The comparison is on the outcome tier (winning > uncontested > losing) and
  * the resulting stack's representative death year, which is exactly the input
- * the resolver's block objectives read (`denial`/`sweep` are monotone in it).
+ * the resolver's block objective reads (`denial` is monotone in it).
  */
 function suppressNoOps(
   state: RisingState,
@@ -1981,10 +1970,10 @@ export function adversaryDiscardCard(
  *
  * The turn takes exactly one deterministic action: it either **draws** a card
  * from the adversary's own seeded deck into its hand (free, capped),
- * **places** the strongest hand card at the lowest free board slot (face-offs
- * stay reserved for the end-of-board resolution), or — when no hand card has
- * a legal ordered placement and no draw is legal — **discards** the
- * lowest-strength hand card.
+ * **places** the strongest hand card at the lowest free board slot (a
+ * contested slot resolves through the caller's immediate face-off, which this
+ * helper does not run), or — when no hand card has a legal ordered placement
+ * and no draw is legal — **discards** the lowest-strength hand card.
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */
@@ -2021,8 +2010,8 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * When {@link adversaryDecision} says **draw**, the turn draws the front card
  * of the adversary's seeded deck into its hand. When it says **place**, the
  * adversary commits its winning (or least-bad) placement via
- * {@link beginAdversaryTurn} (face-offs stay reserved for the end-of-board
- * resolution, so a placement never scores on its own). When it says
+ * {@link beginAdversaryTurn} (the turn only places: a contested slot's face-off
+ * and victory points are resolved by the caller's cascade). When it says
  * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
  * placement and no draw is legal), the turn discards the deterministic
  * lowest-strength hand card to the adversary's face-up pile. A contested
