@@ -9,6 +9,13 @@ This document records the tuning decision, the envelope it is measured against, 
 the rule it describes was delivered separately, and every figure below is either copied from a
 committed JSON twin or marked as a measurement-only diagnostic.
 
+**Re-measurement status: envelope MET.** The first tuned sweep (`01bbb37`) missed the envelope
+because of an adversary stacking regression that has since been fixed (RISE-0MVUWCAMF006KGWH). The
+same committed 250-seed batch was replayed on the fixed tree at **`59b83bb`**: player win rate
+**0.516** (envelope 0.40–0.60) and average VP spread **0.68** (envelope ≤ 1). The committed twin in
+`rising-sweep-250-progressiveFaceOff-support-tuned/` now carries those figures; the superseded
+pre-fix twin is retained in git history (`5264f62`) and its figures are tabulated below.
+
 ## Decision
 
 **Tune — magnitude only.** The supporting-actors bonus is capped at **+2 per side per slot**:
@@ -71,22 +78,25 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
 
 - Committed evidence (AC3): `docs/balance/rising-sweep-250-progressiveFaceOff-support-tuned/`
   holds `confirmed-clock-cadence.md` and its `confirmed-clock-cadence.json` twin, generated at base
-  commit **`01bbb37`** (clean tree, so the metadata names that commit without a `-dirty` suffix).
-  The pre-tune `-support` directories are untouched history.
+  commit **`59b83bb`** (clean tree, so the metadata names that commit without a `-dirty` suffix) —
+  the tuned tree *after* the adversary stacking fix. The superseded pre-fix twin (`01bbb37`, the
+  first tuned sweep) is retained in git history at `5264f62`, and the pre-tune `-support`
+  directories are untouched history.
 
 ## Measurement scope check (Q2/C)
 
 `latestDeath` was **not** measured, and could not have been. The check performed at re-measurement
 time (2026-10-30):
 
-- RISE-0MVPY83CA00335W3 (*Remove the obsolete `latestDeath` progression mechanic*) is **still open**
-  (`plan_complete`), so the item-level condition "has not yet landed" is literally satisfied.
-- The **mechanic itself is already gone** from the tree, so there is nothing to measure:
+- RISE-0MVPY83CA00335W3 (*Remove the obsolete `latestDeath` progression mechanic*) has **landed**:
+  it is `completed`/`in_review` and its deletion is on `dev` at `cd1be97`, so the item-level
+  condition "has not yet landed" is **not** satisfied.
+- The **mechanic itself is gone** from the tree, so there is nothing to measure:
   `PROGRESSION_MECHANICS` is `['progressiveFaceOff', 'instantFaceOff']`
   (`src/TheRisingProgression.ts`), `latestDeath` occurs **0 times** in `src/`, `tests/` and
-  `scripts/`, and the clock/grace/board-resolution machinery was deleted by `b1bd763`
+  `scripts/`, and the clock/grace/board-resolution machinery was deleted earlier by `b1bd763`
   (RISE-0MVRZKAKN002SFWM). A build that configures the retired value falls back to
-  `progressiveFaceOff` with an `invalid` diagnostic.
+  `progressiveFaceOff` with an `invalid` diagnostic. Nothing was resurrected to measure it.
 - Consequence: `progressiveFaceOff` is the only mechanic in scope, and the committed evidence is a
   single `-support-tuned` directory. The historical `latestDeath` columns in this page's sibling
   tables are removal evidence, not live measurement.
@@ -99,30 +109,48 @@ time (2026-10-30):
 
 Envelope: player win rate (ties as wins) **0.40–0.60**; `|avg VP player − avg VP adversary| ≤ 1`.
 
-| Metric (same 250 seeds) | Pre-tune post-support (`54c1625`) | **Post-tune (`01bbb37`)** | Envelope | Verdict |
-| --- | --- | --- | --- | --- |
-| Player wins (ties as wins) / ties | 125 / 18 | 77 / 10 | — | — |
-| Player win rate | 0.500 | **0.308** | 0.40–0.60 | **MISS** |
-| Avg VP: player / adversary | 7.61 / 7.65 | **5.56 / 12.52** | — | — |
-| Average VP spread (player − adversary) | 0.04 | **6.96** | ≤ 1 | **MISS** |
-| Average player turns per match | 35.86 (p50 29, p90 59, max 224) | 41.27 (p50 31, p90 62, max 223) | — | — |
-| Average immediate face-offs per match | 8.236 | 9.028 | — | — |
-| Average timeline shifts per match | 1.032 | 1.264 | — | — |
-| Face-offs firing the +1 chronological bonus | not recorded | 1,069 of 2,257 (47.4%) | — | — |
-| Ends on the `last-slot` rule / deck exhaustion | 249 / 1 | 243 / 7 | — | — |
-| Masked stalls / illegal transitions / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | — | — |
-| Discards: player / adversary | 578 / 693 | 668 / 1,120 | — | — |
+The re-measurement replays the **same** committed batch on the tuned tree **after** the adversary
+stacking regression was fixed (RISE-0MVUWCAMF006KGWH); its committed twin names base commit
+**`59b83bb`**. The pre-tune and the superseded pre-fix columns are kept so the chain is auditable.
 
-**Verdict — envelope MISSED on both bounds.** The tuned tree plays the cap correctly (total face-off
-count, chronological-bonus reach and immediate-face-off density all move only marginally against the
-pre-tune sweep), but its win rate and VP spread are far outside the agreed envelope. The next two
-sections establish that the support constant is **not** the cause.
+| Metric (same 250 seeds) | Pre-tune post-support (`54c1625`) | Post-tune, pre-fix (`01bbb37`) | **Post-tune, post-fix (`59b83bb`)** | Envelope | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Player wins (ties as wins) / ties | 125 / 18 | 77 / 10 | **129 / 12** | — | — |
+| Player win rate | 0.500 | 0.308 | **0.516** | 0.40–0.60 | **MET** |
+| Avg VP: player / adversary | 7.61 / 7.65 | 5.56 / 12.52 | **8.72 / 8.04** | — | — |
+| Average VP spread (player − adversary) | 0.04 | 6.96 | **0.68** | ≤ 1 | **MET** |
+| Average player turns per match | 35.86 (p50 29, p90 59, max 224) | 41.27 (p50 31, p90 62, max 223) | 42.09 (p50 31, p90 63, max 223) | — | — |
+| Average immediate face-offs per match | 8.236 | 9.028 | 9.332 | — | — |
+| Average timeline shifts per match | 1.032 | 1.264 | 1.072 | — | — |
+| Face-offs firing the +1 chronological bonus | not recorded | 1,069 of 2,257 (47.4%) | 1,240 of 2,333 (53.1%) | — | — |
+| Ends on the `last-slot` rule / deck exhaustion | 249 / 1 | 243 / 7 | 243 / 7 | — | — |
+| Masked stalls / illegal transitions / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | — | — |
+| Discards: player / adversary | 578 / 693 | 668 / 1,120 | 939 / 905 | — | — |
+
+**Verdict — envelope MET on both bounds.** Player win rate **0.516** sits inside 0.40–0.60 and the
+VP spread **0.68** inside the ≤ 1 ceiling, on the same seeds as the observation that triggered the
+retune. Two facts keep the attribution honest:
+
+- the **cap itself is balance-neutral** — on the identical batch it moves at most a couple of
+  face-offs (see "Attribution" below); and
+- the envelope is restored by the **adversary stacking policy fix** (RISE-0MVUWCAMF006KGWH), which
+  stops the AI stacking into a slot the player already holds. No support constant moved for it.
+
+Cadence is not harmed by either change: average player turns are **42.09** post-fix against 41.27
+pre-fix, and the pre-tune 35.86 rise belongs to the stack/batch rules landing at `cf9043b`, not to
+this decision. The pre-fix miss (0.308 / 6.96) is retained above as the evidence that the support
+constant was never the lever.
 
 ## Fallback ladder (AC6)
 
-Step 1 of the ladder — **cap 2 with `floor`** — was applied locally, measured on the same batch, and
-then reverted (the rule and its pinned tests were **not** changed, because the step did not remedy
-the miss):
+AC6's ladder applies only when the primary variant leaves a measured mechanic outside the envelope.
+On the current tree it does **not**: the primary variant (cap `+2` with `ceil`) measures 0.516 /
+0.68 — both inside the envelope — so **no fallback step was applied and no rule or rounding constant
+moved**.
+
+Step 1 of the ladder — **cap 2 with `floor`** — was measured on the earlier, envelope-missing tree
+and rejected there (the rule and its pinned tests were **not** changed, because the step did not
+remedy the miss):
 
 | Variant (250 seeds, tree `01bbb37`) | Player win rate (ties as wins) | Avg VP player / adversary | Spread |
 | --- | --- | --- | --- |
@@ -132,7 +160,8 @@ the miss):
 
 The `floor` step moves the verdict nowhere (still ≈0.33 vs a 0.40 floor; spread still ≈6 vs a
 1.0 ceiling) and it discards a rounding behaviour the help copy documents. It is therefore recorded
-and rejected rather than shipped.
+and rejected rather than shipped — and the post-fix re-measurement above is why nothing had to be
+escalated.
 
 Escalating further (e.g. cap `+1`) would materially weaken the mechanic and is explicitly **reserved
 for producer review** by this item's acceptance criteria, so no self-authored escalation was applied.
@@ -166,22 +195,25 @@ transitions, `stuck` or `turn-cap` ends), so this is a balance consequence of th
 stack/batch-play rules — not a stall, and not a support-bonus effect.
 
 The regression is filed as **RISE-0MVUWCAMF006KGWH** (*Player-side balance regression from adversary
-stacks and batch plays (250-seed sweep)*), discovered from this item.
-
-Because the envelope miss is **outside the support-bonus constant's control**, this item stops here
-and asks the producer to decide where the fix belongs — see "Producer decision needed".
+stacks and batch plays (250-seed sweep)*), discovered from this item, and the producer chose to fix
+it (option A below). Because the envelope miss was **outside the support-bonus constant's control**,
+no product constant was changed here: the re-measurement in "Envelope check (AC1)" is the same cap
+`+2` rule on the fixed tree, and it meets both bounds.
 
 ## Clean sweeps (AC4)
 
-Every tuned sweep is clean. From the committed JSON twin
-(`rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.json`):
+Every tuned sweep is clean, including the committed post-fix re-measurement. From the committed JSON
+twin (`rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.json`, base commit
+`59b83bb`):
 
 - masked stalls: **0** (0 seeds, 0 turns, both sides);
 - illegal transitions: **0** seeds;
 - `stuck` ends: **0**; `turn-cap` ends: **0**;
 - end-reason total: `last-slot` **243** + deck exhaustion **7** = **250** of 250 matches, i.e. every
   match ends on a rule-driven end. Clock-cap ends are **0** because the death-date clock is retired
-  (its fields are inert under the shipped mechanics).
+  (its fields are inert under the shipped mechanics);
+- discard escapes (not dead-ends) were taken normally: player **939**, adversary **905**, on 207 of
+  the 250 seeds.
 
 ## Follow-ups (AC5)
 
@@ -191,10 +223,16 @@ Every tuned sweep is clean. From the committed JSON twin
 - **Residual cadence drift on the base (non-support) sweeps** — RISE-0MVP7W0ZZ000PM3I (*shared
   timeline ordering*) and RISE-0MVMX5GFK000AFFQ (*coexistence gate dead-ends*). Out of scope here;
   untouched by this decision.
-- **Envelope-blocking regression** — RISE-0MVUWCAMF006KGWH (new, discovered from this item): the
-  adversary stack/batch-play change is what puts the shipped mechanic outside the envelope.
+- **Envelope-blocking regression** — RISE-0MVUWCAMF006KGWH (discovered from this item) is
+  **completed**: the adversary stacking-policy fix it delivered is what restores the envelope.
+- **Docs/copy slice** — RISE-0MVRN6GR3007HYK4 states the delivered `+2` cap with this corrected
+  evidence in the help, design and balance copy.
 
 ## Producer decision needed
+
+> **Resolved on 2026-10-30** — the producer chose **option 1, fix the regression**, and
+> RISE-0MVUWCAMF006KGWH delivered it. The re-measurement above now meets the envelope, so the
+> question below is retained only as the record of what was asked and why.
 
 The support bonus is tuned and measured, and the tuning is not what misses the envelope. Bringing
 `progressiveFaceOff` back inside 50% ± 10% / `|VP spread| ≤ 1` therefore requires either:
@@ -206,8 +244,8 @@ The support bonus is tuned and measured, and the tuning is not what misses the e
 3. **authorise an escalation of the support ladder** (cap `+1`) — not recommended on this evidence,
    since the support constant moves the figures by less than one win per 250 matches.
 
-Until one is chosen, this item's AC1 ("envelope met on re-measurement") is not satisfiable and the
-parent epic cannot be accepted on evidence.
+Until one was chosen, this item's AC1 ("envelope met on re-measurement") was not satisfiable and
+the parent epic could not be accepted on evidence.
 
 ---
 
@@ -249,20 +287,24 @@ change that restores the envelope, and it costs nothing measurable in cadence: a
 
 ### Envelope verdict (this document's AC1)
 
-| Metric (same 250 seeds) | Pre-tune `54c1625` | Post-tune, pre-fix `01bbb37` | Post-fix | Envelope |
+| Metric (same 250 seeds) | Pre-tune `54c1625` | Post-tune, pre-fix `01bbb37` | Post-fix, re-measured `59b83bb` | Envelope |
 | --- | --- | --- | --- | --- |
 | Player win rate (ties as wins) | 0.500 | 0.308 | **0.516** | 0.40–0.60 — **met** |
 | Avg VP player / adversary | 7.61 / 7.65 | 5.56 / 12.52 | **8.72 / 8.04** | spread ≤ 1 — **met** (0.68) |
 
+The post-fix column is the committed evidence twin for **this** item
+(`rising-sweep-250-progressiveFaceOff-support-tuned/`, base commit `59b83bb`).
+
 ### Clean sweeps
 
-From the committed twin (`rising-sweep-250-progressiveFaceOff-batch-fix/confirmed-clock-cadence.json`):
-masked stalls **0**, illegal transitions **0**, `stuck` **0**, `turn-cap` **0**; ends = `last-slot`
-**243** + deck exhaustion **7** = 250/250 rule-driven.
+From the committed AC1 twin (`rising-sweep-250-progressiveFaceOff-support-tuned/`): masked stalls
+**0**, illegal transitions **0**, `stuck` **0**, `turn-cap` **0**; ends = `last-slot` **243** + deck
+exhaustion **7** = 250/250 rule-driven. The fix item's own twin
+(`rising-sweep-250-progressiveFaceOff-batch-fix/`) records the same clean split.
 
 ### What remains for the support retune
 
-The tuned sweep (`rising-sweep-250-progressiveFaceOff-support-tuned/`) must be **replayed on the
-fixed tree** so its committed twin carries the post-fix figures and the envelope verdict above, and
-the docs/copy slice then states the delivered `+2` cap with the corrected evidence. Both are the
-remaining children of RISE-0MVR5OPTK006V05H.
+Nothing — this item **replayed** the tuned sweep on the fixed tree, so the committed twin
+(`rising-sweep-250-progressiveFaceOff-support-tuned/`, base commit `59b83bb`) now carries the
+post-fix figures and the envelope verdict above. The docs/copy slice RISE-0MVRN6GR3007HYK4 is the
+only remaining child of RISE-0MVR5OPTK006V05H.

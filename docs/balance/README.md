@@ -235,7 +235,7 @@ more contests per match (immediate face-offs 5.35 → 8.24) and splits the wins
 almost evenly (0.50). This is the expected consequence of an **uncapped**
 bonus that could add up to +3 per side per slot, not a bug; the tuning
 follow-up (RISE-0MVR5OPTK006V05H) retuned the magnitude to the **+2 cap**
-(RISE-0MVRN69VD006HXYF) and the post-tune re-measurement is tracked as
+(RISE-0MVRN69VD006HXYF) and the post-tune re-measurement is committed as
 RISE-0MVRN6FNO0072D44 — the figures above are therefore **pre-tune** evidence,
 kept for the before/after comparison.
 
@@ -251,9 +251,13 @@ either post-support sweep — the discard escape still keeps every match moving.
   the residual miss.
 - [`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)
   — the post-tune re-measurement on the **same** committed 250-seed batch,
-  generated at base commit `01bbb37`. The sweep is clean (every match ends on a
-  rule-driven end, zero masked stalls, illegal transitions, `stuck` or
-  `turn-cap` ends) but it **misses the agreed envelope**; the decision record
-  shows the support cap is balance-neutral on that tree and localises the drift
-  to the later `cf9043b` (adversary stacks and batch plays), filed as
-  RISE-0MVUWCAMF006KGWH.
+  regenerated at base commit `59b83bb` (the tuned tree after the adversary
+  stacking fix, RISE-0MVUWCAMF006KGWH). The sweep is clean (every match ends on
+  a rule-driven end, zero masked stalls, illegal transitions, `stuck` or
+  `turn-cap` ends) and it **meets the agreed envelope**: player win rate
+  **0.516** (ties as wins, envelope 0.40–0.60) and average VP **8.72 / 8.04**
+  (spread **0.68**, envelope ≤ 1), against the pre-tune post-support baseline
+  `0.500` / `7.61 / 7.65`. The decision record keeps the superseded pre-fix twin
+  (`01bbb37`, `0.308` / `6.96`) as evidence that the support cap is
+  balance-neutral and that the drift was the adversary's contested-slot
+  stacking, filed as RISE-0MVUWCAMF006KGWH and since fixed.

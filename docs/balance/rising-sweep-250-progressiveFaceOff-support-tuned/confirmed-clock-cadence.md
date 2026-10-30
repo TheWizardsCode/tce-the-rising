@@ -1,6 +1,6 @@
 # Confirmed-clock cadence report
 
-Generated 2026-10-30T11:35:27.949Z from base commit `01bbb37` by `scripts/rising-cadence-report.ts`.
+Generated 2026-10-30T14:01:48.390Z from base commit `59b83bb` by `scripts/rising-cadence-report.ts`.
 
 ## Retune rule measured (historical)
 
@@ -34,10 +34,10 @@ reported separately as the cadence *input*: it was not clamped by the rule.
 | Ends at 1916 clock cap | 0 (0.0%) |
 | Ends by deck exhaustion | 7 (2.8%) |
 | Ends on the `last-slot` rule | 243 (97.2%) |
-| Average immediate face-offs per match | 9.028 |
-| Average timeline shifts per match | 1.264 |
-| Face-offs firing the +1 chronological bonus | 1069 of 2257 (47.4%) |
-| Average chronological bonuses per face-off | 0.48 |
+| Average immediate face-offs per match | 9.332 |
+| Average timeline shifts per match | 1.072 |
+| Face-offs firing the +1 chronological bonus | 1240 of 2333 (53.1%) |
+| Average chronological bonuses per face-off | 0.53 |
 | Winners replayed from the deck bottom | 0 (0 seeds) |
 | Matches overshooting 1916 (stored clock) | 0 (0.0%) |
 | Matches overshooting 1916 (raw winning year) | 0 (0.0%) |
@@ -56,14 +56,14 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 | Ends at 1916 clock cap | 100.0% | 0.0% |
 | Ends by deck exhaustion | 0.0% | 2.8% |
 | Matches overshooting 1916 (stored clock) | 30.3% | 0.0% |
-| Average player turns per match | 21.19 | 41.27 |
+| Average player turns per match | 21.19 | 42.09 |
 | Per-board clock step p50 / p95 / max | 139 / 757 / 784 | 0 / 0 / 0 |
 
 ## Boards resolved per match
 
 - Distribution (count×matches): 0×250
 - p50 0, p90 0, max 0
-- Player turns per match: average 41.27, p50 31, p90 62, max 223
+- Player turns per match: average 42.09, p50 31, p90 63, max 223
 
 ## Per-board clock step
 
@@ -89,9 +89,9 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 
 ## Outcomes
 
-- Player win rate (ties count as player wins): 30.8% — 77 wins, 10 ties
-- Average victory points: player 5.56, adversary 12.52
-- Average match length: 41.27 player turns (p50 31, p90 62, max 223)
+- Player win rate (ties count as player wins): 51.6% — 129 wins, 12 ties
+- Average victory points: player 8.72, adversary 8.04
+- Average match length: 42.09 player turns (p50 31, p90 63, max 223)
 
 ## Per-mechanic comparison (same 250 committed seeds)
 
@@ -99,15 +99,15 @@ Only the report's own mechanic was swept on this run (pass `--compare` to measur
 
 | Metric | progressiveFaceOff |
 | --- | --- |
-| Average player turns per match | 41.27 |
-| Average immediate face-offs per match | 9.03 |
-| Average timeline shifts per match | 1.26 |
-| Chronological-bonus face-off share | 47.4% |
+| Average player turns per match | 42.09 |
+| Average immediate face-offs per match | 9.33 |
+| Average timeline shifts per match | 1.07 |
+| Chronological-bonus face-off share | 53.1% |
 | Ends on the `last-slot` rule | 243 |
 | Ends by deck exhaustion | 7 |
 | Ends at the 1916 clock cap | 0 |
-| Player win rate (ties count as wins) | 30.8% |
-| Average victory points: player / adversary | 5.56 / 12.52 |
+| Player win rate (ties count as wins) | 51.6% |
+| Average victory points: player / adversary | 8.72 / 8.04 |
 | Winners replayed from the deck bottom | 0 |
 | Deliberate adversary sacrifices | 0 |
 
@@ -131,7 +131,7 @@ proved the pre-change dead-ends; this sweep proves their removal).
 - By side: player 0, adversary 0
 - End-reason split: clock-1916 0, last-slot 243, deck-exhausted 7, masked-stall 0, stuck 0, turn-cap 0
 - Masked-stall seeds: — (none)
-- Discard escapes taken: player 668, adversary 1120 (208 of 250 seeds)
+- Discard escapes taken: player 939, adversary 905 (207 of 250 seeds)
 - Seeds with illegal transitions: —
 
 > A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`
