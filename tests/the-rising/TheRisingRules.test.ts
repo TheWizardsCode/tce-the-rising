@@ -813,8 +813,8 @@ describe('TheRisingRules — face-off directions (F6 AC3)', () => {
 // 5-slot board; +1 chronological bonus (end slot: single neighbour; middle:
 // both neighbours; death dates non-decreasing); end-of-board face-offs (higher
 // total strength wins, tie = player win, VP = loser's strength, loser removed).
-// The confirmed clock/sweep/game-end/match API moved to
-// {@link TheRisingClock.test} with RISE-0MV9MDSIY005AE92.
+// The confirmed loop's face-off/game-end API is the immediate-resolution path
+// below; the retired clock/sweep API is gone (RISE-0MVPY83CA00335W3).
 
 function boardCard(
   cardId: string,
@@ -1533,9 +1533,9 @@ function bonuslessBoardFillers(side: BoardSide, fromSlot: number): BoardCard[] {
 // plus a just-completed placement, resolves the contest the placement formed,
 // scores slot 0 with the both-card rule (winner additionally scores its own
 // strength, both slot-0 cards leave, the timeline shifts n -> n-1 and slot 4
-// empties) and cascades until slot 0 is uncontested or empty. The retired
-// clock mechanic's historical helpers are untouched — their suites below are
-// the regression gate for the historical evidence.
+// empties) and cascades until slot 0 is uncontested or empty. The shared
+// board-face-off arithmetic below is the only resolution path left; the
+// retired clock mechanic's own helpers are gone (RISE-0MVPY83CA00335W3).
 
 describe('TheRisingRules — immediate contested placement (AC2)', () => {
   it('resolves a contested slot the moment both sides occupy it', () => {
@@ -2177,7 +2177,7 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
     expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(
       expect.arrayContaining([ASENATH, HENRY_II]),
     );
-    // The void slot never feeds the death-date clock's winning death years.
+    // The void slot never contributes winning death years.
     expect(resolution.winningDeathYears).not.toContain(1855);
     expect(resolution.winningDeathYears).not.toContain(1189);
     expect(resolution.voidedSlots).toEqual([0]);
@@ -2801,7 +2801,7 @@ describe('TheRisingRules — deterministic play order and multi-card apply (RISE
 // The stack-aware board shape and save (RISE-0MVSRU8Y3001CZGD) converts a
 // state board to the flat loop board **per member** (one BoardCard per stack
 // member, carrying its stackIndex) and back, and makes the ordering rule, the
-// chronological bonus, the clock and the sweep read a stack's **representative**
+// chronological bonus and the face-off resolution read a stack's **representative**
 // death year (max member death year) rather than an arbitrary member's.
 
 describe('TheRisingRules — stack-aware board conversion (RISE-0MVSRU8Y3001CZGD)', () => {
@@ -2973,7 +2973,8 @@ describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', (
     expect(resolution.swept.cards.map((card) => card.cardId)).toEqual(['p-two', 'p-three']);
     expect(resolution.playerVpGained).toBe(3);
     expect(resolution.adversaryVpGained).toBe(0);
-    // The winning **stack's representative** year feeds the death-date clock.
+    // The winning **stack's representative** year is reported in the
+    // resolution's winning death years.
     expect(resolution.winningDeathYears).toEqual([1470]);
   });
 

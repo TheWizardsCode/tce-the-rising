@@ -191,7 +191,7 @@ export interface RisingPlacementAttemptedEvent {
   readonly stackTotal?: number;
 }
 
-/** One slot of an end-of-board resolution resolved (winner/loser, VP deltas). */
+/** One contested slot's face-off resolved (winner/loser, VP deltas). */
 export interface RisingFaceOffEvent {
   readonly type: 'face-off';
   readonly turn: number;

@@ -149,9 +149,9 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
   });
 });
 
-describe('The Rising — end-of-board face-offs and adversary win (F8 AC3)', () => {
+describe('The Rising — face-off resolution and adversary win (F8 AC3)', () => {
   it('makes an adversary match victory reachable (most VP wins, tie = player)', () => {
-    // Adversary leads 7–2 when the clock expires: the adversary wins.
+    // Adversary leads 7–2 at the final tally: the adversary wins.
     const outcome = evaluateConfirmedMatchOutcome(2, 7);
     expect(outcome.winner).toBe('adversary');
     expect(outcome.tie).toBe(false);
@@ -196,8 +196,9 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     expect(round.decision).toBe('place');
     expect(round.play.adversaryId).toBe('henry-ii');
     expect(round.play.slotIndex).toBe(0);
-    // The placement never scores on its own; the clock stays put until the
-    // board resolves (confirmed loop: no on-play face-off, no band advance).
+    // The placement never scores on its own; scores are settled by the
+    // immediate face-off the placement forms (confirmed loop: no on-play
+    // face-off for an uncontested play, no band advance).
     expect(round.play.faceOff).toBeNull();
   });
 

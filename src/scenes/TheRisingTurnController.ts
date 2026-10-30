@@ -629,10 +629,9 @@ export class TheRisingTurnController {
    *
    * Runs **after** `applyState`, so it animates the freshly painted board
    * sprite (never a stale one) and is fire-and-forget: nothing here gates
-   * `onRoundCompleted`, the progressive cascade cadence or the end-of-board
-   * resolution. A missing sprite — the common case when the placement itself
-   * resolved a cascade and the card left the board — is a no-op, mirroring the
-   * player's `animatePlacement`.
+   * `onRoundCompleted` or the progressive cascade cadence. A missing sprite —
+   * the common case when the placement itself resolved a cascade and the card
+   * left the board — is a no-op, mirroring the player's `animatePlacement`.
    *
    * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
    * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
@@ -953,9 +952,8 @@ export class TheRisingTurnController {
    * **one** reversible command, so a single undo restores the previous stack
    * and the whole hand.
    *
-   * When the play fills the shared board, the end-of-board resolution runs
-   * immediately; otherwise the adversary round is offered through
-   * {@link onSpiritTurnSettled}.
+   * A contested slot resolves inside the transition itself; the adversary
+   * round is then offered through {@link onSpiritTurnSettled}.
    *
    * @param play    The cards laid together, in hand order.
    * @param slotIndex The single slot every card lands in.
@@ -1563,7 +1561,7 @@ export class TheRisingTurnController {
    */
   private finishProgressiveGame(state: RisingState): void {
     // Record and emit through the shared helper: the progressive path reaches
-    // game end without the end-of-board resolution, so this is its only
+    // game end without any board-end resolution, so this is its only
     // `game-end` emission point.
     this.eventLog.gameEnd(state);
     this.transcript?.finalize(this.transcript.buildResult(state));

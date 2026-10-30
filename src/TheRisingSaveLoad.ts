@@ -257,8 +257,8 @@ export async function checkAndResumeRisingSession(
  * Fire-and-forget: the checkpoint is removed from the single run slot
  * (`turn-start`) and any failure — a rejected clear or unavailable storage —
  * is swallowed, so clearing is best-effort and never blocks play or the
- * game-end animation. Called once a session ends (the clock reaches 1916) and
- * on New Game, so a finished game is never offered for resume.
+ * game-end animation. Called once a session ends (the match reaches a rule-driven
+ * end) and on New Game, so a finished game is never offered for resume.
  */
 export function requestRisingClear(store: SaveLoadStore): void {
   void clearTurnCheckpoint(store).catch(() => {

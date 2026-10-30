@@ -582,9 +582,9 @@ game-specific notes:
   flip — a revealed hand is never forced back to a card back
   (RISE-0MVN2IDVL002NA9C).
 - **Presentation only, never a gate** — every flight is fire-and-forget: the
-  rules state settles first and the round continues (or the cascade and the
-  end-of-board resolution play) without waiting for the card to land, so a
-  missing sprite simply means nothing flies. A placement that resolves a
+  rules state settles first and the round continues (or the cascade plays)
+  without waiting for the card to land, so a missing sprite simply means
+  nothing flies. A placement that resolves a
   cascade is not flown at all — the cascade owns the motion, exactly as for the
   player's own placement.
 - **Reduced motion** — the draw, the reveal and the placement settle instantly
@@ -681,9 +681,13 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
   `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
-  SFX are copies of the shared default set; the four face-off resolution SFX
+  SFX are copies of the shared default set; the four face-off SFX
   (`sfx-slash-impact`, `sfx-face-off-reveal`, `sfx-float-in-whoosh`,
-  `sfx-land-tick`) are ToneForge-generated and committed as WAV assets.
+  `sfx-land-tick`) are ToneForge-generated and committed as WAV assets. The
+  immediate-resolution presentation schedules `sfx-slash-impact` (the attack
+  beat); the other three stay in the catalogue — loaded by the scene and
+  playable through `SoundManager` — but are no longer scheduled, because the
+  board-end sequence that played them is gone (RISE-0MVPY83CA00335W3).
 
 ### Regenerating the face-off SFX
 
@@ -693,19 +697,19 @@ are reproducible:
 
 ```bash
 # Slash/impact — played when the winning card's slash lands on the loser
-# (the per-pair attack beat)
+# (the per-pair attack beat; the only one of the four currently scheduled)
 tf generate --recipe card-combo-hit --seed 45 \
   --output public/assets/audio/the-rising/slash-impact.wav
 
-# Face-off reveal/impact — played at the start of a face-off resolution
+# Face-off reveal/impact sting (catalogue asset; not currently scheduled)
 tf generate --recipe card-treasure-reveal --seed 42 \
   --output public/assets/audio/the-rising/face-off-reveal.wav
 
-# Fly-in whoosh — played as the winning card travels to the VP counter
+# Card-flight whoosh (catalogue asset; not currently scheduled)
 tf generate --recipe whoosh-air-swish --seed 43 \
   --output public/assets/audio/the-rising/float-in-whoosh.wav
 
-# Landing tick — played as the winning card lands on the VP counter
+# Card-landing tick (catalogue asset; not currently scheduled)
 tf generate --recipe card-timer-tick --seed 44 \
   --output public/assets/audio/the-rising/land-tick.wav
 ```
@@ -716,50 +720,37 @@ played only through `SoundManager`/`safePlaySound`.
 
 ### Face-off resolution feedback
 
-When the shared board resolves — a placement forms a contested slot and it
-resolves immediately — each contested slot is
-presented in slot order as a **slash → split/dissolve → indication reveal**
-beat. The total sequence length is unchanged: the whole gated sequence still
-lands on the same fixed total, `RISING_END_ROUND_TOTAL_MS`:
+A contested slot resolves the moment a placement forms it, and its pair is
+presented as one **slash → indication reveal** beat:
 
-- **Slash** — each contested pair gets one fight beat: the winning card
-  lunges at the losing card, a bright slash stroke crosses the loser (the
-  `sfx-slash-impact` hit fires), and the winner withdraws to its rest
-  position. The loser is **not** swept instantly — it survives the resolution
-  repaint so it can be cut in its own pair's beat.
-- **Split/dissolve** — once the slash lands, the losing card splits into two
-  halves along the cut; they separate, both fade out and the loser is
-  destroyed, so the hit visibly takes the card off the board.
+- **Slash** — the pair gets one fight beat: the winning card lunges at the
+  losing card, a bright slash stroke crosses the loser (the `sfx-slash-impact`
+  hit fires), and the winner withdraws to its rest position. The loser is
+  removed by the resolution itself; nothing waits on the animation.
 - **Indication reveal** — the slot's face-off panel scales in to show the
   contest: both sides' total strength (base + the +1 chronological bonus), a
-  divider, the winning side highlighted and a `+N VP` badge on the winner;
-  the reveal sting (`sfx-face-off-reveal`) fires when the first panel
-  reveals. Each pair's beat ends exactly as its panel reveals, so the panel
-  backdrop never covers the hit, and a fight plus its split/dissolve stays
-  inside the existing per-slot interval
-  (`RISING_END_ROUND_PAIR_BEAT_BUDGET`) — the sequence never grows to make
-  room for it. The final pair may also borrow the read hold before the VP
-  flight (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`), giving it a little
-  extra room.
-- **Flight** — once every slot has revealed and held, the winning cards clear
-  their indication overlays and a **copy** of each winner flies to its side's
-  VP counter, shrinking to nothing as it arrives (whoosh,
-  `sfx-float-in-whoosh`). The copy is disposable: a winner **stays in play**,
-  so its board card is never consumed by the flight and remains visible at
-  its slot afterwards.
-- **Settle** — the landing tick (`sfx-land-tick`) plays, the VP pops
-  report the award, and the flight copies are gone. Only
-  the cards the resolution genuinely removed (contested losers) have left the
-  board; every surviving card — each face-off winner and any card that sits
-  alone in a slot — is still on it.
+  divider, the winning side highlighted and a `+N VP` badge on the winner.
+  Each pair's beat ends exactly as its panel reveals, so the panel backdrop
+  never covers the hit, and the beat stays inside the per-slot interval
+  (`RISING_END_ROUND_PAIR_BEAT_BUDGET`); the final pair may also borrow the
+  read hold (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`). The sequence never
+  grows to make room for the fight.
+- **Cascade** — a slot-0 resolution also scores the winner its own card, clears
+  both slot-0 cards and shifts every remaining card one slot towards the
+  present; a shift that re-contests slot 0 resolves and presents in turn, one
+  per-slot interval apart (`RISING_CASCADE_STEP_INTERVAL`), and the controller
+  releases its queued continuations after the last step plus the shift
+  (`cascadeReleaseOffset`). The won VP pops settle on the same path.
 
-With **reduced motion** enabled the resolution is instantaneous — no lunge,
-no slash stroke, no split travel and no dissolve tween: the winner does not
-move, each loser disappears immediately, and every beat collapses to the
-same tick. Every SFX beat (slash/impact, reveal, whoosh, tick) still plays
-in order, so the outcome is never lost. All presentation is fire-and-forget
-on `SoundManager`/`safePlaySound` paths and never mutates rules state, so
+With **reduced motion** enabled the resolution is instantaneous — no lunge and
+no slash stroke: the winner does not move, each loser disappears immediately
+and the beat completes at once, while the slash/impact SFX still plays so the
+outcome is never lost. All presentation is fire-and-forget on
+`SoundManager`/`safePlaySound` paths and never mutates rules state, so
 undo/redo (`ResolveBoardCommand`) replays deterministically.
+
+**Content and sourcing.**
+
 - **Thumbnail** — `public/assets/games/the-rising/thumbnail.png` is an in-house
   placeholder.
 - **Historical sources** — every spirit card cites at least one published

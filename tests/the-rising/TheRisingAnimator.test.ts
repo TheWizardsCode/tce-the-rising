@@ -4,8 +4,12 @@
  * The core movement helpers and the audio helpers are mocked so the animator's
  * own contract can be asserted in Node: it forwards reduced-motion, wires the
  * shared SFX keys, and provides a graceful reduced-motion reject path. These
- * are behavioural assertions on the public API, not source greps. The confirmed
- * loop replaces the retired Insight pop with the death-sweep animation (AC4).
+ * are behavioural assertions on the public API, not source greps. The animator
+ * carries only the live presentation beats: the deal/placement flights, the
+ * face-off reveal pulse, the per-pair attack beat, the progressiveFaceOff
+ * cascade and the timeline shift. The legacy end-of-round presentation (death
+ * sweep, reveal timeline, VP fly-in, split/dissolve) was deleted with the
+ * retired progression mechanic (RISE-0MVPY83CA00335W3).
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
@@ -34,27 +38,11 @@ import {
   RISING_ATTACK_LUNGE_DURATION,
   RISING_ATTACK_RETURN_DURATION,
   RISING_ATTACK_SLASH_DURATION,
-  RISING_DISSOLVE_DURATION,
-  RISING_SPLIT_AND_DISSOLVE_DURATION,
-  RISING_SPLIT_SEPARATE_DURATION,
   RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET,
-  RISING_END_ROUND_FLY_IN_OFFSET,
   RISING_END_ROUND_PAIR_BEAT_BUDGET,
-  RISING_END_ROUND_REDUCED_MS,
-  RISING_END_ROUND_RELEASE_OFFSET,
   RISING_END_ROUND_REVEAL_DURATION,
   RISING_END_ROUND_REVEAL_HOLD,
-  RISING_END_ROUND_REVEAL_OFFSET,
-  RISING_END_ROUND_REVEAL_WINDOW,
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
-  RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS,
-  RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL,
-  RISING_END_ROUND_TOTAL_MS,
-  RISING_END_ROUND_TOTALS_HOLD,
-  RISING_END_ROUND_TOTALS_OFFSET,
-  RISING_FLY_IN_DURATION,
-  RISING_REVEAL_LANDING_GAP,
-  RISING_SWEEP_DURATION,
   RISING_FLIP_DURATION,
   RISING_DEAL_FLIP_MS,
   RISING_PLACE_REVEAL_MS,
@@ -62,13 +50,11 @@ import {
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
   RISING_DRAG_FAN_GAP,
-  attackBeatOffset,
   cascadeReleaseOffset,
   cascadeShiftOffset,
   cascadeStepOffset,
   dragFanOffsets,
   pairBeatFits,
-  splitBeatOffset,
 } from '../../src/scenes/TheRisingAnimator';
 import {
   resetProgressionMechanicOverride,
@@ -326,36 +312,6 @@ describe('TheRisingAnimator', () => {
 
   // ── AC3: sweep / clock / result feedback ────────────────
 
-  it('sweeps a card away with a fade tween (the death sweep)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-    const target = { x: 0, y: 0, setAlpha: vi.fn(), setScale: vi.fn() } as never;
-
-    animator.sweepCard(target, onComplete);
-
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
-    const options = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
-    expect(options).toMatchObject({ alpha: 0, scale: 0.4 });
-    const tweenOptions = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
-    tweenOptions.onComplete?.();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('hides the swept card instantly under reduced motion', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    animator.reducedMotion = true;
-    const onComplete = vi.fn();
-    const target = { x: 0, y: 0, setAlpha: vi.fn(), setScale: vi.fn() };
-
-    animator.sweepCard(target as never, onComplete);
-
-    expect(target.setAlpha).toHaveBeenCalledWith(0);
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
   it('reveals a face-off indication with a scale-in pulse (the reveal, AC1)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
@@ -392,42 +348,6 @@ describe('TheRisingAnimator', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('flies a winning card to the VP counter, shrinking to nothing as it arrives (AC2)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-    const target = { x: 10, y: 20, scale: 1 };
-
-    animator.flyToVpCounter(target as never, { x: 640, y: 60 }, onComplete);
-
-    // The card travels to the counter and scales to zero (no lingering sprite).
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
-    const options = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
-    expect(options).toMatchObject({
-      x: 640,
-      y: 60,
-      scale: 0,
-      duration: RISING_FLY_IN_DURATION,
-    });
-    (options as { onComplete?: () => void }).onComplete?.();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('snaps a winning card invisible under reduced motion instead of flying it (AC6)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    animator.reducedMotion = true;
-    const onComplete = vi.fn();
-    const target = { x: 10, y: 20, setAlpha: vi.fn() };
-
-    animator.flyToVpCounter(target as never, { x: 640, y: 60 }, onComplete);
-
-    // No travel under reduced motion: snap hidden and settle immediately.
-    expect(target.setAlpha).toHaveBeenCalledWith(0);
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
   it('plays the win or loss sting for a finished session and nothing while in progress', () => {
     const scene = makeScene();
     const soundManager = makeSoundManager();
@@ -443,45 +363,6 @@ describe('TheRisingAnimator', () => {
     // In-progress plays nothing, so the last sound is still the loss sting.
     expect(soundManager.play).toHaveBeenLastCalledWith(THERISING_SFX_KEYS.GAME_LOST);
     expect(soundManager.play).toHaveBeenCalledTimes(2);
-  });
-
-  it('plays the face-off SFX in sequence: reveal → whoosh → tick (AC5)', () => {
-    const scene = makeScene();
-    const soundManager = makeSoundManager();
-    const animator = new TheRisingAnimator(scene as never, soundManager);
-
-    animator.playFaceOffSfxSequence();
-
-    // Reveal fires immediately; whoosh at the gap; tick after gap + flight.
-    expect(soundManager.play).toHaveBeenNthCalledWith(
-      1, THERISING_SFX_KEYS.FACE_OFF_REVEAL,
-    );
-    expect(scene.time.delayedCall).toHaveBeenNthCalledWith(
-      1, RISING_REVEAL_LANDING_GAP, expect.any(Function),
-    );
-    expect(scene.time.delayedCall).toHaveBeenNthCalledWith(
-      2, RISING_REVEAL_LANDING_GAP + RISING_FLY_IN_DURATION, expect.any(Function),
-    );
-    // The scheduled beats still play through SoundManager when they fire.
-    const whoosh = scene.time.delayedCall.mock.calls[0][1] as () => void;
-    const tick = scene.time.delayedCall.mock.calls[1][1] as () => void;
-    whoosh();
-    expect(soundManager.play).toHaveBeenLastCalledWith(THERISING_SFX_KEYS.FLOAT_IN_WHOOSH);
-    tick();
-    expect(soundManager.play).toHaveBeenLastCalledWith(THERISING_SFX_KEYS.LAND_TICK);
-  });
-
-  it('plays every face-off SFX beat under reduced motion too (AC6)', () => {
-    const scene = makeScene();
-    const soundManager = makeSoundManager();
-    const animator = new TheRisingAnimator(scene as never, soundManager);
-    animator.reducedMotion = true;
-
-    animator.playFaceOffSfxSequence();
-
-    // The full three-beat sequence is scheduled even with no travel.
-    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
-    expect(scene.time.delayedCall).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -739,40 +620,6 @@ describe('attack beat (AC2)', () => {
 });
 
 // ── Attack beat scheduling (AC1) ────────────────────────
-
-describe('attack beat offset (AC1)', () => {
-  it('ends each slot\'s attack beat exactly when that slot\'s panel reveals', () => {
-    // Per pair: slash first, panel last (Q2-A). The offset is composed from
-    // the pacing constants, so a re-paced interval moves both together.
-    for (const slotIndex of [0, 1, 2, 3, 4]) {
-      const revealOffset =
-        RISING_END_ROUND_REVEAL_OFFSET +
-        slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
-      expect(attackBeatOffset(slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(revealOffset);
-    }
-  });
-
-  it('starts the first pair\'s beat after the resolution trigger and paces one interval apart', () => {
-    // The first beat lands after the commit (a positive offset), and the beats
-    // follow the same per-slot cadence as the reveals.
-    expect(attackBeatOffset(0)).toBeGreaterThan(0);
-    expect(attackBeatOffset(1) - attackBeatOffset(0)).toBe(
-      RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
-    );
-    expect(attackBeatOffset(0)).toBe(
-      RISING_END_ROUND_REVEAL_OFFSET - RISING_ATTACK_BEAT_DURATION,
-    );
-  });
-});
-
-// ── Draw animation: face-down flight then in-place reveal (RISE-0MVCFRD8I007Z1W3)
-//
-// A drawn card is *seen* being drawn: it flies face-down from the deck to its
-// hand slot and — for the player only — flips face-up in place once the flight
-// lands. The adversary's draw flies without a reveal. The flip is a
-// container-safe `scaleX` close/open tween (spirit/adversary cards are custom
-// `Container`s with no `setTexture()` component), so the shared Image/Sprite
-// `flipCard` helper cannot be used.
 
 describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
   beforeEach(() => {
@@ -1037,106 +884,6 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
 // ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC, re-paced RISE-0MVCFXSLO003GV6K)
 
-describe('end-of-round pacing constants', () => {
-  it('lands the full-motion total in the >8 s legibility window (AC1, re-paced)', () => {
-    // The whole beat sequence — placement → sweep → one reveal per slot →
-    // fly-in → pops → release hold — reads slowly enough that a player can
-    // follow each resolved face-off before the next round repaints (the
-    // review found the earlier ~3.5 s cadence "still way too fast").
-    expect(RISING_END_ROUND_TOTAL_MS).toBeGreaterThanOrEqual(7500);
-    expect(RISING_END_ROUND_TOTAL_MS).toBeLessThanOrEqual(9000);
-  });
-
-  it('paces each per-slot reveal as a readable, fixed delay (AC1)', () => {
-    // The sequential reveal cadence is what makes the results legible: the
-    // per-slot interval, the final reveal hold and the totals hold are all
-    // long enough to read, and deterministic (no wall-clock dependency).
-    expect(RISING_END_ROUND_SLOT_REVEAL_INTERVAL).toBeGreaterThanOrEqual(600);
-    expect(RISING_END_ROUND_REVEAL_HOLD).toBeGreaterThanOrEqual(300);
-    expect(RISING_END_ROUND_TOTALS_HOLD).toBeGreaterThanOrEqual(300);
-  });
-
-  it('collapses the reduced-motion total to near zero (AC2)', () => {
-    // Reduced motion snaps every step: no travel and no inter-beat pause,
-    // so the visual total is (near) zero while the SFX beats stay ordered.
-    expect(RISING_END_ROUND_REDUCED_MS).toBeGreaterThanOrEqual(0);
-    expect(RISING_END_ROUND_REDUCED_MS).toBeLessThanOrEqual(100);
-  });
-
-  it('keeps every inter-beat pause a visible, fixed delay (AC1/AC4)', () => {
-    // The pauses are deterministic constants (no wall-clock dependency) and
-    // each is long enough to read a resolved slot before the next beat.
-    expect(RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL).toBeGreaterThanOrEqual(200);
-    expect(RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS).toBeGreaterThanOrEqual(200);
-    expect(RISING_REVEAL_LANDING_GAP).toBeGreaterThanOrEqual(200);
-  });
-
-  it('composes the reveal window from the per-slot cadence (AC1)', () => {
-    // A full board reveals five slots: four intervals plus the final pulse.
-    expect(RISING_END_ROUND_REVEAL_WINDOW).toBe(
-      4 * RISING_END_ROUND_SLOT_REVEAL_INTERVAL + RISING_END_ROUND_REVEAL_DURATION,
-    );
-  });
-
-  it('composes the beat offsets from the pacing constants (AC1)', () => {
-    // The first reveal starts after the sweep plus its gap; the flight waits
-    // for the whole reveal window and the read hold; the totals wait for the
-    // flight and its gap; the total is the totals beat plus the final hold.
-    expect(RISING_END_ROUND_REVEAL_OFFSET).toBe(
-      RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL + RISING_SWEEP_DURATION,
-    );
-    expect(RISING_END_ROUND_FLY_IN_OFFSET).toBe(
-      RISING_END_ROUND_REVEAL_OFFSET +
-      RISING_END_ROUND_REVEAL_WINDOW +
-      RISING_END_ROUND_REVEAL_HOLD,
-    );
-    expect(RISING_END_ROUND_TOTALS_OFFSET).toBe(
-      RISING_END_ROUND_FLY_IN_OFFSET +
-      RISING_REVEAL_LANDING_GAP +
-      RISING_FLY_IN_DURATION +
-      RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS,
-    );
-    expect(RISING_END_ROUND_TOTAL_MS).toBe(
-      RISING_ANIM_DURATION + RISING_END_ROUND_TOTALS_OFFSET + RISING_END_ROUND_TOTALS_HOLD,
-    );
-  });
-
-  it('pins the shipped sequence total and every derived offset (AC5)', () => {
-    // Regression guard: the end-of-round sequence must not silently grow.
-    // These are the shipped full-motion values, so a re-tune that changes a
-    // beat constant fails here loudly — the fight beats are composed *inside*
-    // the existing timeline, never appended to it.
-    expect(RISING_END_ROUND_TOTAL_MS).toBe(8120);
-    expect(RISING_END_ROUND_REVEAL_OFFSET).toBe(1220);
-    expect(RISING_END_ROUND_FLY_IN_OFFSET).toBe(5420);
-    expect(RISING_END_ROUND_TOTALS_OFFSET).toBe(6940);
-    expect(RISING_END_ROUND_RELEASE_OFFSET).toBe(7740);
-  });
-
-  it('exports a single awaitable full-motion total for browser tests (AC3)', () => {
-    // AC3: browser tests await this one exported constant instead of
-    // hardcoding a fixed window.
-    expect(RISING_END_ROUND_TOTAL_MS).toBeGreaterThan(0);
-  });
-
-  it('releases the gated continuations on the final beat, after the placement lead-in (AC2)', () => {
-    // The gated timeline starts when the resolution is committed — the
-    // placement lead-in (RISING_ANIM_DURATION) already elapses inside the
-    // total — so the continuation release offsets by exactly that remainder
-    // and stays a positive, deterministic delay under full motion.
-    expect(RISING_END_ROUND_RELEASE_OFFSET).toBe(RISING_END_ROUND_TOTAL_MS - RISING_ANIM_DURATION);
-    expect(RISING_END_ROUND_RELEASE_OFFSET).toBeGreaterThan(0);
-  });
-});
-
-// ── AC5: per-pair beat budget (RISE-0MVFSANQJ0037EW4)
-//
-// The card-pair fight beats (attack + split/dissolve) share the existing
-// per-slot reveal interval with that slot's indication panel, so the sequence
-// total must not grow. The budget helper is the contract later slices assert
-// against: a pair's summed beat durations are measured against the interval
-// (or, for the final pair, the interval plus the trailing read hold).
-
 describe('end-of-round pair beat budget (AC5)', () => {
   it('shares the non-final pair budget with the per-slot reveal interval', () => {
     // The fight must fit inside the same 800 ms slot the reveal already owns.
@@ -1153,9 +900,9 @@ describe('end-of-round pair beat budget (AC5)', () => {
     );
   });
 
-  it('accepts a pair whose attack and split/dissolve fit the per-slot budget', () => {
-    // A short lunge-plus-slash followed by a split/dissolve is comfortably
-    // inside the interval; the predicate sums every beat it is given.
+  it('accepts a pair whose combined beats fit the per-slot budget', () => {
+    // A short lunge-plus-slash (with any parallel beat) is comfortably inside
+    // the interval; the predicate sums every beat it is given.
     expect(pairBeatFits([300, 400])).toBe(true);
     expect(pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET / 4, 250])).toBe(true);
   });
@@ -1192,282 +939,6 @@ describe('end-of-round pair beat budget (AC5)', () => {
     expect(pairBeatFits([RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET + 1], true)).toBe(false);
   });
 });
-
-// ── Split / dissolve (RISE-0MVFSAUCT004YMMO, AC3/AC5/AC8)
-//
-// After the slash lands, the losing card splits into two halves along the
-// slash line, the halves separate, both fade out and are destroyed — the
-// contested loser's death animation, replacing its immediate pre-sequence
-// sweep. The whole beat stays inside the per-slot pair budget, so the gated
-// timeline never grows.
-
-describe('split and dissolve beat (AC3)', () => {
-  it('creates two half-card containers from the loser, separates, fades and destroys both halves then the original (AC3)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-    const loser = {
-      x: 120,
-      y: 371.5,
-      destroy: vi.fn(),
-      setAlpha: vi.fn(),
-    };
-
-    animator.splitAndDissolveCard({
-      target: loser as never,
-      centre: { x: 120, y: 371.5 },
-      label: 'Henry II',
-      halfColour: 0x2a1b1b,
-      onComplete,
-    });
-
-    // Two halves are created from the loser's centre — one for each side of
-    // the slash — and both carry the loser's label on its own palette.
-    expect(scene.add.container).toHaveBeenCalledTimes(2);
-    const halves = scene.add.container.mock.results.map((result) => result.value);
-    expect(halves[0].x).toBe(120);
-    expect(halves[0].y).toBe(371.5 - RISING_CARD_H / 4);
-    expect(halves[1].x).toBe(120);
-    expect(halves[1].y).toBe(371.5 + RISING_CARD_H / 4);
-    for (const half of halves) {
-      expect(half.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_DEPTH - 1);
-      // Backdrop rectangle + label text per half.
-      expect(half.add).toHaveBeenCalledTimes(2);
-    }
-    expect(scene.add.rectangle).toHaveBeenCalledWith(
-      0, 0, RISING_CARD_W, RISING_CARD_H / 2, 0x2a1b1b,
-    );
-    expect(scene.add.text).toHaveBeenCalledTimes(2);
-    // `add.text(x, y, label, style)` — the style is the fourth argument.
-    const labelStyle = scene.add.text.mock.calls[0][3];
-    expect(labelStyle).toMatchObject({ color: '#f2ecd9', fontStyle: 'bold' });
-
-    // The original loser is hidden immediately so the halves read as the cut
-    // card, but it is destroyed only after both halves are gone.
-    expect(loser.setAlpha).toHaveBeenCalledWith(0);
-    expect(loser.destroy).not.toHaveBeenCalled();
-    expect(onComplete).not.toHaveBeenCalled();
-
-    // Both halves drift apart (split travel) over the fixed separate duration.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
-    const drift1 = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    const drift2 = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    expect(drift1).toMatchObject({
-      targets: halves[0],
-      duration: RISING_SPLIT_SEPARATE_DURATION,
-    });
-    expect(drift2).toMatchObject({
-      targets: halves[1],
-      duration: RISING_SPLIT_SEPARATE_DURATION,
-    });
-    // The halves separate away from each other along the slash diagonal.
-    expect((drift1.x as number) - halves[0].x).toBeLessThan(0);
-    expect((drift1.y as number) - halves[0].y).toBeLessThan(0);
-    expect((drift2.x as number) - halves[1].x).toBeGreaterThan(0);
-    expect((drift2.y as number) - halves[1].y).toBeGreaterThan(0);
-
-    // Once both halves have drifted, each fades (dissolve) and is destroyed.
-    drift1.onComplete?.();
-    drift2.onComplete?.();
-    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
-    const fade1 = scene.tweens.add.mock.calls[2][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    const fade2 = scene.tweens.add.mock.calls[3][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    expect(fade1).toMatchObject({
-      targets: halves[0],
-      alpha: 0,
-      duration: RISING_DISSOLVE_DURATION,
-    });
-    expect(fade2).toMatchObject({
-      targets: halves[1],
-      alpha: 0,
-      duration: RISING_DISSOLVE_DURATION,
-    });
-
-    // Fade completion destroys each half; no half lingers afterwards, and the
-    // original loser is destroyed only once both halves are gone.
-    expect(halves[0].destroy).not.toHaveBeenCalled();
-    fade1.onComplete?.();
-    expect(halves[1].destroy).not.toHaveBeenCalled();
-    expect(loser.destroy).not.toHaveBeenCalled();
-    expect(onComplete).not.toHaveBeenCalled();
-    fade2.onComplete?.();
-    expect(halves[0].destroy).toHaveBeenCalledTimes(1);
-    expect(halves[1].destroy).toHaveBeenCalledTimes(1);
-    expect(loser.destroy).toHaveBeenCalledTimes(1);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('hides and destroys the loser instantly under reduced motion (AC8)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    animator.reducedMotion = true;
-    const onComplete = vi.fn();
-    const loser = { destroy: vi.fn(), setAlpha: vi.fn() };
-
-    animator.splitAndDissolveCard({
-      target: loser as never,
-      centre: { x: 120, y: 371.5 },
-      label: 'Henry II',
-      halfColour: 0x2a1b1b,
-      onComplete,
-    });
-
-    // No split travel and no dissolve tween: the loser is gone immediately
-    // (AC8) and no half containers are created.
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(scene.add.container).not.toHaveBeenCalled();
-    expect(loser.setAlpha).toHaveBeenCalledWith(0);
-    expect(loser.destroy).toHaveBeenCalledTimes(1);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('splits and dissolves a whole losing stack as one unit, keeping the fixed sequence length', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-    const members = [
-      { target: { x: 100, y: 371.5, destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 100, y: 371.5 } },
-      { target: { x: 110, y: 371.5, destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 110, y: 371.5 } },
-      { target: { x: 120, y: 371.5, destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 120, y: 371.5 } },
-    ];
-
-    animator.splitAndDissolveCard({
-      target: members[2]!.target as never,
-      centre: members[2]!.centre,
-      label: 'Henry II',
-      halfColour: 0x2a1b1b,
-      stackMembers: members as never,
-      onComplete,
-    });
-
-    // Every member of the stack is hidden and split about its own centre: two
-    // halves each, all created on the same beat rather than one split per card
-    // in sequence, so the stack dies as one unit.
-    expect(scene.add.container).toHaveBeenCalledTimes(members.length * 2);
-    for (const member of members) {
-      expect(member.target.setAlpha).toHaveBeenCalledWith(0);
-    }
-    const halves = scene.add.container.mock.results.map((result) => result.value);
-    expect(halves[0].y).toBe(371.5 - RISING_CARD_H / 4);
-    expect(halves[1].y).toBe(371.5 + RISING_CARD_H / 4);
-    expect(halves[4].x).toBe(120);
-
-    // All the drifts start together and share the existing fixed duration, so
-    // the beat never grows with the stack's depth.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(members.length * 2);
-    for (const [index, call] of scene.tweens.add.mock.calls.entries()) {
-      expect(call[0]).toMatchObject({
-        targets: halves[index],
-        duration: RISING_SPLIT_SEPARATE_DURATION,
-      });
-    }
-
-    // Nothing is destroyed until every half of every member has faded.
-    const drifts = scene.tweens.add.mock.calls.map(
-      (call) => call[0] as { onComplete?: () => void },
-    );
-    for (const drift of drifts) drift.onComplete?.();
-    const fades = scene.tweens.add.mock.calls
-      .slice(drifts.length)
-      .map((call) => call[0] as { onComplete?: () => void });
-    expect(fades).toHaveLength(members.length * 2);
-    for (const fade of fades) {
-      expect(fade).toMatchObject({ alpha: 0, duration: RISING_DISSOLVE_DURATION });
-    }
-    fades[0]!.onComplete?.();
-    expect(onComplete).not.toHaveBeenCalled();
-    expect(members[0]!.target.destroy).not.toHaveBeenCalled();
-
-    for (const fade of fades.slice(1)) fade.onComplete?.();
-    for (const member of members) {
-      expect(member.target.destroy).toHaveBeenCalledTimes(1);
-    }
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('discards every member of a losing stack instantly under reduced motion', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    animator.reducedMotion = true;
-    const onComplete = vi.fn();
-    const members = [
-      { target: { destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 100, y: 371.5 } },
-      { target: { destroy: vi.fn(), setAlpha: vi.fn() }, centre: { x: 120, y: 371.5 } },
-    ];
-
-    animator.splitAndDissolveCard({
-      target: members[1]!.target as never,
-      centre: members[1]!.centre,
-      label: 'Henry II',
-      halfColour: 0x2a1b1b,
-      stackMembers: members as never,
-      onComplete,
-    });
-
-    // Reduced motion settles instantly — no halves, no tweens, every member
-    // gone at once.
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(scene.add.container).not.toHaveBeenCalled();
-    for (const member of members) {
-      expect(member.target.setAlpha).toHaveBeenCalledWith(0);
-      expect(member.target.destroy).toHaveBeenCalledTimes(1);
-    }
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('composes attack + split/dissolve inside the per-slot pair budget (AC5)', () => {
-    // The split runs in parallel with the winner's withdrawal, so the full
-    // pair occupies the attack beat plus the split tail — still within the
-    // same 800 ms slot the panel reveal owns (never a longer sequence).
-    expect(RISING_SPLIT_AND_DISSOLVE_DURATION).toBe(
-      RISING_SPLIT_SEPARATE_DURATION + RISING_DISSOLVE_DURATION,
-    );
-    expect(
-      pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION], false),
-    ).toBe(true);
-    // The final pair may also borrow the trailing read hold.
-    expect(
-      pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION], true),
-    ).toBe(true);
-  });
-
-  it('schedules the split/dissolve after the slash lands and before the panel reveals (AC3)', () => {
-    // The loser splits only once its pair's slash has landed — that is, after
-    // the attack beat's lunge — and the split completes before that slot's
-    // face-off panel reveals (Q2-A), so per pair: slash → split → panel.
-    for (const slotIndex of [0, 1, 2, 3, 4]) {
-      const revealOffset =
-        RISING_END_ROUND_REVEAL_OFFSET + slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
-      expect(splitBeatOffset(slotIndex)).toBe(
-        attackBeatOffset(slotIndex) + RISING_ATTACK_LUNGE_DURATION,
-      );
-      // The whole pair (attack + split/dissolve) still ends no later than the
-      // slot's reveal — the panel backdrop never covers the hit or the split.
-      expect(splitBeatOffset(slotIndex) + RISING_SPLIT_AND_DISSOLVE_DURATION).toBeLessThanOrEqual(
-        revealOffset,
-      );
-      expect(attackBeatOffset(slotIndex) + RISING_ATTACK_BEAT_DURATION).toBe(revealOffset);
-    }
-  });
-});
-
-// ── progressiveFaceOff cascade (RISE-0MVM8CS9S004ADDS AC2) ─────────────
-//
-// Under the conveyor mechanic a placement can resolve several face-offs in
-// one action. Each step is presented through the existing fight beat and the
-// existing per-slot cadence — never as a jump-cut — and the timeline shift
-// slides the surviving cards one slot left. The disposal mechanic
-// (`instantFaceOff`) owns no cascade, so both entry points are no-ops that
-// still complete, and a caller can use them unconditionally without stalling
-// its sequencing.
 
 describe('progressiveFaceOff cascade presentation (AC2)', () => {
   beforeEach(() => {
@@ -1812,15 +1283,15 @@ describe('helper tuck beat (parent AC6)', () => {
 
   it('keeps the composed tuck beat inside the attack beat, so the per-slot pair budget is untouched (AC9)', () => {
     // The tuck runs in parallel with the attack beat; its fixed total must
-    // never stretch past the attack's window or the gated pair timeline grows.
+    // never stretch past the attack's window or the pair's presentation grows.
     expect(RISING_HELPER_TUCK_BEAT_DURATION).toBe(
       RISING_HELPER_TUCK_SLIDE_DURATION +
         RISING_HELPER_TUCK_HOLD_DURATION +
         RISING_HELPER_TUCK_RETURN_DURATION,
     );
     expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeLessThanOrEqual(RISING_ATTACK_BEAT_DURATION);
-    // And the pair's existing composed beats still fit the budget unchanged.
-    expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION])).toBe(true);
+    // And the pair's own composed beat still fits the budget unchanged.
+    expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION])).toBe(true);
     // The tuck's own slide → hold → return window fits the same per-slot beat
     // budget a non-final pair is allowed (an exact sum boundary is inclusive).
     expect(pairBeatFits([RISING_HELPER_TUCK_BEAT_DURATION])).toBe(true);

@@ -683,7 +683,7 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
     };
   }
 
-  it('drives a full turn: adversary places from hand; face-offs and the clock stay at board resolution', () => {
+  it('drives a full turn: adversary places from hand; face-offs resolve immediately', () => {
     const round = playAdversaryRound(adversarySession());
 
     expect(round.result.legal).toBe(true);
@@ -807,7 +807,7 @@ describe('The Rising — transcript vocabulary', () => {
     expect((placements[0] as { stackDepth: number }).stackDepth).toBeGreaterThan(1);
   });
 
-  it('records the adversary play and the clock advance', () => {
+  it('records the adversary play and the immediate face-off resolution', () => {
     const state = createInitialState({
       seed: 'f5-transcript',
       drawDeck: [],

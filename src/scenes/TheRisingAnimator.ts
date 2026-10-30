@@ -10,11 +10,14 @@
  * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
  * dealing a drawn card into hand, placing a card onto a shared-board slot
  * (both the player's and the adversary's — the adversary flight adds a landing
- * reveal, RISE-0MVN2IDVL002NA9C),
- * per-slot face-off VP pops, the death sweep of removed cards, the per-pair
- * attack beat and split/dissolve of the
- * end-of-round resolution, and the final game-result sting. The retired
- * Insight pop is gone (the Memory/Insight economy is removed, AC4).
+ * reveal, RISE-0MVN2IDVL002NA9C), per-slot face-off VP pops, the per-pair
+ * attack beat that accompanies an immediate face-off, the cascade that follows
+ * a slot-0 resolution, the timeline shift, and the final game-result sting.
+ * The old end-of-round presentation — death sweep, per-slot reveal timeline,
+ * winning-card VP fly-in and split/dissolve — is **gone** with the retired
+ * progression mechanic (RISE-0MVPY83CA00335W3), because nothing produces an
+ * end-of-round resolution any more. The retired Insight pop is gone too (the
+ * Memory/Insight economy is removed, AC4).
  *
  * A placement always goes through {@link TheRisingAnimator.placeOnBoard}: the
  * adversary's flight is that same entry point plus an optional landing reveal,
@@ -64,25 +67,15 @@ export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
  */
 export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
 
-/** Duration (ms) of the death-sweep fade animation (confirmed loop AC4). */
-export const RISING_SWEEP_DURATION = 420;
-
-/** Duration (ms) of the winning-card fly-in to its VP counter (AC2). */
-export const RISING_FLY_IN_DURATION = 460;
-
-/** Pause (ms) between the face-off reveal and the VP fly-in (AC5). */
-export const RISING_REVEAL_LANDING_GAP = 260;
-
 // ── Attack beat (RISE-0MVFSARH7009U5P9, AC2) ───────────────
 //
-// Every contested pair gets one fight beat inside the existing gated
-// end-of-round timeline: the winning card lunges at the losing card, a slash
-// stroke crosses it, and the winner withdraws to its rest position — all
-// before that slot's face-off indication panel reveals (producer answer Q2-A).
-// The beat shares the existing per-slot reveal interval with the panel, so its
-// durations are fixed and small enough to fit
-// `RISING_END_ROUND_PAIR_BEAT_BUDGET` ({@link pairBeatFits} asserts it); the
-// sequence total is never grown to make room for the fight (Q3-A).
+// Every contested pair gets one fight beat: the winning card lunges at the
+// losing card, a slash stroke crosses it, and the winner withdraws to its
+// rest position — all before that slot's face-off indication panel reveals
+// (producer answer Q2-A). The beat shares the per-slot cadence with the
+// panel, so its durations are fixed and small enough to fit
+// `RISING_END_ROUND_PAIR_BEAT_BUDGET` ({@link pairBeatFits} asserts it); no
+// cadence step is ever grown to make room for the fight (Q3-A).
 
 /** Duration (ms) of the winning card's lunge toward the losing card. */
 export const RISING_ATTACK_LUNGE_DURATION = 180;
@@ -92,36 +85,6 @@ export const RISING_ATTACK_SLASH_DURATION = 220;
 
 /** Duration (ms) of the winning card's withdrawal back to its rest position. */
 export const RISING_ATTACK_RETURN_DURATION = 220;
-
-// ── Split / dissolve (RISE-0MVFSAUCT004YMMO) ──────────────
-//
-// After the slash lands the losing card splits into two halves along the slash
-// line, they separate, both fade out and are destroyed. The split runs in
-// parallel with the winner's withdrawal, inside the same pair beat, so the
-// gated timeline does not grow (AC3/AC5).
-
-/** Duration (ms) of the split travel (the two halves separate apart). */
-export const RISING_SPLIT_SEPARATE_DURATION = 80;
-
-/** Duration (ms) of the dissolve fade after the halves separate. */
-export const RISING_DISSOLVE_DURATION = 100;
-
-/**
- * Total (ms) of the split-and-dissolve animation: separate, then fade.
- *
- * Runs after the pair's slash stroke (see {@link splitBeatOffset}) inside the
- * same 800 ms pair budget the attack beat already owns, so
- * `pairBeatFits([RISING_ATTACK_BEAT_DURATION, RISING_SPLIT_AND_DISSOLVE_DURATION])`
- * holds and the gated timeline never grows (AC5).
- */
-export const RISING_SPLIT_AND_DISSOLVE_DURATION =
-  RISING_SPLIT_SEPARATE_DURATION + RISING_DISSOLVE_DURATION;
-
-/** Fraction of the card height each half drifts apart during the split. */
-export const RISING_SPLIT_DRIFT_FRACTION = 0.18;
-
-/** Fraction of the card width each half drifts apart during the split. */
-export const RISING_SPLIT_DRIFT_FRACTION_W = 0.15;
 
 /**
  * Width (px) of the slash stroke drawn across the losing card.
@@ -167,29 +130,22 @@ if (RISING_HELPER_TUCK_BEAT_DURATION > RISING_ATTACK_BEAT_DURATION) {
   );
 }
 
-// ── End-of-round pacing (F1, RISE-0MVCRFJ34004EHKC; re-paced RISE-0MVCFXSLO003GV6K)
+// ── Face-off cadence (F1, RISE-0MVCRFJ34004EHKC; re-paced RISE-0MVCFXSLO003GV6K)
 //
-// The gated end-of-round presentation plays beat-by-beat: the final placement
-// that fills the shared board → death sweep → one face-off reveal per slot
-// (each held long enough to read) → winning-card VP fly-in → VP pops,
-// then the queued continuation callbacks release. The inter-beat pauses below
-// are the step gaps; they sum with the existing per-step durations
-// (RISING_ANIM_DURATION, RISING_SWEEP_DURATION, RISING_REVEAL_LANDING_GAP,
-// RISING_FLY_IN_DURATION and RISING_END_ROUND_REVEAL_DURATION) to the
-// full-motion total, which browser and unit tests await by constant instead of
-// a hardcoded window.
+// One contested pair is presented beat-by-beat: the placement lands, the pair's
+// attack beat plays, the face-off indication panel reveals, and the VP pops
+// settle. The per-slot interval below is the read time between successive
+// beats — the cascade after a slot-0 resolution is sequenced through the very
+// same interval (see {@link RISING_CASCADE_STEP_INTERVAL}), so a multi-step
+// cascade plays out beat by beat instead of as a single jump-cut.
 //
-// Provenance: the original ~3.5 s cadence was rejected on review as "still way
-// too fast" — the five face-off panels appeared together in the space of a
-// blink. The re-paced timeline reveals each slot in turn (0.8 s apart) and
-// holds the final reveal before the VP flight, landing a little above 8 s
-// under full motion.
-
-/** Pause (ms) between the death-sweep landing and the first face-off reveal. */
-export const RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL = 800;
+// The end-of-round timeline that also used these constants — death sweep,
+// per-slot reveal sweep, winning-card VP fly-in and the awaitable sequence
+// total — is deleted with the retired progression mechanic
+// (RISE-0MVPY83CA00335W3): immediate resolution has no board-end step to pace.
 
 /**
- * Pause (ms) between successive per-slot face-off reveals — the read time for
+ * Pause (ms) between successive per-slot face-off beats — the read time for
  * each resolved battle before the next slot lights up.
  */
 export const RISING_END_ROUND_SLOT_REVEAL_INTERVAL = 800;
@@ -198,35 +154,33 @@ export const RISING_END_ROUND_SLOT_REVEAL_INTERVAL = 800;
  * Duration (ms) of each slot's face-off reveal pulse (the reveal beat).
  *
  * The reveal panel scales in over this fixed window so the resolved slot reads
- * as it joins the end-of-round presentation (F1).
+ * as a distinct beat.
  */
 export const RISING_END_ROUND_REVEAL_DURATION = 300;
 
 /**
- * Hold (ms) after the final slot's reveal pulse before the VP flight launches.
+ * Hold (ms) after the last beat before the queued continuation releases.
  *
- * Gives the player a beat to read the last face-off before the winning cards
- * leave the board.
+ * Gives the player a beat to read the settled face-off before the caller's
+ * continuations run; the cascade reuses it as {@link RISING_CASCADE_HOLD}.
  */
 export const RISING_END_ROUND_REVEAL_HOLD = 700;
 
 /**
  * Beat budget (ms) for one contested pair's fight on a non-final slot.
  *
- * The winning card's attack and the losing card's split/dissolve share this
- * slot's reveal interval with the face-off indication, so their combined
- * duration must not exceed it (AC5). This is the value later slices assert
- * against through {@link pairBeatFits}; growing a beat past it fails loudly
- * instead of silently lengthening the gated sequence.
+ * The pair's attack beat shares this slot's cadence interval with the face-off
+ * indication, so its combined duration must not exceed it (AC5). This is the
+ * value later slices assert against through {@link pairBeatFits}; growing a
+ * beat past it fails loudly instead of silently lengthening the presentation.
  */
 export const RISING_END_ROUND_PAIR_BEAT_BUDGET = RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
 
 /**
  * Beat budget (ms) for the final contested pair's fight.
  *
- * The final pair may also borrow the trailing read hold before the VP flight
- * launches, so its budget is the per-slot interval plus
- * {@link RISING_END_ROUND_REVEAL_HOLD} (AC5).
+ * The final pair may also borrow the trailing read hold, so its budget is the
+ * per-slot interval plus {@link RISING_END_ROUND_REVEAL_HOLD} (AC5).
  */
 export const RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET =
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL + RISING_END_ROUND_REVEAL_HOLD;
@@ -235,12 +189,12 @@ export const RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET =
  * Whether a pair's fight beats fit inside that pair's beat budget (AC5).
  *
  * `durations` is the ordered list of beat durations (ms) composing one
- * contested pair's attack + split/dissolve. The sum must not exceed
+ * contested pair's presentation. The sum must not exceed
  * {@link RISING_END_ROUND_PAIR_BEAT_BUDGET}, or — for the final pair —
  * {@link RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET}, which also allows the
  * trailing read hold. Exact-boundary sums fit (the budget is inclusive); an
- * over-budget sum is rejected so a future re-tune cannot stretch the gated
- * sequence unnoticed.
+ * over-budget sum is rejected so a future re-tune cannot stretch the
+ * presentation unnoticed.
  *
  * Presentation only: this predicate reads constants and performs no tweening.
  */
@@ -258,52 +212,16 @@ export function pairBeatFits(
   return total <= budget;
 }
 
-/**
- * Offset (ms) from the resolution trigger to `slotIndex`'s attack beat.
- *
- * The beat is scheduled to **end** exactly when that slot's face-off
- * indication reveals (`REVEAL_OFFSET + slot × interval`), so per pair the
- * slash lands first and the panel reveals last — the panel backdrop never
- * covers the hit (AC2, producer answer Q2-A). Composed purely from the pacing
- * constants: a re-paced interval moves the beat with the reveal. The first
- * slot's offset stays positive because the reveal offset (sweep + gap) is
- * larger than the attack beat.
- */
-export function attackBeatOffset(slotIndex: number): number {
-  return (
-    RISING_END_ROUND_REVEAL_OFFSET +
-    slotIndex * RISING_END_ROUND_SLOT_REVEAL_INTERVAL -
-    RISING_ATTACK_BEAT_DURATION
-  );
-}
-
-/**
- * Offset (ms) from the resolution trigger to `slotIndex`'s split/dissolve.
- *
- * The losing card only splits once its pair's slash stroke has landed — that
- * is, after the attack beat's lunge ({@link RISING_ATTACK_LUNGE_DURATION}) —
- * so the split reads as the consequence of the cut, not a parallel animation.
- * The split then completes inside the same pair beat, before that slot's
- * face-off panel reveals (AC3/AC5): the whole pair (attack + split/dissolve)
- * stays within the per-slot budget.
- */
-export function splitBeatOffset(slotIndex: number): number {
-  return attackBeatOffset(slotIndex) + RISING_ATTACK_LUNGE_DURATION;
-}
-
-/** Pause (ms) between the winning-card fly-in landing and the VP pops. */
-export const RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS = 800;
-
 // ── progressiveFaceOff cascade (RISE-0MVM8CS9S004ADDS, AC2) ──
 //
 // Under `progressiveFaceOff` every contested slot resolves the moment it
 // forms, and a slot-0 resolution clears both cards and shifts the timeline —
-// possibly cascading. Each cascade step is sequenced through the **existing**
-// per-slot cadence the gated end-of-round reveal already owns
-// (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a multi-step cascade plays
-// out beat by beat instead of as a single jump-cut, and the sequence total is
-// a derived constant browser and unit tests can await. Under a mechanic that
-// does not use the cascade, {@link TheRisingAnimator.playCascadeStep} and
+// possibly cascading. Each cascade step is sequenced through the shared
+// per-slot cadence (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a multi-step
+// cascade plays out beat by beat instead of as a single jump-cut, and the
+// sequence total is a derived constant browser and unit tests can await. Under
+// a mechanic that does not use the cascade,
+// {@link TheRisingAnimator.playCascadeStep} and
 // {@link TheRisingAnimator.shiftTimelineCards} are no-ops (they still invoke
 // their completion callbacks so a caller that skips animation never drops a
 // transcript event).
@@ -339,148 +257,9 @@ export function cascadeReleaseOffset(stepCount: number): number {
   );
 }
 
-/**
- * Reduced-motion cascade total (ms).
- *
- * Every beat snaps instantly — no travel and no inter-beat pause — so, like
- * the end-of-round sequence, the visual total collapses to zero while the SFX
- * and completion callbacks still fire in order (AC5).
- */
-export const RISING_CASCADE_REDUCED_MS = 0;
-
-/** Hold (ms) after the VP pops before the gated continuations release. */
-export const RISING_END_ROUND_TOTALS_HOLD = 800;
-
-/** Number of board slots the reveal timeline is paced for (a full board). */
-const RISING_END_ROUND_REVEAL_SLOTS = 5;
-
-/**
- * Span (ms) of the per-slot reveal beat for a full board: the inter-slot
- * intervals plus the final slot's reveal pulse.
- */
-export const RISING_END_ROUND_REVEAL_WINDOW =
-  (RISING_END_ROUND_REVEAL_SLOTS - 1) * RISING_END_ROUND_SLOT_REVEAL_INTERVAL +
-  RISING_END_ROUND_REVEAL_DURATION;
-
-/** Offset (ms) from the resolution trigger to the first face-off reveal. */
-export const RISING_END_ROUND_REVEAL_OFFSET =
-  RISING_SWEEP_DURATION + RISING_END_ROUND_STEP_GAP_SWEEP_TO_REVEAL;
-
-/**
- * Offset (ms) from the resolution trigger to the winning-card VP fly-in.
- *
- * The flight helper itself waits its reveal→flight gap
- * ({@link RISING_REVEAL_LANDING_GAP}) before moving the cards, so it launches
- * once every slot reveal has landed and held.
- */
-export const RISING_END_ROUND_FLY_IN_OFFSET =
-  RISING_END_ROUND_REVEAL_OFFSET + RISING_END_ROUND_REVEAL_WINDOW +
-  RISING_END_ROUND_REVEAL_HOLD;
-
-/** Offset (ms) from the resolution trigger to the VP pops. */
-export const RISING_END_ROUND_TOTALS_OFFSET =
-  RISING_END_ROUND_FLY_IN_OFFSET +
-  RISING_REVEAL_LANDING_GAP +
-  RISING_FLY_IN_DURATION +
-  RISING_END_ROUND_STEP_GAP_FLY_IN_TO_TOTALS;
-
-/**
- * Full-motion end-of-round sequence total (ms) — the single awaitable constant.
- *
- * The placement lead-in that triggers the resolution plus every beat and step
- * gap of the sequence sums to this fixed total. Deterministic and wall-clock
- * free: tests await the gated sequence by this constant, never a hardcoded
- * window (F1 AC3). Browser tests await this constant instead of a hardcoded
- * window, so re-pacing the sequence is a one-constant change.
- */
-export const RISING_END_ROUND_TOTAL_MS =
-  RISING_ANIM_DURATION + // placement that fills the board and triggers resolution
-  RISING_END_ROUND_TOTALS_OFFSET + // sweep → per-slot reveals → fly-in → totals
-  RISING_END_ROUND_TOTALS_HOLD; // final hold on the settled totals
-
-/**
- * Time (ms) from the resolution trigger to the release of the gated
- * end-of-round continuation callbacks (AC2).
- *
- * The full-motion total counts the placement lead-in that triggers the
- * resolution ({@link RISING_ANIM_DURATION}); the gated timeline in the turn
- * controller starts when the resolution is committed, so its final beat —
- * and the queued `onRoundCompleted` / `onSpiritTurnSettled` / `onGameEnd`
- * release — lands this many ms later. Browser tests await
- * {@link RISING_END_ROUND_TOTAL_MS} from the triggering play; this offset is
- * the presentation-only remainder.
- */
-export const RISING_END_ROUND_RELEASE_OFFSET =
-  RISING_END_ROUND_TOTAL_MS - RISING_ANIM_DURATION;
-
-/**
- * Reduced-motion end-of-round sequence total (ms).
- *
- * Under reduced motion every step snaps instantly — no travel and no
- * inter-beat pause — so the visual total collapses to zero (F1 AC2). The SFX
- * beats still play in order (see {@link playFaceOffSfxSequence}).
- */
-export const RISING_END_ROUND_REDUCED_MS = 0;
-
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
-
-/**
- * One card of a losing **stack**: its container and the board point it sits at.
- *
- * A stack's members are fanned inside one slot, so each member splits about its
- * own centre — the beat then reads as the whole stack breaking apart at once
- * (RISE-0MVSRUEZ0009O4QG, parent AC5).
- */
-export interface SplitAndDissolveMember {
-  /** The member's card container, destroyed once both of its halves are gone. */
-  readonly target: RisingCardTarget;
-  /** The member's card centre in board coordinates. */
-  readonly centre: { x: number; y: number };
-}
-
-/** Options for splitting and dissolving a losing card. */
-export interface SplitAndDissolveOptions {
-  /**
-   * The losing card container that is being destroyed — the loser's
-   * representative (top) card when {@link stackMembers} describes a stack, in
-   * which case every member is destroyed as well.
-   */
-  readonly target: RisingCardTarget;
-  /**
-   * The point on the board where the loser sits — its card centre in board
-   * coordinates. Used as the origin for the two half-card rectangles.
-   */
-  readonly centre: { x: number; y: number };
-  /**
-   * The loser's display label (its card name), painted onto each half so the
-   * split card still reads as that spirit/adversary (AC3).
-   */
-  readonly label: string;
-  /**
-   * Fill colour of the two half-card rectangles, derived from the loser's
-   * card face by the caller (shared spirit/adversary palette).
-   */
-  readonly halfColour: number;
-  /**
-   * Every card of the losing **stack**, bottom → top, when the loser is a stack
-   * rather than a single card (RISE-0MVSRUEZ0009O4QG).
-   *
-   * A stack loses as **one unit**, so every member splits about its own centre
-   * and the members dissolve together. The beat keeps its existing fixed length:
-   * the per-member splits all run in parallel inside one
-   * {@link RISING_SPLIT_AND_DISSOLVE_DURATION} sequence, never one after
-   * another. Absent (or empty) splits the single {@link target} exactly as
-   * before, so a one-card placement is byte-for-byte unchanged.
-   */
-  readonly stackMembers?: readonly SplitAndDissolveMember[];
-  /**
-   * Called once both halves have faded and the original target has been
-   * destroyed.
-   */
-  readonly onComplete?: () => void;
-}
 
 /** Options for dealing a drawn spirit into the hand. */
 export interface DealFromMarketOptions {
@@ -969,41 +748,6 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Fade and shrink a card away — a board removal that has no pair beat of its
-   * own.
-   *
-   * Contested face-off losers are **not** swept here: they are detached from
-   * the board sprite set before the repaint and destroyed by their own pair's
-   * split/dissolve beat (RISE-0MVFSAUCT004YMMO).
-   *
-   * Plays no SFX (the phase's VP pops are the audio); under reduced motion the
-   * card is hidden instantly.
-   */
-  sweepCard(
-    target: RisingCardTarget,
-    onComplete?: () => void,
-  ): void {
-    if (this.reducedMotion) {
-      // Not every display object implements the Alpha component; cast narrows
-      // to the optional alpha API so sprites/containers hide instantly under
-      // reduced motion (non-alpha targets are no-ops).
-      (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
-      onComplete?.();
-      return;
-    }
-    this.scene.tweens.add({
-      targets: target as unknown as object,
-      alpha: 0,
-      scale: 0.4,
-      duration: RISING_SWEEP_DURATION,
-      ease: 'Sine.in',
-      onComplete: () => {
-        onComplete?.();
-      },
-    });
-  }
-
-  /**
    * Play rejection feedback for an illegal placement.
    *
    * Uses the shared `shakeIllegalMove` helper (which plays `sfx-illegal-move`
@@ -1147,41 +891,6 @@ export class TheRisingAnimator {
       scale: 1,
       duration: RISING_END_ROUND_REVEAL_DURATION,
       ease: 'Back.easeOut',
-      onComplete: () => {
-        onComplete?.();
-      },
-    });
-  }
-
-  /**
-   * Fly a winning card from its board slot into the winning side's VP
-   * counter, shrinking to nothing as it arrives (AC2).
-   *
-   * The card tweens to the counter coordinates and scales to zero, so the
-   * spatial link between the resolved slot and its victory points reads
-   * clearly. Under reduced motion there is no travel — the card snaps
-   * invisible immediately (AC6, the reduced-motion feature).
-   *
-   * Presentation only: the rules state was already settled by the caller,
-   * and the onComplete callback only tidies display objects.
-   */
-  flyToVpCounter(
-    target: RisingCardTarget,
-    destination: { x: number; y: number },
-    onComplete?: () => void,
-  ): void {
-    if (this.reducedMotion) {
-      (target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
-      onComplete?.();
-      return;
-    }
-    this.scene.tweens.add({
-      targets: target as unknown as object,
-      x: destination.x,
-      y: destination.y,
-      scale: 0,
-      duration: RISING_FLY_IN_DURATION,
-      ease: 'Sine.in',
       onComplete: () => {
         onComplete?.();
       },
@@ -1504,29 +1213,6 @@ export class TheRisingAnimator {
     return graphics;
   }
 
-  /**
-   * Play the face-off resolution SFX in presentation order (AC5).
-   *
-   * The reveal/impact sting fires immediately, the fly-in whoosh at the
-   * reveal→flight gap, and the landing tick once the flight would land. The
-   * per-pair slash/impact stings fire earlier, one per attack beat (see
-   * {@link attackCard}); together the four beats (slash per pair, then
-   * reveal → whoosh → tick) follow the presentation order above. All beats
-   * fire through {@link playSfx} (`SoundManager`/`safePlaySound`) and play
-   * **regardless of reduced motion** — the outcome is always audible, only
-   * the travel is skipped (AC6). Deterministic fixed offsets keep the
-   * sequence syncable by tests (AC5/AC2).
-   */
-  playFaceOffSfxSequence(): void {
-    this.playSfx(THERISING_SFX_KEYS.FACE_OFF_REVEAL);
-    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP, () => {
-      this.playSfx(THERISING_SFX_KEYS.FLOAT_IN_WHOOSH);
-    });
-    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP + RISING_FLY_IN_DURATION, () => {
-      this.playSfx(THERISING_SFX_KEYS.LAND_TICK);
-    });
-  }
-
   /** Play the win or loss sting for a finished session. */
   playGameResult(outcome: 'won' | 'lost' | 'in-progress'): void {
     if (outcome === 'won') {
@@ -1534,163 +1220,6 @@ export class TheRisingAnimator {
     } else if (outcome === 'lost') {
       this.playSfx(THERISING_SFX_KEYS.GAME_LOST);
     }
-  }
-
-  /**
-   * Split a losing card into two halves, separate them along the slash line,
-   * fade both and destroy everything (RISE-0MVFSAUCT004YMMO AC3).
-   *
-   * Two half-height card-coloured rectangles are created at the loser's
-   * centre, one for each side of the slash, each carrying the loser's label.
-   * The original container is hidden immediately so the halves read as the
-   * cut card, then the halves drift apart along the slash's diagonal over
-   * {@link RISING_SPLIT_SEPARATE_DURATION}, both fade over
-   * {@link RISING_DISSOLVE_DURATION} and are destroyed, and finally the
-   * original container is destroyed — no display object lingers past the
-   * beat (AC5).
-   *
-   * Under reduced motion everything snaps invisible instantly — no split
-   * travel, no dissolve tween (AC8).
-   *
-   * A losing **stack** splits as one unit: with {@link
-   * SplitAndDissolveOptions.stackMembers} every member splits about its own
-   * centre, all members' halves drift and fade in parallel, and the whole
-   * stack is destroyed together — the beat keeps its fixed length rather than
-   * growing one split per member (RISE-0MVSRUEZ0009O4QG).
-   *
-   * Presentation only: the rules state is untouched.
-   */
-  splitAndDissolveCard(options: SplitAndDissolveOptions): void {
-    const { target, centre, label, halfColour, onComplete } = options;
-    // A stack loses as one unit: split every member and dissolve them together
-    // (parent AC5). A single-card loss is the one-member case.
-    const members: readonly SplitAndDissolveMember[] =
-      options.stackMembers && options.stackMembers.length > 0
-        ? options.stackMembers
-        : [{ target, centre }];
-    if (this.reducedMotion) {
-      // No split travel and no dissolve tween: the whole loser (every member of
-      // a stack) is simply gone, and each original container is destroyed
-      // (AC8).
-      for (const member of members) {
-        (member.target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
-        member.target.destroy();
-      }
-      onComplete?.();
-      return;
-    }
-
-    const halfHeight = RISING_CARD_H / 2;
-    // The slash runs lower-left to upper-right. Two half-height rectangles
-    // tile each card (upper half above the centre line, lower half below),
-    // each carrying the loser's label, then drift apart along the slash's
-    // perpendicular so the card reads as split rather than merely faded.
-    const driftX = RISING_CARD_W * RISING_SPLIT_DRIFT_FRACTION_W;
-    const driftY = RISING_CARD_H * RISING_SPLIT_DRIFT_FRACTION;
-
-    // Every member's halves run in parallel, so the beat's length is the fixed
-    // {@link RISING_SPLIT_AND_DISSOLVE_DURATION} however deep the losing stack
-    // is — the sequence never grows with the stack.
-    let remaining = members.length * 2;
-    const settle = (): void => {
-      remaining -= 1;
-      if (remaining > 0) return;
-      for (const member of members) member.target.destroy();
-      onComplete?.();
-    };
-
-    for (const member of members) {
-      // Hide the original card so only the two halves are visible while they
-      // separate; each is destroyed once every half is gone.
-      (member.target as unknown as { setAlpha?: (value: number) => void }).setAlpha?.(0);
-      const upperHalf = this.createSplitHalf(
-        member.centre.x,
-        member.centre.y - halfHeight / 2,
-        halfHeight,
-        halfColour,
-        label,
-      );
-      const lowerHalf = this.createSplitHalf(
-        member.centre.x,
-        member.centre.y + halfHeight / 2,
-        halfHeight,
-        halfColour,
-        label,
-      );
-
-      // Two halves, two destinations along the split diagonal: the upper half
-      // drifts up-left, the lower half down-right — a clean separation around
-      // the slash line.
-      this.separateAndDissolve(upperHalf, { x: -driftX, y: -driftY }, settle);
-      this.separateAndDissolve(lowerHalf, { x: driftX, y: driftY }, settle);
-    }
-  }
-
-  /**
-   * Create one half of a split card: a half-height rectangle carrying the
-   * loser's label, centred on its own half of the card face.
-   */
-  private createSplitHalf(
-    x: number,
-    y: number,
-    height: number,
-    colour: number,
-    label: string,
-  ): Phaser.GameObjects.Container {
-    const container = this.scene.add.container(x, y);
-    container.setDepth(RISING_FACE_OFF_DEPTH - 1);
-
-    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, height, colour);
-    bg.setStrokeStyle(2, 0x3b455c);
-    container.add(bg);
-
-    const text = this.scene.add
-      .text(0, 0, label, {
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#f2ecd9',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 12 },
-        maxLines: 1,
-      })
-      .setOrigin(0.5);
-    container.add(text);
-
-    return container;
-  }
-
-  /**
-   * Drift one split half to its offset, then fade it out and destroy it.
-   *
-   * Called once per half; the second (lower) half's fade completion runs the
-   * supplied `settle` callback so the original card is destroyed only after
-   * both halves are gone.
-   */
-  private separateAndDissolve(
-    half: Phaser.GameObjects.Container,
-    offset: { x: number; y: number },
-    onDissolved?: () => void,
-  ): void {
-    this.scene.tweens.add({
-      targets: half as unknown as object,
-      x: half.x + offset.x,
-      y: half.y + offset.y,
-      duration: RISING_SPLIT_SEPARATE_DURATION,
-      ease: 'Sine.inOut',
-      onComplete: () => {
-        this.scene.tweens.add({
-          targets: half as unknown as object,
-          alpha: 0,
-          duration: RISING_DISSOLVE_DURATION,
-          ease: 'Sine.in',
-          onComplete: () => {
-            half.destroy();
-            onDissolved?.();
-          },
-        });
-      },
-    });
   }
 
   /**

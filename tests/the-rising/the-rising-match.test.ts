@@ -4,9 +4,9 @@
  *
  * Drives the {@link runHeadlessMatch} harness across a batch of seeded matches
  * and asserts the confirmed loop reaches a terminal state with no deadlock and
- * no illegal transition (AC2), that victory points accumulate across face-offs
- * and the death sweep (AC2), and that the two end conditions — the clock
- * reaching 1916 and a draw deck running out — are both reachable (AC2/AC3).
+ * no illegal transition (AC2), that victory points accumulate across immediate
+ * face-offs (AC2), and that the rule-driven end conditions — the last-slot end
+ * condition and a draw deck running out — are both reachable (AC2/AC3).
  *
  * The harness contains no rules of its own: it sequences the same public
  * primitives the interactive turn controller uses, so a green sweep is real
@@ -85,13 +85,12 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
     }
   });
 
-  it('ends by deck exhaustion when a draw deck runs out before 1916', () => {
+  it('ends by deck exhaustion when a draw deck runs out before the last slot is taken', () => {
     // The shipped roster has grown from 22 to 66 spirits (epic
-    // RISE-0MVEX1Y9I0008QSK), so a full-roster draw deck no longer runs out
-    // before the clock reaches 1916 — deck exhaustion became a balance
-    // question (RISE-0MVB9KHH5008WFVX), not a sweep-reachable path. Prove the
-    // rule stays enforced with an explicit short deck: the match must end by
-    // deck exhaustion, before the clock can reach 1916, without deadlocking.
+    // RISE-0MVEX1Y9I0008QSK), so a full-roster draw deck rarely runs out —
+    // deck exhaustion became a balance question (RISE-0MVB9KHH5008WFVX), not a
+    // sweep-reachable path. Prove the rule stays enforced with an explicit
+    // short deck: the match must end by deck exhaustion without deadlocking.
     const shortDeck = ['diarmait-mac-murchada', 'ruaidri-ua-conchobair', 'aoife-mac-murrough', 'art-macmurrough-kavanagh'];
     const summary = runHeadlessMatch('short-deck', {
       ...SWEEP_OPTIONS,

@@ -130,10 +130,9 @@ export {
  *
  * Placement on the confirmed shared board (RISE-0MVLFNI8I004PK1B;
  * shared-timeline scope RISE-0MVNZXRMZ001EZTC; contested-vs-empty split
- * RISE-0MVPAAGM3008OJAB) requires: a place-legal phase (`idle`, `place` or the
- * placement-only `grace` phase — one action per turn, mirroring the v4 state
- * machine), a valid board slot, every card in hand, none already on the board,
- * no duplicate card in the play, and the whole play passing the single
+ * RISE-0MVPAAGM3008OJAB) requires: a place-legal phase (`idle` or `place` — one
+ * action per turn), a valid board slot, every card in hand, none already on the
+ * board, no duplicate card in the play, and the whole play passing the single
  * placement gate ({@link evaluatePlacementGate}) **once, atomically**:
  *
  * - **Eligibility** — every card of the play must share an adult year with
@@ -1101,10 +1100,13 @@ export interface SlotFaceOff {
 }
 
 /**
- * The end-of-board face-off resolution: one battle per slot, both directions.
+ * Resolve one slot of a shared board with the shared face-off arithmetic.
  *
- * Only meaningful when the board is full ({@link isBoardFull}); the caller is
- * responsible for checking `full` first.
+ * Historically this resolved a **full** board at once for the retired
+ * board-end pipeline; it is now the arithmetic the immediate path composes for
+ * the slot a placement just contested ({@link resolveImmediateSlot}), so the
+ * two can never drift. A caller may still pass a full board — every contested
+ * slot resolves.
  */
 export interface BoardFaceOffResolution {
   /** Every slot's battle, in slot order. */
@@ -1135,7 +1137,11 @@ export interface BoardFaceOffResolution {
 }
 
 /**
- * Resolve every slot of a **full** shared board (AC3).
+ * Resolve the contested slots of a shared board (AC3).
+ *
+ * The immediate path ({@link resolveImmediateSlot}) calls this for the single
+ * contested slot a placement formed; passing a **full** board resolves every
+ * slot, which is what the retired board-end pipeline used to do.
  *
  * Per slot: total strength = the side's **summed base strength** +
  * {@link evaluateChronologicalBonus} (once per stack)
@@ -1580,9 +1586,9 @@ export interface ResolveImmediateFaceOffsOptions {
  *   resolves nothing and returns the input board unchanged.
  * - A contested **non-zero** slot resolves immediately with the existing
  *   face-off arithmetic; the losing **stack** leaves whole and the winner
- *   scores the losing stack's **summed base strength**. There is no shift. As
- *   in the end-of-board pipeline (F6 AC2) a **tie** is a player win that removes
- *   the losing stack's members but scores no loser-strength VP.
+ *   scores the losing stack's **summed base strength**. There is no shift. In
+ *   every face-off a **tie** is a player win that removes the losing stack's
+ *   members but scores no loser-strength VP.
  * - A contested **slot 0** additionally scores the winner its own stack's
  *   summed base strength, removes **both** slot-0 stacks (every member) and
  *   shifts every remaining card one slot left (slot 4 empties). On a slot-0 tie
@@ -1853,8 +1859,8 @@ function sideFreeSlots(state: RisingState, side: BoardSide): readonly number[] {
  * ({@link evaluatePlacementGate}, RISE-0MVPAAGM3008OJAB): a slot the other side
  * already holds is a face-off gated by coexistence alone, an empty slot keeps
  * the combined timeline order. The progressive end-condition therefore agrees
- * with both sides' gates — the grace turn and the progressive ending can never
- * disagree with a play the gate would accept. A hand card outside the supplied
+ * with both sides' gates — the end condition and an accepted play can never
+ * disagree. A hand card outside the supplied
  * roster/deck has no resolvable lifespan, so it is treated as placeable (the
  * same defensive convention the placement gates and
  * {@link ./TheRisingAdversary.hasLegalOrderedAdversaryPlacement} use).

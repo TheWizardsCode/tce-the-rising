@@ -47,13 +47,14 @@
  * rule, so the policy cannot return a slot the transition would reject. The
  * player faces no win-first restraint, only the same coexistence gate.
  *
- * Placement is scored by the **end-of-board** resolution in
- * {@link ./TheRisingRules.resolveBoardFaceOffs}, which resolves every slot for
- * both sides and can award the adversary the match. The adversary never earns
- * own-play VP — the retired `ADVERSARY_TURN_VP_PER_STRENGTH` rule is gone; it
- * scores only via won slots (F8 AC4). **Neither a draw nor a place turn
- * advances a clock** — there is no death-date clock any more; the surviving
- * mechanics resolve each contested slot immediately.
+ * Placement is scored by the shared face-off arithmetic in
+ * {@link ./TheRisingRules.resolveBoardFaceOffs}, which the immediate path
+ * applies to the slot a placement contests and can award the adversary the
+ * match. The adversary never earns own-play VP — the retired
+ * `ADVERSARY_TURN_VP_PER_STRENGTH` rule is gone; it scores only via won slots
+ * (F8 AC4). **Neither a draw nor a place turn advances a clock** — there is no
+ * death-date clock any more; the surviving mechanics resolve each contested
+ * slot immediately.
  *
  * **Support-arithmetic parity (RISE-0MVPWP18U007YOSU).** Face-off totals are
  * computed with the **same** shared helpers the resolver uses
@@ -935,7 +936,7 @@ export interface AdversaryPlayEvaluation extends AdversaryPlacementEvaluation {
 
 /**
  * Evaluate a hypothetical **play** — one card or several laid into one slot —
- * exactly as the confirmed end-of-board resolution would: each side's total is
+ * exactly as the resolution would: each side's total is
  * `Σ member base strengths + chronological bonus (once per stack) + support
  * bonus`, using the **same** shared helpers the resolver uses
  * ({@link ./TheRisingRules.evaluateChronologicalBonus} and
@@ -1856,8 +1857,8 @@ export function beginAdversaryTurn(
     };
   }
 
-  // The adversary's own-play VP rule is retired (F8 AC4), and face-offs are
-  // reserved for the end-of-board resolution — a placement never scores here.
+  // The adversary's own-play VP rule is retired (F8 AC4), and scoring belongs
+  // to the immediate face-off a placement forms — a placement never scores here.
   const result: AdversaryPlayResult = {
     state: played.state,
     result: legalAction(),

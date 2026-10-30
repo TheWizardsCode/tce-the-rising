@@ -86,8 +86,8 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
     expect(drawn.drawn).toBe(EARLIEST);
     expect(drawn.state.hand).toContain(EARLIEST);
 
-    // The adversary turn places onto the shared board without a face-off or
-    // a clock advance — conflicts and the clock resolve only at board end.
+    // The adversary turn places onto the shared board with no face-off: a
+    // placement only contests a slot the other side already holds.
     const round = playAdversaryRound(drawn.state);
     expect(round.result.legal).toBe(true);
     expect(round.play.adversaryId).toBe('henry-ii');
@@ -236,7 +236,6 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         setBoardFaceOffMarker: vi.fn(),
         showFaceOffIndication: () => undefined,
         clearFaceOffIndications: vi.fn(),
-        clockText: { x: 0, y: 0, text: '' },
         playerVpText: { x: 0, y: 0, text: '' },
         adversaryVpText: { x: 0, y: 0, text: '' },
         setBoardSlotHighlights: vi.fn(),
@@ -249,15 +248,10 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         dealFromMarket: vi.fn(),
         dealAdversaryCard: vi.fn(),
         placeOnBoard: vi.fn(),
-        sweepCard: vi.fn(),
         rejectPlacement: vi.fn(),
-        playFaceOffSfxSequence: vi.fn(),
         revealFaceOffIndication: vi.fn(),
-        flyToVpCounter: vi.fn(),
-        popClockAdvance: vi.fn(),
         popVp: vi.fn(),
         playGameResult: vi.fn(),
-        splitAndDissolveCard: vi.fn(),
       } as never,
       getState: () => current,
       setState: (next) => { current = next; },

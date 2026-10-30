@@ -753,7 +753,7 @@ export function stackStrength(
 /**
  * A stack's **timeline year**: the latest member death year
  * (`max(deathYear)`), resolved through the shipped rosters — the one accessor
- * the ordering rule, the chronological bonus, the clock and the sweep read
+ * the ordering rule, the chronological bonus and the face-off resolution read
  * (parent AC2, RISE-0MVSRU8Y3001CZGD). `null` when the side is empty; an
  * unknown member contributes no year.
  */

@@ -178,7 +178,7 @@ export interface TheRisingAdversaryPlayedPayload
   readonly slotIndex?: number;
 }
 
-/** One slot of an end-of-board resolution resolved. */
+/** One contested slot's face-off resolved (winner/loser, VP deltas). */
 export interface TheRisingFaceOffPayload
   extends Omit<RisingFaceOffEvent, 'type'> {}
 
@@ -294,7 +294,7 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   {
     name: 'face-off',
     payload: 'slotIndex, both card ids, both totals, playerWon, loserRemoved, both VP totals, direction',
-    whenEmitted: 'One slot of an end-of-board resolution resolves.',
+    whenEmitted: 'One contested slot resolves (immediately, on the placement that forms it).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
@@ -515,7 +515,7 @@ export class TheRisingEventLog {
    *
    * Reuses the engine's `turn-started` event (parent AC4): the round's actor is
    * the player (`playerIndex: 0`), because a round begins with the player's
-   * action. `turn` is `state.turn` *after* the end-of-round transition ("rounds
+   * action. `turn` is `state.turn` *after* the turn transition ("rounds
    * completed so far"), i.e. the round that is now beginning.
    */
   turnStarted(turn: number): void {

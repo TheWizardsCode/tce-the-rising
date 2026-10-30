@@ -221,7 +221,7 @@ export const RISING_ADVERSARY_BORDER = 0x5c3b3b;
 
 /**
  * Per-slot face-off feedback painted on a surviving (winning) board card after
- * an end-of-board resolution (AC3).
+ * a face-off resolution (AC3).
  */
 export interface BoardFaceOffMarker {
   /** Whether this side won its slot's battle. */
@@ -850,8 +850,8 @@ export class TheRisingRenderer {
    * flight is inspectable.
    *
    * @returns the disposable copy, or `undefined` when that side holds no card
-   * at the slot in the rendered state — e.g. a winner that the death sweep
-   * removed. Then there is nothing to fly, and nothing extra to tidy up.
+   * at the slot in the rendered state — e.g. a winner that the resolution
+   * already removed. Then there is nothing to fly, and nothing extra to tidy up.
    */
   createVpFlightGhost(
     side: BoardSide,
@@ -1691,7 +1691,7 @@ export class TheRisingRenderer {
   /**
    * Paint the per-slot face-off marker on a surviving (winning) board card.
    *
-   * Called after an end-of-board resolution repaints the board; the marker is
+   * Called after a face-off resolution repaints the board; the marker is
    * readable from the card sprite via `getData('faceOff')` (AC3).
    */
   setBoardFaceOffMarker(side: BoardSide, slotIndex: number, marker: BoardFaceOffMarker): void {
