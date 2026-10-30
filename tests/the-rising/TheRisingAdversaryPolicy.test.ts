@@ -40,9 +40,11 @@ import {
 } from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
+  evaluateSupportBonus,
   mayContestFigures,
   resolveBoardFaceOffs,
   stateBoardToLoopBoard,
+  type LoopBoard,
   type SlotFaceOff,
 } from '../../src/TheRisingRules';
 import { runHeadlessMatch } from './risingMatchHarness';
@@ -1273,6 +1275,22 @@ function resolverFaceOff(
   slotIndex: number,
   adversaryId: string,
 ): SlotFaceOff | null {
+  return (
+    resolveBoardFaceOffs(placedLoopBoard(state, slotIndex, adversaryId)).faceOffs.find(
+      (faceOff) => faceOff.slotIndex === slotIndex,
+    ) ?? null
+  );
+}
+
+/**
+ * The loop board the hypothetical placement produces — the input both the
+ * resolver and `evaluateSupportBonus` read in the parity assertions below.
+ */
+function placedLoopBoard(
+  state: RisingState,
+  slotIndex: number,
+  adversaryId: string,
+): LoopBoard {
   const placed: RisingState = {
     ...state,
     board: state.board.map((boardSlot, index) =>
@@ -1281,11 +1299,7 @@ function resolverFaceOff(
         : boardSlot,
     ),
   };
-  return (
-    resolveBoardFaceOffs(stateBoardToLoopBoard(placed)).faceOffs.find(
-      (faceOff) => faceOff.slotIndex === slotIndex,
-    ) ?? null
-  );
+  return stateBoardToLoopBoard(placed);
 }
 
 /**
@@ -1516,6 +1530,60 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     // The sweep has to actually exercise the arithmetic it is checking.
     expect(supportCases).toBeGreaterThan(0);
     expect(chronologyCases).toBeGreaterThan(0);
+  });
+
+  it('agrees when the champion carries two strength-3 helpers (the pre-tune +3 maximum)', () => {
+    // Raymond FitzGerald (strength 3, adult window 1158–1185) on the left and
+    // William de Burgh (3, 1178–1206) on the right both overlap Henry II's
+    // window (1151–1189), so the resolver reads a summed helper strength of 6
+    // — the `+3` ceiling the magnitude retune caps at `+2`. Nothing here pins
+    // the verdict: the spec only asserts the policy and the resolver agree, so
+    // the flipped arithmetic of the retune is exercised without a rewrite.
+    const state = policyState({
+      board: boardWith([
+        [1, { adversary: 'raymond-fitzgerald' }],
+        [2, { player: 'aoife-mac-murrough' }],
+        [3, { adversary: 'william-de-burgh' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 2, 'henry-ii');
+    const support = evaluateSupportBonus(placedLoopBoard(state, 2, 'henry-ii'), 'adversary', 2);
+    expect(support.helperIds).toEqual(['raymond-fitzgerald', 'william-de-burgh']);
+    expect(support.totalStrength).toBe(6);
+    // Pre-tune this is 3; the cap may move it to 2. Either way the resolver
+    // reports the same record the standalone helper computes.
+    expect(support.bonus).toBeGreaterThanOrEqual(2);
+    expect(support.bonus).toBeLessThanOrEqual(3);
+    expect(faceOff?.adversarySupport).toEqual(support);
+    expect(evaluation.adversaryTotal).toBe(
+      faceOff!.adversaryBaseStrength + faceOff!.adversaryBonus + support.bonus,
+    );
+  });
+
+  it('agrees when a strength-3 and a strength-2 helper cross the retune boundary', () => {
+    // Raymond FitzGerald (3) and Strongbow (2) flank Henry II: summed helper
+    // strength 5 sits on a value both retune candidates can move
+    // (`ceil(5 / 2) = 3` today, `2` after the cap). The policy's totals are
+    // asserted against the resolver's, never a hard-coded bonus.
+    const state = policyState({
+      board: boardWith([
+        [1, { adversary: 'raymond-fitzgerald' }],
+        [2, { player: 'aoife-mac-murrough' }],
+        [3, { adversary: 'strongbow' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 2, 'henry-ii');
+    const support = evaluateSupportBonus(placedLoopBoard(state, 2, 'henry-ii'), 'adversary', 2);
+    expect(support.helperIds).toEqual(['raymond-fitzgerald', 'strongbow']);
+    expect(support.totalStrength).toBe(5);
+    expect(faceOff?.adversarySupport).toEqual(support);
+    expect(evaluation.adversaryTotal).toBe(
+      faceOff!.adversaryBaseStrength + faceOff!.adversaryBonus + support.bonus,
+    );
   });
 });
 
