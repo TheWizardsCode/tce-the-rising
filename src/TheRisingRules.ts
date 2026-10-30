@@ -884,8 +884,8 @@ function stacksCannotCoexist(
  * One eligible **supporting card** for a slot's champion.
  *
  * Support reads the helper's **base** strength only: no chronological bonus or
- * other modifier is folded in, so `ceil(sum / 2)` is stable regardless of
- * where else bonuses apply.
+ * other modifier is folded in, so the clamped `ceil(sum / 2)` is stable
+ * regardless of where else bonuses apply.
  */
 export interface SupportHelper {
   /**
@@ -904,6 +904,23 @@ export interface SupportHelper {
 }
 
 /**
+ * The **maximum support bonus** a champion can receive per slot, per side.
+ *
+ * The supporting-actors magnitude was retuned (parent RISE-0MVR5OPTK006V05H,
+ * producer answer Q3=A) after the end-to-end balance observation: an uncapped
+ * `ceil(sum / 2)` reached `+3` for a heavy helper pair, which rigged face-off
+ * outcomes. The bonus is therefore clamped to this cap, so a strength-3 helper
+ * pair rewards adjacency without deciding the match on its own. Only the
+ * **ceiling** moved — eligibility, the summed-strength read-out, the +1
+ * chronological bonus, the VP basis (the loser's **base** strength) and the
+ * "helpers are never removed" rule are all unchanged.
+ *
+ * The documented worked table: helper totals 1–2 give `+1`, totals 3–6 give
+ * `+2` (the cap), and no combination of two strength-1–3 helpers can exceed it.
+ */
+export const SUPPORT_BONUS_PER_SLOT_CAP = 2;
+
+/**
  * The support a slot's champion receives from its adjacent allies.
  *
  * The record is the single authoritative description of a side's support, so
@@ -917,13 +934,25 @@ export interface SupportBonus {
   readonly helperIds: readonly string[];
   /** The sum of the helpers' base strengths. */
   readonly totalStrength: number;
-  /** `ceil(totalStrength / 2)`: two strength-1 helpers give +1, not +2 (A4). */
+  /**
+   * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(totalStrength / 2))` — the bonus the
+   * face-off actually applies, capped at {@link SUPPORT_BONUS_PER_SLOT_CAP}
+   * (`+2`): two strength-1 helpers give `+1`, not `+2` (A4), and a `3 + 3` pair
+   * gives `+2`, not the retired `+3`. The cap never changes
+   * {@link totalStrength}, which keeps reporting the real summed strength.
+   *
+   * Invariants (parent AC2): the value is **symmetric** (both sides use this
+   * identical arithmetic), **additive** with {@link evaluateChronologicalBonus}
+   * (it never replaces that `+1`), **never scores VP** (VP is the loser's base
+   * strength), it never removes a helper, and it never gates a placement.
+   */
   readonly bonus: number;
 }
 
 /**
- * The **support bonus** for a champion at `(side, slotIndex)`: `ceil(sum of the
- * eligible helpers' base strengths / 2)`.
+ * The **support bonus** for a champion at `(side, slotIndex)`:
+ * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(sum of the eligible helpers' base
+ * strengths / 2))` — at most `+2` per side per slot.
  *
  * **Eligibility (parent AC2).** A helper is an **immediately adjacent**
  * (`slotIndex ± 1`) card on the **same side** whose 18–70 adult window overlaps
@@ -939,8 +968,19 @@ export interface SupportBonus {
  * {@link boardCardAt}). A one-member neighbour therefore contributes exactly what
  * it did before stacks existed, so the shipped single-card balance is unchanged.
  *
+ * **Magnitude (RISE-0MVRN69VD006HXYF).** The summed helper strength is rounded
+ * up once (`ceil(total / 2)`, never per helper) and then clamped to
+ * {@link SUPPORT_BONUS_PER_SLOT_CAP}: totals 1–2 give `+1`, totals 3–6 give
+ * `+2`. A `3 + 3` helper pair therefore scores `+2`, not the retired `+3`.
+ * {@link SupportBonus.totalStrength} stays unclamped so the read-out keeps
+ * reporting the real sum.
+ *
  * **Additive (A2).** The value is reported on its own and stacks with
  * {@link evaluateChronologicalBonus}; it never replaces that +1.
+ *
+ * **Invariants (parent AC2).** Symmetric (both sides use this identical
+ * arithmetic), never scores VP (the winner scores the loser's **base**
+ * strength), never removes a helper, and never gates a placement.
  *
  * Pure and deterministic (no time, random or renderer input): the same board
  * always yields the same support for both sides.
@@ -981,8 +1021,9 @@ export function evaluateSupportBonus(
     helpers,
     helperIds: helpers.map((helper) => helper.cardId),
     totalStrength,
-    // Round the **sum**, not each helper (A4).
-    bonus: Math.ceil(totalStrength / 2),
+    // Round the **sum** (A4), then clamp to the per-slot cap
+    // (RISE-0MVRN69VD006HXYF). `totalStrength` stays the real sum.
+    bonus: Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2)),
   };
 }
 
@@ -1008,9 +1049,10 @@ export function evaluateSupportBonus(
  *
  * Each side's {@link SupportBonus} is the authoritative per-slot support
  * read-out (parent AC5): helper card ids, each helper stack's summed base
- * strength and the resulting `ceil(sum / 2)` bonus — so the renderer, the
- * transcript, the adversary policy and tests all read the same ids, strengths
- * and bonus.
+ * strength and the resulting
+ * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(sum / 2))` bonus (at most `+2`) — so
+ * the renderer, the transcript, the adversary policy and tests all read the
+ * same ids, strengths and bonus.
  *
  * The totals are `summed base strength + chronological bonus (0/+1) + support
  * bonus` (parent AC1/AC3); support is additive and never replaces the +1 bonus.

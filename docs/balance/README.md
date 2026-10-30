@@ -186,8 +186,9 @@ have no sacrifice objective.
 
 The supporting-actors rule (RISE-0MVLHZW7B003XEHV) adds a per-slot face-off
 bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
-stacked with the +1 chronological bonus, up to **+3 per side per slot**, and it
-never scores VP (the winner's side scores the loser's base strength). The
+stacked with the +1 chronological bonus and capped at **+2 per side per slot**
+(RISE-0MVRN69VD006HXYF), and it never scores VP (the winner's side scores the
+loser's base strength). The
 bonus never gates a placement — the dead-end elimination conclusions hold
 structurally — but it changes face-off totals and shifts the adversary's
 placement choices, so cadence moves on the support tree.
@@ -231,9 +232,12 @@ clock-era matches now last more boards and end at the 1916 cap far more often,
 while ties collapse (117 → 27) and the player's win rate falls 0.83 → 0.68 as the
 adversary's supported totals hold more slots. `progressiveFaceOff` resolves
 more contests per match (immediate face-offs 5.35 → 8.24) and splits the wins
-almost evenly (0.50). This is the expected consequence of a bonus that can add
-up to +3 per side per slot, not a bug; the tuning follow-up (if the producer
-wants a tighter spread) is tracked as RISE-0MVR5OPTK006V05H.
+almost evenly (0.50). This is the expected consequence of an **uncapped**
+bonus that could add up to +3 per side per slot, not a bug; the tuning
+follow-up (RISE-0MVR5OPTK006V05H) retuned the magnitude to the **+2 cap**
+(RISE-0MVRN69VD006HXYF) and the post-tune re-measurement is tracked as
+RISE-0MVRN6FNO0072D44 — the figures above are therefore **pre-tune** evidence,
+kept for the before/after comparison.
 
 No dead-ends, illegal transitions, `masked-stall` or `turn-cap` ends appear in
 either post-support sweep — the discard escape still keeps every match moving.

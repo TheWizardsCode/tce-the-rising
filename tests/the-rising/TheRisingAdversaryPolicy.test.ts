@@ -39,6 +39,7 @@ import {
   type AdversaryPlacementEvaluation,
 } from '../../src/TheRisingAdversary';
 import {
+  SUPPORT_BONUS_PER_SLOT_CAP,
   canPlaceInOrder,
   evaluateSupportBonus,
   mayContestFigures,
@@ -1447,9 +1448,10 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     // James Ussher (strength 1) at slot 2 with Charles Blount, Lord Mountjoy
     // (3) on its left and Ormond (2) on its right: the row is chronological
     // (1606 ≤ 1656 ≤ 1688, +1) and meets both helpers, so support is
-    // `ceil(5 / 2) = +3`. The resolver total is 1 + 1 + 3 = 5 against Grace
-    // O'Malley's 3. Ignoring support would leave a losing 2, so the policy
-    // only gets this slot right because it uses the shared arithmetic.
+    // `min(2, ceil(5 / 2)) = +2` under the per-slot cap. The resolver total is
+    // 1 + 1 + 2 = 4 against Grace O'Malley's 3. Ignoring support would leave a
+    // losing 2, so the policy only gets this slot right because it uses the
+    // shared arithmetic.
     const state = policyState({
       board: boardWith([
         [1, { adversary: 'charles-blount-mountjoy' }],
@@ -1461,10 +1463,13 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
 
     const { evaluation, faceOff } = expectPolicyParity(state, 2, 'james-ussher');
     expect(faceOff?.adversaryBonus).toBe(1);
-    expect(faceOff?.adversarySupport).toMatchObject({ totalStrength: 5, bonus: 3 });
+    expect(faceOff?.adversarySupport).toMatchObject({
+      totalStrength: 5,
+      bonus: SUPPORT_BONUS_PER_SLOT_CAP,
+    });
     expect(evaluation).toMatchObject({
       playerTotal: 3,
-      adversaryTotal: 5,
+      adversaryTotal: 4,
       winning: true,
       losing: false,
     });
@@ -1552,10 +1557,9 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     const support = evaluateSupportBonus(placedLoopBoard(state, 2, 'henry-ii'), 'adversary', 2);
     expect(support.helperIds).toEqual(['raymond-fitzgerald', 'william-de-burgh']);
     expect(support.totalStrength).toBe(6);
-    // Pre-tune this is 3; the cap may move it to 2. Either way the resolver
-    // reports the same record the standalone helper computes.
-    expect(support.bonus).toBeGreaterThanOrEqual(2);
-    expect(support.bonus).toBeLessThanOrEqual(3);
+    // The retune clamps the pre-tune `ceil(6 / 2) = +3` to the +2 cap, and the
+    // resolver reports the same record the standalone helper computes.
+    expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
     expect(faceOff?.adversarySupport).toEqual(support);
     expect(evaluation.adversaryTotal).toBe(
       faceOff!.adversaryBaseStrength + faceOff!.adversaryBonus + support.bonus,
@@ -1580,10 +1584,62 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     const support = evaluateSupportBonus(placedLoopBoard(state, 2, 'henry-ii'), 'adversary', 2);
     expect(support.helperIds).toEqual(['raymond-fitzgerald', 'strongbow']);
     expect(support.totalStrength).toBe(5);
+    // `ceil(5 / 2) = 3` pre-tune; the +2 cap also bites at a summed strength
+    // of 5, so both retune candidates agree here.
+    expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
     expect(faceOff?.adversarySupport).toEqual(support);
     expect(evaluation.adversaryTotal).toBe(
       faceOff!.adversaryBaseStrength + faceOff!.adversaryBonus + support.bonus,
     );
+  });
+
+  it('caps the two strength-3 helper pair at +2, flipping a slot the +3 won (RISE-0MVRN69VD006HXYF)', () => {
+    // The worked parity fixture for the retune (parent AC4 / this item's AC3):
+    // Henry II (strength 3) sits at slot 2 flanked by two strength-3 helpers —
+    // William de Burgh on the left (d. 1206) and Raymond FitzGerald on the
+    // right (d. 1185). Their summed helper strength is 6, so the retired
+    // `ceil(6 / 2)` awarded `+3`; the cap awards `+2`. No chronological bonus
+    // applies (the row descends 1206 → 1189 → 1185), so support alone moves
+    // the total: 3 + 3 = 6 pre-tune versus 3 + 2 = 5 after it.
+    //
+    // Ruaidrí Ua Conchobair (strength 3, adult window 1134–1186) holds slot 2
+    // for the player, supported by John de Courcy (strength 3, 1168–1219) on
+    // its left — a single strength-3 helper, whose `ceil(3 / 2) = +2` is
+    // identical before and after the retune — for a total of 5. The verdict
+    // therefore flips with the cap and nothing else: pre-tune the adversary's
+    // 6 beat the player's 5 and it won the slot; under the cap both sides
+    // total 5, the tie is a player win, and the policy reports the loss.
+    const state = policyState({
+      board: boardWith([
+        [1, { player: 'john-de-courcy', adversary: 'william-de-burgh' }],
+        [2, { player: 'ruaidri-ua-conchobair' }],
+        [3, { adversary: 'raymond-fitzgerald' }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const { evaluation, faceOff } = expectPolicyParity(state, 2, 'henry-ii');
+    const support = evaluateSupportBonus(placedLoopBoard(state, 2, 'henry-ii'), 'adversary', 2);
+    expect(support.helperIds).toEqual(['william-de-burgh', 'raymond-fitzgerald']);
+    expect(support.totalStrength).toBe(6);
+    expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
+    // The resolver's capped arithmetic, side by side with the policy's totals.
+    expect(faceOff?.adversarySupport).toEqual(support);
+    expect(faceOff?.adversaryBonus).toBe(0);
+    expect(faceOff?.playerSupport.bonus).toBe(2); // unchanged by the cap
+    expect(faceOff?.playerBonus).toBe(0);
+    expect(evaluation).toMatchObject({
+      playerTotal: 5,
+      adversaryTotal: 5,
+      // Pre-tune (`+3`) the adversary total would be 6 and `winning` true.
+      winning: false,
+      losing: true,
+    });
+    expect(faceOff?.winner).toBe('player');
+    expect(faceOff?.tie).toBe(true);
+    // Support still never scores VP: a tie pays neither side.
+    expect(faceOff?.adversaryVp).toBe(0);
+    expect(faceOff?.playerVp).toBe(0);
   });
 });
 

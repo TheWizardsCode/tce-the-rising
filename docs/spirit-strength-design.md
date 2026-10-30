@@ -118,9 +118,10 @@ A face-off's champion calls on its **immediately adjacent** same-side
 neighbours, and each helper whose adult lifetime overlaps the champion's own
 adult lifetime (the same `birth + 18` → `min(birth + 70, death)` windows as the
 contemporary contest rule) lends its **base strength**. The support bonus is
-`ceil(sum of the helpers' base strengths / 2)`: two strength-1 helpers give +1,
-one strength-3 helper +2, and two strength-3 helpers the maximum of **+3 per
-side per slot**. It **stacks with** the +1 chronological bonus (additive, never
+`ceil(sum of the helpers' base strengths / 2)`, capped at the maximum of **+2
+per side per slot**: two strength-1 helpers give +1, one strength-3 helper +2,
+and two strength-3 helpers also +2 rather than +3. It **stacks with** the +1
+chronological bonus (additive, never
 replacing it), applies symmetrically to both sides (the adversary policy
 evaluates the same bonus when it judges a slot), and never scores: a winning
 side scores the loser's **base** strength in VP, and helpers are never removed
@@ -130,11 +131,15 @@ Worked example (from the seed): adversary champion strength 3 with two
 strength-1 helpers → `3 + ceil(2 / 2) = 4`; player champion strength 2 with one
 strength-3 helper → `2 + ceil(3 / 2) = 4`.
 
-**Balance impact.** Support adds up to **+3 per side per slot**, so the totals
-a face-off compares can each stand up to 3 points higher than base strength
-plus the chronological bonus — up to **6 points of total strength across both
+**Balance impact.** Support adds up to **+2 per side per slot**, so the totals
+a face-off compares can each stand up to 2 points higher than base strength
+plus the chronological bonus — up to **4 points of total strength across both
 sides** of one slot — and a well-ordered, well-supported run can now beat a
-scatter of individually stronger cards. The committed cadence baselines in
+scatter of individually stronger cards. The cap
+(RISE-0MVRN69VD006HXYF) was chosen after the end-to-end balance observation on
+this epic (parent RISE-0MVR5OPTK006V05H): the uncapped ceiling reached +3 for a
+heavy helper pair and rigged face-off outcomes. The committed cadence
+baselines in
 `docs/balance/rising-sweep-*` are split into **pre-support** reports
 (`rising-sweep-250-clock/`, `rising-sweep-250-progressiveFaceOff/`, from
 before the support slices landed) and **post-support** re-measurements

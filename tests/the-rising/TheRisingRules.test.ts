@@ -27,6 +27,7 @@ import {
   FACE_OFF_VP_PER_STRENGTH,
   MAX_PLAY_CANDIDATES,
   MAX_PLAYS_PER_SLOT,
+  SUPPORT_BONUS_PER_SLOT_CAP,
   applyPlay,
   boardCardAt,
   canPlaceFromHand,
@@ -989,15 +990,17 @@ describe('TheRisingRules — support bonus arithmetic (AC1)', () => {
     expect(support.bonus).toBe(1); // ceil((1 + 1) / 2) = 1; per-helper ceil would be 2
   });
 
-  it('keeps ceiling rounding for a heavy pair: 3 + 3 gives +3, not +4', () => {
+  it('caps a heavy pair at +2: 3 + 3 gives +2, not +3 (RISE-0MVRN69VD006HXYF)', () => {
     const state = board([
       boardCard('p1', 'player', 1, 3, 1200),
       boardCard('p2', 'player', 2, 2, 1300),
       boardCard('p3', 'player', 3, 3, 1400),
     ]);
     const support = evaluateSupportBonus(state, 'player', 2);
+    // The read-out keeps reporting the real summed helper strength …
     expect(support.totalStrength).toBe(6);
-    expect(support.bonus).toBe(3); // ceil(6 / 2) = 3; per-helper ceil would be 4
+    // … while the awarded bonus is clamped to the per-slot cap.
+    expect(support.bonus).toBe(2); // min(2, ceil(6 / 2)) = 2
   });
 
   it('rounds a mixed pair of 1 + 2 up to +2', () => {
@@ -1145,6 +1148,87 @@ describe('TheRisingRules — support eligibility (AC2)', () => {
       boardCard('p3', 'player', 3, 3, 1400),
     ]);
     expect(evaluateSupportBonus(mixed, 'adversary', 2).helperIds).toEqual([]);
+  });
+});
+
+// ── Per-slot support cap (RISE-0MVRN69VD006HXYF) ───────────
+//
+// The magnitude retune (parent RISE-0MVR5OPTK006V05H, producer answer Q3=A)
+// clamps the supporting-actors bonus to `min(SUPPORT_BONUS_PER_SLOT_CAP,
+// ceil(totalStrength / 2))`. Eligibility, the summed-strength read-out, the +1
+// chronological bonus, the VP basis and the removal rule are untouched — only
+// the ceiling moves from +3 to +2.
+
+describe('TheRisingRules — per-slot support cap (RISE-0MVRN69VD006HXYF)', () => {
+  it('exports the documented cap constant', () => {
+    expect(SUPPORT_BONUS_PER_SLOT_CAP).toBe(2);
+  });
+
+  it('clamps the worked helper table: totals 1-2 give +1, totals 3-6 give +2', () => {
+    // The documented table, driven through the shipped function rather than a
+    // re-implementation: one or two weak helpers sum to 1-2 (→ +1) and
+    // everything from a single strength-3 helper up to a 3 + 3 pair (3-6) is
+    // capped at +2.
+    const cases: ReadonlyArray<readonly [number, number | null, number]> = [
+      [1, null, 1],
+      [2, null, 1],
+      [1, 1, 1],
+      [1, 2, 2],
+      [2, 2, 2],
+      [3, null, 2],
+      [3, 1, 2],
+      [3, 2, 2],
+      [3, 3, 2],
+    ];
+    for (const [left, right, expected] of cases) {
+      const cards = [
+        boardCard('champion', 'player', 2, 2, 1300),
+        boardCard('left-helper', 'player', 1, left, 1200),
+      ];
+      if (right !== null) {
+        cards.push(boardCard('right-helper', 'player', 3, right, 1400));
+      }
+      const support = evaluateSupportBonus(board(cards), 'player', 2);
+      expect(support.totalStrength).toBe(left + (right ?? 0));
+      expect(support.bonus).toBe(expected);
+    }
+  });
+
+  it('never exceeds the cap for any helper combination of strengths 1-3', () => {
+    const strengths = [1, 2, 3];
+    const neighbours: ReadonlyArray<readonly [number | null, number | null]> = [
+      [null, null],
+      ...strengths.map((left): [number, number | null] => [left, null]),
+      ...strengths.map((right): [number | null, number] => [null, right]),
+      ...strengths.flatMap((left) => strengths.map((right): [number, number] => [left, right])),
+    ];
+    for (const [left, right] of neighbours) {
+      const cards = [boardCard('champion', 'player', 2, 2, 1300)];
+      if (left !== null) {
+        cards.push(boardCard('left-helper', 'player', 1, left, 1200));
+      }
+      if (right !== null) {
+        cards.push(boardCard('right-helper', 'player', 3, right, 1400));
+      }
+      const support = evaluateSupportBonus(board(cards), 'player', 2);
+      const total = (left ?? 0) + (right ?? 0);
+      // The matrix assertion: the cap holds for every combination, and the
+      // award is exactly the clamped ceiling of the real summed strength.
+      expect(support.totalStrength).toBe(total);
+      expect(support.bonus).toBeLessThanOrEqual(SUPPORT_BONUS_PER_SLOT_CAP);
+      expect(support.bonus).toBe(Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(total / 2)));
+    }
+  });
+
+  it('keeps the cap symmetric: the adversary is clamped identically', () => {
+    const cards = [
+      boardCard('a-helper-left', 'adversary', 1, 3, 1200),
+      boardCard('a-champion', 'adversary', 2, 2, 1300),
+      boardCard('a-helper-right', 'adversary', 3, 3, 1400),
+    ];
+    const support = evaluateSupportBonus(board(cards), 'adversary', 2);
+    expect(support.totalStrength).toBe(6);
+    expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
   });
 });
 
@@ -1334,14 +1418,14 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
     for (const faceOff of resolution.faceOffs) {
       // Player 2 vs adversary 3 everywhere → adversary wins every slot. The
       // totals carry the support bonus (ceil of the adjacent same-side
-      // strengths / 2): ends +1, middles +2 for the player; ends +2, middles
-      // +3 for the adversary.
+      // strengths / 2, clamped at the +2 per-slot cap): ends +1, middles +2
+      // for the player; ends +2, middles +2 (capped from +3) for the
+      // adversary.
       expect(faceOff.playerSupport.bonus).toBe(
         faceOff.slotIndex === 0 || faceOff.slotIndex === BOARD_SLOT_COUNT - 1 ? 1 : 2,
       );
-      expect(faceOff.adversarySupport.bonus).toBe(
-        faceOff.slotIndex === 0 || faceOff.slotIndex === BOARD_SLOT_COUNT - 1 ? 2 : 3,
-      );
+      expect(faceOff.adversarySupport.bonus).toBe(2);
+      expect(faceOff.adversarySupport.bonus).toBeLessThanOrEqual(SUPPORT_BONUS_PER_SLOT_CAP);
       expect(faceOff.playerTotal).toBe(2 + faceOff.playerSupport.bonus);
       expect(faceOff.adversaryTotal).toBe(3 + faceOff.adversarySupport.bonus);
       expect(faceOff.winner).toBe('adversary');
@@ -1408,8 +1492,10 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
     // Player cards placed chronologically at 5–3–1 → the middle card (1) is
     // in order with both neighbours and scores +1; adversary placed
     // non-chronologically gets no bonus. Both sides' middle champions also
-    // draw support from those two neighbours: player ceil((5+1)/2) = 3,
-    // adversary ceil((5+1)/2) = 3. Slot 1: player 3+1+3=7 vs adversary 6.
+    // draw support from those two neighbours, each summed helper strength 6 →
+    // `min(2, ceil(6 / 2)) = +2` under the per-slot cap. Slot 1: player
+    // 3 + 1 + 2 = 6 vs adversary 3 + 0 + 2 = 5 — support stays additive to the
+    // chronological bonus.
     const state = board([
       boardCard('p0', 'player', 0, 5, 1100),
       boardCard('p1', 'player', 1, 3, 1200),
@@ -1422,8 +1508,8 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
     expect(evaluateChronologicalBonus(state, 'adversary', 1)).toBe(0);
     const resolution = resolveBoardFaceOffs(state);
     const middle = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 1);
-    expect(middle?.playerTotal).toBe(7); // 3 + 1 (chronological) + 3 (support)
-    expect(middle?.adversaryTotal).toBe(6); // 3 + 0 + 3 (support)
+    expect(middle?.playerTotal).toBe(6); // 3 + 1 (chronological) + 2 (support)
+    expect(middle?.adversaryTotal).toBe(5); // 3 + 0 + 2 (support)
     expect(middle?.winner).toBe('player');
   });
 });
@@ -2103,17 +2189,21 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
     expect(contemporary).toBeDefined();
     expect(contemporary?.playerId).toBe(RUAIDRI);
     expect(contemporary?.adversaryId).toBe('strongbow');
-    // No chronological bonus on either side, but the support bonus decides:
-    // Ruaidrí (3) is backed by Diarmait (+1 = 4) while Strongbow (2) is backed
-    // by Henry II and Raymond Fitzgerald (support ceil(6/2) = 3 → 5), so the
-    // adversary takes the slot and scores Ruaidrí's base strength.
+    // No chronological bonus on either side, and the capped support bonus
+    // decides: Ruaidrí (3) is backed by Diarmait (+1 = 4) while Strongbow (2)
+    // is backed by Henry II and Raymond Fitzgerald (summed helper strength 6 →
+    // `min(2, ceil(6 / 2)) = +2`, 4). The pre-tune +3 gave the adversary the
+    // slot 5–4; the cap turns it into a tie, which is a player win with no VP.
     expect(contemporary?.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
     expect(contemporary?.adversarySupport.helperIds).toEqual(['henry-ii', 'raymond-fitzgerald']);
+    expect(contemporary?.adversarySupport.totalStrength).toBe(6);
+    expect(contemporary?.adversarySupport.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
     expect(contemporary?.playerTotal).toBe(4);
-    expect(contemporary?.adversaryTotal).toBe(5);
-    expect(contemporary?.winner).toBe('adversary');
+    expect(contemporary?.adversaryTotal).toBe(4);
+    expect(contemporary?.tie).toBe(true);
+    expect(contemporary?.winner).toBe('player');
     expect(contemporary?.playerVp).toBe(0);
-    expect(contemporary?.adversaryVp).toBe(shippedSpirit(RUAIDRI).strength);
+    expect(contemporary?.adversaryVp).toBe(0);
   });
 
   it('is deterministic and does not mutate the board', () => {

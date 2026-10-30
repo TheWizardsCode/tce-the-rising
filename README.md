@@ -297,9 +297,10 @@ a middle slot and one for an end slot — whose adult lifetime overlaps the
 champion's own adult lifetime (the same `birth + 18` to `min(birth + 70, death)`
 windows as the [contemporary rule](#who-may-contest-a-slot)) lends its **base
 strength** to the champion. The **support bonus** is `ceil(sum of the helpers'
-base strengths / 2)`: two strength-1 helpers give +1, one strength-3 helper
-gives +2, and two strength-3 helpers give the maximum of **+3 per side per
-slot**. It **stacks with the +1 chronological bonus** and never replaces it, it
+base strengths / 2)`, capped at the maximum of **+2 per side per slot**: two
+strength-1 helpers give +1, one strength-3 helper gives +2, and two strength-3
+helpers also give +2 rather than +3. It **stacks with the +1 chronological
+bonus** and never replaces it, it
 applies to the adversary's champions exactly as it applies to the player's,
 and the adversary policy evaluates the same bonus when it judges a slot — the
 AI's winning and losing judgements never disagree with the resolver.

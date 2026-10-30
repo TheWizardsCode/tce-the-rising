@@ -37,6 +37,7 @@ import {
   findOrderingViolations,
 } from '../../src/TheRisingOrdering';
 import {
+  SUPPORT_BONUS_PER_SLOT_CAP,
   evaluateSupportBonus,
   resolveBoardFaceOffs,
   type BoardCard,
@@ -338,7 +339,10 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(sectionBody).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
     expect(sectionBody).toMatch(/stacks with the \+1 chronological bonus/);
     expect(sectionBody).toMatch(/never replaces/);
-    expect(sectionBody).toMatch(/\+3 per side per slot/);
+    // The delivered ceiling is the +2 cap (RISE-0MVRN69VD006HXYF), not the
+    // retired +3 maximum.
+    expect(sectionBody).toMatch(/\+2 per side per slot/);
+    expect(sectionBody).not.toMatch(/\+3 per side per slot/);
   });
 
   it('authors the worked example with the shipped figures', () => {
@@ -371,7 +375,8 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
     expect(actors).toMatch(/stacks with the \+1 chronological bonus/);
     expect(actors).toMatch(/never replaces/);
-    expect(actors).toMatch(/\+3 per side per slot/);
+    expect(actors).toMatch(/\+2 per side per slot/);
+    expect(actors).not.toMatch(/\+3 per side per slot/);
   });
 
   it('states the worked example exactly as the help copy does', () => {
@@ -439,7 +444,7 @@ describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ
     expect(section('Supporting actors')).toMatch(/2 \+ ceil\(3 \/ 2\) = 4/);
   });
 
-  it('caps the bonus at +3 per side per slot (two strength-3 helpers)', () => {
+  it('caps the bonus at +2 per side per slot (two strength-3 helpers)', () => {
     const board: LoopBoard = {
       cards: [
         boardCard('p-helper-left', 'player', 0, 3, 1100),
@@ -447,9 +452,16 @@ describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ
         boardCard('p-helper-right', 'player', 2, 3, 1300),
       ],
     };
-    expect(evaluateSupportBonus(board, 'player', 1).bonus).toBe(3); // ceil(6 / 2)
-    expect(helpSection('Supporting Actors')).toMatch(/\+3 per side per slot/);
-    expect(section('Supporting actors')).toMatch(/\+3 per side per slot/);
+    // Summed helper strength 6: `ceil(6 / 2) = 3` pre-tune, clamped to +2.
+    expect(evaluateSupportBonus(board, 'player', 1).totalStrength).toBe(6);
+    expect(evaluateSupportBonus(board, 'player', 1).bonus).toBe(
+      SUPPORT_BONUS_PER_SLOT_CAP,
+    );
+    expect(SUPPORT_BONUS_PER_SLOT_CAP).toBe(2);
+    expect(helpSection('Supporting Actors')).toMatch(/\+2 per side per slot/);
+    expect(helpSection('Supporting Actors')).not.toMatch(/\+3 per side per slot/);
+    expect(section('Supporting actors')).toMatch(/\+2 per side per slot/);
+    expect(section('Supporting actors')).not.toMatch(/\+3 per side per slot/);
   });
 
   it('exposes both sides’ support on the resolved SlotFaceOff record', () => {
@@ -483,11 +495,13 @@ describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ
 });
 
 describe('balance docs record the support swing and the baseline note (RISE-0MVPWP3VZ008FZ2E)', () => {
-  it('documents the rule and the +3-per-side-per-slot swing in the design doc', () => {
+  it('documents the rule and the capped-per-slot swing in the design doc', () => {
     const actors = sectionOf(DESIGN_DOC, 'Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)', 2);
     expect(actors).toMatch(/immediately adjacent/);
     expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
-    expect(actors).toMatch(/\+3 per side per slot/);
+    // The capped magnitude (RISE-0MVRN69VD006HXYF) replaces the retired +3.
+    expect(actors).toMatch(/\+2 per side per slot/);
+    expect(actors).not.toMatch(/\+3 per side per slot/);
     expect(actors).toMatch(/stacks with/);
     expect(actors).toMatch(/never scores/);
     expect(actors).toMatch(/never removed/);
@@ -510,7 +524,8 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
       2,
     );
     expect(note).toMatch(/ceil\(sum/);
-    expect(note).toMatch(/\+3 per side per slot/);
+    expect(note).toMatch(/\+2 per side per slot/);
+    expect(note).not.toMatch(/up to \*\*\+3/);
     expect(note).toMatch(/never scores/);
     expect(note).toMatch(/rising-sweep/);
     expect(note).toMatch(/post-support/);

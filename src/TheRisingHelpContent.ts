@@ -28,8 +28,11 @@
  * It also states the **supporting-actors** bonus
  * (RISE-0MVLHZW7B003XEHV, RISE-0MVPWP3VZ008FZ2E): a face-off's champion calls
  * on its immediately adjacent same-side neighbours whose adult windows overlap
- * its own, the bonus is `ceil(sum of the helpers' base strengths / 2)`
- * (matching {@link ./TheRisingRules.evaluateSupportBonus}), it stacks with the
+ * its own, the bonus is
+ * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(sum of the helpers' base strengths / 2))`
+ * — capped at **+2 per side per slot**
+ * (RISE-0MVRN69VD006HXYF, matching
+ * {@link ./TheRisingRules.evaluateSupportBonus}) — it stacks with the
  * +1 chronological bonus, never scores VP and never removes a helper — with
  * the worked example the producer confirmed for player-facing copy.
  *
