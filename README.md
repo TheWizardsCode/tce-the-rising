@@ -56,9 +56,13 @@ prefers a slot it would win against a contemporary, then an empty (uncontested)
 slot, and only when nothing better is legal a slot it would lose against a
 contemporary — the player faces no such win-first restraint. Its hand
 is **hidden information**: held cards render face-down with the adversary's own
-orange deck back (so a card looks the same in the hand as on the deck it came
-from) and are revealed only once played to the shared board. Dev builds add a
-session-only "Reveal AI Cards" entry to the
+orange deck back — the same back its draw deck paints — and are revealed only
+once played to the shared board. The same rule covers both sides: a face-down
+card paints the back of the deck it came from, so the player's hand and the
+deal overlay that flies a drawn spirit into it both show the green player back,
+and the adversary's hand and deal overlay both show the orange adversary back.
+A card therefore looks the same in the hand as on the deck it came from. Dev
+builds add a session-only "Reveal AI Cards" entry to the
 Settings panel's Debug Tools section so the hand can be inspected while
 debugging; production builds omit it. It keeps the win-first rule (it never
 passes over a winning placement, draws only while no placement can win and a

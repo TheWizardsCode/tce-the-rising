@@ -578,10 +578,11 @@ export interface PlaceOnBoardOptions {
  */
 export interface PlaceAdversaryOnBoardOptions extends PlaceOnBoardOptions {
   /**
-   * When true the card flies showing the shared card back and flips face-up on
-   * landing (the default face-down adversary hand). When false/absent the
-   * card flies face-up with no flip — a revealed hand is never forced back to
-   * a card back (RISE-0MVCFSM9B0019M8L).
+   * When true the card flies showing the adversary's own orange deck back
+   * (`deckBackKey('adversary')`, the same back its hand and draw deck paint)
+   * and flips face-up on landing (the default face-down adversary hand). When
+   * false/absent the card flies face-up with no flip — a revealed hand is
+   * never forced back to a card back (RISE-0MVCFSM9B0019M8L).
    */
   readonly reveal?: boolean;
   /**

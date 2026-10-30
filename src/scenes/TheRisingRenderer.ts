@@ -462,10 +462,12 @@ export class TheRisingRenderer {
   private readonly playerDiscardModel = new SpiritPileModel();
   private readonly adversaryDiscardModel = new SpiritPileModel();
   /**
-   * Whether the adversary's hand renders face-down (shared card back).
+   * Whether the adversary's hand renders face-down (its own orange deck back).
    *
    * Defaults to `true`: the adversary's hand is hidden information, so the
-   * shared board is the only public face (RISE-0MVCFSM9B0019M8L AC1). The
+   * shared board is the only public face (RISE-0MVCFSM9B0019M8L AC1); a
+   * face-down card paints `deckBackKey('adversary')`, the same back the
+   * adversary draw deck paints (RISE-0MVLFH6R6005P4AP). The
    * dev-only "Reveal AI Cards" debug tool flips this at runtime; the flag is
    * never persisted and resets to `true` with every fresh renderer.
    */
