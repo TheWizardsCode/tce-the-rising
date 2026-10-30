@@ -30,7 +30,14 @@
  * changes the slot's outcome or advances the blocking objective, so the AI
  * stacks to turn a losing/tie slot into a win (or to earn a block) and never
  * extends an already-winning, already-uncontested or already-losing stack for
- * nothing. Member order is deterministic — strength descending, ties broken by
+ * nothing. **Contest stacking is not eligible for the AI**: a multi-card play is
+ * only considered in a slot the player does **not** occupy
+ * ({@link mayPlayBatchInto}, RISE-0MVUWCAMF006KGWH), so the adversary brings one
+ * champion per duel and stacks only to build its own position — see that
+ * helper for the measured reason (letting the AI stack into a contest took the
+ * committed sweep to a 0.308 win rate, and every other knob was measured and
+ * does not restore the envelope). The rules themselves are unchanged: the human
+ * player can still stack into a contest from the UI. Member order is deterministic — strength descending, ties broken by
  * death year (later-dying on top), then card id ({@link orderAdversaryPlay},
  * Appendix Q7 = C) — so the stack shape, not only its total, is reproducible.
  *
@@ -1268,6 +1275,43 @@ function isPlayGateLegal(
 }
 
 /**
+ * Whether the policy may lay `cardCount` cards into `slotIndex` — the
+ * **batch-play eligibility** rule (RISE-0MVUWCAMF006KGWH).
+ *
+ * The rules let either side stack any number of hand cards into one slot for a
+ * single action (RISE-0MVSRUDCV0061WH0), and the human player keeps that
+ * capability in full. The adversary's **policy** deliberately does not use it
+ * to win a face-off: a multi-card play is only eligible in a slot the player
+ * does **not** occupy, so the AI brings one champion per duel and stacks only
+ * to build its own position.
+ *
+ * That restriction is the retune of RISE-0MVSRUEGT0041JKW's stacking policy
+ * this item delivers. Measured on the committed 250-seed batch, letting the AI
+ * stack **into a contest** moved the sweep from win rate 0.516 / VP spread 0.68
+ * to 0.308 / 6.95 (`cf9043b`) — the AI answered the reference player's every
+ * placement with a pair it could not beat, so one build shipped with the
+ * adversary winning roughly seven matches in ten. Every other eligibility and
+ * magnitude knob was measured and does not remedy it: capping a play at two
+ * cards still measures 0.312 / 6.78, and stacking only onto the adversary's own
+ * stack measures the same as no stacking at all (the no-op suppression already
+ * refuses pointless extensions). Contest stacking is therefore the whole
+ * effect, and restricting exactly it restores the envelope (0.516 / 0.68,
+ * confirmed by the committed `-batch-fix` twin) without touching the rules, the
+ * support bonus, the placement gate or the cadence (42.09 → 42.09 average
+ * player turns).
+ *
+ * Single-card contests are unaffected: the AI still fights, and still wins,
+ * whenever one card wins.
+ */
+function mayPlayBatchInto(
+  state: RisingState,
+  slotIndex: number,
+  cardCount: number,
+): boolean {
+  return cardCount === 1 || stackDepth(state.board, slotIndex, 'player') === 0;
+}
+
+/**
  * Whether any **gate-legal play** (single or multi-card, into any free or own
  * slot) would win its face-off.
  *
@@ -1285,6 +1329,9 @@ function hasWinningPlay(
   options: AdversaryTurnOptions,
 ): boolean {
   for (const play of enumerateHandPlays(state.adversaryHand)) {
+    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds.length)) {
+      continue;
+    }
     if (play.cardIds.some((id) => isAdversaryCardOnBoard(state, id))) {
       continue;
     }
@@ -1468,6 +1515,15 @@ export function adversaryChooseDiscard(
  * then hand order — fully deterministic for a given state (and therefore for
  * a given seed).
  *
+ * **Batch-play eligibility (RISE-0MVUWCAMF006KGWH).** A multi-card play is a
+ * candidate only in a slot the player does not occupy
+ * ({@link mayPlayBatchInto}): the AI never stacks into a face-off, so it brings
+ * one champion per duel. Single-card contests are unaffected and the rules
+ * still allow anyone to stack (the player-side capability is untouched); this
+ * is an eligibility bound on the policy, and it is the change that restores the
+ * balance envelope the unbounded stacking broke — the helper documents the
+ * measurements behind it.
+ *
  * **No-op suppression (parent AC4).** The policy stacks only when stacking
  * changes the outcome: a multi-card play is dropped whenever a **proper
  * subset** of it is a legal play with the same outcome tier and an equal or
@@ -1595,6 +1651,9 @@ function playCandidates(
   const hand = state.adversaryHand;
   const candidates: RankedPlacement[] = [];
   for (const play of enumerateHandPlays(hand)) {
+    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds.length)) {
+      continue;
+    }
     if (play.cardIds.some((id) => isAdversaryCardOnBoard(state, id))) {
       continue;
     }

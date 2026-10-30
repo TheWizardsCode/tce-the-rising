@@ -208,3 +208,61 @@ The support bonus is tuned and measured, and the tuning is not what misses the e
 
 Until one is chosen, this item's AC1 ("envelope met on re-measurement") is not satisfiable and the
 parent epic cannot be accepted on evidence.
+
+---
+
+## Resolution: balance regression fixed (RISE-0MVUWCAMF006KGWH)
+
+The producer answered the question above with **option A — fix the regression** (2026-10-30). The
+fix ships in RISE-0MVUWCAMF006KGWH and is recorded here because it is what makes this decision's
+envelope check (AC1) satisfiable.
+
+### What the fix changes
+
+`cf9043b` let the adversary **stack hand cards into a slot the player already held**, so the AI
+answered the reference player's every placement with a pair it could not beat. That single
+eligibility is the whole regression. The retune bounds the AI's **policy** — never the rules:
+
+- a multi-card play is eligible only in a slot the player does **not** occupy
+  (`mayPlayBatchInto` in `src/TheRisingAdversary.ts`), so the adversary brings one champion per
+  duel and stacks only to build its own position;
+- the rules are untouched: either side may still stack any number of cards into one slot for one
+  action, and the human player keeps that capability in full;
+- single-card contests — including extending the AI's own stack with one card — are unchanged.
+
+### Measured ladder (same committed 250 seeds, `progressiveFaceOff`, support cap `+2`)
+
+| Variant | Player win rate | VP player / adversary | VP spread | Envelope |
+| --- | --- | --- | --- | --- |
+| pre-fix (contest stacking, unbounded) | 0.308 | 5.56 / 12.52 | 6.96 | miss |
+| fallback: contest stacking capped at **2** cards per play | 0.312 | 5.67 / 12.45 | 6.78 | miss |
+| stacking only onto the AI's **own** stack | 0.516 | 8.72 / 8.04 | 0.68 | **met** |
+| stacking only in slots the player does **not** hold (shipped) | 0.516 | 8.72 / 8.04 | 0.68 | **met** |
+| contest stacking disabled entirely (diagnostic) | 0.516 | 8.72 / 8.04 | 0.68 | met |
+
+Any AI stacking that can **flip a contested slot** dominates a single-champion reference player, and
+neither a size cap (2 cards still measures 0.312) nor an own-stack restriction separates the cases —
+the no-op suppression already refuses pointless extensions, so "own stack only" and "no contest
+stacking" are the same measurement. The shipped rule is therefore the *principled* form of the only
+change that restores the envelope, and it costs nothing measurable in cadence: average player turns
+**42.09** before and after.
+
+### Envelope verdict (this document's AC1)
+
+| Metric (same 250 seeds) | Pre-tune `54c1625` | Post-tune, pre-fix `01bbb37` | Post-fix | Envelope |
+| --- | --- | --- | --- | --- |
+| Player win rate (ties as wins) | 0.500 | 0.308 | **0.516** | 0.40–0.60 — **met** |
+| Avg VP player / adversary | 7.61 / 7.65 | 5.56 / 12.52 | **8.72 / 8.04** | spread ≤ 1 — **met** (0.68) |
+
+### Clean sweeps
+
+From the committed twin (`rising-sweep-250-progressiveFaceOff-batch-fix/confirmed-clock-cadence.json`):
+masked stalls **0**, illegal transitions **0**, `stuck` **0**, `turn-cap` **0**; ends = `last-slot`
+**243** + deck exhaustion **7** = 250/250 rule-driven.
+
+### What remains for the support retune
+
+The tuned sweep (`rising-sweep-250-progressiveFaceOff-support-tuned/`) must be **replayed on the
+fixed tree** so its committed twin carries the post-fix figures and the envelope verdict above, and
+the docs/copy slice then states the delivered `+2` cap with the corrected evidence. Both are the
+remaining children of RISE-0MVR5OPTK006V05H.

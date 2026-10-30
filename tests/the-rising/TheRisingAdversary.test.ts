@@ -5,6 +5,7 @@ import {
   HAND_CAP,
   STARTING_HAND_SIZE,
   createInitialState,
+  transition,
   type RisingState,
 } from '../../src/TheRisingState';
 import {
@@ -343,9 +344,13 @@ describe('The Rising — the adversary plays batches only when they change the o
     };
   }
 
-  it('lays a multi-card play as one action when the stack wins a slot no single card can', () => {
+  it('applies a multi-card play as one action, and the retuned policy never opts into a contest stack', () => {
     // Ruaidrí (strength 3) holds slot 0. Strongbow (2) and William Marshal (2)
     // each lose 2–3, but together they are a contemporary stack that wins 4–3.
+    // The rules still accept that play as one action; the **policy** no longer
+    // chooses it (RISE-0MVUWCAMF006KGWH): stacking into a face-off took the
+    // committed 250-seed sweep to a 0.308 win rate, so the AI now brings one
+    // champion per duel and keeps a multi-card play for its own position.
     const base = slotZeroBoard('ruaidri-ua-conchobair');
     const state: RisingState = {
       ...adversarySession([], { adversaryHand: ['strongbow', 'william-marshal'] }),
@@ -360,22 +365,28 @@ describe('The Rising — the adversary plays batches only when they change the o
       winning: true,
       losing: false,
     });
-    expect(adversaryDecision(state)).toBe('place');
-    expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'william-marshal',
-      slotIndex: 0,
-      adversaryIds: ['strongbow', 'william-marshal'],
-    });
 
-    const round = playAdversaryRound(state);
-    expect(round.result.legal).toBe(true);
-    // One action laid both cards: the whole batch leaves the hand, the turn
-    // costs one action, and the stack is the ordered play.
-    expect(round.play.adversaryIds).toEqual(['strongbow', 'william-marshal']);
-    expect(round.state.adversaryHand).toEqual([]);
-    expect(round.state.turn).toBe(state.turn + 1);
+    // The policy refuses the winning stack: a one-card play (no `adversaryIds`)
+    // somewhere else — the empty, ordered-legal slot.
+    expect(adversaryDecision(state)).toBe('place');
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(0);
+
+    // The rules still apply a multi-card play atomically as the turn's single
+    // action: the whole batch leaves the hand and the stack is the ordered play.
+    const played = transition(state, {
+      type: 'adversary-play',
+      placements: ['strongbow', 'william-marshal'].map((adversaryId) => ({
+        slotIndex: 0,
+        placement: { adversaryId, eraId: 'era' },
+      })),
+    });
+    expect(played.result.legal).toBe(true);
+    expect(played.state.adversaryHand).toEqual([]);
+    expect(played.state.turn).toBe(state.turn + 1);
     expect(
-      round.state.board[0]?.adversary.map((member) => member.adversaryId),
+      played.state.board[0]?.adversary.map((member) => member.adversaryId),
     ).toEqual(orderAdversaryPlay(['strongbow', 'william-marshal']));
   });
 

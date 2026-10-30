@@ -310,34 +310,27 @@ describe('The Rising — adversary draws only when no placement can win', () => 
     expect(state.adversaryHand).toHaveLength(HAND_CAP);
     expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
     expect(adversaryDecision(state)).toBe('place');
-    // A single card loses the slot; the two-card stack wins it, so the AI
-    // stacks — the deterministic stack order is strength descending, then
-    // death year with the later-dying on top (`orderAdversaryPlay`).
+    // A single card loses the slot and the two-card stack would win it, but the
+    // retuned policy refuses to stack into a face-off (RISE-0MVUWCAMF006KGWH):
+    // no draw is legal, so it must still place — one champion, into an
+    // uncontested slot — rather than hold the card back.
     expect(evaluateAdversaryPlay(state, 0, ['strongbow', 'william-marshal'])).toMatchObject({
       adversaryTotal: 4,
       playerTotal: 3,
       winning: true,
       losing: false,
     });
-    expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'william-marshal',
-      slotIndex: 0,
-      adversaryIds: ['strongbow', 'william-marshal'],
-    });
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(0);
     const round = playAdversaryRound(state);
     expect(round.result.legal).toBe(true);
-    expect(round.play.slotIndex).toBe(0);
-    expect(round.play.adversaryIds).toEqual(['strongbow', 'william-marshal']);
-    // One action laid both cards: the hand loses exactly the two batch cards.
-    expect(round.state.board[0]?.adversary.map((member) => member.adversaryId)).toEqual([
-      'strongbow',
-      'william-marshal',
-    ]);
-    expect(round.state.adversaryHand).toEqual([
-      'gerard-lake',
-      'charles-trevelyan',
-      'charles-cornwallis',
-    ]);
+    expect(round.decision).toBe('place');
+    expect(round.play.slotIndex).not.toBe(0);
+    expect(round.play.adversaryIds).toBeUndefined();
+    // One card left the hand for the single action.
+    expect(round.state.adversaryHand).toHaveLength(HAND_CAP - 1);
+    expect(round.state.adversaryHand).not.toContain(round.play.adversaryId);
   });
 });
 
@@ -1698,5 +1691,91 @@ describe('The Rising — a stack play is scored with the resolver’s arithmetic
     expect(faceOff!.adversaryBaseStrength).toBe(6);
     expect(faceOff!.adversaryBonus).toBe(1);
     expect(faceOff!.adversarySupport.bonus).toBe(2);
+  });
+});
+
+// ── Batch-play eligibility: the AI does not stack into a face-off (RISE-0MVUWCAMF006KGWH) ──
+//
+// `cf9043b` let the policy stack hand cards into a slot the player already held,
+// which took the committed 250-seed sweep from a 0.516 win rate / 0.68 VP spread
+// to 0.308 / 6.95: the AI answered the reference player's every placement with a
+// pair it could not beat. The retune bounds the *policy* — a multi-card play is
+// eligible only in a slot the player does not occupy — while the **rules** keep
+// accepting any play either side selects. These specs pin both halves.
+
+describe('The Rising — the adversary never stacks into a face-off (RISE-0MVUWCAMF006KGWH)', () => {
+  /**
+   * Diarmait (strength 2, d. 1171) holds slot 1. Strongbow (2) and William
+   * Marshal (2) each only **tie** the champion on their own — and a tie is a
+   * player win, so neither single card wins — while the pair scores 4 against 2
+   * and wins. It is therefore exactly the contest stack the pre-retune policy
+   * played and the retuned policy must refuse.
+   */
+  function contestStackFixture(): RisingState {
+    return policyState({
+      board: boardWith([[1, { player: 'diarmait-mac-murchada' }]]),
+      hand: ['strongbow', 'william-marshal'],
+    });
+  }
+
+  it('refuses the pair even though it is the only winning play at the contested slot', () => {
+    const state = contestStackFixture();
+
+    // The stack really would win — this is a forfeited win, not an illegal play.
+    const pair = evaluateAdversaryPlay(state, 1, ['strongbow', 'william-marshal']);
+    expect(pair).not.toBeNull();
+    expect(pair).toMatchObject({ playerTotal: 2, adversaryTotal: 4, winning: true });
+    for (const single of ['strongbow', 'william-marshal']) {
+      const evaluation = evaluateAdversaryPlay(state, 1, [single]);
+      expect(evaluation?.winning, `${single} alone must not win (a tie is a player win)`).toBe(false);
+    }
+
+    // The policy decides to place (no draw is legal here) and returns a
+    // one-card play: `adversaryIds` is only present for a multi-card play.
+    expect(adversaryDecision(state)).toBe('place');
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(1);
+  });
+
+  it('still lets the rules accept an adversary contest stack (the capability, not the policy, is the rule)', () => {
+    const state = contestStackFixture();
+    const played = transition(state, {
+      type: 'adversary-play',
+      placements: ['strongbow', 'william-marshal'].map((adversaryId) => ({
+        slotIndex: 1,
+        placement: { adversaryId, eraId: 'test-era' },
+      })),
+    });
+    expect(played.result.legal).toBe(true);
+    expect(stackMembers(played.state.board, 1, 'adversary')).toHaveLength(2);
+  });
+
+  it('never stacks into a contested slot across 250 seeded matches (and keeps every other game end clean)', () => {
+    const seeds = Array.from(
+      { length: 250 },
+      (_, index) => `batch-eligibility-${index}`,
+    );
+    let contests = 0;
+    for (const seed of seeds) {
+      const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' });
+      expect(match.illegalTransitions, `seed ${seed}`).toEqual([]);
+      expect(match.endReason, `seed ${seed}`).not.toBe('stuck');
+      expect(match.endReason, `seed ${seed}`).not.toBe('masked-stall');
+      expect(match.endReason, `seed ${seed}`).not.toBe('turn-cap');
+      for (const placement of match.adversaryPlacements) {
+        if (!placement.contested) {
+          continue;
+        }
+        contests += 1;
+        expect(
+          placement.adversaryIds.length,
+          `seed ${seed}: the adversary stacked ${placement.adversaryIds.length} cards into contest slot ${placement.slotIndex}`,
+        ).toBe(1);
+      }
+    }
+    // The sweep really fought: single-card contests still happen.
+    expect(contests).toBeGreaterThan(0);
   });
 });

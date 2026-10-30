@@ -23,6 +23,7 @@ import {
   RISING_FINAL_YEAR,
   RISING_START_YEAR,
   createInitialState,
+  transition,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -35,7 +36,6 @@ import {
   adversaryDecision,
   evaluateAdversaryPlacement,
   orderAdversaryPlay,
-  playAdversaryRound,
   scoreTimelinePlacement,
   slotTimelineBand,
   timelineBandBoundary,
@@ -497,28 +497,39 @@ describe('The Rising — a play has a deterministic stack shape (parent AC4)', (
     ]);
   });
 
-  it('lays the chosen stack in that order and reproduces the same choice', () => {
+  it('keeps the placement choice deterministic and lays a stack in that order when the rules apply one', () => {
     // Ruaidrí (strength 3) holds slot 0. A single card loses 2 vs 3; Strongbow
-    // (2) and William Marshal (2) are contemporary and together win 4 vs 3, so
-    // the policy stacks them — strongest/death-year order, later-dying on top.
+    // (2) and William Marshal (2) are contemporary and together win 4 vs 3. The
+    // policy refuses contest stacks since the batch-play retune
+    // (RISE-0MVUWCAMF006KGWH), so the choice stays one card — while the rules
+    // still lay a multi-card play in the deterministic stack order
+    // (strongest/death-year, later-dying on top).
     const state = timelineState({
       board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
       hand: ['william-marshal', 'strongbow', 'gerard-lake'],
     });
 
-    expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'william-marshal',
-      slotIndex: 0,
-      adversaryIds: ['strongbow', 'william-marshal'],
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(0);
+    // Deterministic: identical inputs produce the identical choice.
+    expect(adversaryChoosePlacement(state)).toEqual(choice);
+
+    // The transition lays the cards in the order it is given them, and the
+    // policy's own commit (`beginAdversaryTurn`) passes `orderAdversaryPlay`'s
+    // list — so the stack shape is the deterministic ordered play.
+    const ordered = orderAdversaryPlay(['william-marshal', 'strongbow']);
+    const played = transition(state, {
+      type: 'adversary-play',
+      placements: ordered.map((adversaryId) => ({
+        slotIndex: 0,
+        placement: { adversaryId, eraId: 'era' },
+      })),
     });
-    // Deterministic: identical inputs produce the identical choice and stack.
-    expect(adversaryChoosePlacement(state)).toEqual(adversaryChoosePlacement(state));
-    const played = playAdversaryRound(state);
     expect(played.result.legal).toBe(true);
-    expect(played.play.adversaryIds).toEqual(['strongbow', 'william-marshal']);
     expect(
       played.state.board[0]?.adversary.map((member) => member.adversaryId),
-    ).toEqual(['strongbow', 'william-marshal']);
+    ).toEqual(ordered);
   });
 });
 
