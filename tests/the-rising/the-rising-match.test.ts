@@ -60,6 +60,41 @@ const SWEEP_SEEDS = Array.from({ length: 250 }, (_, index) => `rising-sweep-${in
 /** Every end reason a clean match may report. */
 const CLEAN_END_REASONS = ['last-slot', 'deck-exhausted'] as const;
 
+/**
+ * The **accepted** coexistence/discard cadence targets
+ * (RISE-0MVMX5GFK000AFFQ, recorded in
+ * `docs/balance/coexistence-discard-cadence-decision.md`).
+ *
+ * The observation this item recorded was a discard grind: under the symmetric
+ * coexistence gate the committed 250-seed batch ended **211/250** by deck
+ * exhaustion, averaging ~52 discards per side per match. It was a property of
+ * the retired clock loop — the conveyor mechanics that ship end the same batch
+ * on the `last-slot` rule — and the clock mechanic itself is gone
+ * (RISE-0MVRZKAKN002SFWM), so the `1916` end no longer exists. The support cap
+ * and the adversary stacking fix are the balance half of the chain; the fresh
+ * 1,000-seed sweep (`docs/balance/rising-sweep-1000-post-coexistence/`)
+ * re-baselines the shipped cadence to: matches end on the `last-slot` rule with
+ * a small deck-exhaustion tail, the discard stays a normal legal action (a few
+ * per match) instead of a grind, and the `1916` clock end no longer exists at
+ * all.
+ *
+ * These are the targets the suite pins so the grind cannot come back silently.
+ * The bands are deliberately looser than the measured figures (97.2% last-slot,
+ * 3.8 / 3.6 discards per side, 42.09 turns on the committed batch) so ordinary
+ * seed/content drift does not churn the suite, while an order-of-magnitude
+ * regression fails it.
+ */
+const ACCEPTED_CADENCE_TARGETS = {
+  /** Share of the batch that must end on the `last-slot` rule (measured 0.972). */
+  minLastSlotShare: 0.9,
+  /** Share that may still end by deck exhaustion — the accepted tail (measured 0.028). */
+  maxDeckExhaustedShare: 0.1,
+  /** Disposal ceiling per side per match (measured 3.76 / 3.62; the grind was ~52). */
+  maxDiscardsPerSidePerMatch: 8,
+  /** Pacing ceiling in average player turns per match (measured 42.09). */
+  maxAverageTurns: 60,
+} as const;
+
 function runSweep(): HeadlessMatchSummary[] {
   return SWEEP_SEEDS.map((seed) => runHeadlessMatch(seed, SWEEP_OPTIONS));
 }
@@ -138,13 +173,64 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     expect(
       sweep.cadence.lastSlotMatches + sweep.cadence.deckExhaustedMatches,
     ).toBe(SWEEP_SEEDS.length);
-    // The escape was exercised, massively: nearly all seeds discard, both
-    // sides. The discard (not a pass) is what keeps the former dead-ends
-    // moving (AC1) — with the coexistence gate most matches now grind to deck
-    // exhaustion through discards (RISE-0MVMX5GFK000AFFQ).
+    // The escape was exercised on both sides: most seeds discard at least once.
+    // The discard (not a pass) is what keeps the former dead-ends moving (AC1).
+    // It is an *escape*, not a grind: how much of it the match needs is pinned
+    // by the accepted cadence targets below (RISE-0MVMX5GFK000AFFQ).
     expect(sweep.discardSeeds.length).toBeGreaterThan(0);
     expect(sweep.discards.player).toBeGreaterThan(0);
     expect(sweep.discards.adversary).toBeGreaterThan(0);
+  });
+
+  it('meets the re-baselined coexistence cadence targets (RISE-0MVMX5GFK000AFFQ)', () => {
+    // The accepted cadence for the committed 250-seed batch is recorded in
+    // `docs/balance/coexistence-discard-cadence-decision.md`: the 1916 clock end
+    // was retired with its mechanic, matches end on the `last-slot` rule with a
+    // small deck-exhaustion tail, and the discard is a few-times-a-match escape
+    // rather than the ~52-per-side grind this item was filed for.
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, SWEEP_OPTIONS);
+    const matches = SWEEP_SEEDS.length;
+
+    // AC1 — the clock end no longer exists, so the only accepted ends are the
+    // two rule-driven ones, and the accepted mix is last-slot-first.
+    expect(sweep.cadence.endReasons['clock-1916'], 'retired clock ends').toBe(0);
+    expect(
+      sweep.cadence.lastSlotMatches + sweep.cadence.deckExhaustedMatches,
+      'rule-driven ends',
+    ).toBe(matches);
+    expect(
+      sweep.cadence.lastSlotMatches / matches,
+      `last-slot share (${sweep.cadence.lastSlotMatches}/${matches})`,
+    ).toBeGreaterThanOrEqual(ACCEPTED_CADENCE_TARGETS.minLastSlotShare);
+    expect(
+      sweep.cadence.deckExhaustedMatches / matches,
+      `deck-exhaustion share (${sweep.cadence.deckExhaustedMatches}/${matches})`,
+    ).toBeLessThanOrEqual(ACCEPTED_CADENCE_TARGETS.maxDeckExhaustedShare);
+
+    // AC1/AC2 — the discard is still exercised on both sides (so the envelope
+    // below is not vacuously satisfied), and it stays an escape: the grind this
+    // item recorded averaged ~52 discards per side per match.
+    expect(sweep.discardSeeds.length, 'seeds that discarded').toBeGreaterThan(0);
+    expect(
+      sweep.discards.player / matches,
+      'player discards per match',
+    ).toBeGreaterThan(0);
+    expect(
+      sweep.discards.player / matches,
+      'player discards per match',
+    ).toBeLessThanOrEqual(ACCEPTED_CADENCE_TARGETS.maxDiscardsPerSidePerMatch);
+    expect(
+      sweep.discards.adversary / matches,
+      'adversary discards per match',
+    ).toBeLessThanOrEqual(ACCEPTED_CADENCE_TARGETS.maxDiscardsPerSidePerMatch);
+
+    // AC3 — pacing: the re-baselined match length, so a return to the long
+    // discard-through grind fails the suite even if the end mix moved back.
+    const averageTurns =
+      sweep.summaries.reduce((total, summary) => total + summary.turns, 0) / matches;
+    expect(averageTurns, 'average player turns per match').toBeLessThanOrEqual(
+      ACCEPTED_CADENCE_TARGETS.maxAverageTurns,
+    );
   });
 
   it('a captured maximum-turn run never ends in the masked-stall taxonomy', () => {
@@ -360,9 +446,11 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
     if (!match || !recorder) return;
 
     // The headless run completes without error and reached a rule-driven end.
+    // (`clock-1916` is not in this set: the clock mechanic was retired by
+    // RISE-0MVRZKAKN002SFWM, so no shipped match can end on it.)
     expect(match.illegalTransitions).toEqual([]);
     expect(match.maskedStalls).toEqual([]);
-    expect(['clock-1916', 'deck-exhausted', 'last-slot']).toContain(match.endReason);
+    expect(CLEAN_END_REASONS).toContain(match.endReason);
     expect(match.gameOver).toBe(true);
     expect(match.faceOffs.length).toBeGreaterThan(0);
 

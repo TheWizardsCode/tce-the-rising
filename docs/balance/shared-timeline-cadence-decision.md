@@ -28,6 +28,17 @@ artefacts** (option (i)).
 The decision is recorded on RISE-0MVP7W0ZZ000PM3I with the 1,000-seed evidence it rests on;
 the accepted behaviour is that item's AC target from here on.
 
+> **Resolved 2026-10-30 (RISE-0MVMX5GFK000AFFQ).** The coexistence-gate drift this decision
+deferred is now mitigated and re-baselined on a **fresh 1,000-seed sweep** — the path this
+record's "[what would overturn this decision](#what-would-overturn-this-decision)" section
+requires. See
+[`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md) and
+the committed
+[`rising-sweep-1000-post-coexistence/`](./rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md):
+on the shipping tree 975/1,000 matches end on the `last-slot` rule, 25/1,000 by deck
+exhaustion (2.5%) and 0 at the retired clock cap, with 3.07 / 3.12 discards per match. The
+figures in this record remain the acceptance-time evidence and are unchanged.
+
 ## How it was measured
 
 - Driver: `tests/the-rising/risingMatchHarness.ts` (`runHeadlessMatch`) — the seeded,
@@ -186,8 +197,9 @@ The comparison above conflates this rule with the coexistence gate
 - **RISE-0MVO0UT10002J78S** — 1,000-seed shared-rule sweep and cadence balance report
   (measurement; source of the comparison and like-for-like tables).
 - **RISE-0MVNZXRMZ001EZTC** — epic: enforce shared-timeline order across both sides.
-- **RISE-0MVMX5GFK000AFFQ** — coexistence dead-end grind: the **open** track for the
-  dominant pre-existing cadence drift.
+- **RISE-0MVMX5GFK000AFFQ** — coexistence dead-end grind: the track for the dominant
+  pre-existing cadence drift, **resolved and re-baselined** on 2026-10-30
+  ([`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)).
 - **RISE-0MVPXMKZI001I8E8** — child: re-baseline the committed sweeps and cadence targets in
   one change (implementing this decision).
 - **RISE-0MVPXMMG6000WIP2** — child: verify the accepted baseline after the re-baseline lands.

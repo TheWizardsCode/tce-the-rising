@@ -45,8 +45,38 @@ any more.
   the accepted decision (2026-10-26, RISE-0MVP7W0ZZ000PM3I): **accept and
   re-baseline** after the shared-timeline ordering rule. The accepted
   post-rule figures now **supersede `ff55ab4` as the reference baseline**;
-  `ff55ab4` survives only as attribution history, and the open coexistence
-  drift stays with RISE-0MVMX5GFK000AFFQ.
+  `ff55ab4` survives only as attribution history. The coexistence drift it left
+  open is now **resolved and re-baselined** by
+  [`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)
+  (RISE-0MVMX5GFK000AFFQ), on a fresh 1,000-seed sweep — the path that decision's
+  "what would overturn this decision" clause requires.
+
+## Coexistence discard grind — resolved and re-baselined (RISE-0MVMX5GFK000AFFQ)
+
+- [`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)
+  — the accepted decision. The observation (the committed 250-seed clock-era twin
+  ended 211/250 by deck exhaustion with ~52 discards per side per match and only
+  39 at the `1916` cap) was a property of the **retired clock loop**: the conveyor
+  mechanics that ship end the same batch on the `last-slot` rule (250/250 before
+  support, 249/250 after, 243/250 post-tune), and the clock mechanic itself was
+  retired (RISE-0MVRZKAKN002SFWM), so the `1916` end no longer exists. The
+  support cap (RISE-0MVRN69VD006HXYF) and the adversary stacking fix
+  (RISE-0MVUWCAMF006KGWH) are the balance half — win rate 0.308 → 0.516 inside the
+  accepted envelope — and the discard escape (RISE-0MVLJDZ3H008G5VY) is what
+  keeps a side-full turn legal. On the fresh 1,000-seed sweep the shipped default
+  now ends **975/1,000 on the `last-slot` rule** and **25/1,000 by deck
+  exhaustion (2.5%)**, with **0** illegal transitions, masked stalls, `stuck` or
+  `turn-cap` ends, **3.07 / 3.12 discards per match**, and an average of **38.50**
+  player turns.
+- [`rising-sweep-1000-post-coexistence/`](./rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md)
+  — the evidence: the committed 1,000-seed report and its JSON twin, generated at
+  base commit `255132a` with `--compare` so `instantFaceOff` is measured on the
+  same batch.
+- The **accepted cadence targets** the unit suite pins are recorded in the
+  decision and asserted in `tests/the-rising/the-rising-match.test.ts`: on the
+  committed 250-seed batch, `last-slot` ≥ 90% (measured 97.2%), deck exhaustion
+  ≤ 10% (measured 2.8%), **zero** `clock-1916` ends, ≤ 8 discards per side per
+  match (measured 3.76 / 3.62) and ≤ 60 average player turns (measured 42.09).
 
 ## Dead ends
 
@@ -69,6 +99,12 @@ any more.
   1,000-seed clock-era sweep required by the dead-end elimination acceptance
   criteria, regenerated on the post-shared-timeline re-baseline tree as the
   accepted reference.
+- [`rising-sweep-1000-post-coexistence/`](./rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md)
+  — the **current** 1,000-seed sweep (RISE-0MVMX5GFK000AFFQ): the same batch on
+  the shipping tree, measured with `--compare`, that re-baselines the cadence
+  after the coexistence discard grind was mitigated. Details in
+  ["Coexistence discard grind"](#coexistence-discard-grind--resolved-and-re-baselined-rise-0mvmx5gfk000affq)
+  above.
 - [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md)
   — the shared-timeline rule's 1,000-seed cadence drift (RISE-0MVO0UT10002J78S):
   the committed-baseline comparison, the like-for-like attribution against the
@@ -98,8 +134,10 @@ JSON twin (`confirmed-clock-cadence.md` / `.json`).
 
   The clock-era figures here reproduce the post-coexistence baseline recorded by
   the unit suite; the delta against the older `confirmed-clock-cadence.json`
-  headline is the ordered-placement / symmetric-coexistence drift tracked in
-  RISE-0MVMX5GFK000AFFQ, not a regression from the new mechanic.
+  headline is the ordered-placement / symmetric-coexistence drift recorded by
+  RISE-0MVMX5GFK000AFFQ (now resolved and re-baselined in
+  [`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)),
+  not a regression from the new mechanic.
 
 The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
 the immediate cadence and the `progressiveFaceOff` end condition, so its cadence

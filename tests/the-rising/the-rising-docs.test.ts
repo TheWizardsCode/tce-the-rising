@@ -1070,3 +1070,164 @@ describe('the accepted support retune is documented and measured (RISE-0MVRN6GR3
     expect(decision).toMatch(/envelope met/);
   });
 });
+
+/**
+ * The coexistence discard grind: the re-baseline decision and its evidence
+ * (RISE-0MVMX5GFK000AFFQ).
+ *
+ * The item was filed on a measured grind — under the symmetric coexistence gate
+ * the committed 250-seed batch ended 211/250 by deck exhaustion with ~52
+ * discards per side per match. The mitigation landed across four other items, so
+ * the item closes through its second acceptance branch: **accept the new cadence
+ * and re-baseline the targets**, recorded in
+ * `docs/balance/coexistence-discard-cadence-decision.md`. This suite pins that
+ * record to the committed 1,000-seed twin: the figures the docs quote are read
+ * from the twin (never hard-coded), the retired `1916` clock end is asserted
+ * absent, and the accepted bands the unit suite pins are stated in the record.
+ */
+describe('the coexistence discard re-baseline is documented and measured (RISE-0MVMX5GFK000AFFQ)', () => {
+  const POST_COEXISTENCE_SWEEP = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.json',
+          import.meta.url,
+        ),
+      ),
+      'utf-8',
+    ),
+  ) as {
+    baseCommit: string;
+    mechanic: string;
+    seeds: number;
+    turns: { average: number };
+    outcomes: { playerWins: number; ties: number; winRate: number };
+    cadence: {
+      lastSlotMatches: number;
+      deckExhaustedMatches: number;
+      endReasons: Record<string, number>;
+    };
+    deadEnds: {
+      maskedStallMatches: number;
+      maskedStallTurns: number;
+      illegalTransitionSeeds: readonly string[];
+      discards: { player: number; adversary: number };
+      discardSeeds: readonly string[];
+    };
+  };
+
+  const DECISION_DOC = readFileSync(
+    fileURLToPath(
+      new URL('../../docs/balance/coexistence-discard-cadence-decision.md', import.meta.url),
+    ),
+    'utf-8',
+  );
+
+  const SHARED_TIMELINE_DECISION = readFileSync(
+    fileURLToPath(
+      new URL('../../docs/balance/shared-timeline-cadence-decision.md', import.meta.url),
+    ),
+    'utf-8',
+  );
+
+  it('commits a clean 1,000-seed post-coexistence twin on the shipping tree', () => {
+    expect(POST_COEXISTENCE_SWEEP.mechanic).toBe('progressiveFaceOff');
+    expect(POST_COEXISTENCE_SWEEP.seeds).toBe(1000);
+    // The sweep is clean: every match ends on a rule-driven end, no stall.
+    for (const reason of ['masked-stall', 'stuck', 'turn-cap'] as const) {
+      expect(POST_COEXISTENCE_SWEEP.cadence.endReasons[reason], reason).toBe(0);
+    }
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.maskedStallMatches).toBe(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.maskedStallTurns).toBe(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.illegalTransitionSeeds).toEqual([]);
+    expect(
+      POST_COEXISTENCE_SWEEP.cadence.lastSlotMatches +
+        POST_COEXISTENCE_SWEEP.cadence.deckExhaustedMatches,
+    ).toBe(POST_COEXISTENCE_SWEEP.seeds);
+    // ...and the discard is still exercised, so the figures are not vacuous.
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.discardSeeds.length).toBeGreaterThan(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.discards.player).toBeGreaterThan(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.discards.adversary).toBeGreaterThan(0);
+  });
+
+  it('records the accepted re-baseline: last-slot ends, no clock end, a small exhaustion tail', () => {
+    // The 1916 clock end cannot appear: the mechanic that produced it is gone.
+    expect(POST_COEXISTENCE_SWEEP.cadence.endReasons['clock-1916']).toBe(0);
+    // The re-baselined cadence is last-slot-first with a small tail — the
+    // inverse of the observation this item recorded (211/250 deck-exhausted).
+    expect(
+      POST_COEXISTENCE_SWEEP.cadence.lastSlotMatches / POST_COEXISTENCE_SWEEP.seeds,
+    ).toBeGreaterThanOrEqual(0.9);
+    expect(
+      POST_COEXISTENCE_SWEEP.cadence.deckExhaustedMatches / POST_COEXISTENCE_SWEEP.seeds,
+    ).toBeLessThanOrEqual(0.1);
+  });
+
+  it('quotes the committed twin figures from the decision record', () => {
+    const record = collapse(DECISION_DOC);
+    const seeds = POST_COEXISTENCE_SWEEP.seeds;
+    const lastSlot = POST_COEXISTENCE_SWEEP.cadence.lastSlotMatches;
+    const exhausted = POST_COEXISTENCE_SWEEP.cadence.deckExhaustedMatches;
+    const share = ((exhausted / seeds) * 100).toFixed(1);
+    // End mix, as the docs state it.
+    expect(record).toContain(`${lastSlot} (${((lastSlot / seeds) * 100).toFixed(1)}%)`);
+    expect(record).toContain(`${exhausted} (${share}%)`);
+    // Discards per match, to two decimals.
+    expect(record).toContain(
+      (POST_COEXISTENCE_SWEEP.deadEnds.discards.player / seeds).toFixed(2),
+    );
+    expect(record).toContain(
+      (POST_COEXISTENCE_SWEEP.deadEnds.discards.adversary / seeds).toFixed(2),
+    );
+    // Pacing and outcomes.
+    expect(record).toContain(POST_COEXISTENCE_SWEEP.turns.average.toFixed(2));
+    expect(record).toContain(
+      `${POST_COEXISTENCE_SWEEP.outcomes.playerWins} / ${POST_COEXISTENCE_SWEEP.outcomes.ties}`,
+    );
+    // The observation that opened the item is recorded for comparison.
+    expect(record).toMatch(/211\/250/);
+    expect(record).toMatch(/13,000 discards/);
+  });
+
+  it('names the mitigation chain, the accepted bands and the evidence', () => {
+    const record = collapse(DECISION_DOC);
+    // Every item in the mitigation chain is traceable from the record.
+    for (const id of [
+      'rise-0mvljdz3h008g5vy', // the discard escape that replaced the pass
+      'rise-0mvrzkakn002sfwm', // the clock-mechanic removal (retires the 1916 end)
+      'rise-0mvrn69vd006hxyf', // the +2 support cap
+      'rise-0mvuwcamf006kgwh', // the adversary stacking fix
+      'rise-0mvp7w0zz000pm3i', // the shared-timeline re-baseline decision
+    ]) {
+      expect(record).toMatch(new RegExp(id));
+    }
+    // The accepted bands the unit suite pins are stated here.
+    expect(record).toMatch(/≥ 90%/);
+    expect(record).toMatch(/≤ 10%/);
+    expect(record).toMatch(/≤ 8/);
+    expect(record).toMatch(/≤ 60/);
+    // ...and the committed evidence is linked.
+    expect(DECISION_DOC).toMatch(/rising-sweep-1000-post-coexistence/);
+    expect(DECISION_DOC).toMatch(
+      /rising-sweep-250-progressiveFaceOff-support-tuned/,
+    );
+  });
+
+  it('links the decision and the sweep from the balance evidence README, and closes the shared-timeline note', () => {
+    expect(BALANCE_README).toMatch(/coexistence-discard-cadence-decision\.md/);
+    expect(BALANCE_README).toMatch(/rising-sweep-1000-post-coexistence/);
+    const section = sectionOf(
+      BALANCE_README,
+      'Coexistence discard grind — resolved and re-baselined (RISE-0MVMX5GFK000AFFQ)',
+      2,
+    );
+    expect(section).toMatch(/975\/1,000/);
+    expect(section).toMatch(/25\/1,000/);
+    expect(section).toMatch(/3\.07 \/ 3\.12/);
+    // The shared-timeline decision's "open coexistence drift" pointer is closed
+    // with a resolution note pointing at this record.
+    const shared = collapse(SHARED_TIMELINE_DECISION);
+    expect(shared).toMatch(/resolved 2026-10-30/);
+    expect(shared).toMatch(/coexistence-discard-cadence-decision\.md/);
+  });
+});
