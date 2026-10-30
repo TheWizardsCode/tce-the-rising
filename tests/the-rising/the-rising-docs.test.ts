@@ -106,6 +106,68 @@ const BALANCE_README = readFileSync(
   'utf-8',
 );
 
+/**
+ * The committed JSON twin of the accepted post-tune sweep
+ * (RISE-0MVRN6GR3007HYK4). Measured figures are asserted against this twin
+ * rather than hard-coded, so the copy cannot quote a figure the evidence does
+ * not contain.
+ */
+const TUNED_SWEEP = JSON.parse(
+  readFileSync(
+    fileURLToPath(
+      new URL(
+        '../../docs/balance/rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.json',
+        import.meta.url,
+      ),
+    ),
+    'utf-8',
+  ),
+) as {
+  baseCommit: string;
+  mechanic: string;
+  seeds: number;
+  outcomes: {
+    playerWins: number;
+    ties: number;
+    winRate: number;
+    averagePlayerVp: number;
+    averageAdversaryVp: number;
+  };
+  turns: { average: number };
+  cadence: {
+    averageImmediateFaceOffs: number;
+    averageTimelineShifts: number;
+    endReasons: Record<string, number>;
+  };
+  deadEnds: {
+    maskedStallMatches: number;
+    illegalTransitionSeeds: readonly string[];
+  };
+};
+
+/** The delivered per-slot support cap, as every copy surface must state it. */
+const SUPPORT_CAP_PHRASE = `+${SUPPORT_BONUS_PER_SLOT_CAP} per side per slot`;
+
+/** The retired uncapped ceiling no copy surface may still claim. */
+const RETIRED_SUPPORT_CAP_PHRASE = `+${SUPPORT_BONUS_PER_SLOT_CAP + 1} per side per slot`;
+
+/** The post-tune figures the docs must quote, formatted from the JSON twin. */
+const TUNED_FIGURES = {
+  winsAndTies: `${TUNED_SWEEP.outcomes.playerWins} / ${TUNED_SWEEP.outcomes.ties}`,
+  winRate: TUNED_SWEEP.outcomes.winRate.toFixed(3),
+  vpSplit: `${TUNED_SWEEP.outcomes.averagePlayerVp.toFixed(2)} / ${TUNED_SWEEP.outcomes.averageAdversaryVp.toFixed(2)}`,
+  vpSpread: Math.abs(
+    TUNED_SWEEP.outcomes.averagePlayerVp - TUNED_SWEEP.outcomes.averageAdversaryVp,
+  ).toFixed(2),
+  turns: TUNED_SWEEP.turns.average.toFixed(2),
+  immediateFaceOffs: TUNED_SWEEP.cadence.averageImmediateFaceOffs.toFixed(3),
+  timelineShifts: TUNED_SWEEP.cadence.averageTimelineShifts.toFixed(3),
+  endsSplit: `${TUNED_SWEEP.cadence.endReasons['last-slot']} / ${TUNED_SWEEP.cadence.endReasons['deck-exhausted']}`,
+} as const;
+
+/** The accepted balance envelope recorded in the retune decision. */
+const ENVELOPE = { minWinRate: 0.4, maxWinRate: 0.6, maxVpSpread: 1 } as const;
+
 /** The body of a `src/help-content.json` section by heading (collapsed). */
 function helpSection(heading: string): string {
   const parsed = JSON.parse(HELP_JSON) as {
@@ -339,10 +401,10 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(sectionBody).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
     expect(sectionBody).toMatch(/stacks with the \+1 chronological bonus/);
     expect(sectionBody).toMatch(/never replaces/);
-    // The delivered ceiling is the +2 cap (RISE-0MVRN69VD006HXYF), not the
-    // retired +3 maximum.
-    expect(sectionBody).toMatch(/\+2 per side per slot/);
-    expect(sectionBody).not.toMatch(/\+3 per side per slot/);
+    // The delivered ceiling is the per-slot cap (RISE-0MVRN69VD006HXYF), not
+    // the retired uncapped maximum.
+    expect(sectionBody).toContain(SUPPORT_CAP_PHRASE);
+    expect(sectionBody).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
   });
 
   it('authors the worked example with the shipped figures', () => {
@@ -375,8 +437,8 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
     expect(actors).toMatch(/stacks with the \+1 chronological bonus/);
     expect(actors).toMatch(/never replaces/);
-    expect(actors).toMatch(/\+2 per side per slot/);
-    expect(actors).not.toMatch(/\+3 per side per slot/);
+    expect(actors).toContain(SUPPORT_CAP_PHRASE);
+    expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
   });
 
   it('states the worked example exactly as the help copy does', () => {
@@ -458,10 +520,12 @@ describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ
       SUPPORT_BONUS_PER_SLOT_CAP,
     );
     expect(SUPPORT_BONUS_PER_SLOT_CAP).toBe(2);
-    expect(helpSection('Supporting Actors')).toMatch(/\+2 per side per slot/);
-    expect(helpSection('Supporting Actors')).not.toMatch(/\+3 per side per slot/);
-    expect(section('Supporting actors')).toMatch(/\+2 per side per slot/);
-    expect(section('Supporting actors')).not.toMatch(/\+3 per side per slot/);
+    expect(helpSection('Supporting Actors')).toContain(SUPPORT_CAP_PHRASE);
+    expect(helpSection('Supporting Actors')).not.toContain(
+      RETIRED_SUPPORT_CAP_PHRASE,
+    );
+    expect(section('Supporting actors')).toContain(SUPPORT_CAP_PHRASE);
+    expect(section('Supporting actors')).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
   });
 
   it('exposes both sides’ support on the resolved SlotFaceOff record', () => {
@@ -499,9 +563,9 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     const actors = sectionOf(DESIGN_DOC, 'Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)', 2);
     expect(actors).toMatch(/immediately adjacent/);
     expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
-    // The capped magnitude (RISE-0MVRN69VD006HXYF) replaces the retired +3.
-    expect(actors).toMatch(/\+2 per side per slot/);
-    expect(actors).not.toMatch(/\+3 per side per slot/);
+    // The capped magnitude (RISE-0MVRN69VD006HXYF) replaces the retired ceiling.
+    expect(actors).toContain(SUPPORT_CAP_PHRASE);
+    expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
     expect(actors).toMatch(/stacks with/);
     expect(actors).toMatch(/never scores/);
     expect(actors).toMatch(/never removed/);
@@ -520,11 +584,11 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
   it('records the pre-support baseline and the post-support re-measurement in the balance evidence README', () => {
     const note = sectionOf(
       BALANCE_README,
-      'Supporting-actors bonus — pre-support baseline and post-support re-measurement',
+      'Supporting-actors bonus — pre-support, post-support and post-tune evidence',
       2,
     );
     expect(note).toMatch(/ceil\(sum/);
-    expect(note).toMatch(/\+2 per side per slot/);
+    expect(note).toContain(SUPPORT_CAP_PHRASE);
     expect(note).not.toMatch(/up to \*\*\+3/);
     expect(note).toMatch(/never scores/);
     expect(note).toMatch(/rising-sweep/);
@@ -879,5 +943,130 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
     expect(resolution.removedCardIds).toEqual(['deep-a', 'deep-b', 'deep-c']);
     expect(doc).toMatch(/1 \+ 1 \+ 1 = 3/);
     expect(doc).toMatch(/adversary wins \*\*3 vp\*\*/);
+  });
+});
+
+/**
+ * The accepted support retune — copy, evidence and envelope
+ * (RISE-0MVRN6GR3007HYK4, the copy/evidence slice of RISE-0MVR5OPTK006V05H AC5).
+ *
+ * Every copy surface (in-game help, README, design doc, balance evidence
+ * README) must state the delivered capped rule and the **tuned** evidence, and
+ * every measured figure is read from the committed JSON twin rather than
+ * hard-coded — so regenerating the sweep, or changing the cap, fails here until
+ * the copy is refreshed with it.
+ */
+describe('the accepted support retune is documented and measured (RISE-0MVRN6GR3007HYK4)', () => {
+  const TUNED_HEADING =
+    'Accepted tune — pre-support → post-support → post-tune (same 250 seeds)';
+
+  it('commits a clean 250-seed post-tune twin that meets the accepted envelope', () => {
+    expect(TUNED_SWEEP.mechanic).toBe('progressiveFaceOff');
+    expect(TUNED_SWEEP.seeds).toBe(250);
+    expect(TUNED_SWEEP.baseCommit).toBe('59b83bb');
+    // The envelope the decision record accepts: 50% ± 10% win rate, |spread| ≤ 1.
+    expect(TUNED_SWEEP.outcomes.winRate).toBeGreaterThanOrEqual(
+      ENVELOPE.minWinRate,
+    );
+    expect(TUNED_SWEEP.outcomes.winRate).toBeLessThanOrEqual(
+      ENVELOPE.maxWinRate,
+    );
+    expect(
+      Math.abs(
+        TUNED_SWEEP.outcomes.averagePlayerVp -
+          TUNED_SWEEP.outcomes.averageAdversaryVp,
+      ),
+    ).toBeLessThanOrEqual(ENVELOPE.maxVpSpread);
+    // A clean sweep: no dead-end or illegal-transition evidence.
+    expect(TUNED_SWEEP.deadEnds.maskedStallMatches).toBe(0);
+    expect(TUNED_SWEEP.deadEnds.illegalTransitionSeeds).toEqual([]);
+    expect(TUNED_SWEEP.cadence.endReasons['stuck']).toBe(0);
+    expect(TUNED_SWEEP.cadence.endReasons['turn-cap']).toBe(0);
+    expect(
+      TUNED_SWEEP.cadence.endReasons['last-slot'] +
+        TUNED_SWEEP.cadence.endReasons['deck-exhausted'],
+    ).toBe(TUNED_SWEEP.seeds);
+  });
+
+  it('states the per-slot cap in the in-game help core loop and win/loss mentions', () => {
+    // AC1: the supporting-actors section and the two loop mentions agree.
+    for (const heading of ['How to Play', 'Win / Loss Conditions']) {
+      expect(helpSection(heading)).toContain(SUPPORT_CAP_PHRASE);
+      expect(helpSection(heading)).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
+    }
+  });
+
+  it('links the tuned evidence and the decision record from the balance evidence README', () => {
+    expect(BALANCE_README).toMatch(
+      /rising-sweep-250-progressiveFaceOff-support-tuned/,
+    );
+    expect(BALANCE_README).toMatch(/support-bonus-retune-decision\.md/);
+    // A regenerated comparison table carries all three generations and the
+    // verdict, rather than only the pre/post pair.
+    const tuned = sectionOf(BALANCE_README, TUNED_HEADING, 3);
+    expect(tuned).toMatch(/pre-support/);
+    expect(tuned).toMatch(/post-support/);
+    expect(tuned).toMatch(/post-tune/);
+    expect(tuned).toMatch(/0\.40–0\.60/);
+    expect(tuned).toMatch(/≤ 1/);
+  });
+
+  it('quotes the post-tune comparison column from the committed JSON twin', () => {
+    const tuned = sectionOf(BALANCE_README, TUNED_HEADING, 3);
+    expect(tuned).toContain(TUNED_FIGURES.winsAndTies);
+    expect(tuned).toContain(TUNED_FIGURES.winRate);
+    expect(tuned).toContain(TUNED_FIGURES.vpSplit);
+    expect(tuned).toContain(TUNED_FIGURES.vpSpread);
+    expect(tuned).toContain(TUNED_FIGURES.immediateFaceOffs);
+    expect(tuned).toContain(TUNED_FIGURES.timelineShifts);
+    expect(tuned).toContain(TUNED_FIGURES.turns);
+    expect(tuned).toContain(TUNED_FIGURES.endsSplit);
+  });
+
+  it('links the tuned evidence and the twin figures from the design doc', () => {
+    const actors = sectionOf(
+      DESIGN_DOC,
+      'Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)',
+      2,
+    );
+    expect(actors).toMatch(/rising-sweep-250-progressivefaceoff-support-tuned/i);
+    expect(actors).toMatch(/support-bonus-retune-decision\.md/);
+    expect(actors).toContain(TUNED_FIGURES.winRate);
+    expect(actors).toContain(TUNED_FIGURES.vpSpread);
+    expect(actors).toMatch(/0\.40–0\.60/);
+    expect(actors).toMatch(/≤ 1/);
+  });
+
+  it('links the tuned evidence and the twin figures from the README support copy', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/rising-sweep-250-progressivefaceoff-support-tuned/);
+    expect(actors).toMatch(/support-bonus-retune-decision\.md/);
+    expect(actors).toContain(TUNED_FIGURES.winRate);
+    expect(actors).toContain(TUNED_FIGURES.vpSpread);
+    expect(actors).toMatch(/0\.40–0\.60/);
+    expect(actors).toMatch(/≤ 1/);
+  });
+
+  it('records the capped constant and the accepted envelope in the decision record', () => {
+    const decision = collapse(
+      readFileSync(
+        fileURLToPath(
+          new URL(
+            '../../docs/balance/support-bonus-retune-decision.md',
+            import.meta.url,
+          ),
+        ),
+        'utf-8',
+      ),
+    );
+    // The rule the copy describes is the constant the code exports.
+    expect(decision).toContain(
+      `support_bonus_per_slot_cap = ${SUPPORT_BONUS_PER_SLOT_CAP}`,
+    );
+    expect(decision).toMatch(/rising-sweep-250-progressivefaceoff-support-tuned/);
+    expect(decision).toMatch(/0\.40–0\.60/);
+    expect(decision).toMatch(/≤ 1/);
+    // The accepted verdict is recorded, not just the figures.
+    expect(decision).toMatch(/envelope met/);
   });
 });

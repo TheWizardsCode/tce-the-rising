@@ -28,7 +28,13 @@ import {
   HAND_CAP,
   RISING_FINAL_YEAR,
 } from '../../src/TheRisingState';
-import { FACE_OFF_VP_PER_STRENGTH } from '../../src/TheRisingRules';
+import {
+  FACE_OFF_VP_PER_STRENGTH,
+  SUPPORT_BONUS_PER_SLOT_CAP,
+  evaluateSupportBonus,
+  type BoardCard,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
 import { ADULT_AGE_MAX, ADULT_AGE_MIN } from '../../src/TheRisingContent';
 import {
   resetProgressionMechanicOverride,
@@ -234,5 +240,83 @@ describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
     // The raw copy stays placeholder-driven, never a hard-coded age.
     expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMin}}');
     expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMax}}');
+  });
+});
+
+/**
+ * The capped supporting-actors rule in the in-game help
+ * (RISE-0MVRN69VD006HXYF, copy slice RISE-0MVRN6GR3007HYK4).
+ *
+ * The help must state the ceiling the shipped {@link evaluateSupportBonus}
+ * enforces, and every figure it quotes for the worked example is derived from
+ * that function — so the copy can never claim a bonus the resolver would not
+ * award (and never resurrects the retired uncapped maximum).
+ */
+describe('The Rising — capped support-bonus help copy (RISE-0MVRN6GR3007HYK4)', () => {
+  const supportCard = (
+    cardId: string,
+    slotIndex: number,
+    strength: number,
+    deathYear: number,
+  ): BoardCard => ({
+    cardId,
+    side: 'player',
+    slotIndex,
+    stackIndex: 0,
+    strength,
+    deathYear,
+  });
+
+  it('quotes the cap the resolver enforces for the heaviest helper pair', () => {
+    const board: LoopBoard = {
+      cards: [
+        supportCard('p-helper-left', 0, 3, 1100),
+        supportCard('p-champion', 1, 1, 1200),
+        supportCard('p-helper-right', 2, 3, 1300),
+      ],
+    };
+    const support = evaluateSupportBonus(board, 'player', 1);
+    // The raw `ceil(sum / 2)` would award more than the shipped cap.
+    const uncapped = Math.ceil(support.totalStrength / 2);
+    expect(uncapped).toBeGreaterThan(SUPPORT_BONUS_PER_SLOT_CAP);
+    expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
+
+    const text = allHelpText();
+    expect(text).toContain(`+${SUPPORT_BONUS_PER_SLOT_CAP} per side per slot`);
+    expect(text).not.toContain(
+      `+${SUPPORT_BONUS_PER_SLOT_CAP + 1} per side per slot`,
+    );
+    // The copy names both the delivered cap and the retired uncapped value.
+    expect(text).toContain(
+      `two strength-3 helpers still give +${support.bonus} rather than the uncapped +${uncapped}`,
+    );
+  });
+
+  it('derives the worked-example bonuses from the shipped arithmetic', () => {
+    // Two strength-1 helpers: `ceil(2 / 2) = 1`.
+    const weakPair: LoopBoard = {
+      cards: [
+        supportCard('p-helper-left', 0, 1, 1300),
+        supportCard('p-champion', 1, 1, 1200),
+        supportCard('p-helper-right', 2, 1, 1300),
+      ],
+    };
+    // One strength-3 helper: `ceil(3 / 2) = 2`.
+    const strongHelper: LoopBoard = {
+      cards: [
+        supportCard('p-champion', 1, 1, 1200),
+        supportCard('p-helper', 2, 3, 1300),
+      ],
+    };
+    const pair = evaluateSupportBonus(weakPair, 'player', 1);
+    const single = evaluateSupportBonus(strongHelper, 'player', 1);
+    expect(pair.bonus).toBe(1);
+    expect(single.bonus).toBe(2);
+
+    const text = allHelpText();
+    expect(text).toContain(
+      `two strength-1 helpers round up to a +${pair.bonus} bonus`,
+    );
+    expect(text).toContain(`a strength-3 helper to +${single.bonus}`);
   });
 });

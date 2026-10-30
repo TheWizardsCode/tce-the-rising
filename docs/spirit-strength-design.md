@@ -158,6 +158,16 @@ ends), so it is a tuning question rather than a correctness regression; the
 follow-up is RISE-0MVR5OPTK006V05H. The bonus never gates a placement, so the
 dead-end elimination conclusions are structurally unaffected.
 
+The retune was then re-measured and accepted: the tuned tree replays the same
+250-seed batch in
+[`rising-sweep-250-progressiveFaceOff-support-tuned/`](balance/rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)
+(base commit `59b83bb`) at a player win rate of **0.516** (ties count as wins)
+and an average VP spread of **0.68** — inside the agreed envelope of
+**50% ± 10%** (0.40–0.60) and `|spread| ≤ 1` — with cadence intact (average
+player turns 35.86 → 42.09). The full decision, the fallback ladder and the
+attribution of the residual miss are recorded in
+[`support-bonus-retune-decision.md`](balance/support-bonus-retune-decision.md).
+
 ## Adversary placement: timeline bands and blocking (RISE-0MVEWCLVV006WN8L)
 
 The adversary places by a timeline-aware policy in `src/TheRisingAdversary.ts`,

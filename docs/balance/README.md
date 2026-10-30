@@ -182,13 +182,16 @@ contest the policy chose because the removal was worth more than the card given
 up — and zero such placements under the two shipped mechanics, whose policies
 have no sacrifice objective.
 
-## Supporting-actors bonus — pre-support baseline and post-support re-measurement
+## Supporting-actors bonus — pre-support, post-support and post-tune evidence
 
 The supporting-actors rule (RISE-0MVLHZW7B003XEHV) adds a per-slot face-off
 bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
 stacked with the +1 chronological bonus and capped at **+2 per side per slot**
 (RISE-0MVRN69VD006HXYF), and it never scores VP (the winner's side scores the
-loser's base strength). The
+loser's base strength). The accepted retune and its evidence are recorded in
+[`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md), and the
+tuned sweep is committed in
+[`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md). The
 bonus never gates a placement — the dead-end elimination conclusions hold
 structurally — but it changes face-off totals and shifts the adversary's
 placement choices, so cadence moves on the support tree.
@@ -242,6 +245,39 @@ kept for the before/after comparison.
 No dead-ends, illegal transitions, `masked-stall` or `turn-cap` ends appear in
 either post-support sweep — the discard escape still keeps every match moving.
 
+### Accepted tune — pre-support → post-support → post-tune (same 250 seeds)
+
+The tuned tree replays the **same** committed 250-seed batch, so the three
+`progressiveFaceOff` columns below are like-for-like. The post-tune column is
+read from the committed JSON twin in
+[`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.json)
+(base commit `59b83bb`), and the envelope is the accepted one recorded in
+[`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md):
+player win rate (ties count as wins) **0.40–0.60** and `|avg VP player − avg VP
+adversary| ≤ 1`. The pre-support and post-support columns are unchanged history.
+
+| Metric (same 250 seeds) | Pre-support | Post-support | **Post-tune (accepted)** | Envelope |
+| --- | --- | --- | --- | --- |
+| Player wins (ties count as wins) / ties | 119 / 20 | 125 / 18 | **129 / 12** | — |
+| Player win rate | 0.476 | 0.500 | **0.516** | 0.40–0.60 — **met** |
+| Average VP: player / adversary | 4.50 / 4.95 | 7.61 / 7.65 | **8.72 / 8.04** | — |
+| Average VP spread (\|player − adversary\|) | 0.45 | 0.04 | **0.68** | ≤ 1 — **met** |
+| Average immediate face-offs per match | 5.35 | 8.24 | **9.332** | — |
+| Average timeline shifts per match | 0.68 | 1.03 | **1.072** | — |
+| Average player turns per match | 26.05 | 35.86 | **42.09** | — |
+| Ends on the `last-slot` rule / deck exhaustion | 250 / 0 | 249 / 1 | **243 / 7** | — |
+| Masked stalls / illegal transitions / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | **0 / 0 / 0 / 0** | — |
+
+**Verdict — the accepted tune meets the envelope on both bounds.** On the same
+seeds as the observation that triggered the retune, the capped `+2` rule
+measures a player win rate of **0.516** inside **0.40–0.60** and an average VP
+spread of **0.68** inside the **≤ 1** ceiling, with cadence intact (average
+player turns 35.86 → 42.09) and every match ending on a rule-driven end.
+Comparing post-support with post-tune, the cap changes the recorded score spread
+by well under one point — the envelope restoration itself belongs to the
+adversary stacking-policy fix (RISE-0MVUWCAMF006KGWH), as the decision record
+attributes.
+
 ### Post-tune re-measurement and the accepted decision
 
 - [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md) — the
@@ -250,7 +286,8 @@ either post-support sweep — the discard escape still keeps every match moving.
   against, the rejected alternatives, the fallback step, and the attribution of
   the residual miss.
 - [`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)
-  — the post-tune re-measurement on the **same** committed 250-seed batch,
+  — the accepted post-tune re-measurement (the third column of the comparison
+table above) on the **same** committed 250-seed batch,
   regenerated at base commit `59b83bb` (the tuned tree after the adversary
   stacking fix, RISE-0MVUWCAMF006KGWH). The sweep is clean (every match ends on
   a rule-driven end, zero masked stalls, illegal transitions, `stuck` or

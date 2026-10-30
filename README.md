@@ -315,6 +315,15 @@ strength-1 helpers totals `3 + ceil(2 / 2) = 4`, while a player champion of
 strength 2 with one strength-3 helper totals `2 + ceil(3 / 2) = 4` — a pair of
 weak allies and a single strong one lend the same support.
 
+**Tuned magnitude.** The cap was chosen after the end-to-end balance
+observation and is measured on the tuned tree: the accepted 250-seed sweep
+([`docs/balance/rising-sweep-250-progressiveFaceOff-support-tuned/`](docs/balance/rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md))
+reports a player win rate of **0.516** (ties count as wins) and an average VP
+spread of **0.68** — inside the agreed envelope of **50% ± 10%** (0.40–0.60)
+and `|spread| ≤ 1` — with the decision, its evidence links and the fallback
+ladder recorded in
+[`docs/balance/support-bonus-retune-decision.md`](docs/balance/support-bonus-retune-decision.md).
+
 ### Victory and defeat
 
 How a match ends is the same under both shipped mechanics —
