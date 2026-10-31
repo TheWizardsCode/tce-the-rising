@@ -598,12 +598,17 @@ export interface HarnessFaceOffRecord {
    * deliberately distinct.
    */
   readonly tie: boolean;
-  /** The winning side. */
-  readonly winner: BoardSide;
-  /** The losing side. */
-  readonly loser: BoardSide;
-  /** The removed (losing) champion's card id. */
-  readonly loserCardId: string;
+  /**
+   * The explicit three-state outcome (RISE-0MVRMI9F0007HXBW): the winning
+   * side, or `'tie'` on a mutual destruction.
+   */
+  readonly outcome: 'player' | 'adversary' | 'tie';
+  /** The winning side, `null` on a tie. */
+  readonly winner: BoardSide | null;
+  /** The losing side, `null` on a tie (both sides' stacks leave). */
+  readonly loser: BoardSide | null;
+  /** The removed (losing) champion's card id, `null` on a tie. */
+  readonly loserCardId: string | null;
   /** Victory points the player gained from this battle. */
   readonly playerVp: number;
   /** Victory points the adversary gained from this battle. */
@@ -1041,6 +1046,7 @@ function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecor
     playerTotal: step.playerTotal,
     adversaryTotal: step.adversaryTotal,
     tie: step.tie,
+    outcome: step.outcome,
     winner: step.winner,
     loser: step.loser,
     loserCardId: step.loserCardId,

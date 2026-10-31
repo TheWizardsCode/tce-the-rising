@@ -662,7 +662,7 @@ export class TheRisingEventLog {
       });
 
       const amount = step.winner === 'player' ? step.playerVp : step.adversaryVp;
-      if (amount > 0) {
+      if (amount > 0 && step.winner !== null) {
         this.emitter?.emit('vp-awarded', {
           turn,
           side: step.winner,
@@ -673,7 +673,7 @@ export class TheRisingEventLog {
         });
       }
 
-      if (step.bothCardVp) {
+      if (step.bothCardVp && step.winner !== null && step.loserCardId !== null) {
         this.emitter?.emit('both-card-vp', {
           turn,
           slotIndex: step.slotIndex,

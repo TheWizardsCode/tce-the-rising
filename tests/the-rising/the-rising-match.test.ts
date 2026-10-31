@@ -42,6 +42,7 @@ import {
   zoneViolations,
   type HarnessFaceOffRecord,
   type HeadlessMatchSummary,
+  type WinnerReentryRecord,
 } from './risingMatchHarness';
 
 /**
@@ -557,11 +558,19 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
       }
       // Victory points: the winner scores the loser's base strength (+ the
       // slot-0 own-card share where the both-card rule applied), the loser
-      // side never scores; a tie is a player win with no loser-strength VP.
+      // side never scores; a **tie** is a mutual destruction — both champions
+      // leave and neither side scores (RISE-0MVRMI9F0007HXBW).
       if (battle.tie) {
-        expect(battle.winner, `${label}: tie winner`).toBe('player');
-        expect(battle.playerVp, `${label}: tie player VP`).toBe(battle.ownStrengthVp);
+        expect(battle.outcome, `${label}: tie outcome`).toBe('tie');
+        expect(battle.winner, `${label}: tie winner`).toBeNull();
+        expect(battle.loser, `${label}: tie loser`).toBeNull();
+        expect(battle.playerVp, `${label}: tie player VP`).toBe(0);
         expect(battle.adversaryVp, `${label}: tie adversary VP`).toBe(0);
+        expect(battle.ownStrengthVp, `${label}: tie own-strength VP`).toBe(0);
+        expect(battle.bothCardVp, `${label}: tie both-card VP`).toBe(false);
+        expect(battle.removedCardIds, `${label}: tie removals`).toEqual(
+          expect.arrayContaining([battle.playerId, battle.adversaryId]),
+        );
       } else {
         const loserBaseVp =
           (battle.winner === 'player' ? battle.adversaryStrength : battle.playerStrength)
@@ -658,9 +667,20 @@ describe('The Rising — instantFaceOff zone invariant over seeded matches (AC4)
         ...summary.finalState.adversaryDiscard,
       ]);
       for (const faceOff of summary.faceOffs) {
-        expect(discards.has(faceOff.loserCardId), `seed ${summary.seed}: ${faceOff.loserCardId}`).toBe(
-          true,
-        );
+        if (faceOff.outcome === 'tie') {
+          // A tie has no losing card; both tied stacks left the board with their
+          // own recorded destinations (RISE-0MVRMI9F0007HXBW), so the disposal
+          // witness is the removed card list rather than a loser.
+          for (const cardId of faceOff.removedCardIds) {
+            expect(discards.has(cardId), `seed ${summary.seed}: tied card ${cardId}`).toBe(true);
+          }
+          resolved += 1;
+          continue;
+        }
+        expect(
+          discards.has(faceOff.loserCardId ?? ''),
+          `seed ${summary.seed}: ${faceOff.loserCardId}`,
+        ).toBe(true);
         resolved += 1;
       }
     }
@@ -689,23 +709,58 @@ describe('The Rising — instantFaceOff zone invariant over seeded matches (AC4)
  *   per-placement `sacrifice` flag records that choice on real seeded matches.
  */
 describe('The Rising — instantFaceOff re-entry and deliberate sacrifice (RISE-0MVPXOHUW0084KDL AC1)', () => {
+  /**
+   * Scan a fixed candidate list of shallow seeds for the first
+   * `instantFaceOff` match in which a **player** winner is disposed to the
+   * bottom of its deck and later drawn and replayed.
+   *
+   * Deterministic: the candidate list, the deck slices and the match are all
+   * fixed, so the same probe always finds the same match. The full 66-card
+   * roster buries a winner under tens of un-drawn cards (the committed
+   * 250-seed sweep replays zero winners), so the probe uses shallow decks.
+   */
+  function shallowReentryProbe():
+    | {
+        summary: HeadlessMatchSummary;
+        recorder: TheRisingTranscriptRecorder;
+        reentry: WinnerReentryRecord;
+      }
+    | undefined {
+    for (let index = 0; index < 40; index += 1) {
+      const seed = `reentry-probe-${index}`;
+      const spiritDeck = createSpiritDrawDeck(seed);
+      const adversaryDeck = createAdversaryDeck(seed);
+      const recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
+      const summary = runHeadlessMatch(seed, {
+        mechanic: 'instantFaceOff',
+        drawDeck: spiritDeck.slice(2, 8),
+        startingHand: spiritDeck.slice(0, 2),
+        adversaryDeck: adversaryDeck.slice(2, 8),
+        adversaryHand: adversaryDeck.slice(0, 2),
+        transcript: recorder,
+      });
+      const reentry = summary.winnerReentries.find((candidate) => candidate.side === 'player');
+      if (reentry) {
+        return { summary, recorder, reentry };
+      }
+    }
+    return undefined;
+  }
   it('a shallow seeded deck lets an instantFaceOff winner return from the deck bottom and be replayed', () => {
     // A shallow deck makes the re-entry reachable inside one match: the winner
     // is appended below a handful of un-drawn cards instead of under ~60 of
-    // them. The seed and slices are deterministic, so this is a committed,
-    // reproducible fixture (verified clean: terminates by deck exhaustion).
-    const seed = 'reentry-probe-11';
-    const spiritDeck = createSpiritDrawDeck(seed);
-    const adversaryDeck = createAdversaryDeck(seed);
-    const recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
-    const summary = runHeadlessMatch(seed, {
-      mechanic: 'instantFaceOff',
-      drawDeck: spiritDeck.slice(2, 8),
-      startingHand: spiritDeck.slice(0, 2),
-      adversaryDeck: adversaryDeck.slice(2, 8),
-      adversaryHand: adversaryDeck.slice(0, 2),
-      transcript: recorder,
-    });
+    // them. The tie rule (RISE-0MVRMI9F0007HXBW) changes which contests pay a
+    // winner-to-deck disposal — a tie now discards both cards — so instead of
+    // pinning one accidental seed the probe scans a fixed candidate list for
+    // the first shallow match that exhibits the path. The scan is deterministic:
+    // same list, same decks, same outcome.
+    const probe = shallowReentryProbe();
+    expect(
+      probe,
+      'no seeded shallow match produced a player winner drawn again and replayed',
+    ).toBeDefined();
+    if (!probe) return;
+    const { summary, recorder, reentry } = probe;
     // A clean, rule-driven end (the shallow decks run out — the same
     // deck-exhaustion rule the full-roster matches never reach).
     expect(summary.mechanic).toBe('instantFaceOff');
@@ -713,12 +768,6 @@ describe('The Rising — instantFaceOff re-entry and deliberate sacrifice (RISE-
     expect(summary.maskedStalls).toEqual([]);
     expect(summary.gameOver).toBe(true);
     expect(['last-slot', 'deck-exhausted']).toContain(summary.endReason);
-
-    // The harness derived a re-entry: a card that won a face-off was disposed
-    // to the bottom of its owner's deck and later fought in another face-off.
-    const reentry = summary.winnerReentries.find((candidate) => candidate.side === 'player');
-    expect(reentry, 'no player winner was drawn again and replayed in the seeded match').toBeDefined();
-    if (!reentry) return;
     expect(reentry.wonAt).toBeLessThan(reentry.replayedAt);
 
     // The card won the battle at `wonAt` (its disposal recorded the winner →
@@ -787,10 +836,11 @@ describe('The Rising — instantFaceOff re-entry and deliberate sacrifice (RISE-
       // A contested slot is gated by coexistence alone (the split gate), so the
       // shared timeline may legitimately read out of order here — `ordered` is
       // only asserted for placements that open an empty slot.
-      // The contested slot then resolves as a **player** win with the
-      // sacrificed adversary card as the loser — the deliberate loss the
-      // sacrifice objective exists to record, not a last-resort fallback that
-      // happened to lose.
+      // The contested slot then resolves as a contest the adversary does not
+      // win: either a **player win** with the sacrificed card as the loser, or
+      // an exact-strength **tie** where both cards leave and nobody scores
+      // (RISE-0MVRMI9F0007HXBW — the sacrifice policy itself is re-derived in
+      // RISE-0MVRMIF0T008A72Y).
       const faceOff = summary.faceOffs.find(
         (candidate) =>
           candidate.slotIndex === placement.slotIndex
@@ -798,9 +848,18 @@ describe('The Rising — instantFaceOff re-entry and deliberate sacrifice (RISE-
       );
       expect(faceOff, `${label}: no face-off resolved`).toBeDefined();
       if (faceOff) {
-        expect(faceOff.winner, `${label}: sacrifice did not lose`).toBe('player');
+        expect(['player', 'tie'], `${label}: sacrifice did not give up the slot`).toContain(
+          faceOff.outcome,
+        );
         expect(faceOff.playerId, `${label}: contested player card`).toBe(placement.spiritId);
-        expect(faceOff.loserCardId, `${label}: losing card`).toBe(placement.adversaryId);
+        if (faceOff.outcome === 'player') {
+          expect(faceOff.loserCardId, `${label}: losing card`).toBe(placement.adversaryId);
+        } else {
+          expect(faceOff.loserCardId, `${label}: tied card`).toBeNull();
+          expect(faceOff.removedCardIds, `${label}: tied removals`).toEqual(
+            expect.arrayContaining([faceOff.playerId, placement.adversaryId]),
+          );
+        }
       }
     }
   });

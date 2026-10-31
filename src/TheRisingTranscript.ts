@@ -278,9 +278,11 @@ export interface RisingVpAwardedEvent {
  * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC3).
  *
  * A contested slot resolves the moment a placement (or a shift) forms it:
- * the battle arithmetic, the winning side (a tie is a player win) and the
- * losing card's departure. A **slot-0** step clears both cards and shifts the
- * timeline one slot left — the shift itself is recorded separately as a
+ * the battle arithmetic, the winning side and the losing card's departure. An
+ * **exact-strength tie** is a mutual destruction — `tie: true`,
+ * `playerWon: false`, `loser: null`, `loserCardId: null` and no VP to either
+ * side (RISE-0MVRMI9F0007HXBW). A **slot-0** step clears both cards and shifts
+ * the timeline one slot left — the shift itself is recorded separately as a
  * {@link RisingTimelineShiftEvent} (the `both-card-vp` detail is recorded as
  * a {@link RisingBothCardVpEvent}). Victory points are recorded through the
  * existing {@link RisingVpAwardedEvent} with the `immediate-face-off` or
@@ -318,14 +320,14 @@ export interface RisingImmediateFaceOffEvent {
   readonly spiritBaseStrength: number;
   /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
   readonly adversaryBaseStrength: number;
-  /** Whether the battle was a tie (a tie is a player win). */
+  /** Whether the battle was a tie — both stacks left and nobody scored. */
   readonly tie: boolean;
-  /** Whether the player won the battle. */
+  /** Whether the player won the battle (`false` on a tie). */
   readonly playerWon: boolean;
-  /** The losing side (the side whose card left the board). */
-  readonly loser: 'player' | 'adversary';
-  /** The losing **stack**'s representative member id. */
-  readonly loserCardId: string;
+  /** The losing side (the side whose card left the board), or `null` on a tie. */
+  readonly loser: 'player' | 'adversary' | null;
+  /** The losing **stack**'s representative member id, or `null` on a tie. */
+  readonly loserCardId: string | null;
   /** Whether this step applied the slot-0 both-card scoring rule. */
   readonly bothCardVp: boolean;
   /** Whether this step's resolution swept the timeline one slot left. */
@@ -777,7 +779,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     playerVpTotal: number,
     adversaryVpTotal: number,
   ): RisingBothCardVpEvent | null {
-    if (!step.bothCardVp) return null;
+    // The both-card award belongs to a **won** slot-0 battle: a tie has no
+    // winner and records no award (RISE-0MVRMI9F0007HXBW).
+    if (!step.bothCardVp || step.winner === null || step.loserCardId === null) {
+      return null;
+    }
     return this.recordEvent({
       type: 'both-card-vp',
       turn,
@@ -861,7 +867,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       // A tie off slot 0 scores nothing, so no zero-amount award is recorded
       // (the `immediate-face-off` event above still records the battle).
       const amount = step.winner === 'player' ? step.playerVp : step.adversaryVp;
-      if (amount > 0) {
+      if (amount > 0 && step.winner !== null) {
         this.recordVpAwarded(
           turn,
           step.winner,

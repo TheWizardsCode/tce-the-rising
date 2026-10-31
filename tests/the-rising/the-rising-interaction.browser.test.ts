@@ -1865,7 +1865,10 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(steps).toHaveLength(0);
     expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
 
-    // AC4 — one event set per cascade step, in resolution order.
+    // AC4 — one event set per cascade step, in resolution order. The second
+    // step is an exact-strength **tie** (Ruaidrí 3 vs William de Burgh 3), so
+    // it records the battle and the shift but no VP award and no both-card
+    // detail — a tied slot scores nothing (RISE-0MVRMI9F0007HXBW).
     const events = scene.transcriptRecorder.getTranscript().events;
     const progressive = events.filter(
       (event) =>
@@ -1878,8 +1881,6 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       'both-card-vp',
       'timeline-shift',
       'immediate-face-off',
-      'vp-awarded',
-      'both-card-vp',
       'timeline-shift',
     ]);
     expect(progressiveEventTypes(scene)).toEqual([
@@ -1887,7 +1888,6 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       'both-card-vp',
       'timeline-shift',
       'immediate-face-off',
-      'both-card-vp',
       'timeline-shift',
     ]);
     // Every step names its own cascade index and the shift records that it
@@ -1899,16 +1899,19 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       (event) => (event as { cascaded: boolean }).cascaded,
     )).toEqual([true, false]);
 
-    // AC3 — one fight beat per cascade step, paced by the per-slot interval
-    // rather than fired on the commit frame.
-    expect(await waitUntil(() => steps.length === 2)).toBe(true);
+    // AC3 — one fight beat per **won** cascade step, paced by the per-slot
+    // interval rather than fired on the commit frame. The tied second step has
+    // no winner to animate, so it presents its indication and shift only (the
+    // tie presentation belongs to RISE-0MVRMID1B0098HAY).
+    expect(await waitUntil(() => steps.length === 1)).toBe(true);
     expect(steps.every((step) => step.gated)).toBe(true);
-    expect(steps[1].at - steps[0].at).toBeGreaterThanOrEqual(RISING_CASCADE_STEP_INTERVAL - 50);
-    // Each step painted its own face-off panel and its own both-card award (the
-    // slot-0 panel is replaced per step, so the call count is the per-step
-    // evidence), and the shift banner is raised once per cascade.
+    // The tied second step still paints its indication and its shift; wait for
+    // the whole sequence to settle before counting presentation calls.
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
+    // Each step painted its own face-off panel; only the won step paid a
+    // both-card award, and the shift banner is raised once per cascade.
     expect(faceOffSpy).toHaveBeenCalledTimes(2);
-    expect(bothCardSpy).toHaveBeenCalledTimes(2);
+    expect(bothCardSpy).toHaveBeenCalledTimes(1);
     expect(shiftSpy).toHaveBeenCalledTimes(1);
 
     // Both contesting pairs cleared and the timeline slid twice: the board is

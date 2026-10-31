@@ -168,6 +168,71 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(folded.rejected).toBeNull();
   });
 
+  it('folds a slot-0 tie: both cards leave, nobody scores, survivors still shift (RISE-0MVRMI9F0007HXBW)', () => {
+    // Ruaidrí (3) ties King John (3) at slot 0 — a mutual destruction. The
+    // reducer accepts the two-card removal **with** the shift (the slot-0 tie
+    // shape) and the fold records a `null` loser.
+    let before = stateWith({ phase: 'idle' });
+    before = withPlayer(before, 0, STRONG_SPIRIT, 1116);
+    before = withAdversary(before, 0, OTHER_ADVERSARY);
+    before = withPlayer(before, 2, WEAK_SPIRIT, 1135);
+    before = withAdversary(before, 3, STRONG_ADVERSARY);
+
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+    );
+    expect(resolution.steps[0]?.outcome).toBe('tie');
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+
+    expect(folded.rejected).toBeNull();
+    expect(folded.applied).toBe(1);
+    // Both tied cards are gone; the survivors shifted one slot towards the present.
+    expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
+    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(-1);
+    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(1);
+    expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(2);
+    // Nobody scored, and the record carries no winner and no loser.
+    expect(folded.state.playerVp).toBe(0);
+    expect(folded.state.adversaryVp).toBe(0);
+    expect(folded.state.lastFaceOff).toMatchObject({
+      slotIndex: 0,
+      playerWon: false,
+      loserRemoved: null,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+  });
+
+  it('folds a non-zero tie without a shift (two removals, no VP) (RISE-0MVRMI9F0007HXBW)', () => {
+    // A tied slot 2: both cards leave in one step, the board does not shift and
+    // neither side scores. This is the reducer's non-shifting tie acceptance.
+    let before = stateWith({ phase: 'idle' });
+    before = withPlayer(before, 2, STRONG_SPIRIT, 1116);
+    before = withAdversary(before, 2, OTHER_ADVERSARY);
+
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    expect(resolution.steps[0]?.outcome).toBe('tie');
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+
+    expect(folded.rejected).toBeNull();
+    expect(folded.applied).toBe(1);
+    expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
+    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(-1);
+    expect(folded.state.playerVp).toBe(0);
+    expect(folded.state.adversaryVp).toBe(0);
+    expect(folded.state.lastFaceOff).toMatchObject({
+      slotIndex: 2,
+      playerWon: false,
+      loserRemoved: null,
+    });
+  });
+
   it('scopes removals to the resolving side (the player’s Ormond card survives)', () => {
     // A removal keyed on the raw id would also wipe the **other side's** card of
     // the same slug on an unrelated slot — the failure mode that made removed
@@ -762,14 +827,14 @@ describe('stacked immediate resolution removes the whole losing stack (RISE-0MVS
     ]);
   });
 
-  it('a slot-0 stacked resolution clears both stacks whole and scores both summed base strengths', () => {
-    // Slot 0: the player's [2,1] (sum 3) ties Henry II (3, contemporary with
-    // both members) — a tie is a player win, so the player scores its own
-    // summed base strength and nothing else.
+  it('a slot-0 stacked win clears both stacks whole and scores both summed base strengths', () => {
+    // Slot 0: the player's [2,1] (sum 3) beats Strongbow (2), so the shift
+    // scores the losing stack's summed base strength (2) plus the winner's own
+    // (3). Both slot-0 stacks leave whole.
     const before = withAdversaryStack(
       withPlayerStack(stateWith({ phase: 'idle' }), 0, stackingPlayerMembers),
       0,
-      [COEXISTING_ADVERSARY],
+      [STRONG_ADVERSARY],
     );
 
     const folded = foldImmediateResolution(
@@ -779,12 +844,50 @@ describe('stacked immediate resolution removes the whole losing stack (RISE-0MVS
     );
 
     expect(folded.rejected).toBeNull();
-    expect(folded.state.playerVp).toBe(3);
+    expect(folded.state.playerVp).toBe(5);
     expect(folded.state.adversaryVp).toBe(0);
     expect(folded.state.lastFaceOff?.playerWon).toBe(true);
     expect(folded.state.lastFaceOff?.spiritBaseStrength).toBe(3);
     // Every member of both slot-0 stacks left, so the shift leaves slot 0 empty.
     expect(boardCardIds(folded.state)).toEqual([]);
     expect(folded.state.board[0]).toEqual({ player: [], adversary: [] });
+  });
+
+  it('a slot-0 stacked tie clears both stacks whole and scores nothing (RISE-0MVRMI9F0007HXBW)', () => {
+    // Slot 0: the player's [2,1] (sum 3) ties Henry II (3, contemporary with
+    // both members). A tie is a mutual destruction: every member of both
+    // slot-0 stacks leaves, the both-card award is not paid, the timeline
+    // still shifts and `winner`/`loser` are `null` with an explicit `'tie'`
+    // outcome. The state fold accepts a tied step in
+    // RISE-0MVRMIB7Z008P1HB (the reducer-validation slice), so this test pins
+    // the **rules** record.
+    const before = withAdversaryStack(
+      withPlayerStack(stateWith({ phase: 'idle' }), 0, stackingPlayerMembers),
+      0,
+      [COEXISTING_ADVERSARY],
+    );
+
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+    );
+
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0]!;
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.loser).toBeNull();
+    expect(step.loserCardId).toBeNull();
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.shifted).toBe(true);
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect([...step.removedCardIds].sort()).toEqual(
+      [...stackingPlayerMembers, COEXISTING_ADVERSARY].sort(),
+    );
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.board.cards).toEqual([]);
   });
 });

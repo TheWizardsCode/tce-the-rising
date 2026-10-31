@@ -27,7 +27,8 @@
  *   rejects an illegal play with a readable `LegalityResult`, exactly like an
  *   occupied slot. A contested slot resolves **immediately** through the
  *   `resolve-slot` cadence below (higher strength + chronological bonus wins,
- *   tie = player, the loser leaves, the winner scores the loser's strength);
+ *   the loser leaves, the winner scores the loser's strength; an exact-strength
+ *   **tie** removes both stacks and scores nothing);
  *   a resolved slot 0 also scores its winner's own strength and shifts the
  *   timeline one slot towards the present. The match ends when one side holds
  *   the last slot and the other can neither draw nor place; most VP wins.
@@ -297,9 +298,13 @@ export interface FaceOffRecord {
   readonly playerTotal: number;
   /** The adversary's total strength. */
   readonly adversaryTotal: number;
-  /** Whether the player won the battle (a tie is a player win). */
+  /**
+   * Whether the player won the battle — `false` on a **tie**, which is a mutual
+   * destruction (both cards removed, no VP). The explicit three-state
+   * `outcome` field replaces this boolean in RISE-0MVRMIB7Z008P1HB.
+   */
   readonly playerWon: boolean;
-  /** Which side's stack was removed from the board (`null` on a tie). */
+  /** Which side's stack was removed from the board (`null` on a tie, where both leave). */
   readonly loserRemoved: 'player' | 'adversary' | null;
   /** The victory points the player gained from the winner's scoring rule. */
   readonly playerVp: number;
@@ -326,10 +331,11 @@ export interface FaceOffRecord {
  * (that would be a cycle), so the fold input is declared here and the
  * resolution arithmetic stays with the rules. The reducer applies the removals and VP
  * deltas verbatim (validating them structurally: every removed card must be on
- * the contested slot, the loser must be the losing side's card, a shift is
- * only ever a slot-0 both-card resolution) and `shift-timeline` performs the
- * left shift the record calls for. The per-side support read-out (parent AC5)
- * rides along on the record and is accepted unchanged.
+ * the contested slot, the loser must be the losing side's card, a **tied** step
+ * removes every member of both stacks and scores nothing, a shift is only ever
+ * a slot-0 both-card resolution **or a slot-0 tie**) and `shift-timeline`
+ * performs the left shift the record calls for. The per-side support read-out
+ * (parent AC5) rides along on the record and is accepted unchanged.
  */
 
 /**
@@ -378,18 +384,27 @@ export interface SlotResolution {
   readonly playerTotal: number;
   /** The adversary's total strength. */
   readonly adversaryTotal: number;
-  /** The winning side (a tie is a player win). */
-  readonly winner: BoardSide;
-  /** The losing **stack**'s representative member id. */
-  readonly loserCardId: string;
-  /** Victory points the player gains this step (includes both-card VP at slot 0). */
+  /**
+   * The three-state result: the winning side, or `'tie'` when both totals are
+   * exactly equal (RISE-0MVRMI9F0007HXBW).
+   */
+  readonly outcome: 'player' | 'adversary' | 'tie';
+  /**
+   * The winning side, or `null` on a **tie** — a tied slot has no winner and
+   * removes both stacks (RISE-0MVRMI9F0007HXBW).
+   */
+  readonly winner: BoardSide | null;
+  /** The losing **stack**'s representative member id, or `null` on a tie. */
+  readonly loserCardId: string | null;
+  /** Victory points the player gains this step (includes both-card VP at slot 0; `0` on a tie). */
   readonly playerVp: number;
-  /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
+  /** Victory points the adversary gains this step (includes both-card VP at slot 0; `0` on a tie). */
   readonly adversaryVp: number;
-  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own stack too). */
+  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own stack too; `false` on a tie). */
   readonly bothCardVp: boolean;
   /** Every card id this step removes from the board (every member of both
-   * slot-0 stacks on a shift, every member of the losing stack otherwise). */
+   * slot-0 stacks on a shift, **both** stacks on a tie, every member of the
+   * losing stack otherwise). */
   readonly removedCardIds: readonly string[];
   /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
   readonly shifted: boolean;
@@ -1359,7 +1374,19 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       const adversaryStackIds = stackMembers(state.board, resolution.slotIndex, 'adversary').map(
         (member) => member.adversaryId,
       );
-      if (resolution.winner !== 'player' && resolution.winner !== 'adversary') {
+      // Three-state outcome (RISE-0MVRMI9F0007HXBW): a decided step names a
+      // winner and a losing side; a **tied** step (`outcome: 'tie'`) has
+      // neither and records no losing card. A contradiction between the
+      // fields is rejected with the rule it breaks.
+      const isTie = resolution.outcome === 'tie';
+      if (isTie) {
+        if (resolution.winner !== null) {
+          return reject(state, 'A tied immediate face-off records no winning side.');
+        }
+        if (resolution.loserCardId !== null) {
+          return reject(state, 'A tied immediate face-off records no losing card — both cards leave.');
+        }
+      } else if (resolution.winner !== 'player' && resolution.winner !== 'adversary') {
         return reject(state, `Immediate face-off winner "${String(resolution.winner)}" is not one of the two sides.`);
       }
       if (!playerStackIds.includes(resolution.playerId)) {
@@ -1374,8 +1401,16 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           `Immediate face-off adversary card "${resolution.adversaryId}" is not a member of the adversary's stack at slot ${resolution.slotIndex}.`,
         );
       }
-      const loserSide: BoardSide = resolution.winner === 'player' ? 'adversary' : 'player';
-      const losingStackIds = loserSide === 'player' ? playerStackIds : adversaryStackIds;
+      const loserSide: BoardSide | null = isTie
+        ? null
+        : resolution.winner === 'player'
+          ? 'adversary'
+          : 'player';
+      const losingStackIds = loserSide === 'player'
+        ? playerStackIds
+        : loserSide === 'adversary'
+          ? adversaryStackIds
+          : [];
       const disposals = resolution.disposals ?? [];
       // Validate the disposal destinations structurally before folding them:
       // each must name a card on the side it claims, use a known zone and
@@ -1420,22 +1455,46 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (resolution.bothCardVp && !resolution.shifted) {
         return reject(state, 'Both-card VP is only scored by a slot-0 shift resolution.');
       }
-      if (resolution.shifted && (!resolution.bothCardVp || resolution.slotIndex !== 0)) {
-        return reject(state, 'Only a slot-0 both-card resolution shifts the timeline.');
+      if (resolution.bothCardVp && isTie) {
+        return reject(state, 'A tied immediate face-off scores no both-card victory points.');
+      }
+      if (resolution.shifted && resolution.slotIndex !== 0) {
+        return reject(state, 'Only a slot-0 resolution shifts the timeline.');
+      }
+      if (resolution.shifted && !resolution.bothCardVp && !isTie) {
+        return reject(state, 'Only a slot-0 both-card resolution or a slot-0 tie shifts the timeline.');
+      }
+      if (isTie && (resolution.playerVp !== 0 || resolution.adversaryVp !== 0)) {
+        return reject(state, 'A tied immediate face-off awards no victory points to either side.');
+      }
+      if (!isTie && resolution.loserCardId === null) {
+        return reject(state, 'A decided immediate face-off records the losing card.');
       }
       // The removals are checked structurally so a persisted resolution can
       // never clear a card the rules did not actually remove: the loser's
-      // representative must belong to the losing stack, a slot-0 shift clears
-      // every member of both stacks, and every other step clears every member
-      // of the losing stack plus every disposed card.
-      if (!losingStackIds.includes(resolution.loserCardId)) {
+      // representative must belong to the losing stack, a **tie** clears every
+      // member of both stacks, a slot-0 shift clears every member of both
+      // stacks, and every other step clears every member of the losing stack
+      // plus every disposed card.
+      if (resolution.loserCardId !== null && !losingStackIds.includes(resolution.loserCardId)) {
         return reject(
           state,
           `The losing card "${resolution.loserCardId}" is not on the losing side of slot ${resolution.slotIndex}.`,
         );
       }
       const removed = new Set(resolution.removedCardIds);
-      if (resolution.shifted) {
+      if (isTie) {
+        const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
+        if (
+          removed.size !== bothStacks.size
+          || ![...bothStacks].every((cardId) => removed.has(cardId))
+        ) {
+          return reject(
+            state,
+            `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — and nothing else.`,
+          );
+        }
+      } else if (resolution.shifted) {
         const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
         if (
           removed.size !== bothStacks.size ||
@@ -1477,8 +1536,8 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       // The winner's stack leaves only when the resolution removes it too (a
       // slot-0 shift, or `instantFaceOff` disposing of it), which the
       // removals-validation above has already pinned.
-      const playerSideRemoved = loserSide === 'player' || removed.has(resolution.playerId);
-      const adversarySideRemoved = loserSide === 'adversary' || removed.has(resolution.adversaryId);
+      const playerSideRemoved = isTie || loserSide === 'player' || removed.has(resolution.playerId);
+      const adversarySideRemoved = isTie || loserSide === 'adversary' || removed.has(resolution.adversaryId);
       // Fold the disposal destinations into the existing arrays: the loser is
       // pushed to its owner's face-up discard pile and the winner appended to
       // the bottom of its owner's draw deck. Purely additive — no new persisted
@@ -1533,8 +1592,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           playerTotal: resolution.playerTotal,
           adversaryTotal: resolution.adversaryTotal,
           playerWon: resolution.winner === 'player',
-          loserRemoved:
-            resolution.winner === 'player' ? 'adversary' : 'player',
+          loserRemoved: isTie ? null : loserSide,
           playerVp: resolution.playerVp,
           adversaryVp: resolution.adversaryVp,
           direction: event.direction,

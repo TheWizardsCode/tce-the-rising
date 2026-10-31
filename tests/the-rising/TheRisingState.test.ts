@@ -151,6 +151,7 @@ function slotResolution(overrides: Partial<SlotResolution> = {}): SlotResolution
     adversarySupport: EMPTY_SUPPORT,
     playerTotal: 3,
     adversaryTotal: 2,
+    outcome: 'player',
     winner: 'player',
     loserCardId: ADVERSARY_CARD,
     playerVp: 2,

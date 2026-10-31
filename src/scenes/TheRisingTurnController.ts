@@ -20,8 +20,9 @@
  *     and is recorded in the transcript; an illegal discard (wrong phase) is
  *     rejected with the rules reason and no state change.
  *   - **Immediate face-off** — a placement that contests a slot resolves it
- *     at once (strength + chronological bonus; a tie is a player win), the
- *     losing card leaves and the winner's side scores the loser's strength in
+ *     at once (strength + chronological bonus; an exact tie is a mutual
+ *     destruction — both cards leave and nobody scores), the losing card
+ *     leaves and the winner's side scores the loser's strength in
  *     VP. A slot-0 resolution scores the winner its own card too, clears both
  *     cards and shifts the timeline one slot towards the present, cascading
  *     while slot 0 is re-contested. The cascade is exposed on
@@ -1432,10 +1433,9 @@ export class TheRisingTurnController {
       playerTotal: step.playerTotal,
       adversaryTotal: step.adversaryTotal,
       tie: step.tie,
-      // The immediate path has no separate tie outcome yet (RISE-0MVRMI9F0007HXBW):
-      // a tied step is still recorded as a player win, so the presentation
-      // record's three-state outcome is derived from that same rule.
-      outcome: step.tie ? 'tie' : step.winner,
+      // The immediate step carries its own three-state outcome
+      // (RISE-0MVRMI9F0007HXBW): a tied slot has no winner to animate.
+      outcome: step.outcome,
       winner: step.winner,
       loser: step.loser,
       loserCardId: step.loserCardId,
@@ -1449,7 +1449,7 @@ export class TheRisingTurnController {
     }
 
     let bothCard: BothCardVpIndicationView | undefined;
-    if (step.bothCardVp) {
+    if (step.bothCardVp && step.winner !== null) {
       bothCard = this.renderer.showBothCardVpIndication(
         step.slotIndex,
         step.winner,
@@ -1460,30 +1460,37 @@ export class TheRisingTurnController {
       }
     }
 
-    const winnerId = step.winner === 'player' ? step.playerId : step.adversaryId;
-    const winnerSlot = settled.board.findIndex((_slot, index) =>
-      step.winner === 'player'
-        ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
-        : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
-    );
-    const attacker = winnerSlot >= 0
-      ? this.renderer.findBoardCard(step.winner, winnerSlot)
-      : undefined;
-    const slotCentre = this.renderer.boardSlots()[step.slotIndex];
-    const target = slotCentre
-      ? {
-          x: slotCentre.x,
-          y: slotCentre.y + (step.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-        }
-      : undefined;
-    this.animator.playCascadeStep({
-      stepIndex: 0,
-      winnerSide: step.winner,
-      bothCardVp: step.ownStrengthVp,
-      ...(attacker ? { attacker: attacker as unknown as RisingCardTarget } : {}),
-      ...(target ? { target } : {}),
-      ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
-    });
+    // A tied step has no winner: there is no attacker to travel and no
+    // own-strength both-card award to pop, so only the indication (and the
+    // helpers' tuck) present. The full tie presentation belongs to
+    // RISE-0MVRMID1B0098HAY.
+    const winner = step.winner;
+    if (winner !== null) {
+      const winnerId = winner === 'player' ? step.playerId : step.adversaryId;
+      const winnerSlot = settled.board.findIndex((_slot, index) =>
+        winner === 'player'
+          ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
+          : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
+      );
+      const attacker = winnerSlot >= 0
+        ? this.renderer.findBoardCard(winner, winnerSlot)
+        : undefined;
+      const slotCentre = this.renderer.boardSlots()[step.slotIndex];
+      const target = slotCentre
+        ? {
+            x: slotCentre.x,
+            y: slotCentre.y + (step.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+          }
+        : undefined;
+      this.animator.playCascadeStep({
+        stepIndex: 0,
+        winnerSide: winner,
+        bothCardVp: step.ownStrengthVp,
+        ...(attacker ? { attacker: attacker as unknown as RisingCardTarget } : {}),
+        ...(target ? { target } : {}),
+        ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
+      });
+    }
 
     // The support helpers step in behind the contested card on this same beat
     // (parent AC6), for both sides, using the ids/strengths from the step's

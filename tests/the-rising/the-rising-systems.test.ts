@@ -375,6 +375,7 @@ describe('The Rising — versioned save/load (AC3)', () => {
         adversarySupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
         playerTotal: 2,
         adversaryTotal: 2,
+        outcome: 'player',
         winner: 'player',
         loserCardId: 'strongbow',
         playerVp: 2,

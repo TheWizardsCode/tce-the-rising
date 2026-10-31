@@ -28,6 +28,7 @@ import {
   MAX_PLAY_CANDIDATES,
   MAX_PLAYS_PER_SLOT,
   SUPPORT_BONUS_PER_SLOT_CAP,
+  applyFaceOffOutcome,
   applyPlay,
   boardCardAt,
   canPlaceFromHand,
@@ -678,7 +679,7 @@ describe('TheRisingRules — face-off resolution (AC3)', () => {
     expect(resolution.playerTotal).toBe(3);
     expect(resolution.adversaryTotal).toBe(2);
     expect(resolution.placementBonus).toBe(0);
-    expect(resolution.playerWon).toBe(true);
+    expect(resolution.outcome).toBe('player');
     expect(resolution.loserRemoved).toBe('adversary');
     expect(resolution.playerVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
     expect(resolution.adversaryVp).toBe(0);
@@ -688,34 +689,94 @@ describe('TheRisingRules — face-off resolution (AC3)', () => {
     // A (strength 1) faces ADV_A (3): 1 < 3.
     const resolution = resolveFaceOff(A, ADV_A, 3, FACE_OFF_OPTIONS);
     expect(resolution.playerTotal).toBe(1);
-    expect(resolution.playerWon).toBe(false);
+    expect(resolution.outcome).toBe('adversary');
     expect(resolution.loserRemoved).toBe('player');
     expect(resolution.playerVp).toBe(0);
     expect(resolution.adversaryVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
   });
 
-  it('a tie is a player win', () => {
-    // E (strength 2) faces ADV_B (2): 2 = 2.
+  // ── RISE-0MVRMI9F0007HXBW: a legacy tie is a mutual destruction ──
+  it('a tie destroys both cards, removes neither side alone and scores nothing', () => {
+    // E (strength 2) faces ADV_B (2): 2 = 2. The former "a tie is a player
+    // win" rule is deleted, not loosened: no winner, no removal side, no VP.
     const resolution = resolveFaceOff(E, ADV_B, 0, FACE_OFF_OPTIONS);
     expect(resolution.playerTotal).toBe(2);
     expect(resolution.adversaryTotal).toBe(2);
-    expect(resolution.playerWon).toBe(true);
-    expect(resolution.loserRemoved).toBe('adversary');
-    expect(resolution.playerVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.outcome).toBe('tie');
+    expect(resolution.loserRemoved).toBeNull();
+    expect(resolution.playerVp).toBe(0);
+    expect(resolution.adversaryVp).toBe(0);
   });
 
   it('uses raw strength: the canonical placement bonus is retired', () => {
-    // C (3) vs ADV_A (3) is a tie (player win) at every slot; no +2/+1 tier is
-    // applied — the placement bonus is always zero under the shared board.
+    // C (3) vs ADV_A (3) is an exact tie at every slot (mutual destruction);
+    // no +2/+1 tier is applied — the placement bonus is always zero under the
+    // shared board.
     expect(resolveFaceOff(C, ADV_A, 2, FACE_OFF_OPTIONS).playerTotal).toBe(3);
     expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).placementBonus).toBe(0);
-    expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).playerWon).toBe(true);
+    expect(resolveFaceOff(C, ADV_A, 3, FACE_OFF_OPTIONS).outcome).toBe('tie');
   });
 
   it('is deterministic', () => {
     const first = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
     const second = resolveFaceOff(B, ADV_A, 1, FACE_OFF_OPTIONS);
     expect(second).toEqual(first);
+  });
+});
+
+// ── RISE-0MVRMI9F0007HXBW: the legacy fold's tie rule ──────
+//
+// `applyFaceOffOutcome` used to treat `loserRemoved: null` as "no removal", so
+// a tied pair would have been left standing on the board. The tie now removes
+// **both** cards — the former behaviour is deleted, not loosened.
+
+describe('TheRisingRules — legacy face-off fold (RISE-0MVRMI9F0007HXBW)', () => {
+  /** A state with the player card `spirit` at slot 0 and `adversaryId` facing it. */
+  function contestedStateAtZero(spirit: Spirit, adversaryId: string): RisingState {
+    const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
+    const board = base.board.map((slot, index) =>
+      index === 0 ? { ...slot, player: [entry(spirit)] } : slot,
+    );
+    return withAdversaryAt({ ...base, board }, 0, adversaryId);
+  }
+
+  it('a tied resolution clears both sides of the slot and scores nothing', () => {
+    // E (2) vs ADV_B (2): an exact tie under the legacy single-slot API.
+    const state = contestedStateAtZero(E, 'adv-b');
+    const resolution = resolveFaceOff(E, ADV_B, 0, FACE_OFF_OPTIONS);
+    expect(resolution.outcome).toBe('tie');
+
+    const next = applyFaceOffOutcome(state, resolution, undefined, 'player-play');
+
+    expect(next.board[0]).toEqual({ player: [], adversary: [] });
+    expect(next.playerVp).toBe(0);
+    expect(next.adversaryVp).toBe(0);
+    expect(next.lastFaceOff).toMatchObject({
+      slotIndex: 0,
+      playerTotal: 2,
+      adversaryTotal: 2,
+      playerWon: false,
+      loserRemoved: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      direction: 'player-play',
+    });
+  });
+
+  it('a clear win still removes only the losing side (no over-removal)', () => {
+    // C (3) vs ADV_B (2): the adversary loses and leaves; the player's card stays.
+    const state = contestedStateAtZero(C, 'adv-b');
+    const resolution = resolveFaceOff(C, ADV_B, 0, FACE_OFF_OPTIONS);
+
+    const next = applyFaceOffOutcome(state, resolution, undefined, 'player-play');
+
+    expect(next.board[0]?.player.map((placement) => placement.spiritId)).toEqual(['c']);
+    expect(next.board[0]?.adversary).toEqual([]);
+    expect(next.lastFaceOff).toMatchObject({
+      playerWon: true,
+      loserRemoved: 'adversary',
+      playerVp: 2 * FACE_OFF_VP_PER_STRENGTH,
+    });
   });
 });
 
@@ -743,8 +804,9 @@ describe('TheRisingRules — applyPlay', () => {
     // Under the confirmed loop the player's placement on top of an adversary
     // card is legal; the per-slot battle is resolved via the pure resolver.
     expect(faceOff).toBeNull();
-    const resolved = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
-    expect(resolved.playerWon).toBe(true);
+    // C (3) beats ADV_B (2) — a clear win, since C vs ADV_A (3) is now a tie.
+    const resolved = resolveFaceOff(C, ADV_B, 1, FACE_OFF_OPTIONS);
+    expect(resolved.outcome).toBe('player');
     expect(topOfStack(next.board, 1, 'player')?.spiritId).toBe('c');
   });
 
@@ -787,21 +849,23 @@ describe('TheRisingRules — board completion (retained)', () => {
 // ── RISE-0MV7AA4U3003FNBV: face-off directions (retained via the pure resolver) ──
 
 describe('TheRisingRules — face-off directions (F6 AC3)', () => {
-  it('resolves an adversary-facing battle identically via the pure API (tie = player win)', () => {
-    // An adversary (3) striking a player card (3) at the same slot: 3 = 3, and
-    // a tie is a player win (the canonical +2 bonus is retired).
+  it('resolves an adversary-facing battle identically via the pure API (a tie is neutral)', () => {
+    // An adversary (3) striking a player card (3) at the same slot: 3 = 3, an
+    // exact tie — no winner, no removal side and no VP either way
+    // (RISE-0MVRMI9F0007HXBW).
     const resolution = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
-    expect(resolution.playerWon).toBe(true);
-    expect(resolution.loserRemoved).toBe('adversary');
-    expect(resolution.playerVp).toBe(ADV_A.strength * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.outcome).toBe('tie');
+    expect(resolution.loserRemoved).toBeNull();
+    expect(resolution.playerVp).toBe(0);
+    expect(resolution.adversaryVp).toBe(0);
   });
 
   it('records the winner and loser for a player win', () => {
     const state = stateWithAdversaryAt(1, 'adv-a', { hand: ['c'] });
     const placed = applyPlay(state, C, 1, ROSTER, DECK);
     expect(placed.result.legal).toBe(true);
-    const resolution = resolveFaceOff(C, ADV_A, 1, FACE_OFF_OPTIONS);
-    expect(resolution.playerWon).toBe(true);
+    const resolution = resolveFaceOff(C, ADV_B, 1, FACE_OFF_OPTIONS);
+    expect(resolution.outcome).toBe('player');
     expect(resolution.loserRemoved).toBe('adversary');
     expect(topOfStack(placed.state.board, 1, 'player')?.spiritId).toBe('c');
   });
@@ -812,7 +876,8 @@ describe('TheRisingRules — face-off directions (F6 AC3)', () => {
 // Producer-confirmed redesign (RISE-0MV75X0CS0059QL1, 2026-10-15): shared
 // 5-slot board; +1 chronological bonus (end slot: single neighbour; middle:
 // both neighbours; death dates non-decreasing); end-of-board face-offs (higher
-// total strength wins, tie = player win, VP = loser's strength, loser removed).
+// total strength wins, VP = loser's strength, loser removed; an exact tie is a
+// mutual destruction — both cards removed, no VP — RISE-0MVRMI9F0007HXBW).
 // The confirmed loop's face-off/game-end API is the immediate-resolution path
 // below; the retired clock/sweep API is gone (RISE-0MVPY83CA00335W3).
 
@@ -1357,8 +1422,24 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
     expect(step.playerTotal).toBe(4);
     expect(step.adversaryTotal).toBe(4);
     expect(step.tie).toBe(true);
-    expect(step.winner).toBe('player');
-    expect(step.playerVp).toBe(0); // a tie off slot 0 scores no loser-strength VP
+    // The immediate record agrees with the board-resolution record for the same
+    // board (parent AC5 — one arithmetic, no fork): a tie has no winner and
+    // removes both stacks rather than crowning the player
+    // (RISE-0MVRMI9F0007HXBW).
+    const boardRecord = resolveBoardFaceOffs(workedExampleBoard()).faceOffs.find(
+      (candidate) => candidate.slotIndex === 2,
+    )!;
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.loser).toBeNull();
+    expect(step.loserCardId).toBeNull();
+    expect(step.outcome).toBe(boardRecord.outcome);
+    expect(step.winner).toBe(boardRecord.winner);
+    expect(step.loser).toBe(boardRecord.loser);
+    expect(step.removedCardIds).toEqual(boardRecord.removedCardIds);
+    expect(step.playerVp).toBe(boardRecord.playerVp);
+    expect(step.adversaryVp).toBe(boardRecord.adversaryVp);
+    expect(step.playerVp).toBe(0); // a tie scores no loser-strength VP
     // The step carries the same per-side support read-out as the end-of-board
     // pipeline (A3, AC5).
     expect(step.playerSupport).toEqual({
@@ -1596,7 +1677,10 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     expect(step.loser).toBe('adversary');
   });
 
-  it('treats a tie as a player win, removing the adversary card', () => {
+  it('a slot-0 tie removes both slot-0 cards and awards neither side anything', () => {
+    // RISE-0MVRMI9F0007HXBW AC2: a slot-0 tie is a mutual destruction — both
+    // slot-0 stacks leave, the timeline still shifts, but the both-card award
+    // is not paid to anyone.
     const fixture = board([
       boardCard('p0', 'player', 0, 2, 1100),
       boardCard('a0', 'adversary', 0, 2, 1300),
@@ -1604,16 +1688,25 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
     const step = resolution.steps[0]!;
     expect(step.tie).toBe(true);
-    expect(step.winner).toBe('player');
-    expect(step.loser).toBe('adversary');
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.loser).toBeNull();
+    expect(step.loserCardId).toBeNull();
+    expect(step.shifted).toBe(true);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect([...step.removedCardIds].sort()).toEqual(['a0', 'p0']);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
     expect(resolution.board.cards).toEqual([]);
   });
 
-  it('a non-zero tie is a player win with no loser-strength VP (existing tie rule)', () => {
+  it('a non-zero tie removes both cards in one step with no shift and no VP', () => {
     // Slots 1 and 3 are empty, so neither side earns the +1 chronological
-    // bonus: 3 vs 3 is a genuine tie. The existing end-of-board arithmetic
-    // (F6 AC2) scores no loser-strength VP on a tie, but the loser's card
-    // still leaves and the winner's card stays.
+    // bonus: 3 vs 3 is a genuine tie. AC1: both cards leave in the single
+    // step, nothing shifts and neither side scores.
     const fixture = board([
       boardCard('p2', 'player', 2, 3, 1100),
       boardCard('a2', 'adversary', 2, 3, 1300),
@@ -1621,14 +1714,20 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
     expect(resolution.playerVpGained).toBe(0);
     expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.steps).toHaveLength(1);
     const step = resolution.steps[0]!;
     expect(step.tie).toBe(true);
-    expect(step.winner).toBe('player');
-    expect(step.loser).toBe('adversary');
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.loser).toBeNull();
+    expect(step.loserCardId).toBeNull();
     expect(step.playerVp).toBe(0);
     expect(step.adversaryVp).toBe(0);
     expect(step.bothCardVp).toBe(false);
-    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p2']);
+    expect(step.shifted).toBe(false);
+    expect(step.removedCardIds).toHaveLength(2);
+    expect([...step.removedCardIds].sort()).toEqual(['a2', 'p2']);
+    expect(resolution.board.cards).toEqual([]);
   });
 
   it('resolves a contested non-zero slot without shifting or own-strength scoring', () => {
@@ -1728,10 +1827,11 @@ describe('TheRisingRules — slot-0 both-card VP and shift (AC3)', () => {
     expect(resolution.board.cards).toEqual([]);
   });
 
-  it('a slot-0 tie wins the player its own strength (loser strength is zero on a tie)', () => {
+  it('a slot-0 tie pays nobody the own-strength award (the both-card rule needs a winner)', () => {
     // Both champions are 3 at slot 0 with a strength-3 same-side neighbour
     // supplying support +2 each (no chronological bonus — each neighbour dies
-    // earlier): 3 + 2 = 5 v 5, a genuine tie and a player win.
+    // earlier): 3 + 2 = 5 v 5, a genuine tie. AC2: both slot-0 stacks leave,
+    // bothCardVp is false and ownStrengthVp is 0, while the shift still runs.
     const fixture = board([
       boardCard('p0', 'player', 0, 3, 1100),
       boardCard('a0', 'adversary', 0, 3, 1300),
@@ -1741,9 +1841,20 @@ describe('TheRisingRules — slot-0 both-card VP and shift (AC3)', () => {
     const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
     const step = resolution.steps[0]!;
     expect(step.tie).toBe(true);
-    expect(step.winner).toBe('player');
-    // Both-card VP: own strength 3; the loser's strength scores 0 on a tie.
-    expect(step.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    // The shift brings the slot-1 tie onto slot 0; AC3: it cascades and the
+    // cascaded tie resolves under the same mutual-destruction rule.
+    expect(resolution.steps).toHaveLength(2);
+    expect(resolution.steps.every((each) => each.outcome === 'tie')).toBe(true);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.cascadeSteps).toBe(2);
+    expect(resolution.board.cards).toEqual([]);
   });
 });
 
@@ -1767,6 +1878,43 @@ describe('TheRisingRules — slot-0 cascade (AC4)', () => {
     // Step 2: p1 (2) beats a1 (1) with both-card VP (1 + 2).
     expect(resolution.steps[1]?.playerVp).toBe(3 * FACE_OFF_VP_PER_STRENGTH);
     expect(resolution.playerVpGained).toBe(7 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('a slot-0 tie cascades into a new contest and only the tied step scores nothing', () => {
+    // RISE-0MVRMI9F0007HXBW AC3: slot 0 ties, so both cards leave and nobody
+    // scores; the shift brings a clear player win onto slot 0, which resolves
+    // independently under the normal arithmetic. The aggregate is the winning
+    // step's alone. The player's slot-1 neighbour dies **earlier** than the
+    // slot-0 champion (no chronological bonus) but lends support +2, while the
+    // adversary's neighbour is in order (+1 bonus) and lends +1: 2 + 0 + 2 = 4
+    // against 2 + 1 + 1 = 4 — an exact tie.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('a0', 'adversary', 0, 2, 1200),
+      boardCard('p1', 'player', 1, 3, 1000),
+      boardCard('a1', 'adversary', 1, 1, 1400),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+
+    expect(resolution.steps).toHaveLength(2);
+    // Step 1: the tie — no winner, both cards gone, no VP, no both-card award.
+    const tied = resolution.steps[0]!;
+    expect(tied.outcome).toBe('tie');
+    expect(tied.playerVp).toBe(0);
+    expect(tied.adversaryVp).toBe(0);
+    expect(tied.bothCardVp).toBe(false);
+    expect(tied.shifted).toBe(true);
+    expect([...tied.removedCardIds].sort()).toEqual(['a0', 'p0']);
+    // Step 2: the shifted clear win — p1 (3) beats a1 (1), both-card VP (1 + 3).
+    const won = resolution.steps[1]!;
+    expect(won.outcome).toBe('player');
+    expect(won.winner).toBe('player');
+    expect(won.playerVp).toBe(4 * FACE_OFF_VP_PER_STRENGTH);
+    expect(won.bothCardVp).toBe(true);
+    // Only the winning step contributes to the aggregate.
+    expect(resolution.playerVpGained).toBe(4 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.adversaryVpGained).toBe(0);
     expect(resolution.board.cards).toEqual([]);
   });
 

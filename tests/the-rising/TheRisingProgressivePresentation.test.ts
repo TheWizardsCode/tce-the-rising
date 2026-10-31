@@ -566,6 +566,9 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.current.adversaryVp).toBe(resolution?.adversaryVpGained);
 
     // The transcript is complete before any presentation beat lands (AC5).
+    // The second step is an exact-strength tie (Ruaidrí 3 vs William de Burgh
+    // 3): it records the battle and the shift but no VP award and no both-card
+    // detail (RISE-0MVRMI9F0007HXBW).
     expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
       'placement-attempted',
       'immediate-face-off',
@@ -573,8 +576,6 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
       'both-card-vp',
       'timeline-shift',
       'immediate-face-off',
-      'vp-awarded',
-      'both-card-vp',
       'timeline-shift',
     ]);
 
@@ -598,7 +599,9 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
 
     harness.fireBeats();
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
-    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(2);
+    // One fight beat per **won** step: the tied second step has no winner to
+    // animate, so only step 0 plays a cascade beat.
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
     expect(harness.renderer.clearFaceOffIndications).toHaveBeenCalledTimes(1);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
     expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(1);
@@ -615,7 +618,8 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
 
-    // Reduce motion loses no events: the same complete transcript.
+    // Reduce motion loses no events: the same complete transcript (the tied
+    // second step still records its battle and shift, with no VP award).
     expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
       'placement-attempted',
       'immediate-face-off',
@@ -623,8 +627,6 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
       'both-card-vp',
       'timeline-shift',
       'immediate-face-off',
-      'vp-awarded',
-      'both-card-vp',
       'timeline-shift',
     ]);
   });
@@ -1029,9 +1031,11 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     );
     expect(transcriptDisposals).toEqual(expectedDisposals);
 
-    // The gate, beats and release behave identically to the shipped mechanic.
+    // The gate, beats and release behave identically to the shipped mechanic;
+    // the tied second step presents its indication and shift without a fight
+    // beat (no winner to animate).
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
-    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(2);
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
     expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
   });

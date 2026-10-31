@@ -37,12 +37,16 @@
  *    ({@link resolveImmediateFaceOffs} / {@link foldImmediateResolution}),
  *    profiling the same arithmetic as the shared board resolver
  *    {@link resolveBoardFaceOffs}; this module also keeps the pure single-slot
- *    {@link resolveFaceOff} for legacy callers. A contested pair that could not
- *    have coexisted (a legacy save or hand-built board predating the
- *    coexistence gate) resolves **void** — no battle, no victory points and no
- *    removal — as the defensive guard.
+ *    {@link resolveFaceOff} for legacy callers. An **exact-strength tie** is a
+ *    mutual destruction on **every** resolution path: both cards leave the
+ *    board and neither side scores (RISE-0MVRMI9F0007HXBW). A contested pair
+ *    that could not have coexisted (a legacy save or hand-built board
+ *    predating the coexistence gate) resolves **void** — no battle, no victory
+ *    points and no removal — as the defensive guard.
  * 3. **Outcome** — at the end of the match the side with the most VP wins
- *    ({@link evaluateConfirmedMatchOutcome}; tie = player).
+ *    ({@link evaluateConfirmedMatchOutcome}; a level VP **standing** is still a
+ *    player win — that match-level rule is distinct from a drawn duel's
+ *    mutual destruction, RISE-0MVPAGZP0003EKZU D2).
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.
@@ -273,13 +277,19 @@ export interface FaceOffResolution {
   readonly playerTotal: number;
   /** The adversary's total strength. */
   readonly adversaryTotal: number;
-  /** Whether the player won (a tie is a player win). */
-  readonly playerWon: boolean;
-  /** Which side's card is removed from the board. */
-  readonly loserRemoved: 'player' | 'adversary';
-  /** Victory points the player gains (loser's strength when the player wins). */
+  /**
+   * The three-state result: the winning side, or `'tie'` when both totals are
+   * exactly equal (RISE-0MVRMI9F0007HXBW).
+   */
+  readonly outcome: 'player' | 'adversary' | 'tie';
+  /**
+   * Which side's card leaves the board — or `null` on a **tie**, where **both**
+   * cards leave (a tie is a mutual destruction, never a player win).
+   */
+  readonly loserRemoved: 'player' | 'adversary' | null;
+  /** Victory points the player gains (loser's strength when the player wins, `0` on a tie). */
   readonly playerVp: number;
-  /** Victory points the adversary gains (loser's strength when the adversary wins). */
+  /** Victory points the adversary gains (loser's strength when the adversary wins, `0` on a tie). */
   readonly adversaryVp: number;
 }
 
@@ -288,7 +298,10 @@ export interface FaceOffResolution {
  *
  * Pure and deterministic: the higher total strength wins (`spirit.strength`
  * vs the adversary's strength); the loser is removed; the winner's side scores
- * the loser's strength in victory points; a tie is a player win.
+ * the loser's strength in victory points. An **exact-strength tie** is a mutual
+ * destruction — `outcome: 'tie'`, `loserRemoved: null` and **zero** victory
+ * points to either side, with {@link applyFaceOffOutcome} removing **both**
+ * cards (RISE-0MVRMI9F0007HXBW).
  */
 export function resolveFaceOff(
   spiritOrId: Spirit | string,
@@ -317,9 +330,13 @@ export function resolveFaceOff(
   const playerTotal = spiritStrength + placementBonus;
   const adversaryTotal = adversaryStrength;
 
-  // A tie is a player win (mirroring the VP-race rule).
-  const playerWon = playerTotal >= adversaryTotal;
-  const loserRemoved: 'player' | 'adversary' = playerWon ? 'adversary' : 'player';
+  // Three-state outcome (RISE-0MVRMI9F0007HXBW): an exact tie is a mutual
+  // destruction, not a player win. The match-level VP race keeps its own
+  // (unchanged) tie rule — see `evaluateConfirmedMatchOutcome`.
+  const outcome: 'player' | 'adversary' | 'tie' =
+    playerTotal === adversaryTotal ? 'tie' : playerTotal > adversaryTotal ? 'player' : 'adversary';
+  const loserRemoved: 'player' | 'adversary' | null =
+    outcome === 'tie' ? null : outcome === 'player' ? 'adversary' : 'player';
 
   return {
     slotIndex,
@@ -329,10 +346,10 @@ export function resolveFaceOff(
     placementBonus,
     playerTotal,
     adversaryTotal,
-    playerWon,
+    outcome,
     loserRemoved,
-    playerVp: playerWon ? adversaryStrength * FACE_OFF_VP_PER_STRENGTH : 0,
-    adversaryVp: playerWon ? 0 : spiritStrength * FACE_OFF_VP_PER_STRENGTH,
+    playerVp: outcome === 'player' ? adversaryStrength * FACE_OFF_VP_PER_STRENGTH : 0,
+    adversaryVp: outcome === 'adversary' ? spiritStrength * FACE_OFF_VP_PER_STRENGTH : 0,
   };
 }
 
@@ -498,6 +515,11 @@ export function applyPlay(
  * Shared by both directions — the player facing an adversary slot
  * (`player-play`) and the adversary facing a player slot
  * (`adversary-play`).
+ *
+ * A **draw** (`outcome: 'tie'`, `loserRemoved: null`) is a mutual destruction:
+ * **both** sides of the slot are emptied and neither side scores. The previous
+ * "`null` means no removal" behaviour is deliberately gone — leaving it in
+ * place would strand a tied pair on the board (RISE-0MVRMI9F0007HXBW).
  */
 export function applyFaceOffOutcome(
   state: RisingState,
@@ -510,14 +532,15 @@ export function applyFaceOffOutcome(
       return slot;
     }
     // A resolved side's **whole stack** leaves the board — a losing stack is
-    // never left half-removed (RISE-0MVSRU8Y3001CZGD).
+    // never left half-removed (RISE-0MVSRU8Y3001CZGD). A tie removes both
+    // sides: there is no winner to keep.
     if (resolution.loserRemoved === 'adversary') {
       return { ...slot, adversary: [] };
     }
     if (resolution.loserRemoved === 'player') {
       return { ...slot, player: [] };
     }
-    return slot;
+    return { ...slot, player: [], adversary: [] };
   });
   const next = {
     ...state,
@@ -534,7 +557,10 @@ export function applyFaceOffOutcome(
     placementBonus: resolution.placementBonus,
     playerTotal: resolution.playerTotal,
     adversaryTotal: resolution.adversaryTotal,
-    playerWon: resolution.playerWon,
+    // `FaceOffRecord.playerWon` is replaced by an explicit `outcome` in
+    // RISE-0MVRMIB7Z008P1HB (the state slice); a tie reads `false` here so no
+    // consumer mistakes a draw for a player win in the meantime.
+    playerWon: resolution.outcome === 'player',
     loserRemoved: resolution.loserRemoved,
     playerVp: resolution.playerVp,
     adversaryVp: resolution.adversaryVp,
@@ -589,10 +615,12 @@ export function scorePlacement(
 // with a three-card starting hand and a cap of five, a **free draw** (no
 // Memory/conversation/Insight), a **+1 chronological placement bonus** (a card
 // in order with every existing same-side neighbour gets +1 at face-off),
-// **immediate face-offs** (higher total strength wins, tie = player win, the
-// winner's side scores the loser's strength in VP, the losing card is removed)
+// **immediate face-offs** (higher total strength wins, an exact tie is a
+// mutual destruction — both cards removed, no VP — the winner's side scores
+// the loser's strength in VP, the losing card is removed)
 // and a last-slot end condition — the side with the most VP wins, a tie being a
-// player win.
+// player win (that match-level VP tie rule is unchanged and distinct from a
+// drawn duel, RISE-0MVRMI9F0007HXBW).
 //
 // This section is a pure, renderer-free reference implementation of those
 // confirmed rules, written in terms of plain board fixtures; the immediate
@@ -1360,9 +1388,10 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
 //
 // 1. **Immediate face-off** — the just-completed placement's contested slot
 //    resolves with the existing arithmetic (summed base strength + the
-//    {@link evaluateChronologicalBonus} +1, higher total wins, a tie is a
-//    player win, the losing **stack** leaves whole, the winner scores the
-//    losing stack's summed base strength in VP).
+//    {@link evaluateChronologicalBonus} +1, higher total wins, the losing
+//    **stack** leaves whole, the winner scores the losing stack's summed base
+//    strength in VP). An **exact-strength tie** removes **both** stacks and
+//    scores nothing (RISE-0MVRMI9F0007HXBW).
 // 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** the
 //    winner additionally scores its **own** stack's summed base strength (VP
 //    for both sides, intake Q6 A), **both** slot-0 stacks are removed (intake
@@ -1443,14 +1472,19 @@ export interface ImmediateFaceOffStep {
   readonly playerTotal: number;
   /** The adversary's total strength (summed base + bonuses). */
   readonly adversaryTotal: number;
-  /** Whether the battle was a tie (a tie is a player win). */
+  /** Whether the battle was a tie — both stacks leave and nobody scores. */
   readonly tie: boolean;
-  /** The winning side. */
-  readonly winner: BoardSide;
-  /** The losing side. */
-  readonly loser: BoardSide;
-  /** The losing **stack**'s representative member id. */
-  readonly loserCardId: string;
+  /**
+   * The three-state result: the winning side, or `'tie'` when both totals are
+   * exactly equal (RISE-0MVRMI9F0007HXBW).
+   */
+  readonly outcome: 'player' | 'adversary' | 'tie';
+  /** The winning side, or `null` on a **tie** (there is no winner to animate). */
+  readonly winner: BoardSide | null;
+  /** The losing side, or `null` on a **tie** (both sides' stacks leave). */
+  readonly loser: BoardSide | null;
+  /** The losing **stack**'s representative member id, or `null` on a tie. */
+  readonly loserCardId: string | null;
   /** Victory points the player gains this step (includes both-card VP at slot 0). */
   readonly playerVp: number;
   /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
@@ -1536,42 +1570,62 @@ function resolveImmediateSlot(
     return null;
   }
 
-  // The immediate path's own tie rule is this item's out-of-scope successor
-  // (RISE-0MVRMI9F0007HXBW); until that slice lands, a board-resolution tie is
-  // mapped to the pre-change rule here — a tie is a player win — so the
-  // immediate slate behaves exactly as before while the shared record already
-  // reports "no winner" (RISE-0MVRMI7GR006QH44).
-  const winner: BoardSide = faceOff.winner ?? 'player';
-  const loser: BoardSide = faceOff.loser ?? (winner === 'player' ? 'adversary' : 'player');
+  // The shared resolver already reports the three-state outcome; the immediate
+  // path reads it verbatim so a tie is never mapped to a player win
+  // (RISE-0MVRMI9F0007HXBW).
+  const { outcome, winner, loser } = faceOff;
+  const isTie = outcome === 'tie';
 
   const winnerMembers =
-    winner === 'player' ? faceOff.playerMembers : faceOff.adversaryMembers;
+    winner === 'player'
+      ? faceOff.playerMembers
+      : winner === 'adversary'
+        ? faceOff.adversaryMembers
+        : [];
   const loserMembers =
-    winner === 'player' ? faceOff.adversaryMembers : faceOff.playerMembers;
+    loser === 'player'
+      ? faceOff.playerMembers
+      : loser === 'adversary'
+        ? faceOff.adversaryMembers
+        : [];
 
   // Disposal policy: every member of the losing stack leaves to its owner's
   // discard pile; under `instantFaceOff` every member of the winning stack
   // leaves too, appended to the bottom of its owner's draw deck (so it can be
-  // drawn and replayed later). The shipped mechanics record no destinations and
-  // keep the winning stack on the board.
+  // drawn and replayed later). A tie has no winner to redeploy, so both tied
+  // stacks go to their owners' discard piles. The shipped mechanics record no
+  // destinations and keep the winning stack on the board.
+  const bothMembers = [
+    ...faceOff.playerMembers.map((member) => ({ member, side: 'player' as const })),
+    ...faceOff.adversaryMembers.map((member) => ({ member, side: 'adversary' as const })),
+  ];
   const disposals: CardDisposal[] = disposeWinner
-    ? [
-        ...winnerMembers.map((member) => ({
+    ? isTie
+      ? bothMembers.map(({ member, side }) => ({
           cardId: member.cardId,
-          side: winner,
-          destination: 'deck' as const,
-        })),
-        ...loserMembers.map((member) => ({
-          cardId: member.cardId,
-          side: loser,
+          side,
           destination: 'discard' as const,
-        })),
-      ]
+        }))
+      : winner !== null && loser !== null
+        ? [
+            ...winnerMembers.map((member) => ({
+              cardId: member.cardId,
+              side: winner,
+              destination: 'deck' as const,
+            })),
+            ...loserMembers.map((member) => ({
+              cardId: member.cardId,
+              side: loser,
+              destination: 'discard' as const,
+            })),
+          ]
+        : []
     : [];
-  // A slot-0 shift removes both stacks; a disposing non-zero resolution
-  // removes both stacks too, so the resolved non-zero slot is left empty (no
-  // shift). Otherwise only the losing stack leaves.
-  const removeBoth = shiftTimeline || disposeWinner;
+  // A slot-0 shift removes both stacks; a tie removes both stacks at any slot
+  // (mutual destruction); a disposing non-zero resolution removes both stacks
+  // too, so the resolved non-zero slot is left empty (no shift). Otherwise only
+  // the losing stack leaves.
+  const removeBoth = isTie || shiftTimeline || disposeWinner;
   const removedMembers = removeBoth
     ? [...faceOff.playerMembers, ...faceOff.adversaryMembers]
     : loserMembers;
@@ -1580,10 +1634,15 @@ function resolveImmediateSlot(
 
   // Slot 0 scores the winner its **own** stack's summed base strength (base
   // strengths, not the bonus-inflated total) in addition to the losing stack's
-  // summed base strength.
+  // summed base strength. A **tie** scores nobody: the both-card award is the
+  // winner's, and a tie has no winner (RISE-0MVRMI9F0007HXBW).
   const winnerBaseStrength =
-    winner === 'player' ? faceOff.playerBaseStrength : faceOff.adversaryBaseStrength;
-  const ownStrengthVp = shiftTimeline
+    winner === 'player'
+      ? faceOff.playerBaseStrength
+      : winner === 'adversary'
+        ? faceOff.adversaryBaseStrength
+        : 0;
+  const ownStrengthVp = shiftTimeline && !isTie
     ? winnerBaseStrength * FACE_OFF_VP_PER_STRENGTH
     : 0;
   const playerVp = faceOff.playerVp + (winner === 'player' ? ownStrengthVp : 0);
@@ -1629,13 +1688,14 @@ function resolveImmediateSlot(
       playerTotal: faceOff.playerTotal,
       adversaryTotal: faceOff.adversaryTotal,
       tie: faceOff.tie,
+      outcome,
       winner,
       loser,
-      loserCardId: faceOff.loserCardId ?? faceOff.adversaryId,
+      loserCardId: faceOff.loserCardId,
       playerVp,
       adversaryVp,
-      bothCardVp: shiftTimeline,
-      ownStrengthVp: shiftTimeline ? ownStrengthVp : 0,
+      bothCardVp: shiftTimeline && !isTie,
+      ownStrengthVp,
       removedCardIds,
       disposals,
       shifted: shiftTimeline,
@@ -1669,15 +1729,18 @@ export interface ResolveImmediateFaceOffsOptions {
  *   resolves nothing and returns the input board unchanged.
  * - A contested **non-zero** slot resolves immediately with the existing
  *   face-off arithmetic; the losing **stack** leaves whole and the winner
- *   scores the losing stack's **summed base strength**. There is no shift. In
- *   every face-off a **tie** is a player win that removes the losing stack's
- *   members but scores no loser-strength VP.
+ *   scores the losing stack's **summed base strength**. There is no shift. An
+ *   **exact-strength tie** is a mutual destruction: **both** stacks leave,
+ *   `winner`/`loser` are `null`, `outcome` is `'tie'`, `shifted` and
+ *   `bothCardVp` are `false`, and neither side scores
+ *   (RISE-0MVRMI9F0007HXBW).
  * - A contested **slot 0** additionally scores the winner its own stack's
  *   summed base strength, removes **both** slot-0 stacks (every member) and
- *   shifts every remaining card one slot left (slot 4 empties). On a slot-0 tie
- *   the player wins and scores only its own stack's summed base strength (no
- *   loser-strength VP, as above). The shift can re-contest slot 0, which
- *   resolves again in the same call — a **cascade**.
+ *   shifts every remaining card one slot left (slot 4 empties). A slot-0
+ *   **tie** still removes both stacks and still shifts, but awards `0` to both
+ *   sides (`ownStrengthVp: 0`, `bothCardVp: false`). The shift can re-contest
+ *   slot 0, which resolves again in the same call — a **cascade** — and a
+ *   cascaded contest that ties follows the same mutual-destruction rule.
  * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
  *   drains two cards from slot 0, so at most five steps can run on a ten-card
  *   board. `cascadeTerminated` reports whether slot 0 ended the call
@@ -1688,8 +1751,9 @@ export interface ResolveImmediateFaceOffsOptions {
  * policy is selected by the mechanic: under `instantFaceOff` every resolved
  * card leaves the board with a recorded destination (the loser to its owner's
  * discard pile, the winner to the bottom of its owner's draw deck), so a
- * resolved non-zero slot is left empty. Each step carries those destinations in
- * `disposals`; the shipped mechanics record none.
+ * resolved non-zero slot is left empty. A **tie** has no winner to redeploy, so
+ * both tied stacks go to their owners' discard piles. Each step carries those
+ * destinations in `disposals`; the shipped mechanics record none.
  *
  * Deterministic: the same board, placement and mechanic always give an
  * identical result.
@@ -1844,8 +1908,14 @@ export interface ConfirmedMatchOutcome {
 /**
  * The **match outcome**: most VP wins; **a tie is a player win**.
  *
- * The unchanged outcome rule for every surviving mechanic. Pure and total: it
- * reads only the two VP totals.
+ * This is the **match-level VP race** rule, deliberately unchanged by the
+ * drawn-duel rule (RISE-0MVPAGZP0003EKZU D2): a contested **slot** that ends in
+ * an exact-strength tie is a mutual destruction (both cards removed, no VP —
+ * {@link resolveBoardFaceOffs}), while a level **victory-point standing** at the
+ * end of the match is still a player win. The two rules are distinct and must
+ * never be conflated.
+ *
+ * Pure and total: it reads only the two VP totals.
  */
 export function evaluateConfirmedMatchOutcome(
   playerVp: number,
