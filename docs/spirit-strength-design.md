@@ -98,6 +98,39 @@ the proportional name/dates bands and fonts (the description moved to the
 card tooltip, RISE-0MVN2CN56000P3BO, freeing its band for an enlarged
 single-line dates read-out).
 
+## Card tooltip trigger (whole face)
+
+The description lives in the engine's shared DOM tooltip
+(`core/src/ui/Tooltip.ts`), and the **whole face** is its trigger
+(RISE-0MVRM9RQA00247DK): hovering anywhere on a spirit or adversary face — the
+portrait art, the accent band, the name, the dates, the strength badge or the
+border — shows that card's tooltip, and touching and holding a card shows it
+while the finger is down. Moving within a face keeps it shown with no
+hide/re-show flicker; leaving the face, playing or discarding the card, the
+card leaving the board, or the hand repainting all dismiss it.
+
+**Maintainer note — why the trigger is geometric, and what to keep.** The
+region is `risingCardFaceRect()` in `src/scenes/TheRisingRenderer.ts`: a
+rectangle of `RISING_CARD_W × RISING_CARD_H` in card-local (centre-relative)
+coordinates, tested against the scene pointer's world position transformed
+into each face's own space (`getWorldTransformMatrix().applyInverse`). It is
+derived from the shared metrics above, so a card resize moves the trigger with
+the face — never hard-code a pixel rectangle here. The trigger deliberately does
+**not** use Phaser's hit test: `InputPlugin.topOnly` gives the pointer to the
+single top-most interactive object, so any interactive object created after a
+card (the tiled `board-slot-<n>` drop zones, the draw/discard zones, a card-back
+overlay) silently shrank the reachable region, and `setInteractive` only
+*queues* an object for hit testing, so the first pointer event after a repaint
+was dropped. The card containers stay interactive for the hand gestures
+(click-to-select, drag-to-board, drag-to-discard) — the tooltip simply tests the
+pointer itself and consumes no event, which is what keeps the gesture and
+drop-zone ordering untouched.
+
+Adversary card **backs** carry no tooltip (`attachCardTooltip` is never called
+on them): a back hides information by design, so a tooltip would give it away.
+The trigger therefore covers spirit and adversary *faces* in the hand and on the
+timeline, and stays silent on backs.
+
 ## Canonical layout (retired)
 
 The canonical-layout machinery (`buildCanonicalLayout`, `canonicalSlotCount`,

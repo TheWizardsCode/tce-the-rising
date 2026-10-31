@@ -680,11 +680,18 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   accent band, the portrait region, the name and the dates. Every
   inner region and font scales proportionally with the card (see
   `src/scenes/TheRisingCardFace.ts`). The character description no longer
-  paints on the face: hovering (or pressing and holding, on touch) a card
-  shows a tooltip with all the information about that card — name, dates,
-  era, strength and description — via the engine's shared tooltip
-  (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the Tooltips
-  toggle in Settings). Strength is shown as a circular badge in
+  paints on the face: hovering (or pressing and holding, on touch) **anywhere
+  on the card face** — the portrait art, the accent band, the name, the dates,
+  the strength badge or the border — shows a tooltip with all the information
+  about that card: name, dates, era, strength and description, via the engine's
+  shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
+  Tooltips toggle in Settings). The trigger region is the whole face rectangle
+  on both spirit and adversary **faces**, in the hand and on the timeline; it is
+  derived from the shared card metrics
+  (`RISING_CARD_W`/`RISING_CARD_H`, `src/scenes/TheRisingCardFace.ts`) rather
+  than hard-coded pixels, so a future card resize keeps the whole face live.
+  Adversary card **backs** stay silent by design — they hide information, and a
+  tooltip would give it away. Strength is shown as a circular badge in
   the top-right corner containing only the numeral: **1** on green, **2** on
   amber and **3** on crimson, with a numeral/background contrast of at least
   4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
