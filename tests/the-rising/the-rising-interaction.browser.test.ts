@@ -236,6 +236,40 @@ async function touchUpAt(
   await settlePointer();
 }
 
+/** Press and release the real pointer at one scene coordinate (a click). */
+async function clickPointerAt(
+  scene: TheRisingScene,
+  sceneX: number,
+  sceneY: number,
+): Promise<void> {
+  dispatchPointerAt(scene, 'mousedown', sceneX, sceneY);
+  await settlePointer();
+  dispatchPointerAt(scene, 'mouseup', sceneX, sceneY);
+  await settlePointer();
+}
+
+/** Drive a real pointer drag from one scene coordinate to another. */
+async function dragPointerBetween(
+  scene: TheRisingScene,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): Promise<void> {
+  dispatchPointerAt(scene, 'mousedown', from.x, from.y);
+  await settlePointer();
+  const steps = 4;
+  for (let step = 1; step <= steps; step += 1) {
+    dispatchPointerAt(
+      scene,
+      'mousemove',
+      from.x + ((to.x - from.x) * step) / steps,
+      from.y + ((to.y - from.y) * step) / steps,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  dispatchPointerAt(scene, 'mouseup', to.x, to.y);
+  await new Promise((resolve) => setTimeout(resolve, 320));
+}
+
 /**
  * A scene-space point of a card face, from a card-local (centre-relative) point.
  *
@@ -271,6 +305,27 @@ const FACE_PROBES: ReadonlyArray<{ readonly label: string; readonly local: { x: 
   { label: 'dates band', local: toCardRelative(regionCentre(CARD_DATES_REGION)) },
   { label: 'strength badge', local: toCardRelative(BADGE_CENTRE) },
 ];
+
+/**
+ * The scene's DOM tooltip overlay (the shared TooltipManager's node).
+ *
+ * Each scene appends its own overlay, and `game.destroy()` in this suite's
+ * teardown does not run the scene shutdown hook that would remove it, so an
+ * earlier spec can leave a stale (hidden) overlay in `document.body`. The
+ * newest matching node therefore belongs to the scene under test.
+ */
+function tooltipNode(): HTMLElement | null {
+  const overlays = Array.from(document.querySelectorAll('body > div')).filter((el) => {
+    const div = el as HTMLElement;
+    return div.style.pointerEvents === 'none' && div.style.zIndex === '2147483647';
+  }) as HTMLElement[];
+  return overlays.length > 0 ? overlays[overlays.length - 1] : null;
+}
+
+/** Collapse wrapped tooltip text to single-spaced prose for comparison. */
+function flatten(text: string | null | undefined): string {
+  return (text ?? '').replace(/\s+/g, ' ').trim();
+}
 
 /** A scene point that is over no card face at all (the empty left margin). */
 const OFF_CARD_POINT = { x: 8, y: 250 };
@@ -2145,27 +2200,6 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
-  /**
-   * The scene's DOM tooltip overlay (the shared TooltipManager's node).
-   *
-   * Each scene appends its own overlay, and `game.destroy()` in this suite's
-   * teardown does not run the scene shutdown hook that would remove it, so an
-   * earlier spec can leave a stale (hidden) overlay in `document.body`. The
-   * newest matching node therefore belongs to the scene under test.
-   */
-  function tooltipNode(): HTMLElement | null {
-    const overlays = Array.from(document.querySelectorAll('body > div')).filter((el) => {
-      const div = el as HTMLElement;
-      return div.style.pointerEvents === 'none' && div.style.zIndex === '2147483647';
-    }) as HTMLElement[];
-    return overlays.length > 0 ? overlays[overlays.length - 1] : null;
-  }
-
-  /** Collapse wrapped tooltip text to single-spaced prose for comparison. */
-  function flatten(text: string | null | undefined): string {
-    return (text ?? '').replace(/\s+/g, ' ').trim();
-  }
-
   it('AC1 — the face paints no description, only an enlarged single-line date', async () => {
     const scene = await bootScene();
     const renderer = scene.boardRenderer;
@@ -3678,5 +3712,223 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     expect(placed.legal).toBe(true);
     expect(playerStack(scene, 2)).toEqual([MIDDLE, EARLIEST]);
     expect(scene.risingState.hand).toEqual([]);
+  });
+});
+
+// ── Card tooltip dismissal and gesture regressions (RISE-0MVRM9VTH007RLI2) ──
+//
+// The whole-face trigger (RISE-0MVRM9RQA00247DK) moved the tooltip off Phaser's
+// hit test and onto a scene-pointer/geometry test. These specs pin what that
+// change could have broken: every dismissal path (a hand re-render on play or
+// discard, a board card leaving the board, the Settings toggle) and every
+// gesture, each driven by **real DOM pointer events at a deliberately
+// non-portrait point** of the card — the old hot spot must not be needed, and
+// each spec also records the tooltip state it leaves behind.
+describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007RLI2)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint through the real controller path. */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /** The first hand card's live container. */
+  function handFace(scene: TheRisingScene): Phaser.GameObjects.Container {
+    return scene.boardRenderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+  }
+
+  /** A scene point of the first hand card, from a card-local point. */
+  function handPoint(
+    scene: TheRisingScene,
+    local: { x: number; y: number },
+  ): { x: number; y: number } {
+    return cardFacePoint(handFace(scene), local);
+  }
+
+  /** The dates band — a deliberately non-portrait trigger point. */
+  const DATES_BAND = () => toCardRelative(regionCentre(CARD_DATES_REGION));
+
+  it('AC2/AC3 — a non-portrait click selects the card without dismissing its tooltip, and playing the card leaves no tooltip', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState());
+    const renderer = scene.boardRenderer;
+    const dates = handPoint(scene, DATES_BAND());
+
+    // Hovering the dates band — not the portrait — shows the tooltip.
+    await movePointerTo(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+    expect(flatten(tooltipNode()!.textContent)).toContain('Diarmait Mac Murchada');
+
+    // Click-to-select from the *same* non-portrait point still settles as the
+    // normal selection gesture. Selecting raises the card (it does not repaint
+    // the row), so the tooltip stays up: a click is not a dismissal while the
+    // pointer is still on the face.
+    await clickPointerAt(scene, dates.x, dates.y);
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    expect(scene.turnController.selectionCount).toBe(1);
+    expect(tooltipNode()!.style.display).toBe('block');
+
+    // Leaving hides it, and returning to the raised card triggers it again.
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    expect(tooltipNode()!.style.display).toBe('none');
+    const raisedDates = handPoint(scene, DATES_BAND());
+    await movePointerTo(scene, raisedDates.x, raisedDates.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+
+    // Playing the selected card at a free slot re-renders the hand, so nothing
+    // stale survives the play.
+    const slot = renderer.boardSlots()[0];
+    await clickPointerAt(scene, slot.x, slot.y);
+    expect(scene.risingState.hand).not.toContain(EARLIEST);
+    expect(tooltipNode()!.style.display).toBe('none');
+  });
+
+  it('AC2/AC3 — discarding a hand card from a non-portrait point hides the tooltip', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState());
+    const layout = scene.boardRenderer.getLayout();
+    const nameBand = handPoint(scene, toCardRelative(regionCentre(CARD_NAME_REGION)));
+
+    await movePointerTo(scene, nameBand.x, nameBand.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+
+    await clickPointerAt(scene, nameBand.x, nameBand.y);
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    // The rebuilt discard hit zone must be in Phaser's interactive list before
+    // the next synthetic DOM event is processed.
+    await settlePointer();
+
+    await clickPointerAt(scene, layout.discard.center.x, layout.discard.center.y);
+    expect(scene.risingState.hand).not.toContain(EARLIEST);
+    expect(scene.risingState.playerDiscard).toContain(EARLIEST);
+    expect(tooltipNode()!.style.display).toBe('none');
+  });
+
+  it('AC2 — a board card that leaves the board leaves no stale tooltip', async () => {
+    const scene = await bootScene();
+    const board: BoardSlot[] = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      () => ({ player: [], adversary: [] }),
+    );
+    board[2] = {
+      player: [{ spiritId: EARLIEST, eraId: 'norman-lordship', year: 1171 }],
+      adversary: [],
+    };
+    setState(scene, sessionState({ hand: [MIDDLE], board }));
+
+    const card = scene.boardRenderer.findBoardCard('player', 2) as Phaser.GameObjects.Container;
+    expect(card, 'the board card is missing').toBeTruthy();
+    // The accent band — not the portrait.
+    const accent = cardFacePoint(card, toCardRelative(regionCentre(CARD_ACCENT_REGION)));
+    await movePointerTo(scene, accent.x, accent.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+    expect(flatten(tooltipNode()!.textContent)).toContain('Diarmait Mac Murchada');
+
+    // A state change that empties the slot destroys the face it belonged to.
+    setState(scene, sessionState({ hand: [MIDDLE] }));
+    expect(tooltipNode()!.style.display).toBe('none');
+  });
+
+  it('AC2 — the Settings "Tooltips" toggle suppresses the tooltip under a real pointer, and turning it back on restores it', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState());
+    /** The exact handler the Settings panel's toggle hit zone is wired to. */
+    const toggleTooltips = () =>
+      (scene.settingsPanel as unknown as { handleTooltipToggle(): void }).handleTooltipToggle();
+    const dates = handPoint(scene, DATES_BAND());
+
+    expect(scene.settingsPanel.showTooltips).toBe(true);
+    await movePointerTo(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+
+    toggleTooltips();
+    expect(scene.settingsPanel.showTooltips).toBe(false);
+    // Off screen and back: nothing appears anywhere on the face.
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    await movePointerTo(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display).toBe('none');
+
+    toggleTooltips();
+    expect(scene.settingsPanel.showTooltips).toBe(true);
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    await movePointerTo(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+  });
+
+  it('AC3 — dragging from a non-portrait point still drops the card on a board slot and leaves no tooltip behind', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState());
+    const slot = scene.boardRenderer.boardSlots()[0];
+    const accent = handPoint(scene, toCardRelative(regionCentre(CARD_ACCENT_REGION)));
+
+    await movePointerTo(scene, accent.x, accent.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+
+    await dragPointerBetween(scene, accent, { x: slot.x, y: slot.y });
+    // The drop gesture is unchanged: the card left the hand for the timeline.
+    expect(scene.risingState.hand).not.toContain(EARLIEST);
+    // No tooltip survives the drop.
+    expect(tooltipNode()!.style.display).toBe('none');
+  });
+
+  it('AC4 — a real-pointer hover at a non-portrait point still shows every fact, including the portrait attribution', async () => {
+    const entry = PORTRAIT_MANIFEST.entries.find(
+      (candidate) => candidate.kind === 'portrait' && candidate.side === 'spirit',
+    )!;
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [entry.cardId] }));
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === entry.cardId)!;
+    const eraTitle = ROSTER.eras.find((era) => era.id === spirit.eraId)!.title;
+    const dates = handPoint(scene, DATES_BAND());
+
+    await movePointerTo(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+    const shown = flatten(tooltipNode()!.textContent);
+
+    expect(shown).toContain(spirit.name);
+    expect(shown).toContain(flatten(spirit.dateRange.label));
+    expect(shown).toContain(flatten(eraTitle));
+    expect(shown).toContain(`Strength: ${spirit.strength}`);
+    expect(shown).toContain(flatten(spirit.summary));
+    expect(shown).toContain(`Source: ${flatten(entry.source)}`);
+    expect(shown).toContain(`Author: ${flatten(entry.author)}`);
+    expect(shown).toContain(`Licence: ${flatten(entry.licence)}`);
+    expect(shown).toContain('Portrait URL:');
   });
 });
