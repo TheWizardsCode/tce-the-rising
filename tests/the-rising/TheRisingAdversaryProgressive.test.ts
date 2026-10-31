@@ -273,9 +273,9 @@ describe('The Rising — the block objective is the per-slot face-off denial', (
 
   it('earns no block for a removal outside the contested slot (the retired death sweep)', () => {
     // Maxwell (d. 1916) placed in the empty last slot is uncontested and dies
-    // long after Diarmait (d. 1171) in slot 0. Under the retired latestDeath
-    // mechanic that board-wide removal earned the sweep block; the surviving
-    // mechanics must not pay for it on either path.
+    // long after Diarmait (d. 1171) in slot 0. Under the retired clock mechanic
+    // that board-wide removal earned the sweep block; the surviving mechanics
+    // must not pay for it on either path.
     const state = policyState({
       board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
       hand: ['general-john-maxwell'],

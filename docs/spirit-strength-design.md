@@ -186,7 +186,7 @@ built on the authored death dates above:
 - **Blocking** — a winning placement that beats an earlier-dated player card in
   the contested slot earns `BLOCK_FACEOFF_WEIGHT`, which outranks one band of
   date misfit at the documented defaults. There is no board-wide sweep block:
-  that objective belonged to the retired latestDeath mechanic.
+  that objective belonged to the retired clock mechanic.
 
 The score only ranks inside the unchanged win-first decision; every weight is an
 exported constant overridable through `AdversaryTurnOptions`.

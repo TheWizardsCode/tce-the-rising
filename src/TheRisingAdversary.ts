@@ -89,8 +89,8 @@
  * 3. **Block value** — a winning placement that beats an earlier-dated player
  *    card in the contested slot earns {@link BLOCK_FACEOFF_WEIGHT}. The block
  *    objective is the per-slot face-off denial on every mechanic: the retired
- *    latestDeath board-wide death sweep no longer exists, so nothing scores a
- *    removal outside the contested slot.
+ *    board-wide death sweep no longer exists, so nothing scores a removal
+ *    outside the contested slot.
  *
  * The score only **ranks inside** the win-first decision: the adversary still
  * plays a winning placement immediately and draws only when no placement can
@@ -508,7 +508,7 @@ export function scoreTimelinePlacement(
  * The block component is the same on every mechanic: a winning placement that
  * denies an **earlier-dated** player card in the contested slot earns
  * {@link BLOCK_FACEOFF_WEIGHT}. There is no board-wide sweep block — that
- * objective belonged to the retired latestDeath mechanic.
+ * objective belonged to the retired clock mechanic.
  *
  * The date fit and the block decision read the **resulting stack's
  * representative year** (`max(deathYear)` over the existing members and the
@@ -550,7 +550,7 @@ export function scoreTimelinePlay(
   const orderViolations = ownOrderViolations(board);
   const contested = boardCardAt(board, 'player', slotIndex);
   // The block objective is the per-slot face-off denial, on every mechanic: the
-  // retired latestDeath death sweep no longer exists, so a removal outside the
+  // retired board-wide death sweep no longer exists, so a removal outside the
   // contested slot earns nothing.
   const denial =
     evaluation.winning && contested !== undefined && contested.deathYear < candidateDeathYear;
