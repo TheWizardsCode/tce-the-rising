@@ -134,7 +134,7 @@ describe('The Rising — transcript recording (AC2)', () => {
       placementBonus: 0,
       playerTotal: 2,
       adversaryTotal: 3,
-      playerWon: true,
+      outcome: 'player',
       loserRemoved: 'adversary',
       playerVp: 3,
       adversaryVp: 0,

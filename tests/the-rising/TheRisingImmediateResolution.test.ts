@@ -198,7 +198,7 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(folded.state.adversaryVp).toBe(0);
     expect(folded.state.lastFaceOff).toMatchObject({
       slotIndex: 0,
-      playerWon: false,
+      outcome: 'tie',
       loserRemoved: null,
       playerVp: 0,
       adversaryVp: 0,
@@ -228,7 +228,7 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(folded.state.adversaryVp).toBe(0);
     expect(folded.state.lastFaceOff).toMatchObject({
       slotIndex: 2,
-      playerWon: false,
+      outcome: 'tie',
       loserRemoved: null,
     });
   });
@@ -846,7 +846,7 @@ describe('stacked immediate resolution removes the whole losing stack (RISE-0MVS
     expect(folded.rejected).toBeNull();
     expect(folded.state.playerVp).toBe(5);
     expect(folded.state.adversaryVp).toBe(0);
-    expect(folded.state.lastFaceOff?.playerWon).toBe(true);
+    expect(folded.state.lastFaceOff?.outcome).toBe('player');
     expect(folded.state.lastFaceOff?.spiritBaseStrength).toBe(3);
     // Every member of both slot-0 stacks left, so the shift leaves slot 0 empty.
     expect(boardCardIds(folded.state)).toEqual([]);

@@ -27,6 +27,14 @@
  * piles. New saves always write the array form (the in-memory state holds
  * arrays), so a resumed legacy run behaves like one that never stacked.
  *
+ * The three-state face-off outcome (`RISE-0MVRMIB7Z008P1HB`) is a third
+ * **additive** extension, so again no version bump is due: the persisted
+ * `lastFaceOff` record carries an explicit `outcome` in place of the retired
+ * `playerWon` boolean, and `deserializeRisingState` (the state load path this
+ * serializer delegates to) normalises a record written in the old shape —
+ * deriving the outcome from its stored totals — so a checkpoint written before
+ * the tie rule loads unchanged.
+ *
  * **v4 → v5: the death-date `clock` leaves the state
  * (RISE-0MVRZKAKN002SFWM).** The clock belonged to the retired legacy mechanic
  * (parent RISE-0MVPY83CA00335W3), so `clock` is gone

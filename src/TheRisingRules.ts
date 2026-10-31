@@ -557,10 +557,10 @@ export function applyFaceOffOutcome(
     placementBonus: resolution.placementBonus,
     playerTotal: resolution.playerTotal,
     adversaryTotal: resolution.adversaryTotal,
-    // `FaceOffRecord.playerWon` is replaced by an explicit `outcome` in
-    // RISE-0MVRMIB7Z008P1HB (the state slice); a tie reads `false` here so no
-    // consumer mistakes a draw for a player win in the meantime.
-    playerWon: resolution.outcome === 'player',
+    // The three-state outcome rides on the record verbatim, so a draw is
+    // persisted as a tie rather than as "not a player win"
+    // (RISE-0MVRMIB7Z008P1HB).
+    outcome: resolution.outcome,
     loserRemoved: resolution.loserRemoved,
     playerVp: resolution.playerVp,
     adversaryVp: resolution.adversaryVp,

@@ -121,6 +121,15 @@ import {
  * than loading silently — accepted, as forward compatibility is not offered
  * (recorded as a risky assumption on the item).
  *
+ * The three-state face-off outcome (RISE-0MVRMIB7Z008P1HB) is another
+ * **additive** extension — **no bump (`5` stays)**: {@link FaceOffRecord} gains
+ * an explicit `outcome` (`'player'`/`'adversary'`/`'tie'`) in place of the
+ * retired `playerWon` boolean, and {@link deserializeRisingState} normalises a
+ * record written in the old shape (deriving the outcome from its stored
+ * totals, so a legacy draw — which the old rule scored as a player win — loads
+ * as the tie the current rule reads it as). The structural guard accepts both
+ * shapes, exactly as it accepts both board slot shapes.
+ *
  * **Bumped from `4` to `5`: `clock` leaves the state
  * (RISE-0MVRZKAKN002SFWM).** The death-date clock belonged to the retired
  * legacy progression mechanic and dies with it (parent RISE-0MVPY83CA00335W3),
@@ -266,6 +275,16 @@ export interface BoardSlot {
 export type FaceOffDirection = 'player-play' | 'adversary-play';
 
 /**
+ * The three-state result of a face-off.
+ *
+ * A decided battle names its winning side; an **exact-strength tie** has no
+ * winner at all — both stacks leave the board and neither side scores
+ * (RISE-0MVRMIB7Z008P1HB). The old `playerWon: boolean` could not express
+ * that third state (it read a draw as a player win).
+ */
+export type FaceOffOutcome = 'player' | 'adversary' | 'tie';
+
+/**
  * A resolved board face-off: the two battling stacks and their outcome.
  *
  * Written to {@link RisingState.lastFaceOff} whenever a face-off resolves so
@@ -277,6 +296,10 @@ export type FaceOffDirection = 'player-play' | 'adversary-play';
  * of the conveyor shift, not because it lost — but `loserRemoved` still names
  * the battle loser; the winner's departure is expressed by the
  * {@link SlotResolution} record the `shift-timeline` event follows.
+ *
+ * A **tie** is a mutual destruction (RISE-0MVRMIB7Z008P1HB): the record's
+ * `outcome` is `'tie'`, `loserRemoved` is `null` (both stacks left, so no side
+ * is left to name) and both VP figures are `0`.
  *
  * **Stacks (RISE-0MVSRUDWZ001OST1).** The record exposes each side's stack
  * membership and summed base strength (optional so a record written before
@@ -299,12 +322,16 @@ export interface FaceOffRecord {
   /** The adversary's total strength. */
   readonly adversaryTotal: number;
   /**
-   * Whether the player won the battle — `false` on a **tie**, which is a mutual
-   * destruction (both cards removed, no VP). The explicit three-state
-   * `outcome` field replaces this boolean in RISE-0MVRMIB7Z008P1HB.
+   * The three-state result: the winning side, or `'tie'` when the two totals
+   * were exactly equal (RISE-0MVRMIB7Z008P1HB). A tie is a mutual
+   * destruction — both stacks leave and neither side scores — so the retired
+   * `playerWon: boolean` could not express it.
    */
-  readonly playerWon: boolean;
-  /** Which side's stack was removed from the board (`null` on a tie, where both leave). */
+  readonly outcome: FaceOffOutcome;
+  /**
+   * Which side's stack was removed from the board — `null` on a **tie**, where
+   * **both** stacks leave and nothing is left to name.
+   */
   readonly loserRemoved: 'player' | 'adversary' | null;
   /** The victory points the player gained from the winner's scoring rule. */
   readonly playerVp: number;
@@ -388,7 +415,7 @@ export interface SlotResolution {
    * The three-state result: the winning side, or `'tie'` when both totals are
    * exactly equal (RISE-0MVRMI9F0007HXBW).
    */
-  readonly outcome: 'player' | 'adversary' | 'tie';
+  readonly outcome: FaceOffOutcome;
   /**
    * The winning side, or `null` on a **tie** — a tied slot has no winner and
    * removes both stacks (RISE-0MVRMI9F0007HXBW).
@@ -1591,7 +1618,10 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           placementBonus: resolution.playerBonus,
           playerTotal: resolution.playerTotal,
           adversaryTotal: resolution.adversaryTotal,
-          playerWon: resolution.winner === 'player',
+          // The three-state outcome rides on the record verbatim, so a tied
+          // step is persisted as a tie rather than as "not a player win"
+          // (RISE-0MVRMIB7Z008P1HB).
+          outcome: resolution.outcome,
           loserRemoved: isTie ? null : loserSide,
           playerVp: resolution.playerVp,
           adversaryVp: resolution.adversaryVp,
@@ -1716,36 +1746,129 @@ function normaliseSide<T>(value: T | readonly T[] | null | undefined): readonly 
   return Array.isArray(value) ? (value as readonly T[]) : [value as T];
 }
 
-function isFaceOffRecord(value: unknown): value is FaceOffRecord {
+/**
+ * A face-off record in the **pre-tie** persisted shape: the retired
+ * `playerWon` boolean stands in for the three-state `outcome`
+ * (RISE-0MVRMIB7Z008P1HB). A checkpoint written before the tie rule carries
+ * this shape and is normalised on load.
+ */
+export type LegacyFaceOffRecord = Omit<FaceOffRecord, 'outcome'> & {
+  readonly playerWon: boolean;
+};
+
+/** A persisted face-off record in either the current or the pre-tie shape. */
+export type PersistedFaceOffRecord = FaceOffRecord | LegacyFaceOffRecord;
+
+/**
+ * Structural guard for one persisted face-off record.
+ *
+ * The **current** shape carries an explicit three-state `outcome` and is only
+ * accepted when `loserRemoved` agrees with it: a tie names no loser (both
+ * stacks left), a decided battle names the side that lost. The **legacy**
+ * shape (a checkpoint written before RISE-0MVRMIB7Z008P1HB) carries the
+ * retired `playerWon` boolean and is accepted here so that
+ * {@link deserializeRisingState} can normalise it — the same additive
+ * extension the board's dual slot shape and the discard piles use, with no
+ * `version` bump.
+ */
+export function isFaceOffRecord(value: unknown): value is PersistedFaceOffRecord {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
   const record = value as Record<string, unknown>;
-  return (
-    typeof record.slotIndex === 'number' &&
-    typeof record.spiritId === 'string' &&
-    typeof record.adversaryId === 'string' &&
-    typeof record.spiritStrength === 'number' &&
-    typeof record.placementBonus === 'number' &&
-    typeof record.playerTotal === 'number' &&
-    typeof record.adversaryTotal === 'number' &&
-    typeof record.playerWon === 'boolean' &&
-    (record.loserRemoved === null ||
-      record.loserRemoved === 'player' ||
-      record.loserRemoved === 'adversary') &&
-    typeof record.playerVp === 'number' &&
-    typeof record.adversaryVp === 'number' &&
-    (record.direction === 'player-play' || record.direction === 'adversary-play')
-  );
+  if (
+    !(
+      typeof record.slotIndex === 'number' &&
+      typeof record.spiritId === 'string' &&
+      typeof record.adversaryId === 'string' &&
+      typeof record.spiritStrength === 'number' &&
+      typeof record.placementBonus === 'number' &&
+      typeof record.playerTotal === 'number' &&
+      typeof record.adversaryTotal === 'number' &&
+      (record.loserRemoved === null ||
+        record.loserRemoved === 'player' ||
+        record.loserRemoved === 'adversary') &&
+      typeof record.playerVp === 'number' &&
+      typeof record.adversaryVp === 'number' &&
+      (record.direction === 'player-play' || record.direction === 'adversary-play')
+    )
+  ) {
+    return false;
+  }
+  // Current shape: an explicit three-state `outcome` whose `loserRemoved`
+  // agrees with it — a tie names no loser (both stacks left), a decided battle
+  // names the side that lost. A contradiction is rejected rather than
+  // normalised, so a corrupted record never loads as a plausible-looking one.
+  if ('outcome' in record) {
+    if (!isFaceOffOutcome(record.outcome)) {
+      return false;
+    }
+    const expectedLoserRemoved =
+      record.outcome === 'tie' ? null : record.outcome === 'player' ? 'adversary' : 'player';
+    return record.loserRemoved === expectedLoserRemoved;
+  }
+  // Legacy shape (a checkpoint written before RISE-0MVRMIB7Z008P1HB): the
+  // retired `playerWon` boolean instead of an `outcome`. Accepted here and
+  // normalised by `normaliseFaceOffRecord` on load — the same additive
+  // normalisation the board's dual slot shape and the discard piles use, so no
+  // schema bump is due.
+  return typeof record.playerWon === 'boolean';
+}
+
+/** Whether a value is one of the three {@link FaceOffOutcome} values. */
+function isFaceOffOutcome(value: unknown): value is FaceOffOutcome {
+  return value === 'player' || value === 'adversary' || value === 'tie';
+}
+
+/**
+ * Normalise a loaded face-off record to the current {@link FaceOffRecord} shape.
+ *
+ * A checkpoint written before RISE-0MVRMIB7Z008P1HB carries the retired
+ * `playerWon` boolean instead of an `outcome`. The outcome is re-derived from
+ * the stored `playerTotal`/`adversaryTotal` — the arithmetic the battle
+ * actually resolved under — and `loserRemoved` is re-derived from it, so a
+ * legacy record whose totals are equal (which the old rule scored as a player
+ * win) loads as the `'tie'` the current rule reads it as. The retired field is
+ * dropped and a current-shape record passes through untouched; nothing else on
+ * the record is rewritten.
+ */
+function normaliseFaceOffRecord(record: PersistedFaceOffRecord): FaceOffRecord {
+  const { playerWon: legacyPlayerWon, ...fields } = record as unknown as Omit<
+    FaceOffRecord,
+    'outcome'
+  > & { readonly outcome?: FaceOffOutcome; readonly playerWon?: boolean };
+  void legacyPlayerWon;
+  // A current-shape record already names its outcome: pass it through.
+  if (fields.outcome !== undefined) {
+    return { ...fields, outcome: fields.outcome };
+  }
+  const outcome: FaceOffOutcome =
+    fields.playerTotal === fields.adversaryTotal
+      ? 'tie'
+      : fields.playerTotal > fields.adversaryTotal
+        ? 'player'
+        : 'adversary';
+  return {
+    ...fields,
+    outcome,
+    loserRemoved: outcome === 'tie' ? null : outcome === 'player' ? 'adversary' : 'player',
+  };
 }
 
 /**
  * A deserialised payload's shape: every {@link RisingState} field, except that
  * the two additive discard piles may be absent (a v4 save written before the
- * discard action, RISE-0MVLJDX0J0070QXV).
+ * discard action, RISE-0MVLJDX0J0070QXV) and the persisted face-off record may
+ * still carry the pre-tie shape (a checkpoint written before
+ * RISE-0MVRMIB7Z008P1HB), which {@link deserializeRisingState} normalises.
  */
-type RisingStatePayload = Omit<RisingState, 'playerDiscard' | 'adversaryDiscard'> &
-  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard'>>;
+type RisingStatePayload = Omit<
+  RisingState,
+  'playerDiscard' | 'adversaryDiscard' | 'lastFaceOff'
+> &
+  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard'>> & {
+    readonly lastFaceOff: PersistedFaceOffRecord | null;
+  };
 
 /**
  * Structural guard for a {@link RisingStatePayload}.
@@ -1868,10 +1991,17 @@ export function deserializeRisingState(serialized: string): RisingState {
       slot.adversary as AdversaryPlacement | null | readonly AdversaryPlacement[],
     ),
   }));
+  // A checkpoint written before the tie rule carries `playerWon` instead of
+  // `outcome`; normalise it to the current record shape (again additive — no
+  // version bump) so the persisted record always expresses the three-state
+  // outcome.
+  const lastFaceOff =
+    parsed.lastFaceOff === null ? null : normaliseFaceOffRecord(parsed.lastFaceOff);
   return {
     ...parsed,
     playerDiscard: [...(parsed.playerDiscard ?? [])],
     adversaryDiscard: [...(parsed.adversaryDiscard ?? [])],
     board,
+    lastFaceOff,
   };
 }

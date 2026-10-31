@@ -49,6 +49,7 @@ import {
 import type {
   BoardSlot,
   FaceOffDirection,
+  FaceOffRecord,
   ResolvedStackMember,
   RisingState,
 } from './TheRisingState';
@@ -569,15 +570,27 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
    * The face-off fields, including each side's stack membership and summed
    * base strength, are copied verbatim from the resolution record — the
    * transcript never re-derives a total (RISE-0MVSRUG2000570ON AC2).
+   *
+   * Accepts a persisted {@link FaceOffRecord} as well as the transcript's own
+   * two-state event fields: the record carries the three-state `outcome`
+   * (`RISE-0MVRMIB7Z008P1HB`), while the event still speaks `playerWon`. The
+   * `playerWon` flag is derived here — a tie reads `false` — until
+   * `RISE-0MVRMID1B0098HAY` carries the tie through the transcript, so no
+   * caller has to invent the flag.
    */
   recordFaceOff(
     turn: number,
-    faceOff: Omit<RisingFaceOffEvent, 'type' | 'turn'>,
+    faceOff: Omit<RisingFaceOffEvent, 'type' | 'turn' | 'playerWon'> & {
+      readonly playerWon?: boolean;
+      readonly outcome?: 'player' | 'adversary' | 'tie';
+    },
   ): RisingFaceOffEvent {
+    const { outcome, playerWon, ...rest } = faceOff;
     return this.recordEvent({
       type: 'face-off',
       turn,
-      ...faceOff,
+      ...rest,
+      playerWon: outcome === undefined ? playerWon === true : outcome === 'player',
     }) as RisingFaceOffEvent;
   }
 

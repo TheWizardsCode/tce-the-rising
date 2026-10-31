@@ -755,7 +755,7 @@ describe('TheRisingRules — legacy face-off fold (RISE-0MVRMI9F0007HXBW)', () =
       slotIndex: 0,
       playerTotal: 2,
       adversaryTotal: 2,
-      playerWon: false,
+      outcome: 'tie',
       loserRemoved: null,
       playerVp: 0,
       adversaryVp: 0,
@@ -773,7 +773,7 @@ describe('TheRisingRules — legacy face-off fold (RISE-0MVRMI9F0007HXBW)', () =
     expect(next.board[0]?.player.map((placement) => placement.spiritId)).toEqual(['c']);
     expect(next.board[0]?.adversary).toEqual([]);
     expect(next.lastFaceOff).toMatchObject({
-      playerWon: true,
+      outcome: 'player',
       loserRemoved: 'adversary',
       playerVp: 2 * FACE_OFF_VP_PER_STRENGTH,
     });

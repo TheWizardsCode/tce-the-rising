@@ -15,6 +15,7 @@ import {
   drawCard,
   isAdversarySlotFree,
   isBoardFull,
+  isFaceOffRecord,
   isRisingPhase,
   isRisingState,
   isSlotFree,
@@ -27,6 +28,7 @@ import {
   stackStrength,
   topOfStack,
   transition,
+  type FaceOffRecord,
   type RisingPhase,
   type RisingState,
   type SlotResolution,
@@ -173,6 +175,52 @@ function slotZeroResolution(overrides: Partial<SlotResolution> = {}): SlotResolu
     shifted: true,
     ...overrides,
   });
+}
+
+/** A tied resolution: no winner, no losing card, both stacks removed, no VP. */
+function tieResolution(overrides: Partial<SlotResolution> = {}): SlotResolution {
+  return slotResolution({
+    outcome: 'tie',
+    winner: null,
+    loserCardId: null,
+    playerTotal: 3,
+    adversaryTotal: 3,
+    playerVp: 0,
+    adversaryVp: 0,
+    bothCardVp: false,
+    removedCardIds: [PLAYER_CARD, ADVERSARY_CARD],
+    shifted: false,
+    ...overrides,
+  });
+}
+
+/** A persisted **tie** face-off record: both stacks left, nobody scored. */
+function tieFaceOffRecord(overrides: Partial<FaceOffRecord> = {}): FaceOffRecord {
+  return {
+    slotIndex: 2,
+    spiritId: PLAYER_CARD,
+    adversaryId: ADVERSARY_CARD,
+    spiritStrength: 3,
+    placementBonus: 0,
+    playerTotal: 3,
+    adversaryTotal: 3,
+    outcome: 'tie',
+    loserRemoved: null,
+    playerVp: 0,
+    adversaryVp: 0,
+    direction: 'player-play',
+    ...overrides,
+  };
+}
+
+/**
+ * A face-off record in the **pre-tie** persisted shape: the retired
+ * `playerWon` boolean instead of an `outcome`.
+ */
+function legacyFaceOffRecord(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const { outcome, ...rest } = tieFaceOffRecord() as unknown as Record<string, unknown>;
+  void outcome;
+  return { ...rest, playerWon: true, ...overrides };
 }
 
 
@@ -864,9 +912,11 @@ describe('TheRisingState — v5 serialisation and legacy rejection (AC4)', () =>
         placementBonus: 1,
         playerTotal: 3,
         adversaryTotal: 3,
-        playerWon: true,
-        loserRemoved: 'adversary',
-        playerVp: 3,
+        // Diarmait (2) + the chronological bonus (1) meets Henry II (3): a
+        // tie, so both left and neither side scored (RISE-0MVRMIB7Z008P1HB).
+        outcome: 'tie',
+        loserRemoved: null,
+        playerVp: 0,
         adversaryVp: 0,
         direction: 'player-play',
       },
@@ -1462,7 +1512,7 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
       placementBonus: 0,
       playerTotal: 3,
       adversaryTotal: 2,
-      playerWon: true,
+      outcome: 'player',
       loserRemoved: 'adversary',
       playerVp: 2,
       adversaryVp: 0,
@@ -2230,6 +2280,293 @@ function at(slotIndex: number, spiritId: string): SlotPlacement<SpiritPlacement>
 function adversaryCard(adversaryId: string): { adversaryId: string; eraId: string } {
   return { adversaryId, eraId: 'era' };
 }
+
+// ── Tie face-off records, reducer validation and additive save load ──────
+// RISE-0MVRMIB7Z008P1HB: the persisted record and the `resolve-slot` reducer
+// accept the tie outcome — two removals, no winner, no both-card VP — while
+// still rejecting any removal count the rules could not have produced, and a
+// pre-change checkpoint loads without a schema bump.
+
+describe('TheRisingState — tie face-off records (RISE-0MVRMIB7Z008P1HB AC1)', () => {
+  it('round-trips a persisted tie record: outcome tie, no loser removed', () => {
+    const state: RisingState = {
+      ...emptyBoardState({ phase: 'place', turn: 7 }),
+      lastFaceOff: tieFaceOffRecord(),
+    };
+
+    // The record survives a full JSON round trip (the checkpoint wire form).
+    const wire = JSON.parse(serializeRisingState(state)) as Record<string, unknown>;
+    const restored = deserializeRisingState(JSON.stringify(wire));
+
+    expect(restored.lastFaceOff).toEqual(tieFaceOffRecord());
+    expect(restored.lastFaceOff?.outcome).toBe('tie');
+    expect(restored.lastFaceOff?.loserRemoved).toBeNull();
+    expect(restored.lastFaceOff).not.toHaveProperty('playerWon');
+    expect(isFaceOffRecord(restored.lastFaceOff)).toBe(true);
+    expect(isRisingState(restored)).toBe(true);
+    expect(restored).toEqual(state);
+  });
+
+  it('rejects a record that contradicts its own outcome', () => {
+    // The three pairings the rules can produce…
+    expect(isFaceOffRecord(tieFaceOffRecord())).toBe(true);
+    expect(
+      isFaceOffRecord(tieFaceOffRecord({ outcome: 'player', loserRemoved: 'adversary' })),
+    ).toBe(true);
+    expect(
+      isFaceOffRecord(tieFaceOffRecord({ outcome: 'adversary', loserRemoved: 'player' })),
+    ).toBe(true);
+
+    // …and every contradiction, rejected by name.
+    const contradictions: ReadonlyArray<readonly [string, Partial<FaceOffRecord>]> = [
+      ['a tie naming a removed loser', { loserRemoved: 'adversary' }],
+      ['a tie naming the player as the removed loser', { loserRemoved: 'player' }],
+      ['a player win with no loser removed', { outcome: 'player', loserRemoved: null }],
+      ['an adversary win removing the adversary', { outcome: 'adversary', loserRemoved: 'adversary' }],
+    ];
+    for (const [label, overrides] of contradictions) {
+      expect(isFaceOffRecord(tieFaceOffRecord(overrides)), label).toBe(false);
+
+      const corrupted = { ...emptyBoardState(), lastFaceOff: tieFaceOffRecord(overrides) };
+      expect(isRisingState(corrupted), label).toBe(false);
+      expect(() => deserializeRisingState(JSON.stringify(corrupted)), label).toThrow(
+        /structure does not match/,
+      );
+    }
+  });
+});
+
+describe('TheRisingState — pre-tie checkpoints load (RISE-0MVRMIB7Z008P1HB AC2)', () => {
+  it('derives the outcome from the stored totals and drops the retired playerWon flag', () => {
+    const cases: ReadonlyArray<
+      readonly [string, Record<string, unknown>, FaceOffRecord['outcome'], 'player' | 'adversary' | null]
+    > = [
+      [
+        'a player win',
+        { playerWon: true, loserRemoved: 'adversary', playerTotal: 3, adversaryTotal: 2 },
+        'player',
+        'adversary',
+      ],
+      [
+        'an adversary win',
+        { playerWon: false, loserRemoved: 'player', playerTotal: 2, adversaryTotal: 3 },
+        'adversary',
+        'player',
+      ],
+      // A draw used to be persisted as a player win; it now loads as the tie it
+      // is under the current rule (both stacks leave, nobody scores).
+      [
+        'an equal-total draw',
+        { playerWon: true, loserRemoved: 'adversary', playerTotal: 3, adversaryTotal: 3 },
+        'tie',
+        null,
+      ],
+    ];
+
+    for (const [label, legacy, outcome, loserRemoved] of cases) {
+      const state = {
+        ...emptyBoardState({ phase: 'place', turn: 9 }),
+        lastFaceOff: legacyFaceOffRecord(legacy),
+      };
+      // The checkpoint seam: no schema bump, so the payload stays at the
+      // current version and needs no migration to load.
+      const restored = deserializeRisingStateVersioned({
+        schemaVersion: RISING_STATE_VERSION,
+        data: JSON.stringify(state),
+      });
+
+      expect(restored.lastFaceOff, label).toMatchObject({ outcome, loserRemoved });
+      expect(restored.lastFaceOff, label).not.toHaveProperty('playerWon');
+      // The rest of the record loads unchanged: only the outcome is re-derived.
+      expect(restored.lastFaceOff?.playerTotal, label).toBe(legacy.playerTotal);
+      expect(restored.lastFaceOff?.adversaryTotal, label).toBe(legacy.adversaryTotal);
+      expect(restored.lastFaceOff?.playerVp, label).toBe(0);
+      expect(isFaceOffRecord(restored.lastFaceOff), label).toBe(true);
+      // Additive: the version is untouched, and a reload is idempotent.
+      expect(restored.version, label).toBe(RISING_STATE_VERSION);
+      expect(RISING_STATE_VERSION, label).toBe(5);
+      expect(
+        deserializeRisingState(serializeRisingState(restored)).lastFaceOff,
+        label,
+      ).toEqual(restored.lastFaceOff);
+    }
+  });
+
+  it('passes a current-shape record through the load path unchanged', () => {
+    // The outcome is not re-derived when the record already carries one: an
+    // explicit adversary win survives even though its stored totals are equal
+    // (the loader trusts the current shape and only normalises the legacy one).
+    const record = tieFaceOffRecord({ outcome: 'adversary', loserRemoved: 'player' });
+    const state = { ...emptyBoardState(), lastFaceOff: record };
+
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: RISING_STATE_VERSION,
+      data: JSON.stringify(state),
+    });
+
+    expect(restored.lastFaceOff).toEqual(record);
+    expect(restored.version).toBe(RISING_STATE_VERSION);
+  });
+});
+
+describe('TheRisingState — resolve-slot tie validation (RISE-0MVRMIB7Z008P1HB AC3/AC4)', () => {
+  it('accepts a non-zero tie: both cards leave, no shift, no VP, a tie face-off recorded', () => {
+    const state = withCards(
+      emptyBoardState({ phase: 'place', playerVp: 4, adversaryVp: 1 }),
+      [
+        ['player', 2, PLAYER_CARD],
+        ['adversary', 2, ADVERSARY_CARD],
+        ['player', 3, SLOT0_PLAYER_CARD],
+      ],
+    );
+
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: tieResolution(),
+    });
+
+    expect(resolved.result).toEqual({ legal: true });
+    expect(resolved.state.board[2]).toEqual({ player: [], adversary: [] });
+    // Nothing else on the board moved: a tie empties the resolving slot only.
+    expect(playerAtSlot(resolved.state.board, 3)?.spiritId).toBe(SLOT0_PLAYER_CARD);
+    expect(resolved.state.playerVp).toBe(4);
+    expect(resolved.state.adversaryVp).toBe(1);
+    expect(resolved.state.lastFaceOff).toEqual({
+      slotIndex: 2,
+      spiritId: PLAYER_CARD,
+      adversaryId: ADVERSARY_CARD,
+      spiritStrength: 3,
+      placementBonus: 0,
+      playerTotal: 3,
+      adversaryTotal: 3,
+      outcome: 'tie',
+      loserRemoved: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      direction: 'player-play',
+    });
+    expect(isFaceOffRecord(resolved.state.lastFaceOff)).toBe(true);
+  });
+
+  it('accepts a slot-0 tie: both cards leave, the timeline shifts, no both-card VP', () => {
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, SLOT0_ADVERSARY_CARD],
+      ['player', 2, SLOT0_PLAYER_CARD],
+    ]);
+
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'adversary-play',
+      resolution: tieResolution({
+        slotIndex: 0,
+        adversaryId: SLOT0_ADVERSARY_CARD,
+        removedCardIds: [PLAYER_CARD, SLOT0_ADVERSARY_CARD],
+        shifted: true,
+      }),
+    });
+
+    expect(resolved.result).toEqual({ legal: true });
+    expect(resolved.state.board[0]).toEqual({ player: [], adversary: [] });
+    expect(resolved.state.playerVp).toBe(0);
+    expect(resolved.state.adversaryVp).toBe(0);
+    expect(resolved.state.lastFaceOff).toMatchObject({
+      slotIndex: 0,
+      outcome: 'tie',
+      loserRemoved: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      direction: 'adversary-play',
+    });
+
+    // The slot-0 tie still shifts: the survivor moves one slot towards the
+    // present and no both-card VP is scored.
+    const shifted = transition(resolved.state, { type: 'shift-timeline' });
+    expect(shifted.result).toEqual({ legal: true });
+    expect(playerAtSlot(shifted.state.board, 1)?.spiritId).toBe(SLOT0_PLAYER_CARD);
+    expect(shifted.state.playerVp).toBe(0);
+    expect(shifted.state.adversaryVp).toBe(0);
+  });
+
+  it('rejects tie removal shapes the rules could not produce, naming the rule broken', () => {
+    const nonZero = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 2, PLAYER_CARD],
+      ['adversary', 2, ADVERSARY_CARD],
+      ['player', 3, SLOT0_PLAYER_CARD],
+    ]);
+    const slotZero = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, PLAYER_CARD],
+      ['adversary', 0, SLOT0_ADVERSARY_CARD],
+    ]);
+
+    // A clear win removing two cards (or a card from another slot) is already
+    // pinned by the 'too many removals' / 'removed card is not the loser'
+    // cases above; these are the tie-specific shapes.
+    const cases: ReadonlyArray<readonly [string, RisingState, SlotResolution, RegExp]> = [
+      [
+        'one removal on a tie',
+        nonZero,
+        tieResolution({ removedCardIds: [ADVERSARY_CARD] }),
+        /removes both cards in slot 2/,
+      ],
+      [
+        'a tie removing a card off the resolving slot',
+        nonZero,
+        tieResolution({ removedCardIds: [PLAYER_CARD, ADVERSARY_CARD, SLOT0_PLAYER_CARD] }),
+        /removes both cards in slot 2/,
+      ],
+      [
+        'a tie naming a winner',
+        nonZero,
+        tieResolution({ winner: 'player' }),
+        /records no winning side/,
+      ],
+      [
+        'a tie naming a losing card',
+        nonZero,
+        tieResolution({ loserCardId: ADVERSARY_CARD }),
+        /records no losing card/,
+      ],
+      [
+        'a tie awarding victory points',
+        nonZero,
+        tieResolution({ playerVp: 1 }),
+        /awards no victory points/,
+      ],
+      [
+        'a slot-0 tie claiming the both-card VP',
+        slotZero,
+        tieResolution({
+          slotIndex: 0,
+          adversaryId: SLOT0_ADVERSARY_CARD,
+          shifted: true,
+          bothCardVp: true,
+        }),
+        /scores no both-card victory points/,
+      ],
+      [
+        'a clear win removing a card off the resolving slot',
+        nonZero,
+        slotResolution({ removedCardIds: [ADVERSARY_CARD, SLOT0_PLAYER_CARD] }),
+        /exactly the losing card/,
+      ],
+    ];
+
+    for (const [label, state, resolution, reason] of cases) {
+      const result = transition(state, {
+        type: 'resolve-slot',
+        direction: 'player-play',
+        resolution,
+      });
+      expect(result.result.legal, label).toBe(false);
+      if (!result.result.legal) {
+        expect(result.result.reason, label).toMatch(reason);
+      }
+      expect(result.state, label).toBe(state);
+    }
+  });
+});
 
 describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDCV0061WH0)', () => {
   it('lays several hand cards into one slot in a single transition', () => {
