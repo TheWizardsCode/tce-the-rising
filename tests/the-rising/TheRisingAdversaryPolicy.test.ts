@@ -1317,8 +1317,16 @@ function expectPolicyParity(
   }
   expect(evaluation!.playerTotal).toBe(faceOff.playerTotal);
   expect(evaluation!.adversaryTotal).toBe(faceOff.adversaryTotal);
-  expect(evaluation!.winning).toBe(faceOff.winner === 'adversary');
-  expect(evaluation!.losing).toBe(faceOff.winner === 'player');
+  if (faceOff.tie) {
+    // The resolver reports a tie as **no winner** (RISE-0MVRMI7GR006QH44).
+    // The adversary policy still reads a tie as a player win until its own
+    // slice re-derives it (RISE-0MVRMIF0T008A72W); pin that known divergence
+    // instead of silently loosening the parity check.
+    expect(evaluation).toMatchObject({ winning: false, losing: true });
+  } else {
+    expect(evaluation!.winning).toBe(faceOff.winner === 'adversary');
+    expect(evaluation!.losing).toBe(faceOff.winner === 'player');
+  }
   return { evaluation: evaluation!, faceOff };
 }
 
@@ -1601,7 +1609,10 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     // identical before and after the retune — for a total of 5. The verdict
     // therefore flips with the cap and nothing else: pre-tune the adversary's
     // 6 beat the player's 5 and it won the slot; under the cap both sides
-    // total 5, the tie is a player win, and the policy reports the loss.
+    // total 5 — a tie. The resolver now reports a tie as no winner
+    // (RISE-0MVRMI7GR006QH44); the adversary policy's own tie-as-a-player-loss
+    // reading is re-derived by its slice (RISE-0MVRMIF0T008A72W), so this
+    // test pins the divergence until then.
     const state = policyState({
       board: boardWith([
         [1, { player: 'john-de-courcy', adversary: 'william-de-burgh' }],
@@ -1628,7 +1639,8 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
       winning: false,
       losing: true,
     });
-    expect(faceOff?.winner).toBe('player');
+    expect(faceOff?.outcome).toBe('tie');
+    expect(faceOff?.winner).toBeNull();
     expect(faceOff?.tie).toBe(true);
     // Support still never scores VP: a tie pays neither side.
     expect(faceOff?.adversaryVp).toBe(0);

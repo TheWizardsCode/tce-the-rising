@@ -116,11 +116,11 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
     expect(resolution.adversaryVpGained).toBe(0);
   });
 
-  it('treats a tie after the chronological bonus as a player win with no VP (parent AC4)', () => {
+  it('treats a tie after the chronological bonus as a mutual destruction with no VP (parent AC4)', () => {
     // Player champion 2 + chronological +1 + support +1 (two strength-1
     // neighbours) = 4 ties the bonusless adversary champion 4 with no
-    // neighbours: still a player win, still no VP for either side — a tie
-    // must never start scoring once modifiers (support) move the totals.
+    // neighbours: both champions leave and neither side scores — a tie must
+    // never start scoring once modifiers (support) move the totals.
     const resolution = resolveBoardFaceOffs(board([
       card('p-helper-left', 'player', 1, 1, 1100),
       card('p-champion', 'player', 2, 2, 1200),
@@ -129,16 +129,20 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
     ]));
     const faceOff = resolution.faceOffs[0];
     expect(faceOff.tie).toBe(true);
+    expect(faceOff.outcome).toBe('tie');
     expect(faceOff.playerTotal).toBe(faceOff.adversaryTotal);
     expect(faceOff.playerTotal).toBe(4);
-    expect(faceOff.winner).toBe('player');
-    expect(faceOff.loser).toBe('adversary');
+    expect(faceOff.winner).toBeNull();
+    expect(faceOff.loser).toBeNull();
+    expect(faceOff.loserCardId).toBeNull();
     expect(faceOff.playerVp).toBe(0);
     expect(faceOff.adversaryVp).toBe(0);
     expect(resolution.playerVpGained).toBe(0);
     expect(resolution.adversaryVpGained).toBe(0);
-    // The losing champion leaves; the tie does not remove anyone else.
-    expect(resolution.removedCardIds).toEqual(['a-champion']);
+    // Both tied champions leave; the tie removes no neighbouring card.
+    expect(faceOff.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    expect(resolution.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    expect(resolution.tiedSlots).toEqual([2]);
   });
 
   it('removes only the losing champion, never a neighbouring card (parent AC4)', () => {
@@ -506,7 +510,7 @@ describe('TheRisingRules — support invariants the retune may not touch (parent
     expect(withHelpers.adversaryVp).toBe(withoutHelpers.adversaryVp);
   });
 
-  it('keeps a tie after every bonus a player win with zero VP (parent AC2b)', () => {
+  it('keeps a tie after every bonus neutral with zero VP (parent AC2b)', () => {
     // Mirrored helper pairs on both sides give identical support and identical
     // chronology whatever the magnitude, so the slot-2 tie survives the
     // retune. (The flanks are contested too, but they only add ties.)
@@ -525,13 +529,18 @@ describe('TheRisingRules — support invariants the retune may not touch (parent
     expect(faceOff).toBeDefined();
     expect(faceOff!.playerSupport.bonus).toBe(faceOff!.adversarySupport.bonus);
     expect(faceOff!.tie).toBe(true);
+    expect(faceOff!.outcome).toBe('tie');
     expect(faceOff!.playerTotal).toBe(faceOff!.adversaryTotal);
-    expect(faceOff!.winner).toBe('player');
-    expect(faceOff!.loserCardId).toBe('a-champion');
+    expect(faceOff!.winner).toBeNull();
+    expect(faceOff!.loserCardId).toBeNull();
+    expect(faceOff!.removedCardIds).toEqual(['p-champion', 'a-champion']);
     expect(faceOff!.playerVp).toBe(0);
     expect(faceOff!.adversaryVp).toBe(0);
     expect(resolution.playerVpGained).toBe(0);
     expect(resolution.adversaryVpGained).toBe(0);
+    // Every slot of the fixture tied, so nobody is left on the board.
+    expect(resolution.tiedSlots).toEqual([1, 2, 3]);
+    expect(resolution.swept.cards).toEqual([]);
   });
 
   it('removes only the losing champion on both paths, never a helper (parent AC2c)', () => {

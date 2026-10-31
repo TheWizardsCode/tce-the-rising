@@ -1034,9 +1034,10 @@ export function evaluateSupportBonus(
  * A single resolved slot battle: totals, the winner and the VP delta.
  *
  * `winner` is the side whose **stack** survives the slot; `loserCardId` names
- * the losing stack's representative member (its latest-dying card). A **tie is
- * a player win** with **no VP delta** (there is no loser strength to score —
- * F6 AC2 records the same rule).
+ * the losing stack's representative member (its latest-dying card). On an
+ * **exact-strength tie** there is **no winner and no loser**: both stacks leave
+ * the slot (a mutual destruction), neither side scores, and the slot feeds no
+ * winning death year (RISE-0MVRMI7GR006QH44).
  *
  * **Stacks (RISE-0MVSRUDWZ001OST1).** Each side exposes its **stack
  * membership** ({@link playerMembers} / {@link adversaryMembers}) and its
@@ -1089,10 +1090,25 @@ export interface SlotFaceOff {
   readonly playerTotal: number;
   readonly adversaryTotal: number;
   readonly tie: boolean;
-  readonly winner: BoardSide;
-  readonly loser: BoardSide;
-  /** The losing **stack**'s representative member id. */
-  readonly loserCardId: string;
+  /** The three-state result: the winning side, or `'tie'` when both totals are equal. */
+  readonly outcome: 'player' | 'adversary' | 'tie';
+  /**
+   * The winning side, or `null` on a **tie** — a tied slot has no winner and
+   * removes both stacks (RISE-0MVRMI7GR006QH44).
+   */
+  readonly winner: BoardSide | null;
+  /**
+   * The losing side, or `null` on a **tie** — a tied slot has no loser (both
+   * sides' stacks leave).
+   */
+  readonly loser: BoardSide | null;
+  /** The losing **stack**'s representative member id, or `null` on a tie. */
+  readonly loserCardId: string | null;
+  /**
+   * Every card id **this slot** removed: the losing stack's members on a win,
+   * both stacks' members on a **tie** (one entry per member either way).
+   */
+  readonly removedCardIds: readonly string[];
   /** The winner's side gains the losing stack's **summed base strength** in VP (0 on a tie). */
   readonly playerVp: number;
   /** The losing stack's **summed base strength** in VP for the adversary (0 on a tie). */
@@ -1111,11 +1127,23 @@ export interface SlotFaceOff {
 export interface BoardFaceOffResolution {
   /** Every slot's battle, in slot order. */
   readonly faceOffs: readonly SlotFaceOff[];
-  /** The winner's side of each slot. */
-  readonly winners: readonly BoardSide[];
-  /** The death year of each slot's winning card, in slot order. */
+  /**
+   * The winning side of each **resolved** slot, positionally: every contesting
+   * slot pushes exactly one entry, so a **tied** slot holds `null` at its own
+   * index and never shifts a later winner off its position. A void slot
+   * resolves no battle and contributes no entry, exactly as before.
+   */
+  readonly winners: readonly (BoardSide | null)[];
+  /**
+   * The death year of each resolved slot's winning card, in slot order. A
+   * **tied** slot contributes nothing — a tie has no winning card (D1), so it
+   * neither advances the clock nor gives the sweep a basis.
+   */
   readonly winningDeathYears: readonly number[];
-  /** The ids of every card of the losing stacks (removed after the resolution). */
+  /**
+   * The ids of every card removed after the resolution: each losing stack's
+   * members on a win, and **both** tied stacks' members on a tie.
+   */
   readonly removedCardIds: readonly string[];
   /** The player's total VP delta from all slots. */
   readonly playerVpGained: number;
@@ -1132,6 +1160,13 @@ export interface BoardFaceOffResolution {
    * The slots still feed neither the winners nor the winning death years.
    */
   readonly voidedSlots: readonly number[];
+  /**
+   * The slots whose battle ended in an exact-strength **tie**: both stacks
+   * removed, no winner, no VP and no winning death year (symmetric with
+   * {@link BoardFaceOffResolution.voidedSlots} — neither feeds the winners nor
+   * the death years).
+   */
+  readonly tiedSlots: readonly number[];
   /** The board after removal of the losing **stacks** (whole). */
   readonly swept: LoopBoard;
 }
@@ -1146,11 +1181,14 @@ export interface BoardFaceOffResolution {
  * Per slot: total strength = the side's **summed base strength** +
  * {@link evaluateChronologicalBonus} (once per stack)
  * + {@link evaluateSupportBonus} (the supporting-actors bonus, parent AC1);
- * the **higher total wins**, a **tie is a player win**; the winner's side
- * **scores the losing stack's summed base strength** in VP (support never
- * scores VP, parent AC4), and the **entire losing stack is removed** from the
- * board (`swept`) while the winning stack is untouched. Produces an
- * inspectable per-slot record carrying each side's stack membership, summed
+ * the **higher total wins**; the winner's side **scores the losing stack's
+ * summed base strength** in VP (support never scores VP, parent AC4), and the
+ * **entire losing stack is removed** from the board (`swept`) while the
+ * winning stack is untouched. An **exact-strength tie** is a mutual
+ * destruction: **both** stacks are removed, neither side scores, the slot
+ * contributes no winning death year and is listed in
+ * {@link BoardFaceOffResolution.tiedSlots} (RISE-0MVRMI7GR006QH44). Produces
+ * an inspectable per-slot record carrying each side's stack membership, summed
  * base strength and {@link SupportBonus}.
  *
  * The immediate path ({@link resolveImmediateSlot}) reuses this function for
@@ -1169,11 +1207,12 @@ export interface BoardFaceOffResolution {
  */
 export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
   const faceOffs: SlotFaceOff[] = [];
-  const winners: BoardSide[] = [];
+  const winners: (BoardSide | null)[] = [];
   const winningDeathYears: number[] = [];
   const removedCardKeys = new Set<string>();
   const removedCardIds: string[] = [];
   const voidedSlots: number[] = [];
+  const tiedSlots: number[] = [];
   let playerVpGained = 0;
   let adversaryVpGained = 0;
 
@@ -1210,13 +1249,48 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     const playerTotal = playerBaseStrength + playerBonus + playerSupport.bonus;
     const adversaryTotal = adversaryBaseStrength + adversaryBonus + adversarySupport.bonus;
     const tie = playerTotal === adversaryTotal;
-    const playerWon = playerTotal >= adversaryTotal; // a tie is a player win
-    const winner: BoardSide = playerWon ? 'player' : 'adversary';
-    const loser: BoardSide = playerWon ? 'adversary' : 'player';
-    // The **whole** losing stack leaves; the winner's stack is untouched.
-    const losingMembers = playerWon ? adversaryMembers : playerMembers;
-    const playerVp = playerWon && !tie ? adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
-    const adversaryVp = !playerWon ? playerBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
+    // Three-way outcome (RISE-0MVRMI7GR006QH44): the higher total wins, and an
+    // exact tie has **no winner** — both cards leave and nobody scores.
+    const outcome: 'player' | 'adversary' | 'tie' = tie
+      ? 'tie'
+      : playerTotal > adversaryTotal
+        ? 'player'
+        : 'adversary';
+    const winner: BoardSide | null = outcome === 'tie' ? null : outcome;
+    const loser: BoardSide | null = outcome === 'tie' ? null : outcome === 'player' ? 'adversary' : 'player';
+    // The slot's own removals, in member order. A **tie** removes both stacks
+    // (the whole tied pair is a mutual destruction); a win removes the whole
+    // losing stack while the winner's stack is untouched.
+    const slotRemovedCardIds: string[] = [];
+    if (outcome === 'tie') {
+      tiedSlots.push(slot);
+      // Keyed by the member's **own** side and slot as well as id: a card id
+      // that names both a spirit and an adversary (a hand-built board) must
+      // never sweep the other side's copy elsewhere on the board.
+      for (const [side, members] of [
+        ['player', playerMembers],
+        ['adversary', adversaryMembers],
+      ] as const) {
+        for (const member of members) {
+          slotRemovedCardIds.push(member.cardId);
+          removedCardIds.push(member.cardId);
+          removedCardKeys.add(`${side}:${slot}:${member.cardId}:${member.stackIndex}`);
+        }
+      }
+    } else {
+      const losingMembers = outcome === 'player' ? adversaryMembers : playerMembers;
+      for (const member of losingMembers) {
+        slotRemovedCardIds.push(member.cardId);
+        removedCardIds.push(member.cardId);
+        // Keyed by side and slot as well as id: a card id that names both a
+        // spirit and an adversary (a hand-built board) must never sweep the
+        // other side's copy elsewhere on the board.
+        removedCardKeys.add(`${loser}:${slot}:${member.cardId}:${member.stackIndex}`);
+      }
+    }
+    const playerVp = outcome === 'player' ? adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
+    const adversaryVp =
+      outcome === 'adversary' ? playerBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
 
     faceOffs.push({
       slotIndex: slot,
@@ -1235,20 +1309,20 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
       playerTotal,
       adversaryTotal,
       tie,
+      outcome,
       winner,
       loser,
-      loserCardId: playerWon ? adversary.cardId : player.cardId,
+      loserCardId:
+        outcome === 'player' ? adversary.cardId : outcome === 'adversary' ? player.cardId : null,
+      removedCardIds: slotRemovedCardIds,
       playerVp,
       adversaryVp,
     });
+    // Positional: a tied slot pushes `null` at its own index.
     winners.push(winner);
-    winningDeathYears.push(playerWon ? player.deathYear : adversary.deathYear);
-    for (const member of losingMembers) {
-      removedCardIds.push(member.cardId);
-      // Keyed by side and slot as well as id: a card id that names both a
-      // spirit and an adversary (a hand-built board) must never sweep the
-      // other side's copy elsewhere on the board.
-      removedCardKeys.add(`${loser}:${slot}:${member.cardId}:${member.stackIndex}`);
+    // A tie has no winning card, so it contributes no death year (D1).
+    if (outcome !== 'tie') {
+      winningDeathYears.push(outcome === 'player' ? player.deathYear : adversary.deathYear);
     }
     playerVpGained += playerVp;
     adversaryVpGained += adversaryVp;
@@ -1262,6 +1336,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     playerVpGained,
     adversaryVpGained,
     voidedSlots,
+    tiedSlots,
     swept: {
       cards: board.cards.filter(
         (card) =>
@@ -1461,10 +1536,18 @@ function resolveImmediateSlot(
     return null;
   }
 
+  // The immediate path's own tie rule is this item's out-of-scope successor
+  // (RISE-0MVRMI9F0007HXBW); until that slice lands, a board-resolution tie is
+  // mapped to the pre-change rule here — a tie is a player win — so the
+  // immediate slate behaves exactly as before while the shared record already
+  // reports "no winner" (RISE-0MVRMI7GR006QH44).
+  const winner: BoardSide = faceOff.winner ?? 'player';
+  const loser: BoardSide = faceOff.loser ?? (winner === 'player' ? 'adversary' : 'player');
+
   const winnerMembers =
-    faceOff.winner === 'player' ? faceOff.playerMembers : faceOff.adversaryMembers;
+    winner === 'player' ? faceOff.playerMembers : faceOff.adversaryMembers;
   const loserMembers =
-    faceOff.winner === 'player' ? faceOff.adversaryMembers : faceOff.playerMembers;
+    winner === 'player' ? faceOff.adversaryMembers : faceOff.playerMembers;
 
   // Disposal policy: every member of the losing stack leaves to its owner's
   // discard pile; under `instantFaceOff` every member of the winning stack
@@ -1475,12 +1558,12 @@ function resolveImmediateSlot(
     ? [
         ...winnerMembers.map((member) => ({
           cardId: member.cardId,
-          side: faceOff.winner,
+          side: winner,
           destination: 'deck' as const,
         })),
         ...loserMembers.map((member) => ({
           cardId: member.cardId,
-          side: faceOff.loser,
+          side: loser,
           destination: 'discard' as const,
         })),
       ]
@@ -1499,13 +1582,13 @@ function resolveImmediateSlot(
   // strengths, not the bonus-inflated total) in addition to the losing stack's
   // summed base strength.
   const winnerBaseStrength =
-    faceOff.winner === 'player' ? faceOff.playerBaseStrength : faceOff.adversaryBaseStrength;
+    winner === 'player' ? faceOff.playerBaseStrength : faceOff.adversaryBaseStrength;
   const ownStrengthVp = shiftTimeline
     ? winnerBaseStrength * FACE_OFF_VP_PER_STRENGTH
     : 0;
-  const playerVp = faceOff.playerVp + (faceOff.winner === 'player' ? ownStrengthVp : 0);
+  const playerVp = faceOff.playerVp + (winner === 'player' ? ownStrengthVp : 0);
   const adversaryVp =
-    faceOff.adversaryVp + (faceOff.winner === 'adversary' ? ownStrengthVp : 0);
+    faceOff.adversaryVp + (winner === 'adversary' ? ownStrengthVp : 0);
 
   const survivors = board.cards.filter((card) => {
     // Side-scoped removal (RISE-0MVNABLJG000FLRQ): a `spiritId` only clears
@@ -1516,7 +1599,7 @@ function resolveImmediateSlot(
     // rejects a cross-deck id collision (RISE-0MVMX6BP8003JFMG).
     const stackIsRemoved = removeBoth
       ? true
-      : card.side === faceOff.loser;
+      : card.side === loser;
     if (!stackIsRemoved || card.slotIndex !== slotIndex) {
       return true;
     }
@@ -1546,9 +1629,9 @@ function resolveImmediateSlot(
       playerTotal: faceOff.playerTotal,
       adversaryTotal: faceOff.adversaryTotal,
       tie: faceOff.tie,
-      winner: faceOff.winner,
-      loser: faceOff.loser,
-      loserCardId: faceOff.loserCardId,
+      winner,
+      loser,
+      loserCardId: faceOff.loserCardId ?? faceOff.adversaryId,
       playerVp,
       adversaryVp,
       bothCardVp: shiftTimeline,

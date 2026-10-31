@@ -1258,16 +1258,21 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
   it('adds ceil(sum/2) support to both sides’ totals on the end-of-board path (AC1)', () => {
     // Adversary champion 3 with helpers 1 + 1 → 3 + ceil(2/2) = 4; player
     // champion 2 with one helper 3 → 2 + ceil(3/2) = 4 — the parent's worked
-    // example, a tie that is still a player win.
+    // example: an exact-strength tie, so both champions leave and neither side
+    // scores (RISE-0MVRMI7GR006QH44).
     const resolution = resolveBoardFaceOffs(workedExampleBoard());
     const faceOff = resolution.faceOffs.find((candidate) => candidate.slotIndex === 2)!;
     expect(faceOff.slotIndex).toBe(2);
     expect(faceOff.playerTotal).toBe(4);
     expect(faceOff.adversaryTotal).toBe(4);
     expect(faceOff.tie).toBe(true);
-    expect(faceOff.winner).toBe('player');
-    expect(faceOff.loser).toBe('adversary');
+    expect(faceOff.outcome).toBe('tie');
+    expect(faceOff.winner).toBeNull();
+    expect(faceOff.loser).toBeNull();
+    expect(faceOff.loserCardId).toBeNull();
+    expect(faceOff.removedCardIds).toEqual(['p2', 'a2']);
     expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
     // The record exposes every helper's id, slot and base strength (AC5).
     expect(faceOff.playerSupport).toEqual({
       helpers: [{ cardId: 'p1', slotIndex: 1, strength: 3 }],
@@ -1472,7 +1477,7 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
     });
   });
 
-  it('a tie is a player win with no VP delta in that slot', () => {
+  it('a tie destroys both champions and scores no VP in that slot', () => {
     const tiedResolution = resolveBoardFaceOffs(board([
       boardCard('p0', 'player', 0, 2, 1100),
       boardCard('a0', 'adversary', 0, 2, 1200),
@@ -1481,11 +1486,24 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
     ]));
     const slot0 = tiedResolution.faceOffs[0];
     expect(slot0.tie).toBe(true);
-    expect(slot0.winner).toBe('player');
-    expect(slot0.loser).toBe('adversary');
+    expect(slot0.outcome).toBe('tie');
+    expect(slot0.winner).toBeNull();
+    expect(slot0.loser).toBeNull();
+    expect(slot0.loserCardId).toBeNull();
     expect(slot0.playerVp).toBe(0);
     expect(slot0.adversaryVp).toBe(0);
-    expect(tiedResolution.removedCardIds).toContain('a0');
+    // The slot's own record lists both tied cards, and both leave the board.
+    expect(slot0.removedCardIds).toEqual(['p0', 'a0']);
+    expect(tiedResolution.removedCardIds).toEqual(expect.arrayContaining(['p0', 'a0']));
+    // The board-wide tie list mirrors the per-slot records, and slot 0 is one.
+    expect(tiedResolution.tiedSlots).toEqual(
+      tiedResolution.faceOffs
+        .filter((faceOff) => faceOff.tie)
+        .map((faceOff) => faceOff.slotIndex),
+    );
+    expect(tiedResolution.tiedSlots).toContain(0);
+    expect(tiedResolution.swept.cards.map((card) => card.cardId)).not.toContain('p0');
+    expect(tiedResolution.swept.cards.map((card) => card.cardId)).not.toContain('a0');
   });
 
   it('the chronological +1 bonus contributes to face-off totals', () => {
@@ -2193,7 +2211,8 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
     // decides: Ruaidrí (3) is backed by Diarmait (+1 = 4) while Strongbow (2)
     // is backed by Henry II and Raymond Fitzgerald (summed helper strength 6 →
     // `min(2, ceil(6 / 2)) = +2`, 4). The pre-tune +3 gave the adversary the
-    // slot 5–4; the cap turns it into a tie, which is a player win with no VP.
+    // slot 5–4; the cap turns it into a tie: both champions leave and neither
+    // side scores (RISE-0MVRMI7GR006QH44).
     expect(contemporary?.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
     expect(contemporary?.adversarySupport.helperIds).toEqual(['henry-ii', 'raymond-fitzgerald']);
     expect(contemporary?.adversarySupport.totalStrength).toBe(6);
@@ -2201,7 +2220,8 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
     expect(contemporary?.playerTotal).toBe(4);
     expect(contemporary?.adversaryTotal).toBe(4);
     expect(contemporary?.tie).toBe(true);
-    expect(contemporary?.winner).toBe('player');
+    expect(contemporary?.outcome).toBe('tie');
+    expect(contemporary?.winner).toBeNull();
     expect(contemporary?.playerVp).toBe(0);
     expect(contemporary?.adversaryVp).toBe(0);
   });
@@ -3014,20 +3034,23 @@ describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', (
     expect(battle.winner).toBe('player');
     // The winner scores the **losing stack's summed base strength**.
     expect(battle.playerVp).toBe(3);
-    // The neighbouring slots tie on the same shape, and a tie is a player win
-    // that scores nothing — so the example's 3 VP is the whole award.
+    // The neighbouring slots tie on the same shape: both champions leave and
+    // neither scores, so the example's 3 VP is the whole award.
     for (const slotIndex of [0, 2]) {
       const tied = resolution.faceOffs.find((candidate) => candidate.slotIndex === slotIndex)!;
       expect(tied.tie).toBe(true);
-      expect(tied.winner).toBe('player');
+      expect(tied.outcome).toBe('tie');
+      expect(tied.winner).toBeNull();
       expect(tied.playerVp).toBe(0);
       expect(tied.adversaryVp).toBe(0);
     }
     expect(resolution.playerVpGained).toBe(3);
     expect(resolution.adversaryVpGained).toBe(0);
-    // The winning stack contributes its **representative** year — 1470, the
-    // latest member death year of the 1452/1470 pair — to the death-date clock.
-    expect(resolution.winningDeathYears).toEqual([1433, 1470, 1500]);
+    // Only the winning slot contributes a death year — 1470, the winning
+    // stack's representative (the latest member death year of the 1452/1470
+    // pair). A tie has no winning card, so the tied slots add nothing (D1).
+    expect(resolution.winningDeathYears).toEqual([1470]);
+    expect(resolution.tiedSlots).toEqual([0, 2]);
   });
 
   it('the losing stack leaves whole — every member card, and nothing else', () => {
@@ -3591,7 +3614,7 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
   });
 });
 
-// ── Tie rule: red end-of-board matrix (RISE-0MVRMI5XD002EDKX) ──
+// ── Tie rule: end-of-board matrix (RISE-0MVRMI5XD002EDKX) ──
 //
 // The test-first slice of the face-off tie-rule epic (RISE-0MVPAGZP0003EKZU).
 // For the **end-of-board** path only, it states what a contested slot whose
@@ -3599,15 +3622,13 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
 // neither is swept, neither side scores, the slot feeds no winning death year,
 // and the record names the result `'tie'` with no winner and no loser.
 //
-// The expectations are authored **red** with Vitest's `it.fails` (the repo's
-// test-first convention, RISE-0MV5QQZDD00112QN): today's resolver keeps the
-// player's card and calls the tie a player win, so each pin fails for exactly
-// that reason. The green fixture-sanity test below proves the boards are well
-// formed — shipped cards, no voided slot, exactly one tied slot, equal totals —
-// so a red pin cannot be a fixture or compile error (a compile error fails
-// `tsc` and the build, not an assertion). The rules slice
-// (RISE-0MVRMI7GR006QH44) flips each `it.fails` to a plain `it` when the
-// behaviour lands; none of these pins may be loosened or deleted instead.
+// The pins were authored **red** with Vitest's `it.fails` (the repo's test-first
+// convention, RISE-0MV5QQZDD00112QN) and flipped to plain `it` by the rules
+// slice (RISE-0MVRMI7GR006QH44) when the behaviour landed. The green
+// fixture-sanity test below proves the boards are well formed — shipped cards,
+// no voided slot, exactly one tied slot, equal totals — so a green pin cannot
+// be a fixture or compile error. None of these pins may be loosened or deleted;
+// they are the tie contract of the resolver.
 //
 // Scope note: this matrix is deliberately end-of-board only. The immediate
 // (`progressiveFaceOff`) path, the persisted record and the reducer have their
@@ -3664,7 +3685,7 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
     expect(immediate.cascadeTerminated).toBe(true);
   });
 
-  it.fails(
+  it(
     'destroys both slot-0 cards and scores nothing when the player matches a stronger adversary',
     () => {
       const resolution = resolveBoardFaceOffs(tiedSlotBoard('stronger-adversary'));
@@ -3703,7 +3724,7 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
     },
   );
 
-  it.fails(
+  it(
     'destroys both slot-0 cards and scores nothing when the adversary matches a stronger player',
     () => {
       const resolution = resolveBoardFaceOffs(tiedSlotBoard('stronger-player'));
@@ -3733,4 +3754,47 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       expect(tied.tiedSlots).toContain(0);
     },
   );
+
+  it('keeps winners positional: null exactly at each tied slot index (AC3)', () => {
+    // AC3: index *n* names slot *n* — a tie occupies its own index as `null`
+    // and never shifts a later winner off its position.
+    for (const direction of tieDirections) {
+      const resolution = resolveBoardFaceOffs(tiedSlotBoard(direction));
+      expect(resolution.winners, direction).toHaveLength(BOARD_SLOT_COUNT);
+      expect(resolution.winners[0], direction).toBeNull();
+      resolution.faceOffs.forEach((faceOff) => {
+        expect(resolution.winners[faceOff.slotIndex], `${direction} slot ${faceOff.slotIndex}`).toBe(
+          faceOff.winner,
+        );
+      });
+      // Slot 0 is the only tie, so every other index keeps a winning side.
+      expect(resolution.winners.slice(1), direction).not.toContain(null);
+    }
+
+    // A partial board keeps the same rule: two ties (slots 0 and 2) around a
+    // clean win at slot 1, so `winners` is `[null, <winner>, null]`.
+    const progressive = resolveBoardFaceOffs(tiedProgressiveBoard());
+    expect(progressive.tiedSlots).toEqual([0, 2]);
+    expect(progressive.winners).toHaveLength(3);
+    expect(progressive.winners[0]).toBeNull();
+    expect(progressive.winners[2]).toBeNull();
+    expect(progressive.winners[1]).not.toBeNull();
+  });
+
+  it('adds only the non-tied slots\u2019 VP to the board totals (AC1)', () => {
+    // The tied slot contributes nothing, so the board-wide gains equal the sum
+    // of the winning slots' VP — no VP is invented for the tie.
+    for (const direction of tieDirections) {
+      const resolution = resolveBoardFaceOffs(tiedSlotBoard(direction));
+      const winningSlots = resolution.faceOffs.filter((faceOff) => !faceOff.tie);
+      expect(resolution.playerVpGained, direction).toBe(
+        winningSlots.reduce((sum, faceOff) => sum + faceOff.playerVp, 0),
+      );
+      expect(resolution.adversaryVpGained, direction).toBe(
+        winningSlots.reduce((sum, faceOff) => sum + faceOff.adversaryVp, 0),
+      );
+      expect(resolution.tiedSlots, direction).toEqual([0]);
+      expect(resolution.voidedSlots, direction).toEqual([]);
+    }
+  });
 });

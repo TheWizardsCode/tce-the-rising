@@ -1432,9 +1432,14 @@ export class TheRisingTurnController {
       playerTotal: step.playerTotal,
       adversaryTotal: step.adversaryTotal,
       tie: step.tie,
+      // The immediate path has no separate tie outcome yet (RISE-0MVRMI9F0007HXBW):
+      // a tied step is still recorded as a player win, so the presentation
+      // record's three-state outcome is derived from that same rule.
+      outcome: step.tie ? 'tie' : step.winner,
       winner: step.winner,
       loser: step.loser,
       loserCardId: step.loserCardId,
+      removedCardIds: step.removedCardIds,
       playerVp: step.playerVp,
       adversaryVp: step.adversaryVp,
     };

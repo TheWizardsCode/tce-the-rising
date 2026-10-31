@@ -530,9 +530,10 @@ describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ
 
   it('exposes both sides’ support on the resolved SlotFaceOff record', () => {
     // A single contested slot realising both worked examples: player 2 + one
-    // strength-3 helper → 4; adversary 3 + one strength-1 helper → 4; a tie is
-    // a player win with no VP. No chronological bonus (death years decrease
-    // across the player's run), so the totals come from support alone.
+    // strength-3 helper → 4; adversary 3 + one strength-1 helper → 4; the exact
+    // tie destroys both champions and scores nothing (RISE-0MVRMI7GR006QH44).
+    // No chronological bonus (death years decrease across the player's run), so
+    // the totals come from support alone.
     const board: LoopBoard = {
       cards: [
         // Death years decrease across each side's run, so no chronological
@@ -553,8 +554,11 @@ describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ
     expect(faceOff.adversarySupport.bonus).toBe(1);
     expect(faceOff.adversaryTotal).toBe(4);
     expect(faceOff.tie).toBe(true);
-    expect(faceOff.winner).toBe('player');
+    expect(faceOff.outcome).toBe('tie');
+    expect(faceOff.winner).toBeNull();
     expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(faceOff.removedCardIds).toEqual(['p-champion', 'a-champion']);
   });
 });
 
