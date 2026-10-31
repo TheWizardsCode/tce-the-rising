@@ -57,7 +57,7 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
-import { buildStackedBoard } from './risingMatchHarness';
+import { buildStackedBoard, readTieSlotRecord, tiedProgressiveBoard, tiedSlotBoard, type TieDirection } from './risingMatchHarness';
 import { TWO_CARD_STACK } from './stackFixtures';
 
 // ── Fixtures ────────────────────────────────────────────────
@@ -3589,4 +3589,148 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
     expect(result.legal).toBe(false);
     expect(state).toEqual(before);
   });
+});
+
+// ── Tie rule: red end-of-board matrix (RISE-0MVRMI5XD002EDKX) ──
+//
+// The test-first slice of the face-off tie-rule epic (RISE-0MVPAGZP0003EKZU).
+// For the **end-of-board** path only, it states what a contested slot whose
+// totals are exactly equal must become: both tied cards leave the board,
+// neither is swept, neither side scores, the slot feeds no winning death year,
+// and the record names the result `'tie'` with no winner and no loser.
+//
+// The expectations are authored **red** with Vitest's `it.fails` (the repo's
+// test-first convention, RISE-0MV5QQZDD00112QN): today's resolver keeps the
+// player's card and calls the tie a player win, so each pin fails for exactly
+// that reason. The green fixture-sanity test below proves the boards are well
+// formed — shipped cards, no voided slot, exactly one tied slot, equal totals —
+// so a red pin cannot be a fixture or compile error (a compile error fails
+// `tsc` and the build, not an assertion). The rules slice
+// (RISE-0MVRMI7GR006QH44) flips each `it.fails` to a plain `it` when the
+// behaviour lands; none of these pins may be loosened or deleted instead.
+//
+// Scope note: this matrix is deliberately end-of-board only. The immediate
+// (`progressiveFaceOff`) path, the persisted record and the reducer have their
+// own slices; `tiedProgressiveBoard()` is ready for them.
+describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002EDKX)', () => {
+  const tieDirections: readonly TieDirection[] = ['stronger-adversary', 'stronger-player'];
+
+  it('builds both tie directions from shipped cards without voiding a slot', () => {
+    // Green fixture contract: whatever the tie rule becomes, these boards must
+    // stay resolvable, deterministic and unambiguous — one tied slot, equal
+    // totals, and the named side holding the higher base strength.
+    for (const direction of tieDirections) {
+      const fixture = tiedSlotBoard(direction);
+      expect(fixture.cards, direction).toHaveLength(BOARD_SLOT_COUNT * 2);
+      expect(tiedSlotBoard(direction), `${direction} is deterministic`).toEqual(fixture);
+
+      const resolution = resolveBoardFaceOffs(fixture);
+      // Every contested pair is contemporary, so nothing is voided…
+      expect(resolution.voidedSlots, direction).toEqual([]);
+      // …every slot resolves…
+      expect(resolution.faceOffs, direction).toHaveLength(BOARD_SLOT_COUNT);
+      // …and slot 0 is the board's only tie, so the matrix below is
+      // attributable to that slot alone.
+      expect(
+        resolution.faceOffs.filter((faceOff) => faceOff.tie).map((faceOff) => faceOff.slotIndex),
+        direction,
+      ).toEqual([0]);
+
+      const tied = resolution.faceOffs[0];
+      expect(tied.playerTotal, direction).toBe(tied.adversaryTotal);
+      if (direction === 'stronger-adversary') {
+        expect(tied.playerStrength, direction).toBeLessThan(tied.adversaryStrength);
+      } else {
+        expect(tied.playerStrength, direction).toBeGreaterThan(tied.adversaryStrength);
+      }
+    }
+  });
+
+  it('builds a progressive board with a slot-0 tie and a non-zero tie that can cascade', () => {
+    // Green fixture contract for the immediate path's slice: both tied slots
+    // exist, both are contemporary, and the slot-0 tie's shift re-contests
+    // slot 0 so the cascade actually runs (the fixture must not dead-end).
+    const fixture = tiedProgressiveBoard();
+    const resolution = resolveBoardFaceOffs(fixture);
+    expect(resolution.voidedSlots).toEqual([]);
+    expect(resolution.faceOffs.filter((faceOff) => faceOff.tie).map((faceOff) => faceOff.slotIndex)).toEqual([
+      0, 2,
+    ]);
+
+    const immediate = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+    expect(immediate.steps[0].slotIndex).toBe(0);
+    expect(immediate.steps[0].tie).toBe(true);
+    expect(immediate.cascadeSteps).toBeGreaterThanOrEqual(2);
+    expect(immediate.cascadeTerminated).toBe(true);
+  });
+
+  it.fails(
+    'destroys both slot-0 cards and scores nothing when the player matches a stronger adversary',
+    () => {
+      const resolution = resolveBoardFaceOffs(tiedSlotBoard('stronger-adversary'));
+      const tied = readTieSlotRecord(resolution, 0);
+
+      // The tied pair, read from the fixture itself (not a rule re-derivation):
+      // diarmait-mac-murchada (2, d. 1171) has drawn level with henry-ii
+      // (3, d. 1189) through its chronological and support bonuses.
+      expect([tied.playerId, tied.adversaryId]).toEqual(['diarmait-mac-murchada', 'henry-ii']);
+
+      // Both tied cards are removed; neither survives into `swept`. This is the
+      // first assertion to fail today — the player's card is retained — which
+      // is the stated red reason.
+      expect(tied.removedCardIds).toEqual(
+        expect.arrayContaining([tied.playerId, tied.adversaryId]),
+      );
+      expect(tied.sweptCardIds).not.toContain(tied.playerId);
+      expect(tied.sweptCardIds).not.toContain(tied.adversaryId);
+
+      // A tie scores nothing for either side.
+      expect(tied.playerVp).toBe(0);
+      expect(tied.adversaryVp).toBe(0);
+
+      // No winning death year for the slot: neither tied card's death year may
+      // reach the clock. Both years are unique to the tied pair on this board.
+      expect(tied.winningDeathYears).toHaveLength(BOARD_SLOT_COUNT - 1);
+      expect(tied.winningDeathYears).not.toContain(1171); // diarmait-mac-murchada
+      expect(tied.winningDeathYears).not.toContain(1189); // henry-ii
+
+      // The record names the result rather than awarding it to the player.
+      expect(tied.tie).toBe(true);
+      expect(tied.outcome).toBe('tie');
+      expect(tied.winner).toBeNull();
+      expect(tied.loser).toBeNull();
+      expect(tied.tiedSlots).toContain(0);
+    },
+  );
+
+  it.fails(
+    'destroys both slot-0 cards and scores nothing when the adversary matches a stronger player',
+    () => {
+      const resolution = resolveBoardFaceOffs(tiedSlotBoard('stronger-player'));
+      const tied = readTieSlotRecord(resolution, 0);
+
+      // The mirror: ruaidri-ua-conchobair (3, d. 1198) meets strongbow
+      // (2, d. 1176), whose own chronological and support bonuses draw it level.
+      expect([tied.playerId, tied.adversaryId]).toEqual(['ruaidri-ua-conchobair', 'strongbow']);
+
+      expect(tied.removedCardIds).toEqual(
+        expect.arrayContaining([tied.playerId, tied.adversaryId]),
+      );
+      expect(tied.sweptCardIds).not.toContain(tied.playerId);
+      expect(tied.sweptCardIds).not.toContain(tied.adversaryId);
+
+      expect(tied.playerVp).toBe(0);
+      expect(tied.adversaryVp).toBe(0);
+
+      expect(tied.winningDeathYears).toHaveLength(BOARD_SLOT_COUNT - 1);
+      expect(tied.winningDeathYears).not.toContain(1198); // ruaidri-ua-conchobair
+      expect(tied.winningDeathYears).not.toContain(1176); // strongbow
+
+      expect(tied.tie).toBe(true);
+      expect(tied.outcome).toBe('tie');
+      expect(tied.winner).toBeNull();
+      expect(tied.loser).toBeNull();
+      expect(tied.tiedSlots).toContain(0);
+    },
+  );
 });

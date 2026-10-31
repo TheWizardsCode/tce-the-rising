@@ -63,13 +63,16 @@ import {
   canPlaceInOrder,
   evaluatePlacementGate,
   evaluateProgressiveEndCondition,
+  figureToBoardCard,
   foldImmediateResolution,
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardCard,
+  type BoardFaceOffResolution,
   type BoardSide,
   type CardDisposal,
+  type ImmediateFaceOffResolution,
   type LoopBoard,
   type ImmediateFaceOffStep,
   type SlotFaceOff,
@@ -86,7 +89,7 @@ import {
   type ConfirmedMatchOutcome,
 } from '../../src/TheRisingRules';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
-import type { Seed } from '../../src/TheRisingContent';
+import type { Adversary, Seed, Spirit } from '../../src/TheRisingContent';
 import type { StackFixture } from './stackFixtures';
 
 // ── Stacked-board builder (RISE-0MVSRU8FA008O1W4) ───────────
@@ -145,6 +148,300 @@ export function buildStackedBoard(stacks: readonly StackFixture[]): LoopBoard {
     });
   }
   return { cards };
+}
+
+// ── Tie-rule fixtures (RISE-0MVRMI5XD002EDKX) ───────────────
+//
+// The face-off tie rule is being re-derived: a contested slot whose totals are
+// exactly equal becomes a **mutual destruction** — both cards leave the board,
+// neither side scores, no winning death year feeds the clock — instead of
+// today's "tie is a player win". This slice is the mandated test-first item:
+// it delivers the shared fixtures and the red matrix (see
+// `TheRisingRules.test.ts`), not the behaviour, so every later slice turns an
+// already-red, already-specific assertion green.
+//
+// Every fixture below is built from **shipped** roster and adversary cards, so
+// the strengths, adult windows and the chronological/support bonuses are real
+// values rather than synthetic ones the coexistence gate would void. The
+// boards are hand-built (the placement gates are not replayed), but every
+// contested slot is a genuine contemporary pair — `resolveBoardFaceOffs`
+// reports **no** voided slot — and the fixture is deterministic across runs.
+
+/**
+ * Which side brings the higher **base** strength into the tied slot.
+ *
+ * - `'stronger-adversary'` — the player's total matches a stronger adversary
+ *   (the underdog draws the duel level through bonuses).
+ * - `'stronger-player'` — the mirror: the adversary's total matches a stronger
+ *   player.
+ */
+export type TieDirection = 'stronger-adversary' | 'stronger-player';
+
+/** The shipped cards of a tie fixture, slot 0 first (player and adversary ids). */
+interface TieBoardLayout {
+  readonly player: readonly string[];
+  readonly adversary: readonly string[];
+}
+
+/**
+ * The two full-board tie layouts.
+ *
+ * Both share slots 2–4 (a player-favoured contest apiece) and differ only in
+ * the tied slot 0 and its neighbour slot 1, so a test can compare the two tie
+ * directions without also changing the rest of the board.
+ *
+ * Slot 0 is a genuine tie in both boards; **no other slot** ties, so a test
+ * that resolves the board sees exactly one tied slot and can attribute every
+ * removal, VP and death year without ambiguity. The tied cards' death years
+ * (1171/1189 and 1198/1176) appear on no other card of their board, so "the
+ * tied slot fed no winning death year" is assertable directly; under today's
+ * rule the player's card (`diarmait-mac-murchada`, d. 1171) is retained and
+ * its death year **is** pushed into `winningDeathYears` — the red pin.
+ */
+const TIED_SLOT_LAYOUTS: Readonly<Record<TieDirection, TieBoardLayout>> = {
+  // diarmait-mac-murchada (2, d. 1171) vs henry-ii (3, d. 1189): the player
+  // draws level 4–4 through the +1 chronological bonus and a strength-2 helper
+  // (aoife-mac-murrough), while henry's helper (strongbow) is a different
+  // generation and gives none.
+  'stronger-adversary': {
+    player: [
+      'diarmait-mac-murchada',
+      'aoife-mac-murrough',
+      'grace-omalley',
+      'hugh-oneill',
+      'geoffrey-keating',
+    ],
+    adversary: [
+      'henry-ii',
+      'strongbow',
+      'james-ussher',
+      'sir-james-ware',
+      'robert-devereux-essex',
+    ],
+  },
+  // ruaidri-ua-conchobair (3, d. 1198) vs strongbow (2, d. 1176): the mirror —
+  // the adversary draws level 4–4 through its own +1 chronological bonus, the
+  // player takes no chronological bonus, and both sides read a +1 helper.
+  'stronger-player': {
+    player: [
+      'ruaidri-ua-conchobair',
+      'aoife-mac-murrough',
+      'grace-omalley',
+      'hugh-oneill',
+      'geoffrey-keating',
+    ],
+    adversary: [
+      'strongbow',
+      'william-marshal',
+      'james-ussher',
+      'sir-james-ware',
+      'robert-devereux-essex',
+    ],
+  },
+};
+
+/** Resolve a shipped spirit id, failing loudly on an unknown fixture card. */
+function shippedSpiritForTie(spiritId: string): Spirit {
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+  if (!spirit) {
+    throw new Error(`Tie fixture names an unknown shipped spirit: "${spiritId}".`);
+  }
+  return spirit;
+}
+
+/** Resolve a shipped adversary id, failing loudly on an unknown fixture card. */
+function shippedAdversaryForTie(adversaryId: string): Adversary {
+  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+  if (!adversary) {
+    throw new Error(`Tie fixture names an unknown shipped adversary: "${adversaryId}".`);
+  }
+  return adversary;
+}
+
+/** Stand one tie layout up as a {@link LoopBoard} from its shipped cards. */
+function tieBoardFromLayout(layout: TieBoardLayout): LoopBoard {
+  const cards: BoardCard[] = [];
+  layout.player.forEach((spiritId, slotIndex) => {
+    cards.push(figureToBoardCard(shippedSpiritForTie(spiritId), 'player', slotIndex));
+  });
+  layout.adversary.forEach((adversaryId, slotIndex) => {
+    cards.push(figureToBoardCard(shippedAdversaryForTie(adversaryId), 'adversary', slotIndex));
+  });
+  return { cards };
+}
+
+/**
+ * A **full** five-slot board whose slot 0 is an exact-strength tie, built from
+ * shipped cards (RISE-0MVRMI5XD002EDKX AC1).
+ *
+ * Slot 0 is the only tied slot and no slot is void (every contested pair is a
+ * contemporary pair), so the end-of-board resolver can be read slot by slot.
+ * The two directions exercise both sides of the tie: the stronger side's base
+ * strength is offset by the other side's chronological/support bonuses until
+ * the **totals** are equal.
+ *
+ * Deterministic: the same direction always yields the same board, card for
+ * card; the returned cards are fresh objects, so a caller may mutate them.
+ *
+ * @param direction Which side brings the higher base strength into the tie.
+ * @returns A ten-card {@link LoopBoard} with slot 0 tied.
+ */
+export function tiedSlotBoard(direction: TieDirection): LoopBoard {
+  return tieBoardFromLayout(TIED_SLOT_LAYOUTS[direction]);
+}
+
+/**
+ * The `progressiveFaceOff` tie fixture: a three-slot board with **both** a
+ * slot-0 tie and a non-zero (slot 2) tie, built from shipped cards
+ * (RISE-0MVRMI5XD002EDKX AC1).
+ *
+ * - slot 0 — aoife-mac-murrough (1) vs strongbow (2), totals 3–3, the player
+ *   underdog drawing level;
+ * - slot 1 — cathal-crobhdearg (2) vs william-de-burgh (3), a clean (non-tied)
+ *   contest, so a slot-0 resolution's shift leaves a **newly contested slot 0**
+ *   and the cascade runs;
+ * - slot 2 — ruaidri-ua-conchobair (3) vs william-marshal (2), totals 4–4, the
+ *   mirror direction at a non-zero slot.
+ *
+ * Both tied pairs are contemporary and the board has no voided slot. Slots 3–4
+ * are deliberately empty: slot 2 then has no right-hand neighbour, so its
+ * totals are fixed by slot 1 alone and the fixture stays readable.
+ *
+ * @returns A six-card {@link LoopBoard} with ties at slots 0 and 2.
+ */
+export function tiedProgressiveBoard(): LoopBoard {
+  return tieBoardFromLayout({
+    player: ['aoife-mac-murrough', 'cathal-crobhdearg', 'ruaidri-ua-conchobair'],
+    adversary: ['strongbow', 'william-de-burgh', 'william-marshal'],
+  });
+}
+
+/**
+ * One slot's battle read uniformly from either resolution path, with the
+ * record-shape transition kept in one place (RISE-0MVRMI5XD002EDKX AC1).
+ *
+ * The tie rule changes the public records: `winner`/`loser` become nullable and
+ * an explicit `outcome: 'player' | 'adversary' | 'tie'` names the result,
+ * per-slot `removedCardIds` carry the battle's own removals and the board
+ * resolution gains `tiedSlots`. A test that reads those fields directly would
+ * have to be rewritten twice (once per shape) and would duplicate the read in
+ * every suite. {@link readTieSlotRecord} reads them once:
+ *
+ * - `outcome` is **`undefined`** while the record still carries the old shape,
+ *   so a tie pin written against it stays honestly red instead of being
+ *   papered over with a derived guess;
+ * - `removedCardIds` prefers the battle's own list and falls back to the
+ *   board-wide list of the current shape (a caller reading the end-of-board
+ *   path before the per-slot field lands);
+ * - `tiedSlots`, `winningDeathYears` and `sweptCardIds` are the board-wide
+ *   read-outs (`tiedSlots` is empty while the resolver does not report it).
+ *
+ * Nothing here re-implements a rule: every value is copied from the resolver's
+ * record or, for the fallbacks, from another field of the same record.
+ */
+export interface TieSlotView {
+  /** The slot that resolved. */
+  readonly slotIndex: number;
+  /** The explicit three-state outcome, or `undefined` on a pre-tie-rule record. */
+  readonly outcome: 'player' | 'adversary' | 'tie' | undefined;
+  /** Whether the two totals were exactly equal. */
+  readonly tie: boolean;
+  /** The winning side, `null` on a tie (nullish on a pre-tie-rule record only). */
+  readonly winner: BoardSide | null;
+  /** The losing side, `null` on a tie. */
+  readonly loser: BoardSide | null;
+  /** The player champion's card id. */
+  readonly playerId: string;
+  /** The adversary champion's card id. */
+  readonly adversaryId: string;
+  /** Victory points this battle awarded the player. */
+  readonly playerVp: number;
+  /** Victory points this battle awarded the adversary. */
+  readonly adversaryVp: number;
+  /** Every card this battle removed (both tied cards on a tie). */
+  readonly removedCardIds: readonly string[];
+  /** The board's tied slots (empty while the resolver does not report them). */
+  readonly tiedSlots: readonly number[];
+  /** The board's winning death years, in resolved-slot order. */
+  readonly winningDeathYears: readonly number[];
+  /** The card ids the board left on it after the removals (`swept`). */
+  readonly sweptCardIds: readonly string[];
+  /** The player's whole-resolution VP delta. */
+  readonly playerVpGained: number;
+  /** The adversary's whole-resolution VP delta. */
+  readonly adversaryVpGained: number;
+}
+
+/** The structural subset {@link readTieSlotRecord} reads from a per-slot record. */
+interface SlotRecordLike {
+  readonly slotIndex: number;
+  readonly playerId: string;
+  readonly adversaryId: string;
+  readonly tie?: boolean;
+  readonly outcome?: 'player' | 'adversary' | 'tie';
+  readonly winner?: BoardSide | null;
+  readonly loser?: BoardSide | null;
+  readonly playerVp: number;
+  readonly adversaryVp: number;
+  readonly removedCardIds?: readonly string[];
+}
+
+/** The structural subset {@link readTieSlotRecord} reads from the resolution. */
+interface ResolutionLike {
+  readonly playerVpGained: number;
+  readonly adversaryVpGained: number;
+  readonly tiedSlots?: readonly number[];
+  readonly winningDeathYears?: readonly number[];
+  readonly removedCardIds?: readonly string[];
+  readonly swept?: { readonly cards: readonly { readonly cardId: string }[] };
+}
+
+/**
+ * Read one slot's battle from a board (or immediate) resolution.
+ *
+ * @param resolution The resolver's whole-resolution record.
+ * @param slotIndex The slot to read.
+ * @returns The slot's {@link TieSlotView}.
+ * @throws Error when the resolution holds no record for that slot.
+ */
+export function readTieSlotRecord(
+  resolution: BoardFaceOffResolution,
+  slotIndex: number,
+): TieSlotView;
+export function readTieSlotRecord(
+  resolution: ImmediateFaceOffResolution,
+  slotIndex: number,
+): TieSlotView;
+export function readTieSlotRecord(
+  resolution: BoardFaceOffResolution | ImmediateFaceOffResolution,
+  slotIndex: number,
+): TieSlotView {
+  const records: readonly SlotRecordLike[] =
+    'faceOffs' in resolution ? resolution.faceOffs : resolution.steps;
+  // The immediate path resolves slot 0 once per cascade step, so the first
+  // record for a slot is its first resolution — the one a tie pin asserts.
+  const record = records.find((candidate) => candidate.slotIndex === slotIndex);
+  if (!record) {
+    throw new Error(`Resolution holds no record for slot ${slotIndex}.`);
+  }
+  const source = resolution as ResolutionLike;
+  return {
+    slotIndex: record.slotIndex,
+    outcome: record.outcome,
+    tie: record.tie ?? record.outcome === 'tie',
+    winner: record.winner ?? null,
+    loser: record.loser ?? null,
+    playerId: record.playerId,
+    adversaryId: record.adversaryId,
+    playerVp: record.playerVp,
+    adversaryVp: record.adversaryVp,
+    removedCardIds: record.removedCardIds ?? source.removedCardIds ?? [],
+    tiedSlots: source.tiedSlots ?? [],
+    winningDeathYears: source.winningDeathYears ?? [],
+    sweptCardIds: (source.swept?.cards ?? []).map((card) => card.cardId),
+    playerVpGained: source.playerVpGained,
+    adversaryVpGained: source.adversaryVpGained,
+  };
 }
 
 /**
@@ -291,7 +588,15 @@ export interface HarnessFaceOffRecord {
   readonly playerTotal: number;
   /** `base + chronological bonus + support bonus` for the adversary. */
   readonly adversaryTotal: number;
-  /** Whether the two totals tie (a tie is a player win). */
+  /**
+   * Whether the two totals are exactly equal.
+   *
+   * A tied **face-off** is becoming a mutual destruction — both cards leave the
+   * board and neither side scores (the tie rule, RISE-0MVRMI5XD002EDKX) — not
+   * today's "tie is a player win". The **match-level** victory-point tie stays
+   * a player win (decision D2, {@link ConfirmedMatchOutcome}); the two rules are
+   * deliberately distinct.
+   */
   readonly tie: boolean;
   /** The winning side. */
   readonly winner: BoardSide;
@@ -409,7 +714,12 @@ export interface HeadlessMatchSummary {
    * 0 for the retired clock mechanic, which had no timeline shift.
    */
   readonly timelineShifts: number;
-  /** The confirmed match outcome (most VP wins; a tie is a player win). */
+  /**
+   * The confirmed match outcome (most VP wins; a **level VP standing** is a
+   * player win — decision D2). This is the match-level rule, deliberately
+   * unchanged by the face-off tie rule: a drawn *duel* destroys both cards and
+   * scores nothing, a drawn *match standing* is still a player win.
+   */
   readonly outcome: ConfirmedMatchOutcome;
   /** Every illegal transition encountered (empty on a clean match). */
   readonly illegalTransitions: readonly string[];
@@ -1393,7 +1703,11 @@ export interface HeadlessSweepSummary {
     readonly max: number;
     readonly average: number;
   }>;
-  /** Victory-point cadence and match outcomes (ties count as player wins). */
+  /**
+   * Victory-point cadence and match outcomes (`ties` counts level **VP
+   * standings**, which stay player wins — decision D2; face-off ties are a
+   * different rule).
+   */
   readonly victoryPoints: Readonly<{
     readonly playerAverage: number;
     readonly adversaryAverage: number;
