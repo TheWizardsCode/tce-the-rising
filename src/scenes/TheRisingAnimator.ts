@@ -67,7 +67,7 @@ export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
  */
 export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
 
-// ── Attack beat (RISE-0MVFSARH7009U5P9, AC2) ───────────────
+// ── Attack beat (RISE-0MVFSARH7009U5P9, AC2; re-paced RISE-0MVOHUSQB000BVD6) ──
 //
 // Every contested pair gets one fight beat: the winning card lunges at the
 // losing card, a slash stroke crosses it, and the winner withdraws to its
@@ -76,15 +76,27 @@ export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATIO
 // panel, so its durations are fixed and small enough to fit
 // `RISING_END_ROUND_PAIR_BEAT_BUDGET` ({@link pairBeatFits} asserts it); no
 // cadence step is ever grown to make room for the fight (Q3-A).
+//
+// The sub-stages are separated by {@link RISING_ATTACK_STAGE_GAP} so each one
+// reads on its own instead of blurring into the next (RISE-0MVOHUSQB000BVD6
+// AC3).
 
 /** Duration (ms) of the winning card's lunge toward the losing card. */
-export const RISING_ATTACK_LUNGE_DURATION = 180;
+export const RISING_ATTACK_LUNGE_DURATION = 320;
+
+/**
+ * Pause (ms) between consecutive fight sub-stages (lunge→slash, slash→withdraw).
+ *
+ * A visible but short hold so the player can follow each stage of the fight
+ * (RISE-0MVOHUSQB000BVD6 AC3, producer answer Q3-B: ~250 ms).
+ */
+export const RISING_ATTACK_STAGE_GAP = 250;
 
 /** Duration (ms) the slash stroke stays visible across the losing card. */
-export const RISING_ATTACK_SLASH_DURATION = 220;
+export const RISING_ATTACK_SLASH_DURATION = 320;
 
 /** Duration (ms) of the winning card's withdrawal back to its rest position. */
-export const RISING_ATTACK_RETURN_DURATION = 220;
+export const RISING_ATTACK_RETURN_DURATION = 320;
 
 /**
  * Width (px) of the slash stroke drawn across the losing card.
@@ -106,15 +118,20 @@ export const RISING_SLASH_COLOUR = 0xf3e7c8;
 export const RISING_ATTACK_LUNGE_FRACTION = 0.45;
 
 /**
- * Total (ms) of one contested pair's attack beat: lunge → slash → withdraw.
+ * Total (ms) of one contested pair's attack beat: lunge → pause → slash →
+ * pause → withdraw.
  *
- * The three beats run in sequence, so their sum is the beat's fixed duration.
- * It must stay inside {@link RISING_END_ROUND_PAIR_BEAT_BUDGET} — the same
- * per-slot interval the face-off panel already owns (AC5).
+ * The five segments run in sequence, so their sum is the beat's fixed
+ * duration: 320 + 250 + 320 + 250 + 320 = 1,460 ms
+ * (RISE-0MVOHUSQB000BVD6 AC3). It must stay inside
+ * {@link RISING_END_ROUND_PAIR_BEAT_BUDGET} — the same per-slot interval the
+ * face-off panel already owns (AC4).
  */
 export const RISING_ATTACK_BEAT_DURATION =
   RISING_ATTACK_LUNGE_DURATION +
+  RISING_ATTACK_STAGE_GAP +
   RISING_ATTACK_SLASH_DURATION +
+  RISING_ATTACK_STAGE_GAP +
   RISING_ATTACK_RETURN_DURATION;
 
 // ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────────────
@@ -130,7 +147,8 @@ if (RISING_HELPER_TUCK_BEAT_DURATION > RISING_ATTACK_BEAT_DURATION) {
   );
 }
 
-// ── Face-off cadence (F1, RISE-0MVCRFJ34004EHKC; re-paced RISE-0MVCFXSLO003GV6K)
+// ── Face-off cadence (F1, RISE-0MVCRFJ34004EHKC; re-paced RISE-0MVCFXSLO003GV6K,
+//    slowed to ~2× by RISE-0MVOHUSQB000BVD6)
 //
 // One contested pair is presented beat-by-beat: the placement lands, the pair's
 // attack beat plays, the face-off indication panel reveals, and the VP pops
@@ -143,12 +161,16 @@ if (RISING_HELPER_TUCK_BEAT_DURATION > RISING_ATTACK_BEAT_DURATION) {
 // per-slot reveal sweep, winning-card VP fly-in and the awaitable sequence
 // total — is deleted with the retired progression mechanic
 // (RISE-0MVPY83CA00335W3): immediate resolution has no board-end step to pace.
+// What survives is re-paced here so a player can follow each face-off.
 
 /**
  * Pause (ms) between successive per-slot face-off beats — the read time for
  * each resolved battle before the next slot lights up.
+ *
+ * Doubled from the previous 800 ms cadence (RISE-0MVOHUSQB000BVD6 AC1/AC2,
+ * producer answer Q2-A: keep the 1,800 ms value).
  */
-export const RISING_END_ROUND_SLOT_REVEAL_INTERVAL = 800;
+export const RISING_END_ROUND_SLOT_REVEAL_INTERVAL = 1800;
 
 /**
  * Duration (ms) of each slot's face-off reveal pulse (the reveal beat).
@@ -156,7 +178,7 @@ export const RISING_END_ROUND_SLOT_REVEAL_INTERVAL = 800;
  * The reveal panel scales in over this fixed window so the resolved slot reads
  * as a distinct beat.
  */
-export const RISING_END_ROUND_REVEAL_DURATION = 300;
+export const RISING_END_ROUND_REVEAL_DURATION = 600;
 
 /**
  * Hold (ms) after the last beat before the queued continuation releases.
@@ -164,7 +186,17 @@ export const RISING_END_ROUND_REVEAL_DURATION = 300;
  * Gives the player a beat to read the settled face-off before the caller's
  * continuations run; the cascade reuses it as {@link RISING_CASCADE_HOLD}.
  */
-export const RISING_END_ROUND_REVEAL_HOLD = 700;
+export const RISING_END_ROUND_REVEAL_HOLD = 1400;
+
+/**
+ * Duration (ms) of the cascade's timeline-shift slide.
+ *
+ * The shift is part of the face-off presentation, so it is re-paced with the
+ * rest of it (RISE-0MVOHUSQB000BVD6 AC2). It is deliberately **its own**
+ * constant rather than {@link RISING_ANIM_DURATION}: the shared lead-in also
+ * paces draws and plays, which must keep their timing.
+ */
+export const RISING_TIMELINE_SHIFT_DURATION = 760;
 
 /**
  * Beat budget (ms) for one contested pair's fight on a non-final slot.
@@ -252,7 +284,7 @@ export function cascadeShiftOffset(stepCount: number): number {
 export function cascadeReleaseOffset(stepCount: number): number {
   return (
     cascadeShiftOffset(stepCount)
-    + RISING_ANIM_DURATION
+    + RISING_TIMELINE_SHIFT_DURATION
     + RISING_CASCADE_HOLD
   );
 }
@@ -901,13 +933,16 @@ export class TheRisingAnimator {
    * Run one contested pair's attack beat (AC2 RISE-0MVFSARH7009U5P9).
    *
    * The winning card lunges toward the losing card's centre (stopping short
-   * of it), a bright slash stroke is drawn across the loser at the face-off
-   * depth the moment the lunge lands, and the winner withdraws to its rest
-   * position before the beat completes. The slash/impact SFX fires on the hit
-   * through {@link playSfx} (`SoundManager`/`safePlaySound`) and plays under
-   * reduced motion too (AC11) — but under reduced motion there is no lunge and
-   * no stroke: the winner does not move and the beat settles immediately
-   * (AC8), so the same information arrives without the travel.
+   * of it), holds for {@link RISING_ATTACK_STAGE_GAP}, and only then is a
+   * bright slash stroke drawn across the loser at the face-off depth; after a
+   * second {@link RISING_ATTACK_STAGE_GAP} the winner withdraws to its rest
+   * position before the beat completes. The two named pauses keep each
+   * sub-stage separately readable (RISE-0MVOHUSQB000BVD6 AC3). The
+   * slash/impact SFX fires on the hit through {@link playSfx}
+   * (`SoundManager`/`safePlaySound`) and plays under reduced motion too (AC11)
+   * — but under reduced motion there is no lunge, no stroke and no pause: the
+   * winner does not move and the beat settles immediately (AC8), so the same
+   * information arrives without the travel.
    *
    * The beats compose to {@link RISING_ATTACK_BEAT_DURATION}, which fits the
    * per-slot beat budget ({@link pairBeatFits}); the caller schedules the beat
@@ -932,29 +967,34 @@ export class TheRisingAnimator {
       duration: RISING_ATTACK_LUNGE_DURATION,
       ease: 'Sine.in',
       onComplete: () => {
-        // The hit: the slash appears across the loser and the impact plays.
-        this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
-        const stroke = this.drawSlashStroke(target);
-        this.scene.tweens.add({
-          targets: stroke as unknown as object,
-          alpha: 0,
-          duration: RISING_ATTACK_SLASH_DURATION,
-          ease: 'Sine.out',
-          onComplete: () => {
-            stroke.destroy();
-          },
-        });
-        // Withdraw: after the stroke fades, the winner returns to rest.
-        this.scene.tweens.add({
-          targets: attacker as unknown as object,
-          x: rest.x,
-          y: rest.y,
-          delay: RISING_ATTACK_SLASH_DURATION,
-          duration: RISING_ATTACK_RETURN_DURATION,
-          ease: 'Sine.out',
-          onComplete: () => {
-            options.onComplete?.();
-          },
+        // The lunge lands and the beat *holds* for the first inter-stage
+        // pause, so the lunge reads as its own stage before the hit.
+        this.scene.time.delayedCall(RISING_ATTACK_STAGE_GAP, () => {
+          // The hit: the slash appears across the loser and the impact plays.
+          this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
+          const stroke = this.drawSlashStroke(target);
+          this.scene.tweens.add({
+            targets: stroke as unknown as object,
+            alpha: 0,
+            duration: RISING_ATTACK_SLASH_DURATION,
+            ease: 'Sine.out',
+            onComplete: () => {
+              stroke.destroy();
+            },
+          });
+          // Withdraw: after the stroke fades *and* the second inter-stage
+          // pause, the winner returns to rest.
+          this.scene.tweens.add({
+            targets: attacker as unknown as object,
+            x: rest.x,
+            y: rest.y,
+            delay: RISING_ATTACK_SLASH_DURATION + RISING_ATTACK_STAGE_GAP,
+            duration: RISING_ATTACK_RETURN_DURATION,
+            ease: 'Sine.out',
+            onComplete: () => {
+              options.onComplete?.();
+            },
+          });
         });
       },
     });
@@ -1179,7 +1219,7 @@ export class TheRisingAnimator {
         targets: move.target as unknown as object,
         x: move.to.x,
         y: move.to.y,
-        duration: RISING_ANIM_DURATION,
+        duration: RISING_TIMELINE_SHIFT_DURATION,
         ease: 'Sine.inOut',
         onComplete: () => {
           remaining -= 1;

@@ -730,26 +730,40 @@ played only through `SoundManager`/`safePlaySound`.
 ### Face-off resolution feedback
 
 A contested slot resolves the moment a placement forms it, and its pair is
-presented as one **slash → indication reveal** beat:
+presented as one **lunge → slash → indication reveal** beat, paced slowly
+enough that each stage can be followed:
 
-- **Slash** — the pair gets one fight beat: the winning card lunges at the
-  losing card, a bright slash stroke crosses the loser (the `sfx-slash-impact`
-  hit fires), and the winner withdraws to its rest position. The loser is
-  removed by the resolution itself; nothing waits on the animation.
-- **Indication reveal** — the slot's face-off panel scales in to show the
-  contest: both sides' total strength (base + the +1 chronological bonus), a
-  divider, the winning side highlighted and a `+N VP` badge on the winner.
-  Each pair's beat ends exactly as its panel reveals, so the panel backdrop
-  never covers the hit, and the beat stays inside the per-slot interval
-  (`RISING_END_ROUND_PAIR_BEAT_BUDGET`); the final pair may also borrow the
-  read hold (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`). The sequence never
-  grows to make room for the fight.
+- **Lunge** — the winning card lunges at the losing card over
+  `RISING_ATTACK_LUNGE_DURATION` (~320 ms).
+- **Pause** — a short `RISING_ATTACK_STAGE_GAP` (250 ms) separates consecutive
+  fight stages, so the lunge, the hit and the withdrawal read as three beats
+  instead of a blur (RISE-0MVOHUSQB000BVD6).
+- **Slash** — a bright slash stroke crosses the loser (the `sfx-slash-impact`
+  hit fires) and fades over `RISING_ATTACK_SLASH_DURATION` (~320 ms). The
+  loser is removed by the resolution itself; nothing waits on the animation.
+- **Withdraw** — after a second 250 ms pause the winner returns to its rest
+  position over `RISING_ATTACK_RETURN_DURATION` (~320 ms). The whole fight is
+  `RISING_ATTACK_BEAT_DURATION` (1,460 ms), and the support helpers tuck in
+  behind the contested card on the same beat (`RISING_HELPER_TUCK_BEAT_DURATION`,
+  1,220 ms) so their base strength reads before the withdrawal.
+- **Indication reveal** — the slot's face-off panel scales in over
+  `RISING_END_ROUND_REVEAL_DURATION` (600 ms) to show the contest: both sides'
+  total strength (base + the +1 chronological bonus), a divider, the winning
+  side highlighted and a `+N VP` badge on the winner. Each pair's beat ends
+  exactly as its panel reveals, so the panel backdrop never covers the hit, and
+  the beat stays inside the per-slot interval
+  (`RISING_END_ROUND_PAIR_BEAT_BUDGET`, 1,800 ms); the final pair may also
+  borrow the read hold (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`). The
+  sequence never grows to make room for the fight.
 - **Cascade** — a slot-0 resolution also scores the winner its own card, clears
   both slot-0 cards and shifts every remaining card one slot towards the
   present; a shift that re-contests slot 0 resolves and presents in turn, one
-  per-slot interval apart (`RISING_CASCADE_STEP_INTERVAL`), and the controller
-  releases its queued continuations after the last step plus the shift
-  (`cascadeReleaseOffset`). The won VP pops settle on the same path.
+  per-slot interval apart (`RISING_CASCADE_STEP_INTERVAL`, 1,800 ms), with the
+  shift sliding over `RISING_TIMELINE_SHIFT_DURATION` (760 ms), and the
+  controller releases its queued continuations after the last step plus the
+  shift and the `RISING_END_ROUND_REVEAL_HOLD` read hold (1,400 ms) —
+  `cascadeReleaseOffset` is therefore ~11.2 s across a full five-slot cascade.
+  The won VP pops settle on the same path.
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately

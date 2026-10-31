@@ -38,6 +38,8 @@ import {
   RISING_ATTACK_LUNGE_DURATION,
   RISING_ATTACK_RETURN_DURATION,
   RISING_ATTACK_SLASH_DURATION,
+  RISING_ATTACK_STAGE_GAP,
+  RISING_TIMELINE_SHIFT_DURATION,
   RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_REVEAL_DURATION,
@@ -537,6 +539,18 @@ describe('attack beat (AC2)', () => {
 
     lunge.onComplete?.();
 
+    // The lunge lands, then the beat **holds** for the named inter-stage pause
+    // before the hit: the two stages read as separate beats instead of one
+    // blur (RISE-0MVOHUSQB000BVD6 AC3).
+    expect(soundManager.play).not.toHaveBeenCalled();
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ATTACK_STAGE_GAP,
+      expect.any(Function),
+    );
+    const strike = scene.time.delayedCall.mock.calls[0][1] as () => void;
+    strike();
+
     // The hit: the slash/impact plays through the shared SoundManager (never a
     // direct sound play — the no-direct-sound-play lint rule)…
     expect(soundManager.play).toHaveBeenCalledTimes(1);
@@ -570,14 +584,15 @@ describe('attack beat (AC2)', () => {
     fade.onComplete?.();
     expect(stroke.destroy).toHaveBeenCalledTimes(1);
 
-    // The winner withdraws to its rest position after the stroke fades.
+    // The winner withdraws to its rest position after the stroke fades **and**
+    // the second inter-stage pause, so slash → withdraw is separately readable.
     const withdraw = scene.tweens.add.mock.calls[2][0] as Record<string, unknown> & {
       onComplete?: () => void;
     };
     expect(withdraw).toMatchObject({
       x: attacker.x,
       y: attacker.y,
-      delay: RISING_ATTACK_SLASH_DURATION,
+      delay: RISING_ATTACK_SLASH_DURATION + RISING_ATTACK_STAGE_GAP,
       duration: RISING_ATTACK_RETURN_DURATION,
     });
     expect(onComplete).not.toHaveBeenCalled();
@@ -608,11 +623,14 @@ describe('attack beat (AC2)', () => {
   });
 
   it('reports one attack beat as fitting the per-slot pair budget (AC5)', () => {
-    // The three sub-beats compose to the attack beat, which the pacing
-    // contract must accept: it shares the 800 ms slot with the panel reveal.
+    // The three sub-beats plus their two inter-stage pauses compose the attack
+    // beat, which the pacing contract must accept: it shares the per-slot
+    // interval with the panel reveal.
     expect(RISING_ATTACK_BEAT_DURATION).toBe(
       RISING_ATTACK_LUNGE_DURATION +
+        RISING_ATTACK_STAGE_GAP +
         RISING_ATTACK_SLASH_DURATION +
+        RISING_ATTACK_STAGE_GAP +
         RISING_ATTACK_RETURN_DURATION,
     );
     expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION])).toBe(true);
@@ -884,6 +902,62 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
 // ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC, re-paced RISE-0MVCFXSLO003GV6K)
 
+// ── Slowed face-off cadence (RISE-0MVOHUSQB000BVD6, AC1–AC4)
+
+describe('slowed face-off cadence (AC1–AC4)', () => {
+  it('separates the fight sub-stages with a ~250 ms pause (AC3)', () => {
+    // 250 ms ±50 ms: long enough to read each stage, short enough that the
+    // pair does not stall.
+    expect(RISING_ATTACK_STAGE_GAP).toBeGreaterThanOrEqual(200);
+    expect(RISING_ATTACK_STAGE_GAP).toBeLessThanOrEqual(300);
+  });
+
+  it('composes the attack beat from three sub-beats and two pauses (AC3)', () => {
+    expect(RISING_ATTACK_BEAT_DURATION).toBe(
+      RISING_ATTACK_LUNGE_DURATION +
+        RISING_ATTACK_STAGE_GAP +
+        RISING_ATTACK_SLASH_DURATION +
+        RISING_ATTACK_STAGE_GAP +
+        RISING_ATTACK_RETURN_DURATION,
+    );
+    // Every sub-stage lasts longer than the value it replaced (180/220/220).
+    expect(RISING_ATTACK_LUNGE_DURATION).toBeGreaterThan(180);
+    expect(RISING_ATTACK_SLASH_DURATION).toBeGreaterThan(220);
+    expect(RISING_ATTACK_RETURN_DURATION).toBeGreaterThan(220);
+  });
+
+  it('still fits the fight inside its slot budget so pairs never overlap (AC4)', () => {
+    expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION])).toBe(true);
+    expect(RISING_ATTACK_BEAT_DURATION).toBeLessThanOrEqual(
+      RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+    );
+  });
+
+  it('extends every surviving macro beat by at least 1.5× and leaves the shared lead-in alone (AC1/AC2)', () => {
+    // The pre-re-pace cadence this item doubles: interval 800, reveal 300,
+    // hold 700, cascade shift 380.
+    expect(RISING_END_ROUND_SLOT_REVEAL_INTERVAL).toBeGreaterThanOrEqual(800 * 1.5);
+    expect(RISING_END_ROUND_REVEAL_DURATION).toBeGreaterThanOrEqual(300 * 1.5);
+    expect(RISING_END_ROUND_REVEAL_HOLD).toBeGreaterThanOrEqual(700 * 1.5);
+    expect(RISING_TIMELINE_SHIFT_DURATION).toBeGreaterThanOrEqual(380 * 1.5);
+    // The shared deal/place lead-in is untouched: draws and plays keep their
+    // pacing exactly as before.
+    expect(RISING_ANIM_DURATION).toBe(380);
+  });
+
+  it('roughly doubles the full face-off presentation total (AC1)', () => {
+    // The five-slot board is the full presentation: every cascade step plus
+    // the shift slide and the read hold, asserted through the derived helper
+    // rather than a pinned total constant.
+    const fullMotion = cascadeReleaseOffset(5);
+    const previous = 5 * 800 + 380 + 700; // 5,080 ms before the re-pace
+    expect(fullMotion).toBeGreaterThanOrEqual(9_000);
+    expect(fullMotion).toBeLessThanOrEqual(11_500);
+    expect(fullMotion / previous).toBeGreaterThan(1.9);
+    expect(fullMotion / previous).toBeLessThan(2.4);
+  });
+});
+
 describe('end-of-round pair beat budget (AC5)', () => {
   it('shares the non-final pair budget with the per-slot reveal interval', () => {
     // The fight must fit inside the same 800 ms slot the reveal already owns.
@@ -927,7 +1001,12 @@ describe('end-of-round pair beat budget (AC5)', () => {
     expect(
       pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET - 100, 101]),
     ).toBe(false);
-    expect(pairBeatFits([RISING_END_ROUND_PAIR_BEAT_BUDGET / 2, 500])).toBe(false);
+    expect(
+      pairBeatFits([
+        RISING_END_ROUND_PAIR_BEAT_BUDGET / 2,
+        RISING_END_ROUND_PAIR_BEAT_BUDGET / 2 + 1,
+      ]),
+    ).toBe(false);
   });
 
   it('applies the larger final-pair budget only when the pair is final', () => {
@@ -963,10 +1042,10 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(cascadeShiftOffset(1)).toBe(RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeShiftOffset(2)).toBe(2 * RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeReleaseOffset(2)).toBe(
-      cascadeShiftOffset(2) + RISING_ANIM_DURATION + RISING_CASCADE_HOLD,
+      cascadeShiftOffset(2) + RISING_TIMELINE_SHIFT_DURATION + RISING_CASCADE_HOLD,
     );
     expect(cascadeReleaseOffset(0)).toBe(
-      cascadeShiftOffset(1) + RISING_ANIM_DURATION + RISING_CASCADE_HOLD,
+      cascadeShiftOffset(1) + RISING_TIMELINE_SHIFT_DURATION + RISING_CASCADE_HOLD,
     );
   });
 
@@ -1059,14 +1138,14 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     );
 
     // Each card is placed at its pre-shift resting spot and tweened to its
-    // post-shift spot over the existing placement duration.
+    // post-shift spot over the cascade's own (slower) shift beat.
     expect(first).toMatchObject({ x: 0, y: 300 });
     expect(second).toMatchObject({ x: 100, y: 300 });
     expect(scene.tweens.add).toHaveBeenCalledTimes(2);
     const move = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
       onComplete?: () => void;
     };
-    expect(move).toMatchObject({ x: 100, y: 300, duration: RISING_ANIM_DURATION });
+    expect(move).toMatchObject({ x: 100, y: 300, duration: RISING_TIMELINE_SHIFT_DURATION });
     // The completion fires once every card has landed.
     [...scene.tweens.add.mock.calls].forEach(([options]) => {
       (options as { onComplete?: () => void }).onComplete?.();
@@ -1290,6 +1369,11 @@ describe('helper tuck beat (parent AC6)', () => {
         RISING_HELPER_TUCK_RETURN_DURATION,
     );
     expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeLessThanOrEqual(RISING_ATTACK_BEAT_DURATION);
+    // The tuck was slowed in step with the attack beat it runs inside
+    // (RISE-0MVOHUSQB000BVD6 AC2): it still finishes before the beat ends but
+    // no longer completes in the first third of it.
+    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeGreaterThan(520);
+    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeGreaterThan(RISING_ATTACK_BEAT_DURATION * 0.7);
     // And the pair's own composed beat still fits the budget unchanged.
     expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION])).toBe(true);
     // The tuck's own slide → hold → return window fits the same per-slot beat

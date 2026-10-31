@@ -56,6 +56,12 @@ import {
 } from '../../src/scenes/TheRisingRenderer';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import {
+  RISING_CASCADE_HOLD,
+  RISING_CASCADE_STEP_INTERVAL,
+  RISING_TIMELINE_SHIFT_DURATION,
+  cascadeReleaseOffset,
+} from '../../src/scenes/TheRisingAnimator';
+import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
@@ -578,11 +584,17 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     // The shift was presented at commit and each step got its own beat.
     expect(harness.renderer.showTimelineShiftIndication).toHaveBeenCalledTimes(1);
     expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
+    // Beats are scheduled from the pacing constants, never from literals, so
+    // re-pacing the face-off moves them all with one constant
+    // (RISE-0MVOHUSQB000BVD6 AC6).
     expect(harness.beats.map((beat) => beat.offset)).toEqual([
       0, // step 0
-      800, // step 1
-      2 * 800 + 380 + 700, // release
+      RISING_CASCADE_STEP_INTERVAL, // step 1
+      cascadeReleaseOffset(2), // release: both steps, the shift slide and the hold
     ]);
+    expect(cascadeReleaseOffset(2)).toBe(
+      2 * RISING_CASCADE_STEP_INTERVAL + RISING_TIMELINE_SHIFT_DURATION + RISING_CASCADE_HOLD,
+    );
 
     harness.fireBeats();
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);

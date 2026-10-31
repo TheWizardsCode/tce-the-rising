@@ -146,20 +146,23 @@ export const RISING_HELPER_TUCK_BADGE_DEPTH = RISING_FACE_OFF_DEPTH + 1;
 export const RISING_HELPER_TUCK_INSET_FRACTION = 0.35;
 
 /** Duration (ms) of a helper's slide from its board slot to its tuck position. */
-export const RISING_HELPER_TUCK_SLIDE_DURATION = 160;
+export const RISING_HELPER_TUCK_SLIDE_DURATION = 380;
 
 /** Duration (ms) a tucked helper holds behind the contested card. */
-export const RISING_HELPER_TUCK_HOLD_DURATION = 200;
+export const RISING_HELPER_TUCK_HOLD_DURATION = 460;
 
 /** Duration (ms) of a helper's slide back to its own board slot. */
-export const RISING_HELPER_TUCK_RETURN_DURATION = 160;
+export const RISING_HELPER_TUCK_RETURN_DURATION = 380;
 
 /**
  * Total (ms) of one helper's tuck-and-return beat: slide → hold → return.
  *
  * The beat runs **in parallel** with its pair's attack beat, so it must fit
  * inside `RISING_ATTACK_BEAT_DURATION` for the per-pair budget to hold — the
- * animator asserts that at load time and its unit tests pin it.
+ * animator asserts that at load time and its unit tests pin it. It is paced
+ * with the attack beat it rides inside, so the two read as one slowed beat
+ * (RISE-0MVOHUSQB000BVD6 AC2): 380 + 460 + 380 = 1,220 ms, roughly the same
+ * share of the attack beat as before the re-pace.
  */
 export const RISING_HELPER_TUCK_BEAT_DURATION =
   RISING_HELPER_TUCK_SLIDE_DURATION +
