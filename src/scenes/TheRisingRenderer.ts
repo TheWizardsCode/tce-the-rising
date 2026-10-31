@@ -232,6 +232,15 @@ export const RISING_BOTH_CARD_VP_LABEL = 'BOTH CARDS';
 export const RISING_BOTH_CARD_VP_COLOUR = 0x7ad7f0;
 
 /**
+ * Label painted on a **drawn** face-off indication (RISE-0MVRMID1B0098HAY).
+ *
+ * An exact-strength tie is a mutual destruction: both tied cards leave and
+ * neither side scores, so the panel states the draw instead of highlighting a
+ * "winner" that does not exist.
+ */
+export const RISING_TIE_LABEL = 'DRAWN';
+
+/**
  * Label painted on the timeline-shift banner when slot 0 resolves and the
  * board slides one slot towards the present (AC1).
  */
@@ -1900,7 +1909,10 @@ export class TheRisingRenderer {
    *
    * For one resolved slot this paints both sides' **total strength** (base +
    * chronological bonus), a divider marking the contest, a highlight behind
-   * the winning side's strength and a `+N VP` badge for the award. Each side
+   * the winning side's strength and a `+N VP` badge for the award. A **drawn**
+   * battle (an exact-strength tie) has no winning side, so it highlights
+   * neither and shows the {@link RISING_TIE_LABEL} instead of a VP badge —
+   * both tied cards left and nobody scored (RISE-0MVRMID1B0098HAY). Each side
    * that received **support** additionally gets a compact read-out line
    * (`+bonus (helper+strengths)`) taken straight from the record's
    * {@link SupportBonus} — the renderer never re-derives the support
@@ -1921,15 +1933,20 @@ export class TheRisingRenderer {
    */
   showFaceOffIndication(battle: SlotFaceOff): FaceOffIndicationView | undefined {
     const centre = this.boardSlotPosition(battle.slotIndex);
-    const winner = battle.winner;
-    const gainedVp = winner === 'player' ? battle.playerVp : battle.adversaryVp;
+    // `outcome` is the branch key (RISE-0MVRMID1B0098HAY): a **drawn** battle
+    // has no winning side, so it highlights neither side and shows no VP —
+    // the panel says `DRAWN` instead.
+    const tie = battle.outcome === 'tie';
+    const winner: BoardSide | null = tie ? null : battle.outcome;
+    const gainedVp = winner === 'adversary' ? battle.adversaryVp : winner === 'player' ? battle.playerVp : 0;
     const slot = battle.slotIndex;
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
     container.setDepth(RISING_FACE_OFF_DEPTH);
     container.setData('faceOff', {
-      won: true,
+      won: !tie,
+      tie,
       gainedVp,
       slotIndex: slot,
     });
@@ -2020,24 +2037,36 @@ export class TheRisingRenderer {
     container.add(playerCount);
 
     // Highlight behind the winning side's strength (AC1 winner highlight).
+    // A **drawn** battle has no winning side, so the highlight is painted out
+    // of the way and hidden rather than being pinned on one of the two tied
+    // sides (RISE-0MVRMID1B0098HAY).
+    const highlightY = winner === 'player' ? 26 : winner === 'adversary' ? -26 : 0;
     const winnerHighlight = this.scene.add.rectangle(
       0,
-      winner === 'player' ? 26 : -26,
+      highlightY,
       56,
       24,
       RISING_FACE_OFF_WINNER_COLOR,
-      0.35,
+      tie ? 0 : 0.35,
     );
     winnerHighlight.setName(`face-off-winner-highlight-${slot}`);
+    if (tie) winnerHighlight.setVisible(false);
     container.add(winnerHighlight);
 
+    // The award badge: the winning side's `+N VP`, or `DRAWN` — with no points
+    // — when neither side scored.
     const vpBadge = this.scene.add
-      .text(0, winner === 'player' ? 56 : -56, `+${gainedVp} VP`, {
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#f5c542',
-        fontFamily: FONT_FAMILY,
-      })
+      .text(
+        0,
+        winner === 'player' ? 56 : winner === 'adversary' ? -56 : 0,
+        tie ? RISING_TIE_LABEL : `+${gainedVp} VP`,
+        {
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: tie ? '#c9b9a0' : '#f5c542',
+          fontFamily: FONT_FAMILY,
+        },
+      )
       .setOrigin(0.5);
     vpBadge.setName(`face-off-vp-badge-${slot}`);
     container.add(vpBadge);

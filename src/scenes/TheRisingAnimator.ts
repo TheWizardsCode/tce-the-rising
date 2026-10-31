@@ -11,8 +11,10 @@
  * dealing a drawn card into hand, placing a card onto a shared-board slot
  * (both the player's and the adversary's — the adversary flight adds a landing
  * reveal, RISE-0MVN2IDVL002NA9C), per-slot face-off VP pops, the per-pair
- * attack beat that accompanies an immediate face-off, the cascade that follows
- * a slot-0 resolution, the timeline shift, and the final game-result sting.
+ * attack beat that accompanies an immediate face-off, the mutual-destruction
+ * beat of a **tied** face-off (both tied cards struck down, no winner
+ * flourish), the cascade that follows a slot-0 resolution, the timeline shift,
+ * and the final game-result sting.
  * The old end-of-round presentation — death sweep, per-slot reveal timeline,
  * winning-card VP fly-in and split/dissolve — is **gone** with the retired
  * progression mechanic (RISE-0MVPY83CA00335W3), because nothing produces an
@@ -251,9 +253,12 @@ export function pairBeatFits(
 // possibly cascading. Each cascade step is sequenced through the shared
 // per-slot cadence (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a multi-step
 // cascade plays out beat by beat instead of as a single jump-cut, and the
-// sequence total is a derived constant browser and unit tests can await. Under
+// sequence total is a derived constant browser and unit tests can await. A
+// **tied** step has no winner to lunge, so it is presented as a mutual
+// destruction instead ({@link TheRisingAnimator.playTieRemoval}). Under
 // a mechanic that does not use the cascade,
-// {@link TheRisingAnimator.playCascadeStep} and
+// {@link TheRisingAnimator.playCascadeStep},
+// {@link TheRisingAnimator.playTieRemoval} and
 // {@link TheRisingAnimator.shiftTimelineCards} are no-ops (they still invoke
 // their completion callbacks so a caller that skips animation never drops a
 // transcript event).
@@ -288,6 +293,9 @@ export function cascadeReleaseOffset(stepCount: number): number {
     + RISING_CASCADE_HOLD
   );
 }
+
+/** Duration (ms) of a tied pair's removal beat (each stroke's fade). */
+export const RISING_TIE_REMOVAL_DURATION = RISING_ATTACK_SLASH_DURATION;
 
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
@@ -426,6 +434,13 @@ export interface AttackCardOptions {
  * resolution, the winner's own-card VP pop. The timeline shift itself is
  * presented by {@link TheRisingAnimator.shiftTimelineCards} after the last
  * step so the whole timeline lurches left once, as a unit (not per step).
+ *
+ * There is **no winner** on a tied step, so a tie is never presented through
+ * this shape: it takes {@link TheRisingAnimator.playTieRemoval} with its own
+ * {@link TieRemovalOptions} instead (RISE-0MVRMID1B0098HAY). `winnerSide` is
+ * therefore non-nullable — a caller holding a nullable `step.winner` has to
+ * branch on `step.outcome` first, which is exactly what the turn controller
+ * does.
  */
 export interface CascadeStepOptions {
   /** 0-based index of the step in the cascade (for the beat cadence). */
@@ -449,6 +464,33 @@ export interface CascadeStepOptions {
   /** Where the both-card `+N VP` pop appears (defaults to no pop when absent). */
   readonly vpAt?: { x: number; y: number };
   /** Called once the step's beat completes (or immediately under reduced motion). */
+  readonly onComplete?: () => void;
+}
+
+/**
+ * One tied cascade step's presentation (RISE-0MVRMID1B0098HAY).
+ *
+ * A drawn duel has **no winner**: both tied cards are struck down where they
+ * stand, so the beat is one slash per card and nothing else — no lunge, no
+ * winner VP pop and no attack sound. The caller supplies the two strike points
+ * from the slot geometry (the animator derives no position) and, when a tied
+ * card's sprite is still on stage, the card itself so it fades out with its
+ * stroke.
+ */
+export interface TieRemovalOptions {
+  /** 0-based index of the step in the cascade (for the beat cadence). */
+  readonly stepIndex: number;
+  /**
+   * One strike point per tied card, in board coordinates — the caller derives
+   * them from the slot centre and the shared card geometry.
+   */
+  readonly strikes: readonly { readonly x: number; readonly y: number }[];
+  /**
+   * The tied cards' display objects, when their sprites are still on stage.
+   * Each fades out with its stroke; a card already gone contributes no tween.
+   */
+  readonly removed?: readonly RisingCardTarget[];
+  /** Called once the last stroke/card has faded (or immediately when snapped). */
   readonly onComplete?: () => void;
 }
 
@@ -1046,6 +1088,74 @@ export class TheRisingAnimator {
       target: options.target,
       ...(options.onComplete ? { onComplete: options.onComplete } : {}),
     });
+  }
+
+  /**
+   * Present the removal beat of a **tied** cascade step (RISE-0MVRMID1B0098HAY).
+   *
+   * A drawn duel has no winner to lunge and no VP to pop, so the beat is a
+   * mutual destruction: one slash stroke per tied card, drawn where the cards
+   * stood, fading with the cards themselves. Nothing about it is a winner's
+   * flourish — no attack lunge, no `+N VP` pop and no attack sound — so the
+   * presentation can never read a tie as a win for either side.
+   *
+   * Owned by `progressiveFaceOff` like the rest of the cascade: another
+   * mechanic plays no cascade beat and the callback still fires so a caller
+   * never stalls. Under reduced motion there is no travel and the panels carry
+   * the same information on the commit tick (the existing reduced-motion
+   * contract).
+   */
+  playTieRemoval(options: TieRemovalOptions): void {
+    if (getProgressionMechanic() === 'progressiveFaceOff') {
+      this.presentTieRemoval(options);
+      return;
+    }
+    options.onComplete?.();
+  }
+
+  /**
+   * Present the tied pair's removal itself, for the mechanic that owns it.
+   *
+   * Split out of {@link TheRisingAnimator.playTieRemoval} so the owning
+   * mechanic is named positively at the fork, matching
+   * {@link TheRisingAnimator.presentCascadeStep}.
+   */
+  private presentTieRemoval(options: TieRemovalOptions): void {
+    const leaving = options.removed ?? [];
+    const beats = options.strikes.length + leaving.length;
+    if (this.reducedMotion || beats === 0) {
+      // Reduced motion: the face-off indication already reads "both cards
+      // gone, nobody scored", so the beat snaps instead of travelling.
+      options.onComplete?.();
+      return;
+    }
+    let remaining = beats;
+    const settled = (): void => {
+      remaining -= 1;
+      if (remaining === 0) options.onComplete?.();
+    };
+    for (const strike of options.strikes) {
+      const stroke = this.drawSlashStroke(strike);
+      this.scene.tweens.add({
+        targets: stroke as unknown as object,
+        alpha: 0,
+        duration: RISING_TIE_REMOVAL_DURATION,
+        ease: 'Sine.out',
+        onComplete: () => {
+          stroke.destroy();
+          settled();
+        },
+      });
+    }
+    for (const card of leaving) {
+      this.scene.tweens.add({
+        targets: card as unknown as object,
+        alpha: 0,
+        duration: RISING_TIE_REMOVAL_DURATION,
+        ease: 'Sine.in',
+        onComplete: settled,
+      });
+    }
   }
 
   /**

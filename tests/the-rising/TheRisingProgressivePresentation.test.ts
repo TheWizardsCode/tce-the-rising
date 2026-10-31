@@ -429,8 +429,8 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
       view.boardSprite ? { slotIndex: 0, sprite: view.boardSprite } : undefined,
     detachBoardCard: () => undefined,
     setBoardFaceOffMarker: vi.fn(),
-    showFaceOffIndication: () => undefined,
-    showBothCardVpIndication: () => undefined,
+    showFaceOffIndication: vi.fn((_battle: unknown) => undefined),
+    showBothCardVpIndication: vi.fn((_slot: number, _side: unknown, _vp: number) => undefined),
     showTimelineShiftIndication: vi.fn(() => ({ container: {}, label: {} })),
     clearFaceOffIndications: vi.fn(),
     playerVpText: { x: 0, y: 0, text: '' },
@@ -451,6 +451,7 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     popVp: vi.fn(),
     playGameResult: vi.fn(),
     playCascadeStep: vi.fn(),
+    playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
     tuckHelpers: vi.fn(),
   };
@@ -600,8 +601,10 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     harness.fireBeats();
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
     // One fight beat per **won** step: the tied second step has no winner to
-    // animate, so only step 0 plays a cascade beat.
+    // lunge, so it plays the mutual-destruction beat instead
+    // (RISE-0MVRMID1B0098HAY) and only step 0 plays a cascade fight beat.
     expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
     expect(harness.renderer.clearFaceOffIndications).toHaveBeenCalledTimes(1);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
     expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(1);
@@ -693,6 +696,179 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
+  });
+});
+
+// ── Tied slot: no winner anywhere (RISE-0MVRMID1B0098HAY) ─────
+
+/**
+ * A state one player play away from contesting an adversary-held slot with an
+ * **exact-strength tie**: Ruaidrí Ua Conchobair (strength 3, d. 1198) against
+ * William de Burgh (strength 3, d. 1206) — contemporaries, one card each side,
+ * so neither side carries a support or chronological bonus and the totals are
+ * 3 vs 3.
+ */
+function tiedContestState(slotIndex: number): RisingState {
+  const base = createInitialState({
+    seed: `progressive-tie-${slotIndex}`,
+    drawDeck: [],
+    startingHand: [],
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+  return {
+    ...base,
+    board: base.board.map((_slot, index) =>
+      index === slotIndex
+        ? { player: [], adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }] }
+        : { player: [], adversary: [] },
+    ),
+    hand: ['ruaidri-ua-conchobair'],
+    playerVp: 3,
+    adversaryVp: 4,
+  };
+}
+
+describe('tied slot presentation (RISE-0MVRMID1B0098HAY)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('records a drawn duel as two removals with no VP award and no both-card detail (AC1)', () => {
+    const resolution = resolveImmediateFaceOffs(
+      board([card('p0', 'player', 1, 3, 1198), card('a0', 'adversary', 1, 3, 1206)]),
+      { side: 'player', slotIndex: 1 },
+    );
+    const state = createInitialState({ seed: 'tie-transcript' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'player-play',
+      startingPlayerVp: 3,
+      startingAdversaryVp: 4,
+    });
+
+    const events = recorder.getTranscript().events;
+    // The battle is recorded; nothing scored, so no award and no both-card
+    // detail follow it.
+    expect(eventTypes(events)).toEqual(['immediate-face-off']);
+    expect(events[0]).toMatchObject({
+      type: 'immediate-face-off',
+      slotIndex: 1,
+      tie: true,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserRemoved: null,
+      loserCardId: null,
+      playerWon: false,
+      bothCardVp: false,
+      // Both tied cards left the board — the record states the mutual removal.
+      removedCardIds: ['p0', 'a0'],
+    });
+  });
+
+  it('drives a tied slot end to end and presents the tie without a winner flourish (AC4)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const before = tiedContestState(2);
+    const harness = makeProgressiveHarness(before);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The rules resolved a tie: both cards left, nobody scored.
+    expect(harness.controller.lastImmediateResolution?.steps).toHaveLength(1);
+    expect(harness.controller.lastImmediateResolution?.steps[0]).toMatchObject({
+      slotIndex: 2,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      shifted: false,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    expect(harness.current.board[2]).toEqual({ player: [], adversary: [] });
+    expect(harness.current.playerVp).toBe(before.playerVp);
+    expect(harness.current.adversaryVp).toBe(before.adversaryVp);
+
+    // The panel is painted on the step's beat, so the scene calls land once the
+    // scheduled beats fire.
+    harness.fireBeats();
+
+    // The scene is told it was a tie: no winning side, no VP badge.
+    expect(harness.renderer.showFaceOffIndication).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showFaceOffIndication.mock.calls[0]![0]).toMatchObject({
+      slotIndex: 2,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    expect(harness.renderer.showBothCardVpIndication).not.toHaveBeenCalled();
+
+    // The animator gets the mutual-destruction beat — one strike per tied card
+    // — and never the winner's fight beat.
+    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
+    expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
+    const tieBeat = harness.animator.playTieRemoval.mock.calls[0]![0] as {
+      stepIndex: number;
+      strikes: readonly { x: number; y: number }[];
+    };
+    expect(tieBeat.strikes).toHaveLength(2);
+    // The two strike points straddle the slot centre (one per tied card).
+    expect(tieBeat.strikes[0]!.x).toBe(tieBeat.strikes[1]!.x);
+    expect(tieBeat.strikes[0]!.y).not.toBe(tieBeat.strikes[1]!.y);
+
+    // The transcript records the drawn duel only: no VP award, no both-card
+    // event.
+    expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+    ]);
+  });
+
+  it('still shifts the timeline when slot 0 ties, and awards nobody (AC3)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const before = tiedContestState(0);
+    const harness = makeProgressiveHarness(before);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+
+    expect(harness.controller.lastImmediateResolution?.steps[0]).toMatchObject({
+      slotIndex: 0,
+      outcome: 'tie',
+      shifted: true,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    // Nobody scored and the board holds neither tied card.
+    expect(harness.current.playerVp).toBe(before.playerVp);
+    expect(harness.current.adversaryVp).toBe(before.adversaryVp);
+    expect(
+      harness.current.board.some(
+        (slot) => slot.player.length > 0 || slot.adversary.length > 0,
+      ),
+    ).toBe(false);
+
+    // A slot-0 tie still animates the shift, and shows no both-card award.
+    expect(harness.renderer.showTimelineShiftIndication).toHaveBeenCalledTimes(1);
+    expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showBothCardVpIndication).not.toHaveBeenCalled();
+    expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+      'timeline-shift',
+    ]);
+
+    harness.fireBeats();
+    expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1023,9 +1199,11 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
         cardId: disposal.cardId,
         side: disposal.side,
         disposition:
-          disposal.cardId === (step.winner === 'player' ? step.playerId : step.adversaryId)
-            ? 'winner'
-            : 'loser',
+          step.outcome === 'tie'
+            ? 'tie'
+            : disposal.cardId === (step.outcome === 'player' ? step.playerId : step.adversaryId)
+              ? 'winner'
+              : 'loser',
         destination: disposal.destination,
       })),
     );

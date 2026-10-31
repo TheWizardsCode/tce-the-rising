@@ -40,6 +40,7 @@ import {
   RISING_ATTACK_SLASH_DURATION,
   RISING_ATTACK_STAGE_GAP,
   RISING_TIMELINE_SHIFT_DURATION,
+  RISING_TIE_REMOVAL_DURATION,
   RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_REVEAL_DURATION,
@@ -1185,6 +1186,127 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
 
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(card).toMatchObject({ x: 5, y: 5 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Tied cascade step (RISE-0MVRMID1B0098HAY) ──
+
+describe('tied cascade step presentation (RISE-0MVRMID1B0098HAY)', () => {
+  beforeEach(() => {
+    mocks.popTextOrIcon.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('strikes both tied cards down with no winner flourish and no winner sound', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    const playerCard = { x: 100, y: 360, alpha: 1 };
+    const adversaryCard = { x: 100, y: 230, alpha: 1 };
+    const strikes = [{ x: 100, y: 360 }, { x: 100, y: 230 }];
+
+    animator.playTieRemoval({
+      stepIndex: 0,
+      strikes,
+      removed: [playerCard as never, adversaryCard as never],
+      onComplete,
+    });
+
+    // One stroke per tied card, painted where that card stood...
+    expect(scene.add.graphics).toHaveBeenCalledTimes(2);
+    const strokes = scene.add.graphics.mock.results.map(
+      (result) => result.value as ReturnType<typeof makeGraphics>,
+    );
+    for (const stroke of strokes) {
+      expect(stroke.moveTo).toHaveBeenCalledWith(100 - RISING_CARD_W / 2, expect.any(Number));
+    }
+    const strokeCentres = strokes.map((stroke) => stroke.lineTo.mock.calls[0]![1]);
+    expect(strokeCentres).toEqual([360 - RISING_CARD_H / 2, 230 - RISING_CARD_H / 2]);
+
+    // ...and both cards fade where they stand: no lunge, so no card is moved.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    const cardFades = tweened.filter(
+      (options) => options.targets === playerCard || options.targets === adversaryCard,
+    );
+    expect(cardFades).toHaveLength(2);
+    for (const fade of cardFades) {
+      expect(fade).toMatchObject({ alpha: 0, duration: RISING_TIE_REMOVAL_DURATION });
+      expect(fade).not.toHaveProperty('x');
+      expect(fade).not.toHaveProperty('y');
+    }
+
+    // No winner flourish: no VP pop and no attack sound for a drawn duel.
+    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    expect(mocks.safePlaySound).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The beat completes once every stroke and card has settled.
+    for (const options of tweened) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    for (const stroke of strokes) {
+      expect(stroke.destroy).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('snaps the removal under reduced motion but still completes the beat', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+
+    animator.playTieRemoval({
+      stepIndex: 1,
+      strikes: [{ x: 100, y: 360 }, { x: 100, y: 230 }],
+      removed: [{ x: 100, y: 360 } as never],
+      onComplete,
+    });
+
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.safePlaySound).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes immediately when nothing is left on stage to strike', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+
+    // The settled repaint already removed both tied cards and the caller has no
+    // slot centre: the beat must not stall the cascade's sequencing.
+    animator.playTieRemoval({ stepIndex: 0, strikes: [], onComplete });
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a no-op for a mechanic without the cascade but still completes the beat', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+
+    animator.playTieRemoval({
+      stepIndex: 0,
+      strikes: [{ x: 10, y: 20 }],
+      onComplete,
+    });
+
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

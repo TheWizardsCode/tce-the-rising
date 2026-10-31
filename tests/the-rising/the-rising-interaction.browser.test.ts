@@ -1851,6 +1851,12 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       steps.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
       playStep(options);
     });
+    const tieStep = scene.animator.playTieRemoval.bind(scene.animator);
+    const ties: Array<{ at: number; gated: boolean }> = [];
+    vi.spyOn(scene.animator, 'playTieRemoval').mockImplementation((options) => {
+      ties.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
+      tieStep(options);
+    });
     const faceOffSpy = vi.spyOn(scene.boardRenderer, 'showFaceOffIndication');
     const bothCardSpy = vi.spyOn(scene.boardRenderer, 'showBothCardVpIndication');
     const shiftSpy = vi.spyOn(scene.boardRenderer, 'showTimelineShiftIndication');
@@ -1901,10 +1907,21 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 
     // AC3 — one fight beat per **won** cascade step, paced by the per-slot
     // interval rather than fired on the commit frame. The tied second step has
-    // no winner to animate, so it presents its indication and shift only (the
-    // tie presentation belongs to RISE-0MVRMID1B0098HAY).
+    // no winner to lunge, so it gets the mutual-destruction beat instead
+    // (RISE-0MVRMID1B0098HAY): two strike points, no winner flourish.
     expect(await waitUntil(() => steps.length === 1)).toBe(true);
     expect(steps.every((step) => step.gated)).toBe(true);
+    expect(await waitUntil(() => ties.length === 1)).toBe(true);
+    expect(ties.every((beat) => beat.gated)).toBe(true);
+    // The tie's panel is painted on the same beat, and the panels clear at the
+    // release beat — inspect it while the cascade is still on screen.
+    // Both cascade steps resolve slot 0 (the first step shifted the pair into
+    // it), so the tied step's panel is the one tracked for slot 0: it says
+    // `DRAWN` and highlights neither side (RISE-0MVRMID1B0098HAY).
+    const tiePanel = rendererOf(scene).getFaceOffIndications().get(0);
+    expect(tiePanel, 'no painted panel for the tied slot').toBeDefined();
+    expect(tiePanel!.vpBadge.text).toBe('DRAWN');
+    expect(tiePanel!.winnerHighlight.visible).toBe(false);
     // The tied second step still paints its indication and its shift; wait for
     // the whole sequence to settle before counting presentation calls.
     expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
@@ -1913,6 +1930,20 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(faceOffSpy).toHaveBeenCalledTimes(2);
     expect(bothCardSpy).toHaveBeenCalledTimes(1);
     expect(shiftSpy).toHaveBeenCalledTimes(1);
+    // The second panel is the tied step: the scene receives a battle with no
+    // winner and no points for either side.
+    const tieBattle = faceOffSpy.mock.calls[1]![0] as {
+      outcome: string;
+      winner: unknown;
+      playerVp: number;
+      adversaryVp: number;
+    };
+    expect(tieBattle).toMatchObject({
+      outcome: 'tie',
+      winner: null,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
 
     // Both contesting pairs cleared and the timeline slid twice: the board is
     // empty and slot 4 is still empty.

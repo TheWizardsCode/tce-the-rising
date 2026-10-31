@@ -78,7 +78,7 @@ import { drawCard } from '../TheRisingEconomy';
 import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
 import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
-  TheRisingRenderer, type BothCardVpIndicationView
+  TheRisingRenderer
 } from './TheRisingRenderer';
 import { RISING_HELPER_TUCK_INSET_FRACTION, RISING_SLOT_DROP_PADDING } from './TheRisingConstants';
 import {
@@ -1408,7 +1408,14 @@ export class TheRisingTurnController {
 
   /**
    * Paint one cascade step: the face-off indication, the slot-0 both-card
-   * indication and the fight beat (AC1).
+   * indication and the beat for the step's **outcome** (AC1).
+   *
+   * `outcome` is the branch key (RISE-0MVRMID1B0098HAY): a decided step plays
+   * the winner's fight beat and, on a slot-0 both-card resolution, its VP pop;
+   * a **tied** step plays the mutual destruction instead — both tied cards
+   * struck down together, with no winner to lunge and no VP to pop. Neither
+   * branch reads the nullable `winner`/`loser` fields, so a draw can never be
+   * presented as a win for a side.
    *
    * The attacker sprite is resolved against the **settled** board by card id
    * (a later shift may have moved or removed the winner), so a removed winner
@@ -1434,10 +1441,11 @@ export class TheRisingTurnController {
       adversaryTotal: step.adversaryTotal,
       tie: step.tie,
       // The immediate step carries its own three-state outcome
-      // (RISE-0MVRMI9F0007HXBW): a tied slot has no winner to animate.
+      // (RISE-0MVRMI9F0007HXBW): a tied slot has no winner or loser, so both
+      // are `null` rather than a side being invented.
       outcome: step.outcome,
-      winner: step.winner,
-      loser: step.loser,
+      winner: step.outcome === 'tie' ? null : step.outcome,
+      loser: step.outcome === 'tie' ? null : step.outcome === 'player' ? 'adversary' : 'player',
       loserCardId: step.loserCardId,
       removedCardIds: step.removedCardIds,
       playerVp: step.playerVp,
@@ -1448,11 +1456,12 @@ export class TheRisingTurnController {
       this.animator.revealFaceOffIndication(indication.container);
     }
 
-    let bothCard: BothCardVpIndicationView | undefined;
-    if (step.bothCardVp && step.winner !== null) {
-      bothCard = this.renderer.showBothCardVpIndication(
+    // The both-card award belongs to a **won** slot-0 battle: a tied step has
+    // no winner, so there is no own-strength award to present.
+    if (step.bothCardVp && step.outcome !== 'tie') {
+      const bothCard = this.renderer.showBothCardVpIndication(
         step.slotIndex,
-        step.winner,
+        step.outcome,
         step.ownStrengthVp,
       );
       if (bothCard) {
@@ -1460,12 +1469,22 @@ export class TheRisingTurnController {
       }
     }
 
-    // A tied step has no winner: there is no attacker to travel and no
-    // own-strength both-card award to pop, so only the indication (and the
-    // helpers' tuck) present. The full tie presentation belongs to
-    // RISE-0MVRMID1B0098HAY.
-    const winner = step.winner;
-    if (winner !== null) {
+    const slotCentre = this.renderer.boardSlots()[step.slotIndex];
+    // Two strike points, one per tied card, offset to each side's card — the
+    // controller owns the geometry, the animator only paints it.
+    const strikes = slotCentre
+      ? [
+          { x: slotCentre.x, y: slotCentre.y + RISING_BOARD_CARD_OFFSET },
+          { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET },
+        ]
+      : [];
+    if (step.outcome === 'tie') {
+      // A drawn duel: both tied cards are struck down together. There is no
+      // winner to lunge at the loser, no both-card award and no attack beat.
+      this.animator.playTieRemoval({ stepIndex: 0, strikes });
+    } else {
+      const winner: BoardSide = step.outcome;
+      const loser: BoardSide = winner === 'player' ? 'adversary' : 'player';
       const winnerId = winner === 'player' ? step.playerId : step.adversaryId;
       const winnerSlot = settled.board.findIndex((_slot, index) =>
         winner === 'player'
@@ -1475,11 +1494,10 @@ export class TheRisingTurnController {
       const attacker = winnerSlot >= 0
         ? this.renderer.findBoardCard(winner, winnerSlot)
         : undefined;
-      const slotCentre = this.renderer.boardSlots()[step.slotIndex];
       const target = slotCentre
         ? {
             x: slotCentre.x,
-            y: slotCentre.y + (step.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+            y: slotCentre.y + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
           }
         : undefined;
       this.animator.playCascadeStep({
@@ -1568,8 +1586,11 @@ export class TheRisingTurnController {
    * Reuses the existing game-over/transcript surface: the `game-end` event and
    * the finalized result are recorded (synchronously, so the transcript can
    * never lose the ending), the win/loss sting plays and `onGameEnd` raises the
-   * modal (whose copy comes from {@link risingEndStateCopy}). The outcome rule
-   * is unchanged for `instantFaceOff`: most VP wins, a tie is a player win.
+   * modal (whose copy comes from {@link risingEndStateCopy}). The match-level
+   * outcome rule is unchanged for `instantFaceOff` and for
+   * `progressiveFaceOff`: most victory points wins, and a **level VP standing**
+   * is a player win — the match rule, distinct from a **drawn duel**, which
+   * destroys both tied cards and scores nobody (RISE-0MVRMID1B0098HAY).
    */
   private finishProgressiveGame(state: RisingState): void {
     // Record and emit through the shared helper: the progressive path reaches

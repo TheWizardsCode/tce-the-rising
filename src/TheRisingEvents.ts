@@ -635,6 +635,7 @@ export class TheRisingEventLog {
       playerVpTotal += step.playerVp;
       adversaryVpTotal += step.adversaryVp;
 
+      const isTie = step.outcome === 'tie';
       this.emitter?.emit('immediate-face-off', {
         turn,
         slotIndex: step.slotIndex,
@@ -652,20 +653,26 @@ export class TheRisingEventLog {
         spiritBaseStrength: step.playerBaseStrength,
         adversaryBaseStrength: step.adversaryBaseStrength,
         tie: step.tie,
-        playerWon: step.winner === 'player',
-        loser: step.loser,
+        // `outcome` is the branch key for the live feed too
+        // (RISE-0MVRMID1B0098HAY): a drawn duel names no winner or loser.
+        outcome: step.outcome,
+        winner: isTie ? null : step.outcome,
+        playerWon: step.outcome === 'player',
+        loser: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
+        loserRemoved: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
         loserCardId: step.loserCardId,
+        removedCardIds: [...step.removedCardIds],
         bothCardVp: step.bothCardVp,
         shifted: step.shifted,
         cascadeStep,
         direction: options.direction,
       });
 
-      const amount = step.winner === 'player' ? step.playerVp : step.adversaryVp;
-      if (amount > 0 && step.winner !== null) {
+      const amount = step.outcome === 'player' ? step.playerVp : step.adversaryVp;
+      if (amount > 0 && !isTie) {
         this.emitter?.emit('vp-awarded', {
           turn,
-          side: step.winner,
+          side: step.outcome,
           amount,
           playerVpTotal,
           adversaryVpTotal,
@@ -673,12 +680,12 @@ export class TheRisingEventLog {
         });
       }
 
-      if (step.bothCardVp && step.winner !== null && step.loserCardId !== null) {
+      if (step.bothCardVp && !isTie && step.loserCardId !== null) {
         this.emitter?.emit('both-card-vp', {
           turn,
           slotIndex: step.slotIndex,
-          side: step.winner,
-          winnerCardId: step.winner === 'player' ? step.playerId : step.adversaryId,
+          side: step.outcome,
+          winnerCardId: step.outcome === 'player' ? step.playerId : step.adversaryId,
           loserCardId: step.loserCardId,
           ownStrengthVp: step.ownStrengthVp,
           playerVpTotal,

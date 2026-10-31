@@ -250,3 +250,66 @@ describe('face-off entries expose the stacks (AC2)', () => {
     expect(event).not.toHaveProperty('spiritBaseStrength');
   });
 });
+
+// ── A drawn duel names no winner (RISE-0MVRMID1B0098HAY) ─────
+
+describe('face-off entries express a drawn duel (RISE-0MVRMID1B0098HAY)', () => {
+  it('records a tie with no winner or loser and both VP figures at zero', () => {
+    // Henry II (3) against Ruaidrí (3): an exact-strength tie, resolved by the
+    // real rules path so the record's outcome is the rules layer's own.
+    const before = contestedState([STRONG_SPIRIT], [COEXISTING_ADVERSARY]);
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
+      side: 'player',
+      slotIndex: 0,
+    });
+    expect(resolution.steps[0]?.outcome).toBe('tie');
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+
+    const recorder = new TheRisingTranscriptRecorder(before);
+    recorder.recordFaceOff(folded.state.turn, folded.state.lastFaceOff!);
+
+    const [event] = recorder
+      .getTranscript()
+      .events.filter((entry): entry is RisingFaceOffEvent => entry.type === 'face-off');
+    expect(event).toMatchObject({
+      type: 'face-off',
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserRemoved: null,
+      playerWon: false,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+  });
+
+  it('re-derives the outcome from the legacy two-state fields (a null loser means a tie)', () => {
+    const recorder = new TheRisingTranscriptRecorder(contestedState([], []));
+    recorder.recordFaceOff(0, {
+      slotIndex: 0,
+      spiritId: STRONG_SPIRIT,
+      adversaryId: COEXISTING_ADVERSARY,
+      spiritStrength: 3,
+      placementBonus: 0,
+      playerTotal: 3,
+      adversaryTotal: 3,
+      playerWon: false,
+      loserRemoved: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      direction: 'player-play',
+    });
+
+    const [event] = recorder
+      .getTranscript()
+      .events.filter((entry): entry is RisingFaceOffEvent => entry.type === 'face-off');
+    expect(event).toMatchObject({
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      playerWon: false,
+      loserRemoved: null,
+    });
+  });
+});

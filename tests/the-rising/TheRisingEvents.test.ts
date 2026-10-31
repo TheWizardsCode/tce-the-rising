@@ -858,6 +858,7 @@ describe('progressive cascade and history events', () => {
     playerTotal: 4,
     adversaryTotal: 2,
     tie: false,
+    outcome: 'player' as const,
     winner: 'player' as const,
     loser: 'adversary' as const,
     loserCardId: 'adversary-card',

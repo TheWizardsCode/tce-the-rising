@@ -10,15 +10,18 @@
  *     spent in the confirmed loop);
  *   - `placement-attempted` — a shared-board play was attempted (legal or
  *     illegal, with the rejection reason when illegal);
- *   - `face-off` — one slot of a face-off resolution resolved
- *     (winner/loser, totals and VP deltas);
+ *   - `face-off` — one slot of a face-off resolution resolved (the
+ *     three-state outcome, winner/loser, totals and VP deltas — a drawn duel
+ *     names no winner);
  *   - `discard` — a hand card was discarded to its side's face-up discard
  *     pile (the escape hatch when no legal placement exists);
  *   - `adversary-played` — the adversary played its next card under the
  *     deterministic shared-board policy;
  *   - `vp-awarded` — victory points were awarded to the player or adversary;
  *   - `immediate-face-off` — one step of a `progressiveFaceOff` cascade
- *     resolved the moment a placement contested a slot (RISE-0MVM8CS9S004ADDS);
+ *     resolved the moment a placement contested a slot (RISE-0MVM8CS9S004ADDS;
+ *     the step's three-state outcome names both what scored and which cards
+ *     left — a tie leaves two and scores none, RISE-0MVRMID1B0098HAY);
  *   - `both-card-vp` — a slot-0 resolution scored the winner for **both**
  *     cards (the conveyor-shift both-card rule);
  *   - `timeline-shift` — a slot-0 resolution cleared both cards and slid the
@@ -49,6 +52,7 @@ import {
 import type {
   BoardSlot,
   FaceOffDirection,
+  FaceOffOutcome,
   FaceOffRecord,
   ResolvedStackMember,
   RisingState,
@@ -192,7 +196,16 @@ export interface RisingPlacementAttemptedEvent {
   readonly stackTotal?: number;
 }
 
-/** One contested slot's face-off resolved (winner/loser, VP deltas). */
+/**
+ * One contested slot's face-off resolved (outcome, winner/loser, VP deltas).
+ *
+ * The battle is **three-state** (RISE-0MVRMID1B0098HAY): an exact-strength tie
+ * is a mutual destruction, so `outcome` is the branch key and `winner`/`loser`
+ * are `null` for it — the record never names a side that did not win. The
+ * retired `playerWon` boolean survives only as a derived convenience
+ * (`outcome === 'player'`) for consumers written against the two-state shape;
+ * it is `false` on a tie and must never be read as "the adversary won".
+ */
 export interface RisingFaceOffEvent {
   readonly type: 'face-off';
   readonly turn: number;
@@ -203,7 +216,18 @@ export interface RisingFaceOffEvent {
   readonly placementBonus: number;
   readonly playerTotal: number;
   readonly adversaryTotal: number;
+  /** The three-state result — `'tie'` when the two totals were exactly equal. */
+  readonly outcome: FaceOffOutcome;
+  /** The winning side, or `null` on a tie (neither side won the slot). */
+  readonly winner: 'player' | 'adversary' | null;
+  /** The losing side, or `null` on a tie (both cards left the board). */
+  readonly loser: 'player' | 'adversary' | null;
+  /** Derived: `outcome === 'player'` — always `false` on a tie. */
   readonly playerWon: boolean;
+  /**
+   * Which side's card left the board — `null` on a tie, where **both** cards
+   * left and there is no single side to name.
+   */
   readonly loserRemoved: 'player' | 'adversary' | null;
   readonly playerVp: number;
   readonly adversaryVp: number;
@@ -220,6 +244,28 @@ export interface RisingFaceOffEvent {
   /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
   readonly adversaryBaseStrength?: number;
 }
+
+/**
+ * The fields a caller supplies to record a timeline face-off.
+ *
+ * A persisted {@link FaceOffRecord} satisfies this shape as-is (it carries the
+ * three-state `outcome`). A caller written against the older two-state shape
+ * may instead supply `playerWon` and `loserRemoved`, and the outcome is
+ * re-derived from them: `loserRemoved: null` means a tie (both cards left).
+ * `winner`/`loser`/`loserRemoved` are always re-derived from the outcome, so a
+ * record can never name a winner the outcome does not have.
+ */
+export type RisingFaceOffInput = Omit<
+  RisingFaceOffEvent,
+  'type' | 'turn' | 'outcome' | 'winner' | 'loser' | 'playerWon' | 'loserRemoved'
+> & {
+  /** The three-state outcome; derived from `playerWon`/`loserRemoved` when absent. */
+  readonly outcome?: FaceOffOutcome;
+  /** The legacy two-state player win flag (a tie reads `false`). */
+  readonly playerWon?: boolean;
+  /** Which side's card left; `null` (or omitted with `playerWon: false`) means a tie. */
+  readonly loserRemoved?: 'player' | 'adversary' | null;
+};
 
 /** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
 export interface RisingDiscardEvent {
@@ -280,9 +326,12 @@ export interface RisingVpAwardedEvent {
  *
  * A contested slot resolves the moment a placement (or a shift) forms it:
  * the battle arithmetic, the winning side and the losing card's departure. An
- * **exact-strength tie** is a mutual destruction — `tie: true`,
- * `playerWon: false`, `loser: null`, `loserCardId: null` and no VP to either
- * side (RISE-0MVRMI9F0007HXBW). A **slot-0** step clears both cards and shifts
+ * **exact-strength tie** is a mutual destruction — `outcome: 'tie'`,
+ * `tie: true`, `winner: null`, `loser: null`, `loserCardId: null`, **both**
+ * tied cards listed in `removedCardIds` and **no** victory points to either
+ * side (RISE-0MVRMI9F0007HXBW). No `vp-awarded` and no `both-card-vp` event is
+ * recorded for it, so a drawn duel reads as a stalemate rather than as a win
+ * (RISE-0MVRMID1B0098HAY). A **slot-0** step clears both cards and shifts
  * the timeline one slot left — the shift itself is recorded separately as a
  * {@link RisingTimelineShiftEvent} (the `both-card-vp` detail is recorded as
  * a {@link RisingBothCardVpEvent}). Victory points are recorded through the
@@ -323,12 +372,31 @@ export interface RisingImmediateFaceOffEvent {
   readonly adversaryBaseStrength: number;
   /** Whether the battle was a tie — both stacks left and nobody scored. */
   readonly tie: boolean;
-  /** Whether the player won the battle (`false` on a tie). */
+  /**
+   * The three-state result (RISE-0MVRMID1B0098HAY): the winning side, or
+   * `'tie'` when both totals are exactly equal. This is the branch key — a
+   * consumer reads the tie off `outcome` and never off a nullable `winner`.
+   */
+  readonly outcome: FaceOffOutcome;
+  /** The winning side, or `null` on a tie (there is no winner to present). */
+  readonly winner: 'player' | 'adversary' | null;
+  /** Whether the player won the battle — derived: `outcome === 'player'`. */
   readonly playerWon: boolean;
   /** The losing side (the side whose card left the board), or `null` on a tie. */
   readonly loser: 'player' | 'adversary' | null;
+  /**
+   * Which side's card left the board — `null` on a tie, where **both** tied
+   * cards are struck down and no side is left to name.
+   */
+  readonly loserRemoved: 'player' | 'adversary' | null;
   /** The losing **stack**'s representative member id, or `null` on a tie. */
   readonly loserCardId: string | null;
+  /**
+   * Every card id this step removed from the board — the losing stack on a
+   * decided battle, **both** tied stacks on a tie. A drawn duel is therefore
+   * recorded as two removals with no VP award (RISE-0MVRMID1B0098HAY AC1).
+   */
+  readonly removedCardIds: readonly string[];
   /** Whether this step applied the slot-0 both-card scoring rule. */
   readonly bothCardVp: boolean;
   /** Whether this step's resolution swept the timeline one slot left. */
@@ -338,6 +406,16 @@ export interface RisingImmediateFaceOffEvent {
   /** Which play triggered the cascade. */
   readonly direction: FaceOffDirection;
 }
+
+/**
+ * A disposed card's standing in the battle it left.
+ *
+ * `winner` → the redeployed winner (its owner's draw deck); `loser` → the
+ * losing card (its owner's discard pile); `tie` → a card of a **drawn duel**,
+ * where both tied cards leave for their owners' discard piles and no side won
+ * (RISE-0MVRMID1B0098HAY).
+ */
+export type RisingDisposalDisposition = 'winner' | 'loser' | 'tie';
 
 /**
  * One resolved card's disposal out of a cascade step (`instantFaceOff`,
@@ -350,6 +428,10 @@ export interface RisingImmediateFaceOffEvent {
  * owner (`side`) and the zone it moved to, so the interaction/browser specs can
  * assert the presentation without re-deriving the rules. Under the shipped
  * mechanics the winner stays on the board and no disposal event is recorded.
+ *
+ * On a **tie** neither card won, so both disposals carry `disposition: 'tie'`
+ * (both tied stacks go to their owners' discard piles — there is no winner to
+ * redeploy).
  */
 export interface RisingCardDisposalEvent {
   readonly type: 'card-disposal';
@@ -362,8 +444,8 @@ export interface RisingCardDisposalEvent {
   readonly cardId: string;
   /** The side that owns the card (its owner's zone received it). */
   readonly side: 'player' | 'adversary';
-  /** Whether the card won or lost the face-off it left on. */
-  readonly disposition: 'winner' | 'loser';
+  /** Whether the card won, lost or tied the face-off it left on. */
+  readonly disposition: RisingDisposalDisposition;
   /** `deck` — the bottom of the owner's draw deck (drawn last); `discard` —
    * the owner's face-up discard pile. */
   readonly destination: 'deck' | 'discard';
@@ -426,7 +508,14 @@ export interface RisingTimelineShiftEvent {
 export interface RisingGameEndEvent {
   readonly type: 'game-end';
   readonly turn: number;
-  /** The match outcome: `won`/`lost`/`tie` (a tie is a player win). */
+  /**
+   * The match outcome: `won`/`lost`/`tie`/`in-progress`.
+   *
+   * A **level victory-point standing** at the end of the match is a player win
+   * (the match rule, RISE-0MVPAGZP0003EKZU D2) — a different rule from a drawn
+   * **duel**, which destroys both tied cards and scores nobody
+   * (RISE-0MVRMID1B0098HAY).
+   */
   readonly outcome: RisingRaceOutcome;
   /** The player's final victory-point total. */
   readonly playerVp: number;
@@ -572,25 +661,32 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
    * transcript never re-derives a total (RISE-0MVSRUG2000570ON AC2).
    *
    * Accepts a persisted {@link FaceOffRecord} as well as the transcript's own
-   * two-state event fields: the record carries the three-state `outcome`
-   * (`RISE-0MVRMIB7Z008P1HB`), while the event still speaks `playerWon`. The
-   * `playerWon` flag is derived here — a tie reads `false` — until
-   * `RISE-0MVRMID1B0098HAY` carries the tie through the transcript, so no
-   * caller has to invent the flag.
+   * event fields. The record is **three-state** (RISE-0MVRMID1B0098HAY):
+   * `outcome` is the branch key, and a tie (`outcome: 'tie'`) names **no**
+   * winner or loser because both tied cards left the board and neither side
+   * scored. `winner`, `loser`, `loserRemoved` and the legacy `playerWon`
+   * convenience flag are derived from the outcome here, so a caller can never
+   * record a draw as a player win. A caller written against the older
+   * two-state shape (`playerWon` + `loserRemoved`) is still accepted, and its
+   * outcome is re-derived from those two fields.
    */
-  recordFaceOff(
-    turn: number,
-    faceOff: Omit<RisingFaceOffEvent, 'type' | 'turn' | 'playerWon'> & {
-      readonly playerWon?: boolean;
-      readonly outcome?: 'player' | 'adversary' | 'tie';
-    },
-  ): RisingFaceOffEvent {
-    const { outcome, playerWon, ...rest } = faceOff;
+  recordFaceOff(turn: number, faceOff: RisingFaceOffInput): RisingFaceOffEvent {
+    const { outcome: requested, playerWon, ...rest } = faceOff;
+    const outcome: FaceOffOutcome = requested
+      ?? (rest.loserRemoved === null ? 'tie' : playerWon === true ? 'player' : 'adversary');
+    const isTie = outcome === 'tie';
+    const loser: 'player' | 'adversary' | null = isTie
+      ? null
+      : outcome === 'player' ? 'adversary' : 'player';
     return this.recordEvent({
       type: 'face-off',
       turn,
       ...rest,
-      playerWon: outcome === undefined ? playerWon === true : outcome === 'player',
+      outcome,
+      winner: isTie ? null : outcome,
+      loser,
+      playerWon: outcome === 'player',
+      loserRemoved: loser,
     }) as RisingFaceOffEvent;
   }
 
@@ -723,6 +819,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     cascadeStep: number,
     direction: FaceOffDirection,
   ): RisingImmediateFaceOffEvent {
+    const isTie = step.outcome === 'tie';
     return this.recordEvent({
       type: 'immediate-face-off',
       turn,
@@ -741,9 +838,16 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       spiritBaseStrength: step.playerBaseStrength,
       adversaryBaseStrength: step.adversaryBaseStrength,
       tie: step.tie,
-      playerWon: step.winner === 'player',
-      loser: step.loser,
+      // `outcome` is the branch key (RISE-0MVRMID1B0098HAY): a tied step has
+      // no winner and no losing side, so the event records both as `null`
+      // instead of picking a side out of a nullable `winner`.
+      outcome: step.outcome,
+      winner: isTie ? null : step.outcome,
+      playerWon: step.outcome === 'player',
+      loser: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
+      loserRemoved: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
       loserCardId: step.loserCardId,
+      removedCardIds: [...step.removedCardIds],
       bothCardVp: step.bothCardVp,
       shifted: step.shifted,
       cascadeStep,
@@ -764,7 +868,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     turn: number,
     step: ImmediateFaceOffStep,
     disposal: CardDisposal,
-    disposition: 'winner' | 'loser',
+    disposition: RisingDisposalDisposition,
     cascadeStep: number,
   ): RisingCardDisposalEvent {
     return this.recordEvent({
@@ -793,16 +897,19 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     adversaryVpTotal: number,
   ): RisingBothCardVpEvent | null {
     // The both-card award belongs to a **won** slot-0 battle: a tie has no
-    // winner and records no award (RISE-0MVRMI9F0007HXBW).
-    if (!step.bothCardVp || step.winner === null || step.loserCardId === null) {
+    // winner, so nothing scored and no award is recorded
+    // (RISE-0MVRMI9F0007HXBW, RISE-0MVRMID1B0098HAY). `outcome` is the branch
+    // key — a tied step is never read as a player win.
+    if (!step.bothCardVp || step.outcome === 'tie' || step.loserCardId === null) {
       return null;
     }
+    const winner = step.outcome;
     return this.recordEvent({
       type: 'both-card-vp',
       turn,
       slotIndex: step.slotIndex,
-      side: step.winner,
-      winnerCardId: step.winner === 'player' ? step.playerId : step.adversaryId,
+      side: winner,
+      winnerCardId: winner === 'player' ? step.playerId : step.adversaryId,
       loserCardId: step.loserCardId,
       ownStrengthVp: step.ownStrengthVp,
       playerVpTotal,
@@ -832,9 +939,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
    * Record a whole immediate-resolution cascade, step by step (AC3/AC5).
    *
    * Emits, in resolution order, one `immediate-face-off`, a single-source
-   * `vp-awarded` for every step (source `immediate-face-off`, or
-   * `slot-0-both-card` on a shift step), the `both-card-vp` detail on a shift
-   * step and the `timeline-shift` itself. Under `instantFaceOff` each step
+   * `vp-awarded` for every step that scored (source `immediate-face-off`, or
+   * `slot-0-both-card` on a shift step), the `both-card-vp` detail on a scored
+   * shift step and the `timeline-shift` itself. A **drawn duel** scored
+   * nothing, so it records its battle (both cards removed, zero VP) and no
+   * award (RISE-0MVRMID1B0098HAY). Under `instantFaceOff` each step
    * additionally emits one `card-disposal` per resolved card (right after its
    * `immediate-face-off`), naming the owner and destination zone; the shipped
    * mechanics record none. The running totals are accumulated
@@ -863,27 +972,31 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVpTotal += step.playerVp;
       adversaryVpTotal += step.adversaryVp;
       this.recordImmediateFaceOff(turn, step, cascadeStep, options.direction);
+      // `outcome` is the branch key throughout (RISE-0MVRMID1B0098HAY): a
+      // **tied** step has no winner, so both cards are disposed of as ties and
+      // no VP/both-card award is recorded for it.
+      const isTie = step.outcome === 'tie';
       // Under `instantFaceOff` every resolved card leaves the board; record a
       // disposal per card, in the step's own (winner → deck, loser → discard)
       // order. The shipped mechanics record an empty list and add nothing.
+      const winnerId = step.outcome === 'player' ? step.playerId : step.adversaryId;
       for (const disposal of step.disposals) {
         this.recordCardDisposal(
           turn,
           step,
           disposal,
-          disposal.cardId === (step.winner === 'player' ? step.playerId : step.adversaryId)
-            ? 'winner'
-            : 'loser',
+          isTie ? 'tie' : disposal.cardId === winnerId ? 'winner' : 'loser',
           cascadeStep,
         );
       }
-      // A tie off slot 0 scores nothing, so no zero-amount award is recorded
-      // (the `immediate-face-off` event above still records the battle).
-      const amount = step.winner === 'player' ? step.playerVp : step.adversaryVp;
-      if (amount > 0 && step.winner !== null) {
+      // A drawn duel scores nothing, so no zero-amount award is recorded (the
+      // `immediate-face-off` event above still records the battle, both
+      // removed cards and the zero VP).
+      const amount = step.outcome === 'player' ? step.playerVp : step.adversaryVp;
+      if (amount > 0 && !isTie) {
         this.recordVpAwarded(
           turn,
-          step.winner,
+          step.outcome,
           amount,
           playerVpTotal,
           adversaryVpTotal,
@@ -937,9 +1050,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
    *
    * A match ends when the last-slot end condition holds (`state.gameOver`).
    * While it is still running the outcome is `in-progress`; once over, the side
-   * with the most victory points wins and a tie is a player win — derived from
-   * the canonical {@link evaluateConfirmedMatchOutcome} rule so the transcript
-   * can never disagree with the live state.
+   * with the most victory points wins, and a **level victory-point standing**
+   * is a player win — derived from the canonical
+   * {@link evaluateConfirmedMatchOutcome} rule so the transcript can never
+   * disagree with the live state. This is the match-level rule only: a drawn
+   * **duel** is no one's win and scores nothing (RISE-0MVRMID1B0098HAY).
    */
   private matchOutcome(state: RisingState): RisingRaceOutcome {
     if (!state.gameOver) {
