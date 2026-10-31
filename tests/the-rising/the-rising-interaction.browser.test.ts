@@ -53,7 +53,16 @@ import {
   RISING_CARD_W,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
-import { CARD_DATES_FONT_SIZE } from '../../src/scenes/TheRisingCardFace';
+import {
+  BADGE_CENTRE,
+  CARD_ACCENT_REGION,
+  CARD_ART_REGION,
+  CARD_DATES_FONT_SIZE,
+  CARD_DATES_REGION,
+  CARD_NAME_REGION,
+  regionCentre,
+  toCardRelative,
+} from '../../src/scenes/TheRisingCardFace';
 import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
 import { EMBLEM_ORIGIN_STATEMENT } from '../../src/TheRisingAttribution';
 import {
@@ -126,6 +135,145 @@ async function waitForCondition(
   }
   return predicate();
 }
+
+/**
+ * Dispatch a native DOM pointer event at a scene coordinate.
+ *
+ * The scene coordinate is mapped through the canvas' client rect, exactly the
+ * way the browser delivers a real pointer movement, so Phaser's own input
+ * plumbing runs. This is deliberately **not** `gameObject.emit(...)`: a
+ * synthetic emit bypasses the input layer entirely and cannot observe the
+ * trigger region a player actually reaches (the reason the portrait-only
+ * tooltip shipped — RISE-0MVRM9RQA00247DK).
+ */
+function dispatchPointerAt(
+  scene: TheRisingScene,
+  type: 'mousemove' | 'mousedown' | 'mouseup',
+  sceneX: number,
+  sceneY: number,
+): void {
+  const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+  const rect = canvas.getBoundingClientRect();
+  canvas.dispatchEvent(new MouseEvent(type, {
+    clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+    clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+    bubbles: true, cancelable: true, view: window, button: 0,
+  }));
+}
+
+/** Let Phaser run an input poll so a dispatched pointer event is processed. */
+async function settlePointer(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 40));
+}
+
+/** Move the real pointer to a scene coordinate and let Phaser process it. */
+async function movePointerTo(
+  scene: TheRisingScene,
+  sceneX: number,
+  sceneY: number,
+): Promise<void> {
+  dispatchPointerAt(scene, 'mousemove', sceneX, sceneY);
+  await settlePointer();
+}
+
+/**
+ * Dispatch a native DOM **touch** event at a scene coordinate.
+ *
+ * A real touch is the only way to exercise the press-and-hold path: Phaser
+ * tags the pointer `wasTouch`, and that flag is what tells the card tooltip
+ * that a finger release ends the hold (a mouse release is a click, not a
+ * dismissal, so the tooltip stays up while the pointer rests on the card).
+ *
+ * Both `clientX/clientY` **and** `pageX/pageY` must be supplied: a synthetic
+ * `Touch` leaves `pageX`/`pageY` at 0 unless they are given, and Phaser's
+ * `Pointer` positions itself from the `page*` pair.
+ */
+function dispatchTouchAt(
+  scene: TheRisingScene,
+  type: 'touchstart' | 'touchend',
+  sceneX: number,
+  sceneY: number,
+): void {
+  const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+  const rect = canvas.getBoundingClientRect();
+  const clientX = rect.left + (sceneX / scene.scale.width) * rect.width;
+  const clientY = rect.top + (sceneY / scene.scale.height) * rect.height;
+  const touch = new Touch({
+    identifier: 1,
+    target: canvas,
+    clientX,
+    clientY,
+    pageX: clientX,
+    pageY: clientY,
+  });
+  const activeTouches = type === 'touchstart' ? [touch] : [];
+  canvas.dispatchEvent(new TouchEvent(type, {
+    touches: activeTouches,
+    targetTouches: activeTouches,
+    changedTouches: [touch],
+    bubbles: true,
+    cancelable: true,
+  }));
+}
+
+/** Press a real finger down at a scene coordinate and let Phaser process it. */
+async function touchDownAt(
+  scene: TheRisingScene,
+  sceneX: number,
+  sceneY: number,
+): Promise<void> {
+  dispatchTouchAt(scene, 'touchstart', sceneX, sceneY);
+  await settlePointer();
+}
+
+/** Lift the finger at a scene coordinate and let Phaser process it. */
+async function touchUpAt(
+  scene: TheRisingScene,
+  sceneX: number,
+  sceneY: number,
+): Promise<void> {
+  dispatchTouchAt(scene, 'touchend', sceneX, sceneY);
+  await settlePointer();
+}
+
+/**
+ * A scene-space point of a card face, from a card-local (centre-relative) point.
+ *
+ * Uses the card's world transform so a raised, rotated or fanned card resolves
+ * to the same spot the player sees.
+ */
+function cardFacePoint(
+  card: Phaser.GameObjects.Container,
+  local: { x: number; y: number },
+): { x: number; y: number } {
+  const point = new Phaser.Math.Vector2();
+  card.getWorldTransformMatrix().transformPoint(local.x, local.y, point);
+  return { x: point.x, y: point.y };
+}
+
+/**
+ * The spread of points every card face must trigger its tooltip from.
+ *
+ * Derived from the shared face metrics (`RISING_CARD_W`/`RISING_CARD_H` and the
+ * `CARD_*_REGION` bands) rather than hard-coded pixels, so a future card resize
+ * moves the probes with the face. `INSET` keeps the corner probes inside the
+ * drawn border.
+ */
+const FACE_PROBE_INSET = 6;
+const FACE_PROBES: ReadonlyArray<{ readonly label: string; readonly local: { x: number; y: number } }> = [
+  { label: 'top-left corner', local: { x: -RISING_CARD_W / 2 + FACE_PROBE_INSET, y: -RISING_CARD_H / 2 + FACE_PROBE_INSET } },
+  { label: 'top-right corner', local: { x: RISING_CARD_W / 2 - FACE_PROBE_INSET, y: -RISING_CARD_H / 2 + FACE_PROBE_INSET } },
+  { label: 'bottom-left corner', local: { x: -RISING_CARD_W / 2 + FACE_PROBE_INSET, y: RISING_CARD_H / 2 - FACE_PROBE_INSET } },
+  { label: 'bottom-right corner', local: { x: RISING_CARD_W / 2 - FACE_PROBE_INSET, y: RISING_CARD_H / 2 - FACE_PROBE_INSET } },
+  { label: 'accent band', local: toCardRelative(regionCentre(CARD_ACCENT_REGION)) },
+  { label: 'portrait', local: toCardRelative(regionCentre(CARD_ART_REGION)) },
+  { label: 'name band', local: toCardRelative(regionCentre(CARD_NAME_REGION)) },
+  { label: 'dates band', local: toCardRelative(regionCentre(CARD_DATES_REGION)) },
+  { label: 'strength badge', local: toCardRelative(BADGE_CENTRE) },
+];
+
+/** A scene point that is over no card face at all (the empty left margin). */
+const OFF_CARD_POINT = { x: 8, y: 250 };
 
 /** A battle-ready state: a 3-card draw deck and a controlled starting hand. */
 function sessionState(overrides: Partial<RisingState> = {}): RisingState {
@@ -1985,6 +2133,11 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       parent: 'game-container',
       backgroundColor: '#10141d',
       audio: { noAudio: true },
+      // Phaser enables touch input only when the device reports touch support
+      // (`Device.input.touch`), which a headless desktop Chromium does not. The
+      // press-and-hold spec dispatches real `TouchEvent`s, so this suite opts
+      // touch input in explicitly (RISE-0MVRM9RQA00247DK AC1).
+      input: { touch: true },
       scene: [TheRisingScene],
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
@@ -2047,7 +2200,10 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     // standard Tooltips toggle now that cards carry a tooltip.
     expect(scene.tooltipManager).toBeTruthy();
 
-    face.emit('pointerover', { worldX: 100, worldY: 100 });
+    // A real pointer at the card's portrait drives the trigger; a synthetic
+    // `emit` would bypass Phaser's hit test (RISE-0MVRM9RQA00247DK).
+    const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
+    await movePointerTo(scene, portrait.x, portrait.y);
 
     const node = tooltipNode();
     expect(node).toBeTruthy();
@@ -2061,7 +2217,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(shown).toContain(flatten(spirit.summary));
 
     // Leaving the card dismisses the same tooltip — no second surface.
-    face.emit('pointerout');
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
     expect(node!.style.display).toBe('none');
     expect(document.querySelectorAll('body > div').length).toBeGreaterThan(0);
   });
@@ -2072,19 +2228,19 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     const renderer = scene.boardRenderer;
 
     /** Put one card in the player's hand, hover it and return the tooltip text. */
-    function tooltipTextForCard(cardId: string): string {
+    async function tooltipTextForCard(cardId: string): Promise<string> {
       const state: RisingState = { ...scene.risingState, hand: [cardId] };
       scene.risingState = state;
       renderer.setState(state);
       renderer.refreshAll();
 
       const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
-      face.emit('pointerover', { worldX: 100, worldY: 100 });
+      await movePointerTo(scene, face.x, face.y);
       const node = tooltipNode();
       expect(node).toBeTruthy();
       expect(node!.style.display).toBe('block');
       const text = flatten(node!.textContent);
-      face.emit('pointerout');
+      await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
       expect(node!.style.display).toBe('none');
       return text;
     }
@@ -2095,7 +2251,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     const emblemEntry = PORTRAIT_MANIFEST.entries.find(
       (entry) => entry.kind === 'emblem' && entry.side === 'spirit',
     )!;
-    const emblemText = tooltipTextForCard(emblemEntry.cardId);
+    const emblemText = await tooltipTextForCard(emblemEntry.cardId);
     expect(emblemText).toContain(`Source: ${emblemEntry.source}`);
     expect(emblemText).toContain(`Author: ${emblemEntry.author}`);
     expect(emblemText).toContain(`Licence: ${emblemEntry.licence}`);
@@ -2109,7 +2265,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     const portraitEntry = PORTRAIT_MANIFEST.entries.find(
       (entry) => entry.kind === 'portrait' && entry.side === 'spirit',
     )!;
-    const portraitText = tooltipTextForCard(portraitEntry.cardId);
+    const portraitText = await tooltipTextForCard(portraitEntry.cardId);
     expect(portraitText).toContain(`Source: ${flatten(portraitEntry.source)}`);
     expect(portraitText).toContain(`Author: ${flatten(portraitEntry.author)}`);
     expect(portraitText).toContain(`Licence: ${flatten(portraitEntry.licence)}`);
@@ -2125,12 +2281,151 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
 
     expect(scene.settingsPanel.showTooltips).toBe(false);
-    face.emit('pointerover', { worldX: 100, worldY: 100 });
+    await movePointerTo(scene, face.x, face.y);
 
     const node = tooltipNode();
     expect(node).toBeTruthy();
     expect(node!.style.display).toBe('none');
-    face.emit('pointerout');
+  });
+
+  // ── Whole-face trigger (RISE-0MVRM9RQA00247DK, AC1/AC2) ──
+  //
+  // The face is the affordance: a player moves the pointer (or presses and
+  // holds) *somewhere* on a card, and the tooltip must appear wherever they
+  // landed — art, accent band, name, dates, badge or border. These specs drive
+  // real DOM pointer events at scene coordinates across a hand card and both
+  // board faces, because a synthetic `emit('pointerover')` bypasses the input
+  // layer and cannot see where the trigger region actually ends.
+  //
+  // Root cause these specs pin (pre-fix). The card container's declared
+  // hit area was already the whole face, but the tooltip hung off the
+  // container's `pointerover`, and Phaser only delivers that to the *top-most*
+  // object under the pointer (`InputPlugin.topOnly`). `TheRisingTurnController`
+  // rebuilds the `board-slot-<n>` drop zones on every `refresh()` — **after**
+  // the renderer has painted the board cards — so over the board the zone won
+  // the pointer and the card's live region shrank to whatever the zone's
+  // rectangle did not cover (a ~65 px strip of the face: the spirit card's
+  // dates band, the adversary card's accent band and the top of its art). On
+  // the hand the whole face did trigger, which is why the portrait — the one
+  // part of a board card's art that poked into the adversary's live strip —
+  // looked like the only hot spot. Phaser's `setInteractive` also only *queues* a
+  // object for hit testing, so the first pointer event after a repaint was
+  // dropped. The fix drives the tooltip from the scene pointer against
+  // `risingCardFaceRect()` in the card's own space: no interactive object can
+  // occlude the region, no gesture is consumed, and the region is the declared
+  // whole face on hand and board alike.
+
+  it('AC2 — a real pointer anywhere on a hand card’s face shows that card’s tooltip', async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+    const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+
+    for (const probe of FACE_PROBES) {
+      const point = cardFacePoint(face, probe.local);
+      await movePointerTo(scene, point.x, point.y);
+      const node = tooltipNode();
+      expect(node, `${probe.label}: no tooltip overlay in the document`).toBeTruthy();
+      expect(
+        node!.style.display,
+        `${probe.label}: moving the pointer onto the card face must show the tooltip`,
+      ).toBe('block');
+      // The same single tooltip surface, showing *this* card's content.
+      expect(flatten(node!.textContent), `${probe.label}: wrong card's tooltip`)
+        .toContain(spirit.name);
+    }
+
+    // Moving within the face keeps the same tooltip shown — no hide/re-show
+    // flicker as the pointer crosses from the portrait to the name band.
+    const manager = scene.tooltipManager!;
+    const hide = vi.spyOn(manager, 'hide');
+    const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
+    const nameBand = cardFacePoint(face, toCardRelative(regionCentre(CARD_NAME_REGION)));
+    await movePointerTo(scene, portrait.x, portrait.y);
+    await movePointerTo(scene, nameBand.x, nameBand.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+    expect(hide).not.toHaveBeenCalled();
+
+    // Moving off the face hides it.
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    expect(tooltipNode()!.style.display).toBe('none');
+  });
+
+  it('AC2 — a real pointer anywhere on a board card’s face shows that card’s tooltip (spirit and adversary)', async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    // One spirit and one adversary on the board, in the same slot: the two
+    // faces a player can hover on the shared timeline.
+    const board: BoardSlot[] = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      () => ({ player: [], adversary: [] }),
+    );
+    board[2] = {
+      player: [{ spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1169 }],
+      adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+    };
+    scene.risingState = sessionState({ board });
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    await settlePointer();
+
+    const faceIds: Array<{ label: string; side: 'player' | 'adversary'; name: string }> = [
+      { label: 'board spirit', side: 'player', name: 'Diarmait Mac Murchada' },
+      { label: 'board adversary', side: 'adversary', name: 'Henry II' },
+    ];
+
+    for (const faceId of faceIds) {
+      const card = renderer.findBoardCard(faceId.side, 2) as Phaser.GameObjects.Container;
+      expect(card, `${faceId.label}: no card on the board`).toBeTruthy();
+      for (const probe of FACE_PROBES) {
+        const point = cardFacePoint(card, probe.local);
+        await movePointerTo(scene, point.x, point.y);
+        const node = tooltipNode();
+        expect(node, `${faceId.label} ${probe.label}: no tooltip overlay`).toBeTruthy();
+        expect(
+          node!.style.display,
+          `${faceId.label} ${probe.label}: a board card's whole face must trigger its tooltip`,
+        ).toBe('block');
+        expect(flatten(node!.textContent), `${faceId.label} ${probe.label}: wrong card's tooltip`)
+          .toContain(faceId.name);
+        await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+        expect(
+          node!.style.display,
+          `${faceId.label} ${probe.label}: leaving the face must hide the tooltip`,
+        ).toBe('none');
+      }
+    }
+  });
+
+  it('AC2 — pressing and holding a non-portrait point shows the tooltip, releasing hides it and the tap still selects', async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+    const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+    const dates = cardFacePoint(face, toCardRelative(regionCentre(CARD_DATES_REGION)));
+
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+
+    // Touch press-and-hold: the tooltip appears under the finger without a
+    // hover, at a point that is deliberately **not** the portrait.
+    await touchDownAt(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display).toBe('block');
+    expect(flatten(tooltipNode()!.textContent)).toContain(spirit.name);
+
+    // Lifting the finger hides the tooltip again and the press still settles
+    // as the normal play/selection action (the card joins the pending
+    // selection).
+    await touchUpAt(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display).toBe('none');
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    expect(scene.turnController.selectionCount).toBe(1);
   });
 });
 
@@ -3058,7 +3353,9 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const hide = vi.spyOn(manager!, 'hide');
 
     const top = stack[stack.length - 1]!;
-    top.emit('pointerover', { worldX: 100, worldY: 200 });
+    // A real pointer onto the stack's top card (a synthetic `emit` would bypass
+    // Phaser's hit test — RISE-0MVRM9RQA00247DK).
+    await movePointerTo(scene, top.x, top.y);
     expect(show).toHaveBeenCalledTimes(1);
     // The overlay wraps to its own width, so compare against the unwrapped text.
     const content = String(show.mock.calls[0]![0]).replace(/\s+/g, ' ');
@@ -3077,7 +3374,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
       expect(content).toContain(`(strength ${spirit.strength})`);
     }
 
-    top.emit('pointerout');
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
     expect(hide).toHaveBeenCalled();
   });
 

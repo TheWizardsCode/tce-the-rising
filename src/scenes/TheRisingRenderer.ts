@@ -171,6 +171,33 @@ export const RISING_HAND_SELECTION_ALPHA = 0.35;
 /** Vertical offset of a card from its board slot centre. */
 export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * CARD_BOARD_STACK_OFFSET_RATIO;
 
+/**
+ * The whole card **face**, as a rectangle in card-local (centre-relative)
+ * coordinates.
+ *
+ * This is the single trigger region for a card's tooltip
+ * (RISE-0MVRM9RQA00247DK): a face shows its tooltip whenever the scene pointer
+ * is inside this rectangle, in the card's own coordinate space. Deriving it
+ * from {@link RISING_CARD_W}/{@link RISING_CARD_H} means a future card resize
+ * keeps the whole-face trigger, and *testing* it geometrically means the
+ * region can never shrink to one child (the portrait art, a text band, the
+ * strength badge) or be stolen by a later-created interactive object (a
+ * board-slot drop zone, the draw/discard zones, a card-back overlay).
+ *
+ * The face builders still call `Container.setInteractive` with the same
+ * rectangle, because the hand gestures (click-to-select, drag-to-board,
+ * drag-to-discard) are driven by Phaser's own hit test — the tooltip simply no
+ * longer depends on its outcome.
+ */
+export function risingCardFaceRect(): Phaser.Geom.Rectangle {
+  return new Phaser.Geom.Rectangle(
+    -RISING_CARD_W / 2,
+    -RISING_CARD_H / 2,
+    RISING_CARD_W,
+    RISING_CARD_H,
+  );
+}
+
 /** Era accent colours, keyed by era id (falls back to a neutral slate). */
 export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
   'norman-lordship': 0x6d8fb0,
@@ -536,6 +563,27 @@ export class TheRisingRenderer {
   private bothCardVpIndications = new Map<number, BothCardVpIndicationView>();
   /** The live timeline-shift banner, or `null` when no shift is presented. */
   private timelineShiftIndication: TimelineShiftIndicationView | null = null;
+  /**
+   * Every card face carrying the shared tooltip, in creation (= paint) order.
+   *
+   * Newest-last, so {@link cardTooltipEntryAt} can walk it backwards and let an
+   * overlapping later card (a stack's top face) win the pointer.
+   */
+  private cardTooltipCards: Array<{
+    container: Phaser.GameObjects.Container;
+    buildContent: () => string;
+  }> = [];
+  /** The card whose tooltip is currently shown, or `undefined`. */
+  private activeCardTooltip?: Phaser.GameObjects.Container;
+  /** Whether the scene pointer is already wired to the tooltip router. */
+  private cardTooltipPointerWired = false;
+  /** The whole-face trigger rectangle, in card-local coordinates. */
+  private readonly cardTooltipFaceRect = risingCardFaceRect();
+  /** Reusable transform scratches for the whole-face pointer test. */
+  private readonly cardTooltipMatrix = new Phaser.GameObjects.Components.TransformMatrix();
+  private readonly cardTooltipParentMatrix =
+    new Phaser.GameObjects.Components.TransformMatrix();
+  private readonly cardTooltipPoint = new Phaser.Math.Vector2();
   private state: RisingState;
 
   constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
@@ -935,6 +983,13 @@ export class TheRisingRenderer {
    * the badge. The container is positioned by `HandView` (hand) or by the board
    * slot placement (board), so its children use card-centre-relative
    * coordinates and no absolute screen positions are used.
+   *
+   * The container is interactive across the **whole face**
+   * ({@link risingCardFaceRect}) because the hand gestures — click-to-select,
+   * drag-to-board, drag-to-discard — run on Phaser's hit test, and the same
+   * rectangle is what the card tooltip tests the pointer against, so hovering
+   * the art, a text band, the badge or the border all read as "over this
+   * card".
    */
   private renderSpiritFace(
     zone: 'hand' | 'board',
@@ -1001,6 +1056,11 @@ export class TheRisingRenderer {
    * adversary's hand. The container keeps the `adversary-<id>` name and the
    * same interactive rectangle as the face, so the draw-animation item's
    * planned `findAdversarySprite` lookup (RISE-0MVCFRD8I007Z1W3) keeps working.
+   *
+   * A card **back** carries no tooltip (`attachCardTooltip` is never called
+   * here): a back hides information by design, so a tooltip would leak it.
+   * The whole-face tooltip trigger therefore applies to spirit and adversary
+   * *faces* only (RISE-0MVRM9RQA00247DK).
    */
   private renderAdversaryCardBack(adversary: Adversary): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
@@ -1027,7 +1087,8 @@ export class TheRisingRenderer {
    * same strength-badge geometry and colour mapping and the same tooltip, but
    * uses the hostile crimson palette so the player can tell the growing
    * threat apart from their own spirits at a glance. `Strength N` text is
-   * gone and the description lives in the tooltip.
+   * gone and the description lives in the tooltip, which — like the spirit
+   * face — triggers from anywhere on the face rectangle.
    */
   private renderAdversaryFace(
     adversary: Adversary,
@@ -1208,6 +1269,18 @@ export class TheRisingRenderer {
    * still settles as a play without flashing a second surface. Content is
    * rebuilt lazily per event so it always reflects the live card.
    *
+   * The trigger is the **scene pointer** tested against {@link risingCardFaceRect}
+   * in the card's own coordinate space, not the container's `pointerover`:
+   * Phaser's hit test only reports the *top-most* object under the pointer
+   * (`InputPlugin.topOnly`), so any interactive object created after the card —
+   * the tiled `board-slot-<n>` drop zones, the draw/discard zones, a card-back
+   * overlay — silently shrank the trigger region to whatever part of the face
+   * the occluder did not cover (RISE-0MVRM9RQA00247DK). A `setInteractive` call
+   * also only *queues* a container for hit testing, so the first pointer event
+   * after a repaint was dropped. A geometric test has neither failure mode: the
+   * region is the declared whole face, on the hand and on the board, and it
+   * competes with no gesture (it consumes no pointer event).
+   *
    * Consumes the scene's shared {@link TooltipManager} (DOM overlay) — never
    * a second tooltip mechanism — and silently no-ops when the scene has not
    * created one (e.g. replay mode).
@@ -1216,13 +1289,135 @@ export class TheRisingRenderer {
     container: Phaser.GameObjects.Container,
     buildContent: () => string,
   ): void {
+    if (!this.tooltipManager()) return;
+
+    this.cardTooltipCards.push({ container, buildContent });
+
+    // A repaint destroys the old container: drop its registration so the
+    // router never tests a dead face, and hide if it was the one showing.
+    container.once('destroy', () => {
+      this.cardTooltipCards = this.cardTooltipCards.filter(
+        (entry) => entry.container !== container,
+      );
+      if (this.activeCardTooltip === container) this.hideCardTooltip();
+    });
+
+    this.wireCardTooltipPointer();
+  }
+
+  /**
+   * Wire the scene pointer to {@link syncCardTooltip}, once per renderer.
+   *
+   * Pointer movement drives the hover path; press/release drive the touch
+   * press-and-hold path (Phaser reports a finger release as `wasTouch`, and a
+   * mouse release therefore leaves the tooltip up while the pointer still
+   * rests on the card). `gameout` dismisses the tooltip when the pointer leaves
+   * the canvas entirely, so no stale overlay survives.
+   */
+  private wireCardTooltipPointer(): void {
+    if (this.cardTooltipPointerWired) return;
+    const input = this.scene.input;
+    if (!input) return;
+    this.cardTooltipPointerWired = true;
+    input.on(Phaser.Input.Events.POINTER_MOVE, this.onCardTooltipPointerMove, this);
+    input.on(Phaser.Input.Events.POINTER_DOWN, this.onCardTooltipPointerDown, this);
+    input.on(Phaser.Input.Events.POINTER_UP, this.onCardTooltipPointerUp, this);
+    input.on(Phaser.Input.Events.GAME_OUT, this.onCardTooltipPointerLeave, this);
+  }
+
+  /** Detach the card-tooltip pointer wiring (scene teardown). */
+  private unwireCardTooltipPointer(): void {
+    if (!this.cardTooltipPointerWired) return;
+    this.cardTooltipPointerWired = false;
+    const input = this.scene.input;
+    if (!input) return;
+    input.off(Phaser.Input.Events.POINTER_MOVE, this.onCardTooltipPointerMove, this);
+    input.off(Phaser.Input.Events.POINTER_DOWN, this.onCardTooltipPointerDown, this);
+    input.off(Phaser.Input.Events.POINTER_UP, this.onCardTooltipPointerUp, this);
+    input.off(Phaser.Input.Events.GAME_OUT, this.onCardTooltipPointerLeave, this);
+  }
+
+  private onCardTooltipPointerMove(pointer: Phaser.Input.Pointer): void {
+    this.syncCardTooltip(pointer);
+  }
+
+  private onCardTooltipPointerDown(pointer: Phaser.Input.Pointer): void {
+    this.syncCardTooltip(pointer);
+  }
+
+  private onCardTooltipPointerUp(pointer: Phaser.Input.Pointer): void {
+    // Touch: lifting the finger ends the hold even though the pointer position
+    // is still inside the face. A mouse release is a click, not a dismissal.
+    if (pointer?.wasTouch) this.hideCardTooltip();
+  }
+
+  private onCardTooltipPointerLeave(): void {
+    this.hideCardTooltip();
+  }
+
+  /**
+   * Show the tooltip of the face under the pointer, or hide the active one.
+   *
+   * Idempotent per card, so moving *within* a face never hides and re-shows
+   * the tooltip (no flicker across the portrait → name band boundary).
+   */
+  private syncCardTooltip(pointer: Phaser.Input.Pointer): void {
+    const entry = this.cardTooltipEntryAt(pointer);
+    if (!entry) {
+      this.hideCardTooltip();
+      return;
+    }
+    if (this.activeCardTooltip === entry.container) return;
     const manager = this.tooltipManager();
     if (!manager) return;
-    container.on('pointerover', (pointer: Phaser.Input.Pointer) => {
-      if (!pointer) return;
-      manager.show(buildContent(), pointer.worldX, pointer.worldY);
-    });
-    container.on('pointerout', () => manager.hide());
+    this.activeCardTooltip = entry.container;
+    manager.show(entry.buildContent(), pointer.worldX, pointer.worldY);
+  }
+
+  /** Hide the shared tooltip and forget which card owned it. */
+  private hideCardTooltip(): void {
+    this.activeCardTooltip = undefined;
+    this.tooltipManager()?.hide();
+  }
+
+  /**
+   * The top-most card face under the pointer, or `undefined`.
+   *
+   * Walks the registrations newest-first (a later sibling — a stack's top card
+   * — is painted above an earlier one), so overlapping faces always resolve to
+   * the card the player can actually see. Faces that are hidden, inactive or
+   * have had input disabled (a `vp-flight-ghost-*` face) are skipped.
+   */
+  private cardTooltipEntryAt(
+    pointer: Phaser.Input.Pointer,
+  ): { container: Phaser.GameObjects.Container; buildContent: () => string } | undefined {
+    if (!pointer) return undefined;
+    for (let index = this.cardTooltipCards.length - 1; index >= 0; index -= 1) {
+      const entry = this.cardTooltipCards[index]!;
+      if (this.cardFaceContains(entry.container, pointer.worldX, pointer.worldY)) {
+        return entry;
+      }
+    }
+    return undefined;
+  }
+
+  /** Whether a world point falls inside a card container's whole face. */
+  private cardFaceContains(
+    container: Phaser.GameObjects.Container,
+    worldX: number,
+    worldY: number,
+  ): boolean {
+    if (!container.active || !container.visible) return false;
+    // A face whose input has been switched off is presentation only (the
+    // victory-point flight ghost), so it must stay silent like a card back.
+    if (container.input && !container.input.enabled) return false;
+    container.getWorldTransformMatrix(this.cardTooltipMatrix, this.cardTooltipParentMatrix);
+    this.cardTooltipMatrix.applyInverse(worldX, worldY, this.cardTooltipPoint);
+    return Phaser.Geom.Rectangle.Contains(
+      this.cardTooltipFaceRect,
+      this.cardTooltipPoint.x,
+      this.cardTooltipPoint.y,
+    );
   }
 
   /** The scene's shared tooltip manager, when one exists. */
@@ -2138,6 +2333,9 @@ export class TheRisingRenderer {
 
   /** Destroy every display object owned by the renderer. */
   destroy(): void {
+    this.unwireCardTooltipPointer();
+    this.hideCardTooltip();
+    this.cardTooltipCards = [];
     this.clearFaceOffIndications();
     this.clearHandSelection();
     this.clearBoard();
