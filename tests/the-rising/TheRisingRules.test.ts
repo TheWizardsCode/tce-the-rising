@@ -2402,7 +2402,9 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
 // last (rightmost) slot** and the opposing side **cannot draw or play** — its
 // hand is at `HAND_CAP` (so it cannot draw) and it has no legal placement. The
 // draw deck need not be empty, and the unchanged outcome rule applies: most VP
-// wins, a tie is a player win.
+// wins, and a level **match-level** VP standing is a player win (decision D2 —
+// a different rule from a drawn **duel**, which destroys both cards;
+// RISE-0MVRMIISC009TXYX AC4).
 //
 // `evaluateProgressiveEndCondition` is the pure, renderer-free predicate the
 // `progressiveFaceOff` turn controller evaluates after each action. These tests
@@ -2623,7 +2625,11 @@ describe('TheRisingRules — progressive end condition (AC5)', () => {
     expect(evaluation.over).toBe(false);
   });
 
-  it('applies the unchanged outcome rule: most VP wins, a tie is a player win', () => {
+  it('applies the unchanged outcome rule: most VP wins, a tie is a player win (decision D2)', () => {
+    // D2 (RISE-0MVRMIISC009TXYX AC4): this is the **match-level** VP standing,
+    // deliberately unchanged by the drawn-duel rule — a level face-off destroys
+    // both cards and scores nobody, while a level match standing is a player
+    // win. The two rules are distinct and must never be conflated.
     const base = playerOccupiesLastSlot();
 
     const playerAhead = evaluateProgressiveEndCondition(
@@ -2814,8 +2820,9 @@ describe('TheRisingRules — instantFaceOff reuses the immediate rules (AC2/AC6)
     expect(instant.unableSide).toBe('adversary');
     expect(instant.handAtCap).toBe(true);
     expect(instant.hasLegalPlacement).toBe(false);
-    // A tie is still a player win under the unchanged outcome rule (the
-    // predicate carries no outcome logic of its own).
+    // A tie is still a player win under the unchanged **match-level** outcome
+    // rule (decision D2 — the predicate carries no outcome logic of its own;
+    // distinct from the drawn-duel rule, RISE-0MVRMIISC009TXYX AC4).
     const tied: RisingState = { ...state, playerVp: 4, adversaryVp: 4 };
     const tiedOutcome = evaluateProgressiveEndCondition(tied, END_OPTIONS).outcome;
     expect(tiedOutcome.winner).toBe('player');

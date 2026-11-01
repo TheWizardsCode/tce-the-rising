@@ -11,6 +11,16 @@ import {
 } from '../../src/TheRisingState';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { playAdversaryRound } from '../../src/TheRisingAdversary';
+import {
+  figureToBoardCard,
+  foldImmediateResolution,
+  loopBoardToStateBoard,
+  resolveBoardFaceOffs,
+  resolveImmediateFaceOffs,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
+import { ADVERSARIES } from '../../src/TheRisingContent';
+import { readTieSlotRecord, tiedSlotBoard } from './risingMatchHarness';
 
 // The scene-side gating contract (RISE-0MVCRIAP3004RQF8) is asserted at the
 // turn-controller seam in Node: Phaser and the @ui drag-drop factory are
@@ -418,4 +428,116 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 });
 
 // ── Attack beats (RISE-0MVFSARH7009U5P9, AC1/AC2/AC9/AC11) ─
+
+// ── Drawn-duel tie rule end-to-end (RISE-0MVRMIISC009TXYX AC3) ──
+//
+// The close-out evidence for the tie rule: a real seeded match whose contested
+// slot ends level must lose **both** cards, move no victory points, feed no
+// winning death year (D1 — the clock input skips that slot) and stay playable.
+// The arithmetic read here is the same public surface the turn controller uses,
+// so this is the whole-loop assertion rather than a rules-unit restatement.
+
+describe('The Rising — drawn-duel tie end-to-end (RISE-0MVRMIISC009TXYX AC3)', () => {
+  /** Resolve a shipped spirit for the tie fixtures, failing loudly. */
+  function shippedSpirit(spiritId: string) {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) {
+      throw new Error(`Tie fixture names an unknown shipped spirit: "${spiritId}".`);
+    }
+    return spirit;
+  }
+
+  /** Resolve a shipped adversary for the tie fixtures, failing loudly. */
+  function shippedAdversary(adversaryId: string) {
+    const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+    if (!adversary) {
+      throw new Error(`Tie fixture names an unknown shipped adversary: "${adversaryId}".`);
+    }
+    return adversary;
+  }
+
+  it('folds a tied contested slot in a seeded match: both cards leave, no VP, no winning death year, the match continues', () => {
+    // Ruaidrí Ua Conchobair (shipped 3, d. 1198) against Henry II (shipped 3,
+    // d. 1189): a contemporary pair, so the slot is a genuine tie with no
+    // bonus to separate the sides. The board holds nothing else, so the tie is
+    // the whole resolution and no other slot can mask its VP or death year.
+    const tieBoard: LoopBoard = {
+      cards: [
+        figureToBoardCard(shippedSpirit(MIDDLE), 'player', 0),
+        figureToBoardCard(shippedAdversary('henry-ii'), 'adversary', 0),
+      ],
+    };
+    // A real seeded match (seeded decks and hands) carrying non-zero VP, so
+    // "the tie moved no VP" is observable rather than a comparison of zeros.
+    const seeded = sessionState({ playerVp: 7, adversaryVp: 5 });
+    const state: RisingState = {
+      ...seeded,
+      board: loopBoardToStateBoard(tieBoard, seeded.board),
+    };
+
+    const resolution = resolveImmediateFaceOffs(tieBoard, { side: 'player', slotIndex: 0 });
+    expect(resolution.steps, 'one tied step, no cascade').toHaveLength(1);
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.loser).toBeNull();
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect(step.shifted).toBe(true);
+    expect([...step.removedCardIds].sort()).toEqual(['henry-ii', MIDDLE].sort());
+    // D1: a tie has no winning card, so the slot contributes no death year to
+    // the clock input — the tie skips both tied cards' death years entirely.
+    expect(resolveBoardFaceOffs(tieBoard).winningDeathYears).toEqual([]);
+
+    const folded = foldImmediateResolution(state, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    const onBoard = folded.state.board.flatMap((slot) => [
+      ...slot.player.map((member) => member.spiritId),
+      ...slot.adversary.map((member) => member.adversaryId),
+    ]);
+    expect(onBoard).not.toContain(MIDDLE);
+    expect(onBoard).not.toContain('henry-ii');
+    expect(folded.state.playerVp).toBe(7);
+    expect(folded.state.adversaryVp).toBe(5);
+    // The match continues legally: the free draw after the resolution is legal
+    // (the timeline shift left the board in a playable state).
+    const drawn = drawCard(folded.state);
+    expect(drawn.result.legal).toBe(true);
+    expect(drawn.spirit).not.toBeNull();
+  });
+
+  it('skips the tied slot’s death years on the shipped five-slot tie fixture (D1)', () => {
+    // The shared full-board fixture (`tiedSlotBoard`) is the same board every
+    // later slice's assertions were written against: shipped cards, slot 0 tied
+    // and no other tie, so one tie's effect on removals, VP and the clock input
+    // is attributable.
+    const board = tiedSlotBoard('stronger-adversary');
+    const resolution = resolveBoardFaceOffs(board);
+    const view = readTieSlotRecord(resolution, 0);
+
+    expect(view.tie).toBe(true);
+    expect(view.outcome).toBe('tie');
+    expect(view.winner).toBeNull();
+    expect(view.loser).toBeNull();
+    // Both tied cards leave the board and neither survives into `swept`.
+    expect([...view.removedCardIds].sort()).toEqual([view.playerId, view.adversaryId].sort());
+    expect(view.sweptCardIds).not.toContain(view.playerId);
+    expect(view.sweptCardIds).not.toContain(view.adversaryId);
+    // Nobody scores the tied slot.
+    expect(view.playerVp).toBe(0);
+    expect(view.adversaryVp).toBe(0);
+    // The clock input skips the tie while the other four resolved slots still
+    // feed it: exactly one death year per non-tied slot, none of them the tied
+    // pair's.
+    const tiedDeathYears = board.cards
+      .filter((card) => card.slotIndex === 0)
+      .map((card) => card.deathYear);
+    expect(tiedDeathYears).toHaveLength(2);
+    expect(view.winningDeathYears).toHaveLength(BOARD_SLOT_COUNT - 1);
+    for (const year of tiedDeathYears) {
+      expect(view.winningDeathYears).not.toContain(year);
+    }
+  });
+});
 

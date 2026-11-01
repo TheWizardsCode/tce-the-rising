@@ -1832,9 +1832,10 @@ describe('TheRisingState — adversary coexistence gate (AC2)', () => {
   });
 
   it('never applies the win rule to the adversary gate: a losing contemporary slot is legal', () => {
-    // Henry II (strength 3) meets Ruaidrí (strength 3) — a tie, which the
-    // player wins at resolution — yet the placement is legal: only
-    // coexistence is enforced, not the AI's win rule.
+    // Henry II (strength 3) meets Ruaidrí (strength 3) — a tied contest, which
+    // resolution answers with a mutual destruction (both cards leave, nobody
+    // scores) rather than the retired "player wins" mapping — yet the
+    // placement is legal: only coexistence is enforced, not the AI's win rule.
     const base = createInitialState({ adversaryHand: [ADVERSARY_ID] });
     const state = playerAt(base, CONTEMPORARY_SPIRIT, 0);
     const result = transition(state, {

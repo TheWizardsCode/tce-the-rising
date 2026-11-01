@@ -194,9 +194,11 @@ interface TieBoardLayout {
  * that resolves the board sees exactly one tied slot and can attribute every
  * removal, VP and death year without ambiguity. The tied cards' death years
  * (1171/1189 and 1198/1176) appear on no other card of their board, so "the
- * tied slot fed no winning death year" is assertable directly; under today's
- * rule the player's card (`diarmait-mac-murchada`, d. 1171) is retained and
- * its death year **is** pushed into `winningDeathYears` — the red pin.
+ * tied slot fed no winning death year" is assertable directly: under the landed
+ * rule the resolver reports the slot in `tiedSlots`, removes both tied cards
+ * and pushes **neither** death year into `winningDeathYears` (D1 — a tie has no
+ * winning card, so it never advances the clock input). The green pin lives in
+ * `the-rising-integration.test.ts`.
  */
 const TIED_SLOT_LAYOUTS: Readonly<Record<TieDirection, TieBoardLayout>> = {
   // diarmait-mac-murchada (2, d. 1171) vs henry-ii (3, d. 1189): the player

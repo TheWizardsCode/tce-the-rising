@@ -603,8 +603,11 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
     'records both destinations per cascade step, keeping each resolved card in exactly one zone',
     () => {
       // Slots 0 and 1 are both contested and both pairs coexisted, so step 1
-      // resolves slot 0 (a tie — the player wins it), the shift brings the
-      // slot-1 pair onto slot 0, and step 2 resolves that pair in the same call.
+      // resolves slot 0 (base strengths 3–3, but the player's adjacent helper
+      // breaks the duel 4–3: the placed card now wins outright instead of the
+      // retired "a tie is a player win" mapping — RISE-0MVRMI7GR006QH44), the
+      // shift brings the slot-1 pair onto slot 0, and step 2 resolves that pair
+      // in the same call.
       let before = stateWith({
         phase: 'idle',
         drawDeck: ['hugh-de-lacy'],
