@@ -33,7 +33,12 @@
  *     and a placement flies from the adversary hand onto its slot (revealing
  *     its face on landing when the hand is face-down) — both *after* the new
  *     state is applied, so the flight always targets the freshly painted
- *     sprite and never gates the round (RISE-0MVN2IDVL002NA9C).
+ *     sprite and never gates the rules (RISE-0MVN2IDVL002NA9C). A contested
+ *     placement is then **held** for the face-off — fly → hold → duel: the
+ *     attacker stays beside its defender on the slot through the face-off
+ *     hold ({@link RISING_CASCADE_HOLD}), and the settled outcome repaints
+ *     only after that beat, when the face-off beats play
+ *     (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD).
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser

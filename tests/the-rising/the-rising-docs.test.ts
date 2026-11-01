@@ -260,6 +260,62 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
 });
 
 /**
+ * The contested adversary-placement presentation copy in the README
+ * (RISE-0MVXBSRT7009XKKI).
+ *
+ * The "Card animations" section must tell the truth about a contested
+ * adversary placement: the attacking card **flies** from the hand to the
+ * contested slot, stays beside its defender for the face-off hold, and the
+ * settled outcome repaints only after that beat — the attack is an event,
+ * not a repaint (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD). The stale
+ * wording ("a cascade-resolving placement is not flown at all — the cascade
+ * owns the motion, exactly as for the player's own placement") is pinned
+ * absent, and the reduced-motion snap and the player-side cascade ownership
+ * are stated, so the copy cannot silently drift back to the pre-slice claim
+ * (AC2/AC3).
+ */
+describe('README card-animations copy for contested placements (RISE-0MVXBSRT7009XKKI)', () => {
+  // Strip emphasis/backticks (like `plainSection` in the tie-rule block) so
+  // an assertion can match words that are bolded in the source copy.
+  const animations = sectionOf(README, 'Card animations', 2).replace(/[*`]/g, '');
+
+  it('describes a contested adversary placement as fly → hold → duel', () => {
+    // Fly: the colliding attack is flown from the hand to the contested slot.
+    expect(animations).toMatch(/adversary placement that resolves a cascade is flown/);
+    expect(animations).toMatch(/from the hand to the contested slot/);
+    expect(animations).toMatch(/the attack is an event, not a repaint/);
+    // Hold: the pair stays on the slot through the face-off hold.
+    expect(animations).toMatch(/pair stays on the slot for the face-off hold/);
+    expect(animations).toMatch(/rising_cascade_hold/);
+    // Duel: the settled outcome repaints and the face-off beats play only
+    // after the hold — the attack is presented, never gated away.
+    expect(animations).toMatch(/settled outcome repaints and the face-off beats play/);
+  });
+
+  it('keeps the presentation-only framing for the empty-slot case', () => {
+    expect(animations).toMatch(/presentation only, never a gate/);
+    expect(animations).toMatch(/fire-and-forget/);
+  });
+
+  it('states the reduced-motion snap with no travel and no added hold delay', () => {
+    expect(animations).toMatch(/reduced motion/);
+    expect(animations).toMatch(/snaps? to the slot with no travel/);
+    expect(animations).toMatch(/no added delay/);
+  });
+
+  it("keeps the cascade motion with the player's placement, not the adversary's", () => {
+    expect(animations).toMatch(/player's own cascade-resolving placement/);
+    expect(animations).toMatch(/leaves the motion to the cascade/);
+  });
+
+  it('pins the stale "not flown" claim absent from the README', () => {
+    expect(README).not.toMatch(/not flown at all/i);
+    expect(README).not.toMatch(/cascade owns the motion/i);
+    expect(animations).not.toMatch(/not flown/);
+  });
+});
+
+/**
  * The contemporary-only contest rule (RISE-0MVLKANYR001KJF8 AC3).
  *
  * The README is the maintained rules reference outside the game, so it must

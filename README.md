@@ -587,7 +587,7 @@ mechanic.
 
 The scene's animator (`src/scenes/TheRisingAnimator.ts`) drives every
 player-facing card action with the shared engine movement helpers
-(`dealCard`, `placeCard`) so movement is both visible and audible. Two
+(`dealCard`, `placeCard`) so movement is both visible and audible. Four
 game-specific notes:
 
 - **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
@@ -616,9 +616,11 @@ game-specific notes:
   the contested slot — the attack is an event, not a repaint — and the pair
   stays on the slot for the face-off hold (`RISING_CASCADE_HOLD` from
   `src/scenes/TheRisingAnimator.ts`) before the settled outcome repaints and
-  the face-off beats play. Under reduced motion the hold snaps with the
-  flight. The player's own cascade-resolving placement still leaves the motion
-  to the cascade (RISE-0MVXBSR4I008N0PF,
+  the face-off beats play. Under reduced motion the attack snaps to the slot
+  with no travel and the hold collapses — the settled outcome and the
+  face-off beats land on the same tick, with no added delay. The player's own
+  cascade-resolving placement still leaves the motion to the cascade
+  (RISE-0MVXBSR4I008N0PF,
   RISE-0MVXBSRH4005HTCD).
 - **Reduced motion** — the draw, the reveal and the placement settle instantly
   (the card lands painted correctly with no overlay, no travel and no added
