@@ -629,10 +629,13 @@ export class TheRisingTurnController {
    * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC3).
    *
    * Runs **after** `applyState`, so it animates the freshly painted board
-   * sprite (never a stale one) and is fire-and-forget: nothing here gates
-   * `onRoundCompleted` or the progressive cascade cadence. A missing sprite —
-   * the common case when the placement itself resolved a cascade and the card
-   * left the board — is a no-op, mirroring the player's `animatePlacement`.
+   * sprite (never a stale one) and is fire-and-forget for an empty-slot
+   * placement: nothing there gates `onRoundCompleted` or the progressive
+   * cascade cadence. A contested placement instead passes a landing hook that
+   * the caller sequences the settled repaint and the face-off beats from — the
+   * flight's completion (`placeAdversaryOnBoard`'s `onComplete`, which the
+   * animator already threads through `placeOnBoard`/`flipCard`) is the landing
+   * beat (RISE-0MVXBSR4I008N0PF AC1/AC2).
    *
    * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
    * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
@@ -640,25 +643,27 @@ export class TheRisingTurnController {
    *
    * @param adversaryId the adversary card that was played.
    * @param slotIndex the slot the rules recorded for that play.
-   * @param resolutionSteps how many cascade steps resolved this placement;
-   *        a resolved cascade owns the motion — the placed card may itself be
-   *        removed or shifted — exactly as for the player's placement.
    * @param source the card's captured hand position (always available: the
    *        hand-row anchors are the fallback), so the flight never starts at
    *        the destination and teleport the card.
+   * @param onLanding the hook run when the flight lands (`onComplete`); a
+   *        contested caller applies the settled state and starts the face-off
+   *        beats from it. Omitted for the empty-slot fire-and-forget flight.
+   * @returns whether a flight was started; `false` when the played card's
+   *          sprite is unavailable, so the caller degrades to the settled
+   *          repaint instead of waiting on a flight that never happens.
    */
   private animateAdversaryPlacement(
     adversaryId: string,
     slotIndex: number,
-    resolutionSteps: number,
     source: { x: number; y: number },
-  ): void {
-    if (resolutionSteps > 0) return;
+    onLanding?: () => void,
+  ): boolean {
     // Locate by card id first: an immediate cascade can shift the timeline
     // between the decision and the presentation, so the slot is a fallback.
     const located = this.renderer.findBoardCardAtSlot('adversary', adversaryId)?.sprite
       ?? this.renderer.findBoardCard('adversary', slotIndex);
-    if (!located) return;
+    if (!located) return false;
     const destination = { x: located.x, y: located.y };
     located.x = source.x;
     located.y = source.y;
@@ -672,7 +677,9 @@ export class TheRisingTurnController {
       destination,
       reveal,
       onReveal: () => this.renderer.showSpiritFace(card, adversaryId),
+      onComplete: onLanding,
     });
+    return true;
   }
 
   // ── Draw interaction (free draw, AC2) ────────────────────
@@ -1635,22 +1642,71 @@ export class TheRisingTurnController {
         { side: 'adversary', slotIndex },
         'adversary-play',
       );
-      this.applyState(cascade.next);
-      this.animateAdversaryPlacement(
-        adversaryId,
-        slotIndex,
-        cascade.resolution.steps.length,
-        source,
-      );
-      this.recordAdversaryRound(result);
-      this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
-      this.presentProgressiveCascade(result.state, cascade, () => {
+      this.lastImmediateResolution = cascade.resolution;
+      const continueCascade = (): void => {
         if (cascade.over) {
           this.finishProgressiveGame(cascade.next);
           return;
         }
         this.onRoundCompleted?.(cascade.next);
-      });
+      };
+      if (cascade.resolution.steps.length > 0) {
+        // Contested placement (RISE-0MVXBSR4I008N0PF): paint the
+        // pre-resolution pairing — the attacker beside its defender on the
+        // contested slot — then fly the attacker from its captured hand
+        // position, and apply the settled `cascade.next` **only** when the
+        // flight lands. The face-off beats start from that same landing, so
+        // the round is never handed on before the outcome is visible (AC1/AC2).
+        // The resolution gate opens at the commit (not the landing) so player
+        // input stays blocked throughout the flight, exactly as it is through
+        // the cascade today.
+        this.resolutionSequenceActive = true;
+        // The placed board is interim, so it is painted without a round
+        // boundary: the turn completes exactly once — when the settled state
+        // lands — with the same boundary the flow emitted before the flight
+        // existed (byte-for-byte).
+        const roundStart = this.getState();
+        this.setState(result.state);
+        this.refresh();
+        this.onStateSettled?.(result.state.turn, result.state.phase);
+        const settleAndPresent = (): void => {
+          this.setState(cascade.next);
+          this.refresh();
+          this.emitRoundBoundary(roundStart, cascade.next);
+          this.onStateSettled?.(cascade.next.turn, cascade.next.phase);
+          this.presentProgressiveCascade(result.state, cascade, continueCascade);
+        };
+        if (this.animator.reducedMotion) {
+          // The snap has no travel: the settled state and the beats land on the
+          // same tick, never awaiting a flight that cannot fly (AC4).
+          this.animateAdversaryPlacement(adversaryId, slotIndex, source);
+          settleAndPresent();
+        } else {
+          const flew = this.animateAdversaryPlacement(
+            adversaryId,
+            slotIndex,
+            source,
+            settleAndPresent,
+          );
+          if (!flew) {
+            // A missing/removed attacker sprite degrades to the settled-repaint
+            // presentation so the round still lands without an orphaned flight
+            // (AC5).
+            settleAndPresent();
+          }
+        }
+        this.recordAdversaryRound(result, cascade.next);
+      } else {
+        // Empty-slot placement: the settled board is the board the player just
+        // saw the card arrive on, so paint it first, then fly the card
+        // fire-and-forget and hand the round on immediately (unchanged,
+        // RISE-0MVN2IDVL002NA9C).
+        this.applyState(cascade.next);
+        this.animateAdversaryPlacement(adversaryId, slotIndex, source);
+        this.recordAdversaryRound(result);
+        this.presentProgressiveCascade(result.state, cascade, continueCascade);
+      }
+      this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
       return { ...result, state: cascade.next };
     }
     const checked = this.applyProgressiveEndCheck(result.state);

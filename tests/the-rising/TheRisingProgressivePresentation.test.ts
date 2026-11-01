@@ -998,12 +998,11 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   // (RISE-0MVWW0T34008WTTQ). These pins replace the retired no-flight
   // assertion above: a contested adversary placement must present as an
   // **attack** — the played card flies from the captured hand position to the
-  // contested slot, both combatants stay on the slot for the face-off window,
-  // and the settled outcome lands only after the flight. They are authored
+  // contested slot, both combatants stay on the slot until the flight lands,
+  // and the settled outcome lands only after the flight. They were authored
   // **red** with Vitest's `it.fails` (the repo's test-first convention,
-  // RISE-0MV5QQZDD00112QN) so the suite stays green; the implementation
-  // slices (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD) flip them to plain
-  // `it` when `animateAdversaryPlacement` stops returning early for
+  // RISE-0MV5QQZDD00112QN); RISE-0MVXBSR4I008N0PF flipped them to plain
+  // `it` when `animateAdversaryPlacement` stopped returning early for
   // `resolutionSteps > 0`. The green fixture-sanity test below proves each
   // fixture genuinely resolves one or more cascade steps, so a red pin can
   // never be a fixture or compile error.
@@ -1073,7 +1072,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     }
   });
 
-  it.fails(
+  it(
     'flies a contested placement once, from the captured hand position, to the contested slot (AC2)',
     () => {
       setProgressionMechanicOverride('progressiveFaceOff');
@@ -1085,10 +1084,8 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
       harness.controller.startAdversaryTurn();
 
-      // Red today (RISE-0MVXBSQS9006OLMS AC6): the early return for
-      // `resolutionSteps > 0` means a contested placement is never flown — no
-      // `placeAdversaryOnBoard` call at all. The sink must present the attack,
-      // not leave it to the settled repaint.
+      // The contested placement is flown — the attack is presented as a
+      // flight, not left to the settled repaint.
       expect(harness.animator.placeAdversaryOnBoard).toHaveBeenCalledTimes(1);
       const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
       // The flight lands on the contested slot (the painted board card).
@@ -1102,8 +1099,8 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     },
   );
 
-  it.fails(
-    'keeps both combatants on the contested slot for the whole presentation window, for a won, a lost and a tied attack (AC2/AC3/AC4)',
+  it(
+    'keeps both combatants on the contested slot until the flight lands, for a won, a lost and a tied attack (AC2/AC3/AC4)',
     () => {
       setProgressionMechanicOverride('progressiveFaceOff');
       for (const [label, state] of [
@@ -1117,20 +1114,17 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
         harness.controller.startAdversaryTurn();
 
-        // Red today (RISE-0MVXBSQS9006OLMS AC6): the start tick paints the
-        // **settled** board (`cascade.next`), so the defender is already gone
-        // from a won slot and the attacker already removed from a lost/tied
-        // one before any presentation. The contract: the pre-resolution
-        // pairing — attacker beside defender — is the board the presentation
-        // starts from, and the outcome (winner stays, loser leaves, both leave
-        // on a tie) applies only after the flight.
+        // The start tick paints the **placed** board (`result.state`), so the
+        // pre-resolution pairing — attacker beside defender — is the board the
+        // presentation starts from; the outcome (winner stays, loser leaves,
+        // both leave on a tie) applies only after the flight lands.
         expect(harness.current.board[0].player.length, label).toBe(1);
         expect(harness.current.board[0].adversary.length, label).toBe(1);
       }
     },
   );
 
-  it.fails(
+  it(
     'still presents the contested attack under reduced motion — the snap keeps the flight beat (AC5)',
     () => {
       setProgressionMechanicOverride('progressiveFaceOff');
@@ -1140,9 +1134,9 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
       harness.controller.startAdversaryTurn();
 
-      // Red today: the same early return — a reduced-motion session would lose
-      // the "the AI attacked" signal entirely. Reduced motion must only remove
-      // the travel, never the placement beat.
+      // Reduced motion removes the travel, never the placement beat: the
+      // attack snaps to the contested slot and the settled state + beats land
+      // on the same tick, so the round still completes exactly once.
       expect(harness.animator.placeAdversaryOnBoard).toHaveBeenCalledTimes(1);
       expect(harness.beats).toHaveLength(0);
       expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
@@ -1170,9 +1164,12 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
       expect(result.decision, label).toBe('place');
       const beforeVp = state.playerVp;
-      // The settled outcome lands once the presentation completes — exactly
-      // once, and the rules state is the pure cascade result, never mutated
-      // by the presentation.
+      // The settled outcome lands only once the flight lands (the animator's
+      // `onComplete`): fire the mock's landing hook first, then the scheduled
+      // face-off beats. Exactly one round hand-off, and the rules state is the
+      // pure cascade result, never mutated by the presentation.
+      const flight = harness.animator.placeAdversaryOnBoard.mock.calls[0]?.[0];
+      flight?.onComplete?.();
       harness.fireBeats();
       expect(harness.onRoundCompleted, label).toHaveBeenCalledTimes(1);
       expect(harness.current.board[0].player.length, label).toBe(0);
