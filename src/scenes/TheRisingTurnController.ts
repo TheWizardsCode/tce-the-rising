@@ -19,25 +19,21 @@
  *     placement leaves no legal slot. The discard is one reversible undo step
  *     and is recorded in the transcript; an illegal discard (wrong phase) is
  *     rejected with the rules reason and no state change.
- *   - **End-of-board resolution** — once both sides have filled every slot,
- *     all five face-offs resolve (strength + chronological bonus; a tie is a
- *     player win), the winner's side scores the loser's strength in VP, losing
- *     cards are removed, the clock advances to the latest winning card's death
- *     date, cards dead before the clock are swept, and the match ends when the
- *     clock reaches 1916 or a draw deck runs out (AC3). The resolution is
- *     exposed on {@link lastResolution}.
- *   - **Grace turn (side-full trigger)** — when one side fills all five slots
- *     first, the round enters a placement-only `grace` turn for the opponent:
- *     drawing is rejected with clear feedback, only a placement is accepted,
- *     and the board resolves through the **fill-triggered** pipeline, which
- *     auto-wins every unopposed slot (RISE-0MVCG55LR0095AJJ). Auto-win slots
- *     are exposed on {@link lastFillResolution} and painted with an `AUTO WIN`
- *     badge.
+ *   - **Immediate face-off** — a placement that contests a slot resolves it
+ *     at once (strength + chronological bonus; an exact tie is a mutual
+ *     destruction — both cards leave and nobody scores), the losing card
+ *     leaves and the winner's side scores the loser's strength in
+ *     VP. A slot-0 resolution scores the winner its own card too, clears both
+ *     cards and shifts the timeline one slot towards the present, cascading
+ *     while slot 0 is re-contested. The cascade is exposed on
+ *     {@link lastImmediateResolution}.
  *   - **Adversary round** — once the player's action settles, the adversary
- *     draws or places under the same cap (deterministic policy), and the round
- *     continues until a board resolves. During its own grace turn the
- *     adversary is forced to place, mirroring the player's placement-only
- *     rule.
+ *     draws or places under the same cap (deterministic policy). A contesting
+ *     placement runs the same immediate cascade. A draw flies into its hand
+ *     and a placement flies from the adversary hand onto its slot (revealing
+ *     its face on landing when the hand is face-down) — both *after* the new
+ *     state is applied, so the flight always targets the freshly painted
+ *     sprite and never gates the round (RISE-0MVN2IDVL002NA9C).
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -51,74 +47,59 @@
  */
 
 import Phaser from 'phaser';
-import { CompoundCommand, UndoRedoManager } from '@core-engine/UndoRedoManager';
+import { UndoRedoManager } from '@core-engine/UndoRedoManager';
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
-  boardFillStatus,
   evaluateProgressiveEndCondition,
-  loopBoardToStateBoard,
-  resolveBoardFaceOffs,
-  resolveFillTriggeredBoard,
+  orderSpiritPlay,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
-  type BoardFaceOffResolution,
   type BoardSide,
-  type FillTriggeredResolution,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type ImmediatePlacement,
-  type LoopBoard,
   type ProgressiveEndConditionEvaluation,
   type SlotFaceOff,
+  type SupportBonus,
 } from '../TheRisingRules';
-import { getProgressionMechanic } from '../TheRisingProgression';
-import {
-  advanceClockToLatestWinning,
-  isConfirmedGameOver,
-  sweepBoardByClock,
-} from '../TheRisingClock';
 import { ROSTER, ADVERSARIES, type Spirit, type Adversary } from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  stackDepth,
+  stackMembers,
+  stackStrength,
+  topOfStack,
   transition,
-  type BoardSlot,
   type RisingState,
 } from '../TheRisingState';
 import { drawCard } from '../TheRisingEconomy';
-import { beginAdversaryTurn, playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
+import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
 import {
-  RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W, RISING_SPIRIT_BG, RISING_ADVERSARY_BG,
-  TheRisingRenderer, type AutoWinIndicationView, type BothCardVpIndicationView, type FaceOffIndicationView
+  RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
+  TheRisingRenderer
 } from './TheRisingRenderer';
+import { RISING_HELPER_TUCK_INSET_FRACTION, RISING_SLOT_DROP_PADDING } from './TheRisingConstants';
 import {
-  attackBeatOffset,
   cascadeReleaseOffset,
   cascadeStepOffset,
-  splitBeatOffset,
-  RISING_END_ROUND_FLY_IN_OFFSET,
-  RISING_END_ROUND_RELEASE_OFFSET,
-  RISING_END_ROUND_REVEAL_OFFSET,
-  RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
-  RISING_END_ROUND_TOTALS_OFFSET,
-  RISING_REVEAL_LANDING_GAP,
+  dragFanOffsets,
+  type DragFanMember,
+  type HelperTuckMove,
   type RisingCardTarget,
   type TimelineShiftCardMove,
   type TheRisingAnimator,
 } from './TheRisingAnimator';
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
-import { DiscardSpiritCommand, PlaceSpiritCommand, ResolveBoardCommand } from './TheRisingCommands';
+import { TheRisingEventLog } from '../TheRisingEvents';
+import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
+import { DiscardSpiritCommand, PlaceSpiritCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export {
-  AdvanceClockCommand,
-  DiscardSpiritCommand,
-  PlaceSpiritCommand,
-  ResolveBoardCommand,
-} from './TheRisingCommands';
+export { DiscardSpiritCommand, PlaceSpiritCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
@@ -126,28 +107,15 @@ export type RisingUiPhase = 'idle' | 'placing';
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
 
-// ── Gated end-of-round timeline beats (F1, RISE-0MVCRFJ34004EHKC) ──────────
-//
-// The gated end-of-round presentation (RISE-0MVCRIASQ000KZ3Y, re-paced by
-// RISE-0MVCFXSLO003GV6K; per-pair attack + split/dissolve added by
-// RISE-0MVFSARH7009U5P9 / RISE-0MVFSAUCT004YMMO) plays beat-by-beat from the
-// resolution trigger: death sweep → per contested pair, slash then
-// split/dissolve before its slot's face-off indication reveals → winning-card
-// VP fly-in → clock/VP pops, then the queued continuation callbacks release
-// (AC1/AC2). The beat offsets are composed from the F1 pacing constants in
-// TheRisingAnimator; the last reveal, the flight and the totals each get a
-// readable pause, and the continuation release still lands at
-// RISING_END_ROUND_RELEASE_OFFSET (the full-motion total minus the placement
-// lead-in that triggers the resolution).
-
 /**
- * Offset (ms) between successive per-slot face-off reveals.
+ * The toast shown when a multi-card drag's fan straddles two timeline slots.
  *
- * The first reveal lands at {@link RISING_END_ROUND_REVEAL_OFFSET}; slot `i`
- * follows at `REVEAL_OFFSET + i * SLOT_REVEAL_INTERVAL`, so the resolved
- * battles play out one at a time instead of flashing up together.
+ * One action lands in **one** slot (RISE-0MVOHRK1Z008MEN2): a play that would
+ * spread across slots is refused as a whole, so the copy says exactly what the
+ * player has to do — aim the whole selection at a single slot.
  */
-const RESOLUTION_SLOT_REVEAL_INTERVAL = RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
+export const MULTI_CARD_ONE_SLOT_REASON =
+  'A multi-card play must land in one slot — move the whole selection over a single timeline slot.';
 
 /** Data attached to a draggable hand card. */
 export interface HandDragData {
@@ -163,29 +131,8 @@ export type RisingDragData = HandDragData;
 export type RisingDropZoneData = number | 'discard';
 
 /**
- * A contested losing card held alive across a resolution repaint
- * (RISE-0MVFSAUCT004YMMO AC4).
- *
- * The card's container is detached from the renderer's tracked board sprite
- * set before the repaint so `clearBoard()` does not destroy it; it stays on
- * screen until its own pair's split/dissolve beat, which destroys it.
- */
-export interface DeferredLoser {
-  /** The board slot the losing card occupied. */
-  readonly slotIndex: number;
-  /** The losing side. */
-  readonly side: BoardSide;
-  /** The detached card container (still a live display object). */
-  readonly sprite: Phaser.GameObjects.Container;
-  /** The card's display label, painted onto the two split halves. */
-  readonly label: string;
-  /** The half-card fill colour (the loser's own palette). */
-  readonly halfColour: number;
-}
-
-/**
- * The settled outcome of one `progressiveFaceOff` action
- * (RISE-0MVM8CS9S004ADDS).
+ * The settled outcome of one immediate face-off action (both flag mechanics,
+ * RISE-0MVM8CS9S004ADDS / RISE-0MVPXOD4E009V20N).
  */
 interface ProgressiveCascade {
   /** The state with the cascade folded in (and the round normalized). */
@@ -216,36 +163,38 @@ export interface RisingTurnControllerOptions {
   readonly onStateSettled?: (turn: number, phase: string) => void;
   /**
    * Called after a player action settles (a draw or a play that does not
-   * resolve the board). Held back for the board-resolution path: the scene's
-   * round loop uses this release callback to start the adversary turn only
-   * after the gated end-of-round presentation completes (AC1).
+   * resolve a contest). The scene's round loop uses this callback to start the
+   * adversary turn only after a cascade presentation completes (AC1).
    */
   readonly onSpiritTurnSettled?: (state: RisingState) => void;
   /**
    * Called once a full round has completed — the adversary has drawn or played
-   * and the turn has settled. For a board resolution this fires at the delayed
-   * release beat (after the gated presentation); the scene never autosaves
-   * here — it autosaves on settle (`onStateSettled`), so a quit during the
-   * ~3-4s window keeps the resolved state (AC3).
+   * and the turn has settled. For a cascade this fires at the delayed release
+   * beat (after the presentation); the scene never autosaves here — it
+   * autosaves on settle (`onStateSettled`), so a quit during the presentation
+   * window keeps the resolved state (AC3).
    */
   readonly onRoundCompleted?: (state: RisingState) => void;
   /**
-   * Called once the gated end-of-round presentation releases its gate — the
-   * final beat landed and player input, the auto adversary turn and undo/redo
-   * re-enable (AC4/Q1A). Unlike {@link onRoundCompleted}, this fires on every
-   * gate release, **including a `ResolveBoardCommand` redo** that replays the
-   * sequence without a queued continuation, so the scene can always re-enable
-   * its undo/redo buttons at release.
+   * Called once the cascade presentation releases its gate — the final beat
+   * landed and player input, the auto adversary turn and undo/redo re-enable
+   * (AC4/Q1A).
    */
   readonly onResolutionSequenceReleased?: () => void;
   /**
-   * Called once the match ends — the clock reaches 1916 or a draw deck runs out
-   * after a board resolves. The scene uses this to show the game-over modal and
-   * clear the finished session's checkpoint (AC3).
+   * Called once the match ends — the last-slot end condition holds. The scene
+   * uses this to show the game-over modal and clear the finished session's
+   * checkpoint (AC3).
    */
   readonly onGameEnd?: (state: RisingState) => void;
   /** Optional transcript recorder; every key action is recorded when present. */
   readonly transcript?: TheRisingTranscriptRecorder;
+  /**
+   * Optional game-event emitter handle (the scene's `this.gameEvents`). When
+   * present, The Rising's typed events are emitted through the shared
+   * record-and-emit helper alongside the transcript (parent AC3/AC4).
+   */
+  readonly gameEvents?: GameEventEmitter;
   /** Optional shared undo/redo manager (a fresh one is created by default). */
   readonly undoRedo?: UndoRedoManager;
 }
@@ -260,8 +209,55 @@ export class TheRisingTurnController {
   /** The shared undo/redo history for plays. */
   public readonly undoRedo: UndoRedoManager;
 
-  /** The currently selected hand index, or `null`. */
-  public selectedHandIndex: number | null = null;
+  /**
+   * The selected hand positions, in hand order (empty when nothing is
+   * selected).
+   *
+   * The **multi-card selection model** (RISE-0MVSRUFHX004YPO6, parent AC5):
+   * clicking a hand card toggles it in and out of this set, so the player can
+   * gather two or more cards and lay them together as one action. Every
+   * consumer — the grouped highlight, the legal-slot highlights, the drag fan
+   * and the play the rules validate — reads this one list, so the gesture, the
+   * hover and the landed stack can never disagree.
+   */
+  private selection: number[] = [];
+
+  /**
+   * The **pressed** (most recently selected) hand index, or `null`.
+   *
+   * The historical single-selection accessor, kept as a view over
+   * {@link selection}: reading it yields the last-added card, and assigning to
+   * it replaces the whole selection with that one card (or clears it with
+   * `null`). Callers that only ever select one card therefore behave exactly
+   * as before.
+   */
+  public get selectedHandIndex(): number | null {
+    return this.selection.length > 0
+      ? this.selection[this.selection.length - 1]!
+      : null;
+  }
+
+  public set selectedHandIndex(value: number | null) {
+    this.selection = value === null ? [] : [value];
+  }
+
+  /** The selected hand positions, in hand order (a copy). */
+  public get selectedHandIndexes(): readonly number[] {
+    return [...this.selection];
+  }
+
+  /** How many hand cards are currently selected. */
+  public get selectionCount(): number {
+    return this.selection.length;
+  }
+
+  /**
+   * The multi-card drag fan currently held by the pointer, or `null`.
+   *
+   * Present only while a drag that started on a selected card is in flight;
+   * the members are the selection's hand sprites (including the pressed card).
+   */
+  private dragFan: readonly DragFanMember[] | null = null;
 
   /** The current UI interaction mode. */
   public uiPhase: RisingUiPhase = 'idle';
@@ -273,23 +269,8 @@ export class TheRisingTurnController {
   public conversation: null = null;
 
   /**
-   * The most recent end-of-board resolution, or `null` before the first
-   * (AC3). Written whenever the shared board resolves through the standard
-   * fully-full pipeline (a **side-full** grace resolution is exposed on
-   * {@link lastFillResolution} instead).
-   */
-  public lastResolution: BoardFaceOffResolution | null = null;
-
-  /**
-   * The most recent **fill-triggered** (side-full grace) resolution, or `null`
-   * before the first (RISE-0MVCG55LR0095AJJ AC3/AC4). Written when a side-full
-   * board resolves with unopposed auto-wins.
-   */
-  public lastFillResolution: FillTriggeredResolution | null = null;
-
-  /**
-   * The most recent **immediate** (`progressiveFaceOff`) resolution, or
-   * `null` before the first and under `latestDeath`.
+   * The most recent **immediate** (`progressiveFaceOff` / `instantFaceOff`)
+   * resolution, or `null` before the first.
    *
    * Written whenever a placement forms a contested slot and the cascade
    * resolves; carries the ordered per-step records the presentation replays.
@@ -334,6 +315,14 @@ export class TheRisingTurnController {
   private readonly onResolutionSequenceReleased?: () => void;
   private readonly onGameEnd?: (state: RisingState) => void;
   private readonly transcript: TheRisingTranscriptRecorder | null;
+  /**
+   * The single record-and-emit path every significant action goes through
+   * (parent AC4). Holds optional recorder/emitter handles, so a headless test
+   * can drive either channel alone.
+   */
+  private readonly eventLog: TheRisingEventLog;
+  /** True while an undo/redo restores state, so history never re-emits events. */
+  private historyReplay = false;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
 
@@ -344,7 +333,43 @@ export class TheRisingTurnController {
   /** The player's discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3). */
   private discardZone: Phaser.GameObjects.Zone | null = null;
   private gestureDragged = false;
+  /**
+   * True while the current drag was refused at pickup (`canPickUp` vetoed).
+   *
+   * A vetoed pickup already happened over the hand row, so it must be explained
+   * rather than mistaken for the "put the card back" cancellation the release
+   * handler suppresses (RISE-0MVN2GP71001C6M5 AC3).
+   */
+  private pickupVetoed = false;
   private attached = false;
+  /**
+   * The scene-level drag listener that keeps a multi-card fan under the
+   * pointer, kept by reference so {@link destroy} can remove exactly it.
+   */
+  private readonly onSceneDrag = (
+    _pointer: Phaser.Input.Pointer,
+    gameObject: Phaser.GameObjects.GameObject,
+    dragX: number,
+    dragY: number,
+  ): void => {
+    if (!this.dragFan) return;
+    // Only the card the pointer actually holds drives the fan; any other drag
+    // (the fan is one gesture) is ignored.
+    if (!this.dragFan.some((member) => member.target === gameObject)) return;
+    this.animator.moveDragFan(this.dragFan, { x: dragX, y: dragY });
+  };
+
+  /**
+   * The Escape-key handler: clears the pending selection.
+   *
+   * A multi-card selection is cleared only by an explicit cancel (Escape), by
+   * toggling every card back off, or by a successful play — never by a
+   * rejection, which leaves the hand and the selection untouched.
+   */
+  private readonly onEscape = (): void => {
+    if (this.selection.length === 0) return;
+    this.clearSelection();
+  };
 
   constructor(options: RisingTurnControllerOptions) {
     this.scene = options.scene;
@@ -358,6 +383,10 @@ export class TheRisingTurnController {
     this.onResolutionSequenceReleased = options.onResolutionSequenceReleased;
     this.onGameEnd = options.onGameEnd;
     this.transcript = options.transcript ?? null;
+    this.eventLog = new TheRisingEventLog({
+      recorder: this.transcript,
+      emitter: options.gameEvents ?? null,
+    });
     this.undoRedo = options.undoRedo ?? new UndoRedoManager();
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
@@ -366,8 +395,9 @@ export class TheRisingTurnController {
   // ── Lifecycle ───────────────────────────────────────────
 
   /**
-   * Install the input wiring: selection lift, drag-and-drop manager, hand card
-   * pointer handlers, the draw-deck hit zone and the board drop/click slots.
+   * Install the input wiring: the multi-card selection, drag-and-drop manager,
+   * hand card pointer handlers, the draw-deck hit zone and the board
+   * drop/click slots.
    *
    * Idempotent — a second call is a no-op.
    */
@@ -375,28 +405,57 @@ export class TheRisingTurnController {
     if (this.attached) return;
     this.attached = true;
 
-    this.renderer.handView.setSelectionLift(HAND_SELECTION_LIFT);
-
     this.dragManager = createDragDropManager({
       scene: this.scene,
       dragDistanceThreshold: 5,
       onDragStart: (payload) => {
         this.gestureDragged = true;
         const data = payload.data as RisingDragData | undefined;
-        this.renderer.setBoardSlotHighlights(
-          data ? this.getValidDropSlots(data) : [],
-        );
+        const slots = data ? this.getValidDropSlots(data) : [];
+        this.renderer.setBoardSlotHighlights(slots);
+        // The drag carries the **whole** selection as one fan when the pressed
+        // card is part of it (parent AC5): every selected card is animated
+        // with the pointer, so the player sees the size and shape of the play
+        // before release.
+        if (data) {
+          this.beginSelectionDrag(data.handIndex, payload.gameObject);
+        }
+        // Lifting a card that no slot can take would otherwise look like a
+        // broken drag: no highlights, and every release refused. Say why
+        // straight away, before the player starts hunting for a slot
+        // (RISE-0MVN2GP71001C6M5 AC3).
+        if (data?.spiritId && slots.length === 0) {
+          this.explainNoLegalSlot(data.spiritId);
+        }
       },
       onDragEnd: () => {
         this.renderer.clearBoardSlotHighlights();
+        this.endSelectionDrag();
       },
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
         if (data?.spiritId) {
-          this.rejectSpirit(data.spiritId);
+          // A vetoed pickup is always explained; every other drag that ends
+          // without a drop target over the player's own hand row is a "put it
+          // back" cancellation and stays silent. Extracted before the check so
+          // the flag never outlives the drag it belongs to.
+          const vetoedAtPickup = this.pickupVetoed;
+          this.pickupVetoed = false;
+          if (!vetoedAtPickup && this.isReturnToHandRelease(payload.pointer)) {
+            return;
+          }
+          // The reason comes from the drop zone's `illegalReason` resolver (or
+          // the draggable's) via the core drag-drop payload; without one the
+          // rejection falls back to the historical shake-only feedback.
+          this.rejectSpirit(data.spiritId, payload.reason);
         }
       },
     });
+
+    // Registered after the drag manager so the pressed card's position has
+    // already been applied when the fan's followers are placed around it.
+    this.scene.input.on('drag', this.onSceneDrag);
+    this.scene.input.keyboard?.on('keydown-ESC', this.onEscape);
 
     this.refresh();
   }
@@ -407,6 +466,9 @@ export class TheRisingTurnController {
     this.clearDiscardZone();
     this.unregisterDraggables();
     this.clearBoardSlotZones();
+    this.scene.input.off('drag', this.onSceneDrag);
+    this.scene.input.keyboard?.off('keydown-ESC', this.onEscape);
+    this.endSelectionDrag();
     this.dragManager?.destroy();
     this.dragManager = null;
     this.attached = false;
@@ -434,21 +496,31 @@ export class TheRisingTurnController {
    * board slot zones are re-installed around the repaint.
    */
   applyState(state: RisingState): void {
+    const previous = this.getState();
     this.setState(state);
     this.refresh();
+    this.emitRoundBoundary(previous, state);
     this.onStateSettled?.(state.turn, state.phase);
   }
 
   /**
-   * Apply a state that only affects the HUD (e.g. the end-of-round clock
-   * advance) without rebuilding the card rows, so an in-flight placement
-   * animation is not destroyed.
+   * Emit the round boundary whenever the rules raise `state.turn`
+   * ("completed rounds so far", incremented by the `end-turn` transition).
+   *
+   * One choke point for every commit path (player settle, adversary settle,
+   * progressive settle, command undo/redo) means the boundary cannot be
+   * emitted twice for one round or missed on a path that forgot to emit it.
+   * Round start/end reuse the engine's `turn-started` / `turn-completed` events
+   * (parent AC4); `turn` only ever rises on a redo, which re-completes the
+   * round and is emitted with the `redo` event.
    */
-  applyStateHudOnly(state: RisingState): void {
-    this.setState(state);
-    this.renderer.setState(state);
-    this.renderer.refreshHud();
-    this.onStateSettled?.(state.turn, state.phase);
+  private emitRoundBoundary(previous: RisingState, next: RisingState): void {
+    // History navigation restores a state; it is not a new round, so it never
+    // re-emits the boundary of the round it replays.
+    if (this.historyReplay) return;
+    if (next.turn <= previous.turn) return;
+    this.eventLog.turnCompleted(previous.turn, next.gameOver ? 'ended' : 'playing');
+    this.eventLog.turnStarted(next.turn);
   }
 
   /** Animate a just-played spirit from `source` to its board resting spot. */
@@ -529,12 +601,92 @@ export class TheRisingTurnController {
     });
   }
 
+  /**
+   * Capture where an adversary's played card sits **before** the repaint, so
+   * its placement flight can start there (RISE-0MVN2IDVL002NA9C AC1).
+   *
+   * The rendered hand sprite is the source of truth — it is what the player
+   * just saw in the hand row. When that sprite is unavailable (a repaint
+   * between the decision and the presentation, a stubbed renderer) the hand
+   * row's own layout anchors stand in, so a flight always has a start point and
+   * never begins at the destination (which would teleport the card).
+   */
+  private captureAdversaryPlacementSource(adversaryId: string): { x: number; y: number } {
+    const sprite = this.renderer.findAdversarySprite(adversaryId);
+    if (sprite) return { x: sprite.x, y: sprite.y };
+    const handIndex = this.getState().adversaryHand.indexOf(adversaryId);
+    const base = handIndex >= 0
+      ? this.renderer.adversaryHandView.getBasePosition(handIndex)
+      : undefined;
+    if (base) return { x: base.x, y: base.y };
+    const layout = this.renderer.getLayout();
+    return { x: layout.adversaryHand.center.x, y: layout.adversaryHand.center.y };
+  }
+
+  /**
+   * Present an adversary's placement: fly the played card from the hand to the
+   * slot it chose and reveal its face on landing
+   * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC3).
+   *
+   * Runs **after** `applyState`, so it animates the freshly painted board
+   * sprite (never a stale one) and is fire-and-forget: nothing here gates
+   * `onRoundCompleted` or the progressive cascade cadence. A missing sprite —
+   * the common case when the placement itself resolved a cascade and the card
+   * left the board — is a no-op, mirroring the player's `animatePlacement`.
+   *
+   * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
+   * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
+   * flies face-up with no flip and never gets a card back forced onto it.
+   *
+   * @param adversaryId the adversary card that was played.
+   * @param slotIndex the slot the rules recorded for that play.
+   * @param resolutionSteps how many cascade steps resolved this placement;
+   *        a resolved cascade owns the motion — the placed card may itself be
+   *        removed or shifted — exactly as for the player's placement.
+   * @param source the card's captured hand position (always available: the
+   *        hand-row anchors are the fallback), so the flight never starts at
+   *        the destination and teleport the card.
+   */
+  private animateAdversaryPlacement(
+    adversaryId: string,
+    slotIndex: number,
+    resolutionSteps: number,
+    source: { x: number; y: number },
+  ): void {
+    if (resolutionSteps > 0) return;
+    // Locate by card id first: an immediate cascade can shift the timeline
+    // between the decision and the presentation, so the slot is a fallback.
+    const located = this.renderer.findBoardCardAtSlot('adversary', adversaryId)?.sprite
+      ?? this.renderer.findBoardCard('adversary', slotIndex);
+    if (!located) return;
+    const destination = { x: located.x, y: located.y };
+    located.x = source.x;
+    located.y = source.y;
+    const card = located as unknown as Phaser.GameObjects.Container;
+    // A face-down hand means the flight shows the card back and reveals on
+    // landing; a revealed hand stays face-up throughout.
+    const reveal = this.renderer.adversaryFacesHidden;
+    if (reveal) this.renderer.showAdversaryCardBack(card, adversaryId);
+    this.animator.placeAdversaryOnBoard({
+      target: card,
+      destination,
+      reveal,
+      onReveal: () => this.renderer.showSpiritFace(card, adversaryId),
+    });
+  }
+
   // ── Draw interaction (free draw, AC2) ────────────────────
 
   /**
    * Handle a click on the draw deck: move the front card into the hand for
    * free (no Memory, no conversation). An illegal draw (wrong phase, empty
    * deck, hand at the cap) is rejected with container-safe feedback.
+   *
+   * The `draw` game event is emitted through the shared record-and-emit helper
+   * at the **commit point** — immediately after the rules transition and
+   * before the deal animation — never from the animation's completion callback
+   * (parent AC3). With no transcript recorder attached the event is still
+   * emitted, so the dev feed works without transcript recording (parent AC2).
    */
   handleDrawCard(): LegalityResult {
     const state = this.getState();
@@ -547,16 +699,11 @@ export class TheRisingTurnController {
     if (this.uiPhase !== 'idle' || state.phase === 'game-over') {
       return illegalAction('A turn is already in progress.');
     }
-    // AC6 (RISE-0MVCUDRE005G9B6): the player's grace turn is placement-only —
-    // drawing is rejected with clear feedback (the state machine's grace rule
-    // surfaced through the interactive layer).
-    if (state.phase === 'grace') {
-      this.animator.rejectPlacement(null);
-      return illegalAction('The grace turn is placement-only: drawing is not allowed during it.');
-    }
     const drawn = drawCard(state);
     if (!drawn.result.legal) {
-      this.animator.rejectPlacement(null);
+      // A refused draw is explained too: the shared routine renders the toast
+      // even with no card to shake (RISE-0MVPXGMQD0001DUI).
+      this.animator.rejectPlacement(null, drawn.result.reason);
       return drawn.result;
     }
     if (drawn.spirit === null) {
@@ -567,12 +714,16 @@ export class TheRisingTurnController {
     const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
     this.applyState(drawn.state);
-    this.transcript?.recordDraw(
+    // The drawn card's position in the pre-draw deck, when it can be resolved
+    // (always the front card, index 0, for the free draw).
+    const deckIndex = state.drawDeck.indexOf(drawn.spirit.id);
+    this.eventLog.draw(
       state.turn,
       drawn.spirit.id,
       drawn.spirit.name,
       drawn.cost,
-      0,
+      drawn.state.hand.length,
+      deckIndex >= 0 ? deckIndex : undefined,
     );
     // Present the drawn card (face-down flight + in-place reveal), then hand
     // the turn to the adversary round. Deferring the settle until the whole
@@ -581,20 +732,16 @@ export class TheRisingTurnController {
     this.drawPresentationActive = true;
     this.animateDeal(drawn.spirit.id, source, () => {
       this.drawPresentationActive = false;
-      // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): a draw can push the
-      // drawing side's hand to the cap while the opponent holds the last slot,
-      // so the end condition is re-evaluated after the draw settles.
-      if (this.isProgressiveMechanic()) {
-        const checked = this.applyProgressiveEndCheck(drawn.state);
-        this.applyState(checked.state);
-        if (checked.over) {
-          this.finishProgressiveGame(checked.state);
-          return;
-        }
-        this.notifyTurnSettled(checked.state, checked.state.phase);
+      // A draw can push the drawing side's hand to the cap while the opponent
+      // holds the last slot, so the end condition is re-evaluated after the
+      // draw settles.
+      const checked = this.applyProgressiveEndCheck(drawn.state);
+      this.applyState(checked.state);
+      if (checked.over) {
+        this.finishProgressiveGame(checked.state);
         return;
       }
-      this.notifyTurnSettled(drawn.state, drawn.state.phase);
+      this.notifyTurnSettled(checked.state, checked.state.phase);
     });
     return legalAction();
   }
@@ -602,16 +749,18 @@ export class TheRisingTurnController {
   // ── Hand interaction ────────────────────────────────────
 
   /**
-   * Select a hand card for play and switch the UI into placing mode, or
-   * deselect it when the already-selected card is clicked again.
+   * Toggle a hand card in or out of the selection (parent AC5).
    *
-   * The deselect gesture (RISE-0MVE8EHGP008T1YS) is a toggle: clicking the
-   * currently selected card again cancels the pending play — `selectedHandIndex`
-   * returns to `null`, `uiPhase` returns to `'idle'` and the renderer clears the
-   * visual selection (`handView.setSelected(null)` drops the card back to its
-   * resting row position), so the free-draw action is available again. A
-   * deselect is a legal no-op over the pure rules state: no hand/clock/VP/board
-   * mutation happens on select/deselect cycles.
+   * A click **adds** a card to the pending play, and clicking an already
+   * selected card **removes** it again; emptying the selection returns to the
+   * idle draw-or-play state and frees the free draw. Selection is a legal
+   * no-op over the pure rules state — no hand/VP/board mutation happens on
+   * select/deselect cycles — and it is cleared only on a successful play or an
+   * explicit cancel (Escape, or toggling the last card off).
+   *
+   * Every selected card is raised and outlined as one group, the selection
+   * count is surfaced, and the slots that accept the **whole** selection
+   * highlight, so the affordance always matches the play the rules validate.
    */
   handleHandCardClick(handIndex: number): LegalityResult {
     const state = this.getState();
@@ -624,58 +773,53 @@ export class TheRisingTurnController {
     if (handIndex < 0 || handIndex >= state.hand.length) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
-    // Deselect gesture: clicking the already-selected card again cancels the
-    // pending play and returns to the idle draw-or-play state (legal no-op).
-    if (handIndex === this.selectedHandIndex) {
-      this.selectedHandIndex = null;
-      this.uiPhase = 'idle';
-      this.renderer.handView.setSelected(null);
-      return legalAction();
-    }
-    this.selectedHandIndex = handIndex;
-    this.uiPhase = 'placing';
-    this.renderer.handView.setSelectionLift(HAND_SELECTION_LIFT);
-    this.renderer.handView.setSelected(handIndex);
+    // Toggle: a card already in the pending play is removed from it, a new one
+    // joins it. The list stays in hand order so it reads (and drags) in row
+    // order regardless of the click sequence.
+    const next = this.selection.includes(handIndex)
+      ? this.selection.filter((index) => index !== handIndex)
+      : [...this.selection, handIndex].sort((left, right) => left - right);
+    this.setSelection(next);
+    // A card no slot can take is explained immediately, and the slots that
+    // accept the whole selection highlight (RISE-0MVN2GP71001C6M5 AC2/AC3).
+    this.explainNoLegalSlotForSelection();
     return legalAction();
   }
 
   // ── Shared-board play (ordered placement) ────────────────
 
   /**
-   * Play the selected hand card at a board slot.
+   * Play the whole pending selection at a board slot (parent AC5).
    *
-   * Ordered placement: the slot is legal only when it is empty and the
-   * card's death year keeps the player's occupied row non-decreasing left →
-   * right (RISE-0MVLFNI8I004PK1B), so the highlight path and this click path
-   * share one legality source. A legal play animates the card, resolves the
-   * board when it becomes full, and settles the player action (the clock holds
-   * until the adversary round closes or the board resolves); an illegal one
-   * shakes the card and leaves the board untouched.
+   * Ordered placement: the slot must accept **every** card of the selection —
+   * one-card plays and multi-card plays go through the same atomic gate
+   * (RISE-0MVSRU9I8005A4PU) — so the highlight path and this click path share
+   * one legality source. A legal play animates every card, resolves any
+   * contest it forms through the cascade, and settles the player action as
+   * one step; an illegal one shakes the play's last card, names the offending
+   * card in the rules reason and leaves the hand **and** the selection
+   * untouched.
    */
   handleBoardSlotClick(slotIndex: number): LegalityResult {
-    const state = this.getState();
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
-    if (this.selectedHandIndex === null) {
+    if (this.selection.length === 0) {
       return illegalAction('Select a card in hand before playing.');
     }
-    const spiritId = state.hand[this.selectedHandIndex];
-    if (!spiritId) {
+    const play = this.selectionSpirits();
+    if (play.length === 0) {
       return illegalAction('The selected hand card is no longer available.');
     }
-    const spirit = this.rosterById.get(spiritId);
-    if (!spirit) {
-      return illegalAction(`Unknown spirit "${spiritId}".`);
-    }
-    const source = this.renderer.handView.getBasePosition(this.selectedHandIndex);
-    return this.commitPlay(spirit, slotIndex, source);
+    return this.commitPlay(play, slotIndex, this.selectionSources());
   }
 
   /**
    * Place a dragged hand card at a board slot.
    *
-   * The drag is the same play the click flow performs.
+   * The drag is the same play the click flow performs: when the pressed card is
+   * part of the pending selection the **whole** selection lands, otherwise the
+   * pressed card is the whole play.
    */
   handleHandDrop(handIndex: number, slotIndex: number): LegalityResult {
     const state = this.getState();
@@ -686,23 +830,27 @@ export class TheRisingTurnController {
     if (!spiritId) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
-    const spirit = this.rosterById.get(spiritId);
-    if (!spirit) {
+    const playIndexes = this.playHandIndexes(handIndex);
+    const play = this.spiritsAt(playIndexes);
+    if (play.length === 0) {
       return illegalAction(`Unknown spirit "${spiritId}".`);
     }
-    this.selectedHandIndex = handIndex;
-    const source = this.renderer.handView.getBasePosition(handIndex);
-    return this.commitPlay(spirit, slotIndex, source);
+    this.setSelection(playIndexes);
+    return this.commitPlay(play, slotIndex, this.sourcesAt(playIndexes));
   }
 
   // ── Discard interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
 
   /**
-   * Handle a click on the player's discard zone: discard the selected hand
-   * card to the face-up discard pile (the escape hatch when ordered placement
-   * leaves no legal slot). With no selection the click is rejected; an
-   * illegal discard (wrong phase, card not in hand) is rejected with the
-   * rules reason and leaves the state untouched.
+   * Handle a click on the player's discard zone: discard the **pressed** hand
+   * card (the last card added to the selection) to the face-up discard pile
+   * (the escape hatch when ordered placement leaves no legal slot).
+   *
+   * A discard is per card — only a play is batched — so a multi-card selection
+   * is not discarded as a group; the pressed card leaves and the whole
+   * selection clears. With no selection the click is rejected; an illegal
+   * discard (wrong phase, card not in hand) is rejected with the rules reason
+   * and leaves the state untouched.
    */
   handleDiscardZoneClick(): LegalityResult {
     const state = this.getState();
@@ -753,519 +901,188 @@ export class TheRisingTurnController {
    * A discard consumes the player's action, so the state is settled back to
    * `idle` (via the state machine's `end-turn`) once the discard commits — a
    * lingering `discard` phase would block the adversary's placement, whose
-   * transition only accepts `idle`/`draw`/`place`/`grace`. The discard and
-   * its settle are committed as **one undo step** ({@link DiscardSpiritCommand})
-   * whose `after` state is the settled one, so redo reapplies it coherently and
-   * undo restores the hand, pile and phase exactly. The discard is recorded in
-   * the transcript (autosaved on the `discard` event). When the discard was
-   * the single grace-turn action, the fill-triggered board resolution runs
-   * immediately (one compound undo step, like a board-filling play); otherwise
-   * the adversary round is offered through {@link onSpiritTurnSettled}.
+   * transition only accepts `idle`/`draw`/`place`. The discard and its settle
+   * are committed as **one undo step** ({@link DiscardSpiritCommand}) whose
+   * `after` state is the settled one, so redo reapplies it coherently and undo
+   * restores the hand, pile and phase exactly. The discard is recorded in the
+   * transcript (autosaved on the `discard` event), then the adversary round is
+   * offered through {@link onSpiritTurnSettled}.
    */
   private commitDiscard(spirit: Spirit): LegalityResult {
     const state = this.getState();
     const discarded = transition(state, { type: 'discard-spirit', spiritId: spirit.id });
     if (!discarded.result.legal) {
-      this.rejectSpirit(spirit.id);
+      this.rejectSpirit(spirit.id, discarded.result.reason);
       return discarded.result;
     }
 
-    this.selectedHandIndex = null;
-    this.uiPhase = 'idle';
-    this.transcript?.recordDiscard(state.turn, 'player', spirit.id);
+    this.clearSelection();
+    // One record-and-emit call: the transcript peer plus the live `discard`
+    // event, at the commit point (parent AC3).
+    this.eventLog.discard(
+      state.turn,
+      'player',
+      spirit.id,
+      spirit.name,
+      discarded.state.hand.length,
+    );
 
-    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): a discard cannot resolve a
-    // contest, so the action simply settles (minus the legacy grace /
-    // board-resolution phases) and the end condition is re-evaluated.
-    if (this.isProgressiveMechanic()) {
-      const checked = this.applyProgressiveEndCheck(discarded.state);
-      this.undoRedo.execute(
-        new DiscardSpiritCommand(this, state, checked.state, spirit.id),
-      );
-      if (checked.over) {
-        this.finishProgressiveGame(checked.state);
-      } else {
-        this.notifyTurnSettled(checked.state, checked.state.phase);
-      }
-      return legalAction();
+    // A discard cannot resolve a contest, so the action simply settles and the
+    // end condition is re-evaluated.
+    const checked = this.applyProgressiveEndCheck(discarded.state);
+    this.undoRedo.execute(
+      new DiscardSpiritCommand(this, state, checked.state, spirit.id),
+    );
+    if (checked.over) {
+      this.finishProgressiveGame(checked.state);
+    } else {
+      this.notifyTurnSettled(checked.state, checked.state.phase);
     }
-
-    // A grace-turn discard is the no-legal-placement escape that ends the
-    // round: the state machine resolves the round immediately, so the discard
-    // and the fill-triggered resolution are committed as one compound undo
-    // step (AC4 — one undo restores the board/VP/clock exactly).
-    if (discarded.state.phase === 'board-resolution') {
-      const resolved = this.computeBoardResolution(discarded.state);
-      this.deferResolutionContinuation(() => {
-        this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
-        if (resolved.gameOver) return;
-        this.notifyTurnSettled(resolved.next, resolved.next.phase);
-      });
-      this.undoRedo.execute(new CompoundCommand([
-        new DiscardSpiritCommand(this, state, discarded.state, spirit.id),
-        new ResolveBoardCommand(this, discarded.state, resolved.next, resolved.resolution),
-      ]));
-      return legalAction();
-    }
-
-    // Settle the discard back to `idle` so the adversary round can run: the
-    // `adversary-play` transition accepts only idle/draw/place/grace, so a
-    // lingering `discard` phase would reject the adversary's placement.
-    const settled = transition(discarded.state, { type: 'end-turn' }).state;
-    this.undoRedo.execute(new DiscardSpiritCommand(this, state, settled, spirit.id));
-    this.notifyTurnSettled(settled, settled.phase);
     return legalAction();
   }
 
   /**
-   * Validate and commit a play, then settle the player action.
+   * Validate and commit a **play** — one card, or the whole pending selection —
+   * then settle the player action.
    *
-   * When the play fills the shared board, the end-of-board resolution runs
-   * immediately; otherwise the adversary round is offered through
-   * {@link onSpiritTurnSettled}.
+   * The play is validated atomically through the shared gate
+   * (RISE-0MVSRUDCV0061WH0): if any card is refused, nothing is placed, the
+   * hand is unchanged and the selection survives so the player can adjust it.
+   * A legal play lays every card in one transition as the turn's single
+   * action, resolves any contest through the cascade, and is recorded as
+   * **one** reversible command, so a single undo restores the previous stack
+   * and the whole hand.
+   *
+   * A contested slot resolves inside the transition itself; the adversary
+   * round is then offered through {@link onSpiritTurnSettled}.
+   *
+   * @param play    The cards laid together, in hand order.
+   * @param slotIndex The single slot every card lands in.
+   * @param sources Each card's captured hand position, keyed by card id.
    */
   private commitPlay(
-    spirit: Spirit,
+    play: readonly Spirit[],
     slotIndex: number,
-    source: { x: number; y: number } | undefined,
+    sources: ReadonlyMap<string, { x: number; y: number }>,
   ): LegalityResult {
     const state = this.getState();
-    const played = applyPlay(state, spirit, slotIndex);
+    const played = applyPlay(state, play, slotIndex);
     if (!played.result.legal) {
-      this.transcript?.recordPlacementAttempted(
-        state.turn, spirit.id, slotIndex, false, played.result.reason,
+      // One record-and-emit call at the rejection commit point: the live feed
+      // carries the verbatim rules `reason`, before any rejection feedback
+      // plays (parent AC3). The play's last card is shaken (the selection
+      // keeps the whole hand on screen); a rejection is atomic, and the
+      // selection stays so the player can fix the play.
+      const affected = play[play.length - 1]!;
+      this.eventLog.placementAttempted(
+        state.turn, 'player', affected.id, slotIndex, false, played.result.reason,
+        undefined, { cards: orderSpiritPlay(play.map((spirit) => spirit.id)) },
       );
-      this.rejectSpirit(spirit.id);
+      // The explanation is shown through the single rejection-feedback choke
+      // point, so the toast text is the rules-layer `reason` verbatim and
+      // names the offending card.
+      this.rejectSpirit(affected.id, played.result.reason);
       return played.result;
     }
 
-    this.selectedHandIndex = null;
+    this.clearSelection();
     this.uiPhase = 'idle';
 
-    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): the placement may contest a
-    // slot immediately — resolve the cascade, fold it into one undo step and
-    // present it beat by beat. The legacy fill → grace → resolve → clock →
-    // sweep flow is never entered on this path.
-    if (this.isProgressiveMechanic()) {
-      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
-      const cascade = this.resolveProgressiveCascade(
-        played.state,
-        { side: 'player', slotIndex },
-        'player-play',
-      );
-      this.recordProgressiveTranscript(state.turn, played.state, cascade, 'player-play');
-      // One undo step: the placement plus every cascade fold. The placement
-      // flight is skipped when a step resolved, because the cascade owns the
-      // motion (the placed card may itself be removed or shifted).
-      this.undoRedo.execute(new PlaceSpiritCommand(
-        this,
-        state,
-        cascade.next,
-        spirit.id,
-        cascade.resolution.steps.length === 0 ? source : undefined,
-      ));
-      this.presentProgressiveCascade(played.state, cascade, () => {
-        if (cascade.over) {
-          this.finishProgressiveGame(cascade.next);
-          return;
-        }
-        this.notifyTurnSettled(cascade.next, cascade.next.phase);
-      });
-      return legalAction();
-    }
-
-    // A play that fills the shared board — or resolves through the grace
-    // turn's fill trigger (one side full, RISE-0MVCG55LR0095AJJ) — is
-    // committed as one compound undo step: the placement plus the whole board
-    // resolution (face-offs/auto-wins, VP, clock and sweep), so undo restores
-    // the board/VP/clock exactly (AC4).
-    if (played.state.phase === 'board-resolution') {
-      const resolved = this.computeBoardResolution(played.state);
-      this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
-      // Queue the end-of-round continuation before the compound runs: the
-      // resolution commits immediately, but the callbacks (`onRoundCompleted`,
-      // `onSpiritTurnSettled`, `onGameEnd`) stay queued until the final beat
-      // of the gated presentation, so the next round cannot begin — or repaint
-      // over — the sequence mid-play (AC2/AC3). The rules state settled
-      // inside the compound resolution below.
-      this.deferResolutionContinuation(() => {
-        this.recordResolutionTranscript(state.turn, state.clock, resolved, 'player-play');
-        if (resolved.gameOver) return;
-        this.notifyTurnSettled(resolved.next, resolved.next.phase);
-      });
-      this.undoRedo.execute(new CompoundCommand([
-        new PlaceSpiritCommand(this, state, played.state, spirit.id, source),
-        new ResolveBoardCommand(this, played.state, resolved.next, resolved.resolution),
-      ]));
-      return legalAction();
-    }
-
-    this.undoRedo.execute(new PlaceSpiritCommand(this, state, played.state, spirit.id, source));
-
-    this.transcript?.recordPlacementAttempted(state.turn, spirit.id, slotIndex, true);
-    this.notifyTurnSettled(played.state, played.state.phase);
+    // The placement may contest a slot immediately — resolve the cascade, fold
+    // it into one undo step and present it beat by beat.
+    const topOfPlay = played.placement?.spiritId ?? play[play.length - 1]!.id;
+    // One placement event for the whole play (never one per card), carrying
+    // every member, the slot and the resulting stack's depth and summed base
+    // strength (parent AC4, RISE-0MVSRUG2000570ON). The totals are read from
+    // the post-play board through the shared stack accessors.
+    this.eventLog.placementAttempted(
+      state.turn, 'player', topOfPlay, slotIndex, true, undefined, played.state.phase,
+      {
+        cards: orderSpiritPlay(play.map((spirit) => spirit.id)),
+        stackDepth: stackDepth(played.state.board, slotIndex, 'player'),
+        stackTotal: stackStrength(played.state.board, slotIndex, 'player'),
+      },
+    );
+    const cascade = this.resolveProgressiveCascade(
+      played.state,
+      { side: 'player', slotIndex },
+      'player-play',
+    );
+    this.recordProgressiveTranscript(state.turn, played.state, cascade, 'player-play');
+    // One undo step: the placement plus every cascade fold. The placement
+    // flight is skipped when a step resolved, because the cascade owns the
+    // motion (the placed card may itself be removed or shifted). Every card of
+    // a multi-card play flies from its own hand position.
+    const cascadeOwnsMotion = cascade.resolution.steps.length > 0;
+    this.undoRedo.execute(new PlaceSpiritCommand(
+      this,
+      state,
+      cascade.next,
+      play.map((spirit) => ({
+        spiritId: spirit.id,
+        source: cascadeOwnsMotion ? undefined : sources.get(spirit.id),
+      })),
+    ));
+    this.presentProgressiveCascade(played.state, cascade, () => {
+      if (cascade.over) {
+        this.finishProgressiveGame(cascade.next);
+        return;
+      }
+      this.notifyTurnSettled(cascade.next, cascade.next.phase);
+    });
     return legalAction();
   }
 
-  // ── End-of-board resolution (AC3) ─────────────────────────
-
-  /** Whether a resolution object carries per-slot face-off battles. */
-  private static isFullResolution(
-    resolution: BoardFaceOffResolution | FillTriggeredResolution,
-  ): resolution is BoardFaceOffResolution {
-    return 'faceOffs' in resolution;
-  }
+  // ── Shared presentation helpers ──────────────────────────
 
   /**
-   * Whether the board resolves through the **fill-triggered** pipeline: one
-   * side filled all five slots (the grace turn; RISE-0MVCG55LR0095AJJ AC3/AC4).
+   * Resolve one side's support helpers into tuck moves against the settled
+   * board (parent AC6).
    *
-   * A side-full board auto-wins each unopposed slot ({@link resolveFillTriggeredBoard})
-   * instead of resolving only the contested face-offs, so the controller picks
-   * the fill-triggered resolution for the grace turn and the standard
-   * end-of-board resolution for a fully full board.
+   * Each eligible helper recorded in {@link SupportBonus} is located by card
+   * id on the **current** board (`findBoardCardAtSlot`, so an immediate
+   * cascade's shift cannot target the wrong card) and given two positions: its
+   * resting spot (`from`, its live sprite position) and a point just behind
+   * the champion of the **same** side ({@link RISING_HELPER_TUCK_INSET_FRACTION}
+   * of a card width short of the champion's centre). A helper no longer on the
+   * board contributes no move. The move carries the helper's base strength so
+   * the animator's badge never re-derives it (AC6: "with its base strength
+   * visible").
    */
-  private hasSideFilledBoard(state: RisingState): boolean {
-    return boardFillStatus(this.toLoopBoard(state)) === 'side-full';
-  }
-
-  /**
-   * Resolve a full shared board: per-slot face-offs, VP accrual, the death-
-   * date clock advance, the death sweep and the game-over check (AC3).
-   *
-   * The resolution is pure-first — {@link resolveBoardFaceOffs},
-   * {@link advanceClockToLatestWinning}, {@link sweepBoardByClock} and
-   * {@link isConfirmedGameOver} decide the next state — and the outcome is
-   * then painted: VP pops, the clock pop, per-slot face-off markers on the
-   * surviving cards and the game-over modal.
-   */
-  private resolveEndOfBoard(
-    state: RisingState,
-    direction: 'player-play' | 'adversary-play',
-  ): RisingState {
-    const resolved = this.computeBoardResolution(state);
-    // Queue the end-of-round transcript/continuation callbacks until the
-    // final beat of the gated presentation (AC2) — the adversary's resolution
-    // is presented like the player's, then `onRoundCompleted`/`onGameEnd`
-    // fire when the sequence completes.
-    this.deferResolutionContinuation(() => {
-      this.recordResolutionTranscript(state.turn, state.clock, resolved, direction);
-    });
-    this.applyBoardResolution(state, resolved.next, resolved.resolution);
-    return resolved.next;
-  }
-
-  /**
-   * The pure part of a board resolution: one state in, the resolved state
-   * out, plus the inspectable per-slot resolution and the death-swept ids.
-   *
-   * A **side-full** board (one side filled, the grace turn) resolves through
-   * {@link resolveFillTriggeredBoard}, so unopposed slots auto-win (scoring
-   * the winning card's own strength and advancing the death-date clock); a
-   * fully full board keeps the existing end-of-board pipeline unchanged.
-   */
-  private computeBoardResolution(state: RisingState): {
-    readonly next: RisingState;
-    readonly resolution: BoardFaceOffResolution | FillTriggeredResolution;
-    /** The contested battles only (a {@link BoardFaceOffResolution} view of a
-     * side-full board's face-offs, used for the transcript and presentation). */
-    readonly contested: BoardFaceOffResolution | null;
-    readonly deathSweptIds: readonly string[];
-    readonly gameOver: boolean;
-  } {
-    const board = this.toLoopBoard(state);
-    const resolution = this.hasSideFilledBoard(state)
-      ? resolveFillTriggeredBoard(board)
-      : resolveBoardFaceOffs(board);
-    const clock = advanceClockToLatestWinning(state.clock, resolution.winningDeathYears);
-    const swept = sweepBoardByClock(resolution.swept, clock);
-    const gameOver = isConfirmedGameOver(clock, state.drawDeck.length, state.adversaryDeck.length);
-    // The cards the death sweep removed beyond the face-off losers: every card
-    // dead before the new clock (both sides). Kept for the transcript.
-    const survivingIds = new Set(swept.cards.map((card) => card.cardId));
-    const deathSweptIds = resolution.swept.cards
-      .filter((card) => !survivingIds.has(card.cardId))
-      .map((card) => card.cardId);
-
-    return {
-      next: {
-        ...state,
-        phase: gameOver ? 'game-over' : 'idle',
-        board: this.fromLoopBoard(swept, state.board),
-        playerVp: state.playerVp + resolution.playerVpGained,
-        adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
-        clock,
-        gameOver,
-      },
-      resolution,
-      // The contested battles of a side-full board (the fill-triggered
-      // resolution leaves unopposed slots out); on a fully full board the
-      // resolution already is the battle list.
-      contested: this.hasSideFilledBoard(state)
-        ? resolveBoardFaceOffs(board)
-        : null,
-      deathSweptIds,
-      gameOver,
+  private collectHelperTuckMoves(
+    slotIndex: number,
+    side: BoardSide,
+    support: SupportBonus,
+  ): HelperTuckMove[] {
+    const slots = this.renderer.boardSlots();
+    const slot = slots[slotIndex] ?? slots[slots.length - 1];
+    if (!slot) return [];
+    const champion = {
+      x: slot.x,
+      y: slot.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
     };
-  }
-
-  /**
-   * Commit a resolved board state and play the gated end-of-round presentation.
-   *
-   * The rules state settles immediately (death sweep, repaint, VP/clock — AC2),
-   * then the presentation plays beat-by-beat on a timeline composed from the
-   * F1 step-gap constants: death sweep → per-slot face-off reveal →
-   * winning-card VP fly-in → clock/VP pops (AC1). The queued continuation
-   * callbacks (`onRoundCompleted` / `onSpiritTurnSettled` / `onGameEnd`) and
-   * player input release only on the final beat (AC2/AC3); under reduced
-   * motion every beat collapses to the same tick (AC5).
-   *
-   * Implemented on the controller (it plays the sweep animation through the
-   * renderer/animator) and driven by the undo/redo {@link ResolveBoardCommand}
-   * so a redo replays the same gated sequence deterministically (AC4). The
-   * superseded fire-and-forget launch — every step scheduled back-to-back in
-   * well under a second with the continuation callbacks released immediately —
-   * is replaced by this gated timeline.
-   */
-  applyBoardResolution(
-    before: RisingState,
-    after: RisingState,
-    resolution: BoardFaceOffResolution | FillTriggeredResolution,
-  ): void {
-    if (TheRisingTurnController.isFullResolution(resolution)) {
-      this.lastResolution = resolution;
-    } else {
-      this.lastFillResolution = resolution;
-    }
-
-    // A second resolution mid-sequence (e.g. an out-of-band redo) must not
-    // start a parallel timeline: settle the visual state only — the running
-    // sequence owns the gate and releases exactly once (AC4). The deferred
-    // loser stays live (it was detached from the sprite set on the first
-    // commit and its split beat is already scheduled), so it is neither
-    // double-swept here nor leaked (RISE-0MVFSAUCT004YMMO).
-    if (this.resolutionSequenceActive) {
-      this.sweepAwayRemoved(before, after);
-      this.applyState(after);
-      return;
-    }
-    this.resolutionSequenceActive = true;
-
-    // Rules state settles immediately (AC2). First, the contested losers are
-    // detached from the board sprite set, so the imminent repaint (beat 1)
-    // does NOT destroy them — each survives to its own pair's beat and is
-    // destroyed by its split/dissolve there (RISE-0MVFSAUCT004YMMO AC4).
-    // Clock-swept removals (no pair) are left tracked and keep today's
-    // immediate sweep (AC10).
-    const deferredLosers = this.captureContestedLosers(resolution);
-    this.sweepAwayRemoved(before, after);
-    this.applyState(after);
-
-    // Gated presentation timeline (AC1): each beat is scheduled at its fixed
-    // offset composed from the F1 pacing constants above; under reduced
-    // motion every beat collapses to the same tick (AC5). The reveal beat
-    // also launches the face-off SFX sequence (reveal → whoosh → landing-tick),
-    // which stays ordered through SoundManager/safePlaySound regardless of
-    // motion (AC5). The per-slot reveals themselves are scheduled by
-    // {@link paintResolutionFeedback}, one per resolved slot.
-    //
-    // The contested pairs' attack beats are scheduled first so, under reduced
-    // motion (all beats on the same tick), the slash/impact still plays before
-    // the face-off reveal sequence (AC11). Each beat ends exactly when its
-    // slot's panel reveals, so the slash lands first and the panel last (Q2-A).
-    // Each deferred loser's split/dissolve then starts just after its pair's
-    // slash (see {@link splitBeatOffset}) and completes before the panel
-    // reveals — inside the same pair beat (AC3/AC5).
-    this.scheduleAttackBeats(resolution);
-    this.scheduleLoserSplits(deferredLosers);
-    this.scheduleResolutionBeat(RISING_END_ROUND_REVEAL_OFFSET, () => {
-      this.animator.playFaceOffSfxSequence();
-    });
-    this.paintResolutionFeedback(before, resolution);
-    // The VP flight starts once every slot reveal has been read; the
-    // indication overlay clears the moment the winning cards leave, so the
-    // resolved board stays readable up to the flight (AC5).
-    this.scheduleResolutionBeat(RISING_END_ROUND_FLY_IN_OFFSET, () => {
-      this.renderer.clearFaceOffIndications();
-      this.flyWinningCardsToVpCounters(resolution);
-    });
-    this.scheduleResolutionBeat(RISING_END_ROUND_TOTALS_OFFSET, () => {
-      this.popResolutionTotals(after, resolution);
-    });
-    this.scheduleResolutionBeat(RISING_END_ROUND_RELEASE_OFFSET, () => {
-      // Release on the final beat (AC2/AC3): the rules state settled long
-      // ago and the clock/VP pops have landed, so this only fires the queued
-      // end-of-round continuations and re-enables player input / the auto
-      // adversary turn.
-      this.resolutionSequenceActive = false;
-      const continuation = this.pendingResolutionContinuation;
-      this.pendingResolutionContinuation = null;
-      continuation?.();
-      // AC4/Q1A: signal the release on every gate-clear, including a redo
-      // whose continuation was already consumed, so the scene can re-enable
-      // its undo/redo buttons deterministically.
-      this.onResolutionSequenceReleased?.();
-    });
-  }
-
-  /**
-   * Schedule one attack beat per contested board slot (AC1/AC2/AC9).
-   *
-   * The contested pairs are read from the resolution in slot order: a full
-   * board's face-offs, or a fill-triggered resolution's **contested** slots
-   * only — an unopposed auto-win slot has no losing card to strike, so it gets
-   * no beat and keeps its `AUTO WIN` badge and VP fly-in (AC9). Each beat is
-   * scheduled at {@link attackBeatOffset}, which composes the pacing constants
-   * so the lunge-and-slash finishes exactly as that slot's indication panel
-   * reveals (no literals, no new timeline window).
-   *
-   * The winner's board sprite is the attacker; the loser's card centre — the
-   * slot centre offset toward the losing side by the shared card geometry —
-   * is the aim point. A missing sprite (graceful degradation) skips that
-   * pair's beat rather than throwing, leaving today's panel-only presentation.
-   * Presentation only: rules state is never touched.
-   */
-  private scheduleAttackBeats(
-    resolution: BoardFaceOffResolution | FillTriggeredResolution,
-  ): void {
-    const attacks: { slotIndex: number; winner: BoardSide; loser: BoardSide }[] = [];
-    if (TheRisingTurnController.isFullResolution(resolution)) {
-      for (const battle of resolution.faceOffs) {
-        attacks.push({
-          slotIndex: battle.slotIndex,
-          winner: battle.winner,
-          loser: battle.loser,
-        });
-      }
-    } else {
-      for (const outcome of resolution.slots) {
-        // Unopposed auto-wins have no loser, hence no fight (AC9).
-        if (!outcome.contested || !outcome.winner || !outcome.loser) continue;
-        attacks.push({
-          slotIndex: outcome.slotIndex,
-          winner: outcome.winner,
-          loser: outcome.loser,
-        });
-      }
-    }
-    attacks.sort((a, b) => a.slotIndex - b.slotIndex);
-
-    const slots = this.renderer.boardSlots();
-    for (const attack of attacks) {
-      const attacker = this.renderer.findBoardCard(attack.winner, attack.slotIndex);
-      if (!attacker) continue;
-      const slot = slots[attack.slotIndex] ?? slots[slots.length - 1];
-      if (!slot) continue;
-      // The loser's card sits above/below the slot centre (player below,
-      // adversary above), so the strike point is the slot centre offset
-      // toward the losing side by the shared board-card offset.
-      const aim = {
-        x: slot.x,
-        y: slot.y + (attack.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-      };
-      this.scheduleResolutionBeat(attackBeatOffset(attack.slotIndex), () => {
-        this.animator.attackCard({
-          attacker: attacker as unknown as RisingCardTarget,
-          target: aim,
-        });
+    const inset = RISING_CARD_W * RISING_HELPER_TUCK_INSET_FRACTION;
+    const moves: HelperTuckMove[] = [];
+    for (const helper of support.helpers) {
+      const located = this.renderer.findBoardCardAtSlot(side, helper.cardId);
+      if (!located) continue;
+      // Tuck toward the champion from the helper's own side of the slot, so
+      // an end slot's single helper peeks out from whichever side it sat on.
+      const direction = located.slotIndex < slotIndex ? -1 : 1;
+      moves.push({
+        cardId: helper.cardId,
+        strength: helper.strength,
+        target: located.sprite as unknown as RisingCardTarget,
+        from: { x: located.sprite.x, y: located.sprite.y },
+        to: { x: champion.x + direction * inset, y: champion.y },
       });
     }
+    return moves;
   }
 
   /**
-   * Detach each contested losing card so it survives the resolution repaint
-   * (RISE-0MVFSAUCT004YMMO AC4).
-   *
-   * Reads the contested pairs from the resolution exactly like
-   * {@link scheduleAttackBeats}: a full board's face-offs, or a fill-triggered
-   * resolution's **contested** slots only (an unopposed auto-win has no loser
-   * to split). For each, the loser's sprite is detached from the renderer's
-   * board sprite set via {@link TheRisingRenderer.detachBoardCard} — so the
-   * imminent `applyState(after)` repaint ({@link TheRisingRenderer.clearBoard})
-   * does not destroy it — and returned as a {@link DeferredLoser}, still
-   * carrying its display label and half-card palette for the split. A
-   * missing sprite (graceful degradation) is skipped: that pair keeps today's
-   * panel-only presentation and never throws.
-   *
-   * Presentation only: rules state is never touched.
-   */
-  private captureContestedLosers(
-    resolution: BoardFaceOffResolution | FillTriggeredResolution,
-  ): DeferredLoser[] {
-    const losers: DeferredLoser[] = [];
-    const battles: { slotIndex: number; side: BoardSide; cardId: string }[] = [];
-    if (TheRisingTurnController.isFullResolution(resolution)) {
-      for (const battle of resolution.faceOffs) {
-        battles.push({
-          slotIndex: battle.slotIndex,
-          side: battle.loser,
-          cardId: battle.loserCardId ?? '',
-        });
-      }
-    } else {
-      for (const outcome of resolution.slots) {
-        if (!outcome.contested || !outcome.loser) continue;
-        battles.push({
-          slotIndex: outcome.slotIndex,
-          side: outcome.loser,
-          cardId: outcome.loserCardId ?? '',
-        });
-      }
-    }
-    const slots = this.renderer.boardSlots();
-    for (const battle of battles) {
-      const slot = slots[battle.slotIndex] ?? slots[slots.length - 1];
-      const sprite = this.renderer.detachBoardCard(battle.side, battle.slotIndex);
-      if (!sprite || !slot) continue;
-      const spirit =
-        battle.side === 'player'
-          ? this.rosterById.get(battle.cardId)
-          : this.adversaryById.get(battle.cardId);
-      losers.push({
-        slotIndex: battle.slotIndex,
-        side: battle.side,
-        sprite,
-        label: spirit?.name ?? battle.cardId,
-        halfColour: battle.side === 'player' ? RISING_SPIRIT_BG : RISING_ADVERSARY_BG,
-      });
-    }
-    return losers;
-  }
-
-  /**
-   * Schedule each deferred loser's split/dissolve at its own pair's beat
-   * (RISE-0MVFSAUCT004YMMO AC3/AC5).
-   *
-   * The beat starts just after the pair's slash (see {@link splitBeatOffset})
-   * and completes before that slot's panel reveals, so the whole pair
-   * (attack + split/dissolve) fits the per-slot budget. The split uses the
-   * loser's own card centre (the slot centre offset by the shared board-card
-   * offset, player cards below, adversary above — no hardcoded positions).
-   * Error-free degradation: a missing sprite was already skipped at capture.
-   */
-  private scheduleLoserSplits(losers: readonly DeferredLoser[]): void {
-    const slots = this.renderer.boardSlots();
-    for (const loser of losers) {
-      const slot = slots[loser.slotIndex] ?? slots[slots.length - 1];
-      if (!slot) continue;
-      const centre = {
-        x: slot.x,
-        y: slot.y + (loser.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-      };
-      this.scheduleResolutionBeat(splitBeatOffset(loser.slotIndex), () => {
-        this.animator.splitAndDissolveCard({
-          target: loser.sprite as unknown as RisingCardTarget,
-          centre,
-          label: loser.label,
-          halfColour: loser.halfColour,
-        });
-      });
-    }
-  }
-
-  /**
-   * Run a beat of the gated end-of-round timeline, or immediately under
-   * reduced motion (AC5). Presentation only — never mutates rules state.
+   * Run a beat of the cascade timeline, or immediately under reduced motion
+   * (AC5). Presentation only — never mutates rules state.
    */
   private scheduleResolutionBeat(offset: number, fn: () => void): void {
     if (this.animator.reducedMotion) {
@@ -1276,291 +1093,13 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Queue the end-of-round continuation — the transcript recording and the
-   * `onRoundCompleted` / `onSpiritTurnSettled` / `onGameEnd` callbacks — until
-   * the gated presentation completes (AC2). The resolution callers set it
-   * before the resolution is committed; the final beat of
-   * {@link applyBoardResolution} consumes it exactly once.
+   * Queue the cascade continuation — the `onRoundCompleted` /
+   * `onSpiritTurnSettled` / `onGameEnd` callbacks — until the presentation
+   * completes (AC2). The final beat of {@link presentProgressiveCascade}
+   * consumes it exactly once.
    */
   private deferResolutionContinuation(continuation: () => void): void {
     this.pendingResolutionContinuation = continuation;
-  }
-
-  /**
-   * Beat 4 of the gated presentation: the clock advance and the VP pops.
-   *
-   * Fires exactly once per resolution at the totals beat (AC1). Every pop
-   * plays its SFX through SoundManager/safePlaySound — audible even under
-   * reduced motion (AC5).
-   */
-  private popResolutionTotals(
-    after: RisingState,
-    resolution: BoardFaceOffResolution | FillTriggeredResolution,
-  ): void {
-    this.animator.popClockAdvance(after.clock, {
-      x: this.renderer.clockText.x,
-      y: this.renderer.clockText.y + 18,
-    });
-    // Total VP pops (player and adversary) fire exactly once per resolution.
-    if (resolution.playerVpGained > 0) {
-      this.animator.popVp(resolution.playerVpGained, 'player', {
-        x: this.renderer.playerVpText.x,
-        y: this.renderer.playerVpText.y + 18,
-      });
-    }
-    if (resolution.adversaryVpGained > 0) {
-      this.animator.popVp(resolution.adversaryVpGained, 'adversary', {
-        x: this.renderer.adversaryVpText.x,
-        y: this.renderer.adversaryVpText.y + 18,
-      });
-    }
-  }
-
-  /**
-   * Record a resolution's transcript (AC3): one face-off per slot, the death
-   * sweep, the clock advance — and, once the match ends, the game-end event
-   * and the finalized result.
-   */
-  private recordResolutionTranscript(
-    turn: number,
-    beforeClock: number,
-    resolved: { next: RisingState; resolution: BoardFaceOffResolution | FillTriggeredResolution; contested: BoardFaceOffResolution | null; deathSweptIds: readonly string[]; gameOver: boolean },
-    direction: 'player-play' | 'adversary-play',
-  ): void {
-    // A fill-triggered (side-full grace) resolution exposes only the contested
-    // battles as face-offs today; recording each unopposed auto-win event is
-    // owned by the persistence/transcript child (RISE-0MVCQUE3U003KEAA, AC7).
-    // Until then the surviving contested record plus the board-swept/clock
-    // events keep the transcript closure correct for the grace path.
-    const battleResolution =
-      resolved.contested ??
-      (TheRisingTurnController.isFullResolution(resolved.resolution)
-        ? resolved.resolution
-        : null);
-    if (battleResolution) {
-      this.transcript?.recordBoardResolution(
-        turn,
-        battleResolution,
-        resolved.next.clock,
-        resolved.deathSweptIds,
-        direction,
-      );
-    }
-    this.transcript?.recordClockAdvanced(
-      turn,
-      beforeClock,
-      resolved.next.clock,
-      resolved.next.clock - beforeClock,
-    );
-    this.onRoundCompleted?.(resolved.next);
-    if (resolved.gameOver) {
-      this.transcript?.recordGameEnd(resolved.next);
-      this.transcript?.finalize(this.transcript.buildResult(resolved.next));
-      this.animator.playGameResult(
-        resolved.next.playerVp >= resolved.next.adversaryVp ? 'won' : 'lost',
-      );
-      this.onGameEnd?.(resolved.next);
-    }
-  }
-
-  /**
-   * Fly a **copy** of each slot's winning card into its side's VP counter
-   * (AC2).
-   *
-   * Launched by the gated end-of-round timeline once every slot reveal has
-   * landed and held; the flight's own reveal→flight gap then starts the travel
-   * on the fly-in beat, so the sequence reads per-slot reveals → flight →
-   * landing (AC1). The
-   * flight itself is presentation only: the rules state and the VP totals
-   * were settled by {@link applyBoardResolution} before this runs — the
-   * losers' split/dissolve already played at each pair's beat and the VP
-   * counter reflecting the award (AC3) are independent of the animation.
-   *
-   * **The board card is never consumed.** A face-off winner stays in play
-   * (`RisingState.board` keeps it), so the flight animates a disposable copy
-   * built by {@link TheRisingRenderer.createVpFlightGhost} and destroys only
-   * that copy on landing; the survivor stays visible at its slot for the rest
-   * of the match instead of vanishing at the end of the round and being
-   * repainted by the next placement (RISE-0MVNPPH0L006M86F AC1/AC2/AC4). A
-   * winner with no card left on the board — the death sweep removed it — has
-   * no copy to fly and nothing extra to tidy (AC3).
-   *
-   * Reduced motion snaps the copy invisible immediately (`flyToVpCounter`),
-   * so the survivor is never destroyed on that path either (AC5); both the
-   * reveal and the flight use fixed durations so tests can await the sequence
-   * deterministically.
-   */
-  private flyWinningCardsToVpCounters(
-    resolution: BoardFaceOffResolution | FillTriggeredResolution,
-  ): void {
-    // Capture the winning slots synchronously from the resolution data: the
-    // resolved board was repainted when the resolution committed, and the
-    // gated timeline holds the auto adversary round back until the final beat,
-    // so the copies are built from the settled board either way.
-    const winners: { winner: BoardSide; slotIndex: number }[] = [];
-    if (TheRisingTurnController.isFullResolution(resolution)) {
-      for (const battle of resolution.faceOffs) {
-        winners.push({ winner: battle.winner, slotIndex: battle.slotIndex });
-      }
-    } else {
-      // Fill-triggered (grace): every slot with a winner — contested battles
-      // and unopposed auto-wins alike — flies to its side's VP counter.
-      for (const outcome of resolution.slots) {
-        if (outcome.winner) {
-          winners.push({ winner: outcome.winner, slotIndex: outcome.slotIndex });
-        }
-      }
-    }
-    // Present the flight: under reduced motion snap/hide immediately (AC1,
-    // the reduced-motion feature) — no travel, no tween, no reveal gap; under
-    // full motion wait for the reveal, then fly each copy to its VP counter
-    // (AC2 full-motion path). The copy is built here rather than up front so
-    // no duplicate card sits on the board while the reveals are still landing.
-    const fly = (): void => {
-      for (const entry of winners) {
-        const ghost = this.renderer.createVpFlightGhost(entry.winner, entry.slotIndex);
-        if (!ghost) continue;
-        const counter =
-          entry.winner === 'player'
-            ? this.renderer.playerVpText
-            : this.renderer.adversaryVpText;
-        this.animator.flyToVpCounter(
-          ghost as unknown as RisingCardTarget,
-          { x: counter.x, y: counter.y },
-          () => {
-            ghost.destroy();
-          },
-        );
-      }
-    };
-    if (this.animator.reducedMotion) {
-      fly();
-      return;
-    }
-    this.scene.time.delayedCall(RISING_REVEAL_LANDING_GAP, fly);
-  }
-
-  /** Fade out every board card that was removed by the resolution/sweep. */
-  private sweepAwayRemoved(before: RisingState, after: RisingState): void {
-    const survivors = new Set<string>();
-    for (const slot of after.board) {
-      if (slot.player) survivors.add(slot.player.spiritId);
-      if (slot.adversary) survivors.add(slot.adversary.adversaryId);
-    }
-    let slot = 0;
-    for (const boardSlot of before.board) {
-      if (boardSlot.player && !survivors.has(boardSlot.player.spiritId)) {
-        const sprite = this.renderer.findBoardCard('player', slot);
-        if (sprite) {
-          this.animator.sweepCard(sprite as unknown as Phaser.GameObjects.Container);
-        }
-      }
-      if (boardSlot.adversary && !survivors.has(boardSlot.adversary.adversaryId)) {
-        const sprite = this.renderer.findBoardCard('adversary', slot);
-        if (sprite) {
-          this.animator.sweepCard(sprite as unknown as Phaser.GameObjects.Container);
-        }
-      }
-      slot += 1;
-    }
-  }
-
-  /**
-   * Paint the per-slot resolution feedback on every resolved slot (AC1).
-   *
-   * Each battling slot gets a visible face-off indication — both sides' total
-   * strength, a divider, the winning side highlighted and a `+N VP` badge —
-   * driven purely by the resolution data. On a **fill-triggered** (side-full
-   * grace) resolution every unopposed auto-win slot additionally gets an
-   * `AUTO WIN +N VP` badge (RISE-0MVCG55LR0095AJJ AC3). The former
-   * data-only `faceOff` marker is retained on each winning card as a
-   * compatibility seam for tests/tooling (AC3); the visible indication is
-   * revealed through the animator (reduced-motion aware) and cleared once
-   * the presentation settles (AC5).
-   *
-   * The panels are **not** painted together: each resolved slot is scheduled
-   * on its own reveal beat (`REVEAL_OFFSET + slot × interval`), so the
-   * battle results play out one at a time and stay on screen long enough to
-   * read (re-paced RISE-0MVCFXSLO003GV6K).
-   */
-  private paintResolutionFeedback(
-    before: RisingState,
-    resolution: BoardFaceOffResolution | FillTriggeredResolution,
-  ): void {
-    // A painter per resolved slot: it creates the indicator (and the
-    // compatibility marker) exactly when its beat lands. Building the paint
-    // closures up front keeps the ordering deterministic; the renderer work
-    // is deferred to the reveal beat so each slot appears as it is read.
-    const painters: Array<
-      () => FaceOffIndicationView | AutoWinIndicationView | undefined
-    > = [];
-    if (TheRisingTurnController.isFullResolution(resolution)) {
-      for (const battle of resolution.faceOffs) {
-        const winnerSide: 'player' | 'adversary' = battle.winner;
-        const gainedVp = battle.winner === 'player' ? battle.playerVp : battle.adversaryVp;
-        painters.push(() => {
-          this.renderer.setBoardFaceOffMarker(winnerSide, battle.slotIndex, {
-            won: true,
-            gainedVp,
-            slotIndex: battle.slotIndex,
-          });
-          return this.renderer.showFaceOffIndication(battle);
-        });
-      }
-    } else {
-      // Fill-triggered: derive the contested battle view from the same pure
-      // end-of-board pipeline (it only ever contains the contested slots), so
-      // contested slots reuse the face-off indication and auto-win slots get
-      // the compact AUTO WIN badge.
-      const contestedBySlot = new Map(
-        resolveBoardFaceOffs(this.toLoopBoard(before)).faceOffs.map((battle) => [battle.slotIndex, battle] as const),
-      );
-      for (const outcome of resolution.slots) {
-        if (!outcome.winner) continue;
-        const winnerSide: 'player' | 'adversary' = outcome.winner;
-        const gainedVp =
-          winnerSide === 'player' ? outcome.playerVp : outcome.adversaryVp;
-        if (outcome.contested) {
-          const battle = contestedBySlot.get(outcome.slotIndex);
-          if (!battle) continue;
-          painters.push(() => {
-            this.renderer.setBoardFaceOffMarker(winnerSide, outcome.slotIndex, {
-              won: true,
-              gainedVp,
-              slotIndex: outcome.slotIndex,
-            });
-            return this.renderer.showFaceOffIndication(battle);
-          });
-        } else {
-          painters.push(() => {
-            this.renderer.setBoardFaceOffMarker(winnerSide, outcome.slotIndex, {
-              won: true,
-              gainedVp,
-              slotIndex: outcome.slotIndex,
-            });
-            return this.renderer.showAutoWinIndication(
-              outcome.slotIndex,
-              winnerSide,
-              gainedVp,
-            );
-          });
-        }
-      }
-    }
-    // Reveal each painted panel on its own beat, one resolved slot at a
-    // time; the overlay is cleared by the fly-in beat (AC5). Reveals are
-    // fire-and-forget on the presentation path — they never touch rules state.
-    painters.forEach((paint, index) => {
-      this.scheduleResolutionBeat(
-        RISING_END_ROUND_REVEAL_OFFSET + index * RESOLUTION_SLOT_REVEAL_INTERVAL,
-        () => {
-          const indication = paint();
-          if (indication) {
-            this.animator.revealFaceOffIndication(indication.container);
-          }
-        },
-      );
-    });
   }
 
   // ── Adversary turn (one round) ───────────────────────────
@@ -1569,14 +1108,17 @@ export class TheRisingTurnController {
    * Run the adversary's turn of the round.
    *
    * The adversary draws or places under the same cap by a deterministic policy
-   * (`playAdversaryRound`). When its play fills the shared board, the
-   * end-of-board resolution runs immediately; otherwise the round settles back
-   * to the idle phase so the player can act again.
+   * (`playAdversaryRound`). A placement that contests a slot runs the
+   * immediate cascade; otherwise the round settles back to the idle phase so
+   * the player can act again. Either way the round's card movement is
+   * presented after the state is applied — a draw flies to the hand, a
+   * placement flies from the hand to its slot and reveals on landing
+   * (RISE-0MVN2IDVL002NA9C AC1/AC3).
    *
    * The auto adversary continuation is held back by the controller gate while
-   * an end-of-round presentation plays (AC3): the scene's `onSpiritTurnSettled`
-   * only fires at the final beat, so this branch is defensive — a direct call
-   * during the sequence is refused rather than repainting over the beats.
+   * a cascade presentation plays (AC3): the scene's `onSpiritTurnSettled` only
+   * fires at the final beat, so this branch is defensive — a direct call during
+   * the sequence is refused rather than repainting over the beats.
    */
   startAdversaryTurn(): AdversaryRoundResult {
     if (this.resolutionSequenceActive) {
@@ -1595,89 +1137,16 @@ export class TheRisingTurnController {
           faceOff: null,
           faceOffVpGained: 0,
         },
-        close: null,
         discard: null,
       };
     }
-    const state = this.getState();
-    // `progressiveFaceOff` (RISE-0MVM8CS9S004ADDS): the adversary's placement
-    // can contest a slot immediately, so its round runs through the immediate
-    // cascade instead of the grace/board-resolution pipeline.
-    if (this.isProgressiveMechanic()) {
-      return this.startProgressiveAdversaryTurn();
-    }
-    // Grace is placement-only for **both** sides (RISE-0MVCG55LR0095AJJ AC2):
-    // when the player fills its side first the adversary takes one final
-    // placement before the round resolves. The pure adversary policy's grace
-    // gate (sibling RISE-0MVCQU9JJ0078ANX) enforces this too, and the
-    // controller enforces it here as well (defensive, so the interactive loop
-    // never asks for a draw during the adversary's grace turn), mirroring the
-    // player's placement-only rule (AC6).
-    if (state.phase === 'grace') {
-      const forced = beginAdversaryTurn(state);
-      if (!forced.result.legal) {
-        // Ordered placement can leave the grace hand with **no** legal slot
-        // (every hand card would reverse the adversary's row). The grace
-        // turn's single final action is then the discard, which resolves the
-        // round instead of stalling the match
-        // (RISE-0MVLFNI8I004PK1B AC4).
-        const fallback = playAdversaryRound(state);
-        this.recordAdversaryRound(fallback);
-        if (fallback.result.legal && fallback.state.phase === 'board-resolution') {
-          this.resolveEndOfBoard(fallback.state, 'adversary-play');
-        } else {
-          this.applyState(fallback.state);
-          this.onRoundCompleted?.(fallback.state);
-        }
-        return fallback;
-      }
-      const result: AdversaryRoundResult = {
-        state: forced.state,
-        result: forced.result,
-        decision: 'place',
-        draw: null,
-        play: forced,
-        close: null,
-        discard: null,
-      };
-      if (forced.state.phase === 'board-resolution') {
-        this.resolveEndOfBoard(forced.state, 'adversary-play');
-        return result;
-      }
-      // Grace always ends the round (the final placement resolves the board);
-      // a grace-phase placement that somehow settled stays as-is.
-      this.applyState(forced.state);
-      this.onRoundCompleted?.(forced.state);
-      return result;
-    }
-    const result = playAdversaryRound(state);
-    if (!result.result.legal) {
-      return result;
-    }
-    if (result.state.phase === 'board-resolution') {
-      this.resolveEndOfBoard(result.state, 'adversary-play');
-      return result;
-    }
-    // Settle the round back to idle (the v4 state machine keeps `draw`/`place`/
-    // `discard` until an `end-turn`), so the player's next action is legal.
-    let settled = result.state;
-    if (settled.phase === 'draw' || settled.phase === 'place' || settled.phase === 'discard') {
-      const ended = transition(settled, { type: 'end-turn' });
-      settled = ended.state;
-    }
-    this.applyState(settled);
-    this.recordAdversaryRound(result);
-    // A draw turn animates the drawn card flying from the adversary deck
-    // centre into its hand (face-down, no flip — AC3). Place turns are
-    // unchanged.
-    this.animateAdversaryDraw(result);
-    this.onRoundCompleted?.(settled);
-    return result;
+    return this.startProgressiveAdversaryTurn();
   }
 
   /**
    * Animate the adversary's drawn card, when this round was a draw turn
-   * (RISE-0MVCFRD8I007Z1W3 AC3). No-op for place turns and missing ids.
+   * (RISE-0MVCFRD8I007Z1W3 AC3). No-op for place turns — a placement has its
+   * own flight ({@link animateAdversaryPlacement}) — and for missing ids.
    */
   private animateAdversaryDraw(result: AdversaryRoundResult): void {
     if (result.decision !== 'draw') return;
@@ -1690,54 +1159,88 @@ export class TheRisingTurnController {
     });
   }
 
-  /** Record the adversary's play, draw, discard and clock events when present. */
-  private recordAdversaryRound(result: AdversaryRoundResult): void {
-    if (!this.transcript) return;
-    const state = this.getState();
+  /** Record the adversary's play, draw and discard events when present. */
+  private recordAdversaryRound(
+    result: AdversaryRoundResult,
+    stateOverride?: RisingState,
+  ): void {
+    // Emission must not depend on a transcript recorder being attached: with
+    // only the emitter (or neither) the guard falls through correctly.
+    if (!this.eventLog.hasSinks) return;
+    const state = stateOverride ?? this.getState();
     const play = result.play;
     if (play.adversaryId !== null) {
       const adversary = this.adversaryById.get(play.adversaryId);
-      this.transcript.recordAdversaryPlayed(
+      this.eventLog.adversaryPlayed(
         state.turn,
         play.adversaryId,
         adversary?.name ?? play.adversaryId,
         adversary?.strength ?? 0,
         play.adversaryVpGained,
         state.adversaryVp,
-        state.board.filter((slot) => slot.adversary !== null).length,
-        state.clock,
+        Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).filter(
+          (slot) => stackDepth(state.board, slot, 'adversary') > 0,
+        ).length,
+        play.slotIndex ?? undefined,
+      );
+      // The adversary's play is recorded as the same one-event-per-play
+      // placement the player's play uses, so balance analysis reads both
+      // sides through one schema (parent AC4, RISE-0MVSRUG2000570ON). The
+      // depth and total come from the post-play state, before any cascade.
+      if (play.slotIndex !== null) {
+        this.eventLog.placementAttempted(
+          state.turn,
+          'adversary',
+          play.adversaryId,
+          play.slotIndex,
+          true,
+          undefined,
+          undefined,
+          {
+            cards: play.adversaryIds ?? [play.adversaryId],
+            stackDepth: stackDepth(play.state.board, play.slotIndex, 'adversary'),
+            stackTotal: stackStrength(play.state.board, play.slotIndex, 'adversary'),
+          },
+        );
+      }
+    }
+    // The adversary's draw is game-only (no transcript peer — documented
+    // asymmetry); its id makes "adversary drew" distinguishable in the feed.
+    if (result.draw?.drawn) {
+      const drawnId = result.draw.drawn;
+      this.eventLog.adversaryDrawn(
+        state.turn,
+        drawnId,
+        this.adversaryById.get(drawnId)?.name ?? drawnId,
+        state.adversaryHand.length,
       );
     }
     // The adversary's discard is recorded like the player's (side-qualified,
     // autosaved on the `discard` event — RISE-0MVLJDY46000S9I7 AC4).
     if (result.discard?.discarded) {
-      this.transcript.recordDiscard(state.turn, 'adversary', result.discard.discarded);
-    }
-    if (result.close?.clock) {
-      this.transcript.recordClockAdvanced(
+      const discardedId = result.discard.discarded;
+      this.eventLog.discard(
         state.turn,
-        result.close.clock.previousYear,
-        result.close.clock.newYear,
-        result.close.clock.step,
+        'adversary',
+        discardedId,
+        this.adversaryById.get(discardedId)?.name ?? discardedId,
+        state.adversaryHand.length,
       );
     }
   }
 
-  // ── progressiveFaceOff immediate cascade (RISE-0MVM8CS9S004ADDS) ──
+  // ── Immediate face-off cascade (progressiveFaceOff / instantFaceOff) ──
   //
-  // Under `progressiveFaceOff` a contested slot resolves the moment it forms
-  // and a slot-0 resolution clears both cards, shifts the timeline left and
-  // cascades. The controller owns the loop wiring: it folds the pure rules
-  // resolution into the state, evaluates the new end condition after every
-  // action, records the transcript synchronously (so reduce-motion or skipped
-  // animation can never lose an event, AC5) and replays the per-step
-  // presentation on the existing beat cadence (AC2). `latestDeath` never enters
-  // any of this — its fill/grace/resolve/clock/sweep flow is unchanged.
-
-  /** Whether the resolved progression mechanic is the immediate face-off cadence. */
-  private isProgressiveMechanic(): boolean {
-    return getProgressionMechanic() === 'progressiveFaceOff';
-  }
+  // The mechanic set below resolves a contested slot the moment it forms and,
+  // on slot 0, clears both cards, shifts the timeline left and cascades. The
+  // controller owns the loop wiring for **both** flag mechanics: it folds the
+  // pure rules resolution into the state, evaluates the new end condition after
+  // every action, records the transcript synchronously (so reduce-motion or
+  // skipped animation can never lose an event, AC5) and replays the per-step
+  // presentation on the existing beat cadence (AC2). Only the **disposal**
+  // differs between them (`instantFaceOff` sends every resolved card to its
+  // owner's deck bottom / discard), and that policy lives in the pure rules
+  // layer, so no arithmetic or cadence code forks here.
 
   /**
    * Resolve the immediate contests a placement formed and settle the round.
@@ -1745,11 +1248,13 @@ export class TheRisingTurnController {
    * The pure rules layer ({@link resolveImmediateFaceOffs}) decides every step;
    * the controller only folds the per-step records into the state through the
    * additive `resolve-slot` / `shift-timeline` events (the rules state settles
-   * immediately). After the cascade the new end condition is evaluated
+   * immediately). `resolve-slot` also folds each step's **disposals** into the
+   * owner's zones, so under `instantFaceOff` the winner's deck-bottom and the
+   * loser's discard entry are part of the same all-or-nothing fold. After the
+   * cascade the new end condition is evaluated
    * ({@link evaluateProgressiveEndCondition}): when it holds the state settles
-   * to `game-over`, otherwise the legacy grace / board-resolution phases are
-   * bypassed and the round returns to `idle` — a full side simply cannot place
-   * more, and the match continues until the end condition.
+   * to `game-over`, otherwise the round returns to `idle` — a full side simply
+   * cannot place more, and the match continues until the end condition.
    */
   private resolveProgressiveCascade(
     placedState: RisingState,
@@ -1784,19 +1289,13 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Normalize the legacy round phases out of the `progressiveFaceOff` loop.
+   * Settle an action back to `idle` so the other side may act.
    *
-   * A placement (or discard) can leave the pure state in `grace` / `discard` /
-   * `place` because the v4 machine still models the retired end-of-board
-   * cadence. Under the conveyor mechanic there is no grace turn and no
-   * board-resolution round: the action simply settles back to `idle` so the
-   * other side may act. The clock is never touched (bypassed, not corrupted).
+   * A placement (or discard) leaves the pure state in `draw` / `place` /
+   * `discard`; an `end-turn` transition normalises it.
    */
   private settleProgressivePhase(state: RisingState): RisingState {
-    let next = state;
-    if (next.phase === 'grace' || next.phase === 'board-resolution') {
-      next = { ...next, phase: 'idle' };
-    }
+    const next = state;
     if (next.phase === 'draw' || next.phase === 'place' || next.phase === 'discard') {
       const ended = transition(next, { type: 'end-turn' });
       if (ended.result.legal) return ended.state;
@@ -1805,10 +1304,12 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Evaluate the `progressiveFaceOff` end condition after a non-cascade action
+   * Evaluate the immediate face-off end condition after a non-cascade action
    * (a draw or a discard) and settle the round. A draw can push the drawing
    * side's hand to the cap while the opponent holds the last slot, so this runs
-   * after **every** action (AC5 of the parent mechanic).
+   * after **every** action — the unchanged `progressiveFaceOff` end condition
+   * (one side holds the last slot and the other cannot draw or place), reused
+   * for `instantFaceOff` (parent AC6).
    */
   private applyProgressiveEndCheck(state: RisingState): {
     readonly state: RisingState;
@@ -1840,11 +1341,13 @@ export class TheRisingTurnController {
     direction: 'player-play' | 'adversary-play',
   ): void {
     if (cascade.resolution.steps.length === 0) return;
-    this.transcript?.recordImmediateResolution(turn, cascade.resolution, {
+    // One record-and-emit call for the whole cascade: the transcript closure
+    // plus the per-step immediate-face-off / VP award / both-card-vp /
+    // timeline-shift emissions, in transcript order (never from the beats).
+    this.eventLog.progressiveResolution(turn, cascade.resolution, {
       direction,
       startingPlayerVp: placedState.playerVp,
       startingAdversaryVp: placedState.adversaryVp,
-      clock: placedState.clock,
     });
   }
 
@@ -1858,6 +1361,14 @@ export class TheRisingTurnController {
    * ({@link cascadeStepOffset}) with the slot-0 both-card indication and VP
    * pop. Under reduced motion every beat lands on the same tick and the slide
    * snaps (AC5); the gate releases on the derived final beat.
+   *
+   * The **disposal** (`instantFaceOff`) adds no beat of its own: both resolved
+   * cards leave the board in the settled repaint, so the per-step beat is the
+   * last time they are on stage and the owner's discard pile / draw-deck count
+   * present the new zone immediately afterwards, on the renderer's existing
+   * state-driven surfaces (no new SFX, no new animation). The
+   * `card-disposal` transcript events are the assertable record of where each
+   * card went.
    */
   private presentProgressiveCascade(
     beforeCascade: RisingState,
@@ -1897,7 +1408,14 @@ export class TheRisingTurnController {
 
   /**
    * Paint one cascade step: the face-off indication, the slot-0 both-card
-   * indication and the fight beat (AC1).
+   * indication and the beat for the step's **outcome** (AC1).
+   *
+   * `outcome` is the branch key (RISE-0MVRMID1B0098HAY): a decided step plays
+   * the winner's fight beat and, on a slot-0 both-card resolution, its VP pop;
+   * a **tied** step plays the mutual destruction instead — both tied cards
+   * struck down together, with no winner to lunge and no VP to pop. Neither
+   * branch reads the nullable `winner`/`loser` fields, so a draw can never be
+   * presented as a win for a side.
    *
    * The attacker sprite is resolved against the **settled** board by card id
    * (a later shift may have moved or removed the winner), so a removed winner
@@ -1911,14 +1429,25 @@ export class TheRisingTurnController {
       adversaryId: step.adversaryId,
       playerStrength: step.playerStrength,
       adversaryStrength: step.adversaryStrength,
+      playerMembers: step.playerMembers,
+      adversaryMembers: step.adversaryMembers,
+      playerBaseStrength: step.playerBaseStrength,
+      adversaryBaseStrength: step.adversaryBaseStrength,
       playerBonus: step.playerBonus,
       adversaryBonus: step.adversaryBonus,
+      playerSupport: step.playerSupport,
+      adversarySupport: step.adversarySupport,
       playerTotal: step.playerTotal,
       adversaryTotal: step.adversaryTotal,
       tie: step.tie,
-      winner: step.winner,
-      loser: step.loser,
+      // The immediate step carries its own three-state outcome
+      // (RISE-0MVRMI9F0007HXBW): a tied slot has no winner or loser, so both
+      // are `null` rather than a side being invented.
+      outcome: step.outcome,
+      winner: step.outcome === 'tie' ? null : step.outcome,
+      loser: step.outcome === 'tie' ? null : step.outcome === 'player' ? 'adversary' : 'player',
       loserCardId: step.loserCardId,
+      removedCardIds: step.removedCardIds,
       playerVp: step.playerVp,
       adversaryVp: step.adversaryVp,
     };
@@ -1927,11 +1456,12 @@ export class TheRisingTurnController {
       this.animator.revealFaceOffIndication(indication.container);
     }
 
-    let bothCard: BothCardVpIndicationView | undefined;
-    if (step.bothCardVp) {
-      bothCard = this.renderer.showBothCardVpIndication(
+    // The both-card award belongs to a **won** slot-0 battle: a tied step has
+    // no winner, so there is no own-strength award to present.
+    if (step.bothCardVp && step.outcome !== 'tie') {
+      const bothCard = this.renderer.showBothCardVpIndication(
         step.slotIndex,
-        step.winner,
+        step.outcome,
         step.ownStrengthVp,
       );
       if (bothCard) {
@@ -1939,30 +1469,58 @@ export class TheRisingTurnController {
       }
     }
 
-    const winnerId = step.winner === 'player' ? step.playerId : step.adversaryId;
-    const winnerSlot = settled.board.findIndex((slot) =>
-      step.winner === 'player'
-        ? slot.player?.spiritId === winnerId
-        : slot.adversary?.adversaryId === winnerId,
-    );
-    const attacker = winnerSlot >= 0
-      ? this.renderer.findBoardCard(step.winner, winnerSlot)
-      : undefined;
     const slotCentre = this.renderer.boardSlots()[step.slotIndex];
-    const target = slotCentre
-      ? {
-          x: slotCentre.x,
-          y: slotCentre.y + (step.loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-        }
-      : undefined;
-    this.animator.playCascadeStep({
-      stepIndex: 0,
-      winnerSide: step.winner,
-      bothCardVp: step.ownStrengthVp,
-      ...(attacker ? { attacker: attacker as unknown as RisingCardTarget } : {}),
-      ...(target ? { target } : {}),
-      ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
-    });
+    // Two strike points, one per tied card, offset to each side's card — the
+    // controller owns the geometry, the animator only paints it.
+    const strikes = slotCentre
+      ? [
+          { x: slotCentre.x, y: slotCentre.y + RISING_BOARD_CARD_OFFSET },
+          { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET },
+        ]
+      : [];
+    if (step.outcome === 'tie') {
+      // A drawn duel: both tied cards are struck down together. There is no
+      // winner to lunge at the loser, no both-card award and no attack beat.
+      this.animator.playTieRemoval({ stepIndex: 0, strikes });
+    } else {
+      const winner: BoardSide = step.outcome;
+      const loser: BoardSide = winner === 'player' ? 'adversary' : 'player';
+      const winnerId = winner === 'player' ? step.playerId : step.adversaryId;
+      const winnerSlot = settled.board.findIndex((_slot, index) =>
+        winner === 'player'
+          ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
+          : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
+      );
+      const attacker = winnerSlot >= 0
+        ? this.renderer.findBoardCard(winner, winnerSlot)
+        : undefined;
+      const target = slotCentre
+        ? {
+            x: slotCentre.x,
+            y: slotCentre.y + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+          }
+        : undefined;
+      this.animator.playCascadeStep({
+        stepIndex: 0,
+        winnerSide: winner,
+        bothCardVp: step.ownStrengthVp,
+        ...(attacker ? { attacker: attacker as unknown as RisingCardTarget } : {}),
+        ...(target ? { target } : {}),
+        ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
+      });
+    }
+
+    // The support helpers step in behind the contested card on this same beat
+    // (parent AC6), for both sides, using the ids/strengths from the step's
+    // record and the settled board for their positions. Helpers already gone
+    // (a slot-0 shift or their own contest) simply contribute no move.
+    for (const side of ['player', 'adversary'] as const) {
+      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
+      const moves = this.collectHelperTuckMoves(step.slotIndex, side, support);
+      if (moves.length > 0) {
+        this.animator.tuckHelpers({ slotIndex: step.slotIndex, moves });
+      }
+    }
   }
 
   /**
@@ -1974,31 +1532,47 @@ export class TheRisingTurnController {
    * cascade started from, which is where the slide starts. Cards that did not
    * move (including the newly placed one when its slot was untouched by the
    * shift) are left resting.
+   *
+   * A surviving **stack** slides as one unit: every member's own sprite is
+   * located by its card id, so the whole fan travels together instead of only
+   * its top card moving and the covered members jumping
+   * (RISE-0MVSRUEZ0009O4QG, parent AC5).
    */
   private slideTimelineShift(beforeCascade: RisingState, settled: RisingState): void {
     const oldSlots = new Map<string, number>();
-    beforeCascade.board.forEach((slot, index) => {
-      if (slot.player) oldSlots.set(`player:${slot.player.spiritId}`, index);
-      if (slot.adversary) oldSlots.set(`adversary:${slot.adversary.adversaryId}`, index);
+    beforeCascade.board.forEach((_slot, index) => {
+      for (const member of stackMembers(beforeCascade.board, index, 'player')) {
+        oldSlots.set(`player:${member.spiritId}`, index);
+      }
+      for (const member of stackMembers(beforeCascade.board, index, 'adversary')) {
+        oldSlots.set(`adversary:${member.adversaryId}`, index);
+      }
     });
     const slotCentres = this.renderer.boardSlots();
     const moves: TimelineShiftCardMove[] = [];
-    settled.board.forEach((slot, index) => {
+    settled.board.forEach((_slot, index) => {
       const entries: Array<{ side: BoardSide; id: string }> = [];
-      if (slot.player) entries.push({ side: 'player', id: slot.player.spiritId });
-      if (slot.adversary) entries.push({ side: 'adversary', id: slot.adversary.adversaryId });
+      for (const member of stackMembers(settled.board, index, 'player')) {
+        entries.push({ side: 'player', id: member.spiritId });
+      }
+      for (const member of stackMembers(settled.board, index, 'adversary')) {
+        entries.push({ side: 'adversary', id: member.adversaryId });
+      }
       for (const entry of entries) {
         const oldSlot = oldSlots.get(`${entry.side}:${entry.id}`);
         if (oldSlot === undefined || oldSlot === index) continue;
-        const sprite = this.renderer.findBoardCard(entry.side, index);
+        // Locate the member's **own** sprite: a stacked side's fan has one
+        // sprite per card, so a slot lookup would slide only the top card.
+        const sprite = this.renderer.findBoardCardAtSlot(entry.side, entry.id)?.sprite;
         const from = slotCentres[oldSlot];
-        if (!sprite || !from) continue;
+        const to = slotCentres[index];
+        if (!sprite || !from || !to) continue;
+        // The sprite already rests at its post-shift fan position, so its
+        // pre-shift position is that position less the slot-to-slot delta —
+        // which keeps a fanned member's own horizontal offset intact.
         moves.push({
           target: sprite as unknown as RisingCardTarget,
-          from: {
-            x: from.x,
-            y: from.y + (entry.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-          },
+          from: { x: sprite.x - (to.x - from.x), y: sprite.y - (to.y - from.y) },
           to: { x: sprite.x, y: sprite.y },
         });
       }
@@ -2007,28 +1581,39 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Record and present the end of a `progressiveFaceOff` match (AC1).
+   * Record and present the end of an immediate face-off match (AC1).
    *
    * Reuses the existing game-over/transcript surface: the `game-end` event and
    * the finalized result are recorded (synchronously, so the transcript can
    * never lose the ending), the win/loss sting plays and `onGameEnd` raises the
-   * modal (whose copy comes from {@link risingEndStateCopy}).
+   * modal (whose copy comes from {@link risingEndStateCopy}). The match-level
+   * outcome rule is unchanged for `instantFaceOff` and for
+   * `progressiveFaceOff`: most victory points wins, and a **level VP standing**
+   * is a player win — the match rule, distinct from a **drawn duel**, which
+   * destroys both tied cards and scores nobody (RISE-0MVRMID1B0098HAY).
    */
   private finishProgressiveGame(state: RisingState): void {
-    this.transcript?.recordGameEnd(state);
+    // Record and emit through the shared helper: the progressive path reaches
+    // game end without any board-end resolution, so this is its only
+    // `game-end` emission point.
+    this.eventLog.gameEnd(state);
     this.transcript?.finalize(this.transcript.buildResult(state));
     this.animator.playGameResult(state.playerVp >= state.adversaryVp ? 'won' : 'lost');
     this.onGameEnd?.(state);
   }
 
   /**
-   * Run one adversary round under `progressiveFaceOff` (AC6 support).
+   * Run one adversary round under the immediate face-off mechanics (`AC6`
+   * support, both flags).
    *
    * The adversary plays through the same deterministic policy; when its
    * placement contests a slot the immediate cascade resolves and presents
-   * exactly like the player's. A draw or discard only settles the round and
-   * re-evaluates the end condition. No grace turn, board resolution, clock
-   * advance or sweep is ever entered.
+   * exactly like the player's — under `instantFaceOff` its round's disposals
+   * fold into `adversaryDiscard` / `adversaryDeck` and transcribe like the
+   * player's. A draw or discard only settles the round and re-evaluates the
+   * end condition. This is the **only** adversary round path, so the placement
+   * flight here serves every adversary placement
+   * (RISE-0MVN2IDVL002NA9C AC3).
    */
   private startProgressiveAdversaryTurn(): AdversaryRoundResult {
     const before = this.getState();
@@ -2039,12 +1624,24 @@ export class TheRisingTurnController {
       return result;
     }
     if (result.play.adversaryId !== null && result.play.slotIndex !== null) {
+      // Capture the hand position *before* the repaint, then present the
+      // placement flight once the new state (and any cascade fold) is painted
+      // (RISE-0MVN2IDVL002NA9C AC1).
+      const adversaryId = result.play.adversaryId;
+      const slotIndex = result.play.slotIndex;
+      const source = this.captureAdversaryPlacementSource(adversaryId);
       const cascade = this.resolveProgressiveCascade(
         result.state,
-        { side: 'adversary', slotIndex: result.play.slotIndex },
+        { side: 'adversary', slotIndex },
         'adversary-play',
       );
       this.applyState(cascade.next);
+      this.animateAdversaryPlacement(
+        adversaryId,
+        slotIndex,
+        cascade.resolution.steps.length,
+        source,
+      );
       this.recordAdversaryRound(result);
       this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
       this.presentProgressiveCascade(result.state, cascade, () => {
@@ -2070,13 +1667,26 @@ export class TheRisingTurnController {
 
   // ── Undo / redo ──────────────────────────────────────────
 
-  /** Undo the most recent play. Returns false when nothing to undo. */
+  /**
+   * Undo the most recent play. Returns false when nothing to undo.
+   *
+   * The `undo` engine event carries the reversed action's description; the
+   * restored state deliberately re-emits **none** of the action's events and
+   * no round boundary (`historyReplay`), so a log read top-to-bottom still ends
+   * in the state the player sees.
+   */
   undo(): boolean {
     if (this.resolutionSequenceActive) return false;
     if (!this.undoRedo.canUndo()) return false;
-    this.undoRedo.undo();
-    this.selectedHandIndex = null;
-    this.uiPhase = 'idle';
+    this.historyReplay = true;
+    let command: { description?: string } | undefined;
+    try {
+      command = this.undoRedo.undo();
+    } finally {
+      this.historyReplay = false;
+    }
+    this.clearSelection();
+    this.eventLog.undone(command?.description);
     return true;
   }
 
@@ -2084,7 +1694,14 @@ export class TheRisingTurnController {
   redo(): boolean {
     if (this.resolutionSequenceActive) return false;
     if (!this.undoRedo.canRedo()) return false;
-    this.undoRedo.redo();
+    this.historyReplay = true;
+    let command: { description?: string } | undefined;
+    try {
+      command = this.undoRedo.redo();
+    } finally {
+      this.historyReplay = false;
+    }
+    this.eventLog.redone(command?.description);
     return true;
   }
 
@@ -2122,8 +1739,25 @@ export class TheRisingTurnController {
           data,
           canPickUp: (payload) => {
             const dragged = payload.data as HandDragData | undefined;
-            return dragged ? this.getState().hand.includes(dragged.spiritId) : false;
+            const pickupable = dragged
+              ? this.getState().hand.includes(dragged.spiritId)
+              : false;
+            this.pickupVetoed = !pickupable;
+            if (!pickupable && dragged) {
+              // Inline reason: `resolveReason` only fills one when the callback
+              // left it unset, so this names the actual cause of the veto and
+              // the fallback below stays the "no drop target" explanation.
+              payload.reason = 'That card is no longer in your hand.';
+            }
+            return pickupable;
           },
+          // Explains a vetoed pickup and a release that hit no drop target —
+          // the case that used to shake the card without a word and made a
+          // missed drop look like a broken control (RISE-0MVN2GP71001C6M5 AC3).
+          illegalReason: () =>
+            this.resolutionSequenceActive
+              ? 'The end-of-round resolution is still playing.'
+              : 'Release the card on a highlighted timeline slot or on your discard pile.',
           onDrop: (payload) => {
             const dragged = payload.data as HandDragData | undefined;
             if (!dragged) return;
@@ -2189,6 +1823,13 @@ export class TheRisingTurnController {
         if (!dragged) return false;
         return this.canAcceptDiscardDrop(dragged.spiritId);
       },
+      // Explains a refused discard drop (the zone resolver wins over the
+      // draggable's for dropped cards, see DragDropManager).
+      illegalReason: (payload) => {
+        const dragged = payload.data as RisingDragData | undefined;
+        if (!dragged) return undefined;
+        return this.discardRejectionReason(dragged.spiritId);
+      },
     });
     this.discardZone = zone;
   }
@@ -2203,14 +1844,30 @@ export class TheRisingTurnController {
 
   /**
    * Rebuild the interactive board-slot zones (one per shared slot).
+   *
+   * The zones **tile** the timeline row: one cell per slot, edge to edge across
+   * the row envelope, with {@link RISING_SLOT_DROP_PADDING} of vertical
+   * tolerance. A card-sized zone at each slot left dead strips between slots and
+   * above/below the row that are visibly part of the timeline but hit no zone,
+   * so a near miss fell through to the drag-end branch and shook the card
+   * without a word — indistinguishable from a broken drag
+   * (RISE-0MVN2GP71001C6M5).
+   *
+   * Every cell still carries the **same** legality gate and reason resolver as
+   * the click path, so a wider hit area changes which slot a release resolves
+   * to, never which plays are legal.
    */
   private rebuildBoardSlotZones(): void {
     this.clearBoardSlotZones();
     const centres = this.renderer.boardSlots();
+    const pitch =
+      centres.length > 1 ? centres[1].x - centres[0].x : RISING_CARD_W;
+    const zoneWidth = Math.max(RISING_CARD_W, pitch);
+    const zoneHeight = RISING_CARD_H + RISING_SLOT_DROP_PADDING * 2;
     for (let slot = 0; slot < centres.length; slot += 1) {
       const position = centres[slot];
-      const zone = this.scene.add.zone(position.x, position.y, RISING_CARD_W, RISING_CARD_H);
-      zone.setRectangleDropZone(RISING_CARD_W, RISING_CARD_H);
+      const zone = this.scene.add.zone(position.x, position.y, zoneWidth, zoneHeight);
+      zone.setRectangleDropZone(zoneWidth, zoneHeight);
       zone.setName(`board-slot-${slot}`);
       zone.on('pointerdown', () => this.handleBoardSlotClick(slot));
 
@@ -2220,18 +1877,98 @@ export class TheRisingTurnController {
         canAccept: (payload) => {
           const dragged = payload.data as RisingDragData | undefined;
           if (!dragged) return false;
+          // A multi-card drag whose fan straddles two slot cells is refused
+          // before the rules are asked: one action lands in **one** slot, so
+          // the toast says so instead of silently choosing the leader's slot
+          // (parent AC5).
+          if (this.selectionDragSpansSlots(slot)) {
+            payload.reason = MULTI_CARD_ONE_SLOT_REASON;
+            return false;
+          }
           return this.canAcceptHandDrop(dragged.spiritId, slot);
+        },
+        // Explains a refused drop onto this slot (the zone resolver wins over
+        // the draggable's for dropped cards, see DragDropManager).
+        illegalReason: (payload) => {
+          const dragged = payload.data as RisingDragData | undefined;
+          if (!dragged) return undefined;
+          if (this.selectionDragSpansSlots(slot)) {
+            return MULTI_CARD_ONE_SLOT_REASON;
+          }
+          return this.handDropRejectionReason(dragged.spiritId, slot);
         },
       });
       this.boardSlots.push(zone);
     }
   }
 
-  /** Whether a dragged hand card may be dropped at a board slot. */
+  /**
+   * Whether a dragged hand card may be dropped at a board slot.
+   *
+   * Legality is evaluated for the **whole play** the gesture carries: the
+   * pending selection when the pressed card belongs to it, otherwise just the
+   * pressed card. A drop is only offered where every card can land.
+   */
   private canAcceptHandDrop(spiritId: string, slotIndex: number): boolean {
     if (this.resolutionSequenceActive) return false;
+    return this.handDropResult(spiritId, slotIndex).legal;
+  }
+
+  /**
+   * The legality of dropping a hand card at a board slot, with the rules
+   * layer's player-facing explanation for an illegal one.
+   *
+   * One legality source for the highlight path, the click path and the
+   * drag-drop rejection reason (mirrors {@link canAcceptHandDrop}). The play is
+   * the pending selection when the pressed card is part of it, so a highlight
+   * can never advertise a slot that would refuse one of the selected cards.
+   */
+  private handDropResult(spiritId: string, slotIndex: number): LegalityResult {
     const state = this.getState();
-    return state.hand.includes(spiritId) && applyPlay(state, spiritId, slotIndex).result.legal;
+    if (!state.hand.includes(spiritId)) {
+      return illegalAction('That card is no longer in hand.');
+    }
+    const play = this.playSpiritIdsFor(spiritId);
+    return applyPlay(state, play, slotIndex).result;
+  }
+
+  /**
+   * The player-facing reason a hand-card drop onto a board slot was refused,
+   * or `undefined` when the drop is legal.
+   */
+  private handDropRejectionReason(
+    spiritId: string,
+    slotIndex: number,
+  ): string | undefined {
+    if (this.resolutionSequenceActive) {
+      return 'The end-of-round resolution is still playing.';
+    }
+    const result = this.handDropResult(spiritId, slotIndex);
+    return result.legal ? undefined : result.reason;
+  }
+
+  /**
+   * The legality of discarding a hand card, with the rules layer's
+   * player-facing explanation for an illegal one.
+   */
+  private discardResult(spiritId: string): LegalityResult {
+    const state = this.getState();
+    if (!state.hand.includes(spiritId)) {
+      return illegalAction('That card is no longer in hand.');
+    }
+    return transition(state, { type: 'discard-spirit', spiritId }).result;
+  }
+
+  /**
+   * The player-facing reason a hand-card discard was refused, or `undefined`
+   * when the discard is legal.
+   */
+  private discardRejectionReason(spiritId: string): string | undefined {
+    if (this.resolutionSequenceActive) {
+      return 'The end-of-round resolution is still playing.';
+    }
+    const result = this.discardResult(spiritId);
+    return result.legal ? undefined : result.reason;
   }
 
   /**
@@ -2241,13 +1978,32 @@ export class TheRisingTurnController {
    */
   private canAcceptDiscardDrop(spiritId: string): boolean {
     if (this.resolutionSequenceActive) return false;
-    const state = this.getState();
-    return state.hand.includes(spiritId) &&
-      transition(state, { type: 'discard-spirit', spiritId }).result.legal;
+    return this.discardResult(spiritId).legal;
+  }
+
+  /**
+   * Whether a drag that ended without a drop target was released over the
+   * player's own hand **cards** — i.e. the player put the card back.
+   *
+   * The card came out of the hand, so returning it there is an intentional
+   * cancel and must stay silent; a release anywhere else (the timeline strip, a
+   * slot the rules refuse, the HUD) is explained instead
+   * (RISE-0MVN2GP71001C6M5 AC3). The hand row's card band — not the whole
+   * overlapping bottom band — is the boundary, so a release just below the
+   * timeline is still treated as a miss and explained.
+   */
+  private isReturnToHandRelease(pointer: Phaser.Input.Pointer | undefined): boolean {
+    if (!pointer) return false;
+    const { center } = this.renderer.getLayout().hand;
+    const y = typeof pointer.worldY === 'number' ? pointer.worldY : pointer.y;
+    return y >= center.y - RISING_CARD_H / 2;
   }
 
   /**
    * The board slots that would legally accept the dragged card.
+   *
+   * The play is the pending selection when the pressed card belongs to it, so
+   * the highlights advertise exactly the slots the whole gang can land in.
    */
   getValidDropSlots(data: RisingDragData): number[] {
     const slots: number[] = [];
@@ -2255,6 +2011,118 @@ export class TheRisingTurnController {
       if (this.canAcceptHandDrop(data.spiritId, slot)) slots.push(slot);
     }
     return slots;
+  }
+
+  /**
+   * Paint the drop highlights for the current selection (or clear them).
+   *
+   * One source of truth for the highlight path: the same
+   * {@link getValidDropSlots} the drag uses, so the selection lights exactly
+   * the slots a drag of it would accept (RISE-0MVN2GP71001C6M5 AC2).
+   */
+  private highlightDropSlotsForSelection(): void {
+    if (this.selection.length === 0) {
+      this.renderer.clearBoardSlotHighlights();
+      return;
+    }
+    const pressed = this.selection[this.selection.length - 1]!;
+    const spiritId = this.getState().hand[pressed];
+    if (!spiritId) {
+      this.renderer.clearBoardSlotHighlights();
+      return;
+    }
+    this.renderer.setBoardSlotHighlights(
+      this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId }),
+    );
+  }
+
+  /**
+   * Explain why the pending selection cannot be played into **any** timeline
+   * slot, and report whether that was the case.
+   *
+   * With ordered placement most hands hold a card that no slot accepts; the
+   * highlight set is then empty, and without this the player lifts the cards,
+   * sees no guidance at all and every release is refused — which is exactly
+   * what "drag and drop doesn't work" looked like (RISE-0MVN2GP71001C6M5 AC3).
+   * The reason is the rules layer's, rendered through the single
+   * rejection-feedback choke point (toast only — the cards are not being
+   * refused at a slot, so nothing shakes).
+   */
+  private explainNoLegalSlotForSelection(): boolean {
+    if (this.selection.length === 0) return false;
+    const pressed = this.selection[this.selection.length - 1]!;
+    const spiritId = this.getState().hand[pressed];
+    if (!spiritId) return false;
+    const slots = this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId });
+    if (slots.length > 0) return false;
+    this.animator.rejectPlacement(null, this.noLegalSlotReasonForSelection());
+    return true;
+  }
+
+  /**
+   * Explain why a hand card cannot be played into **any** timeline slot.
+   *
+   * Kept for the drag path, which knows only the pressed card: when that card
+   * belongs to the pending selection the whole play is explained instead.
+   */
+  private explainNoLegalSlot(spiritId: string): boolean {
+    if (this.selection.length > 0 && this.selection.includes(this.getState().hand.indexOf(spiritId))) {
+      return this.explainNoLegalSlotForSelection();
+    }
+    const handIndex = this.getState().hand.indexOf(spiritId);
+    if (handIndex < 0) return false;
+    const slots = this.getValidDropSlots({ kind: 'hand', handIndex, spiritId });
+    if (slots.length > 0) return false;
+    this.animator.rejectPlacement(null, this.noLegalSlotReason(spiritId));
+    return true;
+  }
+
+  /**
+   * The player-facing reason the pending selection cannot be placed into any
+   * slot.
+   *
+   * Prefers the rules layer's own explanation when every slot reports the same
+   * one, and falls back to a group-naming message when the slots disagree, so
+   * the player is never told nothing at all. The rules reason already names the
+   * offending card of an atomic rejection.
+   */
+  private noLegalSlotReasonForSelection(): string {
+    const ids = this.selection
+      .map((index) => this.getState().hand[index])
+      .filter((id): id is string => id !== undefined);
+    if (ids.length === 0) return 'Select a card in hand before playing.';
+    return this.noLegalSlotReason(ids);
+  }
+
+  /**
+   * The player-facing reason a hand card — or a whole play — cannot be placed
+   * into any slot.
+   *
+   * Prefers the rules layer's own explanation when every slot reports the same
+   * one ("… must be placed at or after slot 1 (d. 1243)"), and falls back to a
+   * card-naming message when the slots disagree, so the player is never told
+   * nothing at all.
+   */
+  private noLegalSlotReason(spiritOrIds: string | readonly string[]): string {
+    const ids = typeof spiritOrIds === 'string' ? [spiritOrIds] : spiritOrIds;
+    const name = ids
+      .map((id) => this.rosterById.get(id)?.name ?? 'That spirit')
+      .join(' + ');
+    const reasons = new Set<string>();
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const result = applyPlay(this.getState(), ids, slot).result;
+      if (!result.legal && result.reason) reasons.add(result.reason);
+    }
+    if (this.resolutionSequenceActive) {
+      return 'The end-of-round resolution is still playing.';
+    }
+    if (reasons.size === 1) {
+      const [reason] = [...reasons];
+      return `${name} cannot be played: ${reason}`;
+    }
+    return ids.length > 1
+      ? `${name} cannot be played together onto the timeline right now — discard them or play different cards.`
+      : `${name} cannot be played onto the timeline right now — discard it or play a different card.`;
   }
 
   /** Destroy and unregister the current board-slot zones. */
@@ -2275,23 +2143,181 @@ export class TheRisingTurnController {
     this.registeredDraggables = [];
   }
 
-  /** Re-apply the current hand selection (the renderer rebuild cleared it). */
+  /** Re-apply the current hand selection after a repaint. */
   private reapplySelection(): void {
-    if (this.selectedHandIndex === null) return;
-    if (this.selectedHandIndex >= this.getState().hand.length) {
-      this.selectedHandIndex = null;
-      this.uiPhase = 'idle';
+    const handSize = this.getState().hand.length;
+    const stillValid = this.selection.filter((index) => index < handSize);
+    if (stillValid.length !== this.selection.length) {
+      this.setSelection(stillValid);
       return;
     }
-    this.renderer.handView.setSelected(this.selectedHandIndex);
+    this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
+    // A repaint recreates the slot placeholders, so the selection's highlights
+    // are re-applied from the same legality source rather than left stale or
+    // cleared (RISE-0MVN2GP71001C6M5 AC2).
+    this.highlightDropSlotsForSelection();
+  }
+
+  /**
+   * Replace the pending selection, repainting the grouped highlight and the
+   * legal-slot highlights from the one selection model (parent AC5).
+   */
+  private setSelection(indexes: readonly number[]): void {
+    this.selection = [...indexes];
+    this.uiPhase = this.selection.length > 0 ? 'placing' : 'idle';
+    this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
+    this.highlightDropSlotsForSelection();
+  }
+
+  /**
+   * Clear the pending selection (a successful play, Escape, or the hand
+   * repainting under a shorter hand).
+   */
+  private clearSelection(): void {
+    this.selection = [];
+    this.uiPhase = 'idle';
+    this.renderer.clearHandSelection();
+    this.renderer.clearBoardSlotHighlights();
+  }
+
+  /**
+   * The hand positions forming the play for a gesture that pressed
+   * `handIndex`: the pending selection when the pressed card belongs to it,
+   * otherwise just that card.
+   */
+  private playHandIndexes(handIndex: number): number[] {
+    return this.selection.includes(handIndex) ? [...this.selection] : [handIndex];
+  }
+
+  /** The play's card ids for a gesture that pressed `spiritId`. */
+  private playSpiritIdsFor(spiritId: string): readonly string[] {
+    const handIndex = this.getState().hand.indexOf(spiritId);
+    if (handIndex < 0) return [spiritId];
+    return this.spiritsAt(this.playHandIndexes(handIndex)).map((spirit) => spirit.id);
+  }
+
+  /** Resolve hand positions to spirits, skipping anything no longer in hand. */
+  private spiritsAt(handIndexes: readonly number[]): Spirit[] {
+    const state = this.getState();
+    const spirits: Spirit[] = [];
+    for (const handIndex of handIndexes) {
+      const spiritId = state.hand[handIndex];
+      const spirit = spiritId ? this.rosterById.get(spiritId) : undefined;
+      if (spirit) spirits.push(spirit);
+    }
+    return spirits;
+  }
+
+  /** The pending selection resolved to spirits, in hand order. */
+  private selectionSpirits(): Spirit[] {
+    return this.spiritsAt(this.selection);
+  }
+
+  /** Each pending-selection card's resting hand position, keyed by card id. */
+  private selectionSources(): ReadonlyMap<string, { x: number; y: number }> {
+    return this.sourcesAt(this.selection);
+  }
+
+  /** Each listed hand card's resting hand position, keyed by card id. */
+  private sourcesAt(
+    handIndexes: readonly number[],
+  ): ReadonlyMap<string, { x: number; y: number }> {
+    const state = this.getState();
+    const sources = new Map<string, { x: number; y: number }>();
+    for (const handIndex of handIndexes) {
+      const spiritId = state.hand[handIndex];
+      const base = this.renderer.handView.getBasePosition(handIndex);
+      if (spiritId && base) sources.set(spiritId, base);
+    }
+    return sources;
+  }
+
+  /**
+   * Start carrying the pending selection as one drag fan
+   * (RISE-0MVSRUFHX004YPO6, parent AC5).
+   *
+   * A one-card play has no fan: the drag manager already moves the single card
+   * and nothing else has to follow. A multi-card play moves **every** selected
+   * card with the pressed one, so the player sees the size and shape of the
+   * play before release.
+   */
+  private beginSelectionDrag(handIndex: number, leader: Phaser.GameObjects.GameObject): void {
+    this.endSelectionDrag();
+    const playIndexes = this.playHandIndexes(handIndex);
+    if (playIndexes.length < 2) return;
+    const sprites = this.renderer.handView.getSprites();
+    const offsets = dragFanOffsets(playIndexes, handIndex);
+    const members: DragFanMember[] = [];
+    playIndexes.forEach((selectedHandIndex, position) => {
+      const sprite = sprites[selectedHandIndex] as
+        | (Phaser.GameObjects.GameObject &
+            Phaser.GameObjects.Components.Transform &
+            Phaser.GameObjects.Components.Depth)
+        | undefined;
+      const base = this.renderer.handView.getBasePosition(selectedHandIndex);
+      const offset = offsets[position];
+      if (!sprite || !base || !offset) return;
+      members.push({
+        target: sprite as unknown as RisingCardTarget,
+        from: base,
+        offset,
+        depth: sprite.depth,
+      });
+    });
+    if (members.length < 2) return;
+    // The pressed card is passed **last** so the animator paints it on top of
+    // its followers — the card under the pointer stays the card under the
+    // fingertip.
+    const leaderIndex = members.findIndex((member) => member.target === leader);
+    if (leaderIndex >= 0 && leaderIndex !== members.length - 1) {
+      const [pressedMember] = members.splice(leaderIndex, 1);
+      if (pressedMember) members.push(pressedMember);
+    }
+    this.dragFan = members;
+    const pressedTarget = members[members.length - 1]!.target;
+    this.animator.beginDragFan(members, { x: pressedTarget.x, y: pressedTarget.y });
+  }
+
+  /** End the drag fan, returning every card to its resting hand position. */
+  private endSelectionDrag(): void {
+    if (this.dragFan) {
+      this.animator.endDragFan(this.dragFan);
+    }
+    this.dragFan = null;
+  }
+
+  /**
+   * Whether the drag fan currently held over the timeline straddles two board
+   * slots — i.e. the player is aiming the selection at more than one slot.
+   *
+   * One action lands in **one** slot (parent AC1/AC5), so a fan whose cards
+   * cover two cells is refused with {@link MULTI_CARD_ONE_SLOT_REASON} rather
+   * than silently choosing the pressed card's slot. A one-card drag never
+   * straddles anything (it is the card under the pointer).
+   */
+  private selectionDragSpansSlots(slotIndex: number): boolean {
+    if (!this.dragFan) return false;
+    const centres = this.renderer.boardSlots();
+    if (centres.length < 2) return false;
+    const pitch = centres[1]!.x - centres[0]!.x;
+    if (pitch <= 0) return false;
+    for (const member of this.dragFan) {
+      const landing = Math.round((member.target.x - centres[0]!.x) / pitch);
+      const clamped = Math.max(0, Math.min(centres.length - 1, landing));
+      if (clamped !== slotIndex) return true;
+    }
+    return false;
   }
 
   /** Play container-safe illegal-move feedback on a spirit card. */
-  private rejectSpirit(spiritId: string): void {
+  private rejectSpirit(spiritId: string, reason?: string): void {
     const sprite =
       this.renderer.findSpiritSprite('hand', spiritId) ??
       this.renderer.findSpiritSprite('board', spiritId);
-    this.animator.rejectPlacement(sprite as unknown as Phaser.GameObjects.Container);
+    this.animator.rejectPlacement(
+      sprite as unknown as Phaser.GameObjects.Container,
+      reason,
+    );
   }
 
   // ── Board conversion helpers ─────────────────────────────
@@ -2300,19 +2326,4 @@ export class TheRisingTurnController {
    * The confirmed-loop board shape over the current per-slot state. Delegates
    * to the pure {@link stateBoardToLoopBoard} (shared with the rules tests).
    */
-  private toLoopBoard(state: RisingState): LoopBoard {
-    return stateBoardToLoopBoard(state);
-  }
-
-  /**
-   * Rebuild per-slot occupancy from a resolved/swept confirmed board.
-   * Delegates to the pure {@link loopBoardToStateBoard} (shared with the rules
-   * tests).
-   */
-  private fromLoopBoard(
-    board: LoopBoard,
-    current: readonly BoardSlot[],
-  ): readonly BoardSlot[] {
-    return loopBoardToStateBoard(board, current);
-  }
 }

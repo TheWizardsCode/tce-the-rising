@@ -38,7 +38,14 @@ import {
   CARD_FACE_WIDTH,
   CARD_NAME_FONT_SIZE,
   CARD_NAME_REGION,
+  CARD_STACK_COUNT_BACKGROUND,
+  CARD_STACK_COUNT_COLOUR,
+  CARD_STACK_COUNT_REGION,
   PORTRAIT_ASPECT_RATIO,
+  badgeNumeralFontSize,
+  badgeStrengthValue,
+  formatStackCountLabel,
+  formatStackTotalLabel,
   artDisplaySize,
   artFitScale,
   preservesPortraitAspect,
@@ -405,5 +412,80 @@ describe('Card-face metrics — fit-inside portrait scaling (AC1)', () => {
 
   it('leaves a zero-sized source untouched rather than dividing by zero', () => {
     expect(artFitScale(0, 0)).toBe(1);
+  });
+});
+
+// ── Stack surfacing (RISE-0MVSRUEZ0009O4QG) ────────────────
+//
+// A stacked board card must read as a stack at card size: the shared badge
+// shows the stack's **total** strength and a `×N` pill states the depth. These
+// assertions pin the metrics the renderer consumes and the readability rules
+// (the pill fits the face, clears the other bands, and its label is legible).
+
+describe('TheRisingCardFace — stack surfacing', () => {
+  it('labels the stack count with a multiplication sign and the stack total as a numeral', () => {
+    expect(formatStackCountLabel(3)).toBe('×3');
+    expect(formatStackCountLabel(1)).toBe('×1');
+    // Defensive: a nonsense depth still paints a well-formed label.
+    expect(formatStackCountLabel(-2)).toBe('×0');
+    expect(formatStackTotalLabel(7)).toBe('7');
+    expect(formatStackTotalLabel(0)).toBe('0');
+  });
+
+  it('clamps a summed strength into the shared 1–3 badge palette', () => {
+    // The palette is defined for single-card strengths; a stack total above the
+    // scale reads as the maximum-threat crimson rather than a missing colour.
+    expect(badgeStrengthValue(1)).toBe(1);
+    expect(badgeStrengthValue(2)).toBe(2);
+    expect(badgeStrengthValue(3)).toBe(3);
+    expect(badgeStrengthValue(7)).toBe(3);
+    expect(badgeStrengthValue(0)).toBe(1);
+    for (const total of [0, 1, 2, 3, 4, 9, 15, 999]) {
+      expect(BADGE_COLOURS[badgeStrengthValue(total)]).toBeDefined();
+      expect(BADGE_NUMERAL_COLOURS[badgeStrengthValue(total)]).toBeDefined();
+    }
+  });
+
+  it('shrinks the badge numeral as a summed total gains digits so it stays inside the rim', () => {
+    // A single digit keeps the shipped size; two digits still fit the 18-unit
+    // diameter; longer totals shrink further rather than spilling over.
+    expect(badgeNumeralFontSize(7)).toBe(BADGE_NUMERAL_FONT_SIZE);
+    expect(badgeNumeralFontSize(15)).toBe(BADGE_NUMERAL_FONT_SIZE);
+    expect(badgeNumeralFontSize(100)).toBeLessThan(BADGE_NUMERAL_FONT_SIZE);
+    expect(badgeNumeralFontSize(1000)).toBeLessThan(badgeNumeralFontSize(100));
+    // Nominal glyph advance ≈ 0.62 em: the rendered numeral must fit the badge.
+    for (const total of [3, 9, 15, 99, 155]) {
+      const label = formatStackTotalLabel(total);
+      const width = label.length * badgeNumeralFontSize(total) * 0.62;
+      expect(width, `${label} overflows the badge`).toBeLessThanOrEqual(BADGE_RADIUS * 2 - 2);
+    }
+  });
+
+  it('places the ×N pill inside the face, clear of every other card band', () => {
+    expect(regionWithinCard(CARD_STACK_COUNT_REGION)).toBe(true);
+    for (const band of TEXT_BANDS) {
+      expect(
+        regionsOverlap(CARD_STACK_COUNT_REGION, band.region),
+        `the count pill overlaps the ${band.name}`,
+      ).toBe(false);
+    }
+    expect(regionsOverlap(CARD_STACK_COUNT_REGION, CARD_ART_REGION)).toBe(false);
+    // It sits directly below the strength badge, not under it.
+    const badgeBox: CardFaceRegion = {
+      x: BADGE_CENTRE.x - BADGE_RADIUS,
+      y: BADGE_CENTRE.y - BADGE_RADIUS,
+      width: BADGE_RADIUS * 2,
+      height: BADGE_RADIUS * 2,
+    };
+    expect(regionsOverlap(CARD_STACK_COUNT_REGION, badgeBox)).toBe(false);
+    expect(CARD_STACK_COUNT_REGION.y).toBeGreaterThan(BADGE_CENTRE.y);
+  });
+
+  it('keeps the ×N label legible on its pill (WCAG ≥ 4.5:1)', () => {
+    const ratio = contrastRatio(
+      CARD_STACK_COUNT_COLOUR,
+      hex(CARD_STACK_COUNT_BACKGROUND),
+    );
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 });

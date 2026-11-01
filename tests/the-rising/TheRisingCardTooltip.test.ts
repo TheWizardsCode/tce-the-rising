@@ -27,6 +27,8 @@ import {
   cardTooltipContent,
   cardTooltipLines,
   spiritTooltipSource,
+  stackSummaryLines,
+  type CardStackSummary,
   tooltipCharsPerLine,
   wrapTooltipText,
   type CardTooltipSource,
@@ -215,5 +217,89 @@ describe('Card tooltip content (AC2)', () => {
       'Portrait URL: https://commons.wikimedia.org/wiki/File:Arthur_Chichester_portrait_by_Sir_William_Orpen,_1913.jpg',
     ]);
     expectLinesFitBudget(content);
+  });
+});
+
+// ── Stack summary (RISE-0MVSRUEZ0009O4QG) ──────────────────
+//
+// A board card that sits in a stack carries a compact summary of the stack —
+// its members' names and individual strengths, the summed total and the
+// representative year — after the card's own details, so a player hovering any
+// member can read the whole membership and never mistakes a stack for a card.
+
+describe('card tooltip — stack summary', () => {
+  /** The stack a `[2, 3]` player stack of real roster cards presents. */
+  const STACK: CardStackSummary = {
+    members: [
+      { name: 'Diarmait Mac Murchada', strength: 2 },
+      { name: 'Ruaidrí Ua Conchobair', strength: 3 },
+    ],
+    totalStrength: 5,
+    representativeDeathYear: 1198,
+  };
+
+  it('states the depth, the summed total and the representative year first', () => {
+    const lines = stackSummaryLines(STACK);
+    expect(lines[0]).toBe(
+      'Stack of 2 — total strength 5, representative year 1198',
+    );
+    // Then one line per member, bottom → top, naming its own strength.
+    expect(lines.slice(1)).toEqual([
+      'Diarmait Mac Murchada (strength 2)',
+      'Ruaidrí Ua Conchobair (strength 3)',
+    ]);
+  });
+
+  it('produces no summary for a single card or an absent stack', () => {
+    // A one-card side is not a stack: its own `Strength:` line already says so.
+    expect(stackSummaryLines(undefined)).toEqual([]);
+    expect(
+      stackSummaryLines({
+        members: [{ name: 'Diarmait Mac Murchada', strength: 2 }],
+        totalStrength: 2,
+        representativeDeathYear: 1171,
+      }),
+    ).toEqual([]);
+  });
+
+  it('reports an unknown representative year rather than inventing one', () => {
+    const lines = stackSummaryLines({ ...STACK, representativeDeathYear: null });
+    expect(lines[0]).toContain('representative year unknown');
+  });
+
+  it('places the stack block after the card details and before the attribution', () => {
+    const spirit = SPIRITS[0]!;
+    const source = spiritSource(spirit);
+    const attribution = ['Portrait: Test Artist (CC BY 4.0)'];
+    const lines = cardTooltipLines(source, attribution, stackSummaryLines(STACK));
+
+    const detailEnd = lines.indexOf(source.summary);
+    const stackStart = lines.indexOf(stackSummaryLines(STACK)[0]!);
+    const attributionStart = lines.indexOf(attribution[0]!);
+    expect(detailEnd).toBeGreaterThanOrEqual(0);
+    // A blank line separates the three blocks.
+    expect(lines[stackStart - 1]).toBe('');
+    expect(lines[attributionStart - 1]).toBe('');
+    expect(stackStart).toBeGreaterThan(detailEnd);
+    expect(attributionStart).toBeGreaterThan(stackStart);
+  });
+
+  it('wraps every stack line inside the tooltip width budget', () => {
+    // The longest real names must wrap rather than overflow the overlay.
+    const longest = [...SPIRITS].sort((a, b) => b.name.length - a.name.length)[0]!;
+    const summary: CardStackSummary = {
+      members: [
+        { name: longest.name, strength: 3 },
+        { name: longest.name, strength: 3 },
+        { name: longest.name, strength: 3 },
+      ],
+      totalStrength: 9,
+      representativeDeathYear: 1603,
+    };
+    const content = cardTooltipContent(spiritSource(longest), [], stackSummaryLines(summary));
+    expectLinesFitBudget(content);
+    // The summary is present in the painted text.
+    expect(content).toContain('Stack of 3');
+    expect(content).toContain('total strength 9');
   });
 });

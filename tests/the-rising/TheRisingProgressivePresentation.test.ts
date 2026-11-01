@@ -36,6 +36,7 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   createInitialState,
+  topOfStack,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -55,6 +56,12 @@ import {
 } from '../../src/scenes/TheRisingRenderer';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import {
+  RISING_CASCADE_HOLD,
+  RISING_CASCADE_STEP_INTERVAL,
+  RISING_TIMELINE_SHIFT_DURATION,
+  cascadeReleaseOffset,
+} from '../../src/scenes/TheRisingAnimator';
+import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
@@ -69,7 +76,7 @@ function card(
 ): LoopBoard['cards'][number] {
   // A shared birth year keeps every fixture pair inside one adult window, so
   // the coexistence rule never voids the contest (that rule has its own suite).
-  return { cardId, side, slotIndex, strength, deathYear, birthYear: 1000 };
+  return { cardId, side, slotIndex, stackIndex: 0, strength, deathYear, birthYear: 1000 };
 }
 
 function board(cards: LoopBoard['cards']): LoopBoard {
@@ -99,7 +106,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       direction: 'player-play',
       startingPlayerVp: 2,
       startingAdversaryVp: 5,
-      clock: state.clock,
     });
 
     expect(eventTypes(recorder.getTranscript().events)).toEqual([
@@ -132,7 +138,7 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
 
     // The award keeps the existing single-source shape — only the source grew.
     expect(Object.keys(award).sort()).toEqual(
-      ['adversaryVpTotal', 'amount', 'clock', 'playerVpTotal', 'side', 'source', 'turn', 'type'],
+      ['adversaryVpTotal', 'amount', 'playerVpTotal', 'side', 'source', 'turn', 'type'],
     );
     expect(award).toMatchObject({
       type: 'vp-awarded',
@@ -141,7 +147,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       source: 'slot-0-both-card',
       playerVpTotal: 6, // 2 starting + 4
       adversaryVpTotal: 5,
-      clock: state.clock,
     });
 
     // The both-card detail names both scored cards and the own-card award.
@@ -167,6 +172,47 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
     });
   });
 
+  it('records a step with a same-side neighbour, the face-off event carries the support read-out (parent AC5)', () => {
+    // The player's slot-0 champion (3) is backed by a strength-1 neighbour at
+    // slot 1: support ceil(1/2) = 1; the adversary has no helpers. The
+    // transcript event must carry the same per-side support data as the step
+    // so the renderer and tests read one authoritative source.
+    const resolution = resolveImmediateFaceOffs(
+      board([
+        card('p0', 'player', 0, 3, 1100),
+        card('p1', 'player', 1, 1, 1200),
+        card('a0', 'adversary', 0, 1, 1200),
+      ]),
+      { side: 'player', slotIndex: 0 },
+    );
+    const step = resolution.steps[0];
+    expect(step.playerSupport).toEqual({
+      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 1 }],
+      helperIds: ['p1'],
+      totalStrength: 1,
+      bonus: 1,
+    });
+    expect(step.adversarySupport).toEqual({
+      helpers: [],
+      helperIds: [],
+      totalStrength: 0,
+      bonus: 0,
+    });
+
+    const state = createInitialState({ seed: 'progressive-transcript-support' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'player-play',
+      startingPlayerVp: 0,
+      startingAdversaryVp: 0,
+    });
+
+    const faceOff = recorder.getTranscript().events[0] as unknown as Record<string, unknown>;
+    expect(faceOff.type).toBe('immediate-face-off');
+    expect(faceOff.playerSupport).toEqual(step.playerSupport);
+    expect(faceOff.adversarySupport).toEqual(step.adversarySupport);
+  });
+
   it('records a non-slot-0 step with the immediate-face-off source and no shift', () => {
     const resolution = resolveImmediateFaceOffs(
       board([card('p2', 'player', 2, 3, 1100), card('a2', 'adversary', 2, 1, 1200)]),
@@ -179,7 +225,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       direction: 'adversary-play',
       startingPlayerVp: 0,
       startingAdversaryVp: 0,
-      clock: state.clock,
     });
 
     expect(eventTypes(recorder.getTranscript().events)).toEqual([
@@ -220,7 +265,6 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
       direction: 'player-play',
       startingPlayerVp: 0,
       startingAdversaryVp: 0,
-      clock: state.clock,
     });
 
     expect(eventTypes(recorder.getTranscript().events)).toEqual([
@@ -247,8 +291,8 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
     const state = createInitialState({ seed: 'progressive-vp-compat' });
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    recorder.recordVpAwarded(state.turn, 'adversary', 2, 1, 3, 'face-off', state.clock);
-    recorder.recordVpAwarded(state.turn, 'player', 1, 2, 3, 'adversary-play', state.clock);
+    recorder.recordVpAwarded(state.turn, 'adversary', 2, 1, 3, 'face-off');
+    recorder.recordVpAwarded(state.turn, 'player', 1, 2, 3, 'adversary-play');
 
     const events = recorder.getTranscript().events;
     expect(events[0]).toMatchObject({ type: 'vp-awarded', source: 'face-off' });
@@ -259,24 +303,19 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
 // ── AC1: end-state copy and indication labels ──────────────
 
 describe('progressiveFaceOff end-state copy (AC1)', () => {
-  it('words the latestDeath end from the clock, unchanged', () => {
-    const state = { ...createInitialState({ seed: 'copy-latest' }), clock: 1916 };
-    expect(risingEndStateCopy(state, 'latestDeath')).toBe('The Rising reaches 1916.');
-  });
-
   it('words the progressive end from the last-slot occupancy', () => {
     const state = endStateWith('player');
-    expect(risingEndStateCopy(state, 'progressiveFaceOff')).toBe(
+    expect(risingEndStateCopy(state)).toBe(
       'Your timeline holds the last slot — the adversary could neither draw nor play.',
     );
-    expect(risingEndStateCopy(endStateWith('adversary'), 'progressiveFaceOff')).toBe(
+    expect(risingEndStateCopy(endStateWith('adversary'))).toBe(
       'The adversary holds the last slot — you could neither draw nor play.',
     );
   });
 
   it('falls back to neutral copy when neither side holds the last slot', () => {
     const state = createInitialState({ seed: 'copy-neutral' });
-    expect(risingEndStateCopy(state, 'progressiveFaceOff')).toBe(
+    expect(risingEndStateCopy(state)).toBe(
       'The timeline reaches the present.',
     );
   });
@@ -300,19 +339,23 @@ function endStateWith(occupant: 'player' | 'adversary'): RisingState {
     adversaryHand: [],
     adversaryDeck: [],
   });
-  const player = (index: number): BoardSlot['player'] => ({
-    spiritId: ROSTER.spirits[index]?.id ?? 'unknown',
-    eraId: 'era',
-    year: 1100,
-  });
-  const adversary = (index: number): BoardSlot['adversary'] => ({
-    adversaryId: ADVERSARIES[index]?.id ?? 'unknown',
-    eraId: 'era',
-  });
+  const player = (index: number): BoardSlot['player'] => [
+    {
+      spiritId: ROSTER.spirits[index]?.id ?? 'unknown',
+      eraId: 'era',
+      year: 1100,
+    },
+  ];
+  const adversary = (index: number): BoardSlot['adversary'] => [
+    {
+      adversaryId: ADVERSARIES[index]?.id ?? 'unknown',
+      eraId: 'era',
+    },
+  ];
   // Every slot is contested except that only the occupant holds the last one
   // (player-first precedence otherwise makes the player the occupant).
   const board = base.board.map((_slot, index) => ({
-    player: index === BOARD_SLOT_COUNT - 1 && occupant === 'adversary' ? null : player(index),
+    player: index === BOARD_SLOT_COUNT - 1 && occupant === 'adversary' ? [] : player(index),
     adversary: adversary(index),
   }));
   return {
@@ -336,10 +379,19 @@ interface FakeBeat {
  * A controller harness with a fake scene/renderer/animator: beats are captured
  * so a test can fire them in order (full motion) or observe that reduced motion
  * already fired them (all on the commit tick).
+ *
+ * `boardSprite` is the (optional) freshly painted board card the presentation
+ * helpers look up; `facesHidden` mirrors the renderer's adversary-hand mode so
+ * a test can drive the revealed-hand branch.
  */
 function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
   let current = initial;
   const beats: FakeBeat[] = [];
+  const view: {
+    boardSprite: { x: number; y: number } | undefined;
+    facesHidden: boolean;
+    handSprite: { x: number; y: number } | undefined;
+  } = { boardSprite: undefined, facesHidden: true, handSprite: undefined };
   const renderer = {
     setState: vi.fn(),
     refreshAll: vi.fn(),
@@ -360,39 +412,48 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
       getBasePosition: () => ({ x: 0, y: 0 }),
       getSprites: () => [],
     },
+    adversaryHandView: {
+      getBasePosition: (index: number) => ({ x: 40 + index * 10, y: 120 }),
+      getSprites: () => [],
+    },
+    get adversaryFacesHidden(): boolean {
+      return view.facesHidden;
+    },
     findSpiritSprite: () => undefined,
-    findAdversarySprite: () => undefined,
+    findAdversarySprite: () => view.handSprite,
     showSpiritCardBack: vi.fn(),
+    showAdversaryCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
-    findBoardCard: () => undefined,
+    findBoardCard: () => view.boardSprite,
+    findBoardCardAtSlot: () =>
+      view.boardSprite ? { slotIndex: 0, sprite: view.boardSprite } : undefined,
     detachBoardCard: () => undefined,
     setBoardFaceOffMarker: vi.fn(),
-    showFaceOffIndication: () => undefined,
-    showBothCardVpIndication: () => undefined,
+    showFaceOffIndication: vi.fn((_battle: unknown) => undefined),
+    showBothCardVpIndication: vi.fn((_slot: number, _side: unknown, _vp: number) => undefined),
     showTimelineShiftIndication: vi.fn(() => ({ container: {}, label: {} })),
     clearFaceOffIndications: vi.fn(),
-    clockText: { x: 0, y: 0, text: '' },
     playerVpText: { x: 0, y: 0, text: '' },
     adversaryVpText: { x: 0, y: 0, text: '' },
     setBoardSlotHighlights: vi.fn(),
     clearBoardSlotHighlights: vi.fn(),
+    setHandSelection: vi.fn(),
+    clearHandSelection: vi.fn(),
   };
   const animator = {
     reducedMotion,
     dealFromMarket: vi.fn(),
     dealAdversaryCard: vi.fn(),
     placeOnBoard: vi.fn(),
-    sweepCard: vi.fn(),
+    placeAdversaryOnBoard: vi.fn(),
     rejectPlacement: vi.fn(),
-    playFaceOffSfxSequence: vi.fn(),
     revealFaceOffIndication: vi.fn(),
-    flyToVpCounter: vi.fn(),
-    popClockAdvance: vi.fn(),
     popVp: vi.fn(),
     playGameResult: vi.fn(),
-    splitAndDissolveCard: vi.fn(),
     playCascadeStep: vi.fn(),
+    playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
+    tuckHelpers: vi.fn(),
   };
   const scene = {
     time: {
@@ -437,6 +498,7 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     animator,
     transcript,
     beats,
+    view,
     onSpiritTurnSettled,
     onRoundCompleted,
     onGameEnd,
@@ -465,15 +527,19 @@ function cascadeState(): RisingState {
   });
   const board: BoardSlot[] = base.board.map((_slot, index) => {
     if (index === 0) {
-      return { player: null, adversary: { adversaryId: 'henry-ii', eraId: 'norman' } };
+      return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman' }] };
     }
     if (index === 1) {
+      // John de Courcy (strength 3, d. 1219) ties William de Burgh (3) when the
+      // shift re-contests slot 0 — the cascade's tied second step. Ruaidrí held
+      // this slot until the balance pass (RISE-0MVPZ33MJ002CRJC) cut him to
+      // strength 1, which turned the tie into an adversary win.
       return {
-        player: { spiritId: 'ruaidri-ua-conchobair', eraId: 'gaelic', year: 1116 },
-        adversary: { adversaryId: 'william-de-burgh', eraId: 'norman' },
+        player: [{ spiritId: 'john-de-courcy', eraId: 'gaelic', year: 1116 }],
+        adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman' }],
       };
     }
-    return { player: null, adversary: null };
+    return { player: [], adversary: [] };
   });
   return { ...base, board, hand: ['diarmait-mac-murchada'], playerVp: 0, adversaryVp: 0 };
 }
@@ -497,7 +563,7 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     // left the board twice and the timeline shifted twice.
     const resolution = harness.controller.lastImmediateResolution;
     expect(resolution?.steps).toHaveLength(2);
-    expect(harness.current.board.every((slot) => slot.player === null && slot.adversary === null))
+    expect(harness.current.board.every((slot) => slot.player.length === 0 && slot.adversary.length === 0))
       .toBe(true);
     // The settled totals are exactly the rules resolution's deltas — the
     // controller only folds the pure result in.
@@ -505,6 +571,9 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.current.adversaryVp).toBe(resolution?.adversaryVpGained);
 
     // The transcript is complete before any presentation beat lands (AC5).
+    // The second step is an exact-strength tie (Ruaidrí 3 vs William de Burgh
+    // 3): it records the battle and the shift but no VP award and no both-card
+    // detail (RISE-0MVRMI9F0007HXBW).
     expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
       'placement-attempted',
       'immediate-face-off',
@@ -512,8 +581,6 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
       'both-card-vp',
       'timeline-shift',
       'immediate-face-off',
-      'vp-awarded',
-      'both-card-vp',
       'timeline-shift',
     ]);
 
@@ -523,15 +590,25 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     // The shift was presented at commit and each step got its own beat.
     expect(harness.renderer.showTimelineShiftIndication).toHaveBeenCalledTimes(1);
     expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
+    // Beats are scheduled from the pacing constants, never from literals, so
+    // re-pacing the face-off moves them all with one constant
+    // (RISE-0MVOHUSQB000BVD6 AC6).
     expect(harness.beats.map((beat) => beat.offset)).toEqual([
       0, // step 0
-      800, // step 1
-      2 * 800 + 380 + 700, // release
+      RISING_CASCADE_STEP_INTERVAL, // step 1
+      cascadeReleaseOffset(2), // release: both steps, the shift slide and the hold
     ]);
+    expect(cascadeReleaseOffset(2)).toBe(
+      2 * RISING_CASCADE_STEP_INTERVAL + RISING_TIMELINE_SHIFT_DURATION + RISING_CASCADE_HOLD,
+    );
 
     harness.fireBeats();
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
-    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(2);
+    // One fight beat per **won** step: the tied second step has no winner to
+    // lunge, so it plays the mutual-destruction beat instead
+    // (RISE-0MVRMID1B0098HAY) and only step 0 plays a cascade fight beat.
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
     expect(harness.renderer.clearFaceOffIndications).toHaveBeenCalledTimes(1);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
     expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(1);
@@ -548,7 +625,8 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
 
-    // Reduce motion loses no events: the same complete transcript.
+    // Reduce motion loses no events: the same complete transcript (the tied
+    // second step still records its battle and shift, with no VP award).
     expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
       'placement-attempted',
       'immediate-face-off',
@@ -556,23 +634,8 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
       'both-card-vp',
       'timeline-shift',
       'immediate-face-off',
-      'vp-awarded',
-      'both-card-vp',
       'timeline-shift',
     ]);
-  });
-
-  it('leaves the latestDeath flow untouched (no cascade, no immediate transcription)', () => {
-    setProgressionMechanicOverride('latestDeath');
-    const harness = makeProgressiveHarness(cascadeState());
-    placeAtSlotZero(harness);
-
-    expect(harness.controller.lastImmediateResolution).toBeNull();
-    const types = eventTypes(harness.transcript.getTranscript().events);
-    expect(types).not.toContain('immediate-face-off');
-    expect(types).not.toContain('timeline-shift');
-    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
-    expect(harness.animator.shiftTimelineCards).not.toHaveBeenCalled();
   });
 
   it('restores the whole cascade as one undo step', () => {
@@ -608,15 +671,15 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
       ...base,
       board: base.board.map((_slot, index) => {
         if (index === 0) {
-          return { player: null, adversary: { adversaryId: 'thomas-de-clare', eraId: 'norman' } };
+          return { player: [], adversary: [{ adversaryId: 'thomas-de-clare', eraId: 'norman' }] };
         }
         if (index === BOARD_SLOT_COUNT - 1) {
           return {
-            player: { spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 },
-            adversary: { adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' },
+            player: [{ spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 }],
+            adversary: [{ adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' }],
           };
         }
-        return { player: null, adversary: null };
+        return { player: [], adversary: [] };
       }),
       hand: ['edward-bruce'],
       adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
@@ -637,7 +700,596 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
-    // The clock stayed bypassed: no advance and no death sweep.
-    expect(harness.current.clock).toBe(stuck.clock);
+  });
+});
+
+// ── Tied slot: no winner anywhere (RISE-0MVRMID1B0098HAY) ─────
+
+/**
+ * A state one player play away from contesting an adversary-held slot with an
+ * **exact-strength tie**: John de Courcy (strength 3, d. 1219) against William
+ * de Burgh (strength 3, d. 1206) — contemporaries, one card each side, so
+ * neither side carries a support or chronological bonus and the totals are
+ * 3 vs 3. (Ruaidrí Ua Conchobair held this role until the balance pass,
+ * RISE-0MVPZ33MJ002CRJC, cut him to strength 1.)
+ */
+function tiedContestState(slotIndex: number): RisingState {
+  const base = createInitialState({
+    seed: `progressive-tie-${slotIndex}`,
+    drawDeck: [],
+    startingHand: [],
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+  return {
+    ...base,
+    board: base.board.map((_slot, index) =>
+      index === slotIndex
+        ? { player: [], adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }] }
+        : { player: [], adversary: [] },
+    ),
+    hand: ['john-de-courcy'],
+    playerVp: 3,
+    adversaryVp: 4,
+  };
+}
+
+describe('tied slot presentation (RISE-0MVRMID1B0098HAY)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('records a drawn duel as two removals with no VP award and no both-card detail (AC1)', () => {
+    const resolution = resolveImmediateFaceOffs(
+      board([card('p0', 'player', 1, 3, 1198), card('a0', 'adversary', 1, 3, 1206)]),
+      { side: 'player', slotIndex: 1 },
+    );
+    const state = createInitialState({ seed: 'tie-transcript' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'player-play',
+      startingPlayerVp: 3,
+      startingAdversaryVp: 4,
+    });
+
+    const events = recorder.getTranscript().events;
+    // The battle is recorded; nothing scored, so no award and no both-card
+    // detail follow it.
+    expect(eventTypes(events)).toEqual(['immediate-face-off']);
+    expect(events[0]).toMatchObject({
+      type: 'immediate-face-off',
+      slotIndex: 1,
+      tie: true,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserRemoved: null,
+      loserCardId: null,
+      playerWon: false,
+      bothCardVp: false,
+      // Both tied cards left the board — the record states the mutual removal.
+      removedCardIds: ['p0', 'a0'],
+    });
+  });
+
+  it('drives a tied slot end to end and presents the tie without a winner flourish (AC4)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const before = tiedContestState(2);
+    const harness = makeProgressiveHarness(before);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The rules resolved a tie: both cards left, nobody scored.
+    expect(harness.controller.lastImmediateResolution?.steps).toHaveLength(1);
+    expect(harness.controller.lastImmediateResolution?.steps[0]).toMatchObject({
+      slotIndex: 2,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      shifted: false,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    expect(harness.current.board[2]).toEqual({ player: [], adversary: [] });
+    expect(harness.current.playerVp).toBe(before.playerVp);
+    expect(harness.current.adversaryVp).toBe(before.adversaryVp);
+
+    // The panel is painted on the step's beat, so the scene calls land once the
+    // scheduled beats fire.
+    harness.fireBeats();
+
+    // The scene is told it was a tie: no winning side, no VP badge.
+    expect(harness.renderer.showFaceOffIndication).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showFaceOffIndication.mock.calls[0]![0]).toMatchObject({
+      slotIndex: 2,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    expect(harness.renderer.showBothCardVpIndication).not.toHaveBeenCalled();
+
+    // The animator gets the mutual-destruction beat — one strike per tied card
+    // — and never the winner's fight beat.
+    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
+    expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
+    const tieBeat = harness.animator.playTieRemoval.mock.calls[0]![0] as {
+      stepIndex: number;
+      strikes: readonly { x: number; y: number }[];
+    };
+    expect(tieBeat.strikes).toHaveLength(2);
+    // The two strike points straddle the slot centre (one per tied card).
+    expect(tieBeat.strikes[0]!.x).toBe(tieBeat.strikes[1]!.x);
+    expect(tieBeat.strikes[0]!.y).not.toBe(tieBeat.strikes[1]!.y);
+
+    // The transcript records the drawn duel only: no VP award, no both-card
+    // event.
+    expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+    ]);
+  });
+
+  it('still shifts the timeline when slot 0 ties, and awards nobody (AC3)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const before = tiedContestState(0);
+    const harness = makeProgressiveHarness(before);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+
+    expect(harness.controller.lastImmediateResolution?.steps[0]).toMatchObject({
+      slotIndex: 0,
+      outcome: 'tie',
+      shifted: true,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    // Nobody scored and the board holds neither tied card.
+    expect(harness.current.playerVp).toBe(before.playerVp);
+    expect(harness.current.adversaryVp).toBe(before.adversaryVp);
+    expect(
+      harness.current.board.some(
+        (slot) => slot.player.length > 0 || slot.adversary.length > 0,
+      ),
+    ).toBe(false);
+
+    // A slot-0 tie still animates the shift, and shows no both-card award.
+    expect(harness.renderer.showTimelineShiftIndication).toHaveBeenCalledTimes(1);
+    expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showBothCardVpIndication).not.toHaveBeenCalled();
+    expect(eventTypes(harness.transcript.getTranscript().events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+      'timeline-shift',
+    ]);
+
+    harness.fireBeats();
+    expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Adversary placement flight (RISE-0MVN2IDVL002NA9C) ─────
+//
+// The adversary's placement presentation is wired into the one adversary
+// round path (the public `startAdversaryTurn`, which delegates to the
+// progressive round). These tests pin the controller-side contract: the hand
+// source is captured **before** the repaint, the animator entry point is
+// reached exactly once for a placement that stays on the board, the renderer
+// overlay is installed only for a face-down hand, and nothing about the round
+// completion changes.
+
+describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** An adversary round that must place: no deck left, two cards in hand. */
+  function adversaryPlaceState(): RisingState {
+    return createInitialState({
+      seed: 'adversary-placement-flight',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: ['strongbow', 'henry-ii'],
+    });
+  }
+
+  it('flies the placed card from its hand slot after the state is applied (AC1)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    // The hand renders the played card here, and the repaint puts the board
+    // card there — captured as separate objects so the flight source and the
+    // resting spot can be told apart.
+    const handSprite = { x: 512, y: 134 };
+    const boardSprite = { x: 260, y: 300 };
+    let spriteAtApply: { x: number; y: number } | undefined;
+    const applyState = harness.controller.applyState.bind(harness.controller);
+    vi.spyOn(harness.controller, 'applyState').mockImplementation((state) => {
+      applyState(state);
+      // The painted board card exists only once the new state is applied.
+      harness.view.boardSprite = boardSprite;
+      spriteAtApply = { ...boardSprite };
+    });
+    harness.view.handSprite = handSprite;
+
+    const result = harness.controller.startAdversaryTurn();
+
+    expect(result.decision).toBe('place');
+    // strongbow (2) is the strongest hand card since the balance pass
+    // (RISE-0MVPZ33MJ002CRJC) cut henry-ii to strength 1.
+    expect(result.play.adversaryId).toBe('strongbow');
+    // The painted board card was read *after* applyState (never a stale
+    // sprite), and it started the flight at the hand position the player just
+    // saw, not at its resting spot.
+    expect(spriteAtApply).toEqual({ x: 260, y: 300 });
+    expect(harness.animator.placeAdversaryOnBoard).toHaveBeenCalledTimes(1);
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    expect(options.target).toBe(boardSprite);
+    expect(options.destination).toEqual({ x: 260, y: 300 });
+    expect({ x: boardSprite.x, y: boardSprite.y }).toEqual(handSprite);
+    // The hand is face-down by default, so the flight shows the card back and
+    // asks for the landing reveal.
+    expect(options.reveal).toBe(true);
+    expect(harness.renderer.showAdversaryCardBack).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showAdversaryCardBack.mock.calls[0][1]).toBe('strongbow');
+    // Fire-and-forget: the round still completed on the same tick.
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals the face at the landing beat and never before (AC2)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 260, y: 300 };
+
+    harness.controller.startAdversaryTurn();
+
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    // Until the animator reaches the landing midpoint the overlay is still in
+    // place, so the face is never pre-released.
+    expect(harness.renderer.showSpiritFace).not.toHaveBeenCalled();
+    options.onReveal?.();
+    expect(harness.renderer.showSpiritFace).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.showSpiritFace.mock.calls[0][1]).toBe('strongbow');
+  });
+
+  it('flies a revealed hand face-up with no overlay and no flip (AC2)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 260, y: 300 };
+    // The dev-only "Reveal AI Cards" toggle has already opened the hand.
+    harness.view.facesHidden = false;
+
+    harness.controller.startAdversaryTurn();
+
+    // The mode is read at play time: nothing forces a card back onto a
+    // revealed hand, and no reveal beat is requested.
+    expect(harness.renderer.showAdversaryCardBack).not.toHaveBeenCalled();
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    expect(options.reveal).toBe(false);
+  });
+
+  it('falls back to the hand-row anchors when the hand sprite is gone (AC1)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.boardSprite = { x: 260, y: 300 };
+
+    harness.controller.startAdversaryTurn();
+
+    // No hand sprite (a repaint raced the decision): the flight still starts
+    // from the hand row, never from the destination (which would teleport it).
+    // The anchor is the played card's own hand slot — strongbow now plays from
+    // index 0 (henry-ii held index 1 before the balance pass, RISE-0MVPZ33MJ002CRJC).
+    const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+    expect({ x: harness.view.boardSprite.x, y: harness.view.boardSprite.y })
+      .toEqual({ x: 40, y: 120 });
+    expect(options.destination).toEqual({ x: 260, y: 300 });
+  });
+
+  it('leaves the motion to the cascade when the placement resolves a step (AC3)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    // The adversary's strongest card (strongbow, strength 2 — henry-ii fell to
+    // 1 in the balance pass) beats the player's strength-1 card in slot 0, so
+    // the policy plays into the contest and the
+    // placement resolves: the cascade owns the motion and the card never
+    // reaches the board to be flown.
+    const base = adversaryPlaceState();
+    const contested: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? { player: [{ spiritId: 'aoife-mac-murrough', eraId: 'gaelic', year: 1145 }], adversary: [] }
+          : slot,
+      ),
+    };
+    const harness = makeProgressiveHarness(contested);
+    harness.view.handSprite = { x: 512, y: 134 };
+
+    harness.controller.startAdversaryTurn();
+
+    expect(harness.controller.lastImmediateResolution?.steps.length).toBeGreaterThan(0);
+    // A cascade resolved, so no flight is presented — the same rule the
+    // player's placement follows.
+    expect(harness.animator.placeAdversaryOnBoard).not.toHaveBeenCalled();
+  });
+
+  it('presents no placement flight on a draw turn (AC3)', () => {
+    const state = createInitialState({
+      seed: 'adversary-draw-flight',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: ['strongbow'],
+      adversaryHand: [],
+    });
+    const harness = makeProgressiveHarness(state);
+
+    const result = harness.controller.startAdversaryTurn();
+
+    expect(result.decision).toBe('draw');
+    // Only the draw is presented; the placement entry point stays untouched.
+    expect(harness.animator.placeAdversaryOnBoard).not.toHaveBeenCalled();
+  });
+
+  it('presents no flight when the played card is no longer on the board (AC5)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    // A missing sprite is a no-op: no throw, no animation call.
+    harness.view.boardSprite = undefined;
+
+    expect(() => harness.controller.startAdversaryTurn()).not.toThrow();
+    expect(harness.animator.placeAdversaryOnBoard).not.toHaveBeenCalled();
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it('never mutates the rules state to present the flight (AC5)', () => {
+    const harness = makeProgressiveHarness(adversaryPlaceState());
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 260, y: 300 };
+
+    const result = harness.controller.startAdversaryTurn();
+
+    // The settled state is exactly what the rules produced: the presentation
+    // moved a display object, not the board.
+    expect(harness.current).toBe(result.state);
+    expect(harness.current.adversaryHand).toEqual(['henry-ii']);
+    expect(topOfStack(harness.current.board, 0, 'adversary')?.adversaryId).toBe('strongbow');
+  });
+});
+
+// ── instantFaceOff wiring and disposal (RISE-0MVPXOD4E009V20N) ─────────
+//
+// The third mechanic routes through the **same** cascade, settle and end-check
+// paths; the only difference is the pure rules disposal policy, folded and
+// transcribed by the controller. These tests pin the wiring: the same slot-0
+// cascade and end condition as `progressiveFaceOff`, winners appended to the
+// bottom of their owner's deck, losers pushed to their owner's discard pile,
+// and one `card-disposal` transcript event per disposed card.
+
+describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** A board whose slot 2 is contested by the played hand card and whose slot
+   * 4 survives untouched — a single non-slot-0 resolution (no shift). */
+  function nonSlotZeroState(): RisingState {
+    const base = createInitialState({
+      seed: 'instant-non-slot-0',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 2) {
+        return { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] };
+      }
+      if (index === 4) {
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
+      }
+      return { player: [], adversary: [] };
+    });
+    // A strength-3 spirit: Ruaidrí fell to strength 1 in the balance pass
+    // (RISE-0MVPZ33MJ002CRJC), which would turn this contest into a loss.
+    return {
+      ...base,
+      board,
+      hand: ['richard-de-clare-strongbow'],
+      playerVp: 0,
+      adversaryVp: 0,
+    };
+  }
+
+  it('resolves a non-slot-0 contest through the same cascade and folds both disposals into the owner zones', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(nonSlotZeroState());
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The one-step cascade resolved exactly like `progressiveFaceOff` — same
+    // branch, same settle, same end check — but now the step records a
+    // disposal for **each** card: the winner to its owner's deck bottom, the
+    // loser to its owner's discard pile.
+    const resolution = harness.controller.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(1);
+    const [step] = resolution!.steps;
+    expect(step).toMatchObject({ slotIndex: 2, shifted: false, bothCardVp: false, winner: 'player' });
+    expect(step.disposals).toEqual([
+      { cardId: 'richard-de-clare-strongbow', side: 'player', destination: 'deck' },
+      { cardId: 'strongbow', side: 'adversary', destination: 'discard' },
+    ]);
+
+    // The winner left the board: the resolved slot is empty, the winner sits
+    // **last** in its owner's draw deck (the bottom, drawn last — nothing was
+    // shuffled) and the loser sits in its owner's discard pile.
+    expect(harness.current.board[2]).toEqual({ player: [], adversary: [] });
+    expect(topOfStack(harness.current.board, 4, 'adversary')?.adversaryId).toBe('king-john');
+    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).toBe('richard-de-clare-strongbow');
+    expect(harness.current.drawDeck.slice(0, -1)).toEqual(['diarmait-mac-murchada']);
+    expect(harness.current.adversaryDiscard).toEqual(['strongbow']);
+    expect(harness.current.playerDiscard).toEqual([]);
+
+    // The disposal is presented through the existing settle repaint and
+    // transcribed: one `card-disposal` event per moved card, naming the owner
+    // and the destination zone (assertable by the interaction/browser specs).
+    const events = harness.transcript.getTranscript().events;
+    expect(events.filter((event) => event.type === 'card-disposal')).toEqual([
+      {
+        type: 'card-disposal',
+        turn: 0,
+        cascadeStep: 0,
+        slotIndex: 2,
+        cardId: 'richard-de-clare-strongbow',
+        side: 'player',
+        disposition: 'winner',
+        destination: 'deck',
+      },
+      {
+        type: 'card-disposal',
+        turn: 0,
+        cascadeStep: 0,
+        slotIndex: 2,
+        cardId: 'strongbow',
+        side: 'adversary',
+        disposition: 'loser',
+        destination: 'discard',
+      },
+    ]);
+    expect(eventTypes(events)).toEqual([
+      'placement-attempted',
+      'immediate-face-off',
+      'card-disposal',
+      'card-disposal',
+      'vp-awarded',
+    ]);
+  });
+
+  it('routes the slot-0 cascade through the same shift path, transcribing every disposal', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(cascadeState());
+    placeAtSlotZero(harness);
+    harness.fireBeats();
+
+    // The same two-step slot-0 cascade resolved; every resolved card left the
+    // board and each step's disposals were folded into the owner zones.
+    const resolution = harness.controller.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(2);
+    expect(harness.current.board.every((slot) => slot.player.length === 0 && slot.adversary.length === 0))
+      .toBe(true);
+    const disposed = resolution!.steps.flatMap((step) => step.disposals);
+    expect(disposed).toHaveLength(4);
+    // Each deck/discard zone received this action's cards **in order** on its
+    // existing tail: a deck disposal appends to the bottom (drawn last) and a
+    // discard pushes onto the face-up pile, so nothing was reshuffled and no
+    // pre-existing entry moved.
+    for (const side of ['player', 'adversary'] as const) {
+      const toDeck = disposed
+        .filter((disposal) => disposal.side === side && disposal.destination === 'deck')
+        .map((disposal) => disposal.cardId);
+      const toDiscard = disposed
+        .filter((disposal) => disposal.side === side && disposal.destination === 'discard')
+        .map((disposal) => disposal.cardId);
+      const deck = side === 'player' ? harness.current.drawDeck : harness.current.adversaryDeck;
+      const discard =
+        side === 'player' ? harness.current.playerDiscard : harness.current.adversaryDiscard;
+      expect(deck.slice(deck.length - toDeck.length)).toEqual(toDeck);
+      expect(discard.slice(discard.length - toDiscard.length)).toEqual(toDiscard);
+    }
+
+    // One `card-disposal` event per disposed card, in the rules' own per-step
+    // order (winner → deck first, loser → discard second).
+    const transcriptDisposals = harness.transcript
+      .getTranscript()
+      .events.filter((event) => event.type === 'card-disposal');
+    const expectedDisposals = resolution!.steps.flatMap((step, cascadeStep) =>
+      step.disposals.map((disposal) => ({
+        type: 'card-disposal',
+        turn: 0,
+        cascadeStep,
+        slotIndex: step.slotIndex,
+        cardId: disposal.cardId,
+        side: disposal.side,
+        disposition:
+          step.outcome === 'tie'
+            ? 'tie'
+            : disposal.cardId === (step.outcome === 'player' ? step.playerId : step.adversaryId)
+              ? 'winner'
+              : 'loser',
+        destination: disposal.destination,
+      })),
+    );
+    expect(transcriptDisposals).toEqual(expectedDisposals);
+
+    // The gate, beats and release behave identically to the shipped mechanic;
+    // the tied second step presents its indication and shift without a fight
+    // beat (no winner to animate).
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
+    expect(harness.animator.shiftTimelineCards).toHaveBeenCalledTimes(1);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('records no disposal events for the shipped mechanics — the winner stays on the board', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(nonSlotZeroState());
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // Under `progressiveFaceOff` the same branch wins the contest but the
+    // winner keeps its board slot: no disposal, no zone bookkeeping, and no
+    // `card-disposal` event.
+    expect(topOfStack(harness.current.board, 2, 'player')?.spiritId).toBe('richard-de-clare-strongbow');
+    expect(harness.current.board[2]?.adversary).toEqual([]);
+    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).not.toBe('richard-de-clare-strongbow');
+    expect(harness.current.adversaryDiscard).toEqual([]);
+    expect(eventTypes(harness.transcript.getTranscript().events)).not.toContain('card-disposal');
+  });
+
+  it('reuses the unchanged end condition and outcome rule for instantFaceOff', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const base = cascadeState();
+    // The same fixture as the progressive end-condition test: the player holds
+    // the last slot (precedence) and the adversary hand is at the cap with no
+    // legal placement, so the unchanged end condition fires.
+    const stuck: RisingState = {
+      ...base,
+      board: base.board.map((_slot, index) => {
+        if (index === 0) {
+          return { player: [], adversary: [{ adversaryId: 'thomas-de-clare', eraId: 'norman' }] };
+        }
+        if (index === BOARD_SLOT_COUNT - 1) {
+          return {
+            player: [{ spiritId: 'richard-de-burgh', eraId: 'gaelic', year: 1259 }],
+            adversary: [{ adversaryId: 'thomas-butler-7th-ormond', eraId: 'norman' }],
+          };
+        }
+        return { player: [], adversary: [] };
+      }),
+      hand: ['edward-bruce'],
+      adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
+      playerVp: 1,
+      adversaryVp: 4,
+    };
+    const harness = makeProgressiveHarness(stuck);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(1).legal).toBe(true);
+
+    // Same end condition (`evaluateProgressiveEndCondition`), same outcome
+    // rule (most VP wins), same game-over/transcript surface.
+    expect(harness.current.gameOver).toBe(true);
+    expect(harness.current.phase).toBe('game-over');
+    expect(harness.onGameEnd).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
+    expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
+    expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
   });
 });

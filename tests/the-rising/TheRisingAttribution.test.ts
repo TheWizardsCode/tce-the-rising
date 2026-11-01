@@ -11,16 +11,19 @@
  *     adversary id in the shipped roster — the tooltip's source/author/licence
  *     match `src/data/portraits.json` field for field, so the two cannot drift;
  *   - AC2: emblem cards show the explicit in-house CC0 attribution, never a
- *     blank or suppressed credit;
- *   - AC4: the full `sourceUrl` reaches the player (the DOM tooltip is not
- *     interactive, so it is rendered — and wrapped — as text rather than
- *     dropped);
+ *     blank or suppressed credit, and state that the artwork is original
+ *     in-house work;
+ *   - AC4: a sourced portrait's full `sourceUrl` reaches the player (the DOM
+ *     tooltip is not interactive, so it is rendered — and wrapped — as text
+ *     rather than dropped), while an emblem never presents a repository URL
+ *     as the artwork's source (producer review, 2026-10-27);
  *   - AC5: the longest real values (source 58, author 52, URL 115 characters)
  *     render without clipping or overflow at the tooltip's width budget.
  */
 import { describe, expect, it } from 'vitest';
 import {
   ATTRIBUTION_LABELS,
+  EMBLEM_ORIGIN_STATEMENT,
   portraitAttribution,
   type PortraitAttribution,
 } from '../../src/TheRisingAttribution';
@@ -100,18 +103,27 @@ describe('portraitAttribution — manifest-derived credit (AC1/AC3)', () => {
   it('derives source, author, licence and sourceUrl for every manifest entry', () => {
     expect(ENTRIES.length).toBe(132);
     for (const entry of ENTRIES) {
-      expect(attributionOf(entry), `${entry.side} ${entry.cardId}`).toEqual({
+      // The record is the manifest's own: only the rendered lines differ by
+      // kind (a sourced portrait cites its archive URL; an emblem states that
+      // its original artwork has no external source).
+      expect(attributionOf(entry), `${entry.side} ${entry.cardId}`).toMatchObject({
+        kind: entry.kind,
         source: entry.source,
         author: entry.author,
         licence: entry.licence,
         sourceUrl: entry.sourceUrl,
-        lines: [
-          `${ATTRIBUTION_LABELS.source} ${entry.source}`,
-          `${ATTRIBUTION_LABELS.author} ${entry.author}`,
-          `${ATTRIBUTION_LABELS.licence} ${entry.licence}`,
-          `${ATTRIBUTION_LABELS.sourceUrl} ${entry.sourceUrl}`,
-        ],
       });
+      const lines = [
+        `${ATTRIBUTION_LABELS.source} ${entry.source}`,
+        `${ATTRIBUTION_LABELS.author} ${entry.author}`,
+        `${ATTRIBUTION_LABELS.licence} ${entry.licence}`,
+      ];
+      if (entry.kind === 'portrait') {
+        lines.push(`${ATTRIBUTION_LABELS.sourceUrl} ${entry.sourceUrl}`);
+      } else {
+        lines.push(`${ATTRIBUTION_LABELS.origin} ${EMBLEM_ORIGIN_STATEMENT}`);
+      }
+      expect(attributionOf(entry).lines, `${entry.side} ${entry.cardId}`).toEqual(lines);
     }
   });
 
@@ -125,21 +137,25 @@ describe('portraitAttribution — manifest-derived credit (AC1/AC3)', () => {
     expect(ROSTER.spirits.length + ADVERSARIES.length).toBe(ENTRIES.length);
   });
 
-  it('keys the lookup by side as well as id (one figure sits in both decks)', () => {
-    const sharedIds = [
-      ...new Set(
-        ENTRIES.map((entry) => entry.cardId).filter(
-          (cardId) => ENTRIES.filter((entry) => entry.cardId === cardId).length > 1,
-        ),
-      ),
-    ];
-    expect(sharedIds.length).toBeGreaterThan(0);
-    for (const cardId of sharedIds) {
-      for (const side of ['spirit', 'adversary'] as PortraitSide[]) {
-        const entry = ENTRIES.find((candidate) => candidate.cardId === cardId && candidate.side === side);
-        // Both decks resolve to their OWN record, never to the other side's.
-        expect(portraitAttribution(cardId, side)!.sourceUrl).toBe(entry?.sourceUrl ?? undefined);
-      }
+  it('keys the lookup by side as well as id', () => {
+    // Every shipped card id is unique across the decks (the two Ormond figures
+    // carry distinct ids — RISE-0MVMX6BP8003JFMG), so each (id, side) pair
+    // resolves to its own record and the opposite side resolves nothing at all.
+    const keys = ENTRIES.map((entry) => `${entry.side}:${entry.cardId}`);
+    expect(new Set(keys).size).toBe(ENTRIES.length);
+
+    for (const entry of ENTRIES) {
+      const attribution = portraitAttribution(entry.cardId, entry.side);
+      expect(attribution, `${entry.side} ${entry.cardId}`).toBeDefined();
+      expect(attribution!.sourceUrl, `${entry.side} ${entry.cardId}`).toBe(entry.sourceUrl);
+      expect(attribution!.kind, `${entry.side} ${entry.cardId}`).toBe(entry.kind);
+
+      const otherSide: PortraitSide = entry.side === 'spirit' ? 'adversary' : 'spirit';
+      // A side the card does not belong to never borrows the other side's credit.
+      expect(
+        portraitAttribution(entry.cardId, otherSide),
+        `${entry.cardId} must not resolve on the ${otherSide} side`,
+      ).toBeUndefined();
     }
   });
 
@@ -177,22 +193,36 @@ describe('portraitAttribution — manifest-derived credit (AC1/AC3)', () => {
     expect(flatten(cardTooltip(entry)).indexOf(flatten(spirit.summary))).toBeLessThan(
       flatten(cardTooltip(entry)).indexOf(ATTRIBUTION_LABELS.source),
     );
-    for (const label of Object.values(ATTRIBUTION_LABELS)) {
+    for (const label of [
+      ATTRIBUTION_LABELS.source,
+      ATTRIBUTION_LABELS.author,
+      ATTRIBUTION_LABELS.licence,
+      attribution.kind === 'portrait' ? ATTRIBUTION_LABELS.sourceUrl : ATTRIBUTION_LABELS.origin,
+    ]) {
       expect(flatten(cardTooltip(entry))).toContain(label);
     }
-    expect(attribution.lines.length).toBe(Object.keys(ATTRIBUTION_LABELS).length);
+    expect(attribution.lines.length).toBe(4);
   });
 });
 
 describe('portraitAttribution — emblem cards (AC2)', () => {
-  it('shows the explicit in-house CC0 credit for all 91 emblem cards', () => {
+  it('shows the explicit in-house CC0 credit for every emblem card', () => {
     const emblems = ENTRIES.filter((entry) => entry.kind === 'emblem');
-    expect(emblems.length).toBe(91);
+    // The deck is emblems-as-the-exception after the RISE-0MVN327BK0037UST
+    // sourcing sweep (it began at 91 emblems and now holds 31), so pin the
+    // post-sweep count and keep the per-card credit assertions below.
+    expect(emblems.length).toBe(31);
     for (const entry of emblems) {
       const attribution = attributionOf(entry);
+      expect(attribution.kind, `${entry.cardId} kind`).toBe('emblem');
       expect(attribution.source, `${entry.cardId} source`).toBe('In-house (CC0 emblem)');
       expect(attribution.author, `${entry.cardId} author`).toBe('Tableau Card Engine');
       expect(attribution.licence, `${entry.cardId} licence`).toBe('CC0-1.0');
+      // The artwork's origin is stated as original in-house work — the credit
+      // is never blank, and no repository URL is passed off as a source.
+      expect(attribution.lines, `${entry.cardId} lines`).toContain(
+        `${ATTRIBUTION_LABELS.origin} ${EMBLEM_ORIGIN_STATEMENT}`,
+      );
     }
   });
 
@@ -201,15 +231,15 @@ describe('portraitAttribution — emblem cards (AC2)', () => {
     const lines = attributionOf(emblem).lines;
     expect(lines.length).toBe(4);
     for (const line of lines) {
-      // Every line carries its label and a non-empty manifest value.
-      expect(line).toMatch(/^(Source|Author|Licence|Portrait URL): \S/);
+      // Every line carries an attribution label and a non-empty value.
+      expect(line).toMatch(/^(Source|Author|Licence|Origin): \S/);
     }
   });
 });
 
-describe('portraitAttribution — sourceUrl reachability (AC4)', () => {
-  it('renders the full, untruncated sourceUrl as text for every card', () => {
-    for (const entry of ENTRIES) {
+describe('portraitAttribution — original source, not a repository (AC4)', () => {
+  it('renders the full, untruncated archive URL for every sourced portrait', () => {
+    for (const entry of ENTRIES.filter((candidate) => candidate.kind === 'portrait')) {
       const content = cardTooltip(entry);
       // The DOM overlay is not interactive (pointer-events: none), so the URL
       // is rendered as text — but never dropped, truncated or shortened.
@@ -219,11 +249,24 @@ describe('portraitAttribution — sourceUrl reachability (AC4)', () => {
     }
   });
 
+  it('never presents a repository URL as the source of an emblem card', () => {
+    for (const entry of ENTRIES.filter((candidate) => candidate.kind === 'emblem')) {
+      const content = flatten(cardTooltip(entry));
+      // Producer review (2026-10-27): the credit used to end with the project's
+      // GitHub URL, which is not the original source of original artwork.
+      expect(content, `${entry.side} ${entry.cardId}`).not.toContain(ATTRIBUTION_LABELS.sourceUrl);
+      expect(content.toLowerCase(), `${entry.side} ${entry.cardId}`).not.toContain('http');
+      expect(content, `${entry.side} ${entry.cardId} origin`).toContain(
+        `${ATTRIBUTION_LABELS.origin} ${EMBLEM_ORIGIN_STATEMENT}`,
+      );
+    }
+  });
+
   it('rejoins a wrapped URL into exactly the manifest value', () => {
     const longest = ENTRIES.reduce((longest, entry) =>
       entry.sourceUrl.length > longest.sourceUrl.length ? entry : longest,
     );
-    expect(longest.sourceUrl.length).toBe(115);
+    expect(longest.sourceUrl.length).toBe(177);
     const wrapped = wrapTooltipText(
       `${ATTRIBUTION_LABELS.sourceUrl} ${longest.sourceUrl}`,
     );
@@ -258,8 +301,8 @@ describe('portraitAttribution — longest real values (AC5)', () => {
     const longestUrl = ENTRIES.reduce((a, b) => (b.sourceUrl.length > a.sourceUrl.length ? b : a));
 
     expect(longestSource.source.length).toBe(58);
-    expect(longestAuthor.author.length).toBe(52);
-    expect(longestUrl.sourceUrl.length).toBe(115);
+    expect(longestAuthor.author.length).toBe(53);
+    expect(longestUrl.sourceUrl.length).toBe(177);
 
     for (const entry of [longestSource, longestAuthor, longestUrl]) {
       expectLinesFitBudget(cardTooltip(entry));

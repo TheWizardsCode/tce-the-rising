@@ -1,25 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES } from '../../src/TheRisingContent';
+import { evaluateConfirmedMatchOutcome } from '../../src/TheRisingRules';
 import {
-  resolveBoardFaceOffs,
-} from '../../src/TheRisingRules';
-import {
-  BOARD_SLOT_COUNT,
   HAND_CAP,
-  RISING_FINAL_YEAR,
   STARTING_HAND_SIZE,
   createInitialState,
-  isBoardFull,
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { evaluateConfirmedMatchOutcome, isConfirmedGameOver } from '../../src/TheRisingClock';
 import {
   adversaryDecision,
   adversaryDraw,
   adversaryChoosePlacement,
   evaluateAdversaryPlacement,
+  evaluateAdversaryPlay,
   playAdversaryRound,
+  orderAdversaryPlay,
   type AdversaryRoundResult,
 } from '../../src/TheRisingAdversary';
 
@@ -107,12 +103,13 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
   });
 
   it('places the strongest hand card into the lowest free slot', () => {
-    // henry-ii (3) beats strongbow (2); both are in hand, slot 0 is free.
+    // strongbow (2) beats henry-ii (1 since the balance pass,
+    // RISE-0MVPZ33MJ002CRJC); both are in hand, slot 0 is free.
     const state = adversarySession([], {
       adversaryHand: ['strongbow', 'henry-ii'],
     });
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 0 });
+    expect(choice).toEqual({ adversaryId: 'strongbow', slotIndex: 0 });
   });
 
   it('skips occupied slots and fills the lowest free one', () => {
@@ -120,8 +117,8 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
     const occupied = {
       ...base,
       board: base.board.map((slot, index) =>
-        index === 0 && slot.adversary === null
-          ? { ...slot, adversary: { adversaryId: 'robert-fitzstephen', eraId: 'era' } }
+        index === 0 && slot.adversary.length === 0
+          ? { ...slot, adversary: [{ adversaryId: 'robert-fitzstephen', eraId: 'era' }] }
           : slot,
       ),
     };
@@ -133,7 +130,7 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
     const runMatch = (seed: string) => {
       let state = createInitialState({ seed });
       const actions: string[] = [];
-      while (!isConfirmedGameOver(state.clock, state.drawDeck.length, state.adversaryDeck.length)) {
+      while (!state.gameOver && actions.length < 200) {
         const round: AdversaryRoundResult = playAdversaryRound(state);
         if (!round.result.legal) break;
         actions.push(
@@ -154,73 +151,18 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
   });
 });
 
-describe('The Rising — end-of-board face-offs and adversary win (F8 AC3)', () => {
-  it('fills the adversary side and resolves end-of-board face-offs in the adversary’s favour', () => {
-    const playerIds = ['p0', 'p1', 'p2', 'p3', 'p4'];
-    const adversaryIds = ['a0', 'a1', 'a2', 'a3', 'a4'];
-    let state = createInitialState({
-      seed: 'adversary-board',
-      drawDeck: [],
-      adversaryDeck: [],
-      startingHand: playerIds,
-      adversaryHand: adversaryIds,
-    });
-    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-      state = transition(state, {
-        type: 'place-spirit',
-        slotIndex: slot,
-        placement: { spiritId: playerIds[slot], eraId: 'era', year: 1100 + slot },
-      }).state;
-      state = transition(state, {
-        type: 'adversary-play',
-        slotIndex: slot,
-        placement: { adversaryId: adversaryIds[slot], eraId: 'era' },
-      }).state;
-    }
-    expect(state.phase).toBe('board-resolution');
-    expect(isBoardFull(state.board)).toBe(true);
-
-    // Every adversary card (strength 3) beats the player card (strength 1):
-    // the pure end-of-board resolution awards the adversary every slot and
-    // scores the loser's strength, making an adversary match victory reachable.
-    const resolution = resolveBoardFaceOffs({
-      cards: state.board.flatMap((slot, index) => {
-        if (slot.player === null || slot.adversary === null) {
-          return [];
-        }
-        return [{
-          cardId: slot.player.spiritId,
-          side: 'player' as const,
-          slotIndex: index,
-          strength: 1,
-          deathYear: 1100 + index,
-        }, {
-          cardId: slot.adversary.adversaryId,
-          side: 'adversary' as const,
-          slotIndex: index,
-          strength: 3,
-          deathYear: 1200 + index,
-        }];
-      }),
-    });
-    expect(resolution.faceOffs).toHaveLength(BOARD_SLOT_COUNT);
-    expect(resolution.faceOffs.every((battle) => battle.winner === 'adversary')).toBe(true);
-    // Each won slot scores the loser's strength (1), so the adversary accrues 5.
-    expect(resolution.adversaryVpGained).toBe(BOARD_SLOT_COUNT);
-    expect(evaluateConfirmedMatchOutcome(0, resolution.adversaryVpGained).winner).toBe('adversary');
-  });
-
+describe('The Rising — face-off resolution and adversary win (F8 AC3)', () => {
   it('makes an adversary match victory reachable (most VP wins, tie = player)', () => {
-    // Adversary leads 7–2 when the clock expires: the adversary wins.
+    // Adversary leads 7–2 at the final tally: the adversary wins.
     const outcome = evaluateConfirmedMatchOutcome(2, 7);
     expect(outcome.winner).toBe('adversary');
     expect(outcome.tie).toBe(false);
 
-    // A tie is a player win.
+    // A **level VP standing** is still a player win. This is the match-level
+    // outcome rule (decision D2), deliberately distinct from a drawn **duel**:
+    // the face-off tie rule (decision D4, RISE-0MVRMIF0T008A72W) destroys both
+    // cards and scores nothing, while the end-of-match VP race is unchanged.
     expect(evaluateConfirmedMatchOutcome(3, 3).winner).toBe('player');
-
-    // The clock expiring at 1916 is a game-over condition.
-    expect(isConfirmedGameOver(RISING_FINAL_YEAR, 5, 5)).toBe(true);
   });
 
   it('never awards own-play VP (the ADVERSARY_TURN_VP_PER_STRENGTH rule is retired)', () => {
@@ -248,7 +190,6 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     expect(round.draw?.drawn).toBe('c-card');
     expect(round.state.adversaryHand).toEqual(['a-card', 'c-card']);
     expect(round.play.adversaryId).toBeNull();
-    expect(round.close).toBeNull();
   });
 
   it('places the strongest hand card when the hand can fill the board', () => {
@@ -258,13 +199,14 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     });
     const round = playAdversaryRound(state);
     expect(round.decision).toBe('place');
-    expect(round.play.adversaryId).toBe('henry-ii');
+    // strongbow (2) is the strongest of the known hand cards: henry-ii fell to
+    // strength 1 in the balance pass (RISE-0MVPZ33MJ002CRJC).
+    expect(round.play.adversaryId).toBe('strongbow');
     expect(round.play.slotIndex).toBe(0);
-    // The placement never scores on its own; the clock stays put until the
-    // board resolves (confirmed loop: no on-play face-off, no band advance).
+    // The placement never scores on its own; scores are settled by the
+    // immediate face-off the placement forms (confirmed loop: no on-play
+    // face-off for an uncontested play, no band advance).
     expect(round.play.faceOff).toBeNull();
-    expect(round.close).toBeNull();
-    expect(round.state.clock).toBe(state.clock);
   });
 
   it('rejects a round when the adversary has no cards left at all', () => {
@@ -293,7 +235,7 @@ describe('The Rising — adversary coexistence policy', () => {
       ...base,
       board: base.board.map((slot, index) =>
         index === slotIndex
-          ? { ...slot, player: { spiritId, eraId: 'era', year: 1200 } }
+          ? { ...slot, player: [{ spiritId, eraId: 'era', year: 1200 }] }
           : slot,
       ),
     };
@@ -309,9 +251,11 @@ describe('The Rising — adversary coexistence policy', () => {
   });
 
   it('reports a coexisting contested slot as winnable when the total is greater', () => {
-    // Henry II (3) against Aoife Mac Murrough (1); their adult windows overlap.
-    const state = contestedSession(['henry-ii'], 'aoife-mac-murrough', 0);
-    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    // King John (3) against Aoife Mac Murrough (1); their adult windows
+    // overlap. (Henry II used to play this role until the balance pass,
+    // RISE-0MVPZ33MJ002CRJC, cut him to strength 1 — a 1–1 tie is a player win.)
+    const state = contestedSession(['king-john'], 'aoife-mac-murrough', 0);
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'king-john');
     expect(evaluation?.coexisting).toBe(true);
     expect(evaluation?.winning).toBe(true);
   });
@@ -335,14 +279,17 @@ describe('The Rising — adversary coexistence policy', () => {
   });
 
   it('does not let a stronger placement win a slot the two figures could never have shared', () => {
-    // Henry II (strength 3) would out-total Asenath Nicholson (strength 1), but
-    // their adult windows (1151–1189 and 1810–1855) never overlap, so the slot
-    // is not contestable: the strength advantage is irrelevant and the gate —
-    // not the totals — decides it. The non-coexisting occupant sits at slot 4
-    // (right of the free slots) so the adversary still has an ordered-legal
-    // placement on the shared timeline (RISE-0MVNZXRMZ001EZTC).
-    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 4);
-    const evaluation = evaluateAdversaryPlacement(state, 4, 'henry-ii')!;
+    // King John (strength 3) would out-total Maud Gonne (strength 2), but their
+    // adult windows (1166–1216 and 1866–1953) never overlap, so the slot is not
+    // contestable: the strength advantage is irrelevant and the gate — not the
+    // totals — decides it. (The pair used to be Henry II vs Asenath Nicholson;
+    // the balance pass, RISE-0MVPZ33MJ002CRJC, moved both their strengths, so
+    // the spec names a pair that still has the strength gap it needs.) The
+    // non-coexisting occupant sits at slot 4 (right of the free slots) so the
+    // adversary still has an ordered-legal placement on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC).
+    const state = contestedSession(['king-john'], 'maud-gonne', 4);
+    const evaluation = evaluateAdversaryPlacement(state, 4, 'king-john')!;
     expect(evaluation.adversaryTotal).toBeGreaterThan(evaluation.playerTotal!);
     expect(evaluation).toMatchObject({ coexisting: false, winning: false, losing: false });
 
@@ -361,20 +308,179 @@ describe('The Rising — the adversary policy is renderer-free (AC5)', () => {
     expect(typeof document).toBe('undefined');
     expect(typeof window).toBe('undefined');
 
-    const base = adversarySession([], { adversaryHand: ['henry-ii'] });
+    const base = adversarySession([], { adversaryHand: ['king-john'] });
     const state: RisingState = {
       ...base,
       board: base.board.map((slot, index) =>
         index === 0
-          ? { ...slot, player: { spiritId: 'aoife-mac-murrough', eraId: 'era', year: 1145 } }
+          ? { ...slot, player: [{ spiritId: 'aoife-mac-murrough', eraId: 'era', year: 1145 }] }
           : slot,
       ),
     };
 
-    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.winning).toBe(true);
+    // King John (3) beats Aoife (1) and coexists with her; henry-ii no longer
+    // supplies a win at strength 1 (balance pass, RISE-0MVPZ33MJ002CRJC).
+    expect(evaluateAdversaryPlacement(state, 0, 'king-john')?.winning).toBe(true);
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'king-john',
       slotIndex: 0,
     });
+  });
+});
+
+// ── Batch plays and no-op suppression (card-stacking epic) ──
+//
+// The policy may lay several hand cards together into one slot as the turn's
+// single action (RISE-0MVOHRK1Z008MEN2, parent AC4). It stacks only when
+// stacking changes the outcome: a batch that adds cards to an already-winning,
+// already-uncontested or already-losing slot never outranks the smaller play.
+
+describe('The Rising — the adversary plays batches only when they change the outcome', () => {
+  /** A board with an optional player and adversary card at slot 0. */
+  function slotZeroBoard(player?: string, adversary?: readonly string[]): RisingState {
+    const base = adversarySession([], {});
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? {
+              player: player
+                ? [{ spiritId: player, eraId: 'era', year: 1100 }]
+                : [],
+              adversary: (adversary ?? []).map((adversaryId) => ({
+                adversaryId,
+                eraId: 'era',
+              })),
+            }
+          : slot,
+      ),
+    };
+  }
+
+  it('applies a multi-card play as one action, and the retuned policy never opts into a contest stack', () => {
+    // Ruaidrí (strength 3) holds slot 0. Strongbow (2) and William Marshal (2)
+    // each lose 2–3, but together they are a contemporary stack that wins 4–3.
+    // The rules still accept that play as one action; the **policy** no longer
+    // chooses it (RISE-0MVUWCAMF006KGWH): stacking into a face-off took the
+    // committed 250-seed sweep to a 0.308 win rate, so the AI now brings one
+    // champion per duel and keeps a multi-card play for its own position.
+    // A strength-3 spirit holds the slot (Ruaidrí used to; the balance pass,
+    // RISE-0MVPZ33MJ002CRJC, cut him to 1, which would flip every relation
+    // below).
+    const base = slotZeroBoard('richard-de-clare-strongbow');
+    const state: RisingState = {
+      ...adversarySession([], { adversaryHand: ['strongbow', 'william-marshal'] }),
+      board: base.board,
+    };
+
+    expect(evaluateAdversaryPlay(state, 0, ['strongbow'])?.winning).toBe(false);
+    expect(evaluateAdversaryPlay(state, 0, ['william-marshal'])?.winning).toBe(false);
+    expect(evaluateAdversaryPlay(state, 0, ['strongbow', 'william-marshal'])).toMatchObject({
+      adversaryTotal: 4,
+      playerTotal: 3,
+      winning: true,
+      losing: false,
+    });
+
+    // The policy refuses the winning stack: a one-card play (no `adversaryIds`)
+    // somewhere else — the empty, ordered-legal slot.
+    expect(adversaryDecision(state)).toBe('place');
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(0);
+
+    // The rules still apply a multi-card play atomically as the turn's single
+    // action: the whole batch leaves the hand and the stack is the ordered play.
+    const played = transition(state, {
+      type: 'adversary-play',
+      placements: ['strongbow', 'william-marshal'].map((adversaryId) => ({
+        slotIndex: 0,
+        placement: { adversaryId, eraId: 'era' },
+      })),
+    });
+    expect(played.result.legal).toBe(true);
+    expect(played.state.adversaryHand).toEqual([]);
+    expect(played.state.turn).toBe(state.turn + 1);
+    expect(
+      played.state.board[0]?.adversary.map((member) => member.adversaryId),
+    ).toEqual(orderAdversaryPlay(['strongbow', 'william-marshal']));
+  });
+
+  it('does not stack when one card already wins the slot (the batch is a no-op)', () => {
+    // Aoife (strength 1) is beaten by either card alone, so the two-card stack
+    // could not change the outcome — the policy plays the single best card
+    // (William Marshal, whose later death year denies an earlier-dated card).
+    const base = slotZeroBoard('aoife-mac-murrough');
+    const state: RisingState = {
+      ...adversarySession([], { adversaryHand: ['strongbow', 'william-marshal'] }),
+      board: base.board,
+    };
+
+    expect(evaluateAdversaryPlay(state, 0, ['strongbow'])?.winning).toBe(true);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'william-marshal',
+      slotIndex: 0,
+    });
+    const round = playAdversaryRound(state);
+    expect(round.play.adversaryIds).toBeUndefined();
+    expect(round.state.board[0]?.adversary.map((member) => member.adversaryId)).toEqual([
+      'william-marshal',
+    ]);
+  });
+
+  it('extends its own losing stack with one card when that flips the slot to a win', () => {
+    // The adversary already holds Strongbow (2) in slot 0 against Ruaidrí (3):
+    // the stack loses. Adding William Marshal (2) makes it 4–3 — the single
+    // card changes the outcome, so it is stacked onto the own stack.
+    const base = slotZeroBoard('ruaidri-ua-conchobair', ['strongbow']);
+    const state: RisingState = {
+      ...adversarySession([], { adversaryHand: ['william-marshal'] }),
+      board: base.board,
+    };
+
+    expect(evaluateAdversaryPlacement(state, 0, 'william-marshal')?.losing).toBe(false);
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'william-marshal',
+      slotIndex: 0,
+    });
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(
+      round.state.board[0]?.adversary.map((member) => member.adversaryId),
+    ).toEqual(['strongbow', 'william-marshal']);
+  });
+
+  it('does not extend an already-winning own stack — it advances the board instead', () => {
+    // Strongbow + William Marshal already win slot 4 (4 vs Ruaidrí's 3). Henry
+    // II could join them (the stack would still win), so the extension changes
+    // no outcome: the policy claims an **empty** ordered-legal slot (left of the
+    // stack's d. 1219 representative and of Ruaidrí's d. 1198) instead of
+    // stacking for nothing.
+    const base = adversarySession([], {});
+    const state: RisingState = {
+      ...adversarySession([], { adversaryHand: ['henry-ii'] }),
+      board: base.board.map((slot, index) =>
+        index === 4
+          ? {
+              player: [{ spiritId: 'ruaidri-ua-conchobair', eraId: 'era', year: 1100 }],
+              adversary: [
+                { adversaryId: 'strongbow', eraId: 'era' },
+                { adversaryId: 'william-marshal', eraId: 'era' },
+              ],
+            }
+          : slot,
+      ),
+    };
+
+    expect(evaluateAdversaryPlay(state, 4, ['henry-ii'])?.winning).toBe(true);
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    expect(choice?.slotIndex).not.toBe(4);
+    expect(choice?.adversaryIds).toBeUndefined();
+    // The winning own stack keeps its shape: the card went elsewhere.
+    const round = playAdversaryRound(state);
+    expect(
+      round.state.board[4]?.adversary.map((member) => member.adversaryId),
+    ).toEqual(['strongbow', 'william-marshal']);
   });
 });

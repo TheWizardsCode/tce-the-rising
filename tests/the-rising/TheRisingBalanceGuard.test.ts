@@ -1,0 +1,285 @@
+/**
+ * 1916: The Rising — shipped-data balance guard (RISE-0MVPZ33MJ002CRJC).
+ *
+ * The balance pass only holds if it survives future roster and strength edits.
+ * Every other balance test works on synthetic fixtures; this one asserts the
+ * **committed** data — `src/data/spirit-strengths.json` and
+ * `src/data/adversaries.json`, read from disk rather than through the typed
+ * import, with the authored `src/data/genders.json` — against the ranked
+ * invariants, so an edit that breaks balance fails CI instead of shipping.
+ *
+ * The data is laid out for the checker through the same production helpers the
+ * CLI uses (`buildBalanceInput`), so the guard cannot drift from the tool: if
+ * `npm run balance:strength` says the decks are balanced, this guard passes,
+ * and vice versa.
+ *
+ * The second group is the guard's teeth: each case perturbs a copy of the
+ * committed strengths in one specific way and asserts the checker rejects it
+ * for that specific invariant. Without these, a guard that accidentally passed
+ * everything would look identical to one that works.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_TARGET_TOTAL,
+  checkBalance,
+  solveBalance,
+  type BalanceInput,
+  type BalanceInvariantId,
+  type BalanceReport,
+  type BalanceSide,
+  type BalanceStrength,
+} from '../../src/TheRisingBalance';
+import {
+  buildBalanceInput,
+  type BalanceDeckCard,
+} from '../../src/TheRisingBalanceToolkit';
+import { ADVERSARIES, ERAS, SPIRITS } from '../../src/TheRisingContent';
+import { GENDERS } from '../../src/TheRisingGenders';
+
+/** Read and parse one committed `src/data/` file. */
+function readCommittedJson<T>(fileName: string): T {
+  const path = fileURLToPath(new URL(`../../src/data/${fileName}`, import.meta.url));
+  return JSON.parse(readFileSync(path, 'utf8')) as T;
+}
+
+/** The committed spirit-strength table, keyed by spirit id. */
+const COMMITTED_SPIRIT_STRENGTHS = readCommittedJson<Record<string, number>>(
+  'spirit-strengths.json',
+);
+
+/** One committed adversary record, reduced to the balance-relevant fields. */
+interface CommittedAdversary {
+  readonly id: string;
+  readonly name: string;
+  readonly eraId: string;
+  readonly strength: number;
+}
+
+/** The committed adversary deck, in authored order. */
+const COMMITTED_ADVERSARIES = readCommittedJson<CommittedAdversary[]>('adversaries.json');
+
+/**
+ * The shipped cards in era order — each chapter's spirits in roster order, then
+ * that chapter's adversaries in deck order — carrying the **committed**
+ * strengths and the authored genders.
+ *
+ * A spirit or adversary the committed files do not cover fails loudly with its
+ * id rather than quietly dropping out of the balance, because a card missing
+ * from the guard is a card that can break balance unnoticed.
+ */
+function committedCards(): BalanceDeckCard[] {
+  const spiritById = new Map(SPIRITS.map((spirit) => [spirit.id, spirit]));
+  const adversaryById = new Map(
+    COMMITTED_ADVERSARIES.map((adversary) => [adversary.id, adversary]),
+  );
+  const cards: BalanceDeckCard[] = [];
+
+  for (const era of ERAS) {
+    for (const spiritId of era.spiritIds) {
+      const spirit = spiritById.get(spiritId);
+      if (spirit === undefined) {
+        throw new Error(`Era "${era.id}" names unknown spirit "${spiritId}".`);
+      }
+      const strength = COMMITTED_SPIRIT_STRENGTHS[spiritId];
+      if (strength === undefined) {
+        throw new Error(`No committed strength for spirit "${spiritId}".`);
+      }
+      cards.push({
+        id: spiritId,
+        name: spirit.name,
+        side: 'spirit',
+        eraId: era.id,
+        eraTitle: era.title,
+        gender: genderOf(spiritId),
+        strength: strength as BalanceStrength,
+      });
+    }
+
+    for (const adversary of COMMITTED_ADVERSARIES) {
+      if (adversary.eraId !== era.id) {
+        continue;
+      }
+      if (!adversaryById.has(adversary.id)) {
+        throw new Error(`No committed adversary record for "${adversary.id}".`);
+      }
+      cards.push({
+        id: adversary.id,
+        name: adversary.name,
+        side: 'adversary',
+        eraId: era.id,
+        eraTitle: era.title,
+        gender: genderOf(adversary.id),
+        strength: adversary.strength as BalanceStrength,
+      });
+    }
+  }
+
+  return cards;
+}
+
+/** The authored gender for a card, failing loudly when it is missing. */
+function genderOf(cardId: string): 'female' | 'male' {
+  const gender = GENDERS[cardId];
+  if (gender !== 'female' && gender !== 'male') {
+    throw new Error(`No committed gender for card "${cardId}".`);
+  }
+  return gender;
+}
+
+/** The committed data as the solver and checker see it. */
+function committedInput(): BalanceInput {
+  return buildBalanceInput(committedCards());
+}
+
+/** One named check from a report, failing loudly when it is absent. */
+function checkById(report: BalanceReport, id: BalanceInvariantId) {
+  const check = report.checks.find((entry) => entry.id === id);
+  if (check === undefined) {
+    throw new Error(`The balance report has no "${id}" check.`);
+  }
+  return check;
+}
+
+/** The committed deck totals, counted per side over every card. */
+function committedTotals(): Record<BalanceSide, number> {
+  const totals: Record<BalanceSide, number> = { spirit: 0, adversary: 0 };
+  for (const card of committedCards()) {
+    totals[card.side] += card.strength;
+  }
+  return totals;
+}
+
+/** A copy of the committed input with the given strengths overridden. */
+function perturbed(overrides: Readonly<Record<string, BalanceStrength>>): BalanceInput {
+  const input = committedInput();
+  return { ...input, strengths: { ...input.strengths, ...overrides } };
+}
+
+describe('TheRisingBalanceGuard — the committed decks satisfy every invariant', () => {
+  it('ships both decks at the 136-point target', () => {
+    expect(committedTotals()).toEqual({
+      spirit: DEFAULT_TARGET_TOTAL,
+      adversary: DEFAULT_TARGET_TOTAL,
+    });
+    const check = checkById(checkBalance(committedInput()), 'deck-totals');
+    expect(check.passed, check.reason).toBe(true);
+  });
+
+  it('makes every era chapter bell-shaped on both sides', () => {
+    const input = committedInput();
+    // 7 chapters x 2 sides: the guard must be judging the whole shipped deck,
+    // not a subset that happens to pass.
+    expect(input.eras).toHaveLength(7);
+    for (const era of input.eras) {
+      expect(era.spiritIds.length, `spirits in era "${era.id}"`).toBeGreaterThan(0);
+      expect(era.adversaryIds.length, `adversaries in era "${era.id}"`).toBeGreaterThan(0);
+    }
+    const check = checkById(checkBalance(input), 'bell-curve');
+    expect(check.passed, check.reason).toBe(true);
+    expect(check.detail.eras, 'era sides reported as bell-curve offenders').toBe('');
+  });
+
+  it("keeps the women's mean above the men's by more than 0 and at most 0.5", () => {
+    const check = checkById(checkBalance(committedInput()), 'gender-tilt');
+    expect(check.passed, check.reason).toBe(true);
+    const delta = Number(check.detail.delta);
+    expect(delta, 'women must average strictly above men').toBeGreaterThan(0);
+    expect(delta, 'women must average at most 0.5 above men').toBeLessThanOrEqual(0.5);
+  });
+
+  it('holds only integer strengths in the 1..3 range for all 132 cards', () => {
+    const cards = committedCards();
+    expect(cards).toHaveLength(132);
+    const spiritCards = cards.filter((card) => card.side === 'spirit');
+    const adversaryCards = cards.filter((card) => card.side === 'adversary');
+    expect(spiritCards).toHaveLength(66);
+    expect(adversaryCards).toHaveLength(66);
+    for (const card of cards) {
+      expect(Number.isInteger(card.strength), `strength for "${card.id}"`).toBe(true);
+      expect([1, 2, 3], `strength for "${card.id}"`).toContain(card.strength);
+    }
+  });
+
+  it('covers exactly the shipped roster in both committed files', () => {
+    expect(Object.keys(COMMITTED_SPIRIT_STRENGTHS).sort()).toEqual(
+      SPIRITS.map((spirit) => spirit.id).sort(),
+    );
+    expect(COMMITTED_ADVERSARIES.map((adversary) => adversary.id).sort()).toEqual(
+      ADVERSARIES.map((adversary) => adversary.id).sort(),
+    );
+    // Every committed adversary belongs to an authored era chapter.
+    const eraIds = new Set(ERAS.map((era) => era.id));
+    for (const adversary of COMMITTED_ADVERSARIES) {
+      expect(eraIds.has(adversary.eraId), `era of "${adversary.id}"`).toBe(true);
+    }
+  });
+
+  it("is the solver's own fixed point, so a --write run changes nothing", () => {
+    const result = solveBalance(committedInput());
+    if (!result.feasible) {
+      throw new Error(
+        `The committed data must stay solvable, got rank "${result.rank}": ${result.reason}`,
+      );
+    }
+    expect(result.changes).toEqual({ changedCards: 0, totalDeviation: 0 });
+  });
+});
+
+describe('TheRisingBalanceGuard — a balance-breaking edit is rejected (the guard has teeth)', () => {
+  it('rejects an edit that breaks a deck total', () => {
+    // A spirit card below the maximum, so raising it always lifts the spirit
+    // deck above the target.
+    const victim = SPIRITS.find((spirit) => spirit.strength < 3);
+    if (victim === undefined) {
+      throw new Error('The committed spirit deck has no card below strength 3 to perturb.');
+    }
+
+    const report = checkBalance(
+      perturbed({ [victim.id]: (victim.strength + 1) as BalanceStrength }),
+    );
+
+    expect(report.ok).toBe(false);
+    expect(checkById(report, 'deck-totals').passed).toBe(false);
+    expect(report.totals.spirit).toBeGreaterThan(DEFAULT_TARGET_TOTAL);
+  });
+
+  it('rejects an edit that flattens an era chapter out of its bell shape', () => {
+    const spiritEra = ERAS.find((era) => era.spiritIds.length > 0);
+    if (spiritEra === undefined) {
+      throw new Error('The committed data has no non-empty spirit era chapter to perturb.');
+    }
+    // Flatten the pack to all strength 1 so the mid strength stops being the mode.
+    const flattened: Record<string, BalanceStrength> = {};
+    for (const spiritId of spiritEra.spiritIds) {
+      flattened[spiritId] = 1;
+    }
+
+    const report = checkBalance(perturbed(flattened));
+
+    expect(report.ok).toBe(false);
+    const check = checkById(report, 'bell-curve');
+    expect(check.passed).toBe(false);
+    expect(check.reason).toContain(`${spiritEra.id}:spirit`);
+  });
+
+  it('rejects an edit that erases the gender tilt', () => {
+    const femaleIds = [...new Set(committedCards().map((card) => card.id))].filter(
+      (id) => genderOf(id) === 'female',
+    );
+    expect(femaleIds.length).toBeGreaterThan(0);
+    // Dropping every woman to strength 1 puts the women's mean below the men's.
+    const flattened: Record<string, BalanceStrength> = {};
+    for (const id of femaleIds) {
+      flattened[id] = 1;
+    }
+
+    const report = checkBalance(perturbed(flattened));
+
+    expect(report.ok).toBe(false);
+    const check = checkById(report, 'gender-tilt');
+    expect(check.passed).toBe(false);
+    expect(Number(check.detail.delta)).toBeLessThanOrEqual(0);
+  });
+});

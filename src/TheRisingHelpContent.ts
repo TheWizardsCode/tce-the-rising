@@ -4,13 +4,15 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. The copy states
- * the **ordered-placement** rule on the **shared timeline** (non-decreasing
- * death years across the whole board — player *and* adversary cards, so either
- * side's cards constrain a placement — with gaps and equal years allowed and
- * illegal slots not highlighted) and the **discard**
- * escape hatch (consumes the turn, face-up discard pile, draw again next turn,
- * legal during the grace turn where it ends the round)
- * (RISE-0MVLJE04R001BR4G).
+ * the **contested-vs-empty placement split** (RISE-0MVPAAGM3008OJAB): an
+ * **empty** slot is opened in shared-timeline order (non-decreasing death years
+ * across the whole board — player *and* adversary cards, so either side's cards
+ * constrain an opening placement — with gaps and equal years allowed and
+ * illegal slots not highlighted), while a slot the **other side already holds**
+ * is a **face-off** gated by the contemporary rule alone, so a legal contest
+ * may leave the combined row out of date order. It also states the
+ * **discard** escape hatch (consumes the turn, face-up discard pile, draw again
+ * next turn) (RISE-0MVLJE04R001BR4G).
  *
  * The copy also states the **contemporary-only contest** rule
  * (RISE-0MVLFQGU7002K8KY, RISE-0MVLKAMKJ0014Y8R): a slot may only be
@@ -19,20 +21,58 @@
  * have overlapped, and the adversary only contests a slot it can win against a
  * contemporary (it never plays into a slot whose occupant it could never have
  * met, even when it would win). The copy deliberately describes no rule the
- * code does not enforce, so every claim stays in lockstep with the placement
- * gates in {@link ./TheRisingRules} and the state machine's `adversary-play`
- * transition.
+ * code does not enforce, so every claim stays in lockstep with the single
+ * placement gate ({@link ./TheRisingOrdering.evaluatePlacementGate}) that the
+ * rules layer and the state machine's `adversary-play` transition share.
  *
- * Dynamic values (the clock years, the face-off
- * victory-point constant, the board slot count, the hand cap and the active
- * progression mechanic) are interpolated from the live rules constants so
- * the help never drifts from the implementation — the retired Memory/Insight
- * values are gone with the confirmed core loop (RISE-0MV75X0CS0059QL1).
+ * It also states the **supporting-actors** bonus
+ * (RISE-0MVLHZW7B003XEHV, RISE-0MVPWP3VZ008FZ2E): a face-off's champion calls
+ * on its immediately adjacent same-side neighbours whose adult windows overlap
+ * its own, the bonus is
+ * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(sum of the helpers' base strengths / 2))`
+ * — capped at **+2 per side per slot**
+ * (RISE-0MVRN69VD006HXYF, matching
+ * {@link ./TheRisingRules.evaluateSupportBonus}) — it stacks with the
+ * +1 chronological bonus, never scores VP and never removes a helper — with
+ * the worked example the producer confirmed for player-facing copy.
+ *
+ * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
+ * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking
+ * rule: same-side cards share a slot when every pair's adult lifetime overlaps
+ * (the same window the contemporary rule uses), **one action lays several
+ * cards** into a **single** slot atomically, a stack fights as one body with
+ * its members' strengths summed and one +1 bonus and one support read per
+ * stack, the winner scores the losing stack's summed base strength, the
+ * **whole losing stack** leaves the board and a stack is one slot occupant.
+ * It also records the member-ordering rule (strength descending, later-dying
+ * on top, then card id) and the representative-year consequence: because a
+ * stack is never removed member by member, an early-dying card riding a
+ * later-dying stack-mate survives past its own death year. The copy matches
+ * {@link ./TheRisingRules.orderSpiritPlay} and the summed arithmetic the
+ * resolver ships, so it never describes a rule the code does not enforce.
+ *
+ * Dynamic values (the face-off victory-point constant, the board slot count,
+ * the hand cap and the active progression mechanic) are interpolated from the
+ * live rules constants so the help never drifts from the implementation — the
+ * retired Memory/Insight values and the retired death-date clock copy are gone
+ * with the confirmed core loop (RISE-0MV75X0CS0059QL1).
  *
  * The **Progression Mechanics** section documents both build-time mechanics
- * (`latestDeath` and `progressiveFaceOff`) and names the mechanic the current
- * build resolves (RISE-0MVM8CU5F00909WK), so the copy states only behaviour the
- * build can actually play.
+ * (`progressiveFaceOff` and `instantFaceOff`) and names the mechanic the
+ * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the
+ * copy states only behaviour the build can actually play.
+ *
+ * The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is
+ * documented with its **disposal** and **zone** invariants: a contested slot resolves with
+ * the same arithmetic as `progressiveFaceOff`, but every resolved card then
+ * leaves the board — the loser to its owner's face-up discard pile, the winner
+ * appended to the bottom of its owner's draw deck so it can be drawn and
+ * replayed later, leaving a resolved slot outside slot 0 empty. The copy names
+ * the reuse of the `progressiveFaceOff` end condition (one side on the last
+ * slot, the opponent at the hand cap with no legal placement) and the
+ * adversary's strategic-sacrifice objective, so the player-facing rules never
+ * claim more than {@link ./TheRisingRules} and {@link ./TheRisingAdversary}
+ * enforce.
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and
@@ -44,12 +84,7 @@
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
 import { ADULT_AGE_MAX, ADULT_AGE_MIN } from './TheRisingContent';
-import {
-  BOARD_SLOT_COUNT,
-  HAND_CAP,
-  RISING_FINAL_YEAR,
-  RISING_START_YEAR,
-} from './TheRisingState';
+import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import {
   getProgressionMechanic,
@@ -60,16 +95,12 @@ import {
  * The dynamic values interpolated into the help copy.
  *
  * The Memory/Insight economy is retired by the confirmed core loop (AC2), so
- * the live values are the clock years, the face-off VP constant, the adult-age
- * bounds of the contemporary-only contest rule (RISE-0MVLFQGU7002K8KY), the
- * board slot count and hand cap the progression copy quotes, and the resolved
- * progression mechanic (RISE-0MVM8CU5F00909WK).
+ * the live values are the face-off VP constant, the adult-age bounds of the
+ * contemporary-only contest rule (RISE-0MVLFQGU7002K8KY), the board slot count
+ * and hand cap the progression copy quotes, and the resolved progression
+ * mechanic (RISE-0MVM8CU5F00909WK).
  */
 export interface RisingHelpValues {
-  /** The starting clock year. */
-  readonly startYear: number;
-  /** The final clock year (1916). */
-  readonly finalYear: number;
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
   /** Youngest age at which a figure can contest a slot ({@link ADULT_AGE_MIN}). */
@@ -102,8 +133,6 @@ interface RawHelpContent {
 /** The default interpolation values. */
 export function defaultRisingHelpValues(): RisingHelpValues {
   return {
-    startYear: RISING_START_YEAR,
-    finalYear: RISING_FINAL_YEAR,
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
     adultAgeMin: ADULT_AGE_MIN,
     adultAgeMax: ADULT_AGE_MAX,

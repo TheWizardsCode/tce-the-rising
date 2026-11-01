@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+> The release sections below are generated from completed work items by the
+> ship pipeline. This section records a rule change and its balance note ahead of
+> the next release so the player-facing record is complete on `dev`; the release
+> tooling folds the work item into the next `## v…` section.
+
+### Features
+- A drawn face-off is now a mutual destruction: **both cards leave the board**,
+  neither side scores and no winning death year reaches the clock, so an evenly
+  matched duel reads as a hard-fought stalemate instead of a free win. A level
+  victory-point standing at the end of the match is still a player win (the
+  separate match-level rule, decision D2). (RISE-0MVPAGZP0003EKZU)
+- The adversary now values a drawn slot 0 as neutral rather than as a denial,
+  matching the resolver; the slot-0 contest weight `W = 3` was re-derived from a
+  fresh 1,000-seed sweep rather than inherited. (RISE-0MVRMIF0T008A72W)
+
+### Balance note
+- **Expected effect:** mutual destruction **thins the board faster** (a tie now
+  costs two cards, not one) and **removes the player-favoured stalemate** that
+  used to hand the player the slot, its card and any slot-0 both-card VP. On the
+  committed 1,000-seed sweep **16.1%** of resolved face-offs tie (1350 of 8363,
+  127 of them at slot 0), with a 37.3% player win rate (a level match-level
+  standing counting as a win — D2) and 5.73 / 9.13 average victory points.
+  Decision and expected effect:
+  [`docs/balance/tie-neutral-disposal-decision.md`](docs/balance/tie-neutral-disposal-decision.md).
+  Evidence:
+  [`docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md`](docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md).
+  (RISE-0MVRMIGXS0073HDX)
+
 ## v0.1.22 (2026-10-26)
 > **Release focus:** This release focuses on making the card game clearer and more historically consistent, with larger, more readable cards, colour-coded decks, and a shared timeline that enforces chronological placement and limits face-offs to figures who could have been alive at the same time. It also adds 44 new spirit cards and rival adversaries spanning 1169–1916, and reworks battles and end-of-round results into step-by-step duels so every face-off and VP gain is easy to follow.
 ### Features

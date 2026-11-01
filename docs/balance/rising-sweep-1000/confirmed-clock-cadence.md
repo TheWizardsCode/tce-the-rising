@@ -1,6 +1,9 @@
 # Confirmed-clock cadence report
 
-Generated 2026-10-26T12:10:31.169Z from base commit `b129298` by `scripts/rising-cadence-report.ts`.
+> **Historical — recorded under the removed mechanic; retained as removal evidence.** The figures in this report were measured while the death-date clock mechanic was still in the tree (removed by RISE-0MVRZKAKN002SFWM). No build can play that mechanic any more; the report is kept as the evidence that motivated its removal.
+
+
+Generated 2026-10-28T12:02:27.168Z from base commit `f758c5e-dirty` by `scripts/rising-cadence-report.ts`.
 
 ## Retune rule measured
 
@@ -23,14 +26,14 @@ reported separately as the cadence *input*: it is not clamped by the rule.
 | Metric | Value |
 | --- | --- |
 | Matches | 1000 |
-| Average boards resolved | 3.58 |
+| Average boards resolved | 3.57 |
 | Median boards resolved | 3 |
-| Single-board matches | 61 (6.1%) |
-| Ends at 1916 clock cap | 383 (38.3%) |
-| Ends by deck exhaustion | 617 (61.7%) |
+| Single-board matches | 75 (7.5%) |
+| Ends at 1916 clock cap | 379 (37.9%) |
+| Ends by deck exhaustion | 621 (62.1%) |
 | Matches overshooting 1916 (stored clock) | 0 (0.0%) |
-| Matches overshooting 1916 (raw winning year) | 129 (12.9%) |
-| Average per-board clock step | 170.29 years |
+| Matches overshooting 1916 (raw winning year) | 146 (14.6%) |
+| Average per-board clock step | 168.65 years |
 | Max per-board clock step | 300 years |
 
 ## Before / after the retune
@@ -39,26 +42,26 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 
 | Metric | Before | After (this sweep) |
 | --- | --- | --- |
-| Average boards resolved | 2.10 | 3.58 |
+| Average boards resolved | 2.10 | 3.57 |
 | Median boards resolved | 2 | 3 |
-| Single-board matches | 43.4% | 6.1% |
-| Ends at 1916 clock cap | 100.0% | 38.3% |
-| Ends by deck exhaustion | 0.0% | 61.7% |
+| Single-board matches | 43.4% | 7.5% |
+| Ends at 1916 clock cap | 100.0% | 37.9% |
+| Ends by deck exhaustion | 0.0% | 62.1% |
 | Matches overshooting 1916 (stored clock) | 30.3% | 0.0% |
-| Average player turns per match | 21.19 | 149.81 |
+| Average player turns per match | 21.19 | 150.57 |
 | Per-board clock step p50 / p95 / max | 139 / 757 / 784 | 147 / 300 / 300 |
 
 ## Boards resolved per match
 
-- Distribution (count×matches): 3×303, 4×185, 2×107, 5×102, 0×84, 6×66, 1×61, 7×40, 8×23, 9×19, 11×5, 10×3, 12×1, 14×1
-- p50 3, p90 6, max 14
-- Player turns per match: average 149.81, p50 187, p90 195, max 197
+- Distribution (count×matches): 3×295, 4×174, 5×110, 2×96, 0×85, 1×75, 6×74, 7×45, 8×25, 9×13, 10×2, 11×2, 12×2, 15×1, 16×1
+- p50 3, p90 6, max 16
+- Player turns per match: average 150.57, p50 187, p90 195, max 198
 
 ## Per-board clock step
 
-- Boards measured: 3576
+- Boards measured: 3571
 - p50 147, p75 300, p90 300, p95 300, p99 300, max 300
-- Steps above 100 years: 2257; above 300: 0; above 600: 0
+- Steps above 100 years: 2234; above 300: 0; above 600: 0
 - No step may exceed the 300-year cap.
 
 ## Overshoot (stored end clock > 1916)
@@ -68,19 +71,19 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 
 ### Raw input (latest winning death year > 1916)
 
-- Matches whose winners date past 1916: 129 (12.9%), of which 112 ended at the clock cap
-- Raw latest winning death years (year×matches): 1947×34, 1927×26, 1928×22, 1953×20, 1926×14, 1932×11, 1939×2
+- Matches whose winners date past 1916: 146 (14.6%), of which 128 ended at the clock cap
+- Raw latest winning death years (year×matches): 1927×30, 1947×29, 1928×28, 1953×21, 1926×19, 1932×11, 1939×8
 
 ## End clock
 
-- min 1169, p50 1891, max 1916, average 1777.94
-- Most common end clocks (year×matches): 1916×383, 1769×88, 1169×84, 1469×68, 1915×68, 1891×42, 1798×34, 1867×24, 1898×24, 1702×19
+- min 1169, p50 1891, max 1916, average 1771.26
+- Most common end clocks (year×matches): 1916×379, 1169×85, 1469×85, 1769×80, 1915×50, 1798×38, 1898×30, 1891×26, 1867×23, 1850×18
 
 ## Outcomes
 
-- Player win rate (ties count as player wins): 77.6% — 776 wins, 118 ties
-- Average victory points: player 8.68, adversary 5.11
-- Average match length: 149.81 player turns (p50 187, p90 195, max 197)
+- Player win rate (ties count as player wins): 73.4% — 734 wins, 122 ties
+- Average victory points: player 9.68, adversary 6.45
+- Average match length: 150.57 player turns (p50 187, p90 195, max 198)
 
 ## Dead-ends masked by the old `pass` path
 
@@ -95,9 +98,9 @@ proved the pre-change dead-ends; this sweep proves their removal).
 - Matches with at least one masked stall: 0 (0.0%)
 - Masked-stall turns (all sides): 0
 - By side: player 0, adversary 0
-- End-reason split: clock-1916 383, last-slot 0, deck-exhausted 617, masked-stall 0, stuck 0, turn-cap 0
+- End-reason split: clock-1916 379, last-slot 0, deck-exhausted 621, masked-stall 0, stuck 0, turn-cap 0
 - Masked-stall seeds: — (none)
-- Discard escapes taken: player 39387, adversary 39049 (987 of 1000 seeds)
+- Discard escapes taken: player 39778, adversary 39680 (988 of 1000 seeds)
 - Seeds with illegal transitions: —
 
 > A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`

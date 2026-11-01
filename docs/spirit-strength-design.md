@@ -12,6 +12,15 @@ evaluated per board against death dates).
 
 Each spirit carries an explicit `strength` in the validated range 1–3
 (`MIN_SPIRIT_STRENGTH`–`MAX_SPIRIT_STRENGTH` in `src/TheRisingContent.ts`).
+Since the strength data refactor (RISE-0MVPZ300R005GL6G) these values are
+**authored in `src/data/spirit-strengths.json`** — a flat `id → strength` map
+with one entry per roster spirit — and no longer appear inline in the
+TypeScript roster. `src/TheRisingContent.ts` imports the file, exposes it as
+`SPIRIT_STRENGTHS`, and merges it into each spirit of the shipped `SPIRITS`,
+so `Spirit.strength` stays a required field on the public roster shape. The
+balance tool rewrites the data file (plus `src/data/adversaries.json`) when a
+re-assignment lands, never the TypeScript source.
+
 The values are authored so that face-offs are *non-trivial* — a strong card
 can still be beaten by a stronger adversary or a strong rival, and the
 confirmed +1 chronological bonus can reward a well-ordered run next to raw
@@ -23,36 +32,177 @@ full, a card left alone in its slot auto-wins it and scores its **own**
 strength in victory points — so a strong card that never meets an opponent
 still pays off at the resolution.
 
-| Era | Spirit | Strength | Rationale |
-|-----|--------|----------|-----------|
-| norman-lordship | Diarmait Mac Murchada | 2 | The appeal that began the invasion; a king, not a warrior |
-| norman-lordship | Ruaidrí Ua Conchobair | 3 | Last effective High King; the strongest claim to the whole island |
-| norman-lordship | Aoife Mac Murrough | 1 | A bridge between worlds; power held through marriage |
-| gaelic-resurgence | Art Mac Murrough Kavanagh | 2 | Harried the Pale for years; enduring but outlasted |
-| gaelic-resurgence | Grace O'Malley | 3 | Commanded a fleet on her own terms |
-| gaelic-resurgence | Hugh O'Neill | 3 | The last great Gaelic lord to challenge a conquest |
-| plantation-cromwell | Rory O'Donnell | 1 | The exile; his lordship slipped away |
-| plantation-cromwell | Owen Roe O'Neill | 3 | Never beaten in battle (Benburb 1646) |
-| plantation-cromwell | Patrick Sarsfield | 2 | Bold commander; the cause was lost anyway |
-| penal-united-irishmen | Jonathan Swift | 1 | A pen, not a sword |
-| penal-united-irishmen | Lord Edward FitzGerald | 2 | Died for the rising; organisation failed |
-| penal-united-irishmen | Wolfe Tone | 3 | The founding father of the republican cause |
-| union-emancipation-famine | Daniel O'Connell | 2 | Unmatched mass politics; refused the sword |
-| union-emancipation-famine | Asenath Nicholson | 1 | A witness who recorded the famine |
-| union-emancipation-famine | Thomas Davis | 1 | Young Ireland's poet, dead at thirty |
-| fenians-land-war-home-rule | James Stephens | 2 | Founded the secret brotherhood |
-| fenians-land-war-home-rule | Michael Davitt | 2 | Broke the landlord's power through the Land League |
-| fenians-land-war-home-rule | Charles Stewart Parnell | 3 | Constitutional nationalism at its height |
-| fenians-land-war-home-rule | Maud Gonne | 2 | Agitator, actress and organiser |
-| road-to-the-rising | James Connolly | 3 | Commanded the Dublin rising |
-| road-to-the-rising | Constance Markievicz | 2 | Second-in-command at St Stephen's Green |
-| road-to-the-rising | Patrick Pearse | 3 | The Rising's declared voice and leader |
+### Committed strengths — all 66 spirits
+
+This table is the committed assignment: it matches `src/data/spirit-strengths.json`
+exactly (guarded by `tests/the-rising/TheRisingBalanceGuard.test.ts`). Era ids and
+card order come from `ERAS` / `ROSTER` in `src/TheRisingContent.ts`; the
+player-facing naming of the seven chapters is owned by **RISE-0MVPX73RX000VYE9**
+rather than restated here.
+
+| Era chapter | Spirit | Strength |
+|---|---|---|
+| `norman-lordship` | Diarmait Mac Murchada | 2 |
+| `norman-lordship` | Ruaidrí Ua Conchobair | 1 |
+| `norman-lordship` | Richard de Clare, Strongbow | 3 |
+| `norman-lordship` | Aoife Mac Murrough | 1 |
+| `norman-lordship` | John de Courcy | 3 |
+| `norman-lordship` | Cathal Crobhdearg Ua Conchobair | 2 |
+| `norman-lordship` | Hugh de Lacy, Earl of Ulster | 2 |
+| `norman-lordship` | Finghin Mac Carthaigh | 2 |
+| `norman-lordship` | Richard de Burgh, 2nd Earl of Ulster | 3 |
+| `gaelic-resurgence` | Edward Bruce | 1 |
+| `gaelic-resurgence` | Art Mac Murrough Kavanagh | 2 |
+| `gaelic-resurgence` | James Butler, 3rd Earl of Ormond | 2 |
+| `gaelic-resurgence` | Gearóid Mór FitzGerald | 1 |
+| `gaelic-resurgence` | Sorley Boy MacDonnell | 2 |
+| `gaelic-resurgence` | Silken Thomas, Lord Offaly | 2 |
+| `gaelic-resurgence` | Gráinne Ní Mháille | 3 |
+| `gaelic-resurgence` | Shane O'Neill | 2 |
+| `gaelic-resurgence` | Fiach McHugh O'Byrne | 2 |
+| `gaelic-resurgence` | Aodh Mór Ó Néill | 3 |
+| `gaelic-resurgence` | Hugh Roe O'Donnell | 3 |
+| `plantation-cromwell` | Geoffrey Keating | 1 |
+| `plantation-cromwell` | Rudhraighe Ó Domhnaill | 1 |
+| `plantation-cromwell` | Eoghan Rua Ó Néill | 3 |
+| `plantation-cromwell` | Felim O'Neill of Kinard | 2 |
+| `plantation-cromwell` | Máire Rua O'Brien, Lady Inchiquin | 2 |
+| `plantation-cromwell` | Dubhaltach Mac Fhirbhisigh | 2 |
+| `plantation-cromwell` | Daibhidh Ó Bruadair | 1 |
+| `plantation-cromwell` | Richard Talbot, 1st Earl of Tyrconnell | 3 |
+| `plantation-cromwell` | Pádraig Sáirséal | 2 |
+| `penal-united-irishmen` | Jonathan Swift | 1 |
+| `penal-united-irishmen` | Aogán Ó Rathaille | 1 |
+| `penal-united-irishmen` | Turlough O'Carolan | 2 |
+| `penal-united-irishmen` | Eibhlín Dubh Ní Chonaill | 3 |
+| `penal-united-irishmen` | Art Ó Laoghaire | 2 |
+| `penal-united-irishmen` | Brian Merriman | 3 |
+| `penal-united-irishmen` | Father John Murphy | 2 |
+| `penal-united-irishmen` | Lord Edward FitzGerald | 2 |
+| `penal-united-irishmen` | Theobald Wolfe Tone | 3 |
+| `union-emancipation-famine` | Michael Dwyer | 2 |
+| `union-emancipation-famine` | Dónall Ó Conaill | 2 |
+| `union-emancipation-famine` | Anne Devlin | 3 |
+| `union-emancipation-famine` | Robert Emmet | 2 |
+| `union-emancipation-famine` | Asenath Nicholson | 3 |
+| `union-emancipation-famine` | William Smith O'Brien | 2 |
+| `union-emancipation-famine` | James Fintan Lalor | 1 |
+| `union-emancipation-famine` | Margaret Aylward | 3 |
+| `union-emancipation-famine` | Thomas Davis | 1 |
+| `union-emancipation-famine` | John Mitchel | 2 |
+| `fenians-land-war-home-rule` | John O'Mahony | 1 |
+| `fenians-land-war-home-rule` | Thomas Francis Meagher | 3 |
+| `fenians-land-war-home-rule` | James Stephens | 2 |
+| `fenians-land-war-home-rule` | Jeremiah O'Donovan Rossa | 3 |
+| `fenians-land-war-home-rule` | John Devoy | 2 |
+| `fenians-land-war-home-rule` | Charles Stewart Parnell | 3 |
+| `fenians-land-war-home-rule` | Michael Davitt | 2 |
+| `fenians-land-war-home-rule` | Fanny Parnell | 1 |
+| `fenians-land-war-home-rule` | Anna Parnell | 2 |
+| `fenians-land-war-home-rule` | Maud Gonne | 2 |
+| `road-to-the-rising` | Lady Augusta Gregory | 1 |
+| `road-to-the-rising` | Roger Casement | 2 |
+| `road-to-the-rising` | W. B. Yeats | 1 |
+| `road-to-the-rising` | Constance Markievicz | 2 |
+| `road-to-the-rising` | James Connolly | 2 |
+| `road-to-the-rising` | Eva Gore-Booth | 2 |
+| `road-to-the-rising` | James Larkin | 3 |
+| `road-to-the-rising` | Pádraig Mac Piarais | 3 |
+
+### Per-era chapters (both decks)
+
+Every chapter is bell-shaped on **both** sides (`count(2) >= count(1)`,
+`count(2) >= count(3)`, `|count(1) - count(3)| <= 1`), and both decks total the
+same **136** points (Q4 option b: the adversary deck carries the extra point).
+
+| Era chapter | Spirits | Spirit 1/2/3 | Spirit points |
+|---|---|---|---|
+| `norman-lordship` | 9 | 2 / 4 / 3 | 19 |
+| `gaelic-resurgence` | 11 | 2 / 6 / 3 | 23 |
+| `plantation-cromwell` | 9 | 3 / 4 / 2 | 17 |
+| `penal-united-irishmen` | 9 | 2 / 4 / 3 | 19 |
+| `union-emancipation-famine` | 10 | 2 / 5 / 3 | 21 |
+| `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
+| `road-to-the-rising` | 8 | 2 / 4 / 2 | 16 |
+
+| Era chapter | Adversaries | Adversary 1/2/3 | Adversary points |
+|---|---|---|---|
+| `norman-lordship` | 9 | 2 / 4 / 3 | 19 |
+| `gaelic-resurgence` | 11 | 2 / 6 / 3 | 23 |
+| `plantation-cromwell` | 9 | 2 / 4 / 3 | 19 |
+| `penal-united-irishmen` | 9 | 2 / 5 / 2 | 18 |
+| `union-emancipation-famine` | 10 | 3 / 5 / 2 | 19 |
+| `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
+| `road-to-the-rising` | 8 | 1 / 5 / 2 | 17 |
+
+Totals: **spirits 136** (66 cards) and **adversaries 136** (66 cards).
+
+### The mechanical re-assignment rule and its ranked priorities
+
+The strengths are not a hand-tuned list. `npm run balance:strength`
+(`scripts/rising-strength-balance.ts`, pure solver in `src/TheRisingBalance.ts`)
+computes them from the ranked priorities below, and `--write` persists only the
+strength numbers in place. The shipped table is the solver’s **fixed point** — a
+`--write` run on it is a no-op — which is what the guard test pins.
+
+Ranked priorities, highest first:
+
+1. **Deck equality** — both decks total the target: **136 points per deck**
+   (Q4 option b, so the adversary deck gains the odd point and the combined total
+   moves 271 → 272).
+2. **Bell curve per era chapter and per side** — the mid strength must be the
+   unique mode and the extremes must sit within one card of each other.
+3. **Gender tilt** — the women’s mean strength sits above the men’s by more than
+   0 and at most 0.5, measured over **all 132 cards** (Q5 option a). As shipped:
+   women **2.154** (13 cards), men **2.050** (119 cards), delta **+0.103**.
+4. **Change direction** — increases land on female cards and decreases on male
+   ones. 19 of the 26 changes follow that rule; the 7 male cards that gain
+   strength do so because their chapter’s only low-strength cards are male and
+   the bell curve outranks the direction rule. The solver **minimises** those
+   violations rather than eliminating them, and they are recorded here rather
+   than glossed over.
+5. **Minimal change** — fewest cards re-assigned, then the smallest total
+   absolute deviation from the previous authored values.
+
+The pass (RISE-0MVPZ33MJ002CRJC) re-assigned 26 cards. The 16 spirits, each with
+the design rationale for its new value:
+
+| Spirit | Before | After | Why |
+|---|---|---|---|
+| Ruaidrí Ua Conchobair (`ruaidri-ua-conchobair`) | 3 | 1 | a great figure, but the Norman chapter needed 3s cut to reach its bell curve, and his claim is the least militarily tested of them |
+| Edward Bruce (`edward-bruce`) | 3 | 1 | a brother-king whose Irish campaign collapsed |
+| Gearóid Mór FitzGerald (`gearaid-mor-fitzgerald`) | 3 | 1 | power delegated as Lord Deputy rather than won in the field |
+| Sorley Boy MacDonnell (`sorley-boy-macdonnell`) | 3 | 2 | a survivor and negotiator rather than a conqueror |
+| Shane O’Neill (`shane-oneill`) | 3 | 2 | formidable in Ulster but never held the island |
+| Fiach McHugh O’Byrne (`fiach-mchugh-obyrne`) | 3 | 2 | a raider of the Pale, not a national commander |
+| Dubhaltach Mac Fhirbhisigh (`dubhaltach-mac-fhirbhisigh`) | 1 | 2 | the last of the hereditary historians: a scholar whose work shaped the record |
+| Eibhlín Dubh Ní Chonaill (`eibhlin-dubh-ni-conaill`) | 1 | 3 | her lament for Art Ó Laoghaire is one of the great political poems of the century |
+| Brian Merriman (`brian-merriman`) | 1 | 3 | The Midnight Court is a foundational text of the language |
+| Anne Devlin (`anne-devlin`) | 1 | 3 | currier and courier for the 1803 rising, who held under interrogation |
+| Asenath Nicholson (`asenath-nicholson`) | 1 | 3 | a first-hand witness who documented the Famine for the world |
+| Margaret Aylward (`margaret-aylward`) | 1 | 3 | built the children’s relief network the state would not |
+| John O’Mahony (`john-omahony`) | 2 | 1 | a scholar-founder whose influence was intellectual rather than martial |
+| Roger Casement (`roger-casement`) | 3 | 2 | decisive in the cause, not in the field |
+| James Connolly (`james-connolly`) | 3 | 2 | commanded the Dublin rising; the chapter’s bell curve needed a demotion |
+| Eva Gore-Booth (`eva-gore-booth`) | 1 | 2 | poet and labour organiser alongside her sister |
+
+The other 10 changes are in `src/data/adversaries.json`: the adversary deck
+absorbs the same equality and bell-curve work (see the per-era tables above). A
+future re-assignment is produced by the tool and committed together with the
+guard’s updated expectations, never hand-edited.
+
+Cadence evidence for the pass lives in
+[`docs/balance/rising-sweep-250-strength-pass/`](./balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.md).
 
 The authored strength values above are the ones the badge displays. The roster
 and its seven era chapters may grow between releases (the deck has since
 expanded from 22 to 66 spirits); every card still carries an explicit
 `strength` in the validated range 1–3. `validateRoster` emits
-`invalid-spirit-strength` when a value falls outside the range. The death year
+`invalid-spirit-strength` when a value falls outside the range, and — since
+the data refactor — `missing-spirit-strength` when a roster spirit has no
+entry in `src/data/spirit-strengths.json` and `unknown-spirit-strength` when
+the file holds an entry for an id that is not a roster spirit (both fail
+loudly rather than defaulting to a strength). The death year
 of every spirit and adversary is its `dateRange.to` and is exposed by the
 `deathYear` helper (`src/TheRisingContent.ts`), which feeds
 `BoardCard.deathYear` so the confirmed chronological +1 bonus and the
@@ -85,6 +235,39 @@ the proportional name/dates bands and fonts (the description moved to the
 card tooltip, RISE-0MVN2CN56000P3BO, freeing its band for an enlarged
 single-line dates read-out).
 
+## Card tooltip trigger (whole face)
+
+The description lives in the engine's shared DOM tooltip
+(`core/src/ui/Tooltip.ts`), and the **whole face** is its trigger
+(RISE-0MVRM9RQA00247DK): hovering anywhere on a spirit or adversary face — the
+portrait art, the accent band, the name, the dates, the strength badge or the
+border — shows that card's tooltip, and touching and holding a card shows it
+while the finger is down. Moving within a face keeps it shown with no
+hide/re-show flicker; leaving the face, playing or discarding the card, the
+card leaving the board, or the hand repainting all dismiss it.
+
+**Maintainer note — why the trigger is geometric, and what to keep.** The
+region is `risingCardFaceRect()` in `src/scenes/TheRisingRenderer.ts`: a
+rectangle of `RISING_CARD_W × RISING_CARD_H` in card-local (centre-relative)
+coordinates, tested against the scene pointer's world position transformed
+into each face's own space (`getWorldTransformMatrix().applyInverse`). It is
+derived from the shared metrics above, so a card resize moves the trigger with
+the face — never hard-code a pixel rectangle here. The trigger deliberately does
+**not** use Phaser's hit test: `InputPlugin.topOnly` gives the pointer to the
+single top-most interactive object, so any interactive object created after a
+card (the tiled `board-slot-<n>` drop zones, the draw/discard zones, a card-back
+overlay) silently shrank the reachable region, and `setInteractive` only
+*queues* an object for hit testing, so the first pointer event after a repaint
+was dropped. The card containers stay interactive for the hand gestures
+(click-to-select, drag-to-board, drag-to-discard) — the tooltip simply tests the
+pointer itself and consumes no event, which is what keeps the gesture and
+drop-zone ordering untouched.
+
+Adversary card **backs** carry no tooltip (`attachCardTooltip` is never called
+on them): a back hides information by design, so a tooltip would give it away.
+The trigger therefore covers spirit and adversary *faces* in the hand and on the
+timeline, and stays silent on backs.
+
 ## Canonical layout (retired)
 
 The canonical-layout machinery (`buildCanonicalLayout`, `canonicalSlotCount`,
@@ -99,24 +282,92 @@ base strength (the chronological +1 is evaluated per board against the board
 cards' death dates). An era restructure therefore no longer changes any rules
 behaviour — the era chapters remain an authored content grouping only.
 
+## Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)
+
+A face-off's champion calls on its **immediately adjacent** same-side
+neighbours, and each helper whose adult lifetime overlaps the champion's own
+adult lifetime (the same `birth + 18` → `min(birth + 70, death)` windows as the
+contemporary contest rule) lends its **base strength**. The support bonus is
+`ceil(sum of the helpers' base strengths / 2)`, capped at the maximum of **+2
+per side per slot**: two strength-1 helpers give +1, one strength-3 helper +2,
+and two strength-3 helpers also +2 rather than +3. It **stacks with** the +1
+chronological bonus (additive, never
+replacing it), applies symmetrically to both sides (the adversary policy
+evaluates the same bonus when it judges a slot), and never scores: a winning
+side scores the loser's **base** strength in VP, and helpers are never removed
+with the losing champion.
+
+Worked example (from the seed): adversary champion strength 3 with two
+strength-1 helpers → `3 + ceil(2 / 2) = 4`; player champion strength 2 with one
+strength-3 helper → `2 + ceil(3 / 2) = 4`.
+
+**Balance impact.** Support adds up to **+2 per side per slot**, so the totals
+a face-off compares can each stand up to 2 points higher than base strength
+plus the chronological bonus — up to **4 points of total strength across both
+sides** of one slot — and a well-ordered, well-supported run can now beat a
+scatter of individually stronger cards. The cap
+(RISE-0MVRN69VD006HXYF) was chosen after the end-to-end balance observation on
+this epic (parent RISE-0MVR5OPTK006V05H): the uncapped ceiling reached +3 for a
+heavy helper pair and rigged face-off outcomes. The committed cadence
+baselines in
+`docs/balance/rising-sweep-*` are split into **pre-support** reports
+(`rising-sweep-250-clock/`, `rising-sweep-250-progressiveFaceOff/`, from
+before the support slices landed) and **post-support** re-measurements
+(`rising-sweep-250-clock-support/`,
+`rising-sweep-250-progressiveFaceOff-support/`, RISE-0MVPWP59I0039SCW), so the
+swing is reproducible and comparable. The clock-era reports are historical —
+recorded under the removed mechanic; retained as removal evidence — and their
+figures still give the before/after swing. The re-measurement found the swing
+**material**: average victory points roughly triple under the clock-era
+mechanic (2.90 → 9.36 player / 2.02 → 7.35 adversary) and rise ~70% under
+`progressiveFaceOff` (4.50 → 7.61 / 4.95 → 7.65), matches last more boards
+(1.37 → 3.65) and end at the 1916 cap far more often (39 → 104 of 250), ties
+collapse (117 → 27) and the player win rate falls 0.83 → 0.68. None of that
+introduces a dead-end (zero masked stalls, illegal transitions or `stuck`
+ends), so it is a tuning question rather than a correctness regression; the
+follow-up is RISE-0MVR5OPTK006V05H. The bonus never gates a placement, so the
+dead-end elimination conclusions are structurally unaffected.
+
+The retune was then re-measured and accepted: the tuned tree replays the same
+250-seed batch in
+[`rising-sweep-250-progressiveFaceOff-support-tuned/`](balance/rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)
+(base commit `59b83bb`) at a player win rate of **0.516** (ties count as wins)
+and an average VP spread of **0.68** — inside the agreed envelope of
+**50% ± 10%** (0.40–0.60) and `|spread| ≤ 1` — with cadence intact (average
+player turns 35.86 → 42.09). The full decision, the fallback ladder and the
+attribution of the residual miss are recorded in
+[`support-bonus-retune-decision.md`](balance/support-bonus-retune-decision.md).
+
 ## Adversary placement: timeline bands and blocking (RISE-0MVEWCLVV006WN8L)
 
 The adversary places by a timeline-aware policy in `src/TheRisingAdversary.ts`,
 built on the authored death dates above:
 
-- **Bands** — the remaining clock (`state.clock` → 1916) is mapped onto the
-  five slots as five equal, half-open bands (`timelineBandIndex` /
-  `slotTimelineBand`), so slot index already implies a date range.
+- **Bands** — the fixed Rising timeline (`RISING_START_YEAR` →
+  `RISING_FINAL_YEAR`, 1916) is mapped onto the five slots as five equal,
+  half-open bands (`timelineBandIndex` / `slotTimelineBand`), so slot index
+  already implies a date range. The bands are anchored at the start year because
+  the surviving mechanics carry no moving clock.
 - **Date fit** — a card is preferred in the slot whose band contains its death
   year; each band of misfit costs `DATE_FIT_WEIGHT`.
 - **Order fit** — an insertion that makes an adjacent pair of the adversary's
   own death years decrease costs `ORDER_VIOLATION_PENALTY` per pair, preserving
   the +1 chronological bonus of `evaluateChronologicalBonus`.
-- **Blocking** — a winning placement whose death year advances the clock past a
-  player card in another slot earns `BLOCK_SWEEP_WEIGHT`; a winning placement
-  that beats an earlier-dated player card earns `BLOCK_FACEOFF_WEIGHT`. The
-  sweep outranks the per-slot denial, and both outrank one band of date misfit
-  at the documented defaults.
+- **Blocking** — a winning placement that beats an earlier-dated player card in
+  the contested slot earns `BLOCK_FACEOFF_WEIGHT`, which outranks one band of
+  date misfit at the documented defaults. There is no board-wide sweep block:
+  that objective belonged to the retired clock mechanic.
 
-The score only ranks inside the unchanged win-first decision; all four weights
-are exported constants overridable through `AdversaryTurnOptions`.
+The score only ranks inside the unchanged win-first decision; every weight is an
+exported constant overridable through `AdversaryTurnOptions`.
+
+## Card stacking
+
+Strength is **summed** when same-side cards share a slot: the card-stacking
+epic (RISE-0MVOHRK1Z008MEN2) lets a slot hold a **stack** whose base strength
+is the sum of its members' strengths, with the `+1` chronological bonus and the
+support bonus earned **once per stack**. The 1–3 authored values above remain
+the per-card scale that stack sums are built from. The full rule, the worked
+arithmetic examples and the balance consequences (summed-VP inflation and the
+adversary's stacking appetite) are recorded in
+[`docs/card-stacking-design.md`](card-stacking-design.md).

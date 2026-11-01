@@ -6,23 +6,34 @@ harness (`tests/the-rising/risingMatchHarness.ts`) via
 `scripts/rising-cadence-report.ts`. No document here changes a rule — a retune
 decision is a separate, linked work item.
 
-Reproduce any sweep:
+Reproduce a sweep on the current tree. The report always measures the
+**build-resolved** mechanic and names it in its metadata — the per-run
+`--mechanic` flag was removed with the retired clock mechanic, so passing it is
+a usage error:
 
 ```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance/rising-sweep-1000
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --write docs/balance/rising-sweep-250
-npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --json
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+  --write docs/balance/rising-sweep-250-instantFaceOff
 ```
 
-Each sweep is one progression mechanic. Pass `--mechanic` to pin it
-(otherwise the build-resolved mechanic is measured):
+Add `--compare` to sweep every shipped mechanic on the same batch and record the
+like-for-like per-mechanic comparison table in one report.
 
-```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic latestDeath --write docs/balance/rising-sweep-250-latestDeath
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiveFaceOff --write docs/balance/rising-sweep-250-progressiveFaceOff
-```
+The `rising-sweep-250-clock/`, `rising-sweep-250-clock-support/`,
+`rising-sweep-250/` and `rising-sweep-1000/` directories are **historical —
+recorded under the removed mechanic; retained as removal evidence**. They are
+deliberately never regenerated: their figures are the record of the dead-end
+measurements that motivated the removal, not a description of the game that
+ships.
 
-## Clock cadence and the confirmed loop
+## Clock cadence and the confirmed loop (historical)
+
+The death-date clock and its confirmed loop were removed by
+RISE-0MVRZKAKN002SFWM. Everything in this section is **historical — recorded
+under the removed mechanic; retained as removal evidence**; no build can play it
+any more.
 
 - [`confirmed-clock-cadence-decision.md`](./confirmed-clock-cadence-decision.md) —
   the accepted decision: per-board clock step cap + `1916` clamp, with the
@@ -30,6 +41,42 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
 - [`confirmed-clock-cadence.md`](./confirmed-clock-cadence.md) /
   [`confirmed-clock-cadence.json`](./confirmed-clock-cadence.json) — the
   headline cadence report at the decision's base commit.
+- [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md) —
+  the accepted decision (2026-10-26, RISE-0MVP7W0ZZ000PM3I): **accept and
+  re-baseline** after the shared-timeline ordering rule. The accepted
+  post-rule figures now **supersede `ff55ab4` as the reference baseline**;
+  `ff55ab4` survives only as attribution history. The coexistence drift it left
+  open is now **resolved and re-baselined** by
+  [`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)
+  (RISE-0MVMX5GFK000AFFQ), on a fresh 1,000-seed sweep — the path that decision's
+  "what would overturn this decision" clause requires.
+
+## Coexistence discard grind — resolved and re-baselined (RISE-0MVMX5GFK000AFFQ)
+
+- [`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)
+  — the accepted decision. The observation (the committed 250-seed clock-era twin
+  ended 211/250 by deck exhaustion with ~52 discards per side per match and only
+  39 at the `1916` cap) was a property of the **retired clock loop**: the conveyor
+  mechanics that ship end the same batch on the `last-slot` rule (250/250 before
+  support, 249/250 after, 243/250 post-tune), and the clock mechanic itself was
+  retired (RISE-0MVRZKAKN002SFWM), so the `1916` end no longer exists. The
+  support cap (RISE-0MVRN69VD006HXYF) and the adversary stacking fix
+  (RISE-0MVUWCAMF006KGWH) are the balance half — win rate 0.308 → 0.516 inside the
+  accepted envelope — and the discard escape (RISE-0MVLJDZ3H008G5VY) is what
+  keeps a side-full turn legal. On the fresh 1,000-seed sweep the shipped default
+  now ends **975/1,000 on the `last-slot` rule** and **25/1,000 by deck
+  exhaustion (2.5%)**, with **0** illegal transitions, masked stalls, `stuck` or
+  `turn-cap` ends, **3.07 / 3.12 discards per match**, and an average of **38.50**
+  player turns.
+- [`rising-sweep-1000-post-coexistence/`](./rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md)
+  — the evidence: the committed 1,000-seed report and its JSON twin, generated at
+  base commit `255132a` with `--compare` so `instantFaceOff` is measured on the
+  same batch.
+- The **accepted cadence targets** the unit suite pins are recorded in the
+  decision and asserted in `tests/the-rising/the-rising-match.test.ts`: on the
+  committed 250-seed batch, `last-slot` ≥ 90% (measured 97.2%), deck exhaustion
+  ≤ 10% (measured 2.8%), **zero** `clock-1916` ends, ≤ 8 discards per side per
+  match (measured 3.76 / 3.62) and ≤ 60 average player turns (measured 42.09).
 
 ## Dead ends
 
@@ -41,34 +88,305 @@ npx vite-node scripts/rising-cadence-report.ts --seeds 250 --mechanic progressiv
   discard replaced the pass, with the before/after balance comparison and the
   drift verdict.
 
+## Strength balance pass (RISE-0MVPZ33MJ002CRJC)
+
+- [`rising-sweep-250-strength-pass/`](./rising-sweep-250-strength-pass/confirmed-clock-cadence.md)
+  — the **current** 250-seed sweep, measured on the balance-pass tree (base commit
+  `e62feb3`) with the shipped `progressiveFaceOff` mechanic:
+  `npx tsx scripts/rising-cadence-report.ts --seeds 250 --write docs/balance/rising-sweep-250-strength-pass`.
+  Its JSON twin sits beside it, and
+  [`pre-balance-baseline-45dd97d.json`](./rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json)
+  is the same batch measured on the commit immediately before the pass, so the
+  before/after delta is reproducible from committed evidence.
+- Headline before → after (250 seeds): player win rate **0.396 → 0.408** (99 → 102
+  wins, 12 → 10 ties), average player VP **5.89 → 6.55**, average adversary VP
+  **9.37 → 9.44**, average player turns **38.02 → 39.72**, face-offs per match
+  **8.54 → 8.90**, per-face-off tie rate **0.161 → 0.175**, `last-slot` ends
+  **249 → 247**, deck-exhaustion ends **1 → 3**. **No retune decision is taken
+  here** (scope guard): the drift is a ~1.2-point win-rate move inside the
+  accepted 0.40–0.60 envelope and the shipped strengths are the solver's fixed
+  point, so a retune would need its own linked work item.
+- The strengths themselves, the ranked priorities and the per-era tables are
+  documented in [`../spirit-strength-design.md`](../spirit-strength-design.md).
+
 ## Raw sweep reports
 
-- [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — the
-  retained 250-seed committed sweep (the batch the unit suite runs).
-- [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) — the
-  1,000-seed sweep required by the dead-end elimination acceptance criteria,
-  regenerated on the shared-timeline tree.
+- [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — **historical
+  — recorded under the removed mechanic; retained as removal evidence.** The
+  retained 250-seed committed clock-era sweep (the batch the unit suite runs),
+  re-baselined on the post-shared-timeline tree by RISE-0MVPXMKZI001I8E8.
+- [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) — **historical
+  — recorded under the removed mechanic; retained as removal evidence.** The
+  1,000-seed clock-era sweep required by the dead-end elimination acceptance
+  criteria, regenerated on the post-shared-timeline re-baseline tree as the
+  accepted reference.
+- [`rising-sweep-1000-post-coexistence/`](./rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md)
+  — the **current** 1,000-seed sweep (RISE-0MVMX5GFK000AFFQ): the same batch on
+  the shipping tree, measured with `--compare`, that re-baselines the cadence
+  after the coexistence discard grind was mitigated. Details in
+  ["Coexistence discard grind"](#coexistence-discard-grind--resolved-and-re-baselined-rise-0mvmx5gfk000affq)
+  above.
 - [`rising-sweep-1000/shared-timeline-drift.md`](./rising-sweep-1000/shared-timeline-drift.md)
   — the shared-timeline rule's 1,000-seed cadence drift (RISE-0MVO0UT10002J78S):
   the committed-baseline comparison, the like-for-like attribution against the
-  parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I).
+  parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I),
+  whose accept-and-re-baseline outcome is recorded in
+  [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md).
 
 Both directories hold a generated Markdown report and its machine-readable
 JSON twin (`confirmed-clock-cadence.md` / `.json`).
 
 ## Per-mechanic comparison
 
-- [`rising-sweep-250-latestDeath/`](./rising-sweep-250-latestDeath/confirmed-clock-cadence.md)
-  and
-  [`rising-sweep-250-progressiveFaceOff/`](./rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.md)
-  — the end-to-end verification sweep (RISE-0MVM8CV06006B3AW): the same
-  committed 250-seed batch played under each progression mechanic, with every
-  match reaching a terminal end and no deadlock, illegal transition or masked
-  stall. Under `progressiveFaceOff` the clock-cadence fields are inert by design
-  (the death clock is bypassed), so its cadence is read from turns to end, the
-  `last-slot` end-reason split, immediate face-offs and timeline shifts.
+- [`rising-sweep-250-clock/`](./rising-sweep-250-clock/confirmed-clock-cadence.md)
+  — **historical — recorded under the removed mechanic; retained as removal
+  evidence** (formerly `rising-sweep-250-latestDeath/`; history preserved by
+  `git mv`). The 250-seed batch played under the removed clock mechanic.
+- [`rising-sweep-250-progressiveFaceOff/`](./rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.md)
+  — the shipped default, measured on the same committed 250-seed batch
+  (RISE-0MVM8CV06006B3AW), with every match reaching a terminal end and no
+  deadlock, illegal transition or masked stall. Under `progressiveFaceOff` the
+  clock-cadence fields are inert by design, so its cadence is read from turns to
+  end, the `last-slot` end-reason split, immediate face-offs and timeline shifts.
 
-The `latestDeath` figures here reproduce the post-coexistence baseline recorded
-by the unit suite; the delta against the older `confirmed-clock-cadence.json`
-headline is the ordered-placement / symmetric-coexistence drift tracked in
-RISE-0MVMX5GFK000AFFQ, not a regression from the new mechanic.
+  **These two reports are the pre-support baseline** (generated before the
+  supporting-actors slices landed). The support trees' like-for-like
+  re-measurements are the `-support` directories below.
+
+  The clock-era figures here reproduce the post-coexistence baseline recorded by
+  the unit suite; the delta against the older `confirmed-clock-cadence.json`
+  headline is the ordered-placement / symmetric-coexistence drift recorded by
+  RISE-0MVMX5GFK000AFFQ (now resolved and re-baselined in
+  [`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)),
+  not a regression from the new mechanic.
+
+The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
+the immediate cadence and the `progressiveFaceOff` end condition, so its cadence
+is read the same way — turns to end, the `last-slot` end-reason split, immediate
+face-offs, timeline shifts and the +1 chronological-bonus frequency — with its
+disposal rule (every resolved card leaves the board: the loser to its owner's
+discard pile, the winner to the bottom of its owner's draw deck) recorded
+separately, alongside the adversary's deliberate sacrifices.
+
+### `instantFaceOff` — 250-seed validation sweep (RISE-0MVPXOHUW0084KDL)
+
+- [`rising-sweep-250-instantFaceOff/`](./rising-sweep-250-instantFaceOff/confirmed-clock-cadence.md)
+  — the validation sweep: the same committed 250-seed batch under
+  `instantFaceOff`, every match terminating by the `last-slot` rule with no
+  deadlock, illegal transition or masked stall, and the same table measuring
+  every mechanic available at the time in one run (`--compare`) for the
+  like-for-like pacing decision.
+
+Reproduce it with (the build variable selects the mechanic; there is no
+`--mechanic` flag):
+
+```bash
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+  --compare --write docs/balance/rising-sweep-250-instantFaceOff
+```
+
+The report names its base commit as `daab826-dirty`: it was generated on the
+validation-sweep tree with that slice's test, script and documentation changes
+in progress. Those changes touch no rule, so the figures are exactly what the
+committed tree plays.
+
+> **Historical column.** The `latestDeath` column below is historical — recorded
+> under the removed mechanic; retained as removal evidence — and is shown only
+> for the like-for-like pacing comparison. No build can play it any more
+> (removed by RISE-0MVRZKAKN002SFWM).
+
+| Metric (same 250 seeds) | `latestDeath` | `progressiveFaceOff` | `instantFaceOff` |
+| --- | --- | --- | --- |
+| Average player turns per match | 147.10 | 35.86 | 60.43 |
+| Average immediate face-offs per match | 0.00 | 8.24 | 11.84 |
+| Average timeline shifts per match | 0.00 | 1.03 | 2.28 |
+| Chronological-bonus face-off share | 100.0% | 64.4% | 41.1% |
+| Ends on the `last-slot` rule | 0 | 249 | 250 |
+| Ends by deck exhaustion | 146 | 1 | 0 |
+| Ends at the 1916 clock cap | 104 | 0 | 0 |
+| Player win rate (ties count as wins) | 68.4% | 50.0% | 68.4% |
+| Average victory points: player / adversary | 9.36 / 7.35 | 7.61 / 7.65 | 12.31 / 8.48 |
+| Winners replayed from the deck bottom | 0 | 0 | 0 |
+| Deliberate adversary sacrifices | 0 | 0 | 1127 |
+
+**Observed pacing.** Of the shipped mechanics the disposal version is the
+longer one: it lasts ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
+turns) because every resolved slot empties and must be refought, which also
+raises its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
+timeline shifts per match). Its end mix is the most uniform of the two — every
+match ends on the `last-slot` condition — and the +1 chronological bonus stays
+reachable (41.1% of face-offs) despite the sparser board, so the parent epic's
+"unreachable bonus" risk did not materialise.
+
+**Two producer questions, recorded not tuned:**
+
+1. **Winner recycling is effectively invisible on the shipped 66-card roster.**
+   A winner is appended to the *bottom* of its owner's deck (drawn last), and a
+   full-roster match ends before the deck is exhausted, so **none** of the 250
+   committed seeds replays a returned winner. The mechanism is proven end to end
+   by the shallow-deck seeded fixture in
+   `tests/the-rising/the-rising-match.test.ts` (a winner returns within the match
+   and is replayed), and it is not a stall — but if the recycling is meant to be
+   a *felt* mechanic, its draw-last position makes it near-unobservable.
+2. **The disposal favours the player.** The player win rate (68.4%, ties counted
+   as wins) matches the historical clock-era figure and is materially above
+   `progressiveFaceOff` (50.0%), and the victory-point totals (12.31 / 8.48) are
+   the widest of the shipped mechanics. Whether that is acceptable pacing, or wants a tuning
+   follow-up, is a producer decision.
+
+The adversary's strategic sacrifice is **exercised**, not dormant: 1,127
+deliberate sacrifices across 227 of the 250 seeds, each a losing, coexisting
+contest the policy chose because the removal was worth more than the card given
+up — and zero such placements under the two shipped mechanics, whose policies
+have no sacrifice objective.
+
+## Supporting-actors bonus — pre-support, post-support and post-tune evidence
+
+The supporting-actors rule (RISE-0MVLHZW7B003XEHV) adds a per-slot face-off
+bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
+stacked with the +1 chronological bonus and capped at **+2 per side per slot**
+(RISE-0MVRN69VD006HXYF), and it never scores VP (the winner's side scores the
+loser's base strength). The accepted retune and its evidence are recorded in
+[`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md), and the
+tuned sweep is committed in
+[`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md). The
+bonus never gates a placement — the dead-end elimination conclusions hold
+structurally — but it changes face-off totals and shifts the adversary's
+placement choices, so cadence moves on the support tree.
+
+The post-support re-measurement (RISE-0MVPWP59I0039SCW) replays the **same**
+250-seed committed batch through the same report script:
+
+- [`rising-sweep-250-clock-support/`](./rising-sweep-250-clock-support/confirmed-clock-cadence.md)
+  — **historical — recorded under the removed mechanic; retained as removal
+  evidence** (formerly `rising-sweep-250-latestDeath-support/`)
+- [`rising-sweep-250-progressiveFaceOff-support/`](./rising-sweep-250-progressiveFaceOff-support/confirmed-clock-cadence.md)
+
+The reports name their base commit as `54c1625-dirty` because they were
+generated on the support tree (`54c1625`) with that slice's test/documentation
+changes in progress; those changes touch no rule, so the figures are exactly
+what the committed support tree plays.
+
+### Observed swing (250-seed batch, pre-support → post-support)
+
+> The clock-mechanic columns are **historical — recorded under the removed
+> mechanic; retained as removal evidence**; the `progressiveFaceOff` columns are
+> the shipped default.
+
+| Metric | `latestDeath` pre | `latestDeath` post | `progressiveFaceOff` pre | `progressiveFaceOff` post |
+| --- | --- | --- | --- | --- |
+| Average boards resolved | 1.37 | 3.65 | 0 | 0 |
+| Ends at the 1916 clock cap | 39 (15.6%) | 104 (41.6%) | 0 | 0 |
+| Ends by deck exhaustion | 211 (84.4%) | 146 (58.4%) | 0 | 1 |
+| Ends on the `last-slot` rule | 0 | 0 | 250 | 249 |
+| Player wins (ties count as wins) / ties | 208 / 117 | 171 / 27 | 119 / 20 | 125 / 18 |
+| Player win rate | 0.832 | 0.684 | 0.476 | 0.500 |
+| Average VP: player / adversary | 2.90 / 2.02 | 9.36 / 7.35 | 4.50 / 4.95 | 7.61 / 7.65 |
+| Average immediate face-offs per match | — | — | 5.35 | 8.24 |
+| Average timeline shifts per match | — | — | 0.68 | 1.03 |
+| Average player turns per match | 172.84 | 147.10 | 26.05 | 35.86 |
+
+**Verdict — material.** Support raises the recorded score spread substantially
+(average victory points roughly triple under the historical clock-era mechanic
+and rise ~70% under `progressiveFaceOff`) and shifts the match mix: the
+clock-era matches now last more boards and end at the 1916 cap far more often,
+while ties collapse (117 → 27) and the player's win rate falls 0.83 → 0.68 as the
+adversary's supported totals hold more slots. `progressiveFaceOff` resolves
+more contests per match (immediate face-offs 5.35 → 8.24) and splits the wins
+almost evenly (0.50). This is the expected consequence of an **uncapped**
+bonus that could add up to +3 per side per slot, not a bug; the tuning
+follow-up (RISE-0MVR5OPTK006V05H) retuned the magnitude to the **+2 cap**
+(RISE-0MVRN69VD006HXYF) and the post-tune re-measurement is committed as
+RISE-0MVRN6FNO0072D44 — the figures above are therefore **pre-tune** evidence,
+kept for the before/after comparison.
+
+No dead-ends, illegal transitions, `masked-stall` or `turn-cap` ends appear in
+either post-support sweep — the discard escape still keeps every match moving.
+
+### Accepted tune — pre-support → post-support → post-tune (same 250 seeds)
+
+The tuned tree replays the **same** committed 250-seed batch, so the three
+`progressiveFaceOff` columns below are like-for-like. The post-tune column is
+read from the committed JSON twin in
+[`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.json)
+(base commit `59b83bb`), and the envelope is the accepted one recorded in
+[`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md):
+player win rate (ties count as wins) **0.40–0.60** and `|avg VP player − avg VP
+adversary| ≤ 1`. The pre-support and post-support columns are unchanged history.
+
+| Metric (same 250 seeds) | Pre-support | Post-support | **Post-tune (accepted)** | Envelope |
+| --- | --- | --- | --- | --- |
+| Player wins (ties count as wins) / ties | 119 / 20 | 125 / 18 | **129 / 12** | — |
+| Player win rate | 0.476 | 0.500 | **0.516** | 0.40–0.60 — **met** |
+| Average VP: player / adversary | 4.50 / 4.95 | 7.61 / 7.65 | **8.72 / 8.04** | — |
+| Average VP spread (\|player − adversary\|) | 0.45 | 0.04 | **0.68** | ≤ 1 — **met** |
+| Average immediate face-offs per match | 5.35 | 8.24 | **9.332** | — |
+| Average timeline shifts per match | 0.68 | 1.03 | **1.072** | — |
+| Average player turns per match | 26.05 | 35.86 | **42.09** | — |
+| Ends on the `last-slot` rule / deck exhaustion | 250 / 0 | 249 / 1 | **243 / 7** | — |
+| Masked stalls / illegal transitions / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | **0 / 0 / 0 / 0** | — |
+
+**Verdict — the accepted tune meets the envelope on both bounds.** On the same
+seeds as the observation that triggered the retune, the capped `+2` rule
+measures a player win rate of **0.516** inside **0.40–0.60** and an average VP
+spread of **0.68** inside the **≤ 1** ceiling, with cadence intact (average
+player turns 35.86 → 42.09) and every match ending on a rule-driven end.
+Comparing post-support with post-tune, the cap changes the recorded score spread
+by well under one point — the envelope restoration itself belongs to the
+adversary stacking-policy fix (RISE-0MVUWCAMF006KGWH), as the decision record
+attributes.
+
+### Post-tune re-measurement and the accepted decision
+
+- [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md) — the
+  accepted decision (**tune**, magnitude only): the `+2` per-slot cap with its
+  exact rule and constant, the intake answers and envelope it is measured
+  against, the rejected alternatives, the fallback step, and the attribution of
+  the residual miss.
+- [`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)
+  — the accepted post-tune re-measurement (the third column of the comparison
+table above) on the **same** committed 250-seed batch,
+  regenerated at base commit `59b83bb` (the tuned tree after the adversary
+  stacking fix, RISE-0MVUWCAMF006KGWH). The sweep is clean (every match ends on
+  a rule-driven end, zero masked stalls, illegal transitions, `stuck` or
+  `turn-cap` ends) and it **meets the agreed envelope**: player win rate
+  **0.516** (ties as wins, envelope 0.40–0.60) and average VP **8.72 / 8.04**
+  (spread **0.68**, envelope ≤ 1), against the pre-tune post-support baseline
+  `0.500` / `7.61 / 7.65`. The decision record keeps the superseded pre-fix twin
+  (`01bbb37`, `0.308` / `6.96`) as evidence that the support cap is
+  balance-neutral and that the drift was the adversary's contested-slot
+  stacking, filed as RISE-0MVUWCAMF006KGWH and since fixed.
+
+## Face-off tie rule — neutral ties and the re-derived slot-0 weight (RISE-0MVRMIF0T008A72W)
+
+- [`tie-neutral-disposal-decision.md`](./tie-neutral-disposal-decision.md) —
+  the **balance note** for the delivered rule (RISE-0MVRMIGXS0073HDX): a drawn
+  face-off destroys **both** cards, scores nothing and feeds no winning death
+  year, while a level **match-level** victory-point standing remains a player win
+  (decision D2). It records the expected effect — **board thinning** and the
+  removal of the **player-favoured stalemate** — against the committed sweep
+  below.
+- [`rising-sweep-1000-progressiveFaceOff-tie-neutral.md`](./rising-sweep-1000-progressiveFaceOff-tie-neutral.md)
+  — the 1,000-seed sweep that re-derives `SLOT_ZERO_CONTEST_WEIGHT` under the
+  neutral-tie rule (decision D4 of RISE-0MVPAGZP0003EKZU): a drawn face-off now
+  destroys **both** cards and scores nothing, so a tied slot 0 is priced at `0`
+  instead of the denial cost it carried while the resolver called a tie a
+  player win. The report also carries its machine-readable twin
+  (`rising-sweep-1000-progressiveFaceOff-tie-neutral.json`).
+
+  The candidate table (`W = 0…6`) is flat: player win rate 36.8–37.3% and the
+  VP spread −3.44…−3.37, both inside the batch's ±1.5-point win-rate standard
+  error, so no candidate is distinguishable and **`W = 3` is retained** rather
+  than moved to chase noise. The material shift in this report is the rule
+  change itself (a drawn duel now removes the player's card too, and 16.1% of
+  resolved face-offs tie), which belongs to the balance pass
+  (RISE-0MVP9ZBRV0054KC4), not to a weight tune in this item.
+
+Reproduce it with:
+
+```bash
+npx tsx scripts/rising-cadence-report.ts --seeds 1000 \
+  --slot-zero-weights 0,1,2,3,4,5,6 \
+  --write docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md
+```

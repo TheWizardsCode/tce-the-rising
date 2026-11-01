@@ -13,8 +13,17 @@
  *   `src/data/adversaries.json`), paired 1:1 with the spirits.
  * - {@link SOURCES} is the structured citation table (mirrored from
  *   `src/data/sources.json`).
+ * - {@link SPIRIT_STRENGTHS} is the authored spirit-strength table (mirrored
+ *   from `src/data/spirit-strengths.json`) that {@link SPIRITS} merges into
+ *   each spirit, so the balance tool can rewrite strengths as data.
  * - {@link validateRoster} and {@link validateAdversaries} enforce the content
- *   contracts.
+ *   contracts. **The two decks form one id namespace:** every spirit id and
+ *   every adversary id must identify exactly one figure, so
+ *   {@link validateAdversaries} rejects (`id-collides-with-spirit`) an
+ *   adversary whose id equals a supplied spirit id.
+ * - {@link findFigure} (behind {@link adultWindow} and {@link lifetimesOverlap})
+ *   resolves a spirit before an adversary, so an id is only unambiguous while
+ *   the namespace stays free of cross-deck collisions.
  * - {@link selectSpirits} performs the seeded, reproducible subset draw used
  *   by demo and headless runs.
  *
@@ -34,6 +43,7 @@ import { createSeededRng } from '@core-engine/SeededRng';
 import { shuffleArray } from '@card-system';
 import sourcesJson from './data/sources.json';
 import adversariesJson from './data/adversaries.json';
+import spiritStrengthsJson from './data/spirit-strengths.json';
 
 /** Minimum number of spirit cards every era chapter must define. */
 export const REQUIRED_SPIRITS_PER_ERA = 3;
@@ -131,7 +141,7 @@ export interface DateRange {
  *
  * Both {@link Spirit} and {@link Adversary} carry a documented `dateRange`,
  * so this single helper is the source of the death-year value the confirmed
- * chronological +1 placement bonus and the death-date clock operate on. The
+ * chronological +1 placement bonus operates on. The
  * canonical placement layout is retired (RISE-0MV75X0CS0059QL1), so `to` is
  * the death date used by the shared-board rules.
  *
@@ -264,7 +274,40 @@ export function adultWindowFromYears(birthYear: number, deathYear: number): Adul
 }
 
 /**
+ * Whether two adult windows share at least one year — the **single**
+ * definition of "contemporary" (RISE-0MVSRU9I8005A4PU).
+ *
+ * The windows are inclusive intervals, so a shared **boundary year** counts as
+ * an overlap; an empty window (`from > to`, a figure who died before reaching
+ * {@link ADULT_AGE_MIN}) never overlaps anything. Because the windows are
+ * contiguous, requiring pairwise overlap across a set of figures is equivalent
+ * to requiring **one year in which every one of them was an adult** — which is
+ * exactly the stacking rule's "figures who could all have been alive at the
+ * same time".
+ *
+ * Every consumer routes through this helper — {@link lifetimesOverlap},
+ * `boardCardsCoexist` and `mayContestFigures` in `./TheRisingOrdering`, and
+ * therefore the placement gate, the stacking eligibility rule and the
+ * contested-slot rule — so there is exactly one place the overlap is decided.
+ * Pure and renderer-free.
+ *
+ * @param a The first figure's inclusive adult window.
+ * @param b The second figure's inclusive adult window.
+ * @returns `true` when the two windows intersect (boundary years inclusive).
+ */
+export function adultWindowsOverlap(a: AdultWindow, b: AdultWindow): boolean {
+  if (a.from > a.to || b.from > b.to) {
+    return false;
+  }
+  return a.from <= b.to && b.from <= a.to;
+}
+
+/**
  * Resolve a figure id (spirit or adversary) to the figure itself.
+ *
+ * Search order is spirits first; that order is only unambiguous because the
+ * two decks share one id namespace and `validateAdversaries` rejects an
+ * adversary id that collides with a spirit id (`id-collides-with-spirit`).
  *
  * @returns The matching spirit or adversary, or `undefined` for an unknown id.
  */
@@ -328,10 +371,7 @@ export function lifetimesOverlap(
   if (!window || !other) {
     return false;
   }
-  if (window.from > window.to || other.from > other.to) {
-    return false;
-  }
-  return window.from <= other.to && other.from <= window.to;
+  return adultWindowsOverlap(window, other);
 }
 
 /** A deterministic seed: an integer or a string hashed to one. */
@@ -357,7 +397,9 @@ export type RosterErrorCode =
   | 'too-few-testimonies'
   | 'invalid-testimony'
   | 'missing-testimony-source'
-  | 'invalid-spirit-strength';
+  | 'invalid-spirit-strength'
+  | 'missing-spirit-strength'
+  | 'unknown-spirit-strength';
 
 /** A single validation failure. */
 export interface RosterValidationError {
@@ -377,6 +419,7 @@ export interface RosterValidationResult {
 export type AdversaryErrorCode =
   | 'empty-deck'
   | 'duplicate-id'
+  | 'id-collides-with-spirit'
   | 'empty-name'
   | 'empty-summary'
   | 'invalid-date-range'
@@ -411,6 +454,16 @@ export interface AdversaryValidationResult {
 /** The structured source table, keyed by source id. */
 export const SOURCES: Readonly<Record<string, Source>> =
   sourcesJson as unknown as Readonly<Record<string, Source>>;
+
+/**
+ * The authored spirit-strength table, keyed by spirit id, mirrored verbatim
+ * from `src/data/spirit-strengths.json`. One entry per roster spirit, each in
+ * the validated range {@link MIN_SPIRIT_STRENGTH}–{@link MAX_SPIRIT_STRENGTH};
+ * {@link SPIRITS} merges these into the roster and {@link validateRoster}
+ * rejects any roster id missing an entry and any entry without a roster id.
+ */
+export const SPIRIT_STRENGTHS: Readonly<Record<string, SpiritStrength>> =
+  spiritStrengthsJson as unknown as Readonly<Record<string, SpiritStrength>>;
 
 /**
  * The seven era chapters, oldest first. Each chapter lists its spirits in
@@ -556,11 +609,12 @@ export const ERAS: readonly Era[] = [
 ];
 
 /**
- * The shipped spirit roster. Figures are grouped by era and listed here in
- * roughly chronological order; each carries at least three sourced
- * testimonies.
+ * The authored spirit profiles — everything except `strength` — grouped by era
+ * and listed here in roughly chronological order; each carries at least three
+ * sourced testimonies. Strengths are authored separately in
+ * `src/data/spirit-strengths.json` and merged into {@link SPIRITS}.
  */
-export const SPIRITS: readonly Spirit[] = [
+const SPIRIT_PROFILES: readonly Omit<Spirit, 'strength'>[] = [
   // ── Era 1: The Norman Landing & the Lordship ──────────────────────────
   {
     id: 'diarmait-mac-murchada',
@@ -570,7 +624,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1110, to: 1171, label: 'c. 1110–1171', birthEstimated: true },
     summary: 'King of Leinster whose appeal for foreign help began the Norman invasion.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Why did you look beyond Ireland for help?',
@@ -600,7 +653,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1116, to: 1198, label: 'c. 1116–1198', birthEstimated: true },
     summary: 'Last effective High King of Ireland, who contested the Norman advance.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'What did it mean to be High King?',
@@ -631,7 +683,6 @@ export const SPIRITS: readonly Spirit[] = [
     summary:
       'Earl of Pembroke whose 1170 landing won Leinster and opened the Norman lordship of Ireland.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'Why did you cross to Ireland?',
@@ -661,7 +712,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1145, to: 1188, label: 'c. 1145–1188', birthEstimated: true },
     summary: 'Daughter of Diarmait and wife of Strongbow, a bridge between Gaelic and Norman worlds.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'What was the price of your marriage?',
@@ -692,7 +742,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1150, to: 1219, label: 'c. 1150–1219', birthEstimated: true },
     summary: 'Anglo-Norman knight who conquered Ulster in a surprise Christmas campaign.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did a Norman take Ulster?',
@@ -719,7 +768,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1153, to: 1224, label: '1153–1224' },
     summary: 'King of Connacht of the red hand, consecrated at Clonmacnoise, who held his kingdom against Norman and Gael alike.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Why are you called Crobhdearg?',
@@ -746,7 +794,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1176, to: 1243, label: 'c. 1176–1243', birthEstimated: true },
     summary: 'Earl of Ulster who took the north from John de Courcy and built Carrickfergus to hold it.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did you win Ulster?',
@@ -773,7 +820,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1211, to: 1261, label: 'c. 1211–1261', birthEstimated: true },
     summary: 'King of Desmond whose day at Callann broke the FitzGeralds and saved the kingship of the southwest.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'What did the battle of Callann settle?',
@@ -800,7 +846,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1259, to: 1326, label: '1259–1326' },
     summary: 'The Red Earl, greatest lord in Ireland of his age, who met the coming of Edward Bruce.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'Why are you called the Red Earl?',
@@ -829,7 +874,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1357, to: 1417, label: 'c. 1357–1417', birthEstimated: true },
     summary: 'King of Leinster who led a powerful Gaelic recovery in the late fourteenth century.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'You were called Mór — the great. What did you rule?',
@@ -859,7 +903,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1530, to: 1603, label: 'c. 1530–c. 1603', birthEstimated: true },
     summary: 'Sea-captain and chieftain of Connacht who met Elizabeth I.',
     primaryReference: { id: 'chambers-grace-omalley' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did a woman come to command a fleet?',
@@ -889,7 +932,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616', birthEstimated: true },
     summary: "The last great Gaelic lord to challenge Elizabeth's conquest of Ireland.",
     primaryReference: { id: 'morgan-tyrones-rebellion' },
-    strength: 3,
     testimonies: [
       {
         question: 'You were raised among the English, were you not?',
@@ -920,7 +962,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1280, to: 1318, label: 'c. 1280–1318', birthEstimated: true },
     summary: 'Scottish prince crowned King of Ireland, who died at Faughart and took the kingship with him.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'Why did you come to Ireland?',
@@ -947,7 +988,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1359, to: 1405, label: 'c. 1359–1405', birthEstimated: true },
     summary: 'Justiciar and earl of Ormond who held the south of the lordship against the Gaelic recovery.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'What made an earl of Ormond?',
@@ -974,7 +1014,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1456, to: 1513, label: 'c. 1456–1513', birthEstimated: true },
     summary: 'Eighth Earl of Kildare, uncrowned king of Ireland in all but name, and lord deputy time after time.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'Why were you called the great earl?',
@@ -1001,7 +1040,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1513, to: 1537, label: '1513–1537' },
     summary: 'Heir of Kildare who raised the FitzGerald standard against Henry VIII and went to Tyburn for it.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Why did you take up arms against the king?',
@@ -1028,7 +1066,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1505, to: 1590, label: 'c. 1505–1590', birthEstimated: true },
     summary: 'Gallowglass lord of the North Antrim route who held the crown at bay for forty years.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did a Scot come to rule the route?',
@@ -1055,7 +1092,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1530, to: 1567, label: 'c. 1530–1567', birthEstimated: true },
     summary: 'The Proud O\'Neill, who claimed the crown of Ulster and fought queen, earls and Scots alike.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'Why did you quarrel with the earl of Sussex?',
@@ -1082,7 +1118,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1534, to: 1597, label: 'c. 1534–1597', birthEstimated: true },
     summary: 'Chief of the Wicklow O\'Byrnes, who routed the queen\'s army at Glenmalure.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did you trap the queen\'s army at Glenmalure?',
@@ -1109,7 +1144,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1572, to: 1602, label: '1572–1602' },
     summary: 'Lord of Tyrconnell who escaped the Dublin prisons to lead the Nine Years War, and died in exile at Simancas.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did you escape the castle?',
@@ -1138,7 +1172,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1575, to: 1608, label: '1575–1608' },
     summary: "Flight of the Earls figure and claimant to the O'Donnell lordship.",
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'Why did you leave Ireland in 1607?',
@@ -1168,7 +1201,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1585, to: 1649, label: 'c. 1585–1649', birthEstimated: true },
     summary: 'Commander of the Confederate Ulster army during the wars of the 1640s.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'You spent years in Spanish service?',
@@ -1198,7 +1230,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1655, to: 1693, label: 'c. 1655–1693', birthEstimated: true },
     summary: 'Jacobite commander at Limerick during the Williamite war.',
     primaryReference: { id: 'simms-jacobite-ireland' },
-    strength: 2,
     testimonies: [
       {
         question: 'What did you defend at Limerick?',
@@ -1229,7 +1260,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1569, to: 1644, label: 'c. 1569–c. 1644', birthEstimated: true },
     summary: 'Priest and historian whose Foras Feasa ar Éirinn gave the Irish their history in their own tongue.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'Why did you write the history of Ireland?',
@@ -1256,7 +1286,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1604, to: 1653, label: '1604–1653' },
     summary: 'Ulster chief who raised the standard of 1641 and carried the war to the plantation and the scaffold.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Why did you rise in 1641?',
@@ -1283,7 +1312,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1615, to: 1686, label: 'c. 1615–1686', birthEstimated: true },
     summary: 'Red-haired lady of Leamaneh, remembered for keeping her O\'Brien lands through the wars of Cromwell.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Were you really the red-haired lady of Leamaneh?',
@@ -1310,7 +1338,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1621, to: 1671, label: 'c. 1621–1671', birthEstimated: true },
     summary: 'Last of the hereditary historians of the west, who saved the genealogies of Ireland from the ruin of his age.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'Why do you call yourself the last of the historians?',
@@ -1337,7 +1364,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1630, to: 1691, label: '1630–1691' },
     summary: 'Jacobite lord deputy who fought and lost for James II and died in Limerick before the treaty.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did you rise to rule Ireland?',
@@ -1364,7 +1390,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1625, to: 1698, label: 'c. 1625–1698', birthEstimated: true },
     summary: 'Jacobite poet who sang the ruin of the Gaelic order through the wars of the century.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'How did a poet survive the conquest?',
@@ -1393,7 +1418,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1667, to: 1745, label: '1667–1745' },
     summary: "Satirist and Dean of St Patrick's, who chafed against English misrule.",
     primaryReference: { id: 'damrosch-swift' },
-    strength: 1,
     testimonies: [
       {
         question: 'You were born in Dublin, not England?',
@@ -1423,7 +1447,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1763, to: 1798, label: '1763–1798' },
     summary: 'United Irishmen leader who died for the rebellion of 1798.',
     primaryReference: { id: 'curtin-united-irishmen' },
-    strength: 2,
     testimonies: [
       {
         question: 'You were an aristocrat — why join the United Irishmen?',
@@ -1453,7 +1476,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1763, to: 1798, label: '1763–1798' },
     summary: 'Founder of the United Irishmen and a father of Irish republicanism.',
     primaryReference: { id: 'elliott-wolfe-tone' },
-    strength: 3,
     testimonies: [
       {
         question: 'What did the United Irishmen stand for?',
@@ -1484,7 +1506,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1670, to: 1738, label: '1670–1738' },
     summary: 'Blind harper of the last great age of the Irish harp, whose airs are still played everywhere.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did a blind boy become the harper of Ireland?',
@@ -1511,7 +1532,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1670, to: 1728, label: 'c. 1670–1728', birthEstimated: true },
     summary: 'Master of the aisling, whose visions of a waiting Ireland gave the penal age its saddest poetry.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'How did the conquest shape your poetry?',
@@ -1538,7 +1558,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1747, to: 1773, label: '1747–1773' },
     summary: 'Catholic officer of the Catholic gentry shot dead for his horse, whose widow\'s lament never died.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did you come to be a soldier?',
@@ -1565,7 +1584,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1743, to: 1800, label: 'c. 1743–1800', birthEstimated: true },
     summary: 'Widow of Art Ó Laoghaire and poet of the great Caoineadh, greatest cry in the Irish tongue.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'How did you comfort your dead husband?',
@@ -1592,7 +1610,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1747, to: 1805, label: 'c. 1747–1805', birthEstimated: true },
     summary: 'Clare poet whose Midnight Court judged the men of Ireland in the boldest verse of the age.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'What is the Midnight Court?',
@@ -1619,7 +1636,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1753, to: 1798, label: '1753–1798' },
     summary: 'Wexford priest who led the rebellion of 1798 from Boolavogue to the fires of Tullow.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did a priest come to lead a rebellion?',
@@ -1648,7 +1664,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1775, to: 1847, label: '1775–1847' },
     summary: 'The Liberator, who won Catholic Emancipation through mass politics.',
     primaryReference: { id: 'macdonagh-oconnell' },
-    strength: 2,
     testimonies: [
       {
         question: 'The Emancipation of 1829 — how was it won?',
@@ -1678,7 +1693,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1792, to: 1855, label: '1792–1855' },
     summary: 'American reformer who walked Ireland during the Great Famine and wrote what she saw.',
     primaryReference: { id: 'nicholson-annals' },
-    strength: 1,
     testimonies: [
       {
         question: 'Why did an American come to Ireland?',
@@ -1708,7 +1722,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1814, to: 1845, label: '1814–1845' },
     summary: 'Young Ireland poet and writer who shaped a cultural nationalism.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'You founded a newspaper?',
@@ -1739,7 +1752,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1772, to: 1825, label: '1772–1825' },
     summary: 'Last of the Wicklow insurgents, who held Glenmalure for years after the rising of 1798 fell.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did you fight in Glenmalure?',
@@ -1766,7 +1778,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1778, to: 1803, label: '1778–1803' },
     summary: 'Young idealist of 1803 whose rising failed in an hour and whose speech lasted two centuries.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Why did you rise in 1803?',
@@ -1793,7 +1804,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1778, to: 1851, label: '1778–1851' },
     summary: 'Robert Emmet\'s faithful housekeeper, tortured for her secrets and silent to the last.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'How did you serve Robert Emmet?',
@@ -1820,7 +1830,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1803, to: 1864, label: '1803–1864' },
     summary: 'Protestant landlord who raised the tricolour at Ballingarry and ended his days in exile.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did a Protestant landlord become an Irish rebel?',
@@ -1847,7 +1856,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1807, to: 1849, label: '1807–1849' },
     summary: 'Sickly pamphleteer whose doctrine of the land became the creed of every later movement.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'What did you believe about the land?',
@@ -1874,7 +1882,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1815, to: 1875, label: '1815–1875' },
     summary: 'Editor of the United Irishman and convict of the empire, whose Jail Journal became the Bible of separation.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Why did you call yourself a rebel?',
@@ -1901,7 +1908,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1810, to: 1889, label: '1810–1889' },
     summary: 'Foundress of the Sisters of the Holy Faith, who fed and sheltered the children the famine made orphans.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'Why did you found the Holy Faith sisters?',
@@ -1930,7 +1936,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1825, to: 1901, label: '1825–1901' },
     summary: 'Founder of the Irish Republican Brotherhood.',
     primaryReference: { id: 'comerford-fenians' },
-    strength: 2,
     testimonies: [
       {
         question: 'What was the IRB?',
@@ -1960,7 +1965,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1846, to: 1906, label: '1846–1906' },
     summary: 'Land League founder and champion of the small tenant farmer.',
     primaryReference: { id: 'jordan-land-popular-politics' },
-    strength: 2,
     testimonies: [
       {
         question: 'What happened to your family?',
@@ -1990,7 +1994,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1846, to: 1891, label: '1846–1891' },
     summary: 'Home Rule leader who brought constitutional nationalism to its height.',
     primaryReference: { id: 'lyons-parnell' },
-    strength: 3,
     testimonies: [
       {
         question: 'You were an unlikely leader, were you not?',
@@ -2020,7 +2023,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1866, to: 1953, label: '1866–1953' },
     summary: 'Nationalist activist and founder of Inghinidhe na hÉireann.',
     primaryReference: { id: 'ward-maud-gonne' },
-    strength: 2,
     testimonies: [
       {
         question: 'You were born in England — why take up Ireland’s cause?',
@@ -2051,7 +2053,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1816, to: 1877, label: '1816–1877' },
     summary: 'Founder of the American Fenians, who gave the old Fianna\'s name to the new brotherhood.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did you found the Fenians?',
@@ -2078,7 +2079,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1823, to: 1867, label: '1823–1867' },
     summary: 'Young Ireland orator and American brigadier, of the sword and the tricolour, drowned young in the west.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'Why were you called Meagher of the Sword?',
@@ -2105,7 +2105,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1831, to: 1915, label: '1831–1915' },
     summary: 'Fenian convict who waged war by dynamite from New York and was buried to Pearse\'s oration.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did you become a Fenian convict?',
@@ -2132,7 +2131,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1842, to: 1928, label: '1842–1928' },
     summary: 'Fenian who escaped prison, rescued the Catalpa prisoners and kept the gun in Irish politics.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'How did you begin?',
@@ -2159,7 +2157,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1848, to: 1882, label: '1848–1882' },
     summary: 'Poet of the Land War whose verses held the harvest for Ireland from beyond the sea.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'How did you serve the Land League?',
@@ -2186,7 +2183,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1852, to: 1911, label: '1852–1911' },
     summary: 'Founder of the Ladies\' Land League, who wrote the Tale of a Great Sham and walked away.',
     primaryReference: { id: 'dib' },
-    strength: 2,
     testimonies: [
       {
         question: 'Why did you found the Ladies\' Land League?',
@@ -2215,7 +2211,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1868, to: 1916, label: '1868–1916' },
     summary: 'Socialist and labour leader who commanded the Dublin rising.',
     primaryReference: { id: 'nevin-connolly' },
-    strength: 3,
     testimonies: [
       {
         question: 'You were born in Edinburgh, not Ireland?',
@@ -2245,7 +2240,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1868, to: 1927, label: '1868–1927' },
     summary: 'Revolutionary, labour advocate and the first woman elected to Westminster.',
     primaryReference: { id: 'haverty-markievicz' },
-    strength: 2,
     testimonies: [
       {
         question: 'You were born to wealth — why give it up?',
@@ -2275,7 +2269,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1879, to: 1916, label: '1879–1916' },
     summary: 'Teacher, writer and leader of the Easter Rising.',
     primaryReference: { id: 'augusteijn-pearse' },
-    strength: 3,
     testimonies: [
       {
         question: 'You were a teacher, not a soldier?',
@@ -2305,7 +2298,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1852, to: 1932, label: '1852–1932' },
     summary: 'Lady of Coole, founder of the Abbey and keeper of the folk memory of Galway.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'How did you begin the Abbey?',
@@ -2332,7 +2324,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1865, to: 1939, label: '1865–1939' },
     summary: 'Poet who made the Rising rhyme and carried Irish literature to the Nobel Prize.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'Why did you write about the Rising?',
@@ -2359,7 +2350,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1870, to: 1926, label: '1870–1926' },
     summary: 'Poet of Lissadell who gave up the big house for the factory women and the ballot box.',
     primaryReference: { id: 'dib' },
-    strength: 1,
     testimonies: [
       {
         question: 'Why did you leave Lissadell for the factory slums?',
@@ -2386,7 +2376,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1864, to: 1916, label: '1864–1916' },
     summary: 'Consul who exposed the Congo and the Putumayo and died on the scaffold for Ireland.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'How did a British consul become an Irish rebel?',
@@ -2413,7 +2402,6 @@ export const SPIRITS: readonly Spirit[] = [
     dateRange: { from: 1876, to: 1947, label: '1876–1947' },
     summary: 'Founder of the ITGWU and leader of the Dublin lockout, whose funeral a city stopped to watch.',
     primaryReference: { id: 'dib' },
-    strength: 3,
     testimonies: [
       {
         question: 'Why did you come to Ireland?',
@@ -2434,6 +2422,18 @@ export const SPIRITS: readonly Spirit[] = [
   },
 
 ];
+
+/**
+ * The shipped roster spirits: the authored profiles merged with the
+ * spirit-strength data file ({@link SPIRIT_STRENGTHS}, sourced from
+ * `src/data/spirit-strengths.json`). The authored strength values live only
+ * in that file so the balance tool can rewrite them as data; merging keeps
+ * {@link Spirit.strength} a required field on the public roster shape.
+ */
+export const SPIRITS: readonly Spirit[] = SPIRIT_PROFILES.map((profile) => ({
+  ...profile,
+  strength: SPIRIT_STRENGTHS[profile.id],
+}));
 
 /**
  * The shipped adversary deck (mirrored from `src/data/adversaries.json`).
@@ -2505,16 +2505,23 @@ function labelShowsBirthYear(label: string, birthYear: number, estimated: boolea
  * {@link REQUIRED_SPIRITS_PER_ERA} spirits per era listed in non-decreasing
  * chronological order; at least {@link REQUIRED_TESTIMONIES_PER_SPIRIT}
  * testimonies per spirit, each with a question, an answer and a resolvable
- * source citation; a resolvable primary historical reference per spirit.
+ * source citation; a resolvable primary historical reference per spirit; a
+ * strength in the validated range that exists for the roster id in the
+ * strength data file (an entry without a roster id also fails).
  *
- * @param roster  The roster to validate (defaults to {@link ROSTER}).
- * @param sources The source table to resolve references against (defaults to
- *                {@link SOURCES}).
+ * @param roster    The roster to validate (defaults to {@link ROSTER}).
+ * @param sources   The source table to resolve references against (defaults to
+ *                  {@link SOURCES}).
+ * @param strengths The authored spirit-strength table to check the roster's
+ *                  ids against (defaults to {@link SPIRIT_STRENGTHS}). A
+ *                  roster id with no entry yields `missing-spirit-strength`;
+ *                  an entry with no roster id yields `unknown-spirit-strength`.
  * @returns `{ ok, errors }` — `ok` is true only when `errors` is empty.
  */
 export function validateRoster(
   roster: Roster = ROSTER,
   sources: Readonly<Record<string, Source>> = SOURCES,
+  strengths: Readonly<Record<string, SpiritStrength>> = SPIRIT_STRENGTHS,
 ): RosterValidationResult {
   const errors: RosterValidationError[] = [];
 
@@ -2544,6 +2551,17 @@ export function validateRoster(
 
   // ── Per-spirit checks ─────────────────────────────────────────────────
   const spiritById = new Map<string, Spirit>();
+  // The strength entries must match the roster exactly: an entry for an id
+  // that is not a roster spirit fails loudly rather than being ignored.
+  for (const strengthId of Object.keys(strengths)) {
+    if (!spiritIds.has(strengthId)) {
+      pushError(
+        errors,
+        'unknown-spirit-strength',
+        `Spirit-strength data file has an entry for "${strengthId}", which is not a roster spirit.`,
+      );
+    }
+  }
   for (const spirit of roster.spirits) {
     spiritById.set(spirit.id, spirit);
 
@@ -2614,7 +2632,15 @@ export function validateRoster(
       );
     }
 
-    if (
+    const authoredStrength = strengths[spirit.id];
+    if (authoredStrength === undefined) {
+      pushError(
+        errors,
+        'missing-spirit-strength',
+        `Spirit "${spirit.id}" has no entry in the spirit-strength data file; expected a strength in ${MIN_SPIRIT_STRENGTH}–${MAX_SPIRIT_STRENGTH}.`,
+        { spiritId: spirit.id },
+      );
+    } else if (
       !Number.isInteger(spirit.strength) ||
       spirit.strength < MIN_SPIRIT_STRENGTH ||
       spirit.strength > MAX_SPIRIT_STRENGTH
@@ -2718,7 +2744,10 @@ function pushAdversaryError(
 /**
  * Validate an adversary deck against the content contract.
  *
- * Enforces: a non-empty deck of unique ids; non-empty names and summaries; a
+ * Enforces: a non-empty deck of unique ids; **no id shared with the spirit
+ * roster** (`id-collides-with-spirit` — every figure id must name exactly one
+ * figure, so an id-keyed lookup such as `adultWindow` can never resolve a
+ * namesake's dates); non-empty names and summaries; a
  * birth year strictly before the death year with a non-empty adult window; a
  * display label that opens with the birth year (an optional `c. ` prefix that
  * must agree with {@link DateRange.birthEstimated} in both directions —
@@ -2763,6 +2792,20 @@ export function validateAdversaries(
       });
     }
     adversaryIds.add(adversary.id);
+
+    // Cross-deck uniqueness: the spirit roster and the adversary deck form one
+    // id namespace. An id that names both a spirit and an adversary would make
+    // every id-keyed lookup (`adultWindow`, `lifetimesOverlap`, portrait and
+    // asset resolution) ambiguous, so a collision is a content error rather
+    // than something a later lookup order has to paper over.
+    if (spiritIds.has(adversary.id)) {
+      pushAdversaryError(
+        errors,
+        'id-collides-with-spirit',
+        `Adversary "${adversary.id}" re-uses the spirit id "${adversary.id}"; every figure id must identify exactly one figure.`,
+        { adversaryId: adversary.id, spiritId: adversary.id },
+      );
+    }
 
     if (!isNonEmpty(adversary.name)) {
       pushAdversaryError(errors, 'empty-name', `Adversary "${adversary.id}" has an empty name.`, {

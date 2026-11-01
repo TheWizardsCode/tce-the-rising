@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
-import { createInitialState, type RisingState } from '../../src/TheRisingState';
+import {
+  createInitialState,
+  stackMembers,
+  type RisingState,
+} from '../../src/TheRisingState';
 import {
   CONVERSATION_OPTION_COUNT,
   SPIRIT_DRAW_MEMORY_COST,
@@ -92,11 +96,19 @@ describe('TheRisingAdversary — one deterministic play per round (AC1/AC2)', ()
     });
     const round = playAdversaryRound(initial);
     expect(round.result.legal).toBe(true);
-    expect(round.play.adversaryId).toBe('henry-ii');
+    // The ladder draws while henry-ii (strength 1 since the balance pass,
+    // RISE-0MVPZ33MJ002CRJC) offers no winning play, then places the strongest
+    // card it holds — strongbow (2).
+    expect(round.play.adversaryId).toBe('strongbow');
     expect(round.play.slotIndex).not.toBeNull();
-    expect(round.close).toBeNull();
     // The adversary played onto the shared board.
-    expect(round.state.board.some((slot) => slot.adversary?.adversaryId === 'henry-ii')).toBe(true);
+    expect(
+      round.state.board.some((_slot, index) =>
+        stackMembers(round.state.board, index, 'adversary').some(
+          (member) => member.adversaryId === 'strongbow',
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('is skipped (rejected) when the adversary deck is exhausted', () => {
@@ -105,7 +117,6 @@ describe('TheRisingAdversary — one deterministic play per round (AC1/AC2)', ()
     expect(round.result.legal).toBe(false);
     expect(round.state).toBe(state);
     expect(round.play.adversaryId).toBeNull();
-    expect(round.close).toBeNull();
   });
 });
 
