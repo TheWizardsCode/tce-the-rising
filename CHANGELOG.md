@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.1.23 (2026-11-01)
+> **Release focus:** This release focuses on overhauling the game's core face-off and timeline mechanics, with instant clashes, stackable cards, champion support bonuses, and clearer face-off pacing and resolution. It also improves match balance and fairness, adds live logging and better rejection feedback, and polishes the interface with centered end screens, richer tooltips, and real historical portraits.
+### Features
+- Every draw, discard, placement, face-off and VP award is now logged live, making sessions easier to follow and debug. (RISE-0MVO0075N005E9WZ)
+- Cards now clash the instant they share a timeline slot, and winning the front slot scores both cards and pushes the whole timeline forward. (RISE-0MVLFZZDM006YXPI)
+- Stack cards from the same side in one slot to combine their strength, and play several at once in a single move. (RISE-0MVOHRK1Z008MEN2)
+- Matches no longer stall into endless discarding; games now finish naturally instead of grinding out. (RISE-0MVMX5GFK000AFFQ)
+- The game now has one clear progression system, so matches always play the intended way. (RISE-0MVPY83CA00335W3)
+- Cards beside your champion now lend support in face-offs, rewarding well-built timelines. (RISE-0MVLHZW7B003XEHV)
+- Rejected moves now explain why they failed, so you know which card or rule blocked you. (RISE-0MVPAAWIV003CE3D)
+- Face-offs now resolve instantly, with winners returning to your deck later and losers discarded. (RISE-0MVN2V6YO002AHL4)
+- Both decks now start with equal total strength, so matches feel fair instead of rigged. (RISE-0MVP9ZBRV0054KC4)
+- More historical figures now show real portraits instead of placeholder emblems, making the deck feel more authentic. (RISE-0MVN327BK0037UST)
+- Watch the AI's card fly from its hand to the timeline and flip face-up as it lands. (RISE-0MVN2IDVL002NA9C)
+- Supporting actors now give a smaller bonus, so face-offs feel fairer and less one-sided. (RISE-0MVR5OPTK006V05H)
+- Card tooltips now show where each portrait came from, so you can see the artwork's source and credit in-game. (RISE-0MVN32I6U009KUQU)
+- Face-offs now play at a slower, clearer pace with pauses between stages, so you can follow every strike and see who wins. (RISE-0MVOHUSQB000BVD6)
+- Drawn face-offs now destroy both cards and award no points to either side. (RISE-0MVPAGZP0003EKZU)
+### Bug Fixes
+- You can now face off against contemporaries even when other cards aren't in date order. (RISE-0MVPAAGM3008OJAB)
+- Fixed a rare timing issue so end-of-board battles always play out correctly. (RISE-0MVS94EDD005W6R4)
+- Rebalanced adversary stacking so matches are fair again instead of the adversary winning most games. (RISE-0MVUWCAMF006KGWH)
+- The end-of-match screen now appears centered with working Play Again and Menu buttons. (RISE-0MVOHMQZX0070RPQ)
+- Drawn duels now correctly record as ties with no winner or loser. (RISE-0MVX1MXET00338FH)
+- Dragging cards to the timeline now highlights valid slots and explains rejected drops. (RISE-0MVN2GP71001C6M5)
+- Fixed a mix-up where two different James Butlers could be confused, so card dates now always match the right figure. (RISE-0MVMX6BP8003JFMG)
+- Face-down cards now match their deck's colour, so hands and decks look consistent. (RISE-0MVLFH6R6005P4AP)
+- Card tooltips now appear when you hover anywhere on a card, not just the portrait. (RISE-0MVP9GUVX000GLGO)
+### Other
+- Matches now last longer with more deck exhaustion, and the updated balance figures reflect this accepted pacing. (RISE-0MVP7W0ZZ000PM3I)
+
 ## v0.1.22 (2026-10-26)
 > **Release focus:** This release focuses on making the card game clearer and more historically consistent, with larger, more readable cards, colour-coded decks, and a shared timeline that enforces chronological placement and limits face-offs to figures who could have been alive at the same time. It also adds 44 new spirit cards and rival adversaries spanning 1169–1916, and reworks battles and end-of-round results into step-by-step duels so every face-off and VP gain is easy to follow.
 ### Features
