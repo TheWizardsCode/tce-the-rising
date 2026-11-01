@@ -98,6 +98,21 @@ mechanic's rules.
 
 Each turn is a single decision — **draw**, **play** or **discard**:
 
+**Your hand.** Both hands render as tightly packed fans of overlapping cards
+(RISE-0MVTTFYF900241LO): a ~36 px step folds each card's full face under the
+next, so a hand reads as a held fan rather than a straight row. Every covered
+card keeps a **visible sliver** and is never unclickable; hovering or
+selecting a card **raises it above its neighbours** so its whole face — name,
+dates and strength badge — reads. The player's fan carries a small **read-out**
+above the row with the hand's **card count and summed strength** (updated the
+same frame a draw, play or discard settles), and a capacity-stable template
+means a slot never moves as cards arrive or leave. The adversary row uses the
+same fan geometry; its cards stay face-down. The shipped rows are flat — the
+fixed layout leaves only a few pixels of clearance around each row, so the
+arc/tilt the geometry also models would push a row into the HUD or off-screen.
+Presentation only — the fan never changes the rules, the hand cap, the deck
+column or the board.
+
 1. **Draw** — click the **draw deck** to draw the front card into your hand for
    free. Drawing is gated only by the deck holding a card and your hand being
    below the cap of five (a hand at five must play or discard before it can

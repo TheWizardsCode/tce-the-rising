@@ -787,12 +787,24 @@ function leafObjects(
 
 /** Assert every rendered leaf of a face stays inside its card-sized bounds. */
 function assertFaceWithinCard(face: Phaser.GameObjects.Container): void {
+  // The card's face in **its own** (unrotated, card-local) space. A fanned
+  // hand card may be tilted a few degrees — in world space the face's rotated
+  // axis-aligned box is larger than the card itself, so the containment
+  // comparison has to happen after pulling the leaf back into the card's
+  // frame, where the face rect is axis-aligned again
+  // (RISE-0MVTTFYF900241LO hand fan).
   const card = new Phaser.Geom.Rectangle(
-    face.x - RISING_CARD_W / 2,
-    face.y - RISING_CARD_H / 2,
+    -RISING_CARD_W / 2,
+    -RISING_CARD_H / 2,
     RISING_CARD_W,
     RISING_CARD_H,
   );
+  const world = new Phaser.GameObjects.Components.TransformMatrix();
+  const parentMatrix = new Phaser.GameObjects.Components.TransformMatrix();
+  const toCardLocal = new Phaser.GameObjects.Components.TransformMatrix();
+  face.getWorldTransformMatrix(world, parentMatrix);
+  toCardLocal.copyFrom(world).invert();
+
   // Allow a 1.5 px tolerance for anti-aliased glyph edges on the border.
   const tolerance = 1.5;
   for (const leaf of leafObjects(face)) {
@@ -800,11 +812,31 @@ function assertFaceWithinCard(face: Phaser.GameObjects.Container): void {
       leaf as Phaser.GameObjects.GameObject & { getBounds?: () => Phaser.Geom.Rectangle }
     ).getBounds?.();
     if (!bounds) continue;
+    // The leaf's world AABB corners, pulled back into the card's local frame
+    // (conservative: the AABB of a rotated shape transforms slightly larger
+    // than the shape itself, which is the safe direction for this assertion).
+    const point = new Phaser.Math.Vector2();
+    let left = Number.POSITIVE_INFINITY;
+    let top = Number.POSITIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    for (const [x, y] of [
+      [bounds.left, bounds.top],
+      [bounds.right, bounds.top],
+      [bounds.left, bounds.bottom],
+      [bounds.right, bounds.bottom],
+    ] as const) {
+      toCardLocal.transformPoint(x, y, point);
+      left = Math.min(left, point.x);
+      top = Math.min(top, point.y);
+      right = Math.max(right, point.x);
+      bottom = Math.max(bottom, point.y);
+    }
     const label = `${leaf.type}:${leaf.name}`;
-    expect(bounds.left, `${label} clipped left`).toBeGreaterThanOrEqual(card.left - tolerance);
-    expect(bounds.top, `${label} clipped top`).toBeGreaterThanOrEqual(card.top - tolerance);
-    expect(bounds.right, `${label} clipped right`).toBeLessThanOrEqual(card.right + tolerance);
-    expect(bounds.bottom, `${label} clipped bottom`).toBeLessThanOrEqual(card.bottom + tolerance);
+    expect(left, `${label} clipped left`).toBeGreaterThanOrEqual(card.left - tolerance);
+    expect(top, `${label} clipped top`).toBeGreaterThanOrEqual(card.top - tolerance);
+    expect(right, `${label} clipped right`).toBeLessThanOrEqual(card.right + tolerance);
+    expect(bottom, `${label} clipped bottom`).toBeLessThanOrEqual(card.bottom + tolerance);
   }
 }
 

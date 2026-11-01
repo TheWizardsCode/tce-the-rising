@@ -340,6 +340,14 @@ export class TheRisingTurnController {
   private discardZone: Phaser.GameObjects.Zone | null = null;
   private gestureDragged = false;
   /**
+   * True between a drag's pick-up and its end (drop, snap-back or veto).
+   *
+   * The drag manager owns a dragged card's position and depth for that window,
+   * so the hand's hover/selection presentation stands down until the drag ends
+   * (RISE-0MVTTFYF900241LO AC2).
+   */
+  private dragActive = false;
+  /**
    * True while the current drag was refused at pickup (`canPickUp` vetoed).
    *
    * A vetoed pickup already happened over the hand row, so it must be explained
@@ -416,6 +424,7 @@ export class TheRisingTurnController {
       dragDistanceThreshold: 5,
       onDragStart: (payload) => {
         this.gestureDragged = true;
+        this.dragActive = true;
         const data = payload.data as RisingDragData | undefined;
         const slots = data ? this.getValidDropSlots(data) : [];
         this.renderer.setBoardSlotHighlights(slots);
@@ -435,6 +444,7 @@ export class TheRisingTurnController {
         }
       },
       onDragEnd: () => {
+        this.dragActive = false;
         this.renderer.clearBoardSlotHighlights();
         this.endSelectionDrag();
       },
@@ -1800,12 +1810,34 @@ export class TheRisingTurnController {
 
       gameObject.on('pointerdown', () => {
         this.gestureDragged = false;
+        // Pressing clears the hover raise: the card drops back into the fan
+        // order, so a drag captures the resting slot as its origin and the
+        // raise is re-applied on release (the pointer is still on the card).
+        this.renderer.setHandHover(null);
+      });
+      // Hover raises the card clear of the packed fan so its whole face — name,
+      // dates and the top-right strength badge — reads even when the next card
+      // covers that corner at rest (RISE-0MVTTFYF900241LO AC2). The resting
+      // geometry never moves, so the fan cannot drift under the pointer, and a
+      // live drag is left alone: the drag manager owns the card's position from
+      // pick-up to drop.
+      gameObject.on('pointerover', () => {
+        if (!this.dragActive) this.renderer.setHandHover(index);
+      });
+      gameObject.on('pointerout', () => {
+        // Keyed on the index: entering the neighbouring card can deliver its
+        // `pointerover` before this card's `pointerout`, and clearing blindly
+        // would drop the newly raised card.
+        if (!this.dragActive) this.renderer.clearHandHover(index);
       });
       gameObject.on('pointerup', () => {
         if (this.gestureDragged) {
           this.gestureDragged = false;
           return;
         }
+        // The pointer is still on the card, so its hover raise comes back
+        // without waiting for another move (a click is not a hover exit).
+        this.renderer.setHandHover(index);
         this.handleHandCardClick(index);
       });
 

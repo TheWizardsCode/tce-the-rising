@@ -76,6 +76,11 @@ import {
 } from '../../src/scenes/TheRisingRenderer';
 import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, ILLEGAL_MOVE_TOAST_Y } from '@ui/constants';
 import { RISING_PLAYER_BACK_KEY, RISING_ADVERSARY_BACK_KEY } from '../../src/scenes/TheRisingDeckAssets';
+import {
+  RISING_HAND_FAN_MIN_STEP_PX,
+  RISING_STACK_FAN_MIN_OFFSET_PX,
+  RISING_STACK_FAN_PREFERRED_OFFSET_PX,
+} from '../../src/scenes/TheRisingLayoutAdapter';
 import { dismissIllegalMoveToast } from '@ui';
 
 import {
@@ -311,6 +316,24 @@ function cardFacePoint(
   const point = new Phaser.Math.Vector2();
   card.getWorldTransformMatrix().transformPoint(local.x, local.y, point);
   return { x: point.x, y: point.y };
+}
+
+/**
+ * A scene point on a hand card's **exposed sliver** — the strip of the card
+ * that the next card in the packed fan does not cover.
+ *
+ * The hand fans overlap (RISE-0MVTTFYF900241LO), so Phaser's hit test hands a
+ * covered card's centre to its neighbour. This resolves the grabbable strip
+ * from the rendered fan geometry, so a spec presses the card it means at any
+ * step, tilt or template position.
+ */
+function handSliverPoint(
+  scene: TheRisingScene,
+  index: number,
+): { x: number; y: number } {
+  const face = scene.boardRenderer.handView.getSprites()[index] as Phaser.GameObjects.Container;
+  const fan = scene.boardRenderer.getHandFanGeometry();
+  return cardFacePoint(face, { x: -RISING_CARD_W / 2 + fan.sliver / 2, y: 0 });
 }
 
 /**
@@ -2368,6 +2391,22 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
+  /**
+   * Put exactly `hand` in the player's hand and repaint through the controller.
+   *
+   * Goes through `turnController.refresh()` (not a bare renderer repaint) so the
+   * rebuilt hand sprites get their pointer handlers re-installed. The specs here
+   * probe a **single exposed card**: with the fan's overlap the first card's
+   * face is partly covered, and these pointer specs mean the card they hover
+   * (RISE-0MVTTFYF900241LO).
+   */
+  function showHandOf(scene: TheRisingScene, hand: readonly string[]): void {
+    scene.risingState = { ...scene.risingState, hand: [...hand] };
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
   it('AC1 — the face paints no description, only an enlarged single-line date', async () => {
     const scene = await bootScene();
     const renderer = scene.boardRenderer;
@@ -2393,6 +2432,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     localStorage.removeItem('tce-show-tooltips');
     const scene = await bootScene();
     const renderer = scene.boardRenderer;
+    showHandOf(scene, [EARLIEST]);
     const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
     const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
     const eraTitle = ROSTER.eras.find((era) => era.id === spirit.eraId)!.title;
@@ -2521,6 +2561,9 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     localStorage.removeItem('tce-show-tooltips');
     const scene = await bootScene();
     const renderer = scene.boardRenderer;
+    // A one-card hand so the probed face is fully exposed (the fan's overlap
+    // normally covers a card's right-hand regions — RISE-0MVTTFYF900241LO).
+    showHandOf(scene, [EARLIEST]);
     const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
     const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
     const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
@@ -2608,6 +2651,9 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     localStorage.removeItem('tce-show-tooltips');
     const scene = await bootScene();
     const renderer = scene.boardRenderer;
+    // One exposed card, so the press-and-hold point belongs to the card under
+    // test rather than to the card that overlaps it in the fan.
+    showHandOf(scene, [EARLIEST]);
     const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
     const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
     const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
@@ -3824,7 +3870,9 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     scene.turnController.handleHandCardClick(1);
     scene.turnController.handleHandCardClick(2);
 
-    const pressed = renderer.handView.getBasePosition(1)!;
+    // The pressed card is covered by its right-hand neighbour in the fan, so
+    // press the sliver it still owns (its own hit target).
+    const pressed = handSliverPoint(scene, 1);
     // Aim the pressed card near the slot's right edge: the fan's outer card
     // then falls in the neighbouring cell, so the play would span two slots.
     const release = await dragAndHold(
@@ -3954,7 +4002,9 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
 
   it('AC2/AC3 — a non-portrait click selects the card without dismissing its tooltip, and playing the card leaves no tooltip', async () => {
     const scene = await bootScene();
-    setState(scene, sessionState());
+    // One exposed card: the gesture targets the topmost hand card (the fan's
+    // overlap would otherwise hand the centre of card 0 to its neighbour).
+    setState(scene, sessionState({ hand: [EARLIEST] }));
     const renderer = scene.boardRenderer;
     const dates = handPoint(scene, DATES_BAND());
 
@@ -3989,7 +4039,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
 
   it('AC2/AC3 — discarding a hand card from a non-portrait point hides the tooltip', async () => {
     const scene = await bootScene();
-    setState(scene, sessionState());
+    setState(scene, sessionState({ hand: [EARLIEST] }));
     const layout = scene.boardRenderer.getLayout();
     const nameBand = handPoint(scene, toCardRelative(regionCentre(CARD_NAME_REGION)));
 
@@ -4035,7 +4085,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
 
   it('AC2 — the Settings "Tooltips" toggle suppresses the tooltip under a real pointer, and turning it back on restores it', async () => {
     const scene = await bootScene();
-    setState(scene, sessionState());
+    setState(scene, sessionState({ hand: [EARLIEST] }));
     /** The exact handler the Settings panel's toggle hit zone is wired to. */
     const toggleTooltips = () =>
       (scene.settingsPanel as unknown as { handleTooltipToggle(): void }).handleTooltipToggle();
@@ -4061,7 +4111,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
 
   it('AC3 — dragging from a non-portrait point still drops the card on a board slot and leaves no tooltip behind', async () => {
     const scene = await bootScene();
-    setState(scene, sessionState());
+    setState(scene, sessionState({ hand: [EARLIEST] }));
     const slot = scene.boardRenderer.boardSlots()[0];
     const accent = handPoint(scene, toCardRelative(regionCentre(CARD_ACCENT_REGION)));
 
@@ -4098,5 +4148,344 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     expect(shown).toContain(`Author: ${flatten(entry.author)}`);
     expect(shown).toContain(`Licence: ${flatten(entry.licence)}`);
     expect(shown).toContain('Portrait URL:');
+  });
+});
+
+
+// ── Hand fan, raise and read-out (RISE-0MVTTFYF900241LO) ──────
+//
+// The hands render as tightly packed fans built on the shared core `HandView`
+// (AC1): overlapping spacing, from the fixed capacity template so no slot moves
+// as cards arrive or leave. These specs pin the presentation the geometry
+// cannot pin on its own — the painted fan, the raise that makes a covered
+// card's whole face readable (AC2), the never-covered sliver a player grabs a
+// covered card by, the count/strength read-out (AC3) and the board stack's
+// sliver as a regression guard (AC4).
+
+describe('TheRisingScene hand fan and read-out (RISE-0MVTTFYF900241LO)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint through the real controller path. */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  function handSprites(scene: TheRisingScene): Array<{ x: number; y: number; depth: number }> {
+    return scene.boardRenderer.handView.getSprites() as unknown as Array<{
+      x: number;
+      y: number;
+      depth: number;
+    }>;
+  }
+
+  /** The read-out label a hand's live state owes the player. */
+  function expectedReadout(hand: readonly string[]): string {
+    const total = hand.reduce((sum, id) => {
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === id);
+      expect(spirit, `unknown spirit ${id} on the roster`).toBeTruthy();
+      return sum + spirit!.strength;
+    }, 0);
+    return `Hand ${hand.length} · Strength ${total}`;
+  }
+
+  /** A card placement for a spirit id, from the live roster dates. */
+  function placementOf(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  /** The five contemporary Norman-era spirits the deep-stack fixture uses. */
+  const DEEP_MEMBERS = [
+    'diarmait-mac-murchada',
+    'ruaidri-ua-conchobair',
+    'richard-de-clare-strongbow',
+    'aoife-mac-murrough',
+    'cathal-crobhdearg',
+  ] as const;
+
+  /** A board with one-card, two-card and five-card player stacks. */
+  function stackedBoard(): RisingState {
+    const empty = (): BoardSlot => ({ player: [], adversary: [] });
+    const board: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, empty);
+    board[0] = { player: [placementOf('john-de-courcy')], adversary: [] };
+    board[1] = { player: [placementOf('diarmait-mac-murchada')], adversary: [] };
+    board[3] = { player: DEEP_MEMBERS.map(placementOf), adversary: [] };
+    return sessionState({ board });
+  }
+
+  /** Depth-first search for a named display object inside a card container. */
+  function findNamed(
+    root: unknown,
+    name: string,
+  ): (Phaser.GameObjects.GameObject & { text?: string }) | undefined {
+    const node = root as { name?: string; list?: unknown[] };
+    if (!node) return undefined;
+    if (node.name === name) {
+      return node as unknown as Phaser.GameObjects.GameObject & { text?: string };
+    }
+    for (const child of node.list ?? []) {
+      const found = findNamed(child, name);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  it('renders the hand as an overlapping fan inside the hand band', async () => {
+    const scene = await bootScene();
+    setState(
+      scene,
+      sessionState({
+        hand: [EARLIEST, MIDDLE, LATEST, 'cathal-crobhdearg', EARLIEST],
+      }),
+    );
+    const renderer = scene.boardRenderer;
+    const layout = renderer.getLayout();
+    const fan = renderer.getHandFanGeometry();
+    const sprites = handSprites(scene);
+    expect(sprites).toHaveLength(HAND_CAP);
+
+    // Adjacent cards overlap by a fixed step, so each one leaves a visible
+    // sliver instead of being completely covered.
+    for (let index = 1; index < sprites.length; index += 1) {
+      expect(sprites[index]!.x - sprites[index - 1]!.x).toBeCloseTo(fan.step, 1);
+    }
+    expect(fan.step).toBeLessThan(RISING_CARD_W);
+    expect(fan.step).toBeGreaterThanOrEqual(RISING_HAND_FAN_MIN_STEP_PX);
+
+    // The row sits inside the hand band, clear of the draw-deck/discard column.
+    for (const sprite of sprites) {
+      expect(sprite.x - RISING_CARD_W / 2).toBeGreaterThanOrEqual(layout.hand.bounds.x ?? 0);
+      expect(sprite.x + RISING_CARD_W / 2).toBeLessThanOrEqual(
+        (layout.hand.bounds.x ?? 0) + (layout.hand.bounds.width ?? 0),
+      );
+    }
+    const discardRight =
+      (layout.discard.bounds.x ?? 0) + (layout.discard.bounds.width ?? 0);
+    expect(sprites[0]!.x - RISING_CARD_W / 2).toBeGreaterThan(discardRight);
+
+    // The shipped fan is flat: the resolved bands leave only ~2–5 px of
+    // clearance around each row (verified by the smoke suite), so an arc or
+    // tilt cannot fit; the packed overlap, the slivers and the raise-on-hover
+    // carry the fan look. The geometry model (and its unit tests) keeps the
+    // arc/tilt options for taller bands.
+    const rotations = (renderer.handView.getSprites() as Array<{ rotation: number }>).map(
+      (sprite) => (sprite.rotation * 180) / Math.PI,
+    );
+    for (const rotation of rotations) {
+      expect(Math.abs(rotation)).toBeLessThan(0.01);
+    }
+  });
+
+  it('keeps every card’s resting slot stable as cards arrive and leave', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    setState(scene, sessionState({ hand: [EARLIEST] }));
+    const alone = renderer.handView.getBasePosition(0)!;
+
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE] }));
+    const firstOfTwo = renderer.handView.getBasePosition(0)!;
+    const second = renderer.handView.getBasePosition(1)!;
+
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST, EARLIEST, MIDDLE] }));
+    const firstOfFive = renderer.handView.getBasePosition(0)!;
+    const third = renderer.handView.getBasePosition(2)!;
+
+    // Adding a card never re-centres the fan: the first card's resting slot is
+    // the same at every hand size, and cards fill the template left to right.
+    expect(firstOfTwo.x).toBeCloseTo(alone.x, 5);
+    expect(firstOfTwo.y).toBeCloseTo(alone.y, 5);
+    expect(firstOfFive.x).toBeCloseTo(alone.x, 5);
+    expect(firstOfFive.y).toBeCloseTo(alone.y, 5);
+    const step = second.x - firstOfTwo.x;
+    expect(third.x - firstOfTwo.x).toBeCloseTo(step * 2, 1);
+  });
+
+  it('shows a read-out of the hand’s count and summed strength that updates on draw, play and discard', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, LATEST] }));
+    const renderer = scene.boardRenderer;
+    const readout = renderer.handReadoutText;
+
+    // Legible at the shipped 1280×720 layout, and legible for a fan whose
+    // cards cover each other's faces.
+    expect(readout).toBeTruthy();
+    expect(readout.name).toBe('rising-hand-readout');
+    expect(readout.text).toBe(expectedReadout(scene.risingState.hand));
+    const stats = (ids: readonly string[]) =>
+      ids.reduce(
+        (sum, id) => sum + ROSTER.spirits.find((spirit) => spirit.id === id)!.strength,
+        0,
+      );
+    expect(readout.text).toBe(`Hand 2 · Strength ${stats([EARLIEST, LATEST])}`);
+    expect(readout.y).toBeLessThan(renderer.getLayout().hand.center.y - RISING_CARD_H / 2 + 1);
+
+    // A draw settles the read-out in the same frame (no tween to wait for).
+    const drawn = scene.turnController.handleDrawCard();
+    expect(drawn.legal).toBe(true);
+    expect(readout.text).toBe(expectedReadout(scene.risingState.hand));
+
+    // A play takes a card out of the hand…
+    scene.turnController.handleHandCardClick(0);
+    const played = scene.turnController.handleBoardSlotClick(2);
+    expect(played.legal).toBe(true);
+    expect(readout.text).toBe(expectedReadout(scene.risingState.hand));
+
+    // …and a discard takes another, with the total following both.
+    const beforeDiscard = scene.risingState.hand.length;
+    scene.turnController.handleHandCardClick(0);
+    const discarded = scene.turnController.handleDiscardZoneClick();
+    expect(discarded.legal).toBe(true);
+    expect(scene.risingState.hand.length).toBeLessThan(beforeDiscard);
+    expect(readout.text).toBe(expectedReadout(scene.risingState.hand));
+  });
+
+  it('settles the read-out instantly under reduced motion', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST] }));
+    const renderer = scene.boardRenderer;
+    expect(renderer.handReadoutText.text).toBe(expectedReadout(scene.risingState.hand));
+
+    // No tween is queued for the read-out: the label is final the moment the
+    // draw is applied.
+    scene.turnController.handleDrawCard();
+    expect(renderer.handReadoutText.text).toBe(expectedReadout(scene.risingState.hand));
+  });
+
+  it('raises a hovered card above its neighbours so its covered face reads', async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const renderer = scene.boardRenderer;
+    const sprites = handSprites(scene);
+    const resting = renderer.handView.getBasePosition(0)!;
+    const neighbourDepth = sprites[1]!.depth;
+
+    // Hover the covered card's visible sliver: it is painted above the
+    // neighbour that covers its top-right strength badge, so the whole face
+    // reads. It does not move — the pointer stays over the card it raised.
+    const sliver = handSliverPoint(scene, 0);
+    await movePointerTo(scene, sliver.x, sliver.y);
+    expect(renderer.hoveredHandCardIndex).toBe(0);
+    expect(sprites[0]!.depth).toBeGreaterThan(neighbourDepth);
+    expect(sprites[0]!.x).toBeCloseTo(resting.x, 1);
+    expect(sprites[0]!.y).toBeCloseTo(resting.y, 1);
+
+    // Leaving the card drops it back into the fan order, and the resting
+    // geometry is untouched so the fan can never drift under the pointer.
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    expect(renderer.hoveredHandCardIndex).toBeNull();
+    expect(sprites[0]!.depth).toBeLessThan(sprites[1]!.depth);
+    expect(renderer.handView.getBasePosition(0)!.y).toBeCloseTo(resting.y, 5);
+    expect(renderer.handView.getBasePosition(0)!.x).toBeCloseTo(resting.x, 5);
+  });
+
+  it('keeps a covered hand card selectable from its visible sliver', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const renderer = scene.boardRenderer;
+
+    // The third card covers most of the first, but the first card's sliver is
+    // still its own hit target, so the pack never makes a card unplayable.
+    const sliver = handSliverPoint(scene, 0);
+    await clickPointerAt(scene, sliver.x, sliver.y);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0]);
+    expect(renderer.getHandSelectionHighlights()).toHaveLength(1);
+
+    // The selection raise lifts the card clear of its neighbours (along its
+    // tilt) with its own outline, so its whole face is readable while selected.
+    const sprites = handSprites(scene);
+    const resting = renderer.handView.getBasePosition(0)!;
+    expect(sprites[0]!.y).toBeLessThan(resting.y);
+    expect(sprites[0]!.depth).toBeGreaterThan(sprites[1]!.depth);
+  });
+
+  it('never hides a deep board stack member completely and keeps its count and total', async () => {
+    const scene = await bootScene();
+    setState(scene, stackedBoard());
+    const renderer = scene.boardRenderer;
+
+    const stack = renderer.findBoardStack('player', 3);
+    expect(stack.length).toBeGreaterThanOrEqual(5);
+    for (let index = 1; index < stack.length; index += 1) {
+      const gap = stack[index]!.x - stack[index - 1]!.x;
+      // Every member keeps a visible sliver above the fan's floor, so a deep
+      // stack never reads as one card.
+      expect(gap).toBeGreaterThanOrEqual(RISING_STACK_FAN_MIN_OFFSET_PX - 0.001);
+      expect(gap).toBeLessThanOrEqual(RISING_STACK_FAN_PREFERRED_OFFSET_PX + 0.001);
+    }
+
+    // The stack's own surfaces survive the fan: a `×N` count pill and the
+    // summed strength badge on the top card.
+    const topId = DEEP_MEMBERS[DEEP_MEMBERS.length - 1];
+    const top = stack[stack.length - 1] as Phaser.GameObjects.Container;
+    const pill = findNamed(top, `stack-count-${topId}`);
+    expect(pill, 'the stack lost its ×N count pill').toBeTruthy();
+    expect(pill!.text).toBe(`×${stack.length}`);
+    const numeral = findNamed(top, `strength-badge-numeral-${topId}`);
+    expect(numeral, 'the stack lost its summed-strength badge').toBeTruthy();
+    const expectedTotal = DEEP_MEMBERS.reduce(
+      (sum, id) => sum + ROSTER.spirits.find((spirit) => spirit.id === id)!.strength,
+      0,
+    );
+    expect(numeral!.text).toBe(String(expectedTotal));
+  });
+
+  it('pins the fanned hand for one, three and five cards (screenshot sweep)', async () => {
+    const scene = await bootScene();
+    expect(document.querySelector('#game-container canvas')).toBeTruthy();
+
+    const cases = [
+      { name: 'hand-fan-one-card', hand: [EARLIEST] },
+      { name: 'hand-fan-three-cards', hand: [EARLIEST, MIDDLE, LATEST] },
+      {
+        name: 'hand-fan-five-cards',
+        hand: [EARLIEST, MIDDLE, LATEST, 'cathal-crobhdearg', EARLIEST],
+      },
+    ] as const;
+    for (const fixture of cases) {
+      setState(scene, sessionState({ hand: [...fixture.hand] }));
+      expect(scene.boardRenderer.handView.getSprites()).toHaveLength(fixture.hand.length);
+      await page.screenshot({
+        path: `__screenshots__/the-rising-interaction.browser.test.ts/${fixture.name}-1.png`,
+      });
+    }
   });
 });

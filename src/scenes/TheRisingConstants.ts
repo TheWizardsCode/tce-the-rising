@@ -53,6 +53,30 @@ export const RISING_CARD_W = CARD_FACE_WIDTH;
 /** Height of a rendered spirit card, in logical pixels. */
 export const RISING_CARD_H = CARD_FACE_HEIGHT;
 
+// ── Hand fan presentation (RISE-0MVTTFYF900241LO) ──────────
+//
+// The rows render as tightly packed fans (geometry in `TheRisingLayoutAdapter`
+// `handFanGeometry`). The hover/selection raise paints a card above its
+// neighbours (and lifts a selected card clear) so its full face — name, dates
+// and the top-right strength badge — reads (AC2), and the permanent read-out
+// above the row keeps the count and summed strength visible at any fan depth
+// (AC3).
+
+/** Depth of a raised (hovered or selected) hand card above every resting card. */
+export const RISING_HAND_RAISED_DEPTH_OFFSET = 1000;
+
+/** Vertical gap (px) between the hand row's top edge and the hand read-out. */
+export const RISING_HAND_READOUT_GAP_Y = 16;
+
+/** Horizontal gap (px) kept between the fan's left edge and the read-out. */
+export const RISING_HAND_READOUT_GAP_X = 12;
+
+/** Font size (px) of the hand read-out text. */
+export const RISING_HAND_READOUT_FONT_SIZE = '16px';
+
+/** Colour of the hand read-out text (the parchment HUD tone). */
+export const RISING_HAND_READOUT_FONT_COLOUR = '#e8e2d0';
+
 /** Depth of the per-slot face-off indication overlay (above the board cards). */
 export const RISING_FACE_OFF_DEPTH = 20;
 
