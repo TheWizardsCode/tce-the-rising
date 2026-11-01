@@ -63,6 +63,9 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+// Namespace import so AC4 can pin the animator's no-op branch by injecting a
+// non-immediate mechanic at the single read point the gate actually consumes.
+import * as progressionModule from '../../src/TheRisingProgression';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
   RISING_HELPER_TUCK_BADGE_DEPTH,
@@ -1351,6 +1354,76 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     animator.shiftTimelineCards([], onComplete);
 
     expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Non-immediate mechanic gates (RISE-0MVS96P6U005WXSM AC4) ──
+//
+// The clock mechanic is retired (RISE-0MVPY83CA00335W3), so no shipped value
+// can reach the animator's no-op branch through the build resolver — the
+// predicate unit tests pin that membership structurally. AC4 additionally
+// pins the animator-level contract for a future or legacy non-immediate
+// value: both cascade methods must stay no-ops, receive no new behaviour, and
+// never stall a caller's sequencing. The stand-in is injected at
+// `getProgressionMechanic` (the single read point the gate consumes), with
+// the same generic name the predicate tests use so no literal of the retired
+// mechanic appears.
+
+describe('non-immediate mechanic gates stay no-ops (RISE-0MVS96P6U005WXSM AC4)', () => {
+  const legacyMechanic = 'legacyMechanic';
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetProgressionMechanicOverride();
+  });
+
+  it('playCascadeStep is a no-op under a non-immediate mechanic and still completes synchronously', () => {
+    vi.spyOn(progressionModule, 'getProgressionMechanic').mockReturnValue(
+      legacyMechanic as never,
+    );
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+
+    animator.playCascadeStep({
+      stepIndex: 0,
+      attacker: { x: 200, y: 360 } as never,
+      target: { x: 200, y: 230 },
+      winnerSide: 'player',
+      bothCardVp: 3,
+      vpAt: { x: 40, y: 500 },
+      onComplete,
+    });
+
+    // No cascade beat: neither the attack lunge tween nor the both-card VP pop
+    // may present for a non-immediate mechanic...
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    // ...and the completion callback fires synchronously — before any awaited
+    // tween could ever settle — so the caller's sequencing never stalls.
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('shiftTimelineCards is a no-op under a non-immediate mechanic and still completes synchronously', () => {
+    vi.spyOn(progressionModule, 'getProgressionMechanic').mockReturnValue(
+      legacyMechanic as never,
+    );
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const card = { x: 100, y: 300 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 0, y: 300 }, to: { x: 200, y: 300 } }],
+      onComplete,
+    );
+
+    // No slide: the card is neither placed back at its pre-shift spot nor
+    // tweened to its post-shift spot — the board is untouched...
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(card).toMatchObject({ x: 100, y: 300 });
+    // ...and the completion fires synchronously.
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
