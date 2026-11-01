@@ -1987,6 +1987,11 @@ const HENRY_II = 'henry-ii';
 const RUAIDRI = 'ruaidri-ua-conchobair';
 /** Cathal Crobhdearg (b. 1153, d. 1224) and Henry II overlap 1171–1189. */
 const CATHAL = 'cathal-crobhdearg';
+/** A strength-3 adversary who coexists with Cathal Crobhdearg (d. 1224). */
+const KING_JOHN = 'king-john';
+/** A strength-3 spirit, standing in for Ruaidrí since the balance pass
+ * (RISE-0MVPZ33MJ002CRJC) cut him to strength 1. */
+const STRONG_SPIRIT = 'richard-de-clare-strongbow';
 
 /** A state with a controlled hand and a shipped adversary card at a slot. */
 function stateWithShippedAdversaryAt(
@@ -2022,15 +2027,17 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
   });
 
   it('allows a player play into a contemporary slot the face-off would lose', () => {
-    // Cathal Crobhdearg (strength 2, 1153–1224) could have met Henry II
-    // (strength 3, 1133–1189) — their adult windows overlap 1171–1189 — so the
+    // Cathal Crobhdearg (strength 2, 1153–1224) could have met King John
+    // (strength 3, 1166–1216) — their adult windows overlap 1171–1216 — so the
     // slot is contestable. The player's resolved total (2, no chronological
     // bonus) is the weaker one, and the play is still legal: win-first is an
     // **adversary AI** policy (RISE-0MVLKAMKJ0014Y8R AC5), never a player rule.
-    const state = stateWithShippedAdversaryAt(1, HENRY_II, [CATHAL]);
-    const henry = shippedAdversary(HENRY_II);
+    // (The fixture used Henry II until the balance pass, RISE-0MVPZ33MJ002CRJC,
+    // cut him to strength 1 — Cathal would no longer be the weaker side.)
+    const state = stateWithShippedAdversaryAt(1, KING_JOHN, [CATHAL]);
+    const adversary = shippedAdversary(KING_JOHN);
     const cathal = shippedSpirit(CATHAL);
-    expect(cathal.strength).toBeLessThan(henry.strength);
+    expect(cathal.strength).toBeLessThan(adversary.strength);
     expect(canPlaceFromHand(state, CATHAL, 1).legal).toBe(true);
   });
 
@@ -2286,7 +2293,10 @@ describe('TheRisingRules — BoardCard birth year (AC3)', () => {
  */
 const VOID_BOARD_PAIRS: ReadonlyArray<readonly [string, string]> = [
   [ASENATH, HENRY_II],                     // void: 1792–1855 vs 1133–1189
-  [RUAIDRI, 'strongbow'],                  // 1134–1186 vs 1148–1176
+  // A strength-3 spirit: Ruaidrí (the original slot-1 card) fell to strength 1
+  // in the balance pass (RISE-0MVPZ33MJ002CRJC), which would turn this slot's
+  // capped-support tie into a decisive adversary win.
+  [STRONG_SPIRIT, 'strongbow'],            // 1130–1176 vs 1130–1176
   ['diarmait-mac-murchada', 'raymond-fitzgerald'], // 1128–1171 vs 1158–1185
   ['cathal-crobhdearg', 'king-john'],      // 1171–1223 vs 1184–1216
   ['john-de-courcy', 'william-de-burgh'],  // 1168–1219 vs 1178–1206
@@ -2353,7 +2363,7 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
     const resolution = resolveBoardFaceOffs(voidBoard());
     const contemporary = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 1);
     expect(contemporary).toBeDefined();
-    expect(contemporary?.playerId).toBe(RUAIDRI);
+    expect(contemporary?.playerId).toBe(STRONG_SPIRIT);
     expect(contemporary?.adversaryId).toBe('strongbow');
     // No chronological bonus on either side, and the capped support bonus
     // decides: Ruaidrí (3) is backed by Diarmait (+1 = 4) while Strongbow (2)
@@ -2363,7 +2373,7 @@ describe('TheRisingRules — void resolution of non-coexisting pairs (AC4)', () 
     // side scores (RISE-0MVRMI7GR006QH44).
     expect(contemporary?.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
     expect(contemporary?.adversarySupport.helperIds).toEqual(['henry-ii', 'raymond-fitzgerald']);
-    expect(contemporary?.adversarySupport.totalStrength).toBe(6);
+    expect(contemporary?.adversarySupport.totalStrength).toBe(4);
     expect(contemporary?.adversarySupport.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
     expect(contemporary?.playerTotal).toBe(4);
     expect(contemporary?.adversaryTotal).toBe(4);
@@ -3848,9 +3858,12 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       const tied = readTieSlotRecord(resolution, 0);
 
       // The tied pair, read from the fixture itself (not a rule re-derivation):
-      // diarmait-mac-murchada (2, d. 1171) has drawn level with henry-ii
-      // (3, d. 1189) through its chronological and support bonuses.
-      expect([tied.playerId, tied.adversaryId]).toEqual(['diarmait-mac-murchada', 'henry-ii']);
+      // roger-casement (2, d. 1916) has drawn level with general-john-maxwell
+      // (3, d. 1916) through its chronological and support bonuses.
+      expect([tied.playerId, tied.adversaryId]).toEqual([
+        'roger-casement',
+        'general-john-maxwell',
+      ]);
 
       // Both tied cards are removed; neither survives into `swept`. This is the
       // first assertion to fail today — the player's card is retained — which
@@ -3868,8 +3881,8 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       // No winning death year for the slot: neither tied card's death year may
       // reach the clock. Both years are unique to the tied pair on this board.
       expect(tied.winningDeathYears).toHaveLength(BOARD_SLOT_COUNT - 1);
-      expect(tied.winningDeathYears).not.toContain(1171); // diarmait-mac-murchada
-      expect(tied.winningDeathYears).not.toContain(1189); // henry-ii
+      // Both tied cards die in 1916 — neither death year may be scored.
+      expect(tied.winningDeathYears).not.toContain(1916);
 
       // The record names the result rather than awarding it to the player.
       expect(tied.tie).toBe(true);
@@ -3886,9 +3899,12 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       const resolution = resolveBoardFaceOffs(tiedSlotBoard('stronger-player'));
       const tied = readTieSlotRecord(resolution, 0);
 
-      // The mirror: ruaidri-ua-conchobair (3, d. 1198) meets strongbow
+      // The mirror: daniel-oconnell (2, d. 1847) meets henry-charles-sirr
       // (2, d. 1176), whose own chronological and support bonuses draw it level.
-      expect([tied.playerId, tied.adversaryId]).toEqual(['ruaidri-ua-conchobair', 'strongbow']);
+      expect([tied.playerId, tied.adversaryId]).toEqual([
+        'daniel-oconnell',
+        'henry-charles-sirr',
+      ]);
 
       expect(tied.removedCardIds).toEqual(
         expect.arrayContaining([tied.playerId, tied.adversaryId]),
@@ -3900,8 +3916,8 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       expect(tied.adversaryVp).toBe(0);
 
       expect(tied.winningDeathYears).toHaveLength(BOARD_SLOT_COUNT - 1);
-      expect(tied.winningDeathYears).not.toContain(1198); // ruaidri-ua-conchobair
-      expect(tied.winningDeathYears).not.toContain(1176); // strongbow
+      expect(tied.winningDeathYears).not.toContain(1847); // daniel-oconnell
+      expect(tied.winningDeathYears).not.toContain(1841); // henry-charles-sirr
 
       expect(tied.tie).toBe(true);
       expect(tied.outcome).toBe('tie');

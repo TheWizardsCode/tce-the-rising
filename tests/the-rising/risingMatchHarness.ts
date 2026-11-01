@@ -201,43 +201,50 @@ interface TieBoardLayout {
  * `the-rising-integration.test.ts`.
  */
 const TIED_SLOT_LAYOUTS: Readonly<Record<TieDirection, TieBoardLayout>> = {
-  // diarmait-mac-murchada (2, d. 1171) vs henry-ii (3, d. 1189): the player
-  // draws level 4–4 through the +1 chronological bonus and a strength-2 helper
-  // (aoife-mac-murrough), while henry's helper (strongbow) is a different
-  // generation and gives none.
+  // Roger Casement (2, 1864–1916) vs General Sir John Grenfell Maxwell
+  // (3, 1859–1916): the player draws level 4–4 through its chronological and
+  // support bonuses, while the adversary's higher base strength is offset by
+  // the same total.
+  //
+  // The pair used to be diarmait-mac-murchada vs henry-ii (3); the balance pass
+  // (RISE-0MVPZ33MJ002CRJC) cut Henry II to strength 1, so the pair was
+  // re-derived from shipped cards that still give one tied slot, no voided
+  // slot and the correct strength direction.
   'stronger-adversary': {
     player: [
-      'diarmait-mac-murchada',
-      'aoife-mac-murrough',
+      'roger-casement',
+      'john-devoy',
       'grace-omalley',
-      'hugh-oneill',
-      'geoffrey-keating',
+      'charles-stewart-parnell',
+      'sorley-boy-macdonnell',
     ],
     adversary: [
-      'henry-ii',
-      'strongbow',
-      'james-ussher',
-      'sir-james-ware',
-      'robert-devereux-essex',
+      'general-john-maxwell',
+      'lord-salisbury',
+      'sir-henry-sidney',
+      'earl-carlisle-7th',
+      'thomas-cromwell',
     ],
   },
-  // ruaidri-ua-conchobair (3, d. 1198) vs strongbow (2, d. 1176): the mirror —
-  // the adversary draws level 4–4 through its own +1 chronological bonus, the
-  // player takes no chronological bonus, and both sides read a +1 helper.
+  // Dónall Ó Conaill (2, 1775–1847) vs Henry Charles Sirr (1, 1764–1841): the
+  // mirror — the player brings the higher base strength and the adversary draws
+  // level through its own bonuses. Re-derived with the layout above; the
+  // player's champion used to be ruaidri-ua-conchobair (3), whom the balance
+  // pass cut to strength 1.
   'stronger-player': {
     player: [
-      'ruaidri-ua-conchobair',
-      'aoife-mac-murrough',
-      'grace-omalley',
-      'hugh-oneill',
-      'geoffrey-keating',
+      'daniel-oconnell',
+      'art-o-laoghaire',
+      'anne-devlin',
+      'eibhlin-dubh-ni-chonaill',
+      'john-de-courcy',
     ],
     adversary: [
-      'strongbow',
-      'william-marshal',
-      'james-ussher',
-      'sir-james-ware',
-      'robert-devereux-essex',
+      'henry-charles-sirr',
+      'gerard-lake',
+      'william-wickham',
+      'sir-john-moore',
+      'henry-ii',
     ],
   },
 };
@@ -297,24 +304,27 @@ export function tiedSlotBoard(direction: TieDirection): LoopBoard {
  * slot-0 tie and a non-zero (slot 2) tie, built from shipped cards
  * (RISE-0MVRMI5XD002EDKX AC1).
  *
- * - slot 0 — aoife-mac-murrough (1) vs strongbow (2), totals 3–3, the player
- *   underdog drawing level;
- * - slot 1 — cathal-crobhdearg (2) vs william-de-burgh (3), a clean (non-tied)
+ * - slot 0 — richard-talbot-tyrconnell (3, d. 1691) vs william-king-dublin
+ *   (3, d. 1729), an even duel;
+ * - slot 1 — james-connolly (2) vs sir-william-harcourt (2), a clean (non-tied)
  *   contest, so a slot-0 resolution's shift leaves a **newly contested slot 0**
  *   and the cascade runs;
- * - slot 2 — ruaidri-ua-conchobair (3) vs william-marshal (2), totals 4–4, the
- *   mirror direction at a non-zero slot.
+ * - slot 2 — john-devoy (2) vs sir-george-grey (2), the mirror direction at a
+ *   non-zero slot.
  *
  * Both tied pairs are contemporary and the board has no voided slot. Slots 3–4
  * are deliberately empty: slot 2 then has no right-hand neighbour, so its
  * totals are fixed by slot 1 alone and the fixture stays readable.
  *
+ * The layout was re-derived when the balance pass (RISE-0MVPZ33MJ002CRJC) moved
+ * the strengths its old cards relied on.
+ *
  * @returns A six-card {@link LoopBoard} with ties at slots 0 and 2.
  */
 export function tiedProgressiveBoard(): LoopBoard {
   return tieBoardFromLayout({
-    player: ['aoife-mac-murrough', 'cathal-crobhdearg', 'ruaidri-ua-conchobair'],
-    adversary: ['strongbow', 'william-de-burgh', 'william-marshal'],
+    player: ['richard-talbot-tyrconnell', 'james-connolly', 'john-devoy'],
+    adversary: ['william-king-dublin', 'sir-william-harcourt', 'sir-george-grey'],
   });
 }
 

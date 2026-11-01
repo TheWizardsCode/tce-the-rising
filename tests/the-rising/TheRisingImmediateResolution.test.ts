@@ -48,8 +48,28 @@ import { zoneCensus, zoneViolations } from './risingMatchHarness';
 
 // ── Fixtures ────────────────────────────────────────────────
 
-/** Ruaidrí Ua Conchobair — strength 3, dies 1198. */
-const STRONG_SPIRIT = 'ruaidri-ua-conchobair';
+/**
+ * Richard de Clare, Strongbow — spirit, strength 3, dies 1176.
+ *
+ * The balance pass (RISE-0MVPZ33MJ002CRJC) cut Ruaidrí Ua Conchobair (the
+ * previous strength-3 fixture) to strength 1, and these specs need a decisive
+ * player win.
+ */
+const STRONG_SPIRIT = 'richard-de-clare-strongbow';
+/**
+ * The spirit the two-step cascade fixture fights with. John de Courcy (strength
+ * 3, 1150–1219) survives the pass at strength 3 *and* can trade blows with the
+ * strength-3 adversary the fixture pairs it against; Strongbow's own
+ * counter-spirit cannot (that pairing voids the slot instead of resolving it).
+ */
+const CASCADE_SPIRIT = 'john-de-courcy';
+/**
+ * The spirit the tie specs pit against a strength-3 adversary: John de Courcy
+ * (strength 3, d. 1219) both ties King John exactly and coexists with him, so
+ * the slot resolves as a mutual destruction. Ruaidrí Ua Conchobair used to hold
+ * this role; the balance pass (RISE-0MVPZ33MJ002CRJC) cut him to strength 1.
+ */
+const TIE_SPIRIT = 'john-de-courcy';
 /** Diarmait Mac Murchada — strength 2, dies 1171. */
 const WEAK_SPIRIT = 'diarmait-mac-murchada';
 /** Strongbow — adversary, strength 2, dies 1176. */
@@ -60,9 +80,6 @@ const OTHER_ADVERSARY = 'king-john';
 const LATE_SPIRIT = 'aoife-mac-murrough';
 
 const PLAYER_ERA = 'norman-lordship';
-/** A strong adversary that coexists with Diarmait and beats it (the non-slot-0
- * disposal spec needs a real battle, not a coexistence-voided slot). */
-const COEXISTING_ADVERSARY = 'henry-ii';
 
 /** An idle state with the given hands/board resources and empty decks. */
 function stateWith(overrides: Partial<RisingState> = {}): RisingState {
@@ -169,11 +186,11 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
   });
 
   it('folds a slot-0 tie: both cards leave, nobody scores, survivors still shift (RISE-0MVRMI9F0007HXBW)', () => {
-    // Ruaidrí (3) ties King John (3) at slot 0 — a mutual destruction. The
-    // reducer accepts the two-card removal **with** the shift (the slot-0 tie
-    // shape) and the fold records a `null` loser.
+    // The tie spirit (3) ties King John (3) at slot 0 — a mutual destruction.
+    // The reducer accepts the two-card removal **with** the shift (the slot-0
+    // tie shape) and the fold records a `null` loser.
     let before = stateWith({ phase: 'idle' });
-    before = withPlayer(before, 0, STRONG_SPIRIT, 1116);
+    before = withPlayer(before, 0, TIE_SPIRIT, 1116);
     before = withAdversary(before, 0, OTHER_ADVERSARY);
     before = withPlayer(before, 2, WEAK_SPIRIT, 1135);
     before = withAdversary(before, 3, STRONG_ADVERSARY);
@@ -189,7 +206,7 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(folded.rejected).toBeNull();
     expect(folded.applied).toBe(1);
     // Both tied cards are gone; the survivors shifted one slot towards the present.
-    expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
+    expect(slotOf(folded.state, TIE_SPIRIT)).toBe(-1);
     expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(-1);
     expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(1);
     expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(2);
@@ -209,7 +226,7 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     // A tied slot 2: both cards leave in one step, the board does not shift and
     // neither side scores. This is the reducer's non-shifting tie acceptance.
     let before = stateWith({ phase: 'idle' });
-    before = withPlayer(before, 2, STRONG_SPIRIT, 1116);
+    before = withPlayer(before, 2, TIE_SPIRIT, 1116);
     before = withAdversary(before, 2, OTHER_ADVERSARY);
 
     const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
@@ -222,7 +239,7 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
 
     expect(folded.rejected).toBeNull();
     expect(folded.applied).toBe(1);
-    expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
+    expect(slotOf(folded.state, TIE_SPIRIT)).toBe(-1);
     expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(-1);
     expect(folded.state.playerVp).toBe(0);
     expect(folded.state.adversaryVp).toBe(0);
@@ -562,17 +579,19 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
   it(
     'on a non-slot-0 slot sends the loser to the discard and the winner to the deck bottom, leaving the slot empty',
     () => {
-      // Slot 2: Diarmait (2) loses to Henry II (3), who coexists with Diarmait
-      // (King John post-dates him, which would void the slot). No shift is involved.
+      // Slot 2: Aoife (1) loses to Strongbow (2), who coexists with her
+      // (1145–1188 vs 1130–1176). No shift is involved. Henry II used to lose
+      // this contest for the player's side before the balance pass
+      // (RISE-0MVPZ33MJ002CRJC) cut him to strength 1.
       const before = withPlayer(
         withAdversary(
-          stateWith({ phase: 'idle', drawDeck: [], adversaryDeck: [LATE_SPIRIT] }),
+          stateWith({ phase: 'idle', drawDeck: [], adversaryDeck: ['maud-gonne'] }),
           2,
-          COEXISTING_ADVERSARY,
+          STRONG_ADVERSARY,
         ),
         2,
-        WEAK_SPIRIT,
-        1135,
+        LATE_SPIRIT,
+        1145,
       );
 
       const folded = foldImmediateResolution(
@@ -587,9 +606,9 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
 
       // The player's losing card is discarded; the adversary's winning card goes
       // to the bottom of the adversary deck (the pre-existing order untouched).
-      expect(folded.state.playerDiscard).toContain(WEAK_SPIRIT);
+      expect(folded.state.playerDiscard).toContain(LATE_SPIRIT);
       expect(folded.state.adversaryDiscard).toEqual([]);
-      expect(folded.state.adversaryDeck).toEqual([LATE_SPIRIT, COEXISTING_ADVERSARY]);
+      expect(folded.state.adversaryDeck).toEqual(['maud-gonne', STRONG_ADVERSARY]);
       expect(folded.state.drawDeck).toEqual([]);
       // Both cards left, so the resolved non-zero slot is empty and no shift
       // happened (every other slot keeps its card).
@@ -613,7 +632,7 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
         drawDeck: ['hugh-de-lacy'],
         adversaryDeck: ['henry-ii'],
       });
-      before = withPlayer(before, 0, STRONG_SPIRIT, 1116);
+      before = withPlayer(before, 0, CASCADE_SPIRIT, 1116);
       before = withAdversary(before, 0, OTHER_ADVERSARY);
       before = withPlayer(before, 1, LATE_SPIRIT, 1145);
       before = withAdversary(before, 1, STRONG_ADVERSARY);
@@ -633,13 +652,13 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
           'player-play',
         );
 
-      // Step 1: the player wins slot 0, so King John is discarded and ruaidrí
-      // is appended below the card already in the player deck.
+      // Step 1: the player wins slot 0, so King John is discarded and the
+      // player's champion is appended below the card already in the deck.
       const first = afterStep(1);
       expect(first.rejected).toBeNull();
       expect(first.state.adversaryDiscard).toEqual([OTHER_ADVERSARY]);
-      expect(first.state.drawDeck).toEqual(['hugh-de-lacy', STRONG_SPIRIT]);
-      expect(boardCardIds(first.state)).not.toContain(STRONG_SPIRIT);
+      expect(first.state.drawDeck).toEqual(['hugh-de-lacy', CASCADE_SPIRIT]);
+      expect(boardCardIds(first.state)).not.toContain(CASCADE_SPIRIT);
       expect(boardCardIds(first.state)).not.toContain(OTHER_ADVERSARY);
 
       // Step 2: the adversary wins the cascaded slot 0, so Aoife is discarded
@@ -649,14 +668,14 @@ describe('instantFaceOff disposal — both resolved cards leave the board (AC3)'
       expect(second.state.playerDiscard).toEqual([LATE_SPIRIT]);
       expect(second.state.adversaryDiscard).toEqual([OTHER_ADVERSARY]);
       expect(second.state.adversaryDeck).toEqual(['henry-ii', STRONG_ADVERSARY]);
-      expect(second.state.drawDeck).toEqual(['hugh-de-lacy', STRONG_SPIRIT]);
+      expect(second.state.drawDeck).toEqual(['hugh-de-lacy', CASCADE_SPIRIT]);
 
       // The zone invariant: every resolved card is in exactly one zone — never
       // on the board and in a deck/discard at the same time.
       expect(zoneViolations(second.state)).toEqual([]);
       expect(boardCardIds(second.state)).toEqual([]);
       const census = zoneCensus(second.state);
-      expect(census.get(`player:${STRONG_SPIRIT}`)).toEqual(['deck']);
+      expect(census.get(`player:${CASCADE_SPIRIT}`)).toEqual(['deck']);
       expect(census.get(`adversary:${OTHER_ADVERSARY}`)).toEqual(['discard']);
       expect(census.get(`player:${LATE_SPIRIT}`)).toEqual(['discard']);
       expect(census.get(`adversary:${STRONG_ADVERSARY}`)).toEqual(['deck']);
@@ -857,7 +876,7 @@ describe('stacked immediate resolution removes the whole losing stack (RISE-0MVS
   });
 
   it('a slot-0 stacked tie clears both stacks whole and scores nothing (RISE-0MVRMI9F0007HXBW)', () => {
-    // Slot 0: the player's [2,1] (sum 3) ties Henry II (3, contemporary with
+    // Slot 0: the player's [2,1] (sum 3) ties King John (3, contemporary with
     // both members). A tie is a mutual destruction: every member of both
     // slot-0 stacks leaves, the both-card award is not paid, the timeline
     // still shifts and `winner`/`loser` are `null` with an explicit `'tie'`
@@ -865,9 +884,9 @@ describe('stacked immediate resolution removes the whole losing stack (RISE-0MVS
     // RISE-0MVRMIB7Z008P1HB (the reducer-validation slice), so this test pins
     // the **rules** record.
     const before = withAdversaryStack(
-      withPlayerStack(stateWith({ phase: 'idle' }), 0, stackingPlayerMembers),
+      withPlayerStack(stateWith({ phase: 'idle' }), 0, ['hugh-de-lacy', LATE_SPIRIT]),
       0,
-      [COEXISTING_ADVERSARY],
+      [OTHER_ADVERSARY],
     );
 
     const resolution = resolveImmediateFaceOffs(
@@ -886,8 +905,10 @@ describe('stacked immediate resolution removes the whole losing stack (RISE-0MVS
     expect(step.shifted).toBe(true);
     expect(step.playerVp).toBe(0);
     expect(step.adversaryVp).toBe(0);
+    // The fixture's own stack members and champion: a tie needs equal totals,
+    // so it cannot reuse the 2+1 stack that beats the strength-1 Henry II.
     expect([...step.removedCardIds].sort()).toEqual(
-      [...stackingPlayerMembers, COEXISTING_ADVERSARY].sort(),
+      ['hugh-de-lacy', LATE_SPIRIT, OTHER_ADVERSARY].sort(),
     );
     expect(resolution.playerVpGained).toBe(0);
     expect(resolution.adversaryVpGained).toBe(0);

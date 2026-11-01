@@ -389,9 +389,11 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
       expect(played.legal).toBe(true);
       // Both cards landed in the same slot and both left the hand — one
       // action, not one per card.
+      // Strength descending: Diarmait (2) above Ruaidrí (1 since the balance
+      // pass, RISE-0MVPZ33MJ002CRJC).
       expect(
         harness.current.board[2]?.player.map((member) => member.spiritId),
-      ).toEqual([MIDDLE, EARLIEST]);
+      ).toEqual([EARLIEST, MIDDLE]);
       expect(harness.current.hand).toEqual([]);
       // A successful play clears the selection.
       expect(harness.controller.selectedHandIndex).toBeNull();

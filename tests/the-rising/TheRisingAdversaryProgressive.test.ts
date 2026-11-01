@@ -156,16 +156,18 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
 
   it('a contested slot 0 the adversary would win scores the attack value', () => {
     const state = policyState({
-      board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
-      hand: ['henry-ii'],
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['king-john'],
     });
-    // Henry II (strength 3) beats Diarmait (strength 2) and the two coexisted,
-    // so this is a winning slot-0 contest.
-    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    // King John (strength 3) beats Aoife (strength 1) and the two coexisted, so
+    // this is a winning slot-0 contest. (Henry II used to play this role against
+    // Diarmait; the balance pass — RISE-0MVPZ33MJ002CRJC — cut him to strength 1,
+    // and King John post-dates Diarmait, which voids that slot.)
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'king-john');
     expect(evaluation?.coexisting).toBe(true);
     expect(evaluation?.winning).toBe(true);
 
-    const score = scoreTimelinePlacement(state, 0, 'henry-ii', {
+    const score = scoreTimelinePlacement(state, 0, 'king-john', {
       ...zeroWeights,
       slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
     });
@@ -173,7 +175,7 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
     expect(score?.score).toBe(SLOT_ZERO_CONTEST_WEIGHT);
     // The exported weight is what is applied: doubling the option doubles it.
     expect(
-      scoreTimelinePlacement(state, 0, 'henry-ii', {
+      scoreTimelinePlacement(state, 0, 'king-john', {
         ...zeroWeights,
         slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT * 2,
       })?.score,
@@ -273,15 +275,16 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
   });
 
   it('combines the last-slot push with a per-slot face-off denial', () => {
-    // Henry II (d. 1189, strength 3) at the last slot wins versus Aoife (d. 1188,
-    // strength 1): the contested card is earlier-dated, so the placement earns
-    // the per-slot denial as well as the last-slot push — the only two terms
-    // that are non-zero here.
+    // King John (d. 1216, strength 3) at the last slot wins versus Aoife
+    // (d. 1188, strength 1): the contested card is earlier-dated, so the
+    // placement earns the per-slot denial as well as the last-slot push — the
+    // only two terms that are non-zero here. (King John replaced Henry II, cut
+    // to strength 1 by the balance pass, RISE-0MVPZ33MJ002CRJC.)
     const state = policyState({
       board: boardWith([[4, { player: 'aoife-mac-murrough' }]]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
     });
-    const score = scoreTimelinePlacement(state, 4, 'henry-ii', {
+    const score = scoreTimelinePlacement(state, 4, 'king-john', {
       ...zeroWeights,
       blockFaceoffWeight: 2,
       lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
@@ -325,14 +328,16 @@ describe('The Rising — the block objective is the per-slot face-off denial', (
   });
 
   it('keeps the per-slot face-off denial on both surviving mechanics', () => {
+    // King John (3) beats Aoife (1); henry-ii no longer does at strength 1
+    // (balance pass, RISE-0MVPZ33MJ002CRJC).
     const state = policyState({
       board: boardWith([[4, { player: 'aoife-mac-murrough' }]]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
     });
     const options = { ...zeroWeights, blockFaceoffWeight: 2 };
-    const pf = scoreTimelinePlacement(state, 4, 'henry-ii', options);
+    const pf = scoreTimelinePlacement(state, 4, 'king-john', options);
     setProgressionMechanicOverride('instantFaceOff');
-    const instant = scoreTimelinePlacement(state, 4, 'henry-ii', options);
+    const instant = scoreTimelinePlacement(state, 4, 'king-john', options);
     expect(pf?.block).toBe('faceoff');
     expect(instant?.block).toBe('faceoff');
     expect(pf?.blockValue).toBe(2);
@@ -353,12 +358,14 @@ describe('The Rising — the adversary decision is deterministic under progressi
 
   it('plays a winning slot-0 contest immediately (win-first is unchanged)', () => {
     const state = policyState({
-      board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
-      hand: ['henry-ii'],
+      // Aoife (1) is beaten by King John (3) and coexists with him; Diarmait
+      // would be voided by the date gap (balance pass, RISE-0MVPZ33MJ002CRJC).
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['king-john'],
     });
     expect(adversaryDecision(state)).toBe('place');
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 0 });
+    expect(choice).toEqual({ adversaryId: 'king-john', slotIndex: 0 });
   });
 
   it('draws to an empty hand with no winning play, exactly as under the retired clock mechanic', () => {
@@ -493,12 +500,14 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
   });
 
   it('is not a sacrifice when the placement would win or the slot is uncontested', () => {
-    // Henry II beats Aoife: winning, never a sacrifice.
+    // King John (3) beats Aoife (1): winning, never a sacrifice. (Henry II
+    // used to; the balance pass cut him to strength 1, which ties Aoife —
+    // RISE-0MVPZ33MJ002CRJC.)
     const winning = policyState({
       board: boardWith([[2, { player: 'aoife-mac-murrough' }]]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
     });
-    expect(scoreSacrificePlacement(winning, 2, 'henry-ii')).toBeNull();
+    expect(scoreSacrificePlacement(winning, 2, 'king-john')).toBeNull();
     // No player card: nothing is removed, so nothing can be worth sacrificing.
     const uncontested = policyState({
       board: boardWith([]),

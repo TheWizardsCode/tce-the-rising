@@ -96,13 +96,16 @@ describe('TheRisingAdversary — one deterministic play per round (AC1/AC2)', ()
     });
     const round = playAdversaryRound(initial);
     expect(round.result.legal).toBe(true);
-    expect(round.play.adversaryId).toBe('henry-ii');
+    // The ladder draws while henry-ii (strength 1 since the balance pass,
+    // RISE-0MVPZ33MJ002CRJC) offers no winning play, then places the strongest
+    // card it holds — strongbow (2).
+    expect(round.play.adversaryId).toBe('strongbow');
     expect(round.play.slotIndex).not.toBeNull();
     // The adversary played onto the shared board.
     expect(
       round.state.board.some((_slot, index) =>
         stackMembers(round.state.board, index, 'adversary').some(
-          (member) => member.adversaryId === 'henry-ii',
+          (member) => member.adversaryId === 'strongbow',
         ),
       ),
     ).toBe(true);

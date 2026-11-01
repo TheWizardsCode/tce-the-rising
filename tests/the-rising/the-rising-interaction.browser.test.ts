@@ -95,6 +95,33 @@ const LATEST = 'aoife-mac-murrough';
 const TARGETS = [EARLIEST, MIDDLE, LATEST] as const;
 
 /**
+ * The stack order the rules produce for a two-card play of {@link EARLIEST} +
+ * {@link MIDDLE}: **strength descending** (`src/TheRisingRules.ts`, Q7 = C).
+ *
+ * The balance pass (RISE-0MVPZ33MJ002CRJC) re-assigned MIDDLE (Ruaidrí Ua
+ * Conchobair) from strength 3 to 1 while EARLIEST (Diarmait Mac Murchada) stayed
+ * at 2, so the hand-order pair now lands the other way round. Keeping the order
+ * in one named constant means a future re-assignment updates a single place
+ * instead of three assertions.
+ */
+const EARLIEST_MIDDLE_STACK: readonly string[] = [EARLIEST, MIDDLE];
+
+/**
+ * The strength-3 spirit the face-off specs pit against the `strongbow`
+ * adversary: `richard-de-clare-strongbow` is Strongbow's own canonical counter
+ * (the adversary record's `counterSpiritId`) and dies in 1176, so it is
+ * ordered-legal left of the fixtures' later cards (Cathal, d. 1224; King John,
+ * d. 1216) and contemporary with the adversary.
+ *
+ * It replaces `ruaidri-ua-conchobair` in these fixtures because the balance
+ * pass (RISE-0MVPZ33MJ002CRJC) cut Ruaidrí to strength 1, which turned each
+ * fixture's decisive 3–2 player win into a 1–2 loss and inverted every award
+ * the specs assert. The counter pairing keeps the win and every number intact,
+ * so the specs still demonstrate the behaviour they are named for.
+ */
+const CONTEMPORARY_WINNER = 'richard-de-clare-strongbow';
+
+/**
  * Poll interval (ms) for the completion-driven waits below.
  */
 const SCENE_WAIT_POLL_INTERVAL_MS = 25;
@@ -946,7 +973,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
 
     // The hand position the player just saw, captured before the repaint.
-    const handSprite = adversaryHandSprite(scene, 'henry-ii') as unknown as {
+    const handSprite = adversaryHandSprite(scene, 'strongbow') as unknown as {
       x: number;
       y: number;
     };
@@ -966,7 +993,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     expect(placeSpy).toHaveBeenCalledTimes(1);
     // The flight targets the freshly painted board sprite, starting at the
     // hand slot rather than teleporting into place.
-    const painted = boardCardOf(scene, 'henry-ii');
+    const painted = boardCardOf(scene, 'strongbow');
     expect(painted?.slotIndex).toBe(0);
     const card = painted!.sprite as unknown as {
       x: number;
@@ -977,7 +1004,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     expect(card.y).toBeCloseTo(handPosition.y, 0);
     // Mid-flight the card is face-down: the adversary's orange deck back sits
     // over the painted face (the same back its hand and deck paint).
-    const overlay = card.getByName('card-back-overlay-henry-ii') as
+    const overlay = card.getByName('card-back-overlay-strongbow') as
       | Phaser.GameObjects.Image
       | null;
     expect(overlay).toBeTruthy();
@@ -991,15 +1018,15 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     // exactly on its slot centre.
     const deadline = Date.now() + RISING_PLACE_REVEAL_MS + 8000;
     while (Date.now() < deadline) {
-      const live = boardCardOf(scene, 'henry-ii');
+      const live = boardCardOf(scene, 'strongbow');
       if (live && !(live.sprite as unknown as { getByName(n: string): unknown })
-        .getByName('card-back-overlay-henry-ii')) break;
+        .getByName('card-back-overlay-strongbow')) break;
       await waitMs(50);
     }
-    const landed = boardCardOf(scene, 'henry-ii');
+    const landed = boardCardOf(scene, 'strongbow');
     expect(landed).toBeTruthy();
     const settled = landed!.sprite as unknown as { x: number; y: number; getByName(n: string): unknown };
-    expect(settled.getByName('card-back-overlay-henry-ii')).toBeFalsy();
+    expect(settled.getByName('card-back-overlay-strongbow')).toBeFalsy();
     expect(settled.x).toBeCloseTo(expected.x, 0);
     expect(settled.y).toBeCloseTo(expected.y, 0);
     // The landing beat is a real flip, not a silent face swap.
@@ -1020,18 +1047,18 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
 
     expect(placeSpy).toHaveBeenCalledTimes(1);
     expect(placeSpy.mock.calls[0][0].reveal).toBe(false);
-    const card = boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
+    const card = boardCardOf(scene, 'strongbow')!.sprite as unknown as {
       getByName(name: string): Phaser.GameObjects.GameObject | null;
     };
     // Never forced back to a card back: the flight is face-up from the start.
-    expect(card.getByName('card-back-overlay-henry-ii')).toBeNull();
+    expect(card.getByName('card-back-overlay-strongbow')).toBeNull();
 
     await waitMs(RISING_PLACE_REVEAL_MS + 400);
     expect(flipSpy).not.toHaveBeenCalled();
     expect(
-      (boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
+      (boardCardOf(scene, 'strongbow')!.sprite as unknown as {
         getByName(name: string): Phaser.GameObjects.GameObject | null;
-      }).getByName('card-back-overlay-henry-ii'),
+      }).getByName('card-back-overlay-strongbow'),
     ).toBeNull();
   });
 
@@ -1052,14 +1079,14 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     // the card is already at rest with its face showing on the same tick.
     expect(placeSpy).toHaveBeenCalledTimes(1);
     expect(flipSpy).not.toHaveBeenCalled();
-    const settled = boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
+    const settled = boardCardOf(scene, 'strongbow')!.sprite as unknown as {
       x: number;
       y: number;
       getByName(name: string): Phaser.GameObjects.GameObject | null;
     };
     expect(settled.x).toBeCloseTo(expected.x, 0);
     expect(settled.y).toBeCloseTo(expected.y, 0);
-    expect(settled.getByName('card-back-overlay-henry-ii')).toBeNull();
+    expect(settled.getByName('card-back-overlay-strongbow')).toBeNull();
   });
 });
 
@@ -1634,11 +1661,13 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
    * so the shift leaves slot 0 uncontested and the cascade stops after one
    * step. Slot 2 holds a player card (cathal-crobhdearg, d. 1224) and slot 4 an
    * adversary card (king-john, d. 1216), so the shift is visible — both move one
-   * slot left and slot 4 empties. The hand card ruaidri-ua-conchobair (strength
-   * 3, d. 1198) is ordered-legal at slot 0: it stays left of cathal (d. 1224)
-   * **and** king-john (d. 1216) on the shared timeline, and it is contemporary
-   * with strongbow (their adult windows overlap), so the slot is contestable
-   * and the player wins it 3–2.
+   * slot left and slot 4 empties. The hand card is {@link CONTEMPORARY_WINNER}
+   * (strength 3, d. 1176) — Strongbow's own counter-spirit, chosen for this
+   * fixture because the balance pass cut Ruaidrí (the previous hand card) to
+   * strength 1. It is ordered-legal at slot 0: it stays left of cathal
+   * (d. 1224) **and** king-john (d. 1216) on the shared timeline, and it is
+   * contemporary with strongbow (their adult windows overlap), so the slot is
+   * contestable and the player wins it 3–2.
    *
    * The adversary hand is empty and its deck seeded, so the auto round that
    * follows the presentation draws and leaves the board untouched.
@@ -1659,7 +1688,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 
   function shiftState(): RisingState {
     return sessionState({
-      hand: [MIDDLE],
+      hand: [CONTEMPORARY_WINNER],
       drawDeck: [EARLIEST],
       adversaryHand: [],
       adversaryDeck: ['robert-fitzstephen'],
@@ -1712,7 +1741,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       loserCardId: 'strongbow',
       ownStrengthVp: 3,
     });
-    expect(step.playerVp).toBe(5); // strongbow's strength 2 + ruaidri's own 3
+    expect(step.playerVp).toBe(5); // strongbow's strength 2 + the winner's own 3
     expect(scene.risingState.board[0]).toEqual({ player: [], adversary: [] });
     expect(topOfStack(scene.risingState.board, 1, 'player')?.spiritId).toBe('cathal-crobhdearg');
     expect(topOfStack(scene.risingState.board, 3, 'adversary')?.adversaryId).toBe('king-john');
@@ -1789,7 +1818,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       type: 'both-card-vp',
       slotIndex: 0,
       side: 'player',
-      winnerCardId: MIDDLE,
+      winnerCardId: CONTEMPORARY_WINNER,
       loserCardId: 'strongbow',
       ownStrengthVp: 3,
       cascadeStep: 0,
@@ -1797,7 +1826,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(progressive[3]).toMatchObject({
       type: 'timeline-shift',
       cascadeStep: 0,
-      clearedCardIds: [MIDDLE, 'strongbow'],
+      clearedCardIds: [CONTEMPORARY_WINNER, 'strongbow'],
       vacatedSlot: BOARD_SLOT_COUNT - 1,
       cascaded: false,
     });
@@ -1810,8 +1839,11 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
   });
 
   /**
-   * A board whose slot 0 is adversary-only (henry-ii, 3/1189) and whose slot 1
-   * is contested (ruaidri-ua-conchobair vs william-de-burgh), so the first
+   * A board whose slot 0 is adversary-only (henry-ii, 1189; strength 1 after the
+   * balance pass, so the re-contested slot is a near-miss duel) and whose slot 1
+   * is contested (ruaidri-ua-conchobair vs william-de-burgh; Ruaidrí lost
+   * strength 3 in the balance pass, so this pair is a player loss — the cascade
+   * itself is what this spec measures), so the first
    * conveyor shift moves that pair into slot 0 and re-contests it: the single
    * placement resolves a **two-step** cascade.
    */
@@ -1820,7 +1852,11 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     return [
       { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
       {
-        player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }],
+        // John de Courcy (strength 3, d. 1219) ties William de Burgh (3) after
+        // the shift — the cascade's tied second step. Ruaidrí held this slot
+        // until the balance pass (RISE-0MVPZ33MJ002CRJC) cut him to strength 1,
+        // which turned the tie into an adversary win.
+        player: [{ spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1116 }],
         adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }],
       },
       empty,
@@ -1872,7 +1908,8 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
 
     // AC4 — one event set per cascade step, in resolution order. The second
-    // step is an exact-strength **tie** (Ruaidrí 3 vs William de Burgh 3), so
+    // step is an exact-strength **tie** (John de Courcy 3 vs William de Burgh
+    // 3), so
     // it records the battle and the shift but no VP award and no both-card
     // detail — a tied slot scores nothing (RISE-0MVRMI9F0007HXBW).
     const events = scene.transcriptRecorder.getTranscript().events;
@@ -1965,7 +2002,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     const before = setState(
       scene,
       sessionState({
-        hand: [MIDDLE],
+        hand: [CONTEMPORARY_WINNER],
         drawDeck: [EARLIEST],
         adversaryHand: [],
         adversaryDeck: ['robert-fitzstephen'],
@@ -1996,7 +2033,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       winner: 'player',
       loser: 'adversary',
     });
-    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(MIDDLE);
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(CONTEMPORARY_WINNER);
     expect(scene.risingState.board[2]?.adversary).toEqual([]);
     expect(scene.risingState.playerVp - before.playerVp).toBe(2);
     // Nothing moved: the card in slot 4 is still in slot 4 (no conveyor shift).
@@ -2102,13 +2139,13 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
     const scene = await bootScene();
     const piles = renderer(scene);
     // The same board as the shipped non-slot-0 spec (proven legal there):
-    // strongbow holds slot 2 alone, king-john slot 4; ruaidri (strength 3,
-    // d. 1198) is ordered-legal at slot 2 and contemporaneous with strongbow
-    // (1130–1176), so the play contests and wins 3–2.
+    // strongbow holds slot 2 alone, king-john slot 4; the counter-spirit
+    // (strength 3, d. 1176) is ordered-legal at slot 2 and contemporaneous with
+    // strongbow (1130–1176), so the play contests and wins 3–2.
     setState(
       scene,
       sessionState({
-        hand: [MIDDLE],
+        hand: [CONTEMPORARY_WINNER],
         drawDeck: [EARLIEST],
         adversaryHand: [],
         adversaryDeck: ['robert-fitzstephen'],
@@ -2136,7 +2173,7 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
     // AC3 — the winner sits at the **bottom** of the player's draw deck (the
     // appended end, drawn last; the earlier deck order is untouched) and the
     // loser in the adversary's face-up discard pile.
-    expect(scene.risingState.drawDeck[scene.risingState.drawDeck.length - 1]).toBe(MIDDLE);
+    expect(scene.risingState.drawDeck[scene.risingState.drawDeck.length - 1]).toBe(CONTEMPORARY_WINNER);
     expect(scene.risingState.drawDeck.slice(0, -1)).toEqual([EARLIEST]);
     expect(scene.risingState.adversaryDiscard).toEqual(['strongbow']);
 
@@ -2162,7 +2199,7 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
         type: 'card-disposal',
         cascadeStep: 0,
         slotIndex: 2,
-        cardId: MIDDLE,
+        cardId: CONTEMPORARY_WINNER,
         side: 'player',
         disposition: 'winner',
         destination: 'deck',
@@ -3254,7 +3291,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
   /** The five contemporary Norman-era spirits the deep-stack fixture uses. */
   const DEEP_MEMBERS = [
     'diarmait-mac-murchada', // strength 2
-    'ruaidri-ua-conchobair', // strength 3
+    'ruaidri-ua-conchobair', // strength 1
     'richard-de-clare-strongbow', // strength 3
     'aoife-mac-murrough', // strength 1
     'cathal-crobhdearg', // strength 2
@@ -3345,9 +3382,9 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const stack = renderer.findBoardStack('player', 3);
     const topId = DEEP_MEMBERS[DEEP_MEMBERS.length - 1]!;
 
-    // 2 + 3 + 3 + 1 + 2 = 11, not the top card's own 2.
+    // 2 + 1 + 3 + 1 + 2 = 9, not the top card's own 2.
     const numeral = findNamed(stack[stack.length - 1], `strength-badge-numeral-${topId}`);
-    expect(numeral?.text).toBe('11');
+    expect(numeral?.text).toBe('9');
     const count = findNamed(stack[stack.length - 1], `stack-count-${topId}`);
     expect(count?.text).toBe('×5');
 
@@ -3434,7 +3471,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     // …then the compact stack summary: depth, total, representative year and
     // every member with its own strength.
     expect(content).toContain('Stack of 5');
-    expect(content).toContain('total strength 11');
+    expect(content).toContain('total strength 9');
     expect(content).toContain('representative year 1224');
     for (const memberId of DEEP_MEMBERS) {
       const spirit = ROSTER.spirits.find((candidate) => candidate.id === memberId)!;
@@ -3634,7 +3671,7 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
 
     // Both cards landed in the one slot as a single action, in the
     // deterministic stack order (strength descending).
-    expect(playerStack(scene, 2)).toEqual([MIDDLE, EARLIEST]);
+    expect(playerStack(scene, 2)).toEqual(EARLIEST_MIDDLE_STACK);
     expect(scene.risingState.hand).toEqual([]);
     // Selection is cleared only on a successful play.
     expect(scene.turnController.selectedHandIndex).toBeNull();
@@ -3669,7 +3706,7 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     await release();
 
     // The drag lands exactly the stack the click path lands.
-    expect(playerStack(scene, 2)).toEqual([MIDDLE, EARLIEST]);
+    expect(playerStack(scene, 2)).toEqual(EARLIEST_MIDDLE_STACK);
     expect(scene.risingState.hand).toEqual([]);
 
     // …and it is one undo step.
@@ -3744,7 +3781,7 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
 
     // The landing beat is instant: the stack is final on the same tick.
     expect(placed.legal).toBe(true);
-    expect(playerStack(scene, 2)).toEqual([MIDDLE, EARLIEST]);
+    expect(playerStack(scene, 2)).toEqual(EARLIEST_MIDDLE_STACK);
     expect(scene.risingState.hand).toEqual([]);
   });
 });

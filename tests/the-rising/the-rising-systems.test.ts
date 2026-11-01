@@ -800,12 +800,13 @@ describe('The Rising — transcript vocabulary', () => {
       .getTranscript()
       .events.filter((event) => event.type === 'placement-attempted');
     expect(placements).toHaveLength(1);
-    // Diarmait (2) and Ruaidrí (3) laid together into one slot: sum 5.
+    // Diarmait (2) and Ruaidrí (1 — the balance pass cut him from 3) laid
+    // together into one slot, strength descending: sum 3.
     expect(placements[0]).toMatchObject({
       slotIndex: 2,
-      cards: [MIDDLE, EARLIEST],
+      cards: [EARLIEST, MIDDLE],
       stackDepth: 2,
-      stackTotal: 5,
+      stackTotal: 3,
     });
     // Analysis can compute stacking frequency from the transcript alone.
     expect((placements[0] as { stackDepth: number }).stackDepth).toBeGreaterThan(1);
@@ -986,9 +987,11 @@ describe('The Rising — PlaceSpiritCommand multi-card undo/redo (AC4)', () => {
   it('restores the previous stack and the whole hand in one undo, then replays the batch', () => {
     const { before, after } = batchPlay();
     expect(after.hand).toEqual([]);
+    // Strength descending: Diarmait (2) above Ruaidrí (1) since the balance
+    // pass (RISE-0MVPZ33MJ002CRJC) cut Ruaidrí from 3.
     expect(stackMembers(after.board, 2, 'player').map((member) => member.spiritId)).toEqual([
-      MIDDLE,
       EARLIEST,
+      MIDDLE,
     ]);
 
     const applied: RisingState[] = [];
@@ -1016,9 +1019,10 @@ describe('The Rising — PlaceSpiritCommand multi-card undo/redo (AC4)', () => {
     manager.redo();
     const redone = applied[applied.length - 1]!;
     expect(redone.hand).toEqual([]);
+    // Strength descending (Diarmait 2 above Ruaidrí 1 since the balance pass).
     expect(stackMembers(redone.board, 2, 'player').map((member) => member.spiritId)).toEqual([
-      MIDDLE,
       EARLIEST,
+      MIDDLE,
     ]);
   });
 });

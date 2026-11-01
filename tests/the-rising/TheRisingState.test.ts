@@ -111,7 +111,11 @@ function handState(hand: string[], deck: string[] = []): RisingState {
 // uncontested or empty. No new phase and no `RISING_STATE_VERSION` bump are
 // needed — events are not part of the persisted shape.
 
-const PLAYER_CARD = 'ruaidri-ua-conchobair'; // strength 3
+const PLAYER_CARD = 'ruaidri-ua-conchobair'; // strength 1 since the balance pass
+/** A strength-3 spirit: the balance pass (RISE-0MVPZ33MJ002CRJC) cut the
+ * previously strength-3 fixtures, so specs that need a decisive player win name
+ * one explicitly. */
+const WINNING_PLAYER_CARD = 'richard-de-clare-strongbow'; // strength 3
 const SLOT0_PLAYER_CARD = 'diarmait-mac-murchada'; // strength 2
 const ADVERSARY_CARD = 'strongbow'; // strength 2
 const SLOT0_ADVERSARY_CARD = 'king-john'; // strength 3
@@ -1992,7 +1996,7 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
 
   it('keeps the winner last in its owner’s deck, so a later draw puts it back into play', () => {
     const before = withCards(emptyBoardState({ phase: 'idle', drawDeck: [DECK_FILLER_ID] }), [
-      ['player', 0, PLAYER_CARD],
+      ['player', 0, WINNING_PLAYER_CARD],
       ['adversary', 0, ADVERSARY_CARD],
     ]);
 
@@ -2003,7 +2007,7 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
     // card that was already in the deck, so it is drawn last.
     expect(folded.state.adversaryDiscard).toEqual([ADVERSARY_CARD]);
     expect(folded.state.playerDiscard).toEqual([]);
-    expect(folded.state.drawDeck).toEqual([DECK_FILLER_ID, PLAYER_CARD]);
+    expect(folded.state.drawDeck).toEqual([DECK_FILLER_ID, WINNING_PLAYER_CARD]);
 
     // Draw the deck out: the pre-existing card comes first, the recycled winner
     // last — the observable proof of "bottom of the deck".
@@ -2015,7 +2019,7 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
       { type: 'draw' },
     );
     expect(secondDraw.result.legal).toBe(true);
-    expect(secondDraw.state.hand).toEqual([DECK_FILLER_ID, PLAYER_CARD]);
+    expect(secondDraw.state.hand).toEqual([DECK_FILLER_ID, WINNING_PLAYER_CARD]);
 
     // A later draw of the recycled winner is placeable again.
     const placed = transition(
@@ -2023,11 +2027,11 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
       {
         type: 'place-spirit',
         slotIndex: 0,
-        placement: placement(PLAYER_CARD, 1110),
+        placement: placement(WINNING_PLAYER_CARD, 1130),
       },
     );
     expect(placed.result).toEqual({ legal: true });
-    expect(playerAtSlot(placed.state.board, 0)?.spiritId).toBe(PLAYER_CARD);
+    expect(playerAtSlot(placed.state.board, 0)?.spiritId).toBe(WINNING_PLAYER_CARD);
     // The discarded loser never returns.
     expect(placed.state.drawDeck).not.toContain(ADVERSARY_CARD);
     expect(placed.state.hand).not.toContain(ADVERSARY_CARD);

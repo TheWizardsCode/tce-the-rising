@@ -360,10 +360,11 @@ describe('TheRisingContent — spirit strength (RISE-0MV75X0CS0059QL1)', () => {
 
 /**
  * The shipped spirit-strength values exactly as they stood in the inline
- * `SPIRIT_PROFILES`/`SPIRITS` array before this refactor (RISE-0MVPZ300R005GL6G).
- * Pinning them here proves the data-file move was value-preserving: no strength
- * was dropped, duplicated or re-assigned. The re-assignment slice
- * (RISE-0MVPZ33MJ002CRJC) is the only change expected to update this table.
+ * `SPIRIT_PROFILES`/`SPIRITS` array before the data-file refactor
+ * (RISE-0MVPZ300R005GL6G). Keeping the table pins the values the balance pass
+ * started from: the move itself was value-preserving, and the only differences
+ * between this baseline and `src/data/spirit-strengths.json` are the 16
+ * re-assignments documented in {@link BALANCE_PASS_SPIRIT_REASSIGNMENT}.
  */
 const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
   'diarmait-mac-murchada': 2,
@@ -434,6 +435,42 @@ const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
   'james-larkin': 3,
 };
 
+/**
+ * The 16 spirit strengths the balance pass re-assigned (RISE-0MVPZ33MJ002CRJC),
+ * each with the pre-balance value it superseded.
+ *
+ * `npm run balance:strength -- --write` produced this set from the ranked
+ * priorities: equal deck totals (136/136) first, then a bell curve in every era
+ * chapter on both sides, then a women's mean 0 < delta <= 0.5 above the men's,
+ * then the direction rule (increases on female cards, decreases on male ones),
+ * then fewest cards changed. Thirteen of the sixteen changes follow the
+ * direction rule outright; the seven male cards that gain strength across both
+ * decks (two spirits here — `dubhaltach-mac-fhirbhisigh` and `brian-merriman` —
+ * and five adversaries) are forced, because those chapters' only low-strength
+ * cards are male and the per-era bell curve outranks the direction rule. The
+ * solver minimises such violations rather than eliminating them.
+ */
+const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
+  Record<string, { readonly from: number; readonly to: number }>
+> = {
+  'ruaidri-ua-conchobair': { from: 3, to: 1 },
+  'edward-bruce': { from: 3, to: 1 },
+  'gearaid-mor-fitzgerald': { from: 3, to: 1 },
+  'sorley-boy-macdonnell': { from: 3, to: 2 },
+  'shane-oneill': { from: 3, to: 2 },
+  'fiach-mchugh-obyrne': { from: 3, to: 2 },
+  'dubhaltach-mac-fhirbhisigh': { from: 1, to: 2 },
+  'eibhlin-dubh-ni-chonaill': { from: 1, to: 3 },
+  'brian-merriman': { from: 1, to: 3 },
+  'anne-devlin': { from: 1, to: 3 },
+  'asenath-nicholson': { from: 1, to: 3 },
+  'margaret-aylward': { from: 1, to: 3 },
+  'john-omahony': { from: 2, to: 1 },
+  'roger-casement': { from: 3, to: 2 },
+  'james-connolly': { from: 3, to: 2 },
+  'eva-gore-booth': { from: 1, to: 2 },
+};
+
 /** The committed data file parsed straight from disk (not the typed import). */
 const SPIRIT_STRENGTHS_FILE = JSON.parse(
   readFileSync(
@@ -451,8 +488,24 @@ describe('TheRisingContent — spirit strength data file (RISE-0MVPZ300R005GL6G)
     expect(Object.keys(SPIRIT_STRENGTHS).sort()).toEqual([...rosterIds].sort());
   });
 
-  it('holds the pre-refactor shipped values unchanged (values moved verbatim)', () => {
-    expect(SPIRIT_STRENGTHS_FILE).toEqual(PRE_REFACTOR_SPIRIT_STRENGTHS);
+  it('re-assigns exactly the documented spirit strengths (balance pass)', () => {
+    // The committed table must differ from the pre-refactor baseline in exactly
+    // the documented cards, and by exactly the documented amounts: an
+    // undocumented edit, a silent revert or a half-applied re-assignment fails
+    // here. The resulting totals, bell curves and gender tilt are guarded by
+    // `TheRisingBalanceGuard.test.ts`.
+    const actual: Record<string, { from: number; to: number }> = {};
+    for (const [id, strength] of Object.entries(SPIRIT_STRENGTHS_FILE)) {
+      const from = PRE_REFACTOR_SPIRIT_STRENGTHS[id];
+      if (from === undefined) {
+        throw new Error(`The baseline has no pre-refactor strength for "${id}".`);
+      }
+      if (from !== strength) {
+        actual[id] = { from, to: strength as number };
+      }
+    }
+
+    expect(actual).toEqual(BALANCE_PASS_SPIRIT_REASSIGNMENT);
   });
 
   it('merges the data-file values into every roster spirit (public shape unchanged)', () => {

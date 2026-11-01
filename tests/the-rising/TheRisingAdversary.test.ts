@@ -103,12 +103,13 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
   });
 
   it('places the strongest hand card into the lowest free slot', () => {
-    // henry-ii (3) beats strongbow (2); both are in hand, slot 0 is free.
+    // strongbow (2) beats henry-ii (1 since the balance pass,
+    // RISE-0MVPZ33MJ002CRJC); both are in hand, slot 0 is free.
     const state = adversarySession([], {
       adversaryHand: ['strongbow', 'henry-ii'],
     });
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 0 });
+    expect(choice).toEqual({ adversaryId: 'strongbow', slotIndex: 0 });
   });
 
   it('skips occupied slots and fills the lowest free one', () => {
@@ -198,7 +199,9 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     });
     const round = playAdversaryRound(state);
     expect(round.decision).toBe('place');
-    expect(round.play.adversaryId).toBe('henry-ii');
+    // strongbow (2) is the strongest of the known hand cards: henry-ii fell to
+    // strength 1 in the balance pass (RISE-0MVPZ33MJ002CRJC).
+    expect(round.play.adversaryId).toBe('strongbow');
     expect(round.play.slotIndex).toBe(0);
     // The placement never scores on its own; scores are settled by the
     // immediate face-off the placement forms (confirmed loop: no on-play
@@ -248,9 +251,11 @@ describe('The Rising — adversary coexistence policy', () => {
   });
 
   it('reports a coexisting contested slot as winnable when the total is greater', () => {
-    // Henry II (3) against Aoife Mac Murrough (1); their adult windows overlap.
-    const state = contestedSession(['henry-ii'], 'aoife-mac-murrough', 0);
-    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    // King John (3) against Aoife Mac Murrough (1); their adult windows
+    // overlap. (Henry II used to play this role until the balance pass,
+    // RISE-0MVPZ33MJ002CRJC, cut him to strength 1 — a 1–1 tie is a player win.)
+    const state = contestedSession(['king-john'], 'aoife-mac-murrough', 0);
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'king-john');
     expect(evaluation?.coexisting).toBe(true);
     expect(evaluation?.winning).toBe(true);
   });
@@ -274,14 +279,17 @@ describe('The Rising — adversary coexistence policy', () => {
   });
 
   it('does not let a stronger placement win a slot the two figures could never have shared', () => {
-    // Henry II (strength 3) would out-total Asenath Nicholson (strength 1), but
-    // their adult windows (1151–1189 and 1810–1855) never overlap, so the slot
-    // is not contestable: the strength advantage is irrelevant and the gate —
-    // not the totals — decides it. The non-coexisting occupant sits at slot 4
-    // (right of the free slots) so the adversary still has an ordered-legal
-    // placement on the shared timeline (RISE-0MVNZXRMZ001EZTC).
-    const state = contestedSession(['henry-ii'], 'asenath-nicholson', 4);
-    const evaluation = evaluateAdversaryPlacement(state, 4, 'henry-ii')!;
+    // King John (strength 3) would out-total Maud Gonne (strength 2), but their
+    // adult windows (1166–1216 and 1866–1953) never overlap, so the slot is not
+    // contestable: the strength advantage is irrelevant and the gate — not the
+    // totals — decides it. (The pair used to be Henry II vs Asenath Nicholson;
+    // the balance pass, RISE-0MVPZ33MJ002CRJC, moved both their strengths, so
+    // the spec names a pair that still has the strength gap it needs.) The
+    // non-coexisting occupant sits at slot 4 (right of the free slots) so the
+    // adversary still has an ordered-legal placement on the shared timeline
+    // (RISE-0MVNZXRMZ001EZTC).
+    const state = contestedSession(['king-john'], 'maud-gonne', 4);
+    const evaluation = evaluateAdversaryPlacement(state, 4, 'king-john')!;
     expect(evaluation.adversaryTotal).toBeGreaterThan(evaluation.playerTotal!);
     expect(evaluation).toMatchObject({ coexisting: false, winning: false, losing: false });
 
@@ -300,7 +308,7 @@ describe('The Rising — the adversary policy is renderer-free (AC5)', () => {
     expect(typeof document).toBe('undefined');
     expect(typeof window).toBe('undefined');
 
-    const base = adversarySession([], { adversaryHand: ['henry-ii'] });
+    const base = adversarySession([], { adversaryHand: ['king-john'] });
     const state: RisingState = {
       ...base,
       board: base.board.map((slot, index) =>
@@ -310,9 +318,11 @@ describe('The Rising — the adversary policy is renderer-free (AC5)', () => {
       ),
     };
 
-    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.winning).toBe(true);
+    // King John (3) beats Aoife (1) and coexists with her; henry-ii no longer
+    // supplies a win at strength 1 (balance pass, RISE-0MVPZ33MJ002CRJC).
+    expect(evaluateAdversaryPlacement(state, 0, 'king-john')?.winning).toBe(true);
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'king-john',
       slotIndex: 0,
     });
   });
@@ -354,7 +364,10 @@ describe('The Rising — the adversary plays batches only when they change the o
     // chooses it (RISE-0MVUWCAMF006KGWH): stacking into a face-off took the
     // committed 250-seed sweep to a 0.308 win rate, so the AI now brings one
     // champion per duel and keeps a multi-card play for its own position.
-    const base = slotZeroBoard('ruaidri-ua-conchobair');
+    // A strength-3 spirit holds the slot (Ruaidrí used to; the balance pass,
+    // RISE-0MVPZ33MJ002CRJC, cut him to 1, which would flip every relation
+    // below).
+    const base = slotZeroBoard('richard-de-clare-strongbow');
     const state: RisingState = {
       ...adversarySession([], { adversaryHand: ['strongbow', 'william-marshal'] }),
       board: base.board,

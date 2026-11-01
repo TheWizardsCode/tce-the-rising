@@ -373,17 +373,18 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
 
 describe('The Rising — the win-first policy is unchanged (AC6)', () => {
   it('still takes a winning placement instead of drawing', () => {
-    // A winning placement exists (Henry II, 3 vs Aoife's 1 in slot 2, and the
+    // A winning placement exists (King John, 3 vs Aoife's 1 in slot 2, and the
     // two could have met) while a draw is legal: the policy places, never
-    // draws past a win.
+    // draws past a win. (Henry II played this role until the balance pass,
+    // RISE-0MVPZ33MJ002CRJC, cut him to strength 1 — a 1–1 tie.)
     const state = timelineState({
       board: boardWith([[2, { player: 'aoife-mac-murrough' }]]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
       deck: ['strongbow'],
     });
     expect(adversaryDecision(state)).toBe('place');
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 2 });
+    expect(choice).toEqual({ adversaryId: 'king-john', slotIndex: 2 });
   });
 
 
@@ -481,13 +482,15 @@ describe('The Rising — the split gate reaches the timeline policy (Test AC3)',
 
 describe('The Rising — a play has a deterministic stack shape (parent AC4)', () => {
   it('orders members by strength descending, then death year (later-dying on top), then card id', () => {
-    // Henry II (strength 3) is first; the strength-2 cards follow in death-year
+    // King John (strength 3) is first; the strength-2 cards follow in death-year
     // order (Strongbow d. 1176, William Marshal d. 1219, Gerard Lake d. 1808),
     // so the later-dying card ends on top. The equal strength/death pair falls
-    // back to card id: charles-cornwallis before john-beresford.
+    // back to card id: charles-cornwallis before john-beresford. (King John
+    // replaced Henry II, whom the balance pass — RISE-0MVPZ33MJ002CRJC — cut to
+    // strength 1, which would have sorted him last.)
     expect(
-      orderAdversaryPlay(['gerard-lake', 'strongbow', 'henry-ii', 'william-marshal']),
-    ).toEqual(['henry-ii', 'strongbow', 'william-marshal', 'gerard-lake']);
+      orderAdversaryPlay(['gerard-lake', 'strongbow', 'king-john', 'william-marshal']),
+    ).toEqual(['king-john', 'strongbow', 'william-marshal', 'gerard-lake']);
     expect(orderAdversaryPlay(['john-beresford', 'charles-cornwallis'])).toEqual([
       'charles-cornwallis',
       'john-beresford',
@@ -502,7 +505,10 @@ describe('The Rising — a play has a deterministic stack shape (parent AC4)', (
     // still lay a multi-card play in the deterministic stack order
     // (strongest/death-year, later-dying on top).
     const state = timelineState({
-      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
+      // A strength-3 spirit: Ruaidrí fell to strength 1 in the balance pass
+      // (RISE-0MVPZ33MJ002CRJC), which would turn each 2-vs-3 relation below
+      // into a win and change what the spec measures.
+      board: boardWith([[0, { player: 'richard-de-clare-strongbow' }]]),
       hand: ['william-marshal', 'strongbow', 'gerard-lake'],
     });
 

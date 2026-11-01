@@ -9,7 +9,7 @@
       "to": 1189,
       "label": "1133–1189"
     },
-    "strength": 3,
+    "strength": 1,
     "summary": "Angevin king whose expedition of 1171 claimed Ireland for his sons and received the submissions of the Irish kings.",
     "counterSpiritId": "ruaidri-ua-conchobair",
     "primaryReference": {
@@ -62,7 +62,7 @@
       "label": "c. 1194–1257",
       "birthEstimated": true
     },
-    "strength": 2,
+    "strength": 1,
     "summary": "Anglo-Norman justiciar whose lordship of Offaly pressed the conquest into the midland and Ulster marches.",
     "counterSpiritId": "hugh-de-lacy",
     "primaryReference": {
@@ -169,7 +169,7 @@
       "to": 1400,
       "label": "1367–1400"
     },
-    "strength": 3,
+    "strength": 1,
     "summary": "English king whose two expeditions of the 1390s sought to break the Gaelic recovery in Leinster.",
     "counterSpiritId": "art-macmurrough-kavanagh",
     "primaryReference": {
@@ -187,7 +187,7 @@
       "label": "c. 1279–1329",
       "birthEstimated": true
     },
-    "strength": 3,
+    "strength": 1,
     "summary": "Anglo-Irish lord who shattered Edward Bruce's host at Faughart in 1318.",
     "counterSpiritId": "edward-bruce",
     "primaryReference": {
@@ -409,7 +409,7 @@
       "to": 1674,
       "label": "1614–1674"
     },
-    "strength": 3,
+    "strength": 2,
     "summary": "Protestant O'Brien of Thomond whose campaigns of the 1640s earned him his nickname and his fortune.",
     "counterSpiritId": "maire-rua-obrien",
     "primaryReference": {
@@ -545,7 +545,7 @@
       "to": 1729,
       "label": "1650–1729"
     },
-    "strength": 1,
+    "strength": 3,
     "summary": "Protestant archbishop whose writings stamped the resentments of the penal age.",
     "counterSpiritId": "aogan-o-rahaille",
     "primaryReference": {
@@ -579,7 +579,7 @@
       "to": 1794,
       "label": "1724–1794"
     },
-    "strength": 1,
+    "strength": 3,
     "summary": "Provost of Trinity and place-hunting politician of the Protestant ascendancy.",
     "counterSpiritId": "eibhlin-dubh-ni-chonaill",
     "primaryReference": {
@@ -817,7 +817,7 @@
       "to": 1878,
       "label": "1792–1878"
     },
-    "strength": 1,
+    "strength": 3,
     "summary": "Prime Minister during the Famine whose government suppressed the Young Ireland press and rising.",
     "counterSpiritId": "thomas-davis",
     "primaryReference": {
@@ -1089,7 +1089,7 @@
       "to": 1916,
       "label": "1861–1916"
     },
-    "strength": 1,
+    "strength": 2,
     "summary": "Government arbitrator whose 1913 board of trade inquiry tried in vain to end the lockout.",
     "counterSpiritId": "james-larkin",
     "primaryReference": {
@@ -1123,7 +1123,7 @@
       "to": 1916,
       "label": "1856–1916"
     },
-    "strength": 1,
+    "strength": 3,
     "summary": "Home Rule leader whose call to enlist in the Great War divided nationalist Ireland.",
     "counterSpiritId": "constance-markievicz",
     "primaryReference": {

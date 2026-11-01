@@ -676,10 +676,11 @@ describe('one placement event per play (parent AC4)', () => {
       side: 'player',
       slotIndex: 2,
       legal: true,
-      // The laid order (strength descending): Ruaidrí on top of Diarmait.
-      cards: [STACK_HAND[1], STACK_HAND[0]],
+      // The laid order (strength descending): Diarmait (2) above Ruaidrí
+      // (1 since the balance pass, RISE-0MVPZ33MJ002CRJC).
+      cards: [STACK_HAND[0], STACK_HAND[1]],
       stackDepth: 2,
-      stackTotal: 5,
+      stackTotal: 3,
     });
   });
 

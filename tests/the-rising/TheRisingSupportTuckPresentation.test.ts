@@ -247,6 +247,7 @@ function makeHarness(options: {
     popVp: vi.fn(),
     playGameResult: vi.fn(),
     attackCard: vi.fn(),
+    playTieRemoval: vi.fn(),
     playCascadeStep: vi.fn(),
     shiftTimelineCards: vi.fn(),
     tuckHelpers: vi.fn((options: TuckCall) => {
@@ -379,12 +380,13 @@ describe('progressive cascade helper tucks (parent AC6)', () => {
     expect(step.playerSupport.helperIds).toEqual(['cathal-crobhdearg']);
     expect(step.playerSupport.helpers.map((helper) => helper.strength)).toEqual([2]);
     expect(step.adversarySupport.helperIds).toEqual(['henry-ii']);
-    expect(step.adversarySupport.helpers.map((helper) => helper.strength)).toEqual([3]);
+    // Henry II is strength 1 since the balance pass (RISE-0MVPZ33MJ002CRJC).
+    expect(step.adversarySupport.helpers.map((helper) => helper.strength)).toEqual([1]);
 
     const issued = harness.tucks
       .flatMap((call) => call.moves.map((move) => `${move.cardId}:${move.strength}`))
       .sort();
-    expect(issued).toEqual(['cathal-crobhdearg:2', 'henry-ii:3']);
+    expect(issued).toEqual(['cathal-crobhdearg:2', 'henry-ii:1']);
     // The step's own slot is named on the beat, and each helper tucks behind
     // its **own** side's champion.
     expect(harness.tucks.every((call) => call.slotIndex === step.slotIndex)).toBe(true);

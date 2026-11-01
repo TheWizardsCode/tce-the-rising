@@ -244,7 +244,9 @@ describe('The Rising — adversary plays a winning placement instead of drawing'
         [0, { player: 'richard-de-clare-strongbow' }],
         [2, { player: 'cathal-crobhdearg' }],
       ]),
-      hand: ['henry-ii'],
+      // King John (3) beats Cathal (2) and coexists with him; Henry II no
+      // longer does at strength 1 (balance pass, RISE-0MVPZ33MJ002CRJC).
+      hand: ['king-john'],
       deck: ['strongbow'],
     });
 
@@ -252,7 +254,7 @@ describe('The Rising — adversary plays a winning placement instead of drawing'
     expect(hasWinningPlacement(state)).toBe(true);
     expect(adversaryDecision(state)).toBe('place');
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'king-john',
       slotIndex: 2,
     });
 
@@ -292,10 +294,12 @@ describe('The Rising — adversary plays a winning placement instead of drawing'
 
 describe('The Rising — adversary draws only when no placement can win', () => {
   it('draws rather than committing a losing placement while a draw is legal', () => {
-    // Strongbow (2) cannot beat Ruaidrí (3); the other slots have no opposing
-    // card (no win either). The deck holds a card, so the adversary draws.
+    // Strongbow (2) cannot beat a strength-3 spirit; the other slots have no
+    // opposing card (no win either). The deck holds a card, so the adversary
+    // draws. (The player card is Strongbow's own counter-spirit because the
+    // balance pass cut Ruaidrí to strength 1, which Strongbow now beats.)
     const state = policyState({
-      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
+      board: boardWith([[0, { player: 'richard-de-clare-strongbow' }]]),
       hand: ['strongbow'],
       deck: ['william-marshal'],
     });
@@ -316,7 +320,9 @@ describe('The Rising — adversary draws only when no placement can win', () => 
     // Stacking only because it changes the outcome is pinned by the policy
     // tests below.
     const state = policyState({
-      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
+      // A strength-3 spirit: Ruaidrí's 1 would lose to every hand card below
+      // (balance pass, RISE-0MVPZ33MJ002CRJC).
+      board: boardWith([[0, { player: 'richard-de-clare-strongbow' }]]),
       hand: [
         'strongbow',
         'william-marshal',
@@ -402,16 +408,16 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
     // contestable.
     const bonus = policyState({
       board: boardWith([
-        [0, { player: 'diarmait-mac-murchada' }],
+        [0, { player: 'aoife-mac-murrough' }],
         [1, { player: 'hugh-de-lacy' }],
       ]),
-      hand: ['henry-ii'],
+      hand: ['strongbow'],
     });
 
-    const evaluation = evaluateAdversaryPlacement(bonus, 0, 'henry-ii');
+    const evaluation = evaluateAdversaryPlacement(bonus, 0, 'strongbow');
     expect(evaluation).toMatchObject({
-      adversaryTotal: 3,
-      playerTotal: 3,
+      adversaryTotal: 2,
+      playerTotal: 2,
       winning: false,
       losing: false,
       tie: true,
@@ -420,11 +426,11 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
     // The same card wins the same slot without the player's bonus, so the +1
     // is what flips it from a win into a neutral tie — and a tie is never a win.
     const bare = policyState({
-      board: boardWith([[0, { player: 'diarmait-mac-murchada' }]]),
-      hand: ['henry-ii'],
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['strongbow'],
     });
-    expect(evaluateAdversaryPlacement(bare, 0, 'henry-ii')).toMatchObject({
-      playerTotal: 2,
+    expect(evaluateAdversaryPlacement(bare, 0, 'strongbow')).toMatchObject({
+      playerTotal: 1,
       winning: true,
       losing: false,
     });
@@ -593,7 +599,7 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     const state = policyState({
       board: wedgedBoard(),
       hand: [
-        'henry-ii', //           strength 3
+        'king-john', //          strength 3
         'strongbow', //          strength 2
         'william-marshal', //    strength 2
         'robert-walpole', //     strength 1  ← lowest
@@ -677,15 +683,17 @@ describe('The Rising — adversary discard escape (AC5)', () => {
   it('places a winning card rather than discarding, even on a wedged board', () => {
     // The wedged board makes slots 1–3 unplaceable *in order*, but a winning
     // placement is taken first — the discard only ever fires with no win.
-    // Aoife (strength 1, d. 1188) loses to henry-ii (3) and the two could have
+    // Aoife (strength 1, d. 1188) loses to king-john (3) and the two could have
     // met, so this is a win at slot 0.
+    // (King John replaced Henry II here: the balance pass, RISE-0MVPZ33MJ002CRJC,
+    // cut Henry II to strength 1, which turned this duel into a tie.)
     // The wedged board blocks slots 1–3 against an earlier declared order,
     // but the winning slot 0 keeps the row ordered (gerard-lake d. 1808 sits
-    // right of henry-ii d. 1189, and no earlier card pins the slot) — the
+    // right of king-john d. 1216, and no earlier card pins the slot) — the
     // ordered rule (RISE-0MVLJDVY600636W9 AC2) drops only *out-of-order*
     // candidates, never the in-order winner, and the discard only ever fires
     // with no winning placement at all.
-    // Henry II (d. 1189) wins slot 0 over Aoife (strength 1) and is
+    // King John (d. 1216) wins slot 0 over Aoife (strength 1) and is
     // ordered-legal there: both placed adversary cards to its right died later
     // (John Beresford d. 1805, Gerard Lake d. 1808).
     const state = policyState({
@@ -694,7 +702,7 @@ describe('The Rising — adversary discard escape (AC5)', () => {
         [2, { adversary: 'john-beresford' }],
         [4, { adversary: 'gerard-lake' }],
       ]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
       deck: ['sir-john-moore'],
     });
     expect(hasWinningPlacement(state)).toBe(true);
@@ -974,20 +982,21 @@ describe('The Rising — ordered placement for the adversary (AC2/AC3)', () => {
   });
 
   it('keeps the win-first ranking among ordered-legal candidates (AC3)', () => {
-    // Henry II (3) beats Aoife (1, d. 1188 — contemporaneous, adult windows
-    // overlap 1163–1189); Gerard Lake (2) could never have met her, so it is
+    // King John (3) beats Aoife (1, d. 1188 — contemporaneous, adult windows
+    // overlap 1166–1188); Gerard Lake (2) could never have met her, so it is
     // not an option and the strength-3 card is played into the slot it would
-    // have been before the filter.
+    // have been before the filter. (Henry II held this slot until the balance
+    // pass, RISE-0MVPZ33MJ002CRJC, cut him to strength 1.)
     const state = policyState({
       board: boardWith([[1, { player: 'aoife-mac-murrough' }]]),
-      hand: ['gerard-lake', 'henry-ii'],
+      hand: ['gerard-lake', 'king-john'],
       deck: ['strongbow'],
     });
 
     expect(adversaryDecision(state)).toBe('place');
-    expect(isOrderedPlacement(state, 1, 'henry-ii')).toBe(true);
+    expect(isOrderedPlacement(state, 1, 'king-john')).toBe(true);
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'king-john',
       slotIndex: 1,
     });
   });
@@ -1068,34 +1077,34 @@ describe('The Rising — every chosen placement is accepted across 250 seeds (AC
 
 describe('The Rising — the win-first ranking is pinned across the shared-timeline change', () => {
   it('picks the winning contest when all three ranking tiers are legal', () => {
-    // Slot 0: Aoife (strength 1, d. 1188) — coexisting and beaten by Henry II
-    //         (strength 3, d. 1189): the winning rung.
+    // Slot 0: Aoife (strength 1, d. 1188) — coexisting and beaten by King John
+    //         (strength 3, d. 1216): the winning rung.
     // Slots 1–3: free — the uncontested rung.
     // Slot 4: Ruaidrí (strength 3, d. 1198) — coexisting, but only a tie, so a
     //         neutral slot (neither won nor denied — decision D4).
     const state = policyState({
       board: boardWith([
         [0, { player: 'aoife-mac-murrough' }],
-        [4, { player: 'ruaidri-ua-conchobair' }],
+        [4, { player: 'john-de-courcy' }],
       ]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
     });
 
-    // Every slot stays legal for the combined timeline: 1188 → 1189 → 1198.
+    // Every slot stays legal for the combined timeline: 1188 → 1216 → 1219.
     for (const slotIndex of [0, 1, 2, 3, 4]) {
-      expect(isOrderedPlacement(state, slotIndex, 'henry-ii'), `slot ${slotIndex}`).toBe(true);
+      expect(isOrderedPlacement(state, slotIndex, 'king-john'), `slot ${slotIndex}`).toBe(true);
     }
-    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 0, 'king-john')).toMatchObject({
       coexisting: true,
       winning: true,
       losing: false,
     });
-    expect(evaluateAdversaryPlacement(state, 1, 'henry-ii')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 1, 'king-john')).toMatchObject({
       coexisting: true,
       winning: false,
       losing: false,
     });
-    expect(evaluateAdversaryPlacement(state, 4, 'henry-ii')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 4, 'king-john')).toMatchObject({
       coexisting: true,
       winning: false,
       losing: false,
@@ -1105,19 +1114,21 @@ describe('The Rising — the win-first ranking is pinned across the shared-timel
     // Pinned: the winning rung outranks the uncontested and neutral rungs.
     expect(adversaryDecision(state)).toBe('place');
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'king-john',
       slotIndex: 0,
     });
   });
 
   it('drops to the uncontested rung, never the neutral or losing rung, when no win exists', () => {
-    // Strongbow (strength 3, d. 1176) and Ruaidrí (strength 3, d. 1198) both
-    // only tie Henry II (d. 1189): slots 0 and 4 are neutral ties, while slots
-    // 1–3 are uncontested. The ladder consults the uncontested rung first, so the
-    // pinned choice is the lowest free uncontested slot.
+    // Two strength-1 spirits both only tie Henry II (strength 1): slots 0 and 4
+    // are neutral ties, while slots 1–3 are uncontested. The ladder consults the
+    // uncontested rung first, so the pinned choice is the lowest free
+    // uncontested slot. (The fixture used Strongbow's counter-spirit and Ruaidrí
+    // until the balance pass — RISE-0MVPZ33MJ002CRJC — cut Henry II and Ruaidrí
+    // to strength 1, which turned slot 0's tie into a loss.)
     const state = policyState({
       board: boardWith([
-        [0, { player: 'richard-de-clare-strongbow' }],
+        [0, { player: 'aoife-mac-murrough' }],
         [4, { player: 'ruaidri-ua-conchobair' }],
       ]),
       hand: ['henry-ii'],
@@ -1152,34 +1163,43 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     // Slot 4: Asenath Nicholson (1792–1855) — never contemporary with Henry II,
     //         so not contestable at all (not a rung on the ladder).
     // Slot 1: free — the uncontested rung.
-    // Slot 0: Strongbow (strength 3) — contemporary, but only ties Henry II, so
-    //         a neutral tie (decision D4).
+    // Slot 0: John de Courcy (strength 3) — contemporary, but only ties the
+    //         played card, so a neutral tie (decision D4).
     // Slot 2: Aoife (strength 1) — contemporary and beaten: the winning rung.
-    // Every card left of the winning slot dies at or before 1189 and Asenath
+    // Every card left of the winning slot dies at or before 1216 and Asenath
     // sits to its right, so the win is ordered-legal on the shared timeline
-    // (RISE-0MVNZXRMZ001EZTC).
+    // (RISE-0MVNZXRMZ001EZTC). King John (d. 1216) plays the winning card here
+    // because the balance pass (RISE-0MVPZ33MJ002CRJC) cut Henry II to strength
+    // 1, which ties Aoife instead of beating her.
     const state = policyState({
       board: boardWith([
-        [0, { player: 'richard-de-clare-strongbow' }],
+        // John de Courcy (strength 3, d. 1219) ties King John, so slot 0 is the
+        // coexisting losing rung. Strongbow's counter-spirit cannot play this
+        // part: pairing it with King John voids the slot instead of resolving
+        // it, which would remove the rung this spec needs.
+        [0, { player: 'john-de-courcy' }],
         [2, { player: 'aoife-mac-murrough' }],
         [4, { player: 'asenath-nicholson' }],
       ]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
     });
 
-    expect(evaluateAdversaryPlacement(state, 4, 'henry-ii')?.coexisting).toBe(false);
-    expect(evaluateAdversaryPlacement(state, 1, 'henry-ii')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 4, 'king-john')?.coexisting).toBe(false);
+    expect(evaluateAdversaryPlacement(state, 1, 'king-john')).toMatchObject({
       coexisting: true,
       winning: false,
       losing: false,
     });
-    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')?.tie).toBe(true);
-    expect(evaluateAdversaryPlacement(state, 2, 'henry-ii')?.winning).toBe(true);
+    // Slot 0 is a neutral tie (neither won nor lost, decision D4) and slot 2 is
+    // the win the ladder takes.
+    expect(evaluateAdversaryPlacement(state, 0, 'king-john')?.tie).toBe(true);
+    expect(evaluateAdversaryPlacement(state, 0, 'king-john')?.losing).toBe(false);
+    expect(evaluateAdversaryPlacement(state, 2, 'king-john')?.winning).toBe(true);
 
     // The winning rung outranks the uncontested, tied and losing rungs.
     expect(adversaryDecision(state)).toBe('place');
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'king-john',
       slotIndex: 2,
     });
   });
@@ -1197,25 +1217,25 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     // ordered-legal slot at all.
     const state = policyState({
       board: boardWith([
-        [0, { player: 'ruaidri-ua-conchobair' }],
-        [1, { player: 'asenath-nicholson' }],
-        [2, { player: 'asenath-nicholson' }],
-        [3, { player: 'asenath-nicholson' }],
-        [4, { player: 'asenath-nicholson' }],
+        [0, { player: 'john-de-courcy' }],
+        [1, { player: 'maud-gonne' }],
+        [2, { player: 'maud-gonne' }],
+        [3, { player: 'maud-gonne' }],
+        [4, { player: 'maud-gonne' }],
       ]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
     });
 
-    const impossible = evaluateAdversaryPlacement(state, 1, 'henry-ii')!;
+    const impossible = evaluateAdversaryPlacement(state, 1, 'king-john')!;
     // The slot is voided by the resolver, so no total comparison is
     // meaningful (support and chronology can lift either side); what matters is
     // that the gate, not the totals, rejects the slot — even though the base
-    // strengths favour Henry II over Asenath Nicholson.
-    const henry = ADVERSARIES.find((candidate) => candidate.id === 'henry-ii')!;
-    const asenath = ROSTER.spirits.find((spirit) => spirit.id === 'asenath-nicholson')!;
-    expect(henry.strength).toBeGreaterThan(asenath.strength);
+    // strengths favour King John over Maud Gonne.
+    const champion = ADVERSARIES.find((candidate) => candidate.id === 'king-john')!;
+    const opponent = ROSTER.spirits.find((spirit) => spirit.id === 'maud-gonne')!;
+    expect(champion.strength).toBeGreaterThan(opponent.strength);
     expect(impossible).toMatchObject({ coexisting: false, winning: false, losing: false });
-    expect(evaluateAdversaryPlacement(state, 0, 'henry-ii')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 0, 'king-john')).toMatchObject({
       coexisting: true,
       losing: true,
       tie: false,
@@ -1224,7 +1244,7 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
 
     expect(adversaryDecision(state)).toBe('place');
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'henry-ii',
+      adversaryId: 'king-john',
       slotIndex: 0,
     });
   });
@@ -1283,7 +1303,10 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
         [1, { player: 'richard-de-clare-strongbow' }],
         [2, { player: 'ruaidri-ua-conchobair' }],
         [3, { player: 'asenath-nicholson' }],
-        [4, { player: 'ruaidri-ua-conchobair' }],
+        // John de Courcy (3, d. 1219) ties King John (3) here; Ruaidrí held this
+        // slot until the balance pass (RISE-0MVPZ33MJ002CRJC) cut him to
+        // strength 1, which turned the tie into a win for the adversary.
+        [4, { player: 'john-de-courcy' }],
       ]),
       hand: ['king-john', 'strongbow'],
     });
@@ -1432,18 +1455,18 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     // bonus: the row is not chronological at slot 1).
     const state = policyState({
       board: boardWith([
-        [0, { player: 'aoife-mac-murrough' }],
-        [1, { player: 'diarmait-mac-murchada' }],
+        [0, { player: 'cathal-crobhdearg' }],
+        [1, { player: 'aoife-mac-murrough' }],
       ]),
-      hand: ['henry-ii'],
+      hand: ['strongbow'],
     });
 
-    const { evaluation, faceOff } = expectPolicyParity(state, 1, 'henry-ii');
+    const { evaluation, faceOff } = expectPolicyParity(state, 1, 'strongbow');
     expect(faceOff?.playerSupport.bonus).toBe(1);
     expect(faceOff?.playerBonus).toBe(0);
     expect(evaluation).toMatchObject({
-      playerTotal: 3,
-      adversaryTotal: 3,
+      playerTotal: 2,
+      adversaryTotal: 2,
       winning: false,
       losing: false,
       tie: true,
@@ -1451,33 +1474,35 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
 
     // The same slot without the helper: no support, so the placement wins.
     const unsupported = policyState({
-      board: boardWith([[1, { player: 'diarmait-mac-murchada' }]]),
-      hand: ['henry-ii'],
+      board: boardWith([[1, { player: 'aoife-mac-murrough' }]]),
+      hand: ['strongbow'],
     });
-    const bare = expectPolicyParity(unsupported, 1, 'henry-ii');
+    const bare = expectPolicyParity(unsupported, 1, 'strongbow');
     expect(bare.faceOff?.playerSupport.bonus).toBe(0);
     expect(bare.evaluation).toMatchObject({
-      playerTotal: 2,
-      adversaryTotal: 3,
+      playerTotal: 1,
+      adversaryTotal: 2,
       winning: true,
       losing: false,
     });
   });
 
   it('ignores an adjacent neighbour whose adult window never overlaps the champion', () => {
-    // Asenath Nicholson (1792–1855) sits next to Diarmait Mac Murchada
-    // (c. 1110–1171) but the two could never have met, so she is not an
-    // eligible helper: the resolver awards no support and the policy must not
-    // invent any. Henry II then wins the slot 3–2.
+    // Asenath Nicholson (1792–1855) sits next to Cathal Crobhdearg
+    // (1153–1224) but the two could never have met, so she is not an eligible
+    // helper: the resolver awards no support and the policy must not invent
+    // any. King John then wins the slot 3–2. (Cathal and King John replaced
+    // Diarmait and Henry II: the balance pass, RISE-0MVPZ33MJ002CRJC, cut Henry
+    // II to strength 1, so he no longer wins this slot.)
     const state = policyState({
       board: boardWith([
         [0, { player: 'asenath-nicholson' }],
-        [1, { player: 'diarmait-mac-murchada' }],
+        [1, { player: 'cathal-crobhdearg' }],
       ]),
-      hand: ['henry-ii'],
+      hand: ['king-john'],
     });
 
-    const { evaluation, faceOff } = expectPolicyParity(state, 1, 'henry-ii');
+    const { evaluation, faceOff } = expectPolicyParity(state, 1, 'king-john');
     expect(faceOff?.playerSupport.bonus).toBe(0);
     expect(evaluation).toMatchObject({
       playerTotal: 2,
@@ -1488,21 +1513,23 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
   });
 
   it('counts its own single helper at an end slot (the bonus alone wins the slot)', () => {
-    // William King of Dublin (strength 1) in end slot 0, supported by James
-    // Butler, 4th Earl of Ormond (strength 2) at slot 1: `ceil(2 / 2) = +1`
-    // makes its total 2 against Dubhaltach Mac Fhirbhisigh's 1 — a win. The
-    // row is not chronological (1729 then 1688 descends), so the +1 is pure
-    // support; with no helper the total is 1 and the slot ties — a neutral tie
-    // under the drawn-duel rule (decision D4), neither a win nor a denial.
+    // Henry II (strength 1) in end slot 0, supported by Strongbow (strength 2)
+    // at slot 1: `ceil(2 / 2) = +1` makes its total 2 against Aoife's 1 — a
+    // win. The row descends (1188 then 1176), so the +1 is pure support; with
+    // no helper the total is 1 and the slot ties — a neutral tie under the
+    // drawn-duel rule (decision D4), neither a win nor a denial.
+    // (The fixture used William King of Dublin, Dubhaltach Mac Fhirbhisigh and
+    // Ormond until the balance pass, RISE-0MVPZ33MJ002CRJC, moved their
+    // strengths out of the 1-vs-1 shape this spec needs.)
     const state = policyState({
       board: boardWith([
-        [0, { player: 'dubhaltach-mac-fhirbhisigh' }],
-        [1, { adversary: 'james-butler-1st-duke-ormond' }],
+        [0, { player: 'aoife-mac-murrough' }],
+        [1, { adversary: 'strongbow' }],
       ]),
-      hand: ['william-king-dublin'],
+      hand: ['henry-ii'],
     });
 
-    const { evaluation, faceOff } = expectPolicyParity(state, 0, 'william-king-dublin');
+    const { evaluation, faceOff } = expectPolicyParity(state, 0, 'henry-ii');
     expect(faceOff?.adversarySupport.bonus).toBe(1);
     expect(faceOff?.adversaryBonus).toBe(0);
     expect(evaluation).toMatchObject({
@@ -1513,10 +1540,10 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     });
 
     const unsupported = policyState({
-      board: boardWith([[0, { player: 'dubhaltach-mac-fhirbhisigh' }]]),
-      hand: ['william-king-dublin'],
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['henry-ii'],
     });
-    const bare = expectPolicyParity(unsupported, 0, 'william-king-dublin');
+    const bare = expectPolicyParity(unsupported, 0, 'henry-ii');
     expect(bare.evaluation).toMatchObject({
       playerTotal: 1,
       adversaryTotal: 1,
@@ -1677,12 +1704,12 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
 
   it('caps the two strength-3 helper pair at +2, flipping a slot the +3 won (RISE-0MVRN69VD006HXYF)', () => {
     // The worked parity fixture for the retune (parent AC4 / this item's AC3):
-    // Henry II (strength 3) sits at slot 2 flanked by two strength-3 helpers —
-    // William de Burgh on the left (d. 1206) and Raymond FitzGerald on the
-    // right (d. 1185). Their summed helper strength is 6, so the retired
+    // Henry II sits at slot 2 flanked by two strength-3 helpers — William de
+    // Burgh on the left (d. 1206) and Raymond FitzGerald on the right
+    // (d. 1185). Their summed helper strength is 6, so the retired
     // `ceil(6 / 2)` awarded `+3`; the cap awards `+2`. No chronological bonus
     // applies (the row descends 1206 → 1189 → 1185), so support alone moves
-    // the total: 3 + 3 = 6 pre-tune versus 3 + 2 = 5 after it.
+    // the total.
     //
     // Ruaidrí Ua Conchobair (strength 3, adult window 1134–1186) holds slot 2
     // for the player, supported by John de Courcy (strength 3, 1168–1219) on
@@ -1713,9 +1740,9 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     expect(faceOff?.playerSupport.bonus).toBe(2); // unchanged by the cap
     expect(faceOff?.playerBonus).toBe(0);
     expect(evaluation).toMatchObject({
-      playerTotal: 5,
-      adversaryTotal: 5,
-      // Pre-tune (`+3`) the adversary total would be 6 and `winning` true.
+      playerTotal: 3,
+      adversaryTotal: 3,
+      // Pre-tune (`+3`) the adversary total would be 4 and `winning` true.
       winning: false,
       losing: false,
       tie: true,
@@ -1741,7 +1768,8 @@ describe('The Rising — a stack play is scored with the resolver’s arithmetic
     // Aoife holds slot 2. The adversary has Strongbow (2, d. 1176) at slot 1
     // and William Marshal (2, d. 1219) at slot 3, so the AI's play into slot 2
     // earns:
-    //   - summed base: Henry II (3) + Raymond FitzGerald (3) = 6;
+    //   - summed base: Henry II (1 since the balance pass,
+    //     RISE-0MVPZ33MJ002CRJC) + Raymond FitzGerald (3) = 4;
     //   - chronology: 1176 ≤ 1189 ≤ 1219, so +1;
     //   - support: both neighbours overlap the stack (1480-style ceil(4/2) = 2).
     // The play is a two-card batch into the contested slot.
@@ -1758,7 +1786,7 @@ describe('The Rising — a stack play is scored with the resolver’s arithmetic
     expect(evaluation).not.toBeNull();
     expect(evaluation).toMatchObject({
       playerTotal: 1,
-      adversaryTotal: 9,
+      adversaryTotal: 7,
       winning: true,
       losing: false,
       stackDepth: 2,
@@ -1781,7 +1809,7 @@ describe('The Rising — a stack play is scored with the resolver’s arithmetic
     expect(faceOff).toBeDefined();
     expect(evaluation!.playerTotal).toBe(faceOff!.playerTotal);
     expect(evaluation!.adversaryTotal).toBe(faceOff!.adversaryTotal);
-    expect(faceOff!.adversaryBaseStrength).toBe(6);
+    expect(faceOff!.adversaryBaseStrength).toBe(4);
     expect(faceOff!.adversaryBonus).toBe(1);
     expect(faceOff!.adversarySupport.bonus).toBe(2);
   });

@@ -530,8 +530,12 @@ function cascadeState(): RisingState {
       return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman' }] };
     }
     if (index === 1) {
+      // John de Courcy (strength 3, d. 1219) ties William de Burgh (3) when the
+      // shift re-contests slot 0 — the cascade's tied second step. Ruaidrí held
+      // this slot until the balance pass (RISE-0MVPZ33MJ002CRJC) cut him to
+      // strength 1, which turned the tie into an adversary win.
       return {
-        player: [{ spiritId: 'ruaidri-ua-conchobair', eraId: 'gaelic', year: 1116 }],
+        player: [{ spiritId: 'john-de-courcy', eraId: 'gaelic', year: 1116 }],
         adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman' }],
       };
     }
@@ -703,10 +707,11 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
 
 /**
  * A state one player play away from contesting an adversary-held slot with an
- * **exact-strength tie**: Ruaidrí Ua Conchobair (strength 3, d. 1198) against
- * William de Burgh (strength 3, d. 1206) — contemporaries, one card each side,
- * so neither side carries a support or chronological bonus and the totals are
- * 3 vs 3.
+ * **exact-strength tie**: John de Courcy (strength 3, d. 1219) against William
+ * de Burgh (strength 3, d. 1206) — contemporaries, one card each side, so
+ * neither side carries a support or chronological bonus and the totals are
+ * 3 vs 3. (Ruaidrí Ua Conchobair held this role until the balance pass,
+ * RISE-0MVPZ33MJ002CRJC, cut him to strength 1.)
  */
 function tiedContestState(slotIndex: number): RisingState {
   const base = createInitialState({
@@ -723,7 +728,7 @@ function tiedContestState(slotIndex: number): RisingState {
         ? { player: [], adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }] }
         : { player: [], adversary: [] },
     ),
-    hand: ['ruaidri-ua-conchobair'],
+    hand: ['john-de-courcy'],
     playerVp: 3,
     adversaryVp: 4,
   };
@@ -918,7 +923,9 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     const result = harness.controller.startAdversaryTurn();
 
     expect(result.decision).toBe('place');
-    expect(result.play.adversaryId).toBe('henry-ii');
+    // strongbow (2) is the strongest hand card since the balance pass
+    // (RISE-0MVPZ33MJ002CRJC) cut henry-ii to strength 1.
+    expect(result.play.adversaryId).toBe('strongbow');
     // The painted board card was read *after* applyState (never a stale
     // sprite), and it started the flight at the hand position the player just
     // saw, not at its resting spot.
@@ -932,7 +939,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     // asks for the landing reveal.
     expect(options.reveal).toBe(true);
     expect(harness.renderer.showAdversaryCardBack).toHaveBeenCalledTimes(1);
-    expect(harness.renderer.showAdversaryCardBack.mock.calls[0][1]).toBe('henry-ii');
+    expect(harness.renderer.showAdversaryCardBack.mock.calls[0][1]).toBe('strongbow');
     // Fire-and-forget: the round still completed on the same tick.
     expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
   });
@@ -950,7 +957,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(harness.renderer.showSpiritFace).not.toHaveBeenCalled();
     options.onReveal?.();
     expect(harness.renderer.showSpiritFace).toHaveBeenCalledTimes(1);
-    expect(harness.renderer.showSpiritFace.mock.calls[0][1]).toBe('henry-ii');
+    expect(harness.renderer.showSpiritFace.mock.calls[0][1]).toBe('strongbow');
   });
 
   it('flies a revealed hand face-up with no overlay and no flip (AC2)', () => {
@@ -977,16 +984,19 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
     // No hand sprite (a repaint raced the decision): the flight still starts
     // from the hand row, never from the destination (which would teleport it).
+    // The anchor is the played card's own hand slot — strongbow now plays from
+    // index 0 (henry-ii held index 1 before the balance pass, RISE-0MVPZ33MJ002CRJC).
     const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
     expect({ x: harness.view.boardSprite.x, y: harness.view.boardSprite.y })
-      .toEqual({ x: 50, y: 120 });
+      .toEqual({ x: 40, y: 120 });
     expect(options.destination).toEqual({ x: 260, y: 300 });
   });
 
   it('leaves the motion to the cascade when the placement resolves a step (AC3)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
-    // The adversary's strongest card (henry-ii, strength 3) beats the player's
-    // strength-1 card in slot 0, so the policy plays into the contest and the
+    // The adversary's strongest card (strongbow, strength 2 — henry-ii fell to
+    // 1 in the balance pass) beats the player's strength-1 card in slot 0, so
+    // the policy plays into the contest and the
     // placement resolves: the cascade owns the motion and the card never
     // reaches the board to be flown.
     const base = adversaryPlaceState();
@@ -1047,8 +1057,8 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     // The settled state is exactly what the rules produced: the presentation
     // moved a display object, not the board.
     expect(harness.current).toBe(result.state);
-    expect(harness.current.adversaryHand).toEqual(['strongbow']);
-    expect(topOfStack(harness.current.board, 0, 'adversary')?.adversaryId).toBe('henry-ii');
+    expect(harness.current.adversaryHand).toEqual(['henry-ii']);
+    expect(topOfStack(harness.current.board, 0, 'adversary')?.adversaryId).toBe('strongbow');
   });
 });
 
@@ -1085,7 +1095,15 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
       }
       return { player: [], adversary: [] };
     });
-    return { ...base, board, hand: ['ruaidri-ua-conchobair'], playerVp: 0, adversaryVp: 0 };
+    // A strength-3 spirit: Ruaidrí fell to strength 1 in the balance pass
+    // (RISE-0MVPZ33MJ002CRJC), which would turn this contest into a loss.
+    return {
+      ...base,
+      board,
+      hand: ['richard-de-clare-strongbow'],
+      playerVp: 0,
+      adversaryVp: 0,
+    };
   }
 
   it('resolves a non-slot-0 contest through the same cascade and folds both disposals into the owner zones', () => {
@@ -1104,7 +1122,7 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     const [step] = resolution!.steps;
     expect(step).toMatchObject({ slotIndex: 2, shifted: false, bothCardVp: false, winner: 'player' });
     expect(step.disposals).toEqual([
-      { cardId: 'ruaidri-ua-conchobair', side: 'player', destination: 'deck' },
+      { cardId: 'richard-de-clare-strongbow', side: 'player', destination: 'deck' },
       { cardId: 'strongbow', side: 'adversary', destination: 'discard' },
     ]);
 
@@ -1113,7 +1131,7 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     // shuffled) and the loser sits in its owner's discard pile.
     expect(harness.current.board[2]).toEqual({ player: [], adversary: [] });
     expect(topOfStack(harness.current.board, 4, 'adversary')?.adversaryId).toBe('king-john');
-    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).toBe('ruaidri-ua-conchobair');
+    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).toBe('richard-de-clare-strongbow');
     expect(harness.current.drawDeck.slice(0, -1)).toEqual(['diarmait-mac-murchada']);
     expect(harness.current.adversaryDiscard).toEqual(['strongbow']);
     expect(harness.current.playerDiscard).toEqual([]);
@@ -1128,7 +1146,7 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
         turn: 0,
         cascadeStep: 0,
         slotIndex: 2,
-        cardId: 'ruaidri-ua-conchobair',
+        cardId: 'richard-de-clare-strongbow',
         side: 'player',
         disposition: 'winner',
         destination: 'deck',
@@ -1228,9 +1246,9 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     // Under `progressiveFaceOff` the same branch wins the contest but the
     // winner keeps its board slot: no disposal, no zone bookkeeping, and no
     // `card-disposal` event.
-    expect(topOfStack(harness.current.board, 2, 'player')?.spiritId).toBe('ruaidri-ua-conchobair');
+    expect(topOfStack(harness.current.board, 2, 'player')?.spiritId).toBe('richard-de-clare-strongbow');
     expect(harness.current.board[2]?.adversary).toEqual([]);
-    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).not.toBe('ruaidri-ua-conchobair');
+    expect(harness.current.drawDeck[harness.current.drawDeck.length - 1]).not.toBe('richard-de-clare-strongbow');
     expect(harness.current.adversaryDiscard).toEqual([]);
     expect(eventTypes(harness.transcript.getTranscript().events)).not.toContain('card-disposal');
   });
