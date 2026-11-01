@@ -2109,7 +2109,7 @@ export class TheRisingRenderer {
    * Paint a visible per-slot face-off indication (AC1).
    *
    * For one resolved slot this paints both sides' **total strength** (base +
-   * chronological bonus), a divider marking the contest, a highlight behind
+   * support), a divider marking the contest, a highlight behind
    * the winning side's strength and a `+N VP` badge for the award. A **drawn**
    * battle (an exact-strength tie) has no winning side, so it highlights
    * neither and shows the {@link RISING_TIE_LABEL} instead of a VP badge —

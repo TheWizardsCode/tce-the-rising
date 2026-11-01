@@ -9,6 +9,12 @@ This document records the tuning decision, the envelope it is measured against, 
 the rule it describes was delivered separately, and every figure below is either copied from a
 committed JSON twin or marked as a measurement-only diagnostic.
 
+> **Pre-removal note (RISE-0MVTU0HG7002DZWM).** All face-off figures in this decision record were
+> measured while the `+1` chronological placement bonus was live. That bonus was subsequently
+> retired (`total = base + support` everywhere), so the totals quoted here are **pre-removal
+> evidence**: they remain the audit trail of the support-retune decision, not a description of the
+> current arithmetic.
+
 **Re-measurement status: envelope MET.** The first tuned sweep (`01bbb37`) missed the envelope
 because of an adversary stacking regression that has since been fixed (RISE-0MVUWCAMF006KGWH). The
 same committed 250-seed batch was replayed on the fixed tree at **`59b83bb`**: player win rate
@@ -32,11 +38,12 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
   pair therefore scores `+2`, not the retired `+3`. `SupportBonus.totalStrength` stays unclamped, so
   the read-out keeps reporting the real summed strength.
 - Unchanged by this decision: helper eligibility (immediately adjacent, same side, overlapping
-  18–70 adult window), the `+1` chronological bonus (additive, never replaced), the VP basis (the
+  18–70 adult window), the VP basis (the
   loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule, "helpers
   are never removed" and "support never gates a placement". The rule stays symmetric: the adversary
   policy reads the same `evaluateSupportBonus` (`src/TheRisingAdversary.ts`), so no arithmetic is
-  duplicated.
+  duplicated. (The `+1` chronological bonus, then additive to support, was later retired —
+  RISE-0MVTU0HG7002DZWM.)
 
 ### The three intake answers this decision implements
 
@@ -44,7 +51,7 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
 | --- | --- | --- |
 | **Q1 — balance envelope** | **A** | Player win rate (ties counting as player wins) within **50% ± 10%** (i.e. 0.40–0.60) **and** an absolute average VP spread (player − adversary) of at most **1**. |
 | **Q2 — measurement scope** | **C** | Measure `progressiveFaceOff` always; measure `latestDeath` **only if** the `latestDeath` deletion (RISE-0MVPY83CA00335W3) has not yet landed — decision today, sweep conditioned on that check. |
-| **Q3 — tuning direction** | **A** | Magnitude only. Eligibility, the adjacency window, the chronological bonus and the VP basis do not move. |
+| **Q3 — tuning direction** | **A** | Magnitude only. Eligibility, the adjacency window, the chronological bonus and the VP basis do not move. _(The chronological bonus was later retired — RISE-0MVTU0HG7002DZWM.)_ |
 
 ### Rejected alternatives
 

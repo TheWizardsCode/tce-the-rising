@@ -126,7 +126,7 @@ tree). The "after" column is the committed post-coexistence twin.
 | Average victory points: player / adversary | 8.68 / 5.11 | **7.83 / 7.48 (spread 0.35)** |
 | Average immediate face-offs per match | — | **8.607** |
 | Average timeline shifts per match | — | **0.962** |
-| Face-offs firing the `+1` chronological bonus | — | **4,419 of 8,607 (51.3%)** |
+| Face-offs firing the `+1` chronological bonus | — | **4,419 of 8,607 (51.3%)** _(pre-removal: the `+1` was retired later, RISE-0MVTU0HG7002DZWM)_ |
 
 The before→after move is deliberately attributed to the **whole** chain, not to
 the coexistence gate alone: the 1,000-seed "before" was recorded on a different

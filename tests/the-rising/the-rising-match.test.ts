@@ -405,7 +405,7 @@ describe('The Rising — every swept placement obeys the split gate (RISE-0MVO0U
  *   headless match's transcript carries helper card ids, helper base
  *   strengths and the support bonus for every contested slot (parent AC5);
  * - every recorded battle obeys the totals / VP / tie / removal agreement
- *   (parent AC9): total = base + chronological + support, VP = loser base
+ *   (parent AC9): total = base + support, VP = loser base
  *   strength, ties are player wins with no VP, and the helpers that
  *   supported a champion are never removed by that battle.
  *
@@ -418,10 +418,10 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
   /** Assert the AC1 total agreement for one recorded battle. */
   function expectTotalsAgree(battle: HarnessFaceOffRecord, label: string): void {
     expect(battle.playerTotal, `${label}: player total`).toBe(
-      battle.playerStrength + battle.playerBonus + battle.playerSupport.bonus,
+      battle.playerStrength + battle.playerSupport.bonus,
     );
     expect(battle.adversaryTotal, `${label}: adversary total`).toBe(
-      battle.adversaryStrength + battle.adversaryBonus + battle.adversarySupport.bonus,
+      battle.adversaryStrength + battle.adversarySupport.bonus,
     );
   }
 
@@ -477,16 +477,14 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
         expect(helper.strength, `${label}: adversary helper ${helper.cardId} base strength`).toBeGreaterThan(0);
         expect(event.adversarySupport.helperIds, `${label}: adversary helper id membership`).toContain(helper.cardId);
       }
-      // The recorded total is exactly base + chronological + support. The
-      // event records the player's chronological bonus explicitly; the
-      // adversary's is the 0/+1 residual (slice 3 kept the event additive and
-      // did not add a second bonus field).
+      // The recorded total is exactly base + support (the retired +1
+      // chronological bonus is gone, RISE-0MVTU0HG7002DZWM).
       expect(event.playerTotal, `${label}: player total`).toBe(
-        event.spiritStrength + event.placementBonus + event.playerSupport.bonus,
+        event.spiritStrength + event.playerSupport.bonus,
       );
-      const adversaryResidual =
-        event.adversaryTotal - event.adversaryStrength - event.adversarySupport.bonus;
-      expect([0, 1], `${label}: adversary chronological residual`).toContain(adversaryResidual);
+      expect(event.adversaryTotal, `${label}: adversary total`).toBe(
+        event.adversaryStrength + event.adversarySupport.bonus,
+      );
       // Each event agrees field-for-field with the harness's per-slot record
       // for the same battle — the transcript and the match record cannot
       // disagree end to end.
@@ -496,8 +494,6 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
       expect(record.adversaryId, label).toBe(event.adversaryId);
       expect(record.playerStrength, label).toBe(event.spiritStrength);
       expect(record.adversaryStrength, label).toBe(event.adversaryStrength);
-      expect(record.playerBonus, label).toBe(event.placementBonus);
-      expect(record.adversaryBonus, label).toBe(adversaryResidual);
       expect(record.playerSupport, label).toEqual(event.playerSupport);
       expect(record.adversarySupport, label).toEqual(event.adversarySupport);
       expect(record.playerTotal, label).toBe(event.playerTotal);
@@ -534,7 +530,7 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
 
     for (const battle of battles) {
       const label = `slot ${battle.slotIndex}: ${battle.playerId} vs ${battle.adversaryId}`;
-      // AC1 arithmetic carried end to end: total = base + chronological + support.
+      // AC1 arithmetic carried end to end: total = base + support.
       expectTotalsAgree(battle, label);
       // The read-out is self-consistent: helperIds mirror the helper list.
       expect(battle.playerSupport.helperIds, `${label}: player helper ids`).toEqual(

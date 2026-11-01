@@ -6,8 +6,8 @@
  * hand (start three, cap five), draws for free from its own seeded deck, and
  * each turn takes **one** action chosen by a fully deterministic policy
  * ({@link adversaryDecision}): **place a winning placement immediately when
- * one exists** (its face-off, with the +1 chronological bonus applied on both
- * sides, would be won), otherwise **draw** while a draw is legal, otherwise
+ * one exists** (its face-off, with the shared face-off arithmetic applied on
+ * both sides, would be won), otherwise **draw** while a draw is legal, otherwise
  * **place** into the least-bad free slot — a losing slot only when every free
  * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
  * When no hand card has a **legal ordered placement** and no draw is legal,
@@ -23,8 +23,8 @@
  * costs the turn's single action. The policy enumerates that space from the
  * single source of truth {@link ./TheRisingPlays.enumerateHandPlays} (≤ 31
  * subsets per slot, ≤ 155 per action at the five-card hand cap) and scores each
- * play with the resolver's own arithmetic (summed base strength, one
- * chronological bonus per stack, one support read-out per stack), so its
+ * play with the resolver's own arithmetic (summed base strength, one support
+ * read-out per stack), so its
  * judgement of a stacked slot can never disagree with the face-off that
  * resolves it. **No-op stacks are suppressed:** a play is ranked only when it
  * changes the slot's outcome or advances the blocking objective, so the AI
@@ -66,15 +66,15 @@
  *
  * **Support-arithmetic parity (RISE-0MVPWP18U007YOSU).** Face-off totals are
  * computed with the **same** shared helpers the resolver uses
- * ({@link ./TheRisingRules.evaluateChronologicalBonus} and
- * {@link ./TheRisingRules.evaluateSupportBonus}), so the policy's judgement of
+ * ({@link ./TheRisingRules.evaluateSupportBonus}), so the policy's judgement of
  * a winning/losing slot can never drift from the resolution's. Supporting
  * actors therefore influence the adversary's placement choice exactly as they
  * influence the face-off itself.
  *
  * **Timeline-aware placement (RISE-0MVEWCLVV006WN8L).** Slot index is a
- * timeline axis: the +1 chronological bonus already rewards an adversary row
- * whose death years do not decrease from slot 0 to slot 4. The policy therefore
+ * timeline axis: the ordering rule rewards an adversary row whose death years
+ * do not decrease from slot 0 to slot 4 (the retired +1 chronological bonus is
+ * gone). The policy therefore
  * maps the **timeline** ({@link RISING_START_YEAR} → {@link RISING_FINAL_YEAR})
  * onto the five slots as five equal, half-open bands
  * ({@link timelineBandIndex} / {@link slotTimelineBand}) and combines three
@@ -86,7 +86,7 @@
  * 2. **Order fit** — each adjacent pair of the adversary's own cards that would
  *    decrease in death year after the insertion costs
  *    {@link ORDER_VIOLATION_PENALTY}, so a date-consistent alternative is
- *    preferred and a reachable +1 chronological bonus is not thrown away.
+ *    preferred.
  * 3. **Block value** — a winning placement that beats an earlier-dated player
  *    card in the contested slot earns {@link BLOCK_FACEOFF_WEIGHT}. The block
  *    objective is the per-slot face-off denial on every mechanic: the retired
@@ -178,7 +178,6 @@ import {
   boardCardAt,
   boardCardsAt,
   boardCardsCoexist,
-  evaluateChronologicalBonus,
   evaluatePlacementGate,
   evaluateSupportBonus,
   figureToBoardCard,
@@ -899,8 +898,8 @@ export function adversarySlot(
  * The deterministic action the adversary takes on its turn (F8, RISE-0MVBEJ3S8006YFHK).
  *
  * The policy is win-aware: whenever a placement in a free slot would win its
- * face-off (the adversary's resolved total, with the confirmed +1
- * chronological bonus applied on both sides, is strictly greater than the
+ * face-off (the adversary's resolved total, with the shared face-off
+ * arithmetic applied on both sides, is strictly greater than the
  * player's), the adversary **places** — it never draws past a winning play.
  * Under `instantFaceOff` only, a **deliberate sacrifice** rung follows the
  * winning set: when a losing placement's sacrifice net (the enemy card's
@@ -925,12 +924,12 @@ export interface AdversaryPlacementEvaluation {
   readonly slotIndex: number;
   /** The adversary card hypothetically placed. */
   readonly adversaryId: string;
-  /** The player's resolved total (`strength + chronological bonus + support
+  /** The player's resolved total (`summed base strength + support
    * bonus`, exactly as {@link ./TheRisingRules.resolveBoardFaceOffs} computes
    * it; `null` when no player card sits there yet — no face-off exists to win
    * or lose). */
   readonly playerTotal: number | null;
-  /** The adversary's resolved total (`strength + chronological bonus + support
+  /** The adversary's resolved total (`summed base strength + support
    * bonus`, the same arithmetic as {@link ./TheRisingRules.resolveBoardFaceOffs}). */
   readonly adversaryTotal: number;
   /**
@@ -1002,10 +1001,9 @@ export interface AdversaryPlayEvaluation extends AdversaryPlacementEvaluation {
 /**
  * Evaluate a hypothetical **play** — one card or several laid into one slot —
  * exactly as the resolution would: each side's total is
- * `Σ member base strengths + chronological bonus (once per stack) + support
- * bonus`, using the **same** shared helpers the resolver uses
- * ({@link ./TheRisingRules.evaluateChronologicalBonus} and
- * {@link ./TheRisingRules.evaluateSupportBonus}), and an exact-strength draw is
+ * `Σ member base strengths + support bonus`, using the **same** shared helper
+ * the resolver uses
+ * ({@link ./TheRisingRules.evaluateSupportBonus}), and an exact-strength draw is
  * a **neutral** three-way outcome — neither a win nor a loss (decision D4).
  *
  * The play is validated as a stack: the whole resulting stack (the adversary's
@@ -1080,11 +1078,9 @@ function evaluateSlotWithPlay(
     playerCards.length === 0
       ? null
       : playerCards.reduce((total, card) => total + card.strength, 0) +
-        evaluateChronologicalBonus(board, 'player', slotIndex) +
         evaluateSupportBonus(board, 'player', slotIndex).bonus;
   const adversaryTotal =
     adversaryCards.reduce((total, card) => total + card.strength, 0) +
-    evaluateChronologicalBonus(board, 'adversary', slotIndex) +
     evaluateSupportBonus(board, 'adversary', slotIndex).bonus;
   // Two stacks fight as one body: one impossible pair makes the whole contest
   // impossible (the resolver's widened void guard, RISE-0MVSRUDWZ001OST1).
@@ -1555,7 +1551,7 @@ export function adversaryChooseDiscard(
  * stack or opening a new one) — from the single source of truth
  * {@link ./TheRisingPlays.enumerateHandPlays} (≤ 31 per slot, ≤ 155 per
  * action at the five-card hand cap). Each play is scored with the resolver's
- * arithmetic (summed strength + one chronological bonus + support bonus via
+ * arithmetic (summed strength + support bonus via
  * the shared helpers) and gated by the shared placement gate, so the policy
  * can never propose a play the `adversary-play` transition would reject.
  *

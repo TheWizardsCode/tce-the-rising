@@ -66,8 +66,7 @@ function board(cards: BoardCard[]): LoopBoard {
 
 /**
  * A contested slot 1 whose player champion sits between two same-side
- * neighbours (the future support helpers). Their ordered death years give the
- * champion the existing +1 chronological bonus.
+ * neighbours (the support helpers), so it earns the support bonus.
  */
 function championWithNeighbourBoard(): LoopBoard {
   return board([
@@ -80,9 +79,8 @@ function championWithNeighbourBoard(): LoopBoard {
 
 /**
  * A contested slot 2 whose **adversary** champion carries two same-side
- * neighbours (chronological +1 **and** support +1) and still loses to a
- * stronger, bonusless player champion — support must never change the VP
- * basis (parent AC4).
+ * neighbours (support +1) and still loses to a stronger, bonusless player
+ * champion — support must never change the VP basis (parent AC4).
  */
 function losingChampionWithBonusBoard(): LoopBoard {
   return board([
@@ -97,16 +95,15 @@ function losingChampionWithBonusBoard(): LoopBoard {
 
 describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4)', () => {
   it('scores the loser’s base strength, not its bonus-inflated total (parent AC4)', () => {
-    // The adversary champion's total is 1 (base) + 1 (chronological bonus)
-    // + 1 (support from its two strength-1 neighbours) = 3, yet the player
-    // must score VP from the **base** strength alone. A support bonus that
-    // leaked into the VP basis would inflate this award.
+    // The adversary champion's total is 1 (base) + 1 (support from its two
+    // strength-1 neighbours) = 2, yet the player must score VP from the
+    // **base** strength alone. A support bonus that leaked into the VP basis
+    // would inflate this award.
     const resolution = resolveBoardFaceOffs(losingChampionWithBonusBoard());
     const faceOff = resolution.faceOffs[0];
     expect(faceOff.adversaryStrength).toBe(1);
-    expect(faceOff.adversaryBonus).toBe(1);
     expect(faceOff.adversarySupport.bonus).toBe(1); // ceil((1+1)/2) from the two neighbours
-    expect(faceOff.adversaryTotal).toBe(3);
+    expect(faceOff.adversaryTotal).toBe(2);
     expect(faceOff.winner).toBe('player');
     expect(faceOff.playerVp).toBe(faceOff.adversaryStrength * FACE_OFF_VP_PER_STRENGTH);
     // Explicitly not derived from the modified total.
@@ -116,14 +113,14 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
     expect(resolution.adversaryVpGained).toBe(0);
   });
 
-  it('treats a tie after the chronological bonus as a mutual destruction with no VP (parent AC4)', () => {
-    // Player champion 2 + chronological +1 + support +1 (two strength-1
-    // neighbours) = 4 ties the bonusless adversary champion 4 with no
-    // neighbours: both champions leave and neither side scores — a tie must
-    // never start scoring once modifiers (support) move the totals.
+  it('treats a tie after the support bonus as a mutual destruction with no VP (parent AC4)', () => {
+    // Player champion 3 + support +1 (two strength-1 neighbours) = 4 ties the
+    // bonusless adversary champion 4 with no neighbours: both champions leave
+    // and neither side scores — a tie must never start scoring once modifiers
+    // (support) move the totals.
     const resolution = resolveBoardFaceOffs(board([
       card('p-helper-left', 'player', 1, 1, 1100),
-      card('p-champion', 'player', 2, 2, 1200),
+      card('p-champion', 'player', 2, 3, 1200),
       card('p-helper-right', 'player', 3, 1, 1300),
       card('a-champion', 'adversary', 2, 4, 1250),
     ]));
@@ -151,7 +148,6 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
     expect(resolution.faceOffs).toHaveLength(1);
     expect(resolution.faceOffs[0]).toMatchObject({
       slotIndex: 1,
-      playerBonus: 1,
       winner: 'player',
       loser: 'adversary',
       loserCardId: 'a-champion',
@@ -167,9 +163,9 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
   });
 
   it('applies the same arithmetic to the adversary side (symmetry, parent AC4)', () => {
-    // Mirror of the removal case: the adversary champion carries the bonus and
-    // wins, so the **player** card is the one removed and the adversary scores
-    // the player's base strength.
+    // Mirror of the removal case: the adversary champion carries the support
+    // bonus and wins, so the **player** card is the one removed and the
+    // adversary scores the player's base strength.
     const mirror = board([
       card('a-helper-left', 'adversary', 1, 1, 1100),
       card('a-champion', 'adversary', 2, 2, 1200),
@@ -179,7 +175,6 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
     const resolution = resolveBoardFaceOffs(mirror);
     const faceOff = resolution.faceOffs[0];
     expect(faceOff.winner).toBe('adversary');
-    expect(faceOff.adversaryBonus).toBe(1);
     expect(faceOff.playerVp).toBe(0);
     expect(faceOff.adversaryVp).toBe(faceOff.playerStrength * FACE_OFF_VP_PER_STRENGTH);
     expect(resolution.adversaryVpGained).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
@@ -672,7 +667,6 @@ describe('TheRisingRules — support invariants the retune may not touch (parent
     expect(adversarySide.adversarySupport.helpers.map((helper) => helper.strength)).toEqual(
       playerSide.playerSupport.helpers.map((helper) => helper.strength),
     );
-    expect(adversarySide.adversaryBonus).toBe(playerSide.playerBonus);
     expect(adversarySide.adversaryTotal).toBe(playerSide.playerTotal);
     // … and so is the VP basis: the winner scores the loser's base strength.
     expect(adversarySide.adversaryVp).toBe(playerSide.playerVp);

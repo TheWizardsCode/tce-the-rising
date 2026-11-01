@@ -163,7 +163,7 @@ JSON twin (`confirmed-clock-cadence.md` / `.json`).
 The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
 the immediate cadence and the `progressiveFaceOff` end condition, so its cadence
 is read the same way — turns to end, the `last-slot` end-reason split, immediate
-face-offs, timeline shifts and the +1 chronological-bonus frequency — with its
+face-offs, timeline shifts and the resolved face-off count — with its
 disposal rule (every resolved card leaves the board: the loser to its owner's
 discard pile, the winner to the bottom of its owner's draw deck) recorded
 separately, alongside the adversary's deliberate sacrifices.
@@ -215,9 +215,9 @@ longer one: it lasts ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
 turns) because every resolved slot empties and must be refought, which also
 raises its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
 timeline shifts per match). Its end mix is the most uniform of the two — every
-match ends on the `last-slot` condition — and the +1 chronological bonus stays
-reachable (41.1% of face-offs) despite the sparser board, so the parent epic's
-"unreachable bonus" risk did not materialise.
+match ends on the `last-slot` condition. The face-off figures here are
+**pre-removal** measurements: the +1 chronological bonus (then fired on 41.1%
+of face-offs) was retired afterwards (RISE-0MVTU0HG7002DZWM).
 
 **Two producer questions, recorded not tuned:**
 
@@ -245,9 +245,11 @@ have no sacrifice objective.
 
 The supporting-actors rule (RISE-0MVLHZW7B003XEHV) adds a per-slot face-off
 bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
-stacked with the +1 chronological bonus and capped at **+2 per side per slot**
+capped at **+2 per side per slot**
 (RISE-0MVRN69VD006HXYF), and it never scores VP (the winner's side scores the
-loser's base strength). The accepted retune and its evidence are recorded in
+loser's base strength). It is the **only** face-off modifier — the +1
+chronological bonus was retired (RISE-0MVTU0HG7002DZWM); the historical
+evidence below records the pre-removal figures. The accepted retune and its evidence are recorded in
 [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md), and the
 tuned sweep is committed in
 [`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md). The

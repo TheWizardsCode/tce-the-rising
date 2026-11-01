@@ -643,7 +643,6 @@ export class TheRisingEventLog {
         adversaryId: step.adversaryId,
         spiritStrength: step.playerStrength,
         adversaryStrength: step.adversaryStrength,
-        placementBonus: step.playerBonus,
         playerSupport: step.playerSupport,
         adversarySupport: step.adversarySupport,
         playerTotal: step.playerTotal,

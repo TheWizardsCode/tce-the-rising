@@ -49,6 +49,7 @@ import {
 import {
   THERISING_SAVE_SCHEMA_VERSION,
   deserializeRisingStateVersioned,
+  migrateRisingSerializedState,
   risingStateSerializer,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
@@ -152,7 +153,6 @@ function slotResolution(overrides: Partial<SlotResolution> = {}): SlotResolution
     playerId: PLAYER_CARD,
     adversaryId: ADVERSARY_CARD,
     playerStrength: 3,
-    playerBonus: 0,
     playerSupport: EMPTY_SUPPORT,
     adversarySupport: EMPTY_SUPPORT,
     playerTotal: 3,
@@ -205,7 +205,6 @@ function tieFaceOffRecord(overrides: Partial<FaceOffRecord> = {}): FaceOffRecord
     spiritId: PLAYER_CARD,
     adversaryId: ADVERSARY_CARD,
     spiritStrength: 3,
-    placementBonus: 0,
     playerTotal: 3,
     adversaryTotal: 3,
     outcome: 'tie',
@@ -883,13 +882,13 @@ describe('TheRisingState — stack-aware save/load (dual shape, RISE-0MVSRU8Y300
     // different reason — the death-date clock left the state
     // (RISE-0MVRZKAKN002SFWM) — so this pins the current version rather than
     // the value the extension landed under.
-    expect(RISING_STATE_VERSION).toBe(5);
+    expect(RISING_STATE_VERSION).toBe(6);
   });
 });
 
 describe('TheRisingState — v5 serialisation and legacy rejection (AC4)', () => {
   it('bumps the state version to 5', () => {
-    expect(RISING_STATE_VERSION).toBe(5);
+    expect(RISING_STATE_VERSION).toBe(6);
     const state = createInitialState({ seed: 'v5-schema' });
     expect(state.version).toBe(RISING_STATE_VERSION);
   });
@@ -913,11 +912,10 @@ describe('TheRisingState — v5 serialisation and legacy rejection (AC4)', () =>
         spiritId: 'diarmait-mac-murchada',
         adversaryId: 'henry-ii',
         spiritStrength: 2,
-        placementBonus: 1,
         playerTotal: 3,
         adversaryTotal: 3,
-        // Diarmait (2) + the chronological bonus (1) meets Henry II (3): a
-        // tie, so both left and neither side scored (RISE-0MVRMIB7Z008P1HB).
+        // Diarmait (2 base + 1 support) meets Henry II (3): a tie, so both
+        // left and neither side scored (RISE-0MVRMIB7Z008P1HB).
         outcome: 'tie',
         loserRemoved: null,
         playerVp: 0,
@@ -1230,8 +1228,8 @@ describe('TheRisingState — discard persistence (AC4)', () => {
     // The fields are additive, not a clean break, so they needed no bump of
     // their own; the version is 5 because the death-date clock left the state
     // (RISE-0MVRZKAKN002SFWM).
-    expect(RISING_STATE_VERSION).toBe(5);
-    expect(legacy.version).toBe(5);
+    expect(RISING_STATE_VERSION).toBe(6);
+    expect(legacy.version).toBe(6);
 
     const restored = deserializeRisingState(JSON.stringify(legacy));
     expect(restored.playerDiscard).toEqual([]);
@@ -1513,7 +1511,6 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
       spiritId: PLAYER_CARD,
       adversaryId: ADVERSARY_CARD,
       spiritStrength: 3,
-      placementBonus: 0,
       playerTotal: 3,
       adversaryTotal: 2,
       outcome: 'player',
@@ -1758,8 +1755,8 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
     }).state;
     const shifted = transition(resolved, { type: 'shift-timeline' }).state;
 
-    expect(RISING_STATE_VERSION).toBe(5);
-    expect(shifted.version).toBe(5);
+    expect(RISING_STATE_VERSION).toBe(6);
+    expect(shifted.version).toBe(6);
     // The two events add no persisted field: the state shape is exactly the
     // current shape, so they needed no clean break of their own (the v5 bump
     // is the clock's, RISE-0MVRZKAKN002SFWM).
@@ -2122,7 +2119,7 @@ function v4WirePayload(overrides: Partial<RisingState> = {}): string {
 
 describe('TheRisingState — v5 schema: clock removed, v4 payloads migrated', () => {
   it('bumps the state version to 5', () => {
-    expect(RISING_STATE_VERSION).toBe(5);
+    expect(RISING_STATE_VERSION).toBe(6);
     expect(createInitialState().version).toBe(RISING_STATE_VERSION);
     expect(THERISING_SAVE_SCHEMA_VERSION).toBe(RISING_STATE_VERSION);
     expect(risingStateSerializer.schemaVersion).toBe(RISING_STATE_VERSION);
@@ -2200,7 +2197,7 @@ describe('TheRisingState — v5 schema: clock removed, v4 payloads migrated', ()
       deserializeRisingStateVersioned({ ...payload, schemaVersion: RISING_STATE_VERSION + 1 }),
     ).toThrow(/Incompatible save version/);
     expect(() =>
-      deserializeRisingStateVersioned({ ...payload, schemaVersion: 6 }),
+      deserializeRisingStateVersioned({ ...payload, schemaVersion: 7 }),
     ).toThrow(/Incompatible save version/);
   });
 
@@ -2244,6 +2241,80 @@ describe('TheRisingState — v5 schema: clock removed, v4 payloads migrated', ()
     // Pure: the input payload is not mutated.
     expect(v4).toContain('"clock"');
     expect((JSON.parse(v4) as Record<string, unknown>).version).toBe(4);
+  });
+});
+
+// ── v6 save schema: the retired +1 chronological bonus leaves the record ────
+//
+// `lastFaceOff.placementBonus` (RISE-0MVTU0HG7002DZWM) was folded from the
+// chronological bonus; with the bonus retired the field leaves the record, the
+// structural guard and the wire format, and `RISING_STATE_VERSION` moves 5 → 6
+// behind the same `migrate` hook so a v5 save still loads.
+
+/**
+ * A v5 wire payload: the current state shape plus `lastFaceOff.placementBonus`.
+ */
+function v5WirePayload(): string {
+  const state = createInitialState({ seed: 'v5-fixture' });
+  return JSON.stringify({
+    ...state,
+    version: 5,
+    lastFaceOff: {
+      slotIndex: 2,
+      spiritId: PLAYER_CARD,
+      adversaryId: ADVERSARY_CARD,
+      spiritStrength: 3,
+      placementBonus: 1,
+      playerTotal: 4,
+      adversaryTotal: 3,
+      outcome: 'player',
+      loserRemoved: 'adversary',
+      playerVp: 3,
+      adversaryVp: 0,
+      direction: 'player-play',
+    },
+  });
+}
+
+describe('TheRisingState — v6 schema: placementBonus dropped, v5 payloads migrated', () => {
+  it('loads a v5 payload carrying the retired placement bonus, dropping the field', () => {
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: 5,
+      data: v5WirePayload(),
+    });
+
+    expect(restored.version).toBe(RISING_STATE_VERSION);
+    expect(restored.lastFaceOff).not.toHaveProperty('placementBonus');
+    // The rest of the record survives: only the retired field is dropped.
+    expect(restored.lastFaceOff).toMatchObject({
+      slotIndex: 2,
+      spiritId: PLAYER_CARD,
+      adversaryId: ADVERSARY_CARD,
+      spiritStrength: 3,
+      playerTotal: 4,
+      adversaryTotal: 3,
+      outcome: 'player',
+      loserRemoved: 'adversary',
+      playerVp: 3,
+      adversaryVp: 0,
+      direction: 'player-play',
+    });
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('is total: a v5 payload that already lacks placementBonus migrates without throwing', () => {
+    const migrated = migrateRisingSerializedState(
+      JSON.stringify({ ...createInitialState({ seed: 'v5-no-bonus' }), version: 5 }),
+      5,
+    );
+    const restored = deserializeRisingState(migrated);
+    expect(restored.version).toBe(RISING_STATE_VERSION);
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('leaves an absent lastFaceOff untouched across the migration', () => {
+    const withoutRecord = JSON.stringify({ ...createInitialState({ seed: 'v5-null-record' }), version: 5, lastFaceOff: null });
+    expect(() => deserializeRisingStateVersioned({ schemaVersion: 5, data: withoutRecord })).not.toThrow();
   });
 });
 
@@ -2389,7 +2460,7 @@ describe('TheRisingState — pre-tie checkpoints load (RISE-0MVRMIB7Z008P1HB AC2
       expect(isFaceOffRecord(restored.lastFaceOff), label).toBe(true);
       // Additive: the version is untouched, and a reload is idempotent.
       expect(restored.version, label).toBe(RISING_STATE_VERSION);
-      expect(RISING_STATE_VERSION, label).toBe(5);
+      expect(RISING_STATE_VERSION, label).toBe(6);
       expect(
         deserializeRisingState(serializeRisingState(restored)).lastFaceOff,
         label,
@@ -2442,7 +2513,6 @@ describe('TheRisingState — resolve-slot tie validation (RISE-0MVRMIB7Z008P1HB 
       spiritId: PLAYER_CARD,
       adversaryId: ADVERSARY_CARD,
       spiritStrength: 3,
-      placementBonus: 0,
       playerTotal: 3,
       adversaryTotal: 3,
       outcome: 'tie',

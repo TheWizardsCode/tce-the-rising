@@ -232,7 +232,9 @@ describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
   it('states the summed strength and summed VP of a stack', () => {
     const text = allHelpText();
     expect(text).toMatch(/base strength is the sum of its members' strengths/);
-    expect(text).toMatch(/once per stack/);
+    // A neighbouring stack lends support once, with its summed base strength
+    // (the retired +1 chronological bonus is no longer described).
+    expect(text).toMatch(/neighbouring stack lends support once/);
     expect(text).toMatch(/losing stack's summed base strength/);
   });
 

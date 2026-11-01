@@ -455,8 +455,10 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
   it('states the rounding, the stacking and the per-slot cap', () => {
     const sectionBody = helpSection('Supporting Actors');
     expect(sectionBody).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
-    expect(sectionBody).toMatch(/stacks with the \+1 chronological bonus/);
-    expect(sectionBody).toMatch(/never replaces/);
+    // The support bonus is the only face-off modifier (the +1 chronological
+    // bonus is retired, RISE-0MVTU0HG7002DZWM).
+    expect(sectionBody).toMatch(/only modifier/);
+    expect(sectionBody).toMatch(/retired \+1 chronological bonus is gone/);
     // The delivered ceiling is the per-slot cap (RISE-0MVRN69VD006HXYF), not
     // the retired uncapped maximum.
     expect(sectionBody).toContain(SUPPORT_CAP_PHRASE);
@@ -491,8 +493,10 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(actors).toMatch(/at most two helpers/);
     expect(actors).toMatch(/adult lifetime/);
     expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
-    expect(actors).toMatch(/stacks with the \+1 chronological bonus/);
-    expect(actors).toMatch(/never replaces/);
+    // The support bonus is the only face-off modifier (the +1 chronological
+    // bonus is retired, RISE-0MVTU0HG7002DZWM).
+    expect(actors).toMatch(/only face-off modifier/);
+    expect(actors).toMatch(/\+1 chronological bonus is retired/);
     expect(actors).toContain(SUPPORT_CAP_PHRASE);
     expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
   });
@@ -626,7 +630,7 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     // The capped magnitude (RISE-0MVRN69VD006HXYF) replaces the retired ceiling.
     expect(actors).toContain(SUPPORT_CAP_PHRASE);
     expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
-    expect(actors).toMatch(/stacks with/);
+    expect(actors).toMatch(/only face-off modifier/);
     expect(actors).toMatch(/never scores/);
     expect(actors).toMatch(/never removed/);
     // The effect on the committed baselines is recorded as a note, split into
@@ -846,7 +850,9 @@ describe('README stacking copy (RISE-0MVSRUGLB001KNO4)', () => {
     expect(stacking).toMatch(/single action/);
     expect(stacking).toMatch(/atomic/);
     expect(stacking).toMatch(/base strength is the sum of its members' strengths/);
-    expect(stacking).toMatch(/once per stack/);
+    // The neighbouring stack lends support once with its summed base strength
+    // (the +1 chronological bonus is retired, RISE-0MVTU0HG7002DZWM).
+    expect(stacking).toMatch(/once with its summed base strength/);
     expect(stacking).toMatch(/strength descending/);
     expect(stacking).toMatch(/later-dying card on top/);
     expect(stacking).toMatch(/entire losing stack leaves the board/);
@@ -895,8 +901,9 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
     expect(doc).toMatch(/\[2,3\]/);
     expect(doc).toMatch(/2 \+ 3 = 5/);
     expect(doc).toMatch(/\[2,2\]/);
-    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
-    expect(doc).toMatch(/3 \+ 1 = 4/);
+    // The `+1` chronological bonus is retired: the second example is now
+    // `[2,2]` vs `[3]` over summed base alone (RISE-0MVTU0HG7002DZWM).
+    expect(doc).toMatch(/2 \+ 2 = 4/);
     expect(doc).toMatch(/unopposed/);
     expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
     expect(doc).toMatch(/\[1,1,1\]/);
@@ -945,7 +952,7 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
     expect(doc).toMatch(/player wins \*\*3 vp\*\*/);
   });
 
-  it('[2,2] + bonus vs [3] + bonus → 5 vs 4, player wins 3 VP', () => {
+  it('[2,2] vs [3] → 4 vs 3, player wins 3 VP (no support, no +1)', () => {
     const board: LoopBoard = {
       cards: [
         boardCard('p-left', 'player', 0, 1, 1433, 1380, 0),
@@ -962,15 +969,12 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
     )!;
     expect(battle.playerBaseStrength).toBe(4);
     expect(battle.adversaryBaseStrength).toBe(3);
-    expect(battle.playerBonus).toBe(1);
-    expect(battle.adversaryBonus).toBe(1);
     expect(battle.playerSupport.bonus).toBe(0);
     expect(battle.adversarySupport.bonus).toBe(0);
-    expect(battle.playerTotal).toBe(5);
-    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.playerTotal).toBe(4);
+    expect(battle.adversaryTotal).toBe(3);
     expect(battle.playerVp).toBe(3);
-    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
-    expect(doc).toMatch(/3 \+ 1 = 4/);
+    expect(doc).toMatch(/2 \+ 2 = 4/);
   });
 
   it('[2,2] unopposed → no battle and no VP, the stack stays whole', () => {
@@ -982,13 +986,13 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
     expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
   });
 
-  it('[1,1,1] vs [3] + bonus → 3 vs 4, adversary scores 3 VP and removes all three', () => {
+  it('[1,1,1] vs [4] → 3 vs 4, adversary scores 3 VP and removes all three', () => {
     const board: LoopBoard = {
       cards: [
         boardCard('deep-a', 'player', 2, 1, 1452, 1400, 0),
         boardCard('deep-b', 'player', 2, 1, 1470, 1410, 1),
         boardCard('deep-c', 'player', 2, 1, 1480, 1420, 2),
-        boardCard('a-centre', 'adversary', 2, 3, 1470, 1420, 0),
+        boardCard('a-centre', 'adversary', 2, 4, 1470, 1420, 0),
         boardCard('a-left', 'adversary', 1, 1, 1430, 1380, 0),
         boardCard('a-right', 'adversary', 3, 1, 1500, 1460, 0),
       ],
@@ -998,8 +1002,7 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
       (candidate) => candidate.slotIndex === 2,
     )!;
     expect(battle.playerBaseStrength).toBe(3);
-    expect(battle.adversaryBaseStrength).toBe(3);
-    expect(battle.adversaryBonus).toBe(1);
+    expect(battle.adversaryBaseStrength).toBe(4);
     expect(battle.playerTotal).toBe(3);
     expect(battle.adversaryTotal).toBe(4);
     expect(battle.winner).toBe('adversary');

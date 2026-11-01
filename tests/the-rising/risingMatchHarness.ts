@@ -201,50 +201,46 @@ interface TieBoardLayout {
  * `the-rising-integration.test.ts`.
  */
 const TIED_SLOT_LAYOUTS: Readonly<Record<TieDirection, TieBoardLayout>> = {
-  // Roger Casement (2, 1864–1916) vs General Sir John Grenfell Maxwell
-  // (3, 1859–1916): the player draws level 4–4 through its chronological and
-  // support bonuses, while the adversary's higher base strength is offset by
-  // the same total.
-  //
-  // The pair used to be diarmait-mac-murchada vs henry-ii (3); the balance pass
-  // (RISE-0MVPZ33MJ002CRJC) cut Henry II to strength 1, so the pair was
-  // re-derived from shipped cards that still give one tied slot, no voided
-  // slot and the correct strength direction.
+  // Diarmait Mac Murchada (2, c. 1110–1171) vs Raymond FitzGerald (3,
+  // c. 1140–1185): the player draws level 4–4 through **support only** — the
+  // strength-2 champion gains +2 from Strongbow at slot 1, while the
+  // adversary's higher base is offset by the same total (the retired +1
+  // chronological bonus is no longer part of the arithmetic,
+  // RISE-0MVTU0HG7002DZWM).
   'stronger-adversary': {
     player: [
-      'roger-casement',
-      'john-devoy',
+      'diarmait-mac-murchada',
+      'richard-de-clare-strongbow',
       'grace-omalley',
       'charles-stewart-parnell',
       'sorley-boy-macdonnell',
     ],
     adversary: [
-      'general-john-maxwell',
-      'lord-salisbury',
+      'raymond-fitzgerald',
+      'henry-ii',
       'sir-henry-sidney',
       'earl-carlisle-7th',
       'thomas-cromwell',
     ],
   },
-  // Dónall Ó Conaill (2, 1775–1847) vs Henry Charles Sirr (1, 1764–1841): the
-  // mirror — the player brings the higher base strength and the adversary draws
-  // level through its own bonuses. Re-derived with the layout above; the
-  // player's champion used to be ruaidri-ua-conchobair (3), whom the balance
-  // pass cut to strength 1.
+  // Richard de Clare Strongbow (3, c. 1130–1176) vs Henry II (1,
+  // 1133–1189): the mirror — the player brings the higher base strength and
+  // the adversary draws level by lending +2 support (from William de Burgh at
+  // slot 1) while the player's Strongbow gains none.
   'stronger-player': {
     player: [
-      'daniel-oconnell',
-      'art-o-laoghaire',
-      'anne-devlin',
-      'eibhlin-dubh-ni-chonaill',
-      'john-de-courcy',
+      'richard-de-clare-strongbow',
+      'hugh-de-lacy',
+      'grace-omalley',
+      'charles-stewart-parnell',
+      'sorley-boy-macdonnell',
     ],
     adversary: [
-      'henry-charles-sirr',
-      'gerard-lake',
-      'william-wickham',
-      'sir-john-moore',
       'henry-ii',
+      'william-de-burgh',
+      'sir-henry-sidney',
+      'earl-carlisle-7th',
+      'thomas-cromwell',
     ],
   },
 };
@@ -304,27 +300,26 @@ export function tiedSlotBoard(direction: TieDirection): LoopBoard {
  * slot-0 tie and a non-zero (slot 2) tie, built from shipped cards
  * (RISE-0MVRMI5XD002EDKX AC1).
  *
- * - slot 0 — richard-talbot-tyrconnell (3, d. 1691) vs william-king-dublin
- *   (3, d. 1729), an even duel;
- * - slot 1 — james-connolly (2) vs sir-william-harcourt (2), a clean (non-tied)
- *   contest, so a slot-0 resolution's shift leaves a **newly contested slot 0**
- *   and the cascade runs;
- * - slot 2 — john-devoy (2) vs sir-george-grey (2), the mirror direction at a
+ * - slot 0 — diarmait-mac-murchada (2, c. 1110–1171) vs henry-ii (1,
+ *   1133–1189), tied 3–3 through support (the +1 chronological bonus is
+ *   retired, RISE-0MVTU0HG7002DZWM);
+ * - slot 1 — ruaidri-ua-conchobair (1, c. 1116–1198) vs william-de-burgh
+ *   (3, c. 1160–1206), a clean adversary win, so a slot-0 resolution's shift
+ *   leaves a **newly contested slot 0** and the cascade runs;
+ * - slot 2 — richard-de-clare-strongbow (3, c. 1130–1176) vs william-marshal
+ *   (2, c. 1150–1219), tied 4–4 through support, the mirror direction at a
  *   non-zero slot.
  *
  * Both tied pairs are contemporary and the board has no voided slot. Slots 3–4
  * are deliberately empty: slot 2 then has no right-hand neighbour, so its
  * totals are fixed by slot 1 alone and the fixture stays readable.
  *
- * The layout was re-derived when the balance pass (RISE-0MVPZ33MJ002CRJC) moved
- * the strengths its old cards relied on.
- *
  * @returns A six-card {@link LoopBoard} with ties at slots 0 and 2.
  */
 export function tiedProgressiveBoard(): LoopBoard {
   return tieBoardFromLayout({
-    player: ['richard-talbot-tyrconnell', 'james-connolly', 'john-devoy'],
-    adversary: ['william-king-dublin', 'sir-william-harcourt', 'sir-george-grey'],
+    player: ['diarmait-mac-murchada', 'ruaidri-ua-conchobair', 'richard-de-clare-strongbow'],
+    adversary: ['henry-ii', 'william-de-burgh', 'william-marshal'],
   });
 }
 
@@ -584,21 +579,17 @@ export interface HarnessFaceOffRecord {
   readonly playerId: string;
   /** The adversary champion's card id. */
   readonly adversaryId: string;
-  /** The player champion's base strength (before modifiers). */
+  /** The player champion's base strength (before support). */
   readonly playerStrength: number;
-  /** The adversary champion's base strength (before modifiers). */
+  /** The adversary champion's base strength (before support). */
   readonly adversaryStrength: number;
-  /** The player champion's chronological bonus (+1 / 0). */
-  readonly playerBonus: 0 | 1;
-  /** The adversary champion's chronological bonus (+1 / 0). */
-  readonly adversaryBonus: 0 | 1;
   /** The player champion's support read-out (helper ids, base strengths, bonus). */
   readonly playerSupport: SupportBonus;
   /** The adversary champion's support read-out (helper ids, base strengths, bonus). */
   readonly adversarySupport: SupportBonus;
-  /** `base + chronological bonus + support bonus` for the player. */
+  /** `base + support bonus` for the player. */
   readonly playerTotal: number;
-  /** `base + chronological bonus + support bonus` for the adversary. */
+  /** `base + support bonus` for the adversary. */
   readonly adversaryTotal: number;
   /**
    * Whether the two totals are exactly equal.
@@ -1059,8 +1050,6 @@ function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecor
     adversaryId: step.adversaryId,
     playerStrength: step.playerStrength,
     adversaryStrength: step.adversaryStrength,
-    playerBonus: step.playerBonus,
-    adversaryBonus: step.adversaryBonus,
     playerSupport: step.playerSupport,
     adversarySupport: step.adversarySupport,
     playerTotal: step.playerTotal,
@@ -1542,22 +1531,11 @@ export interface CadenceSummary {
   /** Mean slot-0 timeline shifts per match (the `progressiveFaceOff` cadence; always 0 now that the clock mechanic is removed). */
   readonly averageTimelineShifts: number;
   /**
-   * Frequency of the +1 chronological bonus across the batch's resolved
-   * face-offs (RISE-0MVPXOHUW0084KDL AC2). The balance risk the parent epic
-   * flagged is that a sparse board can leave a card "spent" before it holds a
-   * slot long enough to earn the bonus, so the sweep records how often the
-   * bonus actually fires rather than assuming it is reachable.
+   * The number of face-offs resolved across the batch — the reclaim-rate
+   * denominator for the `instantFaceOff` disposal figures. The retired +1
+   * chronological-bonus cadence metric is gone (RISE-0MVTU0HG7002DZWM).
    */
-  readonly chronologicalBonus: Readonly<{
-    /** How many face-offs were resolved across the batch. */
-    readonly faceOffs: number;
-    /** Face-offs in which at least one side received the +1 chronological bonus. */
-    readonly bonusFaceOffs: number;
-    /** Share of face-offs with at least one chronological bonus, in `[0, 1]`. */
-    readonly bonusRate: number;
-    /** Mean bonuses per face-off (`0..2`, since both sides may each fire +1). */
-    readonly averageBonuses: number;
-  }>;
+  readonly faceOffs: number;
   /** Matches whose **stored end clock** is after 1916 (the balance target). */
   readonly overshootMatches: number;
   /** Share of matches whose stored end clock is after 1916, in `[0, 1]`. */
@@ -1628,13 +1606,6 @@ export function summariseCadence(
         ? (boards[(matches - 1) / 2] ?? 0)
         : ((boards[matches / 2 - 1] ?? 0) + (boards[matches / 2] ?? 0)) / 2;
   const faceOffs = summaries.flatMap((summary) => summary.faceOffs);
-  const bonusFaceOffs = faceOffs.filter(
-    (faceOff) => faceOff.playerBonus > 0 || faceOff.adversaryBonus > 0,
-  ).length;
-  const bonuses = faceOffs.reduce(
-    (total, faceOff) => total + faceOff.playerBonus + faceOff.adversaryBonus,
-    0,
-  );
 
   return {
     matches,
@@ -1647,12 +1618,7 @@ export function summariseCadence(
     deckExhaustedMatches: endReasons['deck-exhausted'],
     averageImmediateFaceOffs: meanOf(summaries.map((summary) => summary.immediateFaceOffs)),
     averageTimelineShifts: meanOf(summaries.map((summary) => summary.timelineShifts)),
-    chronologicalBonus: {
-      faceOffs: faceOffs.length,
-      bonusFaceOffs,
-      bonusRate: faceOffs.length === 0 ? 0 : round(bonusFaceOffs / faceOffs.length),
-      averageBonuses: faceOffs.length === 0 ? 0 : round(bonuses / faceOffs.length, 2),
-    },
+    faceOffs: faceOffs.length,
     overshootMatches,
     overshootRate: matches === 0 ? 0 : round(overshootMatches / matches),
     rawOvershootMatches,

@@ -270,8 +270,8 @@ export interface FaceOffResolution {
   /** The player's base strength. */
   readonly spiritStrength: number;
   /** The placement bonus applied to the player's strength (always 0 — the
-   * canonical bonus is retired; the confirmed +1 chronological bonus is
-   * evaluated per-board via {@link evaluateChronologicalBonus}). */
+   * canonical and confirmed chronological bonuses are retired; this legacy
+   * path carries no modifier). */
   readonly placementBonus: number;
   /** The player's total strength (strength + bonus). */
   readonly playerTotal: number;
@@ -325,7 +325,8 @@ export function resolveFaceOff(
   const spiritStrength = spirit?.strength ?? 0;
   const adversaryStrength = adversary?.strength ?? 0;
   // Raw strength: the canonical placement bonus is retired; the confirmed +1
-  // chronological bonus is evaluated per-board via evaluateChronologicalBonus.
+  // chronological bonus is also gone (RISE-0MVTU0HG7002DZWM), so this legacy
+  // path carries no modifier.
   const placementBonus = 0;
   const playerTotal = spiritStrength + placementBonus;
   const adversaryTotal = adversaryStrength;
@@ -499,7 +500,7 @@ export function applyPlay(
     state: next,
     result: legalAction(),
     // The canonical placement bonus is retired; the confirmed +1 chronological
-    // bonus is board-level (RISE-0MV75X0CS0059QL1).
+    // bonus is gone too (RISE-0MVTU0HG7002DZWM).
     placementBonus: 0,
     // The play's **top** card — the last member of the laid stack.
     placement: placements[placements.length - 1]?.placement ?? null,
@@ -554,7 +555,6 @@ export function applyFaceOffOutcome(
     spiritId: resolution.spiritId,
     adversaryId: resolution.adversaryId,
     spiritStrength: resolution.spiritStrength,
-    placementBonus: resolution.placementBonus,
     playerTotal: resolution.playerTotal,
     adversaryTotal: resolution.adversaryTotal,
     // The three-state outcome rides on the record verbatim, so a draw is
@@ -613,23 +613,23 @@ export function scorePlacement(
 // five slots** (per-side **stacks** of any depth since the card-stacking epic,
 // RISE-0MVOHRK1Z008MEN2), **place-or-draw turns**
 // with a three-card starting hand and a cap of five, a **free draw** (no
-// Memory/conversation/Insight), a **+1 chronological placement bonus** (a card
-// in order with every existing same-side neighbour gets +1 at face-off),
-// **immediate face-offs** (higher total strength wins, an exact tie is a
-// mutual destruction — both cards removed, no VP — the winner's side scores
-// the loser's strength in VP, the losing card is removed)
+// Memory/conversation/Insight), **immediate face-offs** (higher total strength
+// wins, an exact tie is a mutual destruction — both cards removed, no VP — the
+// winner's side scores the loser's strength in VP, the losing card is removed)
 // and a last-slot end condition — the side with the most VP wins, and a level
 // standing being a player win (that match-level VP tie rule is unchanged,
 // decision D2, and distinct from a drawn duel's mutual destruction,
 // RISE-0MVRMI9F0007HXBW).
 //
+// The confirmed **+1 chronological placement bonus** was retired
+// (RISE-0MVTU0HG7002DZWM): a face-off total is now exactly
+// `summed base strength + the supporting-actors bonus`, so stacking and support
+// are the only modifiers.
+//
 // This section is a pure, renderer-free reference implementation of those
 // confirmed rules, written in terms of plain board fixtures; the immediate
 // cascade below and the match outcome ({@link evaluateConfirmedMatchOutcome})
 // are the live mechanics.
-
-/** The +1 magnitude of the confirmed chronological placement bonus. */
-export const CHRONOLOGICAL_BONUS = 1;
 
 /** Which side of the shared board a card belongs to. */
 
@@ -795,47 +795,6 @@ export function isBoardFull(board: LoopBoard): boolean {
   return true;
 }
 
-/**
- * The confirmed **+1 chronological placement bonus** for a card at a slot.
- *
- * A card gains {@link CHRONOLOGICAL_BONUS} at face-off when **every adjacent
- * slot that exists** is occupied by a **same-side** card (an end slot needs its
- * single neighbour, a middle slot needs both) **and** the death dates across the
- * sequence left → centre → right are **non-decreasing**.
- *
- * Pure and deterministic; the adversary earns the bonus symmetrically.
- */
-export function evaluateChronologicalBonus(
-  board: LoopBoard,
-  side: BoardSide,
-  slotIndex: number,
-): 0 | 1 {
-  const centre = boardCardAt(board, side, slotIndex);
-  if (!centre) {
-    return 0;
-  }
-  const left = slotIndex - 1 >= 0 ? boardCardAt(board, side, slotIndex - 1) : undefined;
-  const right = slotIndex + 1 < BOARD_SLOT_COUNT ? boardCardAt(board, side, slotIndex + 1) : undefined;
-  // Every adjacent slot that exists must hold a same-side card.
-  if (slotIndex - 1 >= 0 && !left) {
-    return 0;
-  }
-  if (slotIndex + 1 < BOARD_SLOT_COUNT && !right) {
-    return 0;
-  }
-  // Death dates across the sequence (left → centre → right) must be
-  // non-decreasing.
-  const sequence = [left, centre, right].filter(
-    (card): card is BoardCard => card !== undefined,
-  );
-  for (let i = 1; i < sequence.length; i += 1) {
-    if (sequence[i - 1].deathYear > sequence[i].deathYear) {
-      return 0;
-    }
-  }
-  return CHRONOLOGICAL_BONUS;
-}
-
 // ── Stack arithmetic (RISE-0MVSRUDWZ001OST1) ────────────────
 //
 // A side's slot holds a **stack** of same-side cards (the card-stacking epic,
@@ -911,9 +870,8 @@ function stacksCannotCoexist(
 /**
  * One eligible **supporting card** for a slot's champion.
  *
- * Support reads the helper's **base** strength only: no chronological bonus or
- * other modifier is folded in, so the clamped `ceil(sum / 2)` is stable
- * regardless of where else bonuses apply.
+ * Support reads the helper's **base** strength only: no other modifier is
+ * folded in, so the clamped `ceil(sum / 2)` is stable.
  */
 export interface SupportHelper {
   /**
@@ -939,9 +897,9 @@ export interface SupportHelper {
  * `ceil(sum / 2)` reached `+3` for a heavy helper pair, which rigged face-off
  * outcomes. The bonus is therefore clamped to this cap, so a strength-3 helper
  * pair rewards adjacency without deciding the match on its own. Only the
- * **ceiling** moved — eligibility, the summed-strength read-out, the +1
- * chronological bonus, the VP basis (the loser's **base** strength) and the
- * "helpers are never removed" rule are all unchanged.
+ * **ceiling** moved — eligibility, the summed-strength read-out, the VP basis
+ * (the loser's **base** strength) and the "helpers are never removed" rule are
+ * all unchanged.
  *
  * The documented worked table: helper totals 1–2 give `+1`, totals 3–6 give
  * `+2` (the cap), and no combination of two strength-1–3 helpers can exceed it.
@@ -970,8 +928,7 @@ export interface SupportBonus {
    * {@link totalStrength}, which keeps reporting the real summed strength.
    *
    * Invariants (parent AC2): the value is **symmetric** (both sides use this
-   * identical arithmetic), **additive** with {@link evaluateChronologicalBonus}
-   * (it never replaces that `+1`), **never scores VP** (VP is the loser's base
+   * identical arithmetic), **never scores VP** (VP is the loser's base
    * strength), it never removes a helper, and it never gates a placement.
    */
   readonly bonus: number;
@@ -1003,8 +960,8 @@ export interface SupportBonus {
  * {@link SupportBonus.totalStrength} stays unclamped so the read-out keeps
  * reporting the real sum.
  *
- * **Additive (A2).** The value is reported on its own and stacks with
- * {@link evaluateChronologicalBonus}; it never replaces that +1.
+ * **Additive (A2).** The value is reported on its own; it is the only
+ * face-off modifier (the retired +1 chronological bonus is gone).
  *
  * **Invariants (parent AC2).** Symmetric (both sides use this identical
  * arithmetic), never scores VP (the winner scores the loser's **base**
@@ -1073,8 +1030,7 @@ export function evaluateSupportBonus(
  * **summed base strength** ({@link playerBaseStrength} /
  * {@link adversaryBaseStrength}) as well as the resulting totals, so the
  * renderer, transcript and tests read one authoritative source instead of
- * re-summing the board. A `+1` chronological bonus is still awarded **once per
- * stack**, and support is still read **once per adjacent stack**.
+ * re-summing the board. Support is read **once per adjacent stack**.
  *
  * Each side's {@link SupportBonus} is the authoritative per-slot support
  * read-out (parent AC5): helper card ids, each helper stack's summed base
@@ -1083,8 +1039,8 @@ export function evaluateSupportBonus(
  * the renderer, the transcript, the adversary policy and tests all read the
  * same ids, strengths and bonus.
  *
- * The totals are `summed base strength + chronological bonus (0/+1) + support
- * bonus` (parent AC1/AC3); support is additive and never replaces the +1 bonus.
+ * The totals are `summed base strength + support bonus` (parent AC1/AC3); the
+ * retired +1 chronological bonus is gone, so support is the only modifier.
  */
 export interface SlotFaceOff {
   readonly slotIndex: number;
@@ -1108,10 +1064,6 @@ export interface SlotFaceOff {
   readonly playerBaseStrength: number;
   /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
   readonly adversaryBaseStrength: number;
-  /** The player's chronological bonus (+1 / 0), evaluated once per stack. */
-  readonly playerBonus: 0 | 1;
-  /** The adversary's chronological bonus (+1 / 0), evaluated once per stack. */
-  readonly adversaryBonus: 0 | 1;
   /** The player's support: eligible helpers, their base strengths and the bonus. */
   readonly playerSupport: SupportBonus;
   /** The adversary's support: eligible helpers, their base strengths and the bonus. */
@@ -1208,8 +1160,7 @@ export interface BoardFaceOffResolution {
  * slot, which is what the retired board-end pipeline used to do.
  *
  * Per slot: total strength = the side's **summed base strength** +
- * {@link evaluateChronologicalBonus} (once per stack)
- * + {@link evaluateSupportBonus} (the supporting-actors bonus, parent AC1);
+ * {@link evaluateSupportBonus} (the supporting-actors bonus, parent AC1);
  * the **higher total wins**; the winner's side **scores the losing stack's
  * summed base strength** in VP (support never scores VP, parent AC4), and the
  * **entire losing stack is removed** from the board (`swept`) while the
@@ -1270,13 +1221,12 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     const adversaryMembers = faceOffStackMembers(board, 'adversary', slot);
     const playerBaseStrength = stackedBaseStrength(playerMembers);
     const adversaryBaseStrength = stackedBaseStrength(adversaryMembers);
-    // One bonus and one support read-out **per stack**, never per member.
-    const playerBonus = evaluateChronologicalBonus(board, 'player', slot);
-    const adversaryBonus = evaluateChronologicalBonus(board, 'adversary', slot);
+    // One support read-out **per stack**, never per member — the retired +1
+    // chronological bonus is no longer part of the totals.
     const playerSupport = evaluateSupportBonus(board, 'player', slot);
     const adversarySupport = evaluateSupportBonus(board, 'adversary', slot);
-    const playerTotal = playerBaseStrength + playerBonus + playerSupport.bonus;
-    const adversaryTotal = adversaryBaseStrength + adversaryBonus + adversarySupport.bonus;
+    const playerTotal = playerBaseStrength + playerSupport.bonus;
+    const adversaryTotal = adversaryBaseStrength + adversarySupport.bonus;
     const tie = playerTotal === adversaryTotal;
     // Three-way outcome (RISE-0MVRMI7GR006QH44): the higher total wins, and an
     // exact tie has **no winner** — both cards leave and nobody scores.
@@ -1331,8 +1281,6 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
       adversaryMembers,
       playerBaseStrength,
       adversaryBaseStrength,
-      playerBonus,
-      adversaryBonus,
       playerSupport,
       adversarySupport,
       playerTotal,
@@ -1389,10 +1337,10 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
 //
 // 1. **Immediate face-off** — the just-completed placement's contested slot
 //    resolves with the existing arithmetic (summed base strength + the
-//    {@link evaluateChronologicalBonus} +1, higher total wins, the losing
-//    **stack** leaves whole, the winner scores the losing stack's summed base
-//    strength in VP). An **exact-strength tie** removes **both** stacks and
-//    scores nothing (RISE-0MVRMI9F0007HXBW).
+//    supporting-actors bonus, higher total wins, the losing **stack** leaves
+//    whole, the winner scores the losing stack's summed base strength in VP).
+//    An **exact-strength tie** removes **both** stacks and scores nothing
+//    (RISE-0MVRMI9F0007HXBW).
 // 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** the
 //    winner additionally scores its **own** stack's summed base strength (VP
 //    for both sides, intake Q6 A), **both** slot-0 stacks are removed (intake
@@ -1461,17 +1409,13 @@ export interface ImmediateFaceOffStep {
   readonly playerBaseStrength: number;
   /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
   readonly adversaryBaseStrength: number;
-  /** The player's chronological bonus (+1 / 0), evaluated once per stack. */
-  readonly playerBonus: 0 | 1;
-  /** The adversary's chronological bonus (+1 / 0), evaluated once per stack. */
-  readonly adversaryBonus: 0 | 1;
   /** The player's support: eligible helpers, their base strengths and the bonus (parent AC5). */
   readonly playerSupport: SupportBonus;
   /** The adversary's support: eligible helpers, their base strengths and the bonus (parent AC5). */
   readonly adversarySupport: SupportBonus;
-  /** The player's total strength (summed base + bonuses). */
+  /** The player's total strength (summed base + support). */
   readonly playerTotal: number;
-  /** The adversary's total strength (summed base + bonuses). */
+  /** The adversary's total strength (summed base + support). */
   readonly adversaryTotal: number;
   /** Whether the battle was a tie — both stacks leave and nobody scores. */
   readonly tie: boolean;
@@ -1682,8 +1626,6 @@ function resolveImmediateSlot(
       adversaryMembers: faceOff.adversaryMembers,
       playerBaseStrength: faceOff.playerBaseStrength,
       adversaryBaseStrength: faceOff.adversaryBaseStrength,
-      playerBonus: faceOff.playerBonus,
-      adversaryBonus: faceOff.adversaryBonus,
       playerSupport: faceOff.playerSupport,
       adversarySupport: faceOff.adversarySupport,
       playerTotal: faceOff.playerTotal,

@@ -76,7 +76,7 @@ card has a legal placement and no draw is legal), and inside that rule
 it reads the five slots as a timeline running
 towards 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
-(so its +1 chronological bonus is not thrown away), and it treats blocking as a
+(support-readable adjacency — the retired +1 chronological bonus is gone), and it treats blocking as a
 weighted objective — a winning card whose death date would sweep your placed
 cards away outranks a win that merely denies one of them, which in turn
 outranks an unblocking placement. The four weights are exported, documented
@@ -174,8 +174,7 @@ column or the board.
 5. **Immediate resolution** — a contested slot resolves **the moment it is
    formed**, inside the same action and with no grace turn and no end-of-round
    beat: each side's **stack** compares **total strength** — the **summed base
-   strength** of its members plus the **+1 chronological bonus** when a stack
-   sits in date order beside its same-side neighbours, plus the **support
+   strength** of its members plus the **support
    bonus** from adjacent same-side stacks (see
    [Supporting actors](#supporting-actors) and
    [Stacking and combined plays](#stacking-and-combined-plays)) — the higher
@@ -215,9 +214,9 @@ then card id — so the stack, its undo step and the adversary's own stack are
 reproducible.
 
 **One body, one bonus.** A stack fights as one: its **base strength is the
-sum of its members' strengths**, it earns the **+1 chronological bonus once per
-stack** (not once per card), and a neighbouring stack lends
-[support](#supporting-actors) once with its summed base strength. The winner's
+sum of its members' strengths**, and a neighbouring stack lends
+[support](#supporting-actors) once with its summed base strength (the retired
++1 chronological bonus is gone, RISE-0MVTU0HG7002DZWM). The winner's
 side scores the **losing stack's summed base strength** in victory points.
 
 **Whole-stack sweep.** The **entire losing stack leaves the board** — never
@@ -324,8 +323,8 @@ windows as the [contemporary rule](#who-may-contest-a-slot)) lends its **base
 strength** to the champion. The **support bonus** is `ceil(sum of the helpers'
 base strengths / 2)`, capped at the maximum of **+2 per side per slot**: two
 strength-1 helpers give +1, one strength-3 helper gives +2, and two strength-3
-helpers also give +2 rather than +3. It **stacks with the +1 chronological
-bonus** and never replaces it, it
+helpers also give +2 rather than +3. It is the **only face-off modifier** — the
++1 chronological bonus is retired (RISE-0MVTU0HG7002DZWM) — and it
 applies to the adversary's champions exactly as it applies to the player's,
 and the adversary policy evaluates the same bonus when it judges a slot — the
 AI's winning and losing judgements never disagree with the resolver.
@@ -816,7 +815,7 @@ enough that each stage can be followed:
   1,220 ms) so their base strength reads before the withdrawal.
 - **Indication reveal** — the slot's face-off panel scales in over
   `RISING_END_ROUND_REVEAL_DURATION` (600 ms) to show the contest: both sides'
-  total strength (base + the +1 chronological bonus), a divider, the winning
+  total strength (base + support), a divider, the winning
   side highlighted and a `+N VP` badge on the winner. Each pair's beat ends
   exactly as its panel reveals, so the panel backdrop never covers the hit, and
   the beat stays inside the per-slot interval

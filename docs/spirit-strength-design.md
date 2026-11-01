@@ -5,8 +5,8 @@ in UK English the authored spirit strength values (1–3, mirroring the
 adversary scale), which are kept unchanged by the confirmed design. It also
 records that the canonical-layout derivation and its placement bonus tiers are
 **retired**: the shared 5-slot board has no canonical position model, and
-face-offs compare card strength (with the confirmed chronological +1 bonus
-evaluated per board against death dates).
+face-offs compare card strength (summed base + the supporting-actors bonus;
+the retired chronological +1 bonus is gone, RISE-0MVTU0HG7002DZWM).
 
 ## Strength values (1–3)
 
@@ -22,8 +22,8 @@ balance tool rewrites the data file (plus `src/data/adversaries.json`) when a
 re-assignment lands, never the TypeScript source.
 
 The values are authored so that face-offs are *non-trivial* — a strong card
-can still be beaten by a stronger adversary or a strong rival, and the
-confirmed +1 chronological bonus can reward a well-ordered run next to raw
+can still be beaten by a stronger adversary or a strong rival, and a
+well-ordered, well-supported run can reward adjacency next to raw
 strength.
 
 Under the side-full end-of-round rule (RISE-0MVCG55LR0095AJJ) strength also
@@ -205,8 +205,8 @@ the file holds an entry for an id that is not a roster spirit (both fail
 loudly rather than defaulting to a strength). The death year
 of every spirit and adversary is its `dateRange.to` and is exposed by the
 `deathYear` helper (`src/TheRisingContent.ts`), which feeds
-`BoardCard.deathYear` so the confirmed chronological +1 bonus and the
-death-date clock operate on the authored dates.
+`BoardCard.deathYear` so the ordering rule and the face-off resolution operate
+on the authored dates.
 
 ## Strength presentation on the card face
 
@@ -278,8 +278,8 @@ may only be played where its death year keeps the whole board — both sides'
 cards — non-decreasing left → right, with gaps and equal death years allowed,
 and a card already in the target slot exempt as a contest pair), and at
 face-off a card compares its
-base strength (the chronological +1 is evaluated per board against the board
-cards' death dates). An era restructure therefore no longer changes any rules
+base strength (plus the supporting-actors bonus; the chronological +1 is
+retired, RISE-0MVTU0HG7002DZWM). An era restructure therefore no longer changes any rules
 behaviour — the era chapters remain an authored content grouping only.
 
 ## Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)
@@ -290,9 +290,9 @@ adult lifetime (the same `birth + 18` → `min(birth + 70, death)` windows as th
 contemporary contest rule) lends its **base strength**. The support bonus is
 `ceil(sum of the helpers' base strengths / 2)`, capped at the maximum of **+2
 per side per slot**: two strength-1 helpers give +1, one strength-3 helper +2,
-and two strength-3 helpers also +2 rather than +3. It **stacks with** the +1
-chronological bonus (additive, never
-replacing it), applies symmetrically to both sides (the adversary policy
+and two strength-3 helpers also +2 rather than +3. It is the **only face-off
+modifier** (the +1 chronological bonus is retired, RISE-0MVTU0HG7002DZWM),
+applies symmetrically to both sides (the adversary policy
 evaluates the same bonus when it judges a slot), and never scores: a winning
 side scores the loser's **base** strength in VP, and helpers are never removed
 with the losing champion.
@@ -302,9 +302,9 @@ strength-1 helpers → `3 + ceil(2 / 2) = 4`; player champion strength 2 with on
 strength-3 helper → `2 + ceil(3 / 2) = 4`.
 
 **Balance impact.** Support adds up to **+2 per side per slot**, so the totals
-a face-off compares can each stand up to 2 points higher than base strength
-plus the chronological bonus — up to **4 points of total strength across both
-sides** of one slot — and a well-ordered, well-supported run can now beat a
+a face-off compares can each stand up to 2 points higher than base strength —
+up to **4 points of total strength across both
+sides** of one slot — and a well-ordered, well-supported run can beat a
 scatter of individually stronger cards. The cap
 (RISE-0MVRN69VD006HXYF) was chosen after the end-to-end balance observation on
 this epic (parent RISE-0MVR5OPTK006V05H): the uncapped ceiling reached +3 for a
@@ -351,8 +351,9 @@ built on the authored death dates above:
 - **Date fit** — a card is preferred in the slot whose band contains its death
   year; each band of misfit costs `DATE_FIT_WEIGHT`.
 - **Order fit** — an insertion that makes an adjacent pair of the adversary's
-  own death years decrease costs `ORDER_VIOLATION_PENALTY` per pair, preserving
-  the +1 chronological bonus of `evaluateChronologicalBonus`.
+  own death years decrease costs `ORDER_VIOLATION_PENALTY` per pair, so a
+  date-consistent alternative is preferred (the +1 chronological bonus is
+  retired, RISE-0MVTU0HG7002DZWM).
 - **Blocking** — a winning placement that beats an earlier-dated player card in
   the contested slot earns `BLOCK_FACEOFF_WEIGHT`, which outranks one band of
   date misfit at the documented defaults. There is no board-wide sweep block:
@@ -365,8 +366,8 @@ exported constant overridable through `AdversaryTurnOptions`.
 
 Strength is **summed** when same-side cards share a slot: the card-stacking
 epic (RISE-0MVOHRK1Z008MEN2) lets a slot hold a **stack** whose base strength
-is the sum of its members' strengths, with the `+1` chronological bonus and the
-support bonus earned **once per stack**. The 1–3 authored values above remain
+is the sum of its members' strengths, with the support bonus earned **once per
+stack** (the +1 chronological bonus is retired, RISE-0MVTU0HG7002DZWM). The 1–3 authored values above remain
 the per-card scale that stack sums are built from. The full rule, the worked
 arithmetic examples and the balance consequences (summed-VP inflation and the
 adversary's stacking appetite) are recorded in

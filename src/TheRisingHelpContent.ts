@@ -32,8 +32,9 @@
  * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(sum of the helpers' base strengths / 2))`
  * — capped at **+2 per side per slot**
  * (RISE-0MVRN69VD006HXYF, matching
- * {@link ./TheRisingRules.evaluateSupportBonus}) — it stacks with the
- * +1 chronological bonus, never scores VP and never removes a helper — with
+ * {@link ./TheRisingRules.evaluateSupportBonus}) — it is the only face-off
+ * modifier (the +1 chronological bonus is retired), never scores VP and never
+ * removes a helper — with
  * the worked example the producer confirmed for player-facing copy.
  *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
@@ -41,7 +42,7 @@
  * rule: same-side cards share a slot when every pair's adult lifetime overlaps
  * (the same window the contemporary rule uses), **one action lays several
  * cards** into a **single** slot atomically, a stack fights as one body with
- * its members' strengths summed and one +1 bonus and one support read per
+ * its members' strengths summed plus the support read per
  * stack, the winner scores the losing stack's summed base strength, the
  * **whole losing stack** leaves the board and a stack is one slot occupant.
  * It also records the member-ordering rule (strength descending, later-dying

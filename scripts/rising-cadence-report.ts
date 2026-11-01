@@ -53,7 +53,7 @@
  * (`progressiveFaceOff` / `instantFaceOff`) the clock-driven fields are inert
  * by design, so the report's clock-cadence sections read as zero or empty and
  * the meaningful cadence is `averageImmediateFaceOffs`,
- * `averageTimelineShifts`, the +1 chronological-bonus frequency, `turns` and the
+ * `averageTimelineShifts`, the resolved face-off count, `turns` and the
  * `last-slot` end-reason split. `instantFaceOff` additionally reports the
  * disposal recycling: how many resolved face-offs were replayed by a winner
  * that had returned from the bottom of its owner's deck
@@ -278,8 +278,6 @@ interface MechanicCadenceFigures {
   readonly winRate: number;
   readonly averagePlayerVp: number;
   readonly averageAdversaryVp: number;
-  /** The +1 chronological-bonus face-off share. */
-  readonly bonusRate: number;
   /** `instantFaceOff` winners replayed after returning from the deck bottom. */
   readonly replayedWinners: number;
   /** Deliberate adversary sacrifices chosen. */
@@ -306,7 +304,6 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
       sweep.matches === 0 ? 0 : Math.round((sweep.victoryPoints.playerWins / sweep.matches) * 10000) / 10000,
     averagePlayerVp: sweep.victoryPoints.playerAverage,
     averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
-    bonusRate: sweep.cadence.chronologicalBonus.bonusRate,
     replayedWinners: sweep.summaries.reduce(
       (total, summary) => total + summary.winnerReentries.length,
       0,
@@ -548,12 +545,10 @@ export function buildReport(
       } satisfies SlotZeroWeightFigure;
     }),
     /**
-     * The +1 chronological-bonus frequency across the batch's resolved
-     * face-offs (RISE-0MVPXOHUW0084KDL AC2). The parent epic's risk register
-     * flagged that the disposal board could starve the bonus, so the report
-     * records how often it fires rather than assuming reachability.
+     * The resolved face-off count across the batch (the reclaim-rate
+     * denominator for the `instantFaceOff` disposal section).
      */
-    chronologicalBonus: cadence.chronologicalBonus,
+    faceOffs: cadence.faceOffs,
     /**
      * The `instantFaceOff` disposal records (zero under the shipped
      * mechanics): how many face-off winners were returned to the bottom of
@@ -648,8 +643,7 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `| Ends on the \`last-slot\` rule | ${cadence.lastSlotMatches} (${pct(cadence.matches === 0 ? 0 : cadence.lastSlotMatches / cadence.matches)}) |`,
     `| Average immediate face-offs per match | ${cadence.averageImmediateFaceOffs} |`,
     `| Average timeline shifts per match | ${cadence.averageTimelineShifts} |`,
-    `| Face-offs firing the +1 chronological bonus | ${report.chronologicalBonus.bonusFaceOffs} of ${report.chronologicalBonus.faceOffs} (${pct(report.chronologicalBonus.bonusRate)}) |`,
-    `| Average chronological bonuses per face-off | ${report.chronologicalBonus.averageBonuses} |`,
+    `| Resolved face-offs | ${report.faceOffs} |`,
     `| Winners replayed from the deck bottom | ${report.disposal.replayedWinners} (${report.disposal.replayedWinnerSeeds} seeds) |`,
     `| Matches overshooting 1916 (stored clock) | ${cadence.overshootMatches} (${pct(cadence.overshootRate)}) |`,
     `| Matches overshooting 1916 (raw winning year) | ${cadence.rawOvershootMatches} (${pct(cadence.rawOvershootRate)}) |`,
@@ -828,7 +822,6 @@ function renderComparisonSections(
       'Average timeline shifts per match',
       values((fig) => fig.averageTimelineShifts.toFixed(2)),
     ),
-    row('Chronological-bonus face-off share', values((fig) => pct(fig.bonusRate))),
     row('Ends on the `last-slot` rule', values((fig) => String(fig.endSplit.lastSlot))),
     row('Ends by deck exhaustion', values((fig) => String(fig.endSplit.deckExhausted))),
     row('Ends at the 1916 clock cap', values((fig) => String(fig.endSplit.clockCap))),
@@ -848,9 +841,9 @@ function renderComparisonSections(
   ];
   if (report.mechanic === 'instantFaceOff') {
     const reclaimRate =
-      report.cadence.chronologicalBonus.faceOffs === 0
+      report.faceOffs === 0
         ? 0
-        : report.disposal.replayedWinners / report.cadence.chronologicalBonus.faceOffs;
+        : report.disposal.replayedWinners / report.faceOffs;
     lines.push(
       '## Disposal recycling and the deliberate sacrifice',
       '',
@@ -874,8 +867,7 @@ function renderComparisonSections(
       'near-unobservable on the shipped roster; no rule was tuned here.',
       '',
       '**Finding — the disposal favours the player materially.** The disposal board is',
-      `sparser, and the +1 chronological bonus still fires on ${pct(report.chronologicalBonus.bonusRate)} of face-offs (so it is not unreachable),`,
-      `but the player win rate (${pct(report.outcomes.winRate)}, ties counted as wins) matches the retired`,
+      `sparser, and the player win rate (${pct(report.outcomes.winRate)}, ties counted as wins) matches the retired`,
       "clock mechanic's figure and is materially above the shipped winner-stays",
       `\`progressiveFaceOff\` one, while the victory-point totals (player ${report.outcomes.averagePlayerVp} vs`,
       `adversary ${report.outcomes.averageAdversaryVp}) are the widest of the shipped mechanics. **Producer question:** acceptable`,

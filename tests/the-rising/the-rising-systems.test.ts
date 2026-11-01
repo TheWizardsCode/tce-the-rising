@@ -131,7 +131,6 @@ describe('The Rising — transcript recording (AC2)', () => {
       spiritId: EARLIEST,
       adversaryId: 'henry-ii',
       spiritStrength: 2,
-      placementBonus: 0,
       playerTotal: 2,
       adversaryTotal: 3,
       outcome: 'player',
@@ -349,8 +348,9 @@ describe('The Rising — versioned save/load (AC3)', () => {
   it('persists a progressiveFaceOff resolution and timeline shift within the current schema', () => {
     // The immediate-resolution events (`resolve-slot` / `shift-timeline`, see
     // RISE-0MVM8CQ6B002KMAZ) add no persisted field of their own, so they ride
-    // on the current schema (v5, for the clock removal).
-    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(5);
+    // on the current schema (v6: the retired +1 chronological bonus left the
+    // record, RISE-0MVTU0HG7002DZWM).
+    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(6);
     const contested: RisingState = {
       ...sessionState({ phase: 'place' }),
       board: sessionState().board.map((slot, index) =>
@@ -370,7 +370,6 @@ describe('The Rising — versioned save/load (AC3)', () => {
         playerId: EARLIEST,
         adversaryId: 'strongbow',
         playerStrength: 2,
-        playerBonus: 0,
         playerSupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
         adversarySupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
         playerTotal: 2,
@@ -752,12 +751,12 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
 // ── Transcript vocabulary ───────────────────────────────────
 
 describe('The Rising — transcript vocabulary', () => {
-  it('bumps the transcript version and captures the v4 snapshot', () => {
+  it('bumps the transcript version and captures the v5 snapshot', () => {
     const state = sessionState();
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    expect(THERISING_TRANSCRIPT_VERSION).toBe(4);
-    expect(recorder.getTranscript().version).toBe(4);
+    expect(THERISING_TRANSCRIPT_VERSION).toBe(5);
+    expect(recorder.getTranscript().version).toBe(5);
     expect(recorder.getTranscript().initialState).toMatchObject({
       drawDeck: [...TARGETS],
       playerHand: [],

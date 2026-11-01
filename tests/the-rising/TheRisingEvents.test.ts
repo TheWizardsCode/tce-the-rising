@@ -852,8 +852,6 @@ describe('progressive cascade and history events', () => {
     adversaryId: 'adversary-card',
     playerStrength: 4,
     adversaryStrength: 2,
-    playerBonus: 0 as const,
-    adversaryBonus: 0 as const,
     playerSupport: support,
     adversarySupport: support,
     playerTotal: 4,
@@ -1193,7 +1191,7 @@ const PAYLOAD_SAMPLES: Record<
     sample: {
       turn: 0, slotIndex: 0, spiritId: 'a', adversaryId: 'x', playerTotal: 4,
       adversaryTotal: 2, playerWon: true, loserRemoved: 'adversary', playerVp: 2,
-      adversaryVp: 0, direction: 'player-play', spiritStrength: 4, placementBonus: 0,
+      adversaryVp: 0, direction: 'player-play', spiritStrength: 4,
     },
     required: ['turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerTotal', 'adversaryTotal', 'playerWon'],
   },

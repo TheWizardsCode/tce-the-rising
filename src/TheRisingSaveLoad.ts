@@ -39,13 +39,20 @@
  * (RISE-0MVRZKAKN002SFWM).** The clock belonged to the retired legacy mechanic
  * (parent RISE-0MVPY83CA00335W3), so `clock` is gone
  * from {@link RisingState}, from the wire format and from the structural guard,
- * and `RISING_STATE_VERSION` moves `4` → `5`. This is the first clean break
- * since v4, so {@link risingStateSerializer} now provides the core's optional
+ * and `RISING_STATE_VERSION` moves `4` → `5`. It is a clean break, so
+ * {@link risingStateSerializer} provides the core's optional
  * `migrate` hook: a v4 payload — with or without the field — is accepted with
- * `clock` dropped. Migration stays **forward-only** (the core rejects a payload
- * from a newer schema), and it is a **pure function of the payload**: no I/O,
- * no time, no randomness, and no throw when a v4 payload already lacks
- * `clock`.
+ * `clock` dropped.
+ *
+ * **v5 → v6: the retired +1 chronological bonus leaves the persisted
+ * face-off record (RISE-0MVTU0HG7002DZWM).** `lastFaceOff.placementBonus`
+ * (folded from the resolution's chronological bonus) is dropped, and
+ * `RISING_STATE_VERSION` moves `5` → `6`.
+ *
+ * Migration stays **forward-only** (the core rejects a payload from a newer
+ * schema), and it is a **pure function of the payload**: no I/O,
+ * no time, no randomness, and no throw when a payload already lacks the
+ * retired field.
  *
  * @module src/TheRisingSaveLoad
  */
@@ -78,10 +85,17 @@ export type RisingSerializedState = string;
 /**
  * Migrate a serialised state written by an older schema to the current one.
  *
- * **v4 → v5 (RISE-0MVRZKAKN002SFWM):** drop the retired death-date `clock` and
- * stamp the payload with {@link RISING_STATE_VERSION}. A v4 payload that has
- * already lost the field migrates to the same shape, so the migration is
- * **total** — it never throws on a well-formed payload, whatever it carries.
+ * **v4 → v5 (RISE-0MVRZKAKN002SFWM):** drop the retired death-date `clock`.
+ * A v4 payload that has already lost the field migrates to the same shape.
+ *
+ * **v5 → v6 (RISE-0MVTU0HG7002DZWM):** drop the retired
+ * `lastFaceOff.placementBonus` (the chronological bonus is gone). A v5 payload
+ * whose record already lacks the field migrates to the same shape, and an
+ * absent `lastFaceOff` (`null`) is untouched.
+ *
+ * Finally, the payload is stamped with {@link RISING_STATE_VERSION}. The
+ * migration is **total** — it never throws on a well-formed payload, whatever
+ * it carries.
  *
  * Pure by construction: the payload string is parsed, edited and re-serialised,
  * with no I/O, no time and no randomness, so the same input always yields the
@@ -113,6 +127,10 @@ export function migrateRisingSerializedState(
   }
   const migrated = parsed as Record<string, unknown>;
   delete migrated.clock;
+  const lastFaceOff = migrated.lastFaceOff;
+  if (typeof lastFaceOff === 'object' && lastFaceOff !== null) {
+    delete (lastFaceOff as Record<string, unknown>).placementBonus;
+  }
   migrated.version = RISING_STATE_VERSION;
   return JSON.stringify(migrated);
 }

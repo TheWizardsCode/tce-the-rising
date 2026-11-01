@@ -26,7 +26,7 @@
  *   non-decreasing order left → right. The `adversary-play` transition below
  *   rejects an illegal play with a readable `LegalityResult`, exactly like an
  *   occupied slot. A contested slot resolves **immediately** through the
- *   `resolve-slot` cadence below (higher strength + chronological bonus wins,
+ *   `resolve-slot` cadence below (higher summed base strength + support wins,
  *   the loser leaves, the winner scores the loser's strength; an exact-strength
  *   **tie** removes both stacks and scores nothing);
  *   a resolved slot 0 also scores its winner's own strength and shifts the
@@ -145,8 +145,16 @@ import {
  * chronology's bounds, still quoted by the help copy. The immediate-resolution
  * timeline shift does **not** read them (the shift is a pure board move), so
  * they stay as content constants rather than state machinery.
+ *
+ * **Bumped from `5` to `6`: the retired +1 chronological bonus leaves the
+ * persisted face-off record (RISE-0MVTU0HG7002DZWM).** `lastFaceOff` carried a
+ * `placementBonus` field folded from the resolution's chronological bonus. With
+ * the bonus retired, the field is removed from {@link FaceOffRecord} and from
+ * the structural guard, and {@link RISING_STATE_VERSION} becomes `6`. The save
+ * layer gains a v5 → v6 `migrate` step that drops `lastFaceOff.placementBonus`,
+ * so a v5 checkpoint still loads; a newer-than-current payload still fails.
  */
-export const RISING_STATE_VERSION = 5;
+export const RISING_STATE_VERSION = 6;
 
 /** The phase of a game session. */
 export type RisingPhase =
@@ -313,11 +321,9 @@ export interface FaceOffRecord {
   readonly spiritId: string;
   /** The adversary stack's representative member id. */
   readonly adversaryId: string;
-  /** The player stack's **summed base strength** (before the placement bonus). */
+  /** The player stack's **summed base strength** (before the support bonus). */
   readonly spiritStrength: number;
-  /** The placement bonus applied to the player's strength (+1/+0). */
-  readonly placementBonus: number;
-  /** The player's total strength (summed base + bonuses). */
+  /** The player's total strength (summed base + support). */
   readonly playerTotal: number;
   /** The adversary's total strength. */
   readonly adversaryTotal: number;
@@ -399,10 +405,8 @@ export interface SlotResolution {
   readonly playerId: string;
   /** The adversary stack's representative member id. */
   readonly adversaryId: string;
-  /** The player stack's **summed base strength** (before the chronological bonus). */
+  /** The player stack's **summed base strength** (before the support bonus). */
   readonly playerStrength: number;
-  /** The player's chronological bonus (+1 / 0), evaluated once per stack. */
-  readonly playerBonus: number;
   /** The player's support: helper ids, base strengths and the support bonus (parent AC5). */
   readonly playerSupport: PerSideSupport;
   /** The adversary's support: helper ids, base strengths and the support bonus (parent AC5). */
@@ -795,7 +799,7 @@ export function stackStrength(
 /**
  * A stack's **timeline year**: the latest member death year
  * (`max(deathYear)`), resolved through the shipped rosters — the one accessor
- * the ordering rule, the chronological bonus and the face-off resolution read
+ * the ordering rule and the face-off resolution read
  * (parent AC2, RISE-0MVSRU8Y3001CZGD). `null` when the side is empty; an
  * unknown member contributes no year.
  */
@@ -1473,7 +1477,6 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         !isVpAmount(resolution.playerVp) ||
         !isVpAmount(resolution.adversaryVp) ||
         !Number.isFinite(resolution.playerStrength) ||
-        !Number.isFinite(resolution.playerBonus) ||
         !Number.isFinite(resolution.playerTotal) ||
         !Number.isFinite(resolution.adversaryTotal)
       ) {
@@ -1615,7 +1618,6 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           spiritId: resolution.playerId,
           adversaryId: resolution.adversaryId,
           spiritStrength: resolution.playerStrength,
-          placementBonus: resolution.playerBonus,
           playerTotal: resolution.playerTotal,
           adversaryTotal: resolution.adversaryTotal,
           // The three-state outcome rides on the record verbatim, so a tied
@@ -1782,7 +1784,6 @@ export function isFaceOffRecord(value: unknown): value is PersistedFaceOffRecord
       typeof record.spiritId === 'string' &&
       typeof record.adversaryId === 'string' &&
       typeof record.spiritStrength === 'number' &&
-      typeof record.placementBonus === 'number' &&
       typeof record.playerTotal === 'number' &&
       typeof record.adversaryTotal === 'number' &&
       (record.loserRemoved === null ||

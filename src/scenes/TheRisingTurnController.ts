@@ -20,7 +20,7 @@
  *     and is recorded in the transcript; an illegal discard (wrong phase) is
  *     rejected with the rules reason and no state change.
  *   - **Immediate face-off** — a placement that contests a slot resolves it
- *     at once (strength + chronological bonus; an exact tie is a mutual
+ *     at once (strength + support; an exact tie is a mutual
  *     destruction — both cards leave and nobody scores), the losing card
  *     leaves and the winner's side scores the loser's strength in
  *     VP. A slot-0 resolution scores the winner its own card too, clears both
@@ -1459,8 +1459,6 @@ export class TheRisingTurnController {
       adversaryMembers: step.adversaryMembers,
       playerBaseStrength: step.playerBaseStrength,
       adversaryBaseStrength: step.adversaryBaseStrength,
-      playerBonus: step.playerBonus,
-      adversaryBonus: step.adversaryBonus,
       playerSupport: step.playerSupport,
       adversarySupport: step.adversarySupport,
       playerTotal: step.playerTotal,

@@ -123,8 +123,13 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * carry each side's stack membership and summed base strength (read from the
  * resolution record). A transcript written before stacking simply carries
  * events without the new optional fields; no existing field changes shape.
+ *
+ * Bumped from `4` to `5` when the retired +1 chronological bonus left the
+ * event shapes (RISE-0MVTU0HG7002DZWM): `placementBonus` is removed from
+ * {@link RisingFaceOffEvent} and {@link RisingImmediateFaceOffEvent} — a
+ * **removal**, so the module convention bumps (additive extensions never do).
  */
-export const THERISING_TRANSCRIPT_VERSION = 4;
+export const THERISING_TRANSCRIPT_VERSION = 5;
 
 /** The board snapshot captured before any action (the transcript's initial state). */
 export interface RisingTranscriptSnapshot {
@@ -213,7 +218,6 @@ export interface RisingFaceOffEvent {
   readonly spiritId: string;
   readonly adversaryId: string;
   readonly spiritStrength: number;
-  readonly placementBonus: number;
   readonly playerTotal: number;
   readonly adversaryTotal: number;
   /** The three-state result — `'tie'` when the two totals were exactly equal. */
@@ -348,19 +352,17 @@ export interface RisingImmediateFaceOffEvent {
   readonly spiritId: string;
   /** The adversary id in the battle. */
   readonly adversaryId: string;
-  /** The player's base strength (before the chronological bonus). */
+  /** The player's base strength (before the support bonus). */
   readonly spiritStrength: number;
-  /** The adversary's base strength (before the chronological bonus). */
+  /** The adversary's base strength (before the support bonus). */
   readonly adversaryStrength: number;
-  /** The player's chronological bonus (+1 / 0). */
-  readonly placementBonus: number;
   /** The player's support: helper ids, base strengths and the bonus (parent AC5). */
   readonly playerSupport: SupportBonus;
   /** The adversary's support: helper ids, base strengths and the bonus (parent AC5). */
   readonly adversarySupport: SupportBonus;
-  /** The player's total strength (base + bonus). */
+  /** The player's total strength (base + support). */
   readonly playerTotal: number;
-  /** The adversary's total strength (base + bonus). */
+  /** The adversary's total strength (base + support). */
   readonly adversaryTotal: number;
   /** The player stack's membership, bottom to top (from the resolution record). */
   readonly spiritMembers: readonly ResolvedStackMember[];
@@ -828,7 +830,6 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       adversaryId: step.adversaryId,
       spiritStrength: step.playerStrength,
       adversaryStrength: step.adversaryStrength,
-      placementBonus: step.playerBonus,
       playerSupport: step.playerSupport,
       adversarySupport: step.adversarySupport,
       playerTotal: step.playerTotal,

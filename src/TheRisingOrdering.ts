@@ -66,7 +66,7 @@ export type BoardSide = 'player' | 'adversary';
  * A card committed to a slot of the confirmed shared board.
  *
  * `deathYear` is the card's death date (`dateRange.to`), the key the
- * chronological ordering rule and the +1 bonus operate on.
+ * chronological ordering rule operates on.
  * `stackIndex` is the card's position within its stack — `0` is the bottom
  * (first stacked) member, the highest index the top (most recent) — so a
  * multi-member stack round-trips through the rules layer without losing
@@ -112,8 +112,8 @@ export interface LoopBoard {
  * board slot.
  *
  * The card's death year is the figure's `dateRange.to` via
- * {@link deathYear} — the value the chronological ordering rule and the +1
- * bonus operate on (RISE-0MV75X0CS0059QL1; F3 AC1) — and
+ * {@link deathYear} — the value the chronological ordering rule operates on
+ * (RISE-0MV75X0CS0059QL1; F3 AC1) — and
  * its birth year is the figure's `dateRange.from`, the lower bound of the
  * adult window the coexistence rule reads (RISE-0MVLFQGU7002K8KY).
  *
@@ -362,7 +362,7 @@ export function boardCardsAt(
  *
  * The representative is the member with the **latest death year** (`max`
  * deathYear, deterministic on ties: the lowest stack index). It carries the
- * death year the chronological bonus reads — those
+ * death year the ordering rule reads — those
  * consumers must never read an arbitrary member's `deathYear` (parent AC2,
  * RISE-0MVSRU8Y3001CZGD). A one-card stack's representative is that card.
  */

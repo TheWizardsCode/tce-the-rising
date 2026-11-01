@@ -12,8 +12,8 @@
  * - **AC1** — every match reaches a terminal end reason with no deadlock, no
  *   illegal transition and no masked stall;
  * - **AC2** — the like-for-like cadence figures a pacing comparison needs
- *   (turns to end, immediate face-offs / timeline shifts, chronological-bonus
- *   frequency, end-reason split, VP spread), so
+ *   (turns to end, immediate face-offs / timeline shifts, resolved face-off
+ *   count, end-reason split, VP spread), so
  *   the generated `scripts/rising-cadence-report.ts` report and this suite
  *   cannot drift apart.
  *
@@ -116,18 +116,15 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     // the batch still reaches the last-slot end condition on every match.
     expect(sweep.cadence.lastSlotMatches, 'last-slot ends').toBeGreaterThan(0);
     // The conveyor cadence is measured in immediate face-offs, timeline shifts
-    // and the +1 chronological-bonus frequency — the same metrics as
+    // and the resolved face-off count — the same metrics as
     // `progressiveFaceOff`, so the two disposal policies are compared
     // like-for-like.
     expect(sweep.cadence.averageBoards).toBe(0);
     expect(sweep.cadence.averageImmediateFaceOffs, 'immediate face-offs per match').toBeGreaterThan(0);
     expect(sweep.cadence.averageTimelineShifts, 'timeline shifts per match').toBeGreaterThan(0);
-    // The +1 chronological bonus is reachable under the sparser disposal board
-    // (measured: 41.1% of face-offs fire it) — the balance risk in the parent
-    // epic's risk register was that it could become unreachable, so the sweep
-    // must record that it is not.
-    expect(sweep.cadence.chronologicalBonus.bonusFaceOffs, 'bonus face-offs').toBeGreaterThan(0);
-    expect(sweep.cadence.chronologicalBonus.bonusRate, 'bonus face-off rate').toBeGreaterThan(0.3);
+    // The disposal still resolves a material number of face-offs (the
+    // reclaim-rate denominator survives as a neutral count).
+    expect(sweep.cadence.faceOffs, 'resolved face-offs').toBeGreaterThan(0);
     for (const summary of sweep.summaries) {
       expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
     }
@@ -155,13 +152,11 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
       progressive.cadence.averageTimelineShifts,
     );
 
-    // Chronological-bonus frequency (AC2): the +1 bonus must fire on a
-    // material share of face-offs under every mechanic — the balance risk was
-    // that `instantFaceOff`'s sparser board could starve it, which the sweep
-    // shows it does not.
+    // Resolved face-off count: the +1 chronological bonus metric is retired
+    // (RISE-0MVTU0HG7002DZWM); the neutral count still proves both mechanics
+    // resolve face-offs under the shared arithmetic.
     for (const sweep of [progressive, instant]) {
-      expect(sweep.cadence.chronologicalBonus.bonusFaceOffs, 'bonus face-offs').toBeGreaterThan(0);
-      expect(sweep.cadence.chronologicalBonus.bonusRate, 'bonus face-off rate').toBeGreaterThan(0.3);
+      expect(sweep.cadence.faceOffs, 'resolved face-offs').toBeGreaterThan(0);
     }
 
     // VP spread: both sides score on both mechanics, so the sweep measures a

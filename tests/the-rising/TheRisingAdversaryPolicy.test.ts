@@ -360,18 +360,19 @@ describe('The Rising — adversary draws only when no placement can win', () => 
   });
 });
 
-// ── AC1: the confirmed +1 chronological bonus applies on both sides ──
+// ── AC1: the resolver's support arithmetic applies on both sides ──
 
-describe('The Rising — winning is decided with the chronological bonus', () => {
-  it('counts its own +1 bonus, which turns a tie into a win', () => {
+describe('The Rising — winning is decided with the resolver’s arithmetic', () => {
+  it('counts the adjacent contemporary support, which turns a tie into a win', () => {
     // The adversary already holds Strongbow (d. 1176) at slot 0 and Gerard Lake
-    // (d. 1808) at slot 2. William Marshal (d. 1219) at slot 1 completes a
-    // non-decreasing adversary sequence (1176 ≤ 1219 ≤ 1808): the +1 already
-    // turns a 2–2 tie into a win (3 vs 2), and Strongbow — an adjacent
-    // contemporary, unlike the 19th-century Gerard Lake — backs the slot with
-    // +1 support, a 4–2 win. The point is both bonuses are counted exactly as
-    // the resolver counts them. Diarmait and Marshal could have met (adult
-    // windows overlap 1164–1171), so the slot is contestable.
+    // (d. 1808) at slot 2. William Marshal (d. 1219) at slot 1: the 19th-century
+    // Gerard Lake lends nothing, but Strongbow — an adjacent contemporary, whose
+    // adult window (1148–1176) overlaps Marshal's (1168–1219) — backs the slot
+    // with +1 support, turning Marshal's 2–2 raw tie into a 3–2 win. The point
+    // is the support is counted exactly as the resolver counts it. Diarmait and
+    // Marshal could have met (adult windows overlap 1164–1171), so the slot is
+    // contestable. (The retired +1 chronological bonus is gone,
+    // RISE-0MVTU0HG7002DZWM.)
     const state = policyState({
       board: boardWith([
         [0, { adversary: 'strongbow' }],
@@ -384,7 +385,7 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
 
     const evaluation = evaluateAdversaryPlacement(state, 1, 'william-marshal');
     expect(evaluation).toMatchObject({
-      adversaryTotal: 4,
+      adversaryTotal: 3,
       playerTotal: 2,
       winning: true,
       losing: false,
@@ -396,20 +397,19 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
     });
   });
 
-  it('counts the player’s +1 bonus, which turns a win into a neutral tie', () => {
-    // Diarmait Murchada (strength 2, d. 1171) sits at end slot 0 with Hugh de
-    // Lacy (d. 1243) at slot 1: the row is chronological (1171 ≤ 1243), so
-    // Diarmait earns the player's +1 — total 3 against Henry II's 3, a neutral
-    // **tie** (decision D4: neither a win nor a loss, so the adversary neither
-    // claims the slot nor prices a denial). Hugh's adult window (1194–1243)
-    // never overlaps Diarmait's (1128–1171), so no support confounds the bonus:
-    // 2 + 1 = 3 and without the +1 the same placement would win 2 vs 3. Henry
-    // II could have met Diarmait (windows overlap 1151–1171), so the slot is
-    // contestable.
+  it('counts the player’s support, which turns a win into a neutral tie', () => {
+    // Aoife (strength 1, d. 1188) sits at end slot 0 with Ruaidrí Ua Conchobair
+    // (1, d. 1198) at slot 1: the adjacent neighbour's adult window
+    // (1134–1198) overlaps Aoife's (1163–1188), so it lends +1 support — a
+    // total of 2 against Strongbow's 2, a neutral **tie** (decision D4: neither
+    // a win nor a loss, so the adversary neither claims the slot nor prices a
+    // denial). Strongbow (1148–1176) could have met Aoife (1163–1188), so the
+    // slot is contestable. (The retired +1 chronological bonus is gone,
+    // RISE-0MVTU0HG7002DZWM.)
     const bonus = policyState({
       board: boardWith([
         [0, { player: 'aoife-mac-murrough' }],
-        [1, { player: 'hugh-de-lacy' }],
+        [1, { player: 'ruaidri-ua-conchobair' }],
       ]),
       hand: ['strongbow'],
     });
@@ -423,8 +423,9 @@ describe('The Rising — winning is decided with the chronological bonus', () =>
       tie: true,
       outcome: 'tie',
     });
-    // The same card wins the same slot without the player's bonus, so the +1
-    // is what flips it from a win into a neutral tie — and a tie is never a win.
+    // The same card wins the same slot without the player's support, so the
+    // support is what flips it from a win into a neutral tie — and a tie is
+    // never a win.
     const bare = policyState({
       board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
       hand: ['strongbow'],
@@ -1205,37 +1206,38 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
   });
 
   it('never selects a non-coexisting contested slot, even when it is the only strength win', () => {
-    // Every slot is contested. Slots 1-4 hold Asenath Nicholson (strength 1)
-    // whom Henry II (strength 3) could never have met; slot 0 holds Ruaidrí
-    // (strength 3) — contemporary, and the player's later-dated neighbour gives
-    // its row the chronological +1, so slot 0 is a strict **loss** (4 v 3). The
-    // strength advantage in four slots is not an option, so the only legal rung
+    // Every slot is contested. Slots 1-4 hold Edward Bruce (strength 1)
+    // whom William Marshal (strength 2) could never have met; slot 0 holds John
+    // de Courcy (strength 3) — contemporary, and stronger on base alone, so slot
+    // 0 is a strict **loss** (2 v 3) for the adversary. The strength advantage
+    // in four slots is not an option, so the only legal rung
     // left is the coexisting losing slot 0 — played as the last rung, never the
-    // impossible ones. Ruaidrí (d. 1198) sits at slot 0 so the shared timeline
-    // stays left-to-right ordered for Henry (d. 1189)
-    // (RISE-0MVNZXRMZ001EZTC); a later-dated Asenath at slot 0 would leave no
-    // ordered-legal slot at all.
+    // impossible ones. John de Courcy (d. 1219) sits at slot 0 so the shared
+    // timeline stays left-to-right ordered for Marshal (d. 1219)
+    // (RISE-0MVNZXRMZ001EZTC); a later-dated Bruce at slot 0 would leave no
+    // ordered-legal slot at all. (The retired +1 chronological bonus is gone,
+    // RISE-0MVTU0HG7002DZWM.)
     const state = policyState({
       board: boardWith([
         [0, { player: 'john-de-courcy' }],
-        [1, { player: 'maud-gonne' }],
-        [2, { player: 'maud-gonne' }],
-        [3, { player: 'maud-gonne' }],
-        [4, { player: 'maud-gonne' }],
+        [1, { player: 'edward-bruce' }],
+        [2, { player: 'edward-bruce' }],
+        [3, { player: 'edward-bruce' }],
+        [4, { player: 'edward-bruce' }],
       ]),
-      hand: ['king-john'],
+      hand: ['william-marshal'],
     });
 
-    const impossible = evaluateAdversaryPlacement(state, 1, 'king-john')!;
+    const impossible = evaluateAdversaryPlacement(state, 1, 'william-marshal')!;
     // The slot is voided by the resolver, so no total comparison is
-    // meaningful (support and chronology can lift either side); what matters is
+    // meaningful (support can lift either side); what matters is
     // that the gate, not the totals, rejects the slot — even though the base
-    // strengths favour King John over Maud Gonne.
-    const champion = ADVERSARIES.find((candidate) => candidate.id === 'king-john')!;
-    const opponent = ROSTER.spirits.find((spirit) => spirit.id === 'maud-gonne')!;
+    // strengths favour William Marshal over Edward Bruce.
+    const champion = ADVERSARIES.find((candidate) => candidate.id === 'william-marshal')!;
+    const opponent = ROSTER.spirits.find((spirit) => spirit.id === 'edward-bruce')!;
     expect(champion.strength).toBeGreaterThan(opponent.strength);
     expect(impossible).toMatchObject({ coexisting: false, winning: false, losing: false });
-    expect(evaluateAdversaryPlacement(state, 0, 'king-john')).toMatchObject({
+    expect(evaluateAdversaryPlacement(state, 0, 'william-marshal')).toMatchObject({
       coexisting: true,
       losing: true,
       tie: false,
@@ -1244,7 +1246,7 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
 
     expect(adversaryDecision(state)).toBe('place');
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'king-john',
+      adversaryId: 'william-marshal',
       slotIndex: 0,
     });
   });
@@ -1283,12 +1285,12 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
     // No free slot is uncontested, so the ladder falls past the winning and
     // uncontested rungs into the neutral-tie and loss rungs it must order:
     //
-    // - slot 4: Ruaidrí (3, d. 1198), whose later-dated left neighbour keeps the
-    //   row descending (no +1) and never coexists with it (no support) — King
+    // - slot 4: John de Courcy (3, d. 1219), whose left neighbour (Asenath
+    //   Nicholson) never coexists with it and lends no support — King
     //   John (3) **ties** it (3 v 3).
-    // - slot 2: Ruaidrí again, now supported by Strongbow beside it: the
-    //   ascending row adds the +1 chronological bonus and the strength-3 helper
-    //   adds `ceil(3 / 2) = +2` support, so King John's 3 loses to 6.
+    // - slot 2: John de Courcy again, now supported by Strongbow beside it: the
+    //   strength-3 helper adds `ceil(3 / 2) = +2` support, so King John's 3 loses
+    //   to 5 (the retired +1 chronological bonus is gone, RISE-0MVTU0HG7002DZWM).
     // - slots 0 and 3: Asenath Nicholson (1792–1855), whom King John could never
     //   have met — not contestable at all, so neither is a rung (and they are
     //   what keeps the board free of an uncontested slot).
@@ -1301,11 +1303,10 @@ describe('The Rising — the coexistence gate shapes the fallback order (AC2)', 
       board: boardWith([
         [0, { player: 'asenath-nicholson' }],
         [1, { player: 'richard-de-clare-strongbow' }],
-        [2, { player: 'ruaidri-ua-conchobair' }],
+        [2, { player: 'john-de-courcy' }],
         [3, { player: 'asenath-nicholson' }],
-        // John de Courcy (3, d. 1219) ties King John (3) here; Ruaidrí held this
-        // slot until the balance pass (RISE-0MVPZ33MJ002CRJC) cut him to
-        // strength 1, which turned the tie into a win for the adversary.
+        // John de Courcy (3, d. 1219) ties King John (3) here; supported by
+        // Strongbow at slot 1 the same champion loses to the adversary at slot 2.
         [4, { player: 'john-de-courcy' }],
       ]),
       hand: ['king-john', 'strongbow'],
@@ -1463,7 +1464,6 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
 
     const { evaluation, faceOff } = expectPolicyParity(state, 1, 'strongbow');
     expect(faceOff?.playerSupport.bonus).toBe(1);
-    expect(faceOff?.playerBonus).toBe(0);
     expect(evaluation).toMatchObject({
       playerTotal: 2,
       adversaryTotal: 2,
@@ -1531,7 +1531,6 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
 
     const { evaluation, faceOff } = expectPolicyParity(state, 0, 'henry-ii');
     expect(faceOff?.adversarySupport.bonus).toBe(1);
-    expect(faceOff?.adversaryBonus).toBe(0);
     expect(evaluation).toMatchObject({
       playerTotal: 1,
       adversaryTotal: 2,
@@ -1553,14 +1552,15 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     });
   });
 
-  it('stacks support with the chronological bonus on the same slot', () => {
+  it('stacks support across two helpers on the same slot', () => {
     // James Ussher (strength 1) at slot 2 with Charles Blount, Lord Mountjoy
-    // (3) on its left and Ormond (2) on its right: the row is chronological
-    // (1606 ≤ 1656 ≤ 1688, +1) and meets both helpers, so support is
-    // `min(2, ceil(5 / 2)) = +2` under the per-slot cap. The resolver total is
-    // 1 + 1 + 2 = 4 against Grace O'Malley's 3. Ignoring support would leave a
-    // losing 2, so the policy only gets this slot right because it uses the
-    // shared arithmetic.
+    // (3) on its left and Ormond (2) on its right: both helpers meet the
+    // champion, so support is `min(2, ceil(5 / 2)) = +2` under the per-slot
+    // cap, for a total of 3. Ussher is strength 1, so ignoring support would
+    // leave a losing 1 — the policy only gets this slot right because it uses
+    // the shared arithmetic. (The retired +1 chronological bonus is gone,
+    // RISE-0MVTU0HG7002DZWM.) The player's Grace O'Malley (3) has no same-side
+    // neighbours, so the contest is a neutral tie.
     const state = policyState({
       board: boardWith([
         [1, { adversary: 'charles-blount-mountjoy' }],
@@ -1571,16 +1571,16 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     });
 
     const { evaluation, faceOff } = expectPolicyParity(state, 2, 'james-ussher');
-    expect(faceOff?.adversaryBonus).toBe(1);
     expect(faceOff?.adversarySupport).toMatchObject({
       totalStrength: 5,
       bonus: SUPPORT_BONUS_PER_SLOT_CAP,
     });
     expect(evaluation).toMatchObject({
       playerTotal: 3,
-      adversaryTotal: 4,
-      winning: true,
+      adversaryTotal: 3,
+      winning: false,
       losing: false,
+      tie: true,
     });
   });
 
@@ -1600,7 +1600,6 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
 
   it('matches the resolver across a seeded sweep of boards, slots and cards', () => {
     let supportCases = 0;
-    let chronologyCases = 0;
     for (let seed = 0; seed < 60; seed += 1) {
       const random = seededRandom(seed);
       const playerCards = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
@@ -1634,16 +1633,12 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
             if (faceOff.playerSupport.bonus > 0 || faceOff.adversarySupport.bonus > 0) {
               supportCases += 1;
             }
-            if (faceOff.playerBonus > 0 || faceOff.adversaryBonus > 0) {
-              chronologyCases += 1;
-            }
           }
         }
       }
     }
     // The sweep has to actually exercise the arithmetic it is checking.
     expect(supportCases).toBeGreaterThan(0);
-    expect(chronologyCases).toBeGreaterThan(0);
   });
 
   it('agrees when the champion carries two strength-3 helpers (the pre-tune +3 maximum)', () => {
@@ -1671,7 +1666,7 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
     expect(faceOff?.adversarySupport).toEqual(support);
     expect(evaluation.adversaryTotal).toBe(
-      faceOff!.adversaryBaseStrength + faceOff!.adversaryBonus + support.bonus,
+      faceOff!.adversaryBaseStrength + support.bonus,
     );
   });
 
@@ -1698,7 +1693,7 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
     expect(faceOff?.adversarySupport).toEqual(support);
     expect(evaluation.adversaryTotal).toBe(
-      faceOff!.adversaryBaseStrength + faceOff!.adversaryBonus + support.bonus,
+      faceOff!.adversaryBaseStrength + support.bonus,
     );
   });
 
@@ -1736,9 +1731,7 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
     // The resolver's capped arithmetic, side by side with the policy's totals.
     expect(faceOff?.adversarySupport).toEqual(support);
-    expect(faceOff?.adversaryBonus).toBe(0);
     expect(faceOff?.playerSupport.bonus).toBe(2); // unchanged by the cap
-    expect(faceOff?.playerBonus).toBe(0);
     expect(evaluation).toMatchObject({
       playerTotal: 3,
       adversaryTotal: 3,
@@ -1759,20 +1752,21 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
 // ── AC4: play parity with the resolver on a stacked board ──
 //
 // The policy's totals for a **play** (several cards laid into one slot) must be
-// the resolver's own arithmetic — summed base strength, one chronological bonus
-// per stack, one support read-out per stack — so a stacked slot can never
-// mis-score the AI's judgement against the face-off that actually resolves.
+// the resolver's own arithmetic — summed base strength, one support read-out
+// per stack — so a stacked slot can never mis-score the AI's judgement against
+// the face-off that actually resolves.
 
 describe('The Rising — a stack play is scored with the resolver’s arithmetic (parent AC4)', () => {
-  it('matches the resolver’s totals for a multi-card stack with support and chronology', () => {
+  it('matches the resolver’s totals for a multi-card stack with support', () => {
     // Aoife holds slot 2. The adversary has Strongbow (2, d. 1176) at slot 1
     // and William Marshal (2, d. 1219) at slot 3, so the AI's play into slot 2
     // earns:
     //   - summed base: Henry II (1 since the balance pass,
     //     RISE-0MVPZ33MJ002CRJC) + Raymond FitzGerald (3) = 4;
-    //   - chronology: 1176 ≤ 1189 ≤ 1219, so +1;
-    //   - support: both neighbours overlap the stack (1480-style ceil(4/2) = 2).
-    // The play is a two-card batch into the contested slot.
+    //   - support: both neighbours overlap the stack (ceil((2+2)/2) = 2).
+    // The retired +1 chronological bonus contributes nothing
+    // (RISE-0MVTU0HG7002DZWM). The play is a two-card batch into the
+    // contested slot.
     const state = policyState({
       board: boardWith([
         [1, { adversary: 'strongbow' }],
@@ -1786,7 +1780,7 @@ describe('The Rising — a stack play is scored with the resolver’s arithmetic
     expect(evaluation).not.toBeNull();
     expect(evaluation).toMatchObject({
       playerTotal: 1,
-      adversaryTotal: 7,
+      adversaryTotal: 6,
       winning: true,
       losing: false,
       stackDepth: 2,
@@ -1810,7 +1804,6 @@ describe('The Rising — a stack play is scored with the resolver’s arithmetic
     expect(evaluation!.playerTotal).toBe(faceOff!.playerTotal);
     expect(evaluation!.adversaryTotal).toBe(faceOff!.adversaryTotal);
     expect(faceOff!.adversaryBaseStrength).toBe(4);
-    expect(faceOff!.adversaryBonus).toBe(1);
     expect(faceOff!.adversarySupport.bonus).toBe(2);
   });
 });

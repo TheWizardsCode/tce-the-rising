@@ -52,8 +52,9 @@ and every fullness trigger — five occupied slots, not five cards per side.
 
 ## Worked arithmetic examples
 
-A stack fights as one body: `total = Σ member base strengths + chronological
-bonus (one +1 per stack) + support bonus (one read per neighbouring stack)`.
+A stack fights as one body: `total = Σ member base strengths + support bonus
+(one read per neighbouring stack)`. The retired +1 chronological bonus is gone
+(RISE-0MVTU0HG7002DZWM), so support is the only modifier.
 The higher total wins, the winner's side scores the **losing stack's summed base
 strength**, and the **whole losing stack leaves the board**. An **exact tie** is
 a **mutual destruction**: **both stacks leave the board** and **neither side
@@ -63,10 +64,10 @@ of the match is a different rule and is still a player win (decision D2). These 
 
 | Example | Player total | Adversary total | Outcome |
 |---------|--------------|-----------------|---------|
-| `[2,3]` vs `3` | `2 + 3 = 5` (no bonus, end slot) | `3` | Player wins **3 VP**; the adversary card is removed. |
-| `[2,2]` + bonus vs `[3]` + bonus | `2 + 2 + 1 = 5` | `3 + 1 = 4` | Player wins **3 VP** (the loser's summed base strength), one `+1` per stack. |
+| `[2,3]` vs `3` | `2 + 3 = 5` (end slot: no support, no bonus) | `3` | Player wins **3 VP**; the adversary card is removed. |
+| `[2,2]` vs `[3]` | `2 + 2 = 4` | `3` | Player wins **3 VP** (the loser's summed base strength). The flanking helpers' adult windows do not overlap the champion, so neither side gains support. |
 | `[2,2]` unopposed | `4` | — | No battle and **no VP**: the stack stays in play whole. (The old fill-triggered auto-win was retired with the death-date clock, RISE-0MVRZKAKN002SFWM.) |
-| `[1,1,1]` vs `[3]` + bonus | `1 + 1 + 1 = 3` | `3 + 1 = 4` | Adversary wins **3 VP**; **all three** player cards leave together. |
+| `[1,1,1]` vs `[4]` | `1 + 1 + 1 = 3` | `4` | Adversary wins **3 VP**; **all three** player cards leave together. |
 
 A one-member stack reads exactly as a card did before stacking existed: summed
 arithmetic with a one-card stack equals the historical per-card arithmetic, so
@@ -108,10 +109,11 @@ once rather than each member's own year.
   disagrees with the rules. A deterministic tie-break (outcome, then slot index,
   then smallest member set) and **no-op suppression** stop it dumping its hand
   into a slot for no gain.
-- **Bonus interplay.** The `+1` chronological bonus is earned **once per
-  stack**, and support is read **once per adjacent stack** with that stack's
-  summed base strength, so a deep stack cannot multiply bonuses. Support
-  remains `ceil(sum / 2)` and caps at `+3 per side per slot`; it never scores
+- **Bonus interplay.** The `+1` chronological bonus is retired
+  (RISE-0MVTU0HG7002DZWM): support is the only face-off modifier and is read
+  **once per adjacent stack** with that stack's summed base strength, so a
+  deep stack cannot multiply support. Support
+  remains `ceil(sum / 2)` and caps at `+2 per side per slot`; it never scores
   VP and never removes a helper.
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
