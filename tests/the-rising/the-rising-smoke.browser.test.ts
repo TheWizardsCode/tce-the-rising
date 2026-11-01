@@ -11,7 +11,7 @@
  *     "Your Hand") are gone;
  *   - the shared board and both hands render through the renderer, and
  *     adversary cards placed on the board resolve through `findBoardCard`;
- *   - the HUD (both victory-point totals, Rising Clock) is created, visible
+ *   - the HUD (both victory-point totals) is created, visible
  *     and repaints from the live state; the retired Memory/Insight bands are
  *     gone.
  *
@@ -221,16 +221,14 @@ describe('TheRisingScene smoke', () => {
     expect(renderer.handLabel).toBeUndefined();
   });
 
-  it('shows a visible HUD with both victory-point totals and the Rising Clock — no Memory/Insight bands', async () => {
+  it('shows a visible HUD with both victory-point totals — no Memory/Insight bands', async () => {
     const scene = await bootScene();
 
     expect(scene.boardRenderer.playerVpText.visible).toBe(true);
     expect(scene.boardRenderer.adversaryVpText.visible).toBe(true);
-    expect(scene.boardRenderer.clockText.visible).toBe(true);
 
     expect(scene.boardRenderer.playerVpText.text).toContain('Player VP');
     expect(scene.boardRenderer.adversaryVpText.text).toContain('Adversary VP');
-    expect(scene.boardRenderer.clockText.text).toContain('Rising Clock');
 
     const retired = scene.boardRenderer as unknown as {
       memoryText?: unknown;
@@ -244,13 +242,13 @@ describe('TheRisingScene smoke', () => {
     const scene = await bootScene();
 
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
+      player: [],
       adversary:
         index === 0
-          ? { adversaryId: 'strongbow', eraId: 'norman-lordship' }
+          ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }]
           : index === 2
-            ? { adversaryId: 'henry-ii', eraId: 'norman-lordship' }
-            : null,
+            ? [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }]
+            : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-adversary' }),
@@ -272,8 +270,10 @@ describe('TheRisingScene smoke', () => {
 
   /**
    * RISE-0MVCFSM9B0019M8L AC1 — the adversary's hand is hidden information:
-   * by default every slot renders the shared `card_back` texture and no face
-   * text (name / strength / dates / summary) is painted.
+   * by default every slot renders a card back and no face text (name /
+   * strength / dates / summary) is painted. RISE-0MVLFH6R6005P4AP AC1 — that
+   * back is the adversary deck's own orange back, not the shared `card_back`,
+   * so a card looks the same in the hand as on the deck it came from.
    */
   it('renders the adversary hand face-down by default — card backs, no face text', async () => {
     const scene = await bootScene();
@@ -293,7 +293,8 @@ describe('TheRisingScene smoke', () => {
         | Phaser.GameObjects.Image
         | null;
       expect(back).toBeTruthy();
-      expect(back!.texture.key).toBe('card_back');
+      expect(back!.texture.key).toBe(RISING_ADVERSARY_BACK_KEY);
+      expect(back!.texture.key).not.toBe('card_back');
       expect(back!.texture.key).not.toBe('__MISSING');
       // No adversary face text may leak onto the back.
       const texts = sprite.list.filter(
@@ -302,6 +303,35 @@ describe('TheRisingScene smoke', () => {
       );
       expect(texts).toEqual([]);
     });
+  });
+
+  /**
+   * RISE-0MVLFH6R6005P4AP AC2 — the player's face-down deal overlay paints the
+   * green player deck back (not the shared blue `card_back`), and
+   * {@link TheRisingRenderer.showSpiritFace} still removes it at the flip
+   * midpoint.
+   */
+  it('paints the player deal overlay with the green player back and clears it on the flip', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+    const container = (renderer.handView.getSprites() as Phaser.GameObjects.Container[])[0];
+    expect(container).toBeTruthy();
+
+    renderer.showSpiritCardBack(container, spiritId);
+    // Idempotent: a second call must not stack a second overlay.
+    renderer.showSpiritCardBack(container, spiritId);
+    const overlays = container.list.filter(
+      (child) => child.name === `card-back-overlay-${spiritId}`,
+    ) as Phaser.GameObjects.Image[];
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0].texture.key).toBe(RISING_PLAYER_BACK_KEY);
+    expect(overlays[0].texture.key).not.toBe('card_back');
+    expect(overlays[0].texture.key).not.toBe('__MISSING');
+
+    // The flip-midpoint swap removes the overlay, leaving the face behind.
+    renderer.showSpiritFace(container, spiritId);
+    expect(container.getByName(`card-back-overlay-${spiritId}`)).toBeNull();
   });
 
   /**
@@ -314,8 +344,9 @@ describe('TheRisingScene smoke', () => {
     const renderer = scene.boardRenderer;
 
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
-      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+      player: [],
+      adversary:
+        index === 0 ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-reveal-hand' }),
@@ -455,8 +486,9 @@ describe('TheRisingScene smoke', () => {
     const scene = await bootScene();
 
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
-      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+      player: [],
+      adversary:
+        index === 0 ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-badge-adversary' }),
@@ -519,8 +551,8 @@ describe('TheRisingScene smoke', () => {
       ...createInitialState({ seed: 'smoke-circa-dates' }),
       hand: [spiritId],
       board: Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-        player: null,
-        adversary: index === 0 ? { adversaryId, eraId: adversary!.eraId } : null,
+        player: [],
+        adversary: index === 0 ? [{ adversaryId, eraId: adversary!.eraId }] : [],
       })),
     };
     scene.risingState = state;
@@ -595,8 +627,9 @@ describe('TheRisingScene smoke', () => {
 
     // An adversary face on the board.
     const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => ({
-      player: null,
-      adversary: index === 0 ? { adversaryId: 'strongbow', eraId: 'norman-lordship' } : null,
+      player: [],
+      adversary:
+        index === 0 ? [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] : [],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-legibility' }),
@@ -626,8 +659,8 @@ describe('TheRisingScene smoke', () => {
     const spirits = ROSTER.spirits.slice(0, BOARD_SLOT_COUNT + HAND_CAP);
     const adversaries = ADVERSARIES.slice(0, BOARD_SLOT_COUNT + HAND_CAP);
     const board = spirits.slice(0, BOARD_SLOT_COUNT).map((spirit, index) => ({
-      player: { spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from },
-      adversary: { adversaryId: adversaries[index].id, eraId: adversaries[index].eraId },
+      player: [{ spiritId: spirit.id, eraId: spirit.eraId, year: spirit.dateRange.from }],
+      adversary: [{ adversaryId: adversaries[index].id, eraId: adversaries[index].eraId }],
     }));
     const state: RisingState = {
       ...createInitialState({ seed: 'smoke-row-fit' }),

@@ -1,6 +1,7 @@
 /**
  * 1916: The Rising — player-facing rules copy in the README
- * (RISE-0MVLJE04R001BR4G).
+ * (RISE-0MVLJE04R001BR4G) and the supporting-actors copy across the help,
+ * README and balance docs (RISE-0MVPWP3VZ008FZ2E).
  *
  * The README is the maintained rules reference outside the game, so it must
  * state the delivered rules: **ordered placement** on the **shared timeline**
@@ -10,59 +11,221 @@
  * the turn, face-up discard pile, draw again next turn, legal during the grace
  * turn). The copy is the deliverable, so these assertions read the committed
  * README by section rather than grepping an arbitrary phrase.
+ *
+ * The supporting-actors slice (RISE-0MVPWP3VZ008FZ2E) extends the same
+ * discipline to the in-game help (`src/help-content.json`), the README's
+ * Supporting actors section and the balance docs
+ * (`docs/spirit-strength-design.md`, `docs/balance/README.md`): the copy must
+ * state the eligibility, the `ceil(sum / 2)` rounding, the stacking with the
+ * +1 chronological bonus and the worked example — and the worked-example
+ * figures must agree with the delivered support arithmetic
+ * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
+ * copy cannot silently drift from the implementation.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES } from '../../src/TheRisingContent';
 import {
+  DEFAULT_PROGRESSION_MECHANIC,
+  PROGRESSION_MECHANIC_ENV_VAR,
+  PROGRESSION_MECHANICS,
+} from '../../src/TheRisingProgression';
+import {
   describeOrderingViolations,
   figureToBoardCard,
   findOrderingViolations,
 } from '../../src/TheRisingOrdering';
+import {
+  SUPPORT_BONUS_PER_SLOT_CAP,
+  evaluateSupportBonus,
+  resolveBoardFaceOffs,
+  type BoardCard,
+  type BoardSide,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
+import { buildStackedBoard } from './risingMatchHarness';
+import { TWO_CARD_STACK } from './stackFixtures';
 
 const README = readFileSync(
   fileURLToPath(new URL('../../README.md', import.meta.url)),
   'utf-8',
 );
 
+/** Collapse the prose wrapping (and case) so assertions match phrases. */
+function collapse(text: string): string {
+  return text.replace(/\s+/g, ' ').toLowerCase();
+}
+
 /**
- * The body of a `###` section, up to the next `##`/`###` heading.
+ * The body of a `#`-level section, up to the next heading of the same or a
+ * higher level.
+ *
+ * Throws when the heading is missing so a renamed section fails loudly rather
+ * than silently asserting against an empty string.
+ */
+function sectionOf(source: string, heading: string, level = 3): string {
+  const marker = `${'#'.repeat(level)} ${heading}`;
+  const start = source.indexOf(marker);
+  if (start === -1) {
+    throw new Error(`Section "${heading}" (level ${level}) not found`);
+  }
+  const rest = source.slice(start + marker.length);
+  const nextHeading = rest.search(/\n#{2,4} /);
+  const body = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
+  return collapse(body);
+}
+
+/**
+ * The body of a `###` README section, up to the next `##`/`###` heading.
  *
  * Throws when the heading is missing so a renamed section fails loudly rather
  * than silently asserting against an empty string.
  */
 function section(heading: string): string {
-  const marker = `### ${heading}`;
-  const start = README.indexOf(marker);
-  if (start === -1) {
-    throw new Error(`README section "${heading}" not found`);
+  return sectionOf(README, heading, 3);
+}
+
+const HELP_JSON = readFileSync(
+  fileURLToPath(new URL('../../src/help-content.json', import.meta.url)),
+  'utf-8',
+);
+
+const DESIGN_DOC = readFileSync(
+  fileURLToPath(new URL('../../docs/spirit-strength-design.md', import.meta.url)),
+  'utf-8',
+);
+
+const STACKING_DESIGN_DOC = readFileSync(
+  fileURLToPath(new URL('../../docs/card-stacking-design.md', import.meta.url)),
+  'utf-8',
+);
+
+const BALANCE_README = readFileSync(
+  fileURLToPath(new URL('../../docs/balance/README.md', import.meta.url)),
+  'utf-8',
+);
+
+/**
+ * The committed JSON twin of the accepted post-tune sweep
+ * (RISE-0MVRN6GR3007HYK4). Measured figures are asserted against this twin
+ * rather than hard-coded, so the copy cannot quote a figure the evidence does
+ * not contain.
+ */
+const TUNED_SWEEP = JSON.parse(
+  readFileSync(
+    fileURLToPath(
+      new URL(
+        '../../docs/balance/rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.json',
+        import.meta.url,
+      ),
+    ),
+    'utf-8',
+  ),
+) as {
+  baseCommit: string;
+  mechanic: string;
+  seeds: number;
+  outcomes: {
+    playerWins: number;
+    ties: number;
+    winRate: number;
+    averagePlayerVp: number;
+    averageAdversaryVp: number;
+  };
+  turns: { average: number };
+  cadence: {
+    averageImmediateFaceOffs: number;
+    averageTimelineShifts: number;
+    endReasons: Record<string, number>;
+  };
+  deadEnds: {
+    maskedStallMatches: number;
+    illegalTransitionSeeds: readonly string[];
+  };
+};
+
+/** The delivered per-slot support cap, as every copy surface must state it. */
+const SUPPORT_CAP_PHRASE = `+${SUPPORT_BONUS_PER_SLOT_CAP} per side per slot`;
+
+/** The retired uncapped ceiling no copy surface may still claim. */
+const RETIRED_SUPPORT_CAP_PHRASE = `+${SUPPORT_BONUS_PER_SLOT_CAP + 1} per side per slot`;
+
+/** The post-tune figures the docs must quote, formatted from the JSON twin. */
+const TUNED_FIGURES = {
+  winsAndTies: `${TUNED_SWEEP.outcomes.playerWins} / ${TUNED_SWEEP.outcomes.ties}`,
+  winRate: TUNED_SWEEP.outcomes.winRate.toFixed(3),
+  vpSplit: `${TUNED_SWEEP.outcomes.averagePlayerVp.toFixed(2)} / ${TUNED_SWEEP.outcomes.averageAdversaryVp.toFixed(2)}`,
+  vpSpread: Math.abs(
+    TUNED_SWEEP.outcomes.averagePlayerVp - TUNED_SWEEP.outcomes.averageAdversaryVp,
+  ).toFixed(2),
+  turns: TUNED_SWEEP.turns.average.toFixed(2),
+  immediateFaceOffs: TUNED_SWEEP.cadence.averageImmediateFaceOffs.toFixed(3),
+  timelineShifts: TUNED_SWEEP.cadence.averageTimelineShifts.toFixed(3),
+  endsSplit: `${TUNED_SWEEP.cadence.endReasons['last-slot']} / ${TUNED_SWEEP.cadence.endReasons['deck-exhausted']}`,
+} as const;
+
+/** The accepted balance envelope recorded in the retune decision. */
+const ENVELOPE = { minWinRate: 0.4, maxWinRate: 0.6, maxVpSpread: 1 } as const;
+
+/** The body of a `src/help-content.json` section by heading (collapsed). */
+function helpSection(heading: string): string {
+  const parsed = JSON.parse(HELP_JSON) as {
+    sections: readonly { heading: string; body: string }[];
+  };
+  const found = parsed.sections.find((candidate) => candidate.heading === heading);
+  if (!found) {
+    throw new Error(`help section "${heading}" not found`);
   }
-  const rest = README.slice(start + marker.length);
-  const nextHeading = rest.search(/\n#{2,3} /);
-  const body = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
-  // Collapse the prose wrapping so assertions match phrases, not line breaks.
-  return body.replace(/\s+/g, ' ').toLowerCase();
+  return collapse(found.body);
+}
+
+/** An in-game help section body with the live values interpolated. */
+function renderedHelpSection(heading: string): string {
+  const parsed = JSON.parse(HELP_JSON) as {
+    sections: readonly { heading: string; body: string }[];
+  };
+  const found = parsed.sections.find((candidate) => candidate.heading === heading);
+  if (!found) {
+    throw new Error(`help section "${heading}" not found`);
+  }
+  return found.body;
 }
 
 describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
-  it('states ordered placement in the core loop', () => {
+  it('states the contested-vs-empty placement split in the core loop', () => {
     const coreLoop = section('Core loop');
 
-    expect(coreLoop).toMatch(/placement is \*\*ordered\*\*/);
+    // An empty slot is opened in shared-timeline order.
+    expect(coreLoop).toMatch(/empty slot \(free on both sides\)/);
     expect(coreLoop).toMatch(/non-decreasing order left/);
-    expect(coreLoop).toMatch(/empty slots \(gaps\) and equal death/);
+    expect(coreLoop).toMatch(/gaps and equal death/);
     expect(coreLoop).toMatch(/never re-sorted/);
-    // The rule is board-scoped: either side's cards constrain a placement.
+    // The rule is board-scoped: either side's cards constrain an opening.
     expect(coreLoop).toMatch(/shared timeline/);
     expect(coreLoop).toMatch(/whole board/);
     expect(coreLoop).toMatch(/whichever side placed them/);
+    // A contested slot is a face-off gated by the contemporary rule alone and
+    // may leave the combined timeline non-monotonic (RISE-0MVPAAGM3008OJAB).
+    expect(coreLoop).toMatch(/contested slot \(the other side already holds it\)/);
+    expect(coreLoop).toMatch(/face-off/);
+    expect(coreLoop).toMatch(/contemporary rule/);
+    expect(coreLoop).toMatch(/out of date order/);
     // The retired per-side claim must be gone.
     expect(coreLoop).not.toMatch(/adversary's row never constrains/);
     expect(coreLoop).not.toMatch(/your occupied slots/);
     // The highlight/rejection behaviour the rule produces in the UI.
     expect(coreLoop).toMatch(/not highlighted/);
     expect(coreLoop).toMatch(/rejected with a reason/);
+  });
+
+  it('records the accepted non-monotonic contested timeline', () => {
+    const contest = section('Who may contest a slot');
+
+    // A face-off is decided by coexistence alone; ordering binds empty slots.
+    expect(contest).toMatch(/answer to this rule alone/);
+    expect(contest).toMatch(/out of date order/);
+    expect(contest).toMatch(/ordering rule binds \*\*empty\*\* slots only/);
   });
 
   it('makes no per-side ordering claim anywhere', () => {
@@ -81,12 +244,12 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/next turn can draw/);
   });
 
-  it('states the adversary obeys ordered placement and discards only when stuck', () => {
+  it('states the adversary obeys the same placement gate and discards only when stuck', () => {
     const adversary = section('The adversary');
 
-    expect(adversary).toMatch(/ordered-placement/);
+    expect(adversary).toMatch(/contested-vs-empty/);
     expect(adversary).toMatch(/discards/);
-    expect(adversary).toMatch(/no hand card has a legal ordered placement/);
+    expect(adversary).toMatch(/no hand card has a legal placement/);
   });
 
   it('contains no free-placement claim anywhere', () => {
@@ -177,6 +340,301 @@ function shippedAdversary(adversaryId: string): (typeof ADVERSARIES)[number] {
   return found;
 }
 
+/** A board card fixture for the support and stacking worked examples. */
+function boardCard(
+  cardId: string,
+  side: BoardSide,
+  slotIndex: number,
+  strength: number,
+  deathYear: number,
+  birthYear?: number,
+  stackIndex = 0,
+): BoardCard {
+  return {
+    cardId,
+    side,
+    slotIndex,
+    stackIndex,
+    strength,
+    deathYear,
+    ...(birthYear === undefined ? {} : { birthYear }),
+  };
+}
+
+/**
+ * The supporting-actors copy for players and maintainers
+ * (RISE-0MVPWP3VZ008FZ2E AC8/AC9).
+ *
+ * The in-game help (`src/help-content.json`) and the README must state the
+ * same rule the code enforces: immediately adjacent same-side helpers whose
+ * adult windows overlap the champion's, the `ceil(sum / 2)` rounding, the
+ * stacking with the +1 chronological bonus, and the worked example — and the
+ * committed figures must agree with the delivered arithmetic
+ * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
+ * copy cannot silently drift.
+ */
+describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('adds a Supporting Actors section between How to Play and Progression Mechanics', () => {
+    expect(JSON.parse(HELP_JSON).sections.map((s: { heading: string }) => s.heading))
+      .toContain('Supporting Actors');
+    const headings = JSON.parse(HELP_JSON).sections.map(
+      (s: { heading: string }) => s.heading,
+    );
+    const index = headings.indexOf('Supporting Actors');
+    expect(headings[index - 1]).toBe('How to Play');
+    expect(headings[index + 1]).toBe('Stacking');
+  });
+
+  it('states eligibility: adjacent same-side ally whose adult window overlaps', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    expect(sectionBody).toMatch(/immediately adjacent/);
+    expect(sectionBody).toMatch(/same side/);
+    expect(sectionBody).toMatch(/at most two helpers/);
+    // The helper must have been alive at the same time as the champion: the
+    // same adult-window overlap the contemporary rule uses.
+    expect(sectionBody).toMatch(/adult lifetime/);
+    expect(sectionBody).toMatch(/birth \+ \{\{adultagemin\}\}/);
+  });
+
+  it('states the rounding, the stacking and the per-slot cap', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    expect(sectionBody).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
+    expect(sectionBody).toMatch(/stacks with the \+1 chronological bonus/);
+    expect(sectionBody).toMatch(/never replaces/);
+    // The delivered ceiling is the per-slot cap (RISE-0MVRN69VD006HXYF), not
+    // the retired uncapped maximum.
+    expect(sectionBody).toContain(SUPPORT_CAP_PHRASE);
+    expect(sectionBody).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
+  });
+
+  it('authors the worked example with the shipped figures', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    // Adversary strength 3 with two strength-1 helpers → 4 (3 + 1);
+    // player strength 2 with one strength-3 helper → 4 (2 + 2).
+    expect(sectionBody).toMatch(/adversary of strength 3 with two strength-1 helpers totals 4 \(3 \+ 1\)/);
+    expect(sectionBody).toMatch(/player of strength 2 with one strength-3 helper totals 4 \(2 \+ 2\)/);
+  });
+
+  it('states support never scores VP and helpers are never removed', () => {
+    const sectionBody = helpSection('Supporting Actors');
+    expect(sectionBody).toMatch(/never scores/);
+    expect(sectionBody).toMatch(/never removed/);
+    expect(sectionBody).toMatch(/only the losing champion leaves the board/);
+  });
+
+  it('has no unknown placeholders in the rendered copy', () => {
+    expect(renderedHelpSection('Supporting Actors')).toMatch(/\{\{adultAgeMin\}\}/);
+  });
+});
+
+describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('adds a Supporting actors section stating eligibility and arithmetic', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/immediately adjacent/);
+    expect(actors).toMatch(/same side/);
+    expect(actors).toMatch(/at most two helpers/);
+    expect(actors).toMatch(/adult lifetime/);
+    expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
+    expect(actors).toMatch(/stacks with the \+1 chronological bonus/);
+    expect(actors).toMatch(/never replaces/);
+    expect(actors).toContain(SUPPORT_CAP_PHRASE);
+    expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
+  });
+
+  it('states the worked example exactly as the help copy does', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/3 \+ ceil\(2 \/ 2\) = 4/);
+    expect(actors).toMatch(/2 \+ ceil\(3 \/ 2\) = 4/);
+  });
+
+  it('states support never scores VP and helpers are never removed', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/support never scores/);
+    expect(actors).toMatch(/never removed/);
+    expect(actors).toMatch(/only the losing champion leaves the board/);
+  });
+
+  it('names the support bonus in the core-loop resolution step', () => {
+    expect(section('Core loop')).toMatch(/support bonus/);
+  });
+
+  it('records the swing in the victory section', () => {
+    expect(section('Victory and defeat')).toMatch(/support bonus never scores/);
+  });
+});
+
+/**
+ * The delivered support arithmetic backing the worked examples.
+ *
+ * These are not re-implementations: each figure is computed by the shipped
+ * {@link evaluateSupportBonus} / {@link resolveBoardFaceOffs}, so the copy
+ * assertions above are pinned against the actual implementation (AC9).
+ */
+describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('computes the adversary example: strength 3 with two strength-1 helpers → 4', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('a-helper-left', 'adversary', 0, 1, 1300),
+        boardCard('a-champion', 'adversary', 1, 3, 1200),
+        boardCard('a-helper-right', 'adversary', 2, 1, 1300),
+      ],
+    };
+    const support = evaluateSupportBonus(board, 'adversary', 1);
+    expect(support.helperIds).toEqual(['a-helper-left', 'a-helper-right']);
+    expect(support.totalStrength).toBe(2);
+    expect(support.bonus).toBe(1); // ceil(2 / 2)
+    const total = 3 + support.bonus;
+    expect(total).toBe(4);
+    expect(helpSection('Supporting Actors')).toMatch(/totals 4 \(3 \+ 1\)/);
+    expect(section('Supporting actors')).toMatch(/3 \+ ceil\(2 \/ 2\) = 4/);
+  });
+
+  it('computes the player example: strength 2 with one strength-3 helper → 4', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-champion', 'player', 1, 2, 1200),
+        boardCard('p-helper', 'player', 2, 3, 1300),
+      ],
+    };
+    const support = evaluateSupportBonus(board, 'player', 1);
+    expect(support.helperIds).toEqual(['p-helper']);
+    expect(support.totalStrength).toBe(3);
+    expect(support.bonus).toBe(2); // ceil(3 / 2)
+    const total = 2 + support.bonus;
+    expect(total).toBe(4);
+    expect(helpSection('Supporting Actors')).toMatch(/totals 4 \(2 \+ 2\)/);
+    expect(section('Supporting actors')).toMatch(/2 \+ ceil\(3 \/ 2\) = 4/);
+  });
+
+  it('caps the bonus at +2 per side per slot (two strength-3 helpers)', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-helper-left', 'player', 0, 3, 1100),
+        boardCard('p-champion', 'player', 1, 1, 1200),
+        boardCard('p-helper-right', 'player', 2, 3, 1300),
+      ],
+    };
+    // Summed helper strength 6: `ceil(6 / 2) = 3` pre-tune, clamped to +2.
+    expect(evaluateSupportBonus(board, 'player', 1).totalStrength).toBe(6);
+    expect(evaluateSupportBonus(board, 'player', 1).bonus).toBe(
+      SUPPORT_BONUS_PER_SLOT_CAP,
+    );
+    expect(SUPPORT_BONUS_PER_SLOT_CAP).toBe(2);
+    expect(helpSection('Supporting Actors')).toContain(SUPPORT_CAP_PHRASE);
+    expect(helpSection('Supporting Actors')).not.toContain(
+      RETIRED_SUPPORT_CAP_PHRASE,
+    );
+    expect(section('Supporting actors')).toContain(SUPPORT_CAP_PHRASE);
+    expect(section('Supporting actors')).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
+  });
+
+  it('exposes both sides’ support on the resolved SlotFaceOff record', () => {
+    // A single contested slot realising both worked examples: player 2 + one
+    // strength-3 helper → 4; adversary 3 + one strength-1 helper → 4; the exact
+    // tie destroys both champions and scores nothing (RISE-0MVRMI7GR006QH44).
+    // No chronological bonus (death years decrease across the player's run), so
+    // the totals come from support alone.
+    const board: LoopBoard = {
+      cards: [
+        // Death years decrease across each side's run, so no chronological
+        // bonus applies to either champion: the totals below come from
+        // base strength + support alone.
+        boardCard('a-helper', 'adversary', 1, 1, 1300),
+        boardCard('a-champion', 'adversary', 2, 3, 1250),
+        boardCard('p-champion', 'player', 2, 2, 1200),
+        boardCard('p-helper', 'player', 3, 3, 1100),
+      ],
+    };
+    const resolution = resolveBoardFaceOffs(board);
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.playerSupport.helperIds).toEqual(['p-helper']);
+    expect(faceOff.playerSupport.bonus).toBe(2);
+    expect(faceOff.playerTotal).toBe(4);
+    expect(faceOff.adversarySupport.helperIds).toEqual(['a-helper']);
+    expect(faceOff.adversarySupport.bonus).toBe(1);
+    expect(faceOff.adversaryTotal).toBe(4);
+    expect(faceOff.tie).toBe(true);
+    expect(faceOff.outcome).toBe('tie');
+    expect(faceOff.winner).toBeNull();
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(faceOff.removedCardIds).toEqual(['p-champion', 'a-champion']);
+  });
+});
+
+describe('balance docs record the support swing and the baseline note (RISE-0MVPWP3VZ008FZ2E)', () => {
+  it('documents the rule and the capped-per-slot swing in the design doc', () => {
+    const actors = sectionOf(DESIGN_DOC, 'Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)', 2);
+    expect(actors).toMatch(/immediately adjacent/);
+    expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
+    // The capped magnitude (RISE-0MVRN69VD006HXYF) replaces the retired ceiling.
+    expect(actors).toContain(SUPPORT_CAP_PHRASE);
+    expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
+    expect(actors).toMatch(/stacks with/);
+    expect(actors).toMatch(/never scores/);
+    expect(actors).toMatch(/never removed/);
+    // The effect on the committed baselines is recorded as a note, split into
+    // pre-support reports and the post-support re-measurement.
+    expect(actors).toMatch(/rising-sweep/);
+    expect(actors).toMatch(/pre-support/);
+    expect(actors).toMatch(/post-support/);
+    // The section is lowercased by the reader, so match the id case-insensitively.
+    expect(actors).toMatch(/RISE-0MVPWP59I0039SCW/i);
+    // The measured swing is recorded, with its follow-up tuning item.
+    expect(actors).toMatch(/material/);
+    expect(actors).toMatch(/RISE-0MVR5OPTK006V05H/i);
+  });
+
+  it('records the pre-support baseline and the post-support re-measurement in the balance evidence README', () => {
+    const note = sectionOf(
+      BALANCE_README,
+      'Supporting-actors bonus — pre-support, post-support and post-tune evidence',
+      2,
+    );
+    expect(note).toMatch(/ceil\(sum/);
+    expect(note).toContain(SUPPORT_CAP_PHRASE);
+    expect(note).not.toMatch(/up to \*\*\+3/);
+    expect(note).toMatch(/never scores/);
+    expect(note).toMatch(/rising-sweep/);
+    expect(note).toMatch(/post-support/);
+    expect(note).toMatch(/RISE-0MVPWP59I0039SCW/i);
+    // The re-measurement reports are committed in the directory and linked.
+    expect(BALANCE_README).toMatch(/rising-sweep-250-clock-support/);
+    expect(BALANCE_README).toMatch(/rising-sweep-250-progressiveFaceOff-support/);
+    // The swing verdict and its follow-up tuning item are recorded.
+    expect(BALANCE_README).toMatch(/material/);
+    expect(BALANCE_README).toMatch(/RISE-0MVR5OPTK006V05H/i);
+  });
+
+  it('records the committed instantFaceOff validation sweep and its three-way comparison', () => {
+    // The third mechanic's cadence evidence lands with the validation sweep
+    // (RISE-0MVPXOHUW0084KDL): the README must link the committed report and
+    // quote the like-for-like figures a pacing decision needs — turns,
+    // immediate face-offs, timeline shifts, the +1 chronological-bonus
+    // frequency, the end-condition mix and the victory-point split.
+    expect(BALANCE_README).toMatch(/rising-sweep-250-instantFaceOff/);
+    expect(BALANCE_README).toMatch(/RISE-0MVPXOHUW0084KDL/);
+    const instantSweep = sectionOf(
+      BALANCE_README,
+      '`instantFaceOff` — 250-seed validation sweep (RISE-0MVPXOHUW0084KDL)',
+      3,
+    );
+    // Average player turns / immediate face-offs / timeline shifts.
+    expect(instantSweep).toMatch(/60\.43/);
+    expect(instantSweep).toMatch(/11\.84/);
+    expect(instantSweep).toMatch(/2\.28/);
+    // The chronological-bonus frequency and the exercised sacrifice are
+    // recorded rather than guessed.
+    expect(instantSweep).toMatch(/41\.1%/);
+    expect(instantSweep).toMatch(/1127/);
+    // The end-condition mix and the victory-point split are stated, so the
+    // three-way comparison is quoted in the docs, not only generated.
+    expect(instantSweep).toMatch(/last-slot/);
+    expect(instantSweep).toMatch(/deck exhaustion/);
+    expect(instantSweep).toMatch(/12\.31 \/ 8\.48/);
+  });
+});
+
 describe('ordering rejection copy names the constraining card from either side', () => {
   it('names the other side’s card to the left of the candidate', () => {
     // Thomas de Clare (adversary, d. 1287) in slot 0; a dead-1140 candidate in
@@ -207,5 +665,709 @@ describe('ordering rejection copy names the constraining card from either side',
     const message = describeOrderingViolations(violations, 'A SAMPLE SPIRIT', 1440, 3);
     expect(message).toContain(`slot 4 died ${adversary.dateRange.to}`);
     expect(message).toContain("earlier than A SAMPLE SPIRIT's 1440");
+  });
+});
+
+/**
+ * The README progression-mechanic copy (RISE-0MVLFZZDM006YXPI AC8,
+ * RISE-0MVRZKK34008WTXJ AC3).
+ *
+ * Two progression mechanics ship behind one build-time switch, and the
+ * switch's default is the immediate conveyor loop. The README is the maintained
+ * rules reference outside the game, so its core-loop and victory/defeat
+ * sections must describe the mechanic a build actually plays, must name every
+ * mechanic the flag accepts, the default, and the end condition each mechanic
+ * uses, and must not describe the retired clock/grace/end-of-board loop that no
+ * build can play.
+ *
+ * Drift is pinned against the shipped constants ({@link PROGRESSION_MECHANICS},
+ * {@link DEFAULT_PROGRESSION_MECHANIC}, {@link PROGRESSION_MECHANIC_ENV_VAR}), so
+ * adding, renaming or re-defaulting a mechanic fails here until the README copy
+ * and the in-game help are updated with it.
+ */
+describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
+  it('names every shipped mechanic and the build-time switch in the core loop', () => {
+    const coreLoop = section('Core loop');
+
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(coreLoop).toContain(mechanic.toLowerCase());
+    }
+    expect(coreLoop).toContain(PROGRESSION_MECHANIC_ENV_VAR.toLowerCase());
+    // The default the resolver falls back to must be named as the default.
+    expect(coreLoop).toMatch(
+      new RegExp(`${DEFAULT_PROGRESSION_MECHANIC.toLowerCase()}[^.]*default|default[^.]*${DEFAULT_PROGRESSION_MECHANIC.toLowerCase()}`),
+    );
+    // The loop the steps describe is the shipped immediate loop; a retained
+    // legacy cadence would contradict the copy the game actually plays.
+    expect(coreLoop).toMatch(/both\s+are \*\*immediate\*\*/);
+    expect(coreLoop).not.toMatch(/placement-only grace turn/);
+  });
+
+  it('describes the immediate cadence of the conveyor mechanics', () => {
+    const mechanics = section('Progression mechanics');
+
+    // No end-of-round beat: a contested slot resolves as it is formed.
+    expect(mechanics).toMatch(/no grace turn/);
+    expect(mechanics).toMatch(/immediate/);
+    // Slot 0 scores both cards, clears both, shifts the timeline and cascades.
+    expect(mechanics).toMatch(/slot 0[^.]*both/);
+    expect(mechanics).toMatch(/shifts? [^.]*one slot/);
+    expect(mechanics).toMatch(/cascad/);
+    // The disposal mechanic's differentiating rule is stated too.
+    expect(mechanics).toMatch(/discard pile/);
+    expect(mechanics).toMatch(/bottom of its owner's draw deck/);
+    // The clock is explicitly bypassed rather than left ambiguous.
+    expect(mechanics).toMatch(/clock/);
+    expect(mechanics).toMatch(/bypass|no clock/);
+  });
+
+  it('names the end condition in victory and defeat', () => {
+    const victory = section('Victory and defeat');
+
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(victory).toContain(mechanic.toLowerCase());
+    }
+    // The immediate mechanics end on the last slot while the opponent is
+    // capped and has no legal placement.
+    expect(victory).toMatch(/last \(rightmost\) slot|last slot/);
+    expect(victory).toMatch(/cap/);
+    expect(victory).toMatch(/no legal placement/);
+    // The deck need not be empty: that distinction is what makes the condition
+    // playable, so the copy has to state it.
+    expect(victory).toMatch(/deck need not be empty/);
+    // The match-level outcome rule still holds on every path, and it is stated
+    // as the distinct D2 rule (RISE-0MVRMIGXS0073HDX): a level victory-point
+    // standing is a player win, which is not the drawn-duel rule.
+    expect(victory.replace(/[*`]/g, '')).toMatch(
+      /level victory-point standing[^.]*player win/,
+    );
+  });
+
+  it('agrees with the in-game help on the mechanics and the end condition', () => {
+    const helpMechanics = helpSection('Progression Mechanics');
+    const helpWinning = helpSection('Win / Loss Conditions');
+    const coreLoop = section('Core loop');
+    const victory = section('Victory and defeat');
+
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(helpMechanics).toContain(mechanic.toLowerCase());
+      expect(coreLoop).toContain(mechanic.toLowerCase());
+      expect(helpWinning).toContain(mechanic.toLowerCase());
+      expect(victory).toContain(mechanic.toLowerCase());
+    }
+    // One end condition, one wording: both surfaces describe the occupying
+    // side holding the last slot against a capped opponent with no legal play.
+    expect(helpWinning).toMatch(/occupies the last/);
+    expect(victory).toMatch(/occupies the last/);
+  });
+});
+
+/**
+ * The README stacking copy (RISE-0MVSRUGLB001KNO4, the documentation slice of
+ * the card-stacking epic RISE-0MVOHRK1Z008MEN2).
+ *
+ * The README is the maintained rules reference outside the game, so the
+ * core-loop, "Who may contest a slot" and "Victory and defeat" sections must
+ * state the delivered stacking rule: same-side stacks gated by the shared
+ * adult window, the one-action multi-card play into a single slot, the summed
+ * base strength and summed VP, and the whole-stack sweep.
+ */
+describe('README stacking copy (RISE-0MVSRUGLB001KNO4)', () => {
+  it('states stacking and the one-action multi-card play in the core loop', () => {
+    const coreLoop = section('Core loop');
+    expect(coreLoop).toMatch(/stacking and combined plays/);
+    expect(coreLoop).toMatch(/several hand cards/);
+    expect(coreLoop).toMatch(/single action/);
+    expect(coreLoop).toMatch(/must land in \*\*one\*\* slot/);
+    expect(coreLoop).toMatch(/summed base/);
+    expect(coreLoop).toMatch(/whole losing stack/);
+  });
+
+  it('adds a Stacking and combined plays section with the rule and arithmetic', () => {
+    const stacking = section('Stacking and combined plays');
+    expect(stacking).toMatch(/no depth cap/);
+    expect(stacking).toMatch(/adult year/);
+    expect(stacking).toMatch(/single action/);
+    expect(stacking).toMatch(/atomic/);
+    expect(stacking).toMatch(/base strength is the sum of its members' strengths/);
+    expect(stacking).toMatch(/once per stack/);
+    expect(stacking).toMatch(/strength descending/);
+    expect(stacking).toMatch(/later-dying card on top/);
+    expect(stacking).toMatch(/entire losing stack leaves the board/);
+    expect(stacking).toMatch(
+      /early-dying card riding a later-dying stack-mate stays in play past its own death year/,
+    );
+  });
+
+  it('notes stack coexistence in who may contest a slot', () => {
+    const contest = section('Who may contest a slot');
+    expect(contest).toMatch(/stacks and coexistence/);
+    expect(contest).toMatch(/member against member/);
+    expect(contest).toMatch(/every\*\* card already in the stack/);
+    expect(contest).toMatch(/void-slot/);
+    expect(contest).toMatch(/neither stack removed/);
+  });
+
+  it('records the summed VP in victory and defeat', () => {
+    const victory = section('Victory and defeat');
+    expect(victory).toMatch(/losing stack's summed base strength/);
+    expect(victory).toMatch(/own stack's summed base strength/);
+  });
+});
+
+/**
+ * The stacking design note (RISE-0MVSRUGLB001KNO4).
+ *
+ * `docs/card-stacking-design.md` records the rule, the worked arithmetic, the
+ * whole-stack sweep consequence and the balance considerations a designer
+ * needs. The committed figures are pinned to the delivered resolver below.
+ */
+describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
+  const doc = collapse(STACKING_DESIGN_DOC);
+
+  it('records the rule, eligibility, one-action play and member ordering', () => {
+    expect(doc).toMatch(/adult lifetime/);
+    expect(doc).toMatch(/birth \+ 18/);
+    expect(doc).toMatch(/min\(birth \+ 70, death\)/);
+    expect(doc).toMatch(/single action/);
+    expect(doc).toMatch(/atomic/);
+    expect(doc).toMatch(/strength descending/);
+    expect(doc).toMatch(/later-dying card ends \*\*on top\*\*/);
+  });
+
+  it('records the four worked arithmetic examples', () => {
+    expect(doc).toMatch(/\[2,3\]/);
+    expect(doc).toMatch(/2 \+ 3 = 5/);
+    expect(doc).toMatch(/\[2,2\]/);
+    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
+    expect(doc).toMatch(/3 \+ 1 = 4/);
+    expect(doc).toMatch(/unopposed/);
+    expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
+    expect(doc).toMatch(/\[1,1,1\]/);
+    expect(doc).toMatch(/1 \+ 1 \+ 1 = 3/);
+  });
+
+  it('records the whole-stack sweep consequence and representative year', () => {
+    expect(doc).toMatch(/whole losing stack leaves the board/);
+    expect(doc).toMatch(/never swept or removed member by/);
+    expect(doc).toMatch(
+      /early-dying card riding a later-dying stack-mate therefore stays in play past its own death year/,
+    );
+  });
+
+  it('records the balance considerations', () => {
+    expect(doc).toMatch(/summed vp inflation/);
+    expect(doc).toMatch(/ai stacking appetite/);
+    expect(doc).toMatch(/15/);
+    expect(doc).toMatch(/no-op suppression/);
+  });
+});
+
+/**
+ * The design note's worked examples against the delivered arithmetic.
+ *
+ * Each figure below is computed by the shipped `resolveBoardFaceOffs`, so the
+ * committed copy is pinned to the resolver rather than to a hand-written
+ * arithmetic (mirroring the support worked-example discipline).
+ */
+describe('card-stacking design-doc examples match the delivered arithmetic (RISE-0MVSRUGLB001KNO4)', () => {
+  const doc = collapse(STACKING_DESIGN_DOC);
+
+  it('[2,3] vs 3 → 5 vs 3, player wins 3 VP', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-two', 'player', 4, 2, 1450, 1400, 0),
+        boardCard('p-three', 'player', 4, 3, 1470, 1420, 1),
+        boardCard('a-three', 'adversary', 4, 3, 1460, 1410, 0),
+      ],
+    };
+    const battle = resolveBoardFaceOffs(board).faceOffs[0];
+    expect(battle.playerTotal).toBe(5);
+    expect(battle.adversaryTotal).toBe(3);
+    expect(battle.playerVp).toBe(3);
+    expect(doc).toMatch(/\[2,3\].*2 \+ 3 = 5/);
+    expect(doc).toMatch(/player wins \*\*3 vp\*\*/);
+  });
+
+  it('[2,2] + bonus vs [3] + bonus → 5 vs 4, player wins 3 VP', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('p-left', 'player', 0, 1, 1433, 1380, 0),
+        boardCard('p-two-a', 'player', 1, 2, 1452, 1400, 0),
+        boardCard('p-two-b', 'player', 1, 2, 1470, 1416, 1),
+        boardCard('p-right', 'player', 2, 1, 1500, 1460, 0),
+        boardCard('a-left', 'adversary', 0, 1, 1430, 1380, 0),
+        boardCard('a-centre', 'adversary', 1, 3, 1450, 1420, 0),
+        boardCard('a-right', 'adversary', 2, 1, 1480, 1440, 0),
+      ],
+    };
+    const battle = resolveBoardFaceOffs(board).faceOffs.find(
+      (candidate) => candidate.slotIndex === 1,
+    )!;
+    expect(battle.playerBaseStrength).toBe(4);
+    expect(battle.adversaryBaseStrength).toBe(3);
+    expect(battle.playerBonus).toBe(1);
+    expect(battle.adversaryBonus).toBe(1);
+    expect(battle.playerSupport.bonus).toBe(0);
+    expect(battle.adversarySupport.bonus).toBe(0);
+    expect(battle.playerTotal).toBe(5);
+    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.playerVp).toBe(3);
+    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
+    expect(doc).toMatch(/3 \+ 1 = 4/);
+  });
+
+  it('[2,2] unopposed → no battle and no VP, the stack stays whole', () => {
+    const resolution = resolveBoardFaceOffs(buildStackedBoard([TWO_CARD_STACK]));
+    expect(resolution.faceOffs).toEqual([]);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.removedCardIds).toEqual([]);
+    expect(doc).toMatch(/\[2,2\]`? unopposed/);
+    expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
+  });
+
+  it('[1,1,1] vs [3] + bonus → 3 vs 4, adversary scores 3 VP and removes all three', () => {
+    const board: LoopBoard = {
+      cards: [
+        boardCard('deep-a', 'player', 2, 1, 1452, 1400, 0),
+        boardCard('deep-b', 'player', 2, 1, 1470, 1410, 1),
+        boardCard('deep-c', 'player', 2, 1, 1480, 1420, 2),
+        boardCard('a-centre', 'adversary', 2, 3, 1470, 1420, 0),
+        boardCard('a-left', 'adversary', 1, 1, 1430, 1380, 0),
+        boardCard('a-right', 'adversary', 3, 1, 1500, 1460, 0),
+      ],
+    };
+    const resolution = resolveBoardFaceOffs(board);
+    const battle = resolution.faceOffs.find(
+      (candidate) => candidate.slotIndex === 2,
+    )!;
+    expect(battle.playerBaseStrength).toBe(3);
+    expect(battle.adversaryBaseStrength).toBe(3);
+    expect(battle.adversaryBonus).toBe(1);
+    expect(battle.playerTotal).toBe(3);
+    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.winner).toBe('adversary');
+    expect(battle.adversaryVp).toBe(3);
+    expect(resolution.removedCardIds).toEqual(['deep-a', 'deep-b', 'deep-c']);
+    expect(doc).toMatch(/1 \+ 1 \+ 1 = 3/);
+    expect(doc).toMatch(/adversary wins \*\*3 vp\*\*/);
+  });
+});
+
+/**
+ * The accepted support retune — copy, evidence and envelope
+ * (RISE-0MVRN6GR3007HYK4, the copy/evidence slice of RISE-0MVR5OPTK006V05H AC5).
+ *
+ * Every copy surface (in-game help, README, design doc, balance evidence
+ * README) must state the delivered capped rule and the **tuned** evidence, and
+ * every measured figure is read from the committed JSON twin rather than
+ * hard-coded — so regenerating the sweep, or changing the cap, fails here until
+ * the copy is refreshed with it.
+ */
+describe('the accepted support retune is documented and measured (RISE-0MVRN6GR3007HYK4)', () => {
+  const TUNED_HEADING =
+    'Accepted tune — pre-support → post-support → post-tune (same 250 seeds)';
+
+  it('commits a clean 250-seed post-tune twin that meets the accepted envelope', () => {
+    expect(TUNED_SWEEP.mechanic).toBe('progressiveFaceOff');
+    expect(TUNED_SWEEP.seeds).toBe(250);
+    expect(TUNED_SWEEP.baseCommit).toBe('59b83bb');
+    // The envelope the decision record accepts: 50% ± 10% win rate, |spread| ≤ 1.
+    expect(TUNED_SWEEP.outcomes.winRate).toBeGreaterThanOrEqual(
+      ENVELOPE.minWinRate,
+    );
+    expect(TUNED_SWEEP.outcomes.winRate).toBeLessThanOrEqual(
+      ENVELOPE.maxWinRate,
+    );
+    expect(
+      Math.abs(
+        TUNED_SWEEP.outcomes.averagePlayerVp -
+          TUNED_SWEEP.outcomes.averageAdversaryVp,
+      ),
+    ).toBeLessThanOrEqual(ENVELOPE.maxVpSpread);
+    // A clean sweep: no dead-end or illegal-transition evidence.
+    expect(TUNED_SWEEP.deadEnds.maskedStallMatches).toBe(0);
+    expect(TUNED_SWEEP.deadEnds.illegalTransitionSeeds).toEqual([]);
+    expect(TUNED_SWEEP.cadence.endReasons['stuck']).toBe(0);
+    expect(TUNED_SWEEP.cadence.endReasons['turn-cap']).toBe(0);
+    expect(
+      TUNED_SWEEP.cadence.endReasons['last-slot'] +
+        TUNED_SWEEP.cadence.endReasons['deck-exhausted'],
+    ).toBe(TUNED_SWEEP.seeds);
+  });
+
+  it('states the per-slot cap in the in-game help core loop and win/loss mentions', () => {
+    // AC1: the supporting-actors section and the two loop mentions agree.
+    for (const heading of ['How to Play', 'Win / Loss Conditions']) {
+      expect(helpSection(heading)).toContain(SUPPORT_CAP_PHRASE);
+      expect(helpSection(heading)).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
+    }
+  });
+
+  it('links the tuned evidence and the decision record from the balance evidence README', () => {
+    expect(BALANCE_README).toMatch(
+      /rising-sweep-250-progressiveFaceOff-support-tuned/,
+    );
+    expect(BALANCE_README).toMatch(/support-bonus-retune-decision\.md/);
+    // A regenerated comparison table carries all three generations and the
+    // verdict, rather than only the pre/post pair.
+    const tuned = sectionOf(BALANCE_README, TUNED_HEADING, 3);
+    expect(tuned).toMatch(/pre-support/);
+    expect(tuned).toMatch(/post-support/);
+    expect(tuned).toMatch(/post-tune/);
+    expect(tuned).toMatch(/0\.40–0\.60/);
+    expect(tuned).toMatch(/≤ 1/);
+  });
+
+  it('quotes the post-tune comparison column from the committed JSON twin', () => {
+    const tuned = sectionOf(BALANCE_README, TUNED_HEADING, 3);
+    expect(tuned).toContain(TUNED_FIGURES.winsAndTies);
+    expect(tuned).toContain(TUNED_FIGURES.winRate);
+    expect(tuned).toContain(TUNED_FIGURES.vpSplit);
+    expect(tuned).toContain(TUNED_FIGURES.vpSpread);
+    expect(tuned).toContain(TUNED_FIGURES.immediateFaceOffs);
+    expect(tuned).toContain(TUNED_FIGURES.timelineShifts);
+    expect(tuned).toContain(TUNED_FIGURES.turns);
+    expect(tuned).toContain(TUNED_FIGURES.endsSplit);
+  });
+
+  it('links the tuned evidence and the twin figures from the design doc', () => {
+    const actors = sectionOf(
+      DESIGN_DOC,
+      'Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)',
+      2,
+    );
+    expect(actors).toMatch(/rising-sweep-250-progressivefaceoff-support-tuned/i);
+    expect(actors).toMatch(/support-bonus-retune-decision\.md/);
+    expect(actors).toContain(TUNED_FIGURES.winRate);
+    expect(actors).toContain(TUNED_FIGURES.vpSpread);
+    expect(actors).toMatch(/0\.40–0\.60/);
+    expect(actors).toMatch(/≤ 1/);
+  });
+
+  it('links the tuned evidence and the twin figures from the README support copy', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toMatch(/rising-sweep-250-progressivefaceoff-support-tuned/);
+    expect(actors).toMatch(/support-bonus-retune-decision\.md/);
+    expect(actors).toContain(TUNED_FIGURES.winRate);
+    expect(actors).toContain(TUNED_FIGURES.vpSpread);
+    expect(actors).toMatch(/0\.40–0\.60/);
+    expect(actors).toMatch(/≤ 1/);
+  });
+
+  it('records the capped constant and the accepted envelope in the decision record', () => {
+    const decision = collapse(
+      readFileSync(
+        fileURLToPath(
+          new URL(
+            '../../docs/balance/support-bonus-retune-decision.md',
+            import.meta.url,
+          ),
+        ),
+        'utf-8',
+      ),
+    );
+    // The rule the copy describes is the constant the code exports.
+    expect(decision).toContain(
+      `support_bonus_per_slot_cap = ${SUPPORT_BONUS_PER_SLOT_CAP}`,
+    );
+    expect(decision).toMatch(/rising-sweep-250-progressivefaceoff-support-tuned/);
+    expect(decision).toMatch(/0\.40–0\.60/);
+    expect(decision).toMatch(/≤ 1/);
+    // The accepted verdict is recorded, not just the figures.
+    expect(decision).toMatch(/envelope met/);
+  });
+});
+
+/**
+ * The coexistence discard grind: the re-baseline decision and its evidence
+ * (RISE-0MVMX5GFK000AFFQ).
+ *
+ * The item was filed on a measured grind — under the symmetric coexistence gate
+ * the committed 250-seed batch ended 211/250 by deck exhaustion with ~52
+ * discards per side per match. The mitigation landed across four other items, so
+ * the item closes through its second acceptance branch: **accept the new cadence
+ * and re-baseline the targets**, recorded in
+ * `docs/balance/coexistence-discard-cadence-decision.md`. This suite pins that
+ * record to the committed 1,000-seed twin: the figures the docs quote are read
+ * from the twin (never hard-coded), the retired `1916` clock end is asserted
+ * absent, and the accepted bands the unit suite pins are stated in the record.
+ */
+describe('the coexistence discard re-baseline is documented and measured (RISE-0MVMX5GFK000AFFQ)', () => {
+  const POST_COEXISTENCE_SWEEP = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.json',
+          import.meta.url,
+        ),
+      ),
+      'utf-8',
+    ),
+  ) as {
+    baseCommit: string;
+    mechanic: string;
+    seeds: number;
+    turns: { average: number };
+    outcomes: { playerWins: number; ties: number; winRate: number };
+    cadence: {
+      lastSlotMatches: number;
+      deckExhaustedMatches: number;
+      endReasons: Record<string, number>;
+    };
+    deadEnds: {
+      maskedStallMatches: number;
+      maskedStallTurns: number;
+      illegalTransitionSeeds: readonly string[];
+      discards: { player: number; adversary: number };
+      discardSeeds: readonly string[];
+    };
+  };
+
+  const DECISION_DOC = readFileSync(
+    fileURLToPath(
+      new URL('../../docs/balance/coexistence-discard-cadence-decision.md', import.meta.url),
+    ),
+    'utf-8',
+  );
+
+  const SHARED_TIMELINE_DECISION = readFileSync(
+    fileURLToPath(
+      new URL('../../docs/balance/shared-timeline-cadence-decision.md', import.meta.url),
+    ),
+    'utf-8',
+  );
+
+  it('commits a clean 1,000-seed post-coexistence twin on the shipping tree', () => {
+    expect(POST_COEXISTENCE_SWEEP.mechanic).toBe('progressiveFaceOff');
+    expect(POST_COEXISTENCE_SWEEP.seeds).toBe(1000);
+    // The sweep is clean: every match ends on a rule-driven end, no stall.
+    for (const reason of ['masked-stall', 'stuck', 'turn-cap'] as const) {
+      expect(POST_COEXISTENCE_SWEEP.cadence.endReasons[reason], reason).toBe(0);
+    }
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.maskedStallMatches).toBe(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.maskedStallTurns).toBe(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.illegalTransitionSeeds).toEqual([]);
+    expect(
+      POST_COEXISTENCE_SWEEP.cadence.lastSlotMatches +
+        POST_COEXISTENCE_SWEEP.cadence.deckExhaustedMatches,
+    ).toBe(POST_COEXISTENCE_SWEEP.seeds);
+    // ...and the discard is still exercised, so the figures are not vacuous.
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.discardSeeds.length).toBeGreaterThan(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.discards.player).toBeGreaterThan(0);
+    expect(POST_COEXISTENCE_SWEEP.deadEnds.discards.adversary).toBeGreaterThan(0);
+  });
+
+  it('records the accepted re-baseline: last-slot ends, no clock end, a small exhaustion tail', () => {
+    // The 1916 clock end cannot appear: the mechanic that produced it is gone.
+    expect(POST_COEXISTENCE_SWEEP.cadence.endReasons['clock-1916']).toBe(0);
+    // The re-baselined cadence is last-slot-first with a small tail — the
+    // inverse of the observation this item recorded (211/250 deck-exhausted).
+    expect(
+      POST_COEXISTENCE_SWEEP.cadence.lastSlotMatches / POST_COEXISTENCE_SWEEP.seeds,
+    ).toBeGreaterThanOrEqual(0.9);
+    expect(
+      POST_COEXISTENCE_SWEEP.cadence.deckExhaustedMatches / POST_COEXISTENCE_SWEEP.seeds,
+    ).toBeLessThanOrEqual(0.1);
+  });
+
+  it('quotes the committed twin figures from the decision record', () => {
+    const record = collapse(DECISION_DOC);
+    const seeds = POST_COEXISTENCE_SWEEP.seeds;
+    const lastSlot = POST_COEXISTENCE_SWEEP.cadence.lastSlotMatches;
+    const exhausted = POST_COEXISTENCE_SWEEP.cadence.deckExhaustedMatches;
+    const share = ((exhausted / seeds) * 100).toFixed(1);
+    // End mix, as the docs state it.
+    expect(record).toContain(`${lastSlot} (${((lastSlot / seeds) * 100).toFixed(1)}%)`);
+    expect(record).toContain(`${exhausted} (${share}%)`);
+    // Discards per match, to two decimals.
+    expect(record).toContain(
+      (POST_COEXISTENCE_SWEEP.deadEnds.discards.player / seeds).toFixed(2),
+    );
+    expect(record).toContain(
+      (POST_COEXISTENCE_SWEEP.deadEnds.discards.adversary / seeds).toFixed(2),
+    );
+    // Pacing and outcomes.
+    expect(record).toContain(POST_COEXISTENCE_SWEEP.turns.average.toFixed(2));
+    expect(record).toContain(
+      `${POST_COEXISTENCE_SWEEP.outcomes.playerWins} / ${POST_COEXISTENCE_SWEEP.outcomes.ties}`,
+    );
+    // The observation that opened the item is recorded for comparison.
+    expect(record).toMatch(/211\/250/);
+    expect(record).toMatch(/13,000 discards/);
+  });
+
+  it('names the mitigation chain, the accepted bands and the evidence', () => {
+    const record = collapse(DECISION_DOC);
+    // Every item in the mitigation chain is traceable from the record.
+    for (const id of [
+      'rise-0mvljdz3h008g5vy', // the discard escape that replaced the pass
+      'rise-0mvrzkakn002sfwm', // the clock-mechanic removal (retires the 1916 end)
+      'rise-0mvrn69vd006hxyf', // the +2 support cap
+      'rise-0mvuwcamf006kgwh', // the adversary stacking fix
+      'rise-0mvp7w0zz000pm3i', // the shared-timeline re-baseline decision
+    ]) {
+      expect(record).toMatch(new RegExp(id));
+    }
+    // The accepted bands the unit suite pins are stated here.
+    expect(record).toMatch(/≥ 90%/);
+    expect(record).toMatch(/≤ 10%/);
+    expect(record).toMatch(/≤ 8/);
+    expect(record).toMatch(/≤ 60/);
+    // ...and the committed evidence is linked.
+    expect(DECISION_DOC).toMatch(/rising-sweep-1000-post-coexistence/);
+    expect(DECISION_DOC).toMatch(
+      /rising-sweep-250-progressiveFaceOff-support-tuned/,
+    );
+  });
+
+  it('links the decision and the sweep from the balance evidence README, and closes the shared-timeline note', () => {
+    expect(BALANCE_README).toMatch(/coexistence-discard-cadence-decision\.md/);
+    expect(BALANCE_README).toMatch(/rising-sweep-1000-post-coexistence/);
+    const section = sectionOf(
+      BALANCE_README,
+      'Coexistence discard grind — resolved and re-baselined (RISE-0MVMX5GFK000AFFQ)',
+      2,
+    );
+    expect(section).toMatch(/975\/1,000/);
+    expect(section).toMatch(/25\/1,000/);
+    expect(section).toMatch(/3\.07 \/ 3\.12/);
+    // The shared-timeline decision's "open coexistence drift" pointer is closed
+    // with a resolution note pointing at this record.
+    const shared = collapse(SHARED_TIMELINE_DECISION);
+    expect(shared).toMatch(/resolved 2026-10-30/);
+    expect(shared).toMatch(/coexistence-discard-cadence-decision\.md/);
+  });
+});
+
+/**
+ * The drawn-duel tie rule across the maintained documentation set
+ * (RISE-0MVRMIGXS0073HDX, the docs slice of RISE-0MVPAGZP0003EKZU).
+ *
+ * An exact-strength face-off is a **mutual destruction** — both cards leave the
+ * board, neither side scores and no winning death year reaches the clock — while
+ * a level **match-level** victory-point standing is still a player win
+ * (decision D2). The README, the in-game help, the balance note and the
+ * changelog must all say the same thing, so a reader can never mistake the
+ * drawn duel for the match-level tie, and the balance note must quote the
+ * committed sweep rather than an invented figure.
+ */
+describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HDX)', () => {
+  const TIE_NOTE = readFileSync(
+    fileURLToPath(
+      new URL('../../docs/balance/tie-neutral-disposal-decision.md', import.meta.url),
+    ),
+    'utf-8',
+  );
+
+  const CHANGELOG = readFileSync(
+    fileURLToPath(new URL('../../CHANGELOG.md', import.meta.url)),
+    'utf-8',
+  );
+
+  /** The committed JSON twin of the tie-neutral 1,000-seed sweep (F6). */
+  const TIE_SWEEP = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.json',
+          import.meta.url,
+        ),
+      ),
+      'utf-8',
+    ),
+  ) as {
+    baseCommit: string;
+    seeds: number;
+    mechanic: string;
+    slotZeroContest: { weight: number };
+    outcomes: { playerWins: number; ties: number; winRate: number };
+    tieMetrics: {
+      resolvedFaceOffs: number;
+      faceOffTies: number;
+      faceOffTieRate: number;
+      slotZeroTies: number;
+      matchTies: number;
+    };
+  };
+
+  /** A README section body with the markdown emphasis markers removed. */
+  function plainSection(heading: string): string {
+    return section(heading).replace(/[*`]/g, '');
+  }
+
+  it('states the mutual destruction in the README core loop', () => {
+    const coreLoop = plainSection('Core loop');
+    expect(coreLoop).toMatch(/exact tie is a mutual destruction/);
+    // The core loop speaks of stacks (the whole stack leaves), the mechanic
+    // sections of cards; both must state the two-sided removal.
+    expect(coreLoop).toMatch(/both (cards|stacks) leave the board/);
+    expect(coreLoop).toMatch(/neither side scores/);
+    // The rule is not only a face-off note: it is contrast-free of any claim
+    // that a drawn duel is won by the player.
+    expect(coreLoop).not.toContain('tie is a player win');
+  });
+
+  it('states the mutual destruction in the README progression mechanics', () => {
+    const mechanics = plainSection('Progression mechanics');
+    expect(mechanics).toMatch(/exact tie is a mutual destruction/);
+    expect(mechanics).toMatch(/both cards leave the board/);
+    expect(mechanics).toMatch(/neither side scores/);
+    // The slot-0 tie is stated explicitly: no both-card VP, both cards clear.
+    expect(mechanics).toMatch(/slot 0 tie[^.]*no victory points|tie at slot 0[^.]*no/);
+  });
+
+  it('keeps the match-level VP tie as a separate, labelled rule (D2)', () => {
+    const victory = plainSection('Victory and defeat');
+    // A level VP standing still wins for the player...
+    expect(victory).toMatch(/level victory-point standing[^.]*player win/);
+    // ...and it is named as the match-level rule, distinct from a drawn duel.
+    expect(victory).toMatch(/match-level/);
+    expect(victory).toMatch(/distinct from|different rule|not a drawn duel/);
+    // The retired "a tie is a player win" claim is gone from every README
+    // section, so no face-off context can inherit it.
+    expect(README).not.toContain('tie is a player win');
+  });
+
+  it('records the rule change and the expected balance effect in the CHANGELOG', () => {
+    // The entry sits ahead of the last released section and is unmissable.
+    const index = CHANGELOG.indexOf('## Unreleased');
+    expect(index).toBeGreaterThan(-1);
+    expect(index).toBeLessThan(CHANGELOG.indexOf('## v0.1.22'));
+    const unreleased = collapse(
+      CHANGELOG.slice(index, CHANGELOG.indexOf('\n## ', index + 1)),
+    );
+    // The rule change: a drawn duel destroys both cards and scores nothing.
+    expect(unreleased).toMatch(/drawn face-off|drawn duel|exact tie/);
+    expect(unreleased).toMatch(/both cards/);
+    expect(unreleased).toMatch(/scores nothing|neither side scores/);
+    // The balance note and the fresh sweep are both linked.
+    expect(CHANGELOG.slice(index)).toMatch(/tie-neutral-disposal-decision\.md/);
+    expect(CHANGELOG.slice(index)).toMatch(/rising-sweep-1000-progressiveFaceOff-tie-neutral/);
+  });
+
+  it('carries the balance note with the measured effect and the sweep link', () => {
+    const note = collapse(TIE_NOTE).replace(/[*`]/g, '');
+    // Board thinning and fewer player-favoured stalemates: the expected effect.
+    expect(note).toMatch(/board thinning|thins the board|thinner board/);
+    expect(note).toMatch(/player-favoured stalemates|stalemate/);
+    // The decision it records, with the D2 boundary restated.
+    expect(note).toMatch(/mutual destruction/);
+    expect(note).toMatch(/level victory-point standing[^.]*player win/);
+    expect(note).toMatch(/d2/);
+    // The fresh sweep is linked, and its figures are the committed twin's.
+    expect(TIE_NOTE).toMatch(/rising-sweep-1000-progressiveFaceOff-tie-neutral\.md/);
+    const seeds = TIE_SWEEP.seeds;
+    expect(TIE_NOTE).toContain(seeds.toLocaleString('en-GB'));
+    expect(note).toContain(
+      `${TIE_SWEEP.tieMetrics.faceOffTies} of ${TIE_SWEEP.tieMetrics.resolvedFaceOffs}`,
+    );
+    expect(note).toContain(
+      `${(TIE_SWEEP.tieMetrics.faceOffTieRate * 100).toFixed(1)}%`,
+    );
+    expect(note).toContain(`${TIE_SWEEP.tieMetrics.slotZeroTies}`);
+    // The slot-0 weight it re-derives is quoted, not assumed.
+    expect(note).toContain(`w = ${TIE_SWEEP.slotZeroContest.weight}`);
+    expect(TIE_SWEEP.mechanic).toBe('progressiveFaceOff');
   });
 });

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   ADULT_AGE_MAX,
   ADULT_AGE_MIN,
@@ -6,14 +8,18 @@ import {
   ERAS,
   MAX_ADVERSARY_STRENGTH,
   MIN_ADVERSARY_STRENGTH,
+  MAX_SPIRIT_STRENGTH,
+  MIN_SPIRIT_STRENGTH,
   REQUIRED_SPIRITS_PER_ERA,
   REQUIRED_TESTIMONIES_PER_SPIRIT,
   ROSTER,
   SOURCES,
   SPIRITS,
+  SPIRIT_STRENGTHS,
   TIMELINE_END_YEAR,
   adultWindow,
   adultWindowFromYears,
+  adultWindowsOverlap,
   deathYear,
   getSpiritsByEra,
   lifetimesOverlap,
@@ -352,6 +358,194 @@ describe('TheRisingContent — spirit strength (RISE-0MV75X0CS0059QL1)', () => {
   });
 });
 
+/**
+ * The shipped spirit-strength values exactly as they stood in the inline
+ * `SPIRIT_PROFILES`/`SPIRITS` array before the data-file refactor
+ * (RISE-0MVPZ300R005GL6G). Keeping the table pins the values the balance pass
+ * started from: the move itself was value-preserving, and the only differences
+ * between this baseline and `src/data/spirit-strengths.json` are the 16
+ * re-assignments documented in {@link BALANCE_PASS_SPIRIT_REASSIGNMENT}.
+ */
+const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
+  'diarmait-mac-murchada': 2,
+  'ruaidri-ua-conchobair': 3,
+  'richard-de-clare-strongbow': 3,
+  'aoife-mac-murrough': 1,
+  'john-de-courcy': 3,
+  'cathal-crobhdearg': 2,
+  'hugh-de-lacy': 2,
+  'finghin-mac-carthaigh': 2,
+  'richard-de-burgh': 3,
+  'art-macmurrough-kavanagh': 2,
+  'grace-omalley': 3,
+  'hugh-oneill': 3,
+  'edward-bruce': 3,
+  'james-butler-ormond': 2,
+  'gearaid-mor-fitzgerald': 3,
+  'silken-thomas': 2,
+  'sorley-boy-macdonnell': 3,
+  'shane-oneill': 3,
+  'fiach-mchugh-obyrne': 3,
+  'hugh-roe-odonnell': 3,
+  'rory-odonnell': 1,
+  'owen-roe-oneill': 3,
+  'patrick-sarsfield': 2,
+  'geoffrey-keating': 1,
+  'felim-oneill-kinard': 2,
+  'maire-rua-obrien': 2,
+  'dubhaltach-mac-fhirbhisigh': 1,
+  'richard-talbot-tyrconnell': 3,
+  'daibhidh-o-bruadair': 1,
+  'jonathan-swift': 1,
+  'lord-edward-fitzgerald': 2,
+  'wolfe-tone': 3,
+  'turlough-ocarolan': 2,
+  'aogan-o-rahaille': 1,
+  'art-o-laoghaire': 2,
+  'eibhlin-dubh-ni-chonaill': 1,
+  'brian-merriman': 1,
+  'father-john-murphy': 2,
+  'daniel-oconnell': 2,
+  'asenath-nicholson': 1,
+  'thomas-davis': 1,
+  'michael-dwyer': 2,
+  'robert-emmet': 2,
+  'anne-devlin': 1,
+  'william-smith-obrien': 2,
+  'james-fintan-lalor': 1,
+  'john-mitchel': 2,
+  'margaret-aylward': 1,
+  'james-stephens': 2,
+  'michael-davitt': 2,
+  'charles-stewart-parnell': 3,
+  'maud-gonne': 2,
+  'john-omahony': 2,
+  'thomas-francis-meagher': 3,
+  'jeremiah-odonovan-rossa': 3,
+  'john-devoy': 2,
+  'fanny-parnell': 1,
+  'anna-parnell': 2,
+  'james-connolly': 3,
+  'constance-markievicz': 2,
+  'patrick-pearse': 3,
+  'lady-augusta-gregory': 1,
+  'wb-yeats': 1,
+  'eva-gore-booth': 1,
+  'roger-casement': 3,
+  'james-larkin': 3,
+};
+
+/**
+ * The 16 spirit strengths the balance pass re-assigned (RISE-0MVPZ33MJ002CRJC),
+ * each with the pre-balance value it superseded.
+ *
+ * `npm run balance:strength -- --write` produced this set from the ranked
+ * priorities: equal deck totals (136/136) first, then a bell curve in every era
+ * chapter on both sides, then a women's mean 0 < delta <= 0.5 above the men's,
+ * then the direction rule (increases on female cards, decreases on male ones),
+ * then fewest cards changed. Thirteen of the sixteen changes follow the
+ * direction rule outright; the seven male cards that gain strength across both
+ * decks (two spirits here — `dubhaltach-mac-fhirbhisigh` and `brian-merriman` —
+ * and five adversaries) are forced, because those chapters' only low-strength
+ * cards are male and the per-era bell curve outranks the direction rule. The
+ * solver minimises such violations rather than eliminating them.
+ */
+const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
+  Record<string, { readonly from: number; readonly to: number }>
+> = {
+  'ruaidri-ua-conchobair': { from: 3, to: 1 },
+  'edward-bruce': { from: 3, to: 1 },
+  'gearaid-mor-fitzgerald': { from: 3, to: 1 },
+  'sorley-boy-macdonnell': { from: 3, to: 2 },
+  'shane-oneill': { from: 3, to: 2 },
+  'fiach-mchugh-obyrne': { from: 3, to: 2 },
+  'dubhaltach-mac-fhirbhisigh': { from: 1, to: 2 },
+  'eibhlin-dubh-ni-chonaill': { from: 1, to: 3 },
+  'brian-merriman': { from: 1, to: 3 },
+  'anne-devlin': { from: 1, to: 3 },
+  'asenath-nicholson': { from: 1, to: 3 },
+  'margaret-aylward': { from: 1, to: 3 },
+  'john-omahony': { from: 2, to: 1 },
+  'roger-casement': { from: 3, to: 2 },
+  'james-connolly': { from: 3, to: 2 },
+  'eva-gore-booth': { from: 1, to: 2 },
+};
+
+/** The committed data file parsed straight from disk (not the typed import). */
+const SPIRIT_STRENGTHS_FILE = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL('../../src/data/spirit-strengths.json', import.meta.url)),
+    'utf-8',
+  ),
+) as Record<string, unknown>;
+
+describe('TheRisingContent — spirit strength data file (RISE-0MVPZ300R005GL6G)', () => {
+  const rosterIds = SPIRITS.map((spirit) => spirit.id);
+
+  it('authors exactly the 66 roster ids in src/data/spirit-strengths.json', () => {
+    expect(rosterIds).toHaveLength(66);
+    expect(Object.keys(SPIRIT_STRENGTHS_FILE).sort()).toEqual([...rosterIds].sort());
+    expect(Object.keys(SPIRIT_STRENGTHS).sort()).toEqual([...rosterIds].sort());
+  });
+
+  it('re-assigns exactly the documented spirit strengths (balance pass)', () => {
+    // The committed table must differ from the pre-refactor baseline in exactly
+    // the documented cards, and by exactly the documented amounts: an
+    // undocumented edit, a silent revert or a half-applied re-assignment fails
+    // here. The resulting totals, bell curves and gender tilt are guarded by
+    // `TheRisingBalanceGuard.test.ts`.
+    const actual: Record<string, { from: number; to: number }> = {};
+    for (const [id, strength] of Object.entries(SPIRIT_STRENGTHS_FILE)) {
+      const from = PRE_REFACTOR_SPIRIT_STRENGTHS[id];
+      if (from === undefined) {
+        throw new Error(`The baseline has no pre-refactor strength for "${id}".`);
+      }
+      if (from !== strength) {
+        actual[id] = { from, to: strength as number };
+      }
+    }
+
+    expect(actual).toEqual(BALANCE_PASS_SPIRIT_REASSIGNMENT);
+  });
+
+  it('merges the data-file values into every roster spirit (public shape unchanged)', () => {
+    for (const spirit of SPIRITS) {
+      expect(spirit.strength, `strength for "${spirit.id}"`).toBe(SPIRIT_STRENGTHS[spirit.id]);
+      expect(Number.isInteger(spirit.strength)).toBe(true);
+      expect(spirit.strength).toBeGreaterThanOrEqual(MIN_SPIRIT_STRENGTH);
+      expect(spirit.strength).toBeLessThanOrEqual(MAX_SPIRIT_STRENGTH);
+    }
+  });
+
+  it('rejects an out-of-range data value with invalid-spirit-strength', () => {
+    const targetId = rosterIds[0];
+    const roster = mutableRoster();
+    roster.spirits[0].strength = 5 as never;
+    const strengths = { ...SPIRIT_STRENGTHS, [targetId]: 5 as never };
+    const result = validateRoster(roster, SOURCES, strengths);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, targetId)).toContain('invalid-spirit-strength');
+  });
+
+  it('fails loudly when a roster id has no data-file entry (missing-spirit-strength)', () => {
+    const targetId = rosterIds[0];
+    const strengths = { ...SPIRIT_STRENGTHS } as Record<string, unknown>;
+    delete strengths[targetId];
+    const result = validateRoster(ROSTER, SOURCES, strengths as never);
+    expect(result.ok).toBe(false);
+    expect(spiritErrorCodes(result, targetId)).toContain('missing-spirit-strength');
+    // A missing entry is reported distinctly, not as an out-of-range value.
+    expect(spiritErrorCodes(result, targetId)).not.toContain('invalid-spirit-strength');
+  });
+
+  it('fails loudly when the data file has an entry with no roster id (unknown-spirit-strength)', () => {
+    const strengths = { ...SPIRIT_STRENGTHS, 'ghost-spirit': 2 as never };
+    const result = validateRoster(ROSTER, SOURCES, strengths);
+    expect(result.ok).toBe(false);
+    expect(errorCodes(result)).toContain('unknown-spirit-strength');
+  });
+});
+
 describe('TheRisingContent — death-year helper (F3 AC1/AC4)', () => {
   it('exposes the death year for every spirit in the roster', () => {
     expect(SPIRITS.length).toBeGreaterThanOrEqual(22);
@@ -630,6 +824,41 @@ describe('TheRisingContent — adult window (coexistence spec AC1)', () => {
 
   it('returns null for an unknown figure id (documented, never throws)', () => {
     expect(adultWindow('no-such-figure')).toBeNull();
+  });
+});
+
+// ── The one "contemporary" definition (RISE-0MVSRU9I8005A4PU) ───────────────
+//
+// Every overlap in the game — the contested-slot rule, the same-side stacking
+// rule and the id-keyed `lifetimesOverlap` — reads this one helper, so the
+// boundary and empty-window behaviour can only be defined once.
+
+describe('TheRisingContent — adultWindowsOverlap (one definition of contemporary)', () => {
+  it.each([
+    { name: 'a clear overlap', a: { from: 1151, to: 1189 }, b: { from: 1116, to: 1198 }, overlaps: true },
+    { name: 'a shared boundary year (inclusive)', a: { from: 1418, to: 1440 }, b: { from: 1440, to: 1490 }, overlaps: true },
+    { name: 'windows one year apart', a: { from: 1418, to: 1440 }, b: { from: 1441, to: 1490 }, overlaps: false },
+    { name: 'disjoint centuries', a: { from: 1151, to: 1189 }, b: { from: 1810, to: 1855 }, overlaps: false },
+    { name: 'a contained window', a: { from: 1151, to: 1189 }, b: { from: 1160, to: 1170 }, overlaps: true },
+    { name: 'an empty window on the left', a: { from: 1218, to: 1217 }, b: { from: 1151, to: 1189 }, overlaps: false },
+    { name: 'an empty window on the right', a: { from: 1151, to: 1189 }, b: { from: 1218, to: 1217 }, overlaps: false },
+  ])('$name', ({ a, b, overlaps }) => {
+    expect(adultWindowsOverlap(a, b)).toBe(overlaps);
+    // Symmetric: the rule never depends on argument order.
+    expect(adultWindowsOverlap(b, a)).toBe(overlaps);
+  });
+
+  it('agrees with lifetimesOverlap for every fixture pair (one rule, two adapters)', () => {
+    const fixtures = WINDOW_ROSTER.spirits;
+    for (const first of fixtures) {
+      for (const second of fixtures) {
+        const byWindow = adultWindowsOverlap(
+          adultWindowFromYears(first.dateRange.from, first.dateRange.to),
+          adultWindowFromYears(second.dateRange.from, second.dateRange.to),
+        );
+        expect(lifetimesOverlap(first.id, second.id, WINDOW_ROSTER)).toBe(byWindow);
+      }
+    }
   });
 });
 
@@ -1140,5 +1369,99 @@ describe('TheRisingContent — corrected adversary birth years (RISE-0MVLKAG7C00
     const result = validateAdversaries(ADVERSARIES, SPIRITS, SOURCES);
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);
+  });
+});
+
+// ── Cross-deck id uniqueness (RISE-0MVMX6BP8003JFMG AC1, AC2, AC5) ──────────
+//
+// Every figure id names exactly one figure. The two Ormond figures are the
+// shipped proof: the spirit keeps the plain slug (the 3rd Earl, c. 1359–1405)
+// and the adversary carries the ordinal (the 1st Duke, 1610–1688), so an
+// id-keyed lookup (`findFigure` → `adultWindow` / `lifetimesOverlap`) can never
+// silently resolve one figure's dates for the other.
+//
+// The cross-deck check lives in `validateAdversaries`, which already receives
+// the spirit roster, so a future deck edit that re-uses a spirit id fails the
+// content contract instead of reaching play.
+
+/** James Butler, 3rd Earl of Ormond — the spirit that keeps the plain slug. */
+const EARL_ORMOND = 'james-butler-ormond';
+/** James Butler, 1st Duke of Ormond — the renamed adversary. */
+const DUKE_ORMOND = 'james-butler-1st-duke-ormond';
+
+describe('TheRisingContent — cross-deck id uniqueness (AC1)', () => {
+  it('ships no id in both the spirit roster and the adversary deck', () => {
+    const spiritIds = new Set(ROSTER.spirits.map((spirit) => spirit.id));
+    const collisions = ADVERSARIES.filter((adversary) => spiritIds.has(adversary.id)).map(
+      (adversary) => adversary.id,
+    );
+    expect(
+      collisions,
+      `ids shared by a spirit and an adversary: ${collisions.join(', ')}`,
+    ).toEqual([]);
+  });
+
+  it('ships the Earl as a spirit and the 1st Duke as an adversary under distinct ids', () => {
+    const earls = ROSTER.spirits.filter((spirit) => spirit.id === EARL_ORMOND);
+    expect(earls, `spirit "${EARL_ORMOND}" must ship exactly once`).toHaveLength(1);
+    expect(earls[0].name).toBe('James Butler, 3rd Earl of Ormond');
+
+    const dukes = ADVERSARIES.filter((adversary) => adversary.id === DUKE_ORMOND);
+    expect(dukes, `adversary "${DUKE_ORMOND}" must ship exactly once`).toHaveLength(1);
+    expect(dukes[0].name).toBe('James Butler, 1st Duke of Ormond');
+    expect(dukes[0].dateRange).toMatchObject({ from: 1610, to: 1688 });
+
+    // The retired shared id no longer names an adversary at all.
+    expect(ADVERSARIES.some((adversary) => adversary.id === EARL_ORMOND)).toBe(false);
+  });
+});
+
+describe('TheRisingContent — validateAdversaries rejects a cross-deck id collision (AC2)', () => {
+  it('reports id-collides-with-spirit for an adversary sharing a supplied spirit id', () => {
+    // A synthetic colliding deck: the Duke's real card re-uses the Earl's id.
+    const deck = mutableAdversaries();
+    const duke = deck.find((adversary) => adversary.id === DUKE_ORMOND);
+    expect(duke, `adversary "${DUKE_ORMOND}" must ship`).toBeDefined();
+    duke!.id = EARL_ORMOND;
+
+    const result = validateAdversaries(deck, SPIRITS, SOURCES);
+    expect(result.ok).toBe(false);
+    const collisions = result.errors.filter((error) => error.code === 'id-collides-with-spirit');
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0].adversaryId).toBe(EARL_ORMOND);
+    expect(collisions[0].spiritId).toBe(EARL_ORMOND);
+    expect(collisions[0].message).toContain(EARL_ORMOND);
+  });
+
+  it('accepts the shipped deck, whose ids are disjoint from the spirit roster', () => {
+    const result = validateAdversaries(ADVERSARIES, SPIRITS, SOURCES);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe('TheRisingContent — each Ormond id resolves its own figure (AC5)', () => {
+  it('resolves the Earl and the Duke to their own adult windows', () => {
+    // Earl: birth 1359 → 1359+18 = 1377 … min(1429, 1405) = 1405.
+    expect(adultWindow(EARL_ORMOND)).toEqual({ from: 1377, to: 1405 });
+    // Duke: birth 1610 → 1628 … min(1680, 1688) = 1680.
+    expect(adultWindow(DUKE_ORMOND)).toEqual({ from: 1628, to: 1680 });
+  });
+
+  it('reports the two windows as non-overlapping', () => {
+    const earl = adultWindow(EARL_ORMOND);
+    const duke = adultWindow(DUKE_ORMOND);
+    expect(earl && duke, 'both figures must resolve').toBeTruthy();
+    expect(earl!.to).toBeLessThan(duke!.from);
+    expect(lifetimesOverlap(EARL_ORMOND, DUKE_ORMOND)).toBe(false);
+    expect(lifetimesOverlap(DUKE_ORMOND, EARL_ORMOND)).toBe(false);
+  });
+
+  it('resolves the Duke against a 17th-century contemporary and the Earl against a 14th', () => {
+    // The point of distinct ids: an id-keyed lookup now returns the dates of
+    // the figure the id belongs to, so these verdicts can never be swapped.
+    expect(lifetimesOverlap(DUKE_ORMOND, 'daibhidh-o-bruadair')).toBe(true);
+    expect(lifetimesOverlap(DUKE_ORMOND, 'geoffrey-keating')).toBe(true);
+    expect(lifetimesOverlap(EARL_ORMOND, 'geoffrey-keating')).toBe(false);
   });
 });

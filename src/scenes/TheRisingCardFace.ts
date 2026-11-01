@@ -23,6 +23,12 @@
  * (`summary`) no longer paints on the face — it lives in the card tooltip —
  * and the freed band is spent on a larger, single-line dates band.
  *
+ * **Stack surfacing (RISE-0MVSRUEZ0009O4QG).** A stacked board card carries the
+ * stack's **total** strength in that badge instead of a single-card value, plus
+ * a compact `×N` count pill in {@link CARD_STACK_COUNT_REGION} directly below it
+ * (`formatStackCountLabel` / `formatStackTotalLabel`), so a stack can never be
+ * mistaken for one card.
+ *
  * **Enlarged card size (RISE-0MVHAIMRX009TANS).** The face is rendered at
  * **132×163** logical pixels — the wider portrait format chosen by the
  * producer on 2026-10-24 (option B). The original 96:130 face caps out at
@@ -241,6 +247,94 @@ export const CARD_DATES_MAX_LINES = 1;
 
 /** Font size (px) of the badge numeral (11 px at the base size). */
 export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);
+
+/**
+ * The `×N` stack-count pill, immediately below the strength badge.
+ *
+ * A stacked board card must read as a **stack** at a glance
+ * (RISE-0MVSRUEZ0009O4QG, parent AC5), so the top card carries both the
+ * stack's total strength badge and this compact count pill. At the 96×130 base
+ * the pill is `{70, 20, 24, 11}`; scaled it is `{96.25, 25.08, 33, 13.79}` —
+ * fully inside the 132×163 face, clear of the strength badge above it, of the
+ * portrait art region to its left and of the dates band below it.
+ */
+export const CARD_STACK_COUNT_REGION: CardFaceRegion = scaleRegion({
+  x: 70,
+  y: 20,
+  width: 24,
+  height: 11,
+});
+
+/** Font size (px) of the `×N` stack-count label (8 px at the base size). */
+export const CARD_STACK_COUNT_FONT_SIZE = Math.round(8 * CARD_FACE_SCALE_X);
+
+/** Background colour of the `×N` stack-count pill (the board's deep navy). */
+export const CARD_STACK_COUNT_BACKGROUND = 0x0e1320;
+
+/** Text colour of the `×N` stack-count label (the face-off award gold). */
+export const CARD_STACK_COUNT_COLOUR = '#f5c542';
+
+/** Numeric stroke colour of the `×N` pill rim — the same gold, for Phaser shapes. */
+export const CARD_STACK_COUNT_STROKE = 0xf5c542;
+
+/**
+ * The `×N` label for a stack's depth.
+ *
+ * The multiplication sign (U+00D7) is the conventional "how many" marker and
+ * reads unambiguously at card size. A non-positive depth still renders a
+ * well-formed `×0` rather than `×NaN`, so a defensive caller never paints
+ * garbage on a face.
+ *
+ * @param depth The number of cards in the stack.
+ */
+export function formatStackCountLabel(depth: number): string {
+  return `×${Math.max(0, Math.round(depth))}`;
+}
+
+/**
+ * The numeral painted in the strength badge.
+ *
+ * For a one-card side this is the card's own strength; for a stacked side it is
+ * the stack's **total** strength, so the badge never shows a misleading
+ * single-card value (parent AC5).
+ *
+ * @param total The (summed) strength to display.
+ */
+export function formatStackTotalLabel(total: number): string {
+  return String(Math.max(0, Math.round(total)));
+}
+
+/**
+ * The badge colour key for a strength value.
+ *
+ * The badge palette is defined for the 1–3 single-card scale, while a stack's
+ * total can exceed it. Values outside the scale **clamp**: a stack total of 3
+ * or more reads as the maximum-threat crimson, and a non-positive value as the
+ * lowest green, so a sum never indexes a missing colour.
+ *
+ * @param strength The (possibly summed) strength to colour.
+ */
+export function badgeStrengthValue(strength: number): StrengthValue {
+  const clamped = Math.min(3, Math.max(1, Math.round(strength)));
+  return clamped as StrengthValue;
+}
+
+/**
+ * The badge numeral font size for a (possibly summed) strength value.
+ *
+ * The badge circle is sized for a single digit, so the numeral shrinks as the
+ * displayed value gains digits — a two-digit stack total still fits inside the
+ * 9-unit radius, and a three-digit one shrinks further rather than spilling
+ * over the badge rim.
+ *
+ * @param total The strength value painted in the badge.
+ */
+export function badgeNumeralFontSize(total: number): number {
+  const digits = formatStackTotalLabel(total).length;
+  if (digits <= 2) return BADGE_NUMERAL_FONT_SIZE;
+  if (digits === 3) return Math.round(BADGE_NUMERAL_FONT_SIZE * 0.75);
+  return Math.round(BADGE_NUMERAL_FONT_SIZE * 0.6);
+}
 
 /**
  * The card-local centre of a region.

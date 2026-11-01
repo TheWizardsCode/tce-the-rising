@@ -12,12 +12,14 @@
  *   - the animator ({@link TheRisingAnimator}) animates card movement with
  *     shared SFX and reduced-motion support.
  *
- * The shared card art (`card_back`, used by the animated draw overlay and the
- * adversary hand) is registered during {@link TheRisingScene.preload} through
- * the core library's card-asset helper; the two visible draw piles paint
- * game-specific green (player) / orange (adversary) backs loaded from
- * `assets/games/the-rising/`. No pile ever falls back to Phaser's `__MISSING`
- * placeholder.
+ * The shared card art (`card_back`) is registered during
+ * {@link TheRisingScene.preload} through the core library's card-asset helper
+ * for core UI and other card games; the hands and deal overlay no longer use
+ * it. Instead the game's own side backs are loaded from
+ * `assets/games/the-rising/` — green for the player, orange for the adversary —
+ * and every face-down card of a side (its draw pile, its hand and the player's
+ * deal overlay) paints that side's back via `deckBackKey`. No back ever falls
+ * back to Phaser's `__MISSING` placeholder.
  *
  * The scene is intentionally a *shell*: interaction (placement, drag-and-drop,
  * conversation) is layered on by later phases. It starts a session from a fresh
@@ -100,7 +102,7 @@ export const GAME_INFO = {
   sceneKey: 'TheRisingScene',
   title: '1916: The Rising',
   description:
-    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order before the Rising clock reaches 1916.',
+    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order to carry the last slot before the adversary can answer.',
   thumbnail: 'games/the-rising/thumbnail',
 } as const;
 
@@ -158,11 +160,12 @@ export class TheRisingScene extends CardGameScene {
    * Load the game's shared card art, deck-back and SFX assets.
    *
    * The shared card SVGs are registered via the core helper, at the rising
-   * card size, so `card_back` (the animated draw overlay and the adversary
-   * hand) is never Phaser's `__MISSING` green placeholder; the player's
-   * selected card design is honoured by the helper. The two visible draw
-   * piles paint game-specific backs (green player / orange adversary) loaded
-   * here from the game's own asset root.
+   * card size, so `card_back` is never Phaser's `__MISSING` green placeholder
+   * for core UI and other card games that still paint it; the player's
+   * selected card design is honoured by the helper. The game's own side backs
+   * (green player / orange adversary) are loaded here too: they are what the
+   * draw piles, both hands and the player's deal overlay paint, so a face-down
+   * card always matches the deck it came from.
    *
    * Each SFX key is registered against the game-specific audio path with the
    * shared default alongside, so a distribution that omits an optional SFX
@@ -173,8 +176,9 @@ export class TheRisingScene extends CardGameScene {
     preloadCardAssets(this, RISING_CARD_W, RISING_CARD_H);
 
     // Load the two game-specific deck backs (green player / orange adversary)
-    // under their own texture keys. The shared, design-selectable `card_back`
-    // stays untouched, so only the two draw piles use the side colours.
+    // under their own texture keys. They are the *only* backs a rising hand or
+    // pile paints (`deckBackKey`), while the shared, design-selectable
+    // `card_back` stays loaded for core UI and other card games.
     preloadDeckBackAssets(this, import.meta.env.BASE_URL);
 
     // Load every spirit/adversary portrait from the manifest under its
@@ -207,9 +211,9 @@ export class TheRisingScene extends CardGameScene {
 
     // Headless/asset-less guard: when the shared card SVGs could not be
     // fetched (a test harness, or a distribution without the shared assets),
-    // generate lightweight `card_back`/face textures so the draw deck still
-    // paints a card back rather than Phaser's `__MISSING` placeholder. This is
-    // a no-op once `preload()` loaded the real SVG art.
+    // generate lightweight `card_back`/face textures so any remaining shared
+    // back use still paints a card back rather than Phaser's `__MISSING`
+    // placeholder. This is a no-op once `preload()` loaded the real SVG art.
     ensureCardTextureFallbacks(this, RISING_CARD_W, RISING_CARD_H);
 
     // Deck-back guard: generate a colour-matched placeholder for either
@@ -331,6 +335,11 @@ export class TheRisingScene extends CardGameScene {
       setState: (next) => { this.risingState = next; },
       panel: this.hudContainer,
       transcript: this.transcriptRecorder,
+      // The shared typed emitter the base scene already created and bridged
+      // (parent AC1/AC2): the controller routes its record-and-emit helper
+      // through `this.gameEvents`, so the dev "Game Events" feed sees every
+      // significant action without a second logger.
+      gameEvents: this.gameEvents,
       onStateSettled: (turn) => {
         // AC3 (Q2A): the end-of-round checkpoint autosave fires on settle
         // (immediately), never on the delayed `onRoundCompleted`, so a quit
@@ -573,7 +582,7 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
-   * Clear the finished session's checkpoint when the clock reaches 1916 (AC4).
+   * Clear the finished session's checkpoint when the match ends (AC4).
    *
    * Hooked to the turn controller's game-end finalisation, which fires after
    * the end-of-round autosave, so a finished game is never re-saved after

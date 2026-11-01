@@ -26,6 +26,14 @@ import {
   resolveAdversaryDiscardAnchor,
   resolveAnchor,
   resolveZoneBounds,
+  BOARD_SLOT_CARD_SLACK_MARGIN_PX,
+  RISING_STACK_FAN_MAX_SPREAD_PX,
+  RISING_STACK_FAN_MIN_OFFSET_PX,
+  RISING_STACK_FAN_PREFERRED_OFFSET_PX,
+  boardSlotCellWidth,
+  boardSlotFanSpreadLimit,
+  boardSlotHorizontalSlack,
+  stackFanOffsets,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import {
   CARD_BOARD_STACK_OFFSET_RATIO,
@@ -297,8 +305,6 @@ describe('TheRisingLayoutAdapter', () => {
     const wide = { width: 1920, height: 1080 };
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
     expect(layout.viewport).toEqual(wide);
-    // The clock anchor tracks the viewport centre.
-    expect(layout.hud.clock.x).toBeCloseTo(wide.width / 2, 5);
     // The board band tracks the viewport width.
     expect(layout.board.left.x).toBeLessThan(layout.board.right.x);
     // The shipped canonical viewport is exported unchanged for callers.
@@ -336,7 +342,6 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
     // every HUD text item) stay on their original 5% centre line.
     expect(hudBottom).toBeCloseTo(0.07 * VIEWPORT.height, 6);
     expect(layout.hud.playerVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
-    expect(layout.hud.clock.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
     expect(layout.hud.adversaryVp.y).toBeCloseTo(0.05 * VIEWPORT.height, 6);
   });
 
@@ -490,6 +495,129 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
       expect(bounds.x).toBe(0);
       expect(bounds.width).toBe(VIEWPORT.width);
       expect(bounds.height).toBeGreaterThan(0);
+    }
+  });
+});
+
+// ── Stacked-slot fan geometry (RISE-0MVSRUEZ0009O4QG) ────────
+//
+// A slot's side is a stack (RISE-0MVSRU8Y3001CZGD) and the renderer paints it
+// as a fan: the top (most recently played) card sits at the slot centre and the
+// members below it are offset horizontally. These assertions pin the geometry
+// the renderer and the animator consume, so the fan cannot silently drift:
+
+describe('TheRisingLayoutAdapter — stacked-slot fan geometry', () => {
+  const layout = createTheRisingLayout();
+  const CELL_WIDTH = boardSlotCellWidth(layout.board, SLOT_COUNT);
+  const SPREAD_LIMIT = boardSlotFanSpreadLimit(CELL_WIDTH);
+  /** A slot's left/right cell edges around its centre, as the board draws them. */
+  const cellEdges = (slotCentreX: number) => ({
+    left: slotCentreX - CELL_WIDTH / 2,
+    right: slotCentreX + CELL_WIDTH / 2,
+  });
+
+  it('gives each slot a cell with ~85 px of slack around the 132 px card face', () => {
+    // The parent AC's arithmetic: the board band's 1088 px is split across five
+    // slots, leaving 85.6 px of slack around a 132 px card face.
+    expect(CELL_WIDTH).toBeCloseTo(217.6, 5);
+    expect(boardSlotHorizontalSlack(CELL_WIDTH)).toBeCloseTo(85.6, 5);
+    expect(boardSlotHorizontalSlack(CELL_WIDTH)).toBeGreaterThan(80);
+    expect(boardSlotHorizontalSlack(CELL_WIDTH)).toBeLessThan(90);
+    // The fan spends half that slack either side, less the readability margin.
+    expect(SPREAD_LIMIT).toBeCloseTo(85.6 / 2 - BOARD_SLOT_CARD_SLACK_MARGIN_PX, 5);
+    expect(RISING_STACK_FAN_MAX_SPREAD_PX).toBeCloseTo(SPREAD_LIMIT, 5);
+  });
+
+  it('returns no offsets for an empty side and the slot centre for a single card', () => {
+    expect(stackFanOffsets(0)).toEqual([]);
+    expect(stackFanOffsets(1)).toEqual([0]);
+  });
+
+  it('fans the members below a centred top card by the preferred offset', () => {
+    // A two-card stack is one step wide, so the preferred offset is affordable
+    // and the top card stays exactly on the slot centre.
+    expect(stackFanOffsets(2)).toEqual([-RISING_STACK_FAN_PREFERRED_OFFSET_PX, 0]);
+    expect(stackFanOffsets(3)).toEqual([
+      -2 * RISING_STACK_FAN_PREFERRED_OFFSET_PX,
+      -RISING_STACK_FAN_PREFERRED_OFFSET_PX,
+      0,
+    ]);
+    // Five cards still fit the preferred offset: 4 × 14 = 56 > spread limit, so
+    // the step already compresses to spread / 4.
+    const five = stackFanOffsets(5);
+    expect(five).toHaveLength(5);
+    expect(five[4]).toBe(0);
+    expect(Math.abs(five[0]!)).toBeCloseTo(SPREAD_LIMIT, 5);
+  });
+
+  it('shrinks the per-card offset as depth grows, never below the minimum floor', () => {
+    /** The offset between the top card and the member directly below it. */
+    const topStepOf = (depth: number): number => {
+      const offsets = stackFanOffsets(depth);
+      return Math.abs((offsets[depth - 1] ?? 0) - (offsets[depth - 2] ?? 0));
+    };
+    expect(topStepOf(2)).toBeCloseTo(RISING_STACK_FAN_PREFERRED_OFFSET_PX, 5);
+    expect(topStepOf(3)).toBeCloseTo(RISING_STACK_FAN_PREFERRED_OFFSET_PX, 5);
+    const medium = topStepOf(5);
+    const deep = topStepOf(12);
+    expect(medium).toBeLessThan(RISING_STACK_FAN_PREFERRED_OFFSET_PX);
+    expect(medium).toBeGreaterThan(deep);
+    // The fan compresses to the floor and stops there: deeper stacks repeat it.
+    expect(deep).toBeCloseTo(RISING_STACK_FAN_MIN_OFFSET_PX, 5);
+    expect(topStepOf(30)).toBeCloseTo(RISING_STACK_FAN_MIN_OFFSET_PX, 5);
+  });
+
+  it('keeps a deep stack compressed at the floor and inside its slot cell at every depth', () => {
+    const slotCentre = boardSlotCentres(layout.board, SLOT_COUNT)[2]!;
+    const edges = cellEdges(slotCentre.x);
+    for (let depth = 1; depth <= 40; depth += 1) {
+      const offsets = stackFanOffsets(depth);
+      expect(offsets).toHaveLength(depth);
+      // Bottom → top, the top card is the most recently played one: offset 0.
+      expect(offsets[depth - 1]).toBe(0);
+      for (const offset of offsets) {
+        expect(offset).toBeLessThanOrEqual(0);
+        expect(offset).toBeGreaterThanOrEqual(-SPREAD_LIMIT);
+        const left = slotCentre.x + offset - CARD_WIDTH / 2;
+        const right = slotCentre.x + offset + CARD_WIDTH / 2;
+        // The fan never spills out of its own slot cell, so a deep stack cannot
+        // bleed into a neighbouring slot.
+        expect(left).toBeGreaterThanOrEqual(edges.left);
+        expect(right).toBeLessThanOrEqual(edges.right);
+      }
+    }
+  });
+
+  it('collapses members past the floor onto the outermost offset, leaving the count badge to state the depth', () => {
+    const offsets = stackFanOffsets(30);
+    const distinct = new Set(offsets.map((offset) => offset.toFixed(3)));
+    // The fan's footprint stops growing with depth: a 40-card stack occupies no
+    // more distinct positions than a 30-card one, and never more than the
+    // spread / floor arithmetic allows, because the surplus members pile up on
+    // the outermost offset and the `×N` badge states the true depth.
+    expect(distinct.size).toBeLessThanOrEqual(
+      Math.ceil(SPREAD_LIMIT / RISING_STACK_FAN_MIN_OFFSET_PX) + 2,
+    );
+    expect(distinct.size).toBeLessThan(offsets.length);
+    expect(new Set(stackFanOffsets(40).map((offset) => offset.toFixed(3))).size).toBe(
+      distinct.size,
+    );
+    // The compressed fan is still ordered: each member is at least as far left
+    // as the member above it.
+    for (let index = 1; index < offsets.length; index += 1) {
+      expect(offsets[index]!).toBeGreaterThanOrEqual(offsets[index - 1]!);
+    }
+  });
+
+  it('honours an explicit budget so a re-themed board recalculates the spread', () => {
+    // A narrow board (one 132 px card per 160 px cell) leaves only 14 px of
+    // slack a side, so the fan compresses instead of overrunning the cell.
+    const narrowSpread = boardSlotFanSpreadLimit(160);
+    expect(narrowSpread).toBeCloseTo(12, 5);
+    const offsets = stackFanOffsets(4, { maxSpread: narrowSpread });
+    expect(offsets[0]).toBeCloseTo(-narrowSpread, 5);
+    for (const offset of offsets) {
+      expect(offset).toBeGreaterThanOrEqual(-narrowSpread);
     }
   });
 });

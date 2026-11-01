@@ -8,15 +8,15 @@
  *
  * | Mechanic             | Summary                                                     |
  * | -------------------- | ----------------------------------------------------------- |
- * | `latestDeath`        | The incumbent loop: fill a side, grace turn, resolve the board, advance and sweep with the death-date clock. |
- * | `progressiveFaceOff` | The default: contested slots resolve immediately, slot 0 scores both cards and shifts the timeline left, and the clock is bypassed. |
+ * | `progressiveFaceOff` | The default: contested slots resolve immediately, slot 0 scores both cards and shifts the timeline left. |
+ * | `instantFaceOff`     | Immediate resolution as in `progressiveFaceOff`, but every resolved card leaves the board: the loser to its owner's discard pile, the winner to the bottom of its owner's draw deck. |
  *
  * ## Where the value comes from
  *
  * The value is read **once** from the Vite build configuration:
  *
  * ```bash
- * VITE_RISING_PROGRESSION_MECHANIC=latestDeath npm run build
+ * VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
  * ```
  *
  * It is a `VITE_`-prefixed variable (see `env.d.ts` for the type) so Vite bakes
@@ -43,17 +43,25 @@
 /**
  * The progression mechanic the game plays.
  *
- * - `latestDeath` — the incumbent cadence: side-fill trigger, grace turn,
- *   end-of-board resolution, death-date clock advance and sweep.
- * - `progressiveFaceOff` — the newer conveyor cadence: immediate per-slot
- *   resolution, slot-0 both-card VP with a left shift, no clock.
+ * - `progressiveFaceOff` — the conveyor cadence: immediate per-slot resolution,
+ *   slot-0 both-card VP with a left shift.
+ * - `instantFaceOff` — immediate resolution like `progressiveFaceOff`, but both
+ *   resolved cards leave the board: the loser to its owner's discard pile, the
+ *   winner to the bottom of its owner's draw deck.
+ *
+ * The retired legacy loop (side-fill trigger, grace turn, end-of-board
+ * resolution, death-date clock) is gone (RISE-0MVRZKAKN002SFWM): a build that
+ * still configures its old value falls back to the default with an `invalid`
+ * diagnostic.
  */
-export type ProgressionMechanic = 'latestDeath' | 'progressiveFaceOff';
+export type ProgressionMechanic =
+  | 'progressiveFaceOff'
+  | 'instantFaceOff';
 
-/** The two mechanics as a value list (documentation, tests and CLI tools). */
+/** The mechanics as a value list (documentation, tests and CLI tools). */
 export const PROGRESSION_MECHANICS: readonly ProgressionMechanic[] = [
-  'latestDeath',
   'progressiveFaceOff',
+  'instantFaceOff',
 ];
 
 /** The mechanic a build plays when the value is unset, blank or unparseable. */
@@ -99,7 +107,7 @@ export interface ProgressionMechanicResolution {
 export function isProgressionMechanic(
   value: unknown,
 ): value is ProgressionMechanic {
-  return value === 'latestDeath' || value === 'progressiveFaceOff';
+  return value === 'progressiveFaceOff' || value === 'instantFaceOff';
 }
 
 /**

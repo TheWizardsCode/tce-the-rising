@@ -16,13 +16,15 @@ resolves its artwork from `src/data/portraits.json`, the single source of truth
 for asset paths and provenance. All artwork is authored at the project's
 canonical **140 × 190** portrait standard and is displayed **fit-inside**
 without cropping or distortion. The current deck holds 66 spirits and
-66 adversaries: 41 sourced public-domain likenesses and
-91 original in-house emblems.
+66 adversaries: 101 sourced public-domain likenesses and
+31 original in-house emblems.
 
 - **Sourced portraits** are **public domain**, verified at the listed archive or
   institution URL. They are normalised to 140 × 190 (letterboxed on the card
   background where the source aspect differs) and were never cropped or
-  stretched.
+  stretched. The per-card sourcing record — the archives checked for every card
+  and the outcome for those that kept their emblem — is documented in
+  [`docs/portraits-sourcing-log.md`](../../docs/portraits-sourcing-log.md).
 - **In-house emblems** are original **CC0-1.0** artwork owned by the project
   (era-coloured heraldic shield with the figure's monogram), used where no
   suitable public-domain likeness exists or the only viable source is not a
@@ -32,11 +34,19 @@ without cropping or distortion. The current deck holds 66 spirits and
 
 **This credit is shown in-game.** Hovering (or pressing and holding, on touch)
 any spirit or adversary card opens the card tooltip, whose last block is the
-disposition below for that card — `Source:`, `Author:`, `Licence:` and
-`Portrait URL:` — derived at runtime from `src/data/portraits.json`
-(`src/TheRisingAttribution.ts`). Emblem cards show their explicit in-house CC0
-credit there too. Because the game reads the manifest directly, the table below
-and the in-game credit cannot drift: re-sourcing a portrait updates both.
+disposition below for that card — `Source:`, `Author:`, `Licence:` and then the
+artwork's **original source** — derived at runtime from `src/data/portraits.json`
+(`src/TheRisingAttribution.ts`). Because the game reads the manifest directly,
+the table below and the in-game credit cannot drift: re-sourcing a portrait
+updates both.
+
+- **Sourced portraits** end the block with `Portrait URL:` — the archive record
+  the likeness was taken from, rendered in full (wrapped, never truncated).
+- **In-house emblems** have no external source, so they end the block with
+  `Origin: Original in-house artwork created for this project (no external
+  source)` instead. The manifest's `sourceUrl` for an emblem is the canonical
+  project repository, kept as a generator reference for maintainers; it is
+  never presented to the player as the artwork's source.
 
 | Card id | Side | Kind | Asset | Source | Author | Licence |
 |---------|------|------|-------|--------|--------|---------|
@@ -63,8 +73,8 @@ and the in-game credit cannot drift: re-sourcing a portrait updates both.
 | `constance-markievicz` | spirit | portrait | `spirit-constance-markievicz.png` | Wikimedia Commons (Keogh Brothers Ltd.) | Keogh Brothers Ltd. | Public domain |
 | `patrick-pearse` | spirit | portrait | `spirit-patrick-pearse.png` | Wikimedia Commons | Unknown | Public domain |
 | `henry-ii` | adversary | portrait | `adversary-henry-ii.png` | British Library (Royal MS 13 B VIII) via Wikimedia Commons | Gerald of Wales | Public domain |
-| `strongbow` | adversary | emblem | `adversary-strongbow.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `william-marshal` | adversary | emblem | `adversary-william-marshal.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `strongbow` | adversary | portrait | `adversary-strongbow.png` | Wikimedia Commons | Unknown | Public domain |
+| `william-marshal` | adversary | portrait | `adversary-william-marshal.png` | Wikimedia Commons | Richard Gough | Public domain |
 | `richard-ii` | adversary | portrait | `adversary-richard-ii.png` | Westminster Abbey via Wikimedia Commons | Anonymous (possibly André Beauneveu) | Public domain |
 | `sir-richard-bingham` | adversary | portrait | `adversary-sir-richard-bingham.png` | Wikimedia Commons | Unknown | Public domain |
 | `charles-blount-mountjoy` | adversary | portrait | `adversary-charles-blount-mountjoy.png` | Wikimedia Commons (after Paul van Somer I) | Valentine Green (after Paul van Somer I) | Public domain |
@@ -84,8 +94,8 @@ and the in-game credit cannot drift: re-sourcing a portrait updates both.
 | `william-martin-murphy` | adversary | portrait | `adversary-william-martin-murphy.png` | Wikimedia Commons | William Orpen | Public domain |
 | `general-john-maxwell` | adversary | portrait | `adversary-general-john-maxwell.png` | National Library of Ireland via Wikimedia Commons | Unknown | Public domain |
 | `john-redmond` | adversary | portrait | `adversary-john-redmond.png` | Wikimedia Commons (Russell and Sons) | Russell and Sons | Public domain |
-| `richard-de-clare-strongbow` | spirit | emblem | `spirit-richard-de-clare-strongbow.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `john-de-courcy` | spirit | emblem | `spirit-john-de-courcy.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `richard-de-clare-strongbow` | spirit | portrait | `spirit-richard-de-clare-strongbow.png` | Wikimedia Commons | Unknown | Public domain |
+| `john-de-courcy` | spirit | portrait | `spirit-john-de-courcy.png` | Wikimedia Commons (after a pre-1924 portrait) | Unknown | Public domain |
 | `cathal-crobhdearg` | spirit | emblem | `spirit-cathal-crobhdearg.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `hugh-de-lacy` | spirit | emblem | `spirit-hugh-de-lacy.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `finghin-mac-carthaigh` | spirit | emblem | `spirit-finghin-mac-carthaigh.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
@@ -93,85 +103,85 @@ and the in-game credit cannot drift: re-sourcing a portrait updates both.
 | `edward-bruce` | spirit | emblem | `spirit-edward-bruce.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `james-butler-ormond` | spirit | emblem | `spirit-james-butler-ormond.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `gearaid-mor-fitzgerald` | spirit | emblem | `spirit-gearaid-mor-fitzgerald.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `silken-thomas` | spirit | emblem | `spirit-silken-thomas.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `silken-thomas` | spirit | portrait | `spirit-silken-thomas.png` | Wikimedia Commons | Attributed to Anthony van Dyck | Public domain |
 | `sorley-boy-macdonnell` | spirit | emblem | `spirit-sorley-boy-macdonnell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `shane-oneill` | spirit | emblem | `spirit-shane-oneill.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `fiach-mchugh-obyrne` | spirit | emblem | `spirit-fiach-mchugh-obyrne.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `hugh-roe-odonnell` | spirit | emblem | `spirit-hugh-roe-odonnell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `geoffrey-keating` | spirit | emblem | `spirit-geoffrey-keating.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `felim-oneill-kinard` | spirit | emblem | `spirit-felim-oneill-kinard.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `maire-rua-obrien` | spirit | emblem | `spirit-maire-rua-obrien.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `felim-oneill-kinard` | spirit | portrait | `spirit-felim-oneill-kinard.png` | Wikimedia Commons | English School | Public domain |
+| `maire-rua-obrien` | spirit | portrait | `spirit-maire-rua-obrien.png` | Wikimedia Commons | Unknown | Public domain |
 | `dubhaltach-mac-fhirbhisigh` | spirit | emblem | `spirit-dubhaltach-mac-fhirbhisigh.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `richard-talbot-tyrconnell` | spirit | emblem | `spirit-richard-talbot-tyrconnell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `richard-talbot-tyrconnell` | spirit | portrait | `spirit-richard-talbot-tyrconnell.png` | Wikimedia Commons | John Bulfinch | Public domain |
 | `daibhidh-o-bruadair` | spirit | emblem | `spirit-daibhidh-o-bruadair.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `turlough-ocarolan` | spirit | emblem | `spirit-turlough-ocarolan.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `turlough-ocarolan` | spirit | portrait | `spirit-turlough-ocarolan.png` | Wikimedia Commons | Unknown | Public domain |
 | `aogan-o-rahaille` | spirit | emblem | `spirit-aogan-o-rahaille.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `art-o-laoghaire` | spirit | emblem | `spirit-art-o-laoghaire.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `eibhlin-dubh-ni-chonaill` | spirit | emblem | `spirit-eibhlin-dubh-ni-chonaill.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `brian-merriman` | spirit | emblem | `spirit-brian-merriman.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `brian-merriman` | spirit | portrait | `spirit-brian-merriman.png` | Wikimedia Commons | Unknown | Public domain |
 | `father-john-murphy` | spirit | emblem | `spirit-father-john-murphy.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `michael-dwyer` | spirit | emblem | `spirit-michael-dwyer.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `robert-emmet` | spirit | emblem | `spirit-robert-emmet.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `anne-devlin` | spirit | emblem | `spirit-anne-devlin.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `william-smith-obrien` | spirit | emblem | `spirit-william-smith-obrien.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `james-fintan-lalor` | spirit | emblem | `spirit-james-fintan-lalor.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `john-mitchel` | spirit | emblem | `spirit-john-mitchel.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `michael-dwyer` | spirit | portrait | `spirit-michael-dwyer.png` | Wikimedia Commons | Unknown | Public domain |
+| `robert-emmet` | spirit | portrait | `spirit-robert-emmet.png` | Wikimedia Commons | John Comerford | Public domain |
+| `anne-devlin` | spirit | portrait | `spirit-anne-devlin.png` | Wikimedia Commons | Unknown | Public domain |
+| `william-smith-obrien` | spirit | portrait | `spirit-william-smith-obrien.png` | Wikimedia Commons | George Francis Mulvany | Public domain |
+| `james-fintan-lalor` | spirit | portrait | `spirit-james-fintan-lalor.png` | Wikimedia Commons | not identified | Public domain |
+| `john-mitchel` | spirit | portrait | `spirit-john-mitchel.png` | Wikimedia Commons | Unknown | Public domain |
 | `margaret-aylward` | spirit | emblem | `spirit-margaret-aylward.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `john-omahony` | spirit | emblem | `spirit-john-omahony.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `thomas-francis-meagher` | spirit | emblem | `spirit-thomas-francis-meagher.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `jeremiah-odonovan-rossa` | spirit | emblem | `spirit-jeremiah-odonovan-rossa.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `john-devoy` | spirit | emblem | `spirit-john-devoy.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `fanny-parnell` | spirit | emblem | `spirit-fanny-parnell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `anna-parnell` | spirit | emblem | `spirit-anna-parnell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `lady-augusta-gregory` | spirit | emblem | `spirit-lady-augusta-gregory.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `wb-yeats` | spirit | emblem | `spirit-wb-yeats.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `eva-gore-booth` | spirit | emblem | `spirit-eva-gore-booth.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `roger-casement` | spirit | emblem | `spirit-roger-casement.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `james-larkin` | spirit | emblem | `spirit-james-larkin.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `john-omahony` | spirit | portrait | `spirit-john-omahony.png` | Wikimedia Commons | US War Department | Public domain |
+| `thomas-francis-meagher` | spirit | portrait | `spirit-thomas-francis-meagher.png` | Wikimedia Commons | Mathew B. Brady, circa 1823- 15 Jan 1896 | Public domain |
+| `jeremiah-odonovan-rossa` | spirit | portrait | `spirit-jeremiah-odonovan-rossa.png` | Wikimedia Commons | Unknown photographer | Public domain |
+| `john-devoy` | spirit | portrait | `spirit-john-devoy.png` | Wikimedia Commons | Unknown (Bain News Service, publisher) | Public domain |
+| `fanny-parnell` | spirit | portrait | `spirit-fanny-parnell.png` | Wikimedia Commons | Unknown | Public domain |
+| `anna-parnell` | spirit | portrait | `spirit-anna-parnell.png` | Wikimedia Commons | Henry O’Shea of Limerick | Public domain |
+| `lady-augusta-gregory` | spirit | portrait | `spirit-lady-augusta-gregory.png` | Wikimedia Commons | Unknown | Public domain |
+| `wb-yeats` | spirit | portrait | `spirit-wb-yeats.png` | Wikimedia Commons | George Charles Beresford | Public domain |
+| `eva-gore-booth` | spirit | portrait | `spirit-eva-gore-booth.png` | Wikimedia Commons | Unknown | Public domain |
+| `roger-casement` | spirit | portrait | `spirit-roger-casement.png` | Wikimedia Commons | Sarah Purser | Public domain |
+| `james-larkin` | spirit | portrait | `spirit-james-larkin.png` | Wikimedia Commons | Unknown | Public domain |
 | `william-de-burgh` | adversary | emblem | `adversary-william-de-burgh.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `king-john` | adversary | emblem | `adversary-king-john.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `king-john` | adversary | portrait | `adversary-king-john.png` | Wikimedia Commons | Unknown (effigy, Worcester Cathedral) | Public domain |
 | `maurice-fitzgerald-offaly` | adversary | emblem | `adversary-maurice-fitzgerald-offaly.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `john-fitzgerald-desmond` | adversary | emblem | `adversary-john-fitzgerald-desmond.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `thomas-de-clare` | adversary | emblem | `adversary-thomas-de-clare.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `raymond-fitzgerald` | adversary | emblem | `adversary-raymond-fitzgerald.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `raymond-fitzgerald` | adversary | portrait | `adversary-raymond-fitzgerald.png` | Wikimedia Commons | Unknown artist of the 13th century | Public domain |
 | `john-de-bermingham` | adversary | emblem | `adversary-john-de-bermingham.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `gerald-fitzgerald-desmond` | adversary | emblem | `adversary-gerald-fitzgerald-desmond.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `thomas-butler-7th-ormond` | adversary | emblem | `adversary-thomas-butler-7th-ormond.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `thomas-cromwell` | adversary | emblem | `adversary-thomas-cromwell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-john-perrot` | adversary | emblem | `adversary-sir-john-perrot.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-henry-sidney` | adversary | emblem | `adversary-sir-henry-sidney.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `robert-devereux-essex` | adversary | emblem | `adversary-robert-devereux-essex.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `thomas-cromwell` | adversary | portrait | `adversary-thomas-cromwell.png` | Wikimedia Commons | Hans Holbein the Younger | Public domain |
+| `sir-john-perrot` | adversary | portrait | `adversary-sir-john-perrot.png` | Wikimedia Commons | George Powle | Public domain |
+| `sir-henry-sidney` | adversary | portrait | `adversary-sir-henry-sidney.png` | Wikimedia Commons | After Arnold Bronckorst | Public domain |
+| `robert-devereux-essex` | adversary | portrait | `adversary-robert-devereux-essex.png` | Wikimedia Commons | After Marcus Gheeraerts the Younger | Public domain |
 | `sir-henry-docwra` | adversary | emblem | `adversary-sir-henry-docwra.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `james-ussher` | adversary | emblem | `adversary-james-ussher.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `murrough-obrien-inchiquin` | adversary | emblem | `adversary-murrough-obrien-inchiquin.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-james-ware` | adversary | emblem | `adversary-sir-james-ware.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `frederick-schomberg` | adversary | emblem | `adversary-frederick-schomberg.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-william-petty` | adversary | emblem | `adversary-sir-william-petty.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `hugh-boulter` | adversary | emblem | `adversary-hugh-boulter.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `william-king-dublin` | adversary | emblem | `adversary-william-king-dublin.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `james-ussher` | adversary | portrait | `adversary-james-ussher.png` | Wikimedia Commons | After Peter Lely | Public domain |
+| `murrough-obrien-inchiquin` | adversary | portrait | `adversary-murrough-obrien-inchiquin.png` | Wikimedia Commons | John Michael Wright (1617–1694) | Public domain |
+| `sir-james-ware` | adversary | portrait | `adversary-sir-james-ware.png` | Wikimedia Commons | Unknown (after a Trinity College Dublin manuscript) | Public domain |
+| `frederick-schomberg` | adversary | portrait | `adversary-frederick-schomberg.png` | Wikimedia Commons | Attributed to Adriaen van der Werff | Public domain |
+| `sir-william-petty` | adversary | portrait | `adversary-sir-william-petty.png` | Wikimedia Commons | Isaac Fuller | Public domain |
+| `hugh-boulter` | adversary | portrait | `adversary-hugh-boulter.png` | Wikimedia Commons | Unidentified painter | Public domain |
+| `william-king-dublin` | adversary | portrait | `adversary-william-king-dublin.png` | Wikimedia Commons | Attributed to Ralph Holland | Public domain |
 | `john-beresford` | adversary | emblem | `adversary-john-beresford.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `john-hely-hutchinson` | adversary | emblem | `adversary-john-hely-hutchinson.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `frederick-hervey-bristol` | adversary | emblem | `adversary-frederick-hervey-bristol.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-john-moore` | adversary | emblem | `adversary-sir-john-moore.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `john-hely-hutchinson` | adversary | portrait | `adversary-john-hely-hutchinson.png` | Wikimedia Commons | Joshua Reynolds | Public domain |
+| `frederick-hervey-bristol` | adversary | portrait | `adversary-frederick-hervey-bristol.png` | Wikimedia Commons | Élisabeth Louise Vigée Le Brun | Public domain |
+| `sir-john-moore` | adversary | portrait | `adversary-sir-john-moore.png` | Wikimedia Commons | Sir Thomas Lawrence | Public domain |
 | `thomas-judkin-fitzgerald` | adversary | emblem | `adversary-thomas-judkin-fitzgerald.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
 | `william-wickham` | adversary | emblem | `adversary-william-wickham.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `henry-charles-sirr` | adversary | emblem | `adversary-henry-charles-sirr.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `earl-clarendon-4th` | adversary | emblem | `adversary-earl-clarendon-4th.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-robert-peel` | adversary | emblem | `adversary-sir-robert-peel.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-george-grey` | adversary | emblem | `adversary-sir-george-grey.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `william-monsell-emly` | adversary | emblem | `adversary-william-monsell-emly.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `william-ewart-gladstone` | adversary | emblem | `adversary-william-ewart-gladstone.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `earl-carlisle-7th` | adversary | emblem | `adversary-earl-carlisle-7th.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `lord-salisbury` | adversary | emblem | `adversary-lord-salisbury.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-william-harcourt` | adversary | emblem | `adversary-sir-william-harcourt.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `duke-devonshire-8th` | adversary | emblem | `adversary-duke-devonshire-8th.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `arthur-balfour` | adversary | emblem | `adversary-arthur-balfour.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `george-wyndham` | adversary | emblem | `adversary-george-wyndham.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `lord-dunraven` | adversary | emblem | `adversary-lord-dunraven.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `augustine-birrell` | adversary | emblem | `adversary-augustine-birrell.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-basil-thomson` | adversary | emblem | `adversary-sir-basil-thomson.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `sir-george-askwith` | adversary | emblem | `adversary-sir-george-askwith.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
-| `james-butler-ormond` | adversary | emblem | `adversary-james-butler-ormond.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `henry-charles-sirr` | adversary | portrait | `adversary-henry-charles-sirr.png` | Wikimedia Commons | Unknown | Public domain |
+| `earl-clarendon-4th` | adversary | portrait | `adversary-earl-clarendon-4th.png` | Wikimedia Commons | John Watkins | Public domain |
+| `sir-robert-peel` | adversary | portrait | `adversary-sir-robert-peel.png` | Wikimedia Commons | Henry William Pickersgill | Public domain |
+| `sir-george-grey` | adversary | portrait | `adversary-sir-george-grey.png` | Wikimedia Commons | John & Charles Watkins | Public domain |
+| `william-monsell-emly` | adversary | portrait | `adversary-william-monsell-emly.png` | Wikimedia Commons | John Watkins | Public domain |
+| `william-ewart-gladstone` | adversary | portrait | `adversary-william-ewart-gladstone.png` | Wikimedia Commons | Samuel Alexander Walker | Public domain |
+| `earl-carlisle-7th` | adversary | portrait | `adversary-earl-carlisle-7th.png` | Wikimedia Commons | Thomas Cranfield, published by Mason & Co | Public domain |
+| `lord-salisbury` | adversary | portrait | `adversary-lord-salisbury.png` | Wikimedia Commons | Elliott & Fry | Public domain |
+| `sir-william-harcourt` | adversary | portrait | `adversary-sir-william-harcourt.png` | Wikimedia Commons | Unknown | Public domain |
+| `duke-devonshire-8th` | adversary | portrait | `adversary-duke-devonshire-8th.png` | Wikimedia Commons | Alexander Bassano | Public domain |
+| `arthur-balfour` | adversary | portrait | `adversary-arthur-balfour.png` | Wikimedia Commons | Bain News Service, publisher | Public domain |
+| `george-wyndham` | adversary | portrait | `adversary-george-wyndham.png` | Wikimedia Commons | Unknown | Public domain |
+| `lord-dunraven` | adversary | portrait | `adversary-lord-dunraven.png` | Wikimedia Commons | Unknown | Public domain |
+| `augustine-birrell` | adversary | portrait | `adversary-augustine-birrell.png` | Wikimedia Commons | George Grantham Bain Collection (Library of Congress) | Public domain |
+| `sir-basil-thomson` | adversary | portrait | `adversary-sir-basil-thomson.png` | Wikimedia Commons | Unknown | Public domain |
+| `sir-george-askwith` | adversary | portrait | `adversary-sir-george-askwith.png` | Wikimedia Commons | Bassano Ltd | Public domain |
+| `james-butler-1st-duke-ormond` | adversary | portrait | `adversary-james-butler-1st-duke-ormond.png` | Wikimedia Commons | Anonymous | Public domain |
 
 ## Application Icon — Tableau Emblem
 
@@ -383,12 +393,13 @@ framing is commemorative rather than partisan.
 
 - **Card art** — the spirit cards render over the project's canonical card back
   (`cards/card_back.svg`; see **Canonical card art (project standard)** above)
-  plus procedurally drawn text labels. The two visible draw piles use
-  game-specific backs — `games/the-rising/card-back-player.svg` (green) and
-  `games/the-rising/card-back-adversary.svg` (orange) — which are colour
-  derivatives of the same CC0 `cards/card_back.svg` (only the blue field is
-  recoloured), so they remain **CC0-1.0** and are in-house modifications owned
-  by the project. The game ships no bespoke card illustrations and no
+  plus procedurally drawn text labels. The game's two sides each use a
+  game-specific back for **every** face-down card of that side — its draw pile,
+  its hand and the player's deal overlay: `games/the-rising/card-back-player.svg`
+  (green) and `games/the-rising/card-back-adversary.svg` (orange). Both are
+  colour derivatives of the same CC0 `cards/card_back.svg` (only the blue field
+  is recoloured), so they remain **CC0-1.0** and are in-house modifications
+  owned by the project. The game ships no bespoke card illustrations and no
   third-party artwork.
 - **Audio** — the nine SFX in `audio/the-rising/` (`card-draw`, `card-flip`,
   `card-swap`, `illegal-move`, `score-reveal`, `turn-change`, `ui-click`,

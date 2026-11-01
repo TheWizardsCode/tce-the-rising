@@ -31,7 +31,7 @@ export const THERISING_SFX_KEYS = {
   INSIGHT_REVEAL: COMMON_SFX_KEYS.SCORE_REVEAL,
   /** Generic UI click. */
   UI_CLICK: COMMON_SFX_KEYS.UI_CLICK,
-  /** The clock advances at end of turn. */
+  /** Generic turn-change transition. */
   TURN_CHANGE: COMMON_SFX_KEYS.TURN_CHANGE,
   /** The session was won. */
   GAME_WIN: 'sfx-game-win',
@@ -55,6 +55,15 @@ export const RISING_CARD_H = CARD_FACE_HEIGHT;
 
 /** Depth of the per-slot face-off indication overlay (above the board cards). */
 export const RISING_FACE_OFF_DEPTH = 20;
+
+// ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────
+//
+// A support helper visibly steps in during its champion's face-off: it slides
+// from its board slot to tuck **behind** the contested card (its base strength
+// still readable), holds for a beat, then returns to its slot. The beat runs in
+// parallel with that pair's attack beat and finishes before the slot's face-off
+// panel reveals, so it never grows the gated per-pair timeline (the budget
+// contract is asserted by `pairBeatFits`).
 
 // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──────
 //
@@ -92,6 +101,73 @@ export const RISING_SLOT_HIGHLIGHT_FILL_COLOR = 0x8fd9a5;
 
 /** Fill alpha of a highlighted slot placeholder. */
 export const RISING_SLOT_HIGHLIGHT_FILL_ALPHA = 0.2;
+
+/**
+ * Vertical tolerance, in pixels, added above and below each board slot's drop
+ * zone.
+ *
+ * The drop zones tile the whole timeline row horizontally (one cell per slot,
+ * edge to edge) and this padding makes a release a few pixels above or below
+ * the card row land on the slot the player was aiming at. Before it, a release
+ * that missed a card-sized zone by a few pixels fell through to the drag-end
+ * "no drop target" branch: the card snapped back and shook without telling the
+ * player why, which read as a broken drag
+ * (RISE-0MVN2GP71001C6M5).
+ */
+export const RISING_SLOT_DROP_PADDING = 16;
+
+/**
+ * Depth of a helper card while it is tucked behind the contested card.
+ *
+ * Board cards render at the default depth (`0`) and the slot placeholders at
+ * {@link RISING_SLOT_DEPTH}. The tucked helper sits between the two — above the
+ * placeholder it left, below every board card — so the contested card covers
+ * it and the tuck reads as "stepping in behind".
+ */
+export const RISING_HELPER_TUCK_DEPTH = RISING_SLOT_DEPTH + 0.5;
+
+/**
+ * Depth of the tucked helper's base-strength badge.
+ *
+ * Above the face-off panel ({@link RISING_FACE_OFF_DEPTH}) so the strength
+ * stays readable while the helper itself is partly covered by the contested
+ * card (parent AC6: "with its base strength visible").
+ */
+export const RISING_HELPER_TUCK_BADGE_DEPTH = RISING_FACE_OFF_DEPTH + 1;
+
+/**
+ * How far (as a fraction of the card width) a tucked helper stops short of the
+ * contested card's centre.
+ *
+ * The helper slides towards the champion but keeps this much of itself beyond
+ * it, so it peeks out from behind the contested card instead of vanishing
+ * underneath it.
+ */
+export const RISING_HELPER_TUCK_INSET_FRACTION = 0.35;
+
+/** Duration (ms) of a helper's slide from its board slot to its tuck position. */
+export const RISING_HELPER_TUCK_SLIDE_DURATION = 380;
+
+/** Duration (ms) a tucked helper holds behind the contested card. */
+export const RISING_HELPER_TUCK_HOLD_DURATION = 460;
+
+/** Duration (ms) of a helper's slide back to its own board slot. */
+export const RISING_HELPER_TUCK_RETURN_DURATION = 380;
+
+/**
+ * Total (ms) of one helper's tuck-and-return beat: slide → hold → return.
+ *
+ * The beat runs **in parallel** with its pair's attack beat, so it must fit
+ * inside `RISING_ATTACK_BEAT_DURATION` for the per-pair budget to hold — the
+ * animator asserts that at load time and its unit tests pin it. It is paced
+ * with the attack beat it rides inside, so the two read as one slowed beat
+ * (RISE-0MVOHUSQB000BVD6 AC2): 380 + 460 + 380 = 1,220 ms, roughly the same
+ * share of the attack beat as before the re-pace.
+ */
+export const RISING_HELPER_TUCK_BEAT_DURATION =
+  RISING_HELPER_TUCK_SLIDE_DURATION +
+  RISING_HELPER_TUCK_HOLD_DURATION +
+  RISING_HELPER_TUCK_RETURN_DURATION;
 
 /** Audio filenames for each SFX key, relative to the game's audio directory. */
 export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_KEYS, string>> = {

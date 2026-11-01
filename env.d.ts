@@ -16,8 +16,10 @@ interface ImportMetaEnv {
   /**
    * Which progression mechanic this build plays.
    *
-   * `latestDeath` — the incumbent fill/grace/resolve/clock loop.
    * `progressiveFaceOff` — immediate per-slot resolution with a slot-0 shift.
+   * `instantFaceOff` — immediate resolution with both cards leaving the board
+   *   (the loser to its owner's discard pile, the winner to the bottom of its
+   *   owner's draw deck).
    *
    * Unset, blank or unrecognised values fall back to `progressiveFaceOff` and
    * are reported once as a diagnostic; parsing never throws. Read through

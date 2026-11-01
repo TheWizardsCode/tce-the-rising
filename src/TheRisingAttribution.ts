@@ -11,14 +11,22 @@
  *
  * Every credit string therefore comes from {@link portraitEntry}; the only
  * literals here are the labels (`Source:`, `Author:`, `Licence:`,
- * `Portrait URL:`). The module is renderer-free so the derivation is
- * unit-testable without Phaser (matching {@link TheRisingPortraits} and
+ * `Portrait URL:`, `Origin:`). The module is renderer-free so the derivation
+ * is unit-testable without Phaser (matching {@link TheRisingPortraits} and
  * {@link TheRisingCardTooltip}).
+ *
+ * **What counts as the source (producer decision, 2026-10-27).** An in-game
+ * credit must point at the **original source of the artwork** — for a sourced
+ * portrait, the verifiable archive record (`sourceUrl`); for an in-house
+ * emblem there is no external source, so the tooltip says so explicitly
+ * instead of citing the project's repository or a generator reference. A
+ * repository URL is metadata for maintainers, not an artwork source, and it is
+ * never presented to the player as one.
  *
  * @module TheRisingAttribution
  */
 
-import { portraitEntry, type PortraitSide } from './TheRisingPortraits';
+import { portraitEntry, type PortraitKind, type PortraitSide } from './TheRisingPortraits';
 
 /**
  * The labels each attribution line carries.
@@ -32,7 +40,20 @@ export const ATTRIBUTION_LABELS = {
   author: 'Author:',
   licence: 'Licence:',
   sourceUrl: 'Portrait URL:',
+  origin: 'Origin:',
 } as const;
+
+/**
+ * The explicit origin statement an emblem card's tooltip shows in place of a
+ * `Portrait URL` line.
+ *
+ * The emblem is original in-house CC0 artwork with no external source, so the
+ * credit states that plainly rather than presenting the project repository as
+ * the artwork's origin (producer decision, 2026-10-27: "the attribution is to
+ * the github repo, we want it to the original source").
+ */
+export const EMBLEM_ORIGIN_STATEMENT =
+  'Original in-house artwork created for this project (no external source)';
 
 /**
  * One card's portrait attribution, derived from the portrait manifest.
@@ -41,17 +62,32 @@ export const ATTRIBUTION_LABELS = {
  * re-sourced portrait changes the tooltip with no code change.
  */
 export interface PortraitAttribution {
-  /** Where the likeness/emblem came from (archive, institution or `In-house …`). */
+  /** Whether the artwork is a sourced likeness or an in-house emblem. */
+  readonly kind: PortraitKind;
+  /** Where the likeness came from (archive or institution). */
   readonly source: string;
   /** Painter, photographer, archive department or `Tableau Card Engine`. */
   readonly author: string;
   /** Licence statement, e.g. `Public domain` or `CC0-1.0`. */
   readonly licence: string;
-  /** The verifiable archive record (or the project repository for emblems). */
+  /**
+   * The artwork's original source record: the verifiable archive URL for a
+   * sourced portrait, or the project repository (a generator reference) for
+   * an in-house emblem. Only `portrait` attributions render it as a
+   * `Portrait URL` line — emblem cards show {@link EMBLEM_ORIGIN_STATEMENT}
+   * instead, because a repository is a metadata location, not the original
+   * source of original artwork.
+   */
   readonly sourceUrl: string;
   /**
-   * The labelled lines to append to the card tooltip, in order:
-   * `Source:`, `Author:`, `Licence:`, `Portrait URL:`.
+   * The labelled lines to append to the card tooltip, in order.
+   *
+   * Sourced portraits carry four lines — `Source:`, `Author:`, `Licence:`,
+   * `Portrait URL:` — ending in the archive record. Emblem cards carry four
+   * lines too — `Source:`, `Author:`, `Licence:`, `Origin:` — where the
+   * origin line states the artwork is original in-house work with no
+   * external source, so a credit is never blank and no repository URL is
+   * presented as an artwork source.
    *
    * Unwrapped on purpose: the tooltip composer
    * ({@link import('./TheRisingCardTooltip').cardTooltipContent}) wraps every
@@ -78,11 +114,26 @@ export function portraitAttribution(
 ): PortraitAttribution | undefined {
   const entry = portraitEntry(cardId, side);
   if (!entry) return undefined;
-  return {
+  const base = {
+    kind: entry.kind,
     source: entry.source,
     author: entry.author,
     licence: entry.licence,
     sourceUrl: entry.sourceUrl,
+  };
+  if (entry.kind === 'emblem') {
+    return {
+      ...base,
+      lines: [
+        `${ATTRIBUTION_LABELS.source} ${entry.source}`,
+        `${ATTRIBUTION_LABELS.author} ${entry.author}`,
+        `${ATTRIBUTION_LABELS.licence} ${entry.licence}`,
+        `${ATTRIBUTION_LABELS.origin} ${EMBLEM_ORIGIN_STATEMENT}`,
+      ],
+    };
+  }
+  return {
+    ...base,
     lines: [
       `${ATTRIBUTION_LABELS.source} ${entry.source}`,
       `${ATTRIBUTION_LABELS.author} ${entry.author}`,

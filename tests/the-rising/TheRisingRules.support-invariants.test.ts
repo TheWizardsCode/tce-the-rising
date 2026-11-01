@@ -1,0 +1,681 @@
+/**
+ * Regression safety net for the face-off invariants the **supporting actors**
+ * bonus (RISE-0MVLHZW7B003XEHV) must never alter.
+ *
+ * Test-first slice (RISE-0MVPWOWQ6002ZTPW): these specs pass on the pre-support
+ * tree and pin the behaviour slices 3–5 must preserve — a support bonus may
+ * change the *totals* but never the tie rule, the victory-point basis, the
+ * removal rule, determinism, the void slot or the unopposed auto-win.
+ *
+ * Every assertion goes through a real resolver entry point
+ * ({@link resolveBoardFaceOffs},
+ * {@link resolveImmediateFaceOffs}); no face-off arithmetic is re-implemented
+ * here. Fixtures are hand-built so they stay valid once the support bonus
+ * starts reading adjacency: the same-side "helpers" in these boards are exactly
+ * the neighbours a support bonus will later inspect.
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  BOARD_SLOT_COUNT,
+  createInitialState,
+  type BoardSlot,
+  type RisingState,
+} from '../../src/TheRisingState';
+import {
+  FACE_OFF_VP_PER_STRENGTH,
+  canPlaceFromHand,
+  evaluateSupportBonus,
+  resolveBoardFaceOffs,
+  resolveImmediateFaceOffs,
+  stateBoardToLoopBoard,
+  type BoardCard,
+  type BoardSide,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
+
+// ── Fixtures ────────────────────────────────────────────────
+
+/**
+ * A board card. `birthYear` is omitted unless a case needs the coexistence
+ * (void) guard: a card without one is treated as contestable, matching the
+ * legacy-board behaviour.
+ */
+function card(
+  cardId: string,
+  side: BoardSide,
+  slotIndex: number,
+  strength: number,
+  deathYear: number,
+  birthYear?: number,
+): BoardCard {
+  return {
+    cardId,
+    side,
+    slotIndex,
+    stackIndex: 0,
+    strength,
+    deathYear,
+    ...(birthYear === undefined ? {} : { birthYear }),
+  };
+}
+
+function board(cards: BoardCard[]): LoopBoard {
+  return { cards };
+}
+
+/**
+ * A contested slot 1 whose player champion sits between two same-side
+ * neighbours (the future support helpers). Their ordered death years give the
+ * champion the existing +1 chronological bonus.
+ */
+function championWithNeighbourBoard(): LoopBoard {
+  return board([
+    card('p-helper-left', 'player', 0, 1, 1100),
+    card('p-champion', 'player', 1, 3, 1200),
+    card('p-helper-right', 'player', 2, 1, 1300),
+    card('a-champion', 'adversary', 1, 2, 1250),
+  ]);
+}
+
+/**
+ * A contested slot 2 whose **adversary** champion carries two same-side
+ * neighbours (chronological +1 **and** support +1) and still loses to a
+ * stronger, bonusless player champion — support must never change the VP
+ * basis (parent AC4).
+ */
+function losingChampionWithBonusBoard(): LoopBoard {
+  return board([
+    card('a-helper-left', 'adversary', 1, 1, 1100),
+    card('a-champion', 'adversary', 2, 1, 1200),
+    card('a-helper-right', 'adversary', 3, 1, 1300),
+    card('p-champion', 'player', 2, 4, 1250),
+  ]);
+}
+
+// ── Parent AC4: symmetry and outcome invariants ─────────────
+
+describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4)', () => {
+  it('scores the loser’s base strength, not its bonus-inflated total (parent AC4)', () => {
+    // The adversary champion's total is 1 (base) + 1 (chronological bonus)
+    // + 1 (support from its two strength-1 neighbours) = 3, yet the player
+    // must score VP from the **base** strength alone. A support bonus that
+    // leaked into the VP basis would inflate this award.
+    const resolution = resolveBoardFaceOffs(losingChampionWithBonusBoard());
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.adversaryStrength).toBe(1);
+    expect(faceOff.adversaryBonus).toBe(1);
+    expect(faceOff.adversarySupport.bonus).toBe(1); // ceil((1+1)/2) from the two neighbours
+    expect(faceOff.adversaryTotal).toBe(3);
+    expect(faceOff.winner).toBe('player');
+    expect(faceOff.playerVp).toBe(faceOff.adversaryStrength * FACE_OFF_VP_PER_STRENGTH);
+    // Explicitly not derived from the modified total.
+    expect(faceOff.playerVp).not.toBe(faceOff.adversaryTotal * FACE_OFF_VP_PER_STRENGTH);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(resolution.playerVpGained).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.adversaryVpGained).toBe(0);
+  });
+
+  it('treats a tie after the chronological bonus as a mutual destruction with no VP (parent AC4)', () => {
+    // Player champion 2 + chronological +1 + support +1 (two strength-1
+    // neighbours) = 4 ties the bonusless adversary champion 4 with no
+    // neighbours: both champions leave and neither side scores — a tie must
+    // never start scoring once modifiers (support) move the totals.
+    const resolution = resolveBoardFaceOffs(board([
+      card('p-helper-left', 'player', 1, 1, 1100),
+      card('p-champion', 'player', 2, 2, 1200),
+      card('p-helper-right', 'player', 3, 1, 1300),
+      card('a-champion', 'adversary', 2, 4, 1250),
+    ]));
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.tie).toBe(true);
+    expect(faceOff.outcome).toBe('tie');
+    expect(faceOff.playerTotal).toBe(faceOff.adversaryTotal);
+    expect(faceOff.playerTotal).toBe(4);
+    expect(faceOff.winner).toBeNull();
+    expect(faceOff.loser).toBeNull();
+    expect(faceOff.loserCardId).toBeNull();
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    // Both tied champions leave; the tie removes no neighbouring card.
+    expect(faceOff.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    expect(resolution.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    expect(resolution.tiedSlots).toEqual([2]);
+  });
+
+  it('removes only the losing champion, never a neighbouring card (parent AC4)', () => {
+    const fixture = championWithNeighbourBoard();
+    const resolution = resolveBoardFaceOffs(fixture);
+    expect(resolution.faceOffs).toHaveLength(1);
+    expect(resolution.faceOffs[0]).toMatchObject({
+      slotIndex: 1,
+      playerBonus: 1,
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a-champion',
+    });
+    // Only the losing champion is swept...
+    expect(resolution.removedCardIds).toEqual(['a-champion']);
+    // ...and both same-side neighbours stay in their own slots.
+    const survivors = resolution.swept.cards;
+    expect(survivors.find((survivor) => survivor.cardId === 'p-helper-left')?.slotIndex).toBe(0);
+    expect(survivors.find((survivor) => survivor.cardId === 'p-helper-right')?.slotIndex).toBe(2);
+    expect(survivors.find((survivor) => survivor.cardId === 'p-champion')?.slotIndex).toBe(1);
+    expect(survivors.some((survivor) => survivor.cardId === 'a-champion')).toBe(false);
+  });
+
+  it('applies the same arithmetic to the adversary side (symmetry, parent AC4)', () => {
+    // Mirror of the removal case: the adversary champion carries the bonus and
+    // wins, so the **player** card is the one removed and the adversary scores
+    // the player's base strength.
+    const mirror = board([
+      card('a-helper-left', 'adversary', 1, 1, 1100),
+      card('a-champion', 'adversary', 2, 2, 1200),
+      card('a-helper-right', 'adversary', 3, 1, 1300),
+      card('p-champion', 'player', 2, 1, 1250),
+    ]);
+    const resolution = resolveBoardFaceOffs(mirror);
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.winner).toBe('adversary');
+    expect(faceOff.adversaryBonus).toBe(1);
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(faceOff.playerStrength * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.adversaryVpGained).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.removedCardIds).toEqual(['p-champion']);
+    // The adversary helpers are untouched, exactly as the player's are.
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual(
+      expect.arrayContaining(['a-helper-left', 'a-champion', 'a-helper-right']),
+    );
+  });
+
+  it('removes only the losing champion on the immediate path, leaving neighbours in place (parent AC4)', () => {
+    // A non-zero immediate contest resolves in place: no shift, so every
+    // neighbouring card stays in its slot and only the loser leaves.
+    const resolution = resolveImmediateFaceOffs(
+      championWithNeighbourBoard(),
+      { side: 'player', slotIndex: 1 },
+    );
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0];
+    expect(step).toMatchObject({
+      slotIndex: 1,
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a-champion',
+      shifted: false,
+    });
+    expect(step.removedCardIds).toEqual(['a-champion']);
+    expect(step.playerVp).toBe(step.adversaryStrength * FACE_OFF_VP_PER_STRENGTH);
+    const remaining = resolution.board.cards;
+    expect(remaining.find((survivor) => survivor.cardId === 'p-helper-left')?.slotIndex).toBe(0);
+    expect(remaining.find((survivor) => survivor.cardId === 'p-helper-right')?.slotIndex).toBe(2);
+    expect(remaining.some((survivor) => survivor.cardId === 'a-champion')).toBe(false);
+  });
+
+  it('resolves the same board identically on repeated runs through every entry point (parent AC4)', () => {
+    const boardFixture = losingChampionWithBonusBoard();
+    const boardBefore = structuredClone(boardFixture);
+    expect(resolveBoardFaceOffs(boardFixture)).toEqual(resolveBoardFaceOffs(boardFixture));
+    expect(boardFixture).toEqual(boardBefore);
+
+    const immediateFixture = championWithNeighbourBoard();
+    const immediateBefore = structuredClone(immediateFixture);
+    const placement = { side: 'player', slotIndex: 1 } as const;
+    expect(resolveImmediateFaceOffs(immediateFixture, placement)).toEqual(
+      resolveImmediateFaceOffs(immediateFixture, placement),
+    );
+    expect(immediateFixture).toEqual(immediateBefore);
+  });
+});
+
+// ── Parent AC7: void and auto-win safety ───────────────────
+
+/** Birth/death years that put the two slot-1 champions' adult windows worlds apart. */
+const LATE_BIRTH = 1792;
+const LATE_DEATH = 1855;
+const EARLY_BIRTH = 1133;
+const EARLY_DEATH = 1189;
+
+/**
+ * A board whose contested slot 1 holds a provably non-coexisting pair (the
+ * champions' adult windows never overlap), flanked by same-side neighbours.
+ */
+function voidSlotBoard(): LoopBoard {
+  return board([
+    card('p-neighbour-left', 'player', 0, 1, 1300, 1250),
+    card('p-champion', 'player', 1, 2, LATE_DEATH, LATE_BIRTH),
+    card('p-neighbour-right', 'player', 2, 1, 1300, 1250),
+    card('a-champion', 'adversary', 1, 3, EARLY_DEATH, EARLY_BIRTH),
+  ]);
+}
+
+describe('TheRisingRules — face-off safety net: void-slot safety (parent AC7)', () => {
+  it('voids a non-coexisting slot with no VP and no removal on the end-of-board path (parent AC7)', () => {
+    const resolution = resolveBoardFaceOffs(voidSlotBoard());
+    expect(resolution.faceOffs).toHaveLength(0);
+    expect(resolution.voidedSlots).toEqual([1]);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.removedCardIds).toEqual([]);
+    // Neither champion is removed, and the flanking neighbours survive too.
+    const survivors = resolution.swept.cards.map((survivor) => survivor.cardId);
+    expect(survivors).toEqual([
+      'p-neighbour-left',
+      'p-champion',
+      'p-neighbour-right',
+      'a-champion',
+    ]);
+    // The void slot never feeds the death-date clock.
+    expect(resolution.winningDeathYears).toEqual([]);
+  });
+});
+
+// ── Retune safety net (RISE-0MVRN66VU006519X) ───────────────
+//
+// The supporting-actors magnitude is about to be retuned (parent
+// RISE-0MVR5OPTK006V05H). Everything in this block holds on the **pre-tune**
+// tree and must keep holding afterwards: the retune may move totals, never the
+// helper eligibility rule, the VP basis, the tie rule, the removal rule,
+// determinism or the placement gate. Where a spec touches the bonus magnitude
+// itself it asserts a range that every documented variant satisfies
+// (`ceil(sum / 2)` today; `min(2, ceil(sum / 2))` or `min(2, floor(sum / 2))`
+// after the tune), so no assertion has to be rewritten when the constant moves.
+
+/** The champion's and every eligible helper's shared adult window: [1118, 1170]. */
+const SHARED_BIRTH = 1100;
+const SHARED_DEATH = 1200;
+/** An adult window that never overlaps {@link SHARED_BIRTH}/{@link SHARED_DEATH}. */
+const DISJOINT_BIRTH = 1792;
+const DISJOINT_DEATH = 1855;
+/** The contested (and supported) slot every helper-matrix fixture resolves. */
+const CHAMPION_SLOT = 2;
+
+// ── Parent AC1: helper matrix ──────────────────────────────
+
+type HelperStrength = 1 | 2 | 3;
+
+/** What sits in one immediate neighbour slot of the champion. */
+type NeighbourSpec =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'eligible'; readonly strength: HelperStrength }
+  | { readonly kind: 'opponent'; readonly strength: HelperStrength }
+  | { readonly kind: 'disjoint'; readonly strength: HelperStrength };
+
+const EMPTY_NEIGHBOUR: NeighbourSpec = { kind: 'empty' };
+const eligible = (strength: HelperStrength): NeighbourSpec => ({
+  kind: 'eligible',
+  strength,
+});
+const opponentSide = (strength: HelperStrength): NeighbourSpec => ({
+  kind: 'opponent',
+  strength,
+});
+const disjointWindow = (strength: HelperStrength): NeighbourSpec => ({
+  kind: 'disjoint',
+  strength,
+});
+
+/** The slot an immediate neighbour occupies: left = 1, right = 3. */
+function neighbourSlot(side: 'left' | 'right'): number {
+  return side === 'left' ? CHAMPION_SLOT - 1 : CHAMPION_SLOT + 1;
+}
+
+/** The card a neighbour spec places, or `null` for an empty neighbour. */
+function neighbourCard(spec: NeighbourSpec, side: 'left' | 'right'): BoardCard | null {
+  const slotIndex = neighbourSlot(side);
+  const cardId = `${side}-neighbour`;
+  switch (spec.kind) {
+    case 'empty':
+      return null;
+    case 'eligible':
+      return card(cardId, 'player', slotIndex, spec.strength, SHARED_DEATH, SHARED_BIRTH);
+    case 'opponent':
+      // A neighbour on the opponent's side is never a helper.
+      return card(cardId, 'adversary', slotIndex, spec.strength, SHARED_DEATH, SHARED_BIRTH);
+    case 'disjoint':
+      // Same side, but the adult windows never overlap: ineligible.
+      return card(cardId, 'player', slotIndex, spec.strength, DISJOINT_DEATH, DISJOINT_BIRTH);
+  }
+}
+
+/** The helper record `evaluateSupportBonus` must report for one neighbour spec. */
+function expectedHelper(
+  spec: NeighbourSpec,
+  side: 'left' | 'right',
+): { cardId: string; slotIndex: number; strength: number } | null {
+  if (spec.kind !== 'eligible') {
+    return null;
+  }
+  return { cardId: `${side}-neighbour`, slotIndex: neighbourSlot(side), strength: spec.strength };
+}
+
+function helperMatrixBoard(left: NeighbourSpec, right: NeighbourSpec): LoopBoard {
+  const cards: BoardCard[] = [
+    card('champion', 'player', CHAMPION_SLOT, 2, SHARED_DEATH, SHARED_BIRTH),
+  ];
+  const leftCard = neighbourCard(left, 'left');
+  const rightCard = neighbourCard(right, 'right');
+  if (leftCard) cards.push(leftCard);
+  if (rightCard) cards.push(rightCard);
+  return board(cards);
+}
+
+/** Every helper combination: 0, 1 or 2 helpers at strengths 1–3, plus the traps. */
+const HELPER_MATRIX: ReadonlyArray<readonly [string, NeighbourSpec, NeighbourSpec]> = [
+  ['no neighbours', EMPTY_NEIGHBOUR, EMPTY_NEIGHBOUR],
+  ['left helper strength 1', eligible(1), EMPTY_NEIGHBOUR],
+  ['left helper strength 2', eligible(2), EMPTY_NEIGHBOUR],
+  ['left helper strength 3', eligible(3), EMPTY_NEIGHBOUR],
+  ['right helper strength 1', EMPTY_NEIGHBOUR, eligible(1)],
+  ['right helper strength 2', EMPTY_NEIGHBOUR, eligible(2)],
+  ['right helper strength 3', EMPTY_NEIGHBOUR, eligible(3)],
+  ['both helpers 1 + 1', eligible(1), eligible(1)],
+  ['both helpers 1 + 2', eligible(1), eligible(2)],
+  ['both helpers 1 + 3', eligible(1), eligible(3)],
+  ['both helpers 2 + 1', eligible(2), eligible(1)],
+  ['both helpers 2 + 2', eligible(2), eligible(2)],
+  ['both helpers 2 + 3', eligible(2), eligible(3)],
+  ['both helpers 3 + 1', eligible(3), eligible(1)],
+  ['both helpers 3 + 2', eligible(3), eligible(2)],
+  ['both helpers 3 + 3', eligible(3), eligible(3)],
+  ['opponent-side neighbours', opponentSide(3), opponentSide(3)],
+  ['disjoint-window neighbours', disjointWindow(3), disjointWindow(3)],
+  ['disjoint left, eligible right', disjointWindow(3), eligible(2)],
+  ['eligible left, disjoint right', eligible(2), disjointWindow(3)],
+  ['opponent left, eligible right', opponentSide(3), eligible(3)],
+];
+
+describe('TheRisingRules — support helper matrix (parent AC1)', () => {
+  for (const [name, left, right] of HELPER_MATRIX) {
+    it(`reports exactly the eligible immediate neighbours: ${name}`, () => {
+      const fixture = helperMatrixBoard(left, right);
+      const support = evaluateSupportBonus(fixture, 'player', CHAMPION_SLOT);
+      const expected = [expectedHelper(left, 'left'), expectedHelper(right, 'right')].filter(
+        (helper): helper is { cardId: string; slotIndex: number; strength: number } =>
+          helper !== null,
+      );
+      const expectedStrength = expected.reduce((sum, helper) => sum + helper.strength, 0);
+
+      // Only immediately adjacent (|slot − champion| === 1), same-side,
+      // window-overlapping cards are helpers — in left → right slot order.
+      expect(support.helpers).toEqual(expected);
+      expect(support.helperIds).toEqual(expected.map((helper) => helper.cardId));
+      expect(support.helpers.every((helper) => Math.abs(helper.slotIndex - CHAMPION_SLOT) === 1)).toBe(
+        true,
+      );
+      // The total is the helpers' **base** strengths, never the champion's own.
+      expect(support.totalStrength).toBe(expectedStrength);
+      // The bonus is a non-negative integer and, at totals the magnitude
+      // retune leaves alone (≤ 4), exactly `ceil(sum / 2)` — pre-tune and
+      // under the cap +2 primary variant.
+      expect(Number.isInteger(support.bonus)).toBe(true);
+      expect(support.bonus).toBeGreaterThanOrEqual(0);
+      if (expectedStrength <= 4) {
+        expect(support.bonus).toBe(Math.ceil(expectedStrength / 2));
+      } else {
+        // Totals 5–6 sit on the pre-tune `+3` ceiling: the retune may move the
+        // magnitude to `+2`, but a large helper pair must still be rewarded.
+        expect(support.bonus).toBeGreaterThanOrEqual(2);
+        expect(support.bonus).toBeLessThanOrEqual(3);
+      }
+    });
+  }
+
+  it('ignores a same-side card that is not immediately adjacent', () => {
+    const fixture = board([
+      card('champion', 'player', CHAMPION_SLOT, 2, SHARED_DEATH, SHARED_BIRTH),
+      card('far-neighbour', 'player', 0, 3, SHARED_DEATH, SHARED_BIRTH),
+    ]);
+    const support = evaluateSupportBonus(fixture, 'player', CHAMPION_SLOT);
+    expect(support).toEqual({ helpers: [], helperIds: [], totalStrength: 0, bonus: 0 });
+  });
+});
+
+// ── Parent AC2: invariants the retune may not touch ─────────
+
+/**
+ * A card placed **on top of** an existing same-side stack (the stack variants
+ * of the fixtures below need distinct `stackIndex` values).
+ */
+function stackedCard(
+  cardId: string,
+  side: BoardSide,
+  slotIndex: number,
+  stackIndex: number,
+  strength: number,
+  deathYear: number,
+  birthYear: number,
+): BoardCard {
+  return { ...card(cardId, side, slotIndex, strength, deathYear, birthYear), stackIndex };
+}
+
+/**
+ * The capped-support **winner** fixture: the player champion at slot 2 carries
+ * the maximum helper pair (strength 3 + 3, summed strength 6 — pre-tune `+3`,
+ * `+2` after the retune), the adversary champion is alone in the same slot, so
+ * slot 2 is the board's only contest. The player wins whatever the magnitude.
+ */
+function supportedPlayerBoard(adversaryStrength: number): LoopBoard {
+  return board([
+    card('p-helper-left', 'player', 1, 3, SHARED_DEATH, SHARED_BIRTH),
+    card('p-champion', 'player', 2, 3, SHARED_DEATH, SHARED_BIRTH),
+    card('p-helper-right', 'player', 3, 3, SHARED_DEATH, SHARED_BIRTH),
+    card('a-champion', 'adversary', 2, adversaryStrength, SHARED_DEATH, SHARED_BIRTH),
+  ]);
+}
+
+/**
+ * The capped-support **loser** fixture: the adversary champion at slot 2
+ * carries the maximum helper pair (summed strength 6) and faces a player
+ * champion stack whose base strength (3 + 3) still wins. With
+ * `adversaryHelpers = false` the same board carries no helpers, so the VP
+ * award can be compared directly.
+ */
+function supportedLoserBoard(adversaryHelpers: boolean): LoopBoard {
+  const cards: BoardCard[] = [
+    stackedCard('p-champion-bottom', 'player', 2, 0, 3, SHARED_DEATH, SHARED_BIRTH),
+    stackedCard('p-champion-top', 'player', 2, 1, 3, SHARED_DEATH, SHARED_BIRTH),
+    card('a-champion', 'adversary', 2, 1, SHARED_DEATH, SHARED_BIRTH),
+  ];
+  if (adversaryHelpers) {
+    cards.push(
+      card('a-helper-left', 'adversary', 1, 3, SHARED_DEATH, SHARED_BIRTH),
+      card('a-helper-right', 'adversary', 3, 3, SHARED_DEATH, SHARED_BIRTH),
+    );
+  }
+  return board(cards);
+}
+
+describe('TheRisingRules — support invariants the retune may not touch (parent AC2)', () => {
+  it('scores VP from the loser’s base strength, never its bonus-inflated total (parent AC2a)', () => {
+    const withHelpers = resolveBoardFaceOffs(supportedLoserBoard(true)).faceOffs[0];
+    // The same board with the losing champion's helpers removed: the support
+    // bonus disappears, but the VP award must not move.
+    const withoutHelpers = resolveBoardFaceOffs(supportedLoserBoard(false)).faceOffs[0];
+
+    expect(withHelpers.winner).toBe('player');
+    expect(withHelpers.adversarySupport.totalStrength).toBe(6);
+    expect(withHelpers.adversarySupport.bonus).toBeGreaterThan(0);
+    expect(withHelpers.playerVp).toBe(
+      withHelpers.adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH,
+    );
+    expect(withHelpers.playerVp).not.toBe(
+      withHelpers.adversaryTotal * FACE_OFF_VP_PER_STRENGTH,
+    );
+    expect(withHelpers.adversaryVp).toBe(0);
+    // Support never moves the VP award: same loser base, same VP.
+    expect(withHelpers.playerVp).toBe(withoutHelpers.playerVp);
+    expect(withHelpers.adversaryVp).toBe(withoutHelpers.adversaryVp);
+  });
+
+  it('keeps a tie after every bonus neutral with zero VP (parent AC2b)', () => {
+    // Mirrored helper pairs on both sides give identical support and identical
+    // chronology whatever the magnitude, so the slot-2 tie survives the
+    // retune. (The flanks are contested too, but they only add ties.)
+    const mirroredSupport = board([
+      card('p-helper-left', 'player', 1, 2, SHARED_DEATH, SHARED_BIRTH),
+      card('p-champion', 'player', 2, 2, SHARED_DEATH, SHARED_BIRTH),
+      card('p-helper-right', 'player', 3, 2, SHARED_DEATH, SHARED_BIRTH),
+      card('a-helper-left', 'adversary', 1, 2, SHARED_DEATH, SHARED_BIRTH),
+      card('a-champion', 'adversary', 2, 2, SHARED_DEATH, SHARED_BIRTH),
+      card('a-helper-right', 'adversary', 3, 2, SHARED_DEATH, SHARED_BIRTH),
+    ]);
+    const resolution = resolveBoardFaceOffs(mirroredSupport);
+    const faceOff = resolution.faceOffs.find(
+      (candidate) => candidate.slotIndex === CHAMPION_SLOT,
+    );
+    expect(faceOff).toBeDefined();
+    expect(faceOff!.playerSupport.bonus).toBe(faceOff!.adversarySupport.bonus);
+    expect(faceOff!.tie).toBe(true);
+    expect(faceOff!.outcome).toBe('tie');
+    expect(faceOff!.playerTotal).toBe(faceOff!.adversaryTotal);
+    expect(faceOff!.winner).toBeNull();
+    expect(faceOff!.loserCardId).toBeNull();
+    expect(faceOff!.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    expect(faceOff!.playerVp).toBe(0);
+    expect(faceOff!.adversaryVp).toBe(0);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    // Every slot of the fixture tied, so nobody is left on the board.
+    expect(resolution.tiedSlots).toEqual([1, 2, 3]);
+    expect(resolution.swept.cards).toEqual([]);
+  });
+
+  it('removes only the losing champion on both paths, never a helper (parent AC2c)', () => {
+    const fixture = supportedPlayerBoard(2);
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    expect(endOfBoard.faceOffs[0].winner).toBe('player');
+    expect(endOfBoard.removedCardIds).toEqual(['a-champion']);
+    expect(endOfBoard.swept.cards.map((survivor) => survivor.cardId)).toEqual(
+      expect.arrayContaining(['p-helper-left', 'p-champion', 'p-helper-right']),
+    );
+
+    const immediate = resolveImmediateFaceOffs(fixture, {
+      side: 'player',
+      slotIndex: CHAMPION_SLOT,
+    });
+    expect(immediate.steps[0].winner).toBe('player');
+    expect(immediate.steps[0].removedCardIds).toEqual(['a-champion']);
+    expect(immediate.board.cards.map((survivor) => survivor.cardId)).toEqual(
+      expect.arrayContaining(['p-helper-left', 'p-champion', 'p-helper-right']),
+    );
+  });
+
+  it('never lets support gate a placement (parent AC2d)', () => {
+    const legalSpirit = 'aoife-mac-murrough';
+    const illegalSpirit = 'asenath-nicholson'; // 1792–1855: never meets Henry II.
+
+    /** A slot-2 face-off for `spiritId`, flanked by eligible player helpers or not. */
+    function placementFixture(helpers: boolean, spiritId: string): RisingState {
+      const state = createInitialState({
+        drawDeck: [],
+        startingHand: [spiritId],
+        adversaryDeck: [],
+        adversaryHand: [],
+      });
+      const cards: Readonly<Record<number, { player?: string; adversary?: string }>> = helpers
+        ? {
+            1: { player: 'diarmait-mac-murchada' },
+            2: { adversary: 'henry-ii' },
+            3: { player: 'ruaidri-ua-conchobair' },
+          }
+        : { 2: { adversary: 'henry-ii' } };
+      const boardSlots: BoardSlot[] = Array.from(
+        { length: BOARD_SLOT_COUNT },
+        (_unused, index) => {
+          const spec = cards[index] ?? {};
+          return {
+            player: spec.player
+              ? [{ spiritId: spec.player, eraId: 'test-era', year: 0 }]
+              : [],
+            adversary: spec.adversary
+              ? [{ adversaryId: spec.adversary, eraId: 'test-era' }]
+              : [],
+          };
+        },
+      );
+      return { ...state, board: boardSlots };
+    }
+
+    const withHelpers = placementFixture(true, legalSpirit);
+    const withoutHelpers = placementFixture(false, legalSpirit);
+
+    // The flanking cards really are eligible helpers once the spirit lands.
+    const placed: RisingState = {
+      ...withHelpers,
+      board: withHelpers.board.map((slot, index) =>
+        index === CHAMPION_SLOT
+          ? { ...slot, player: [{ spiritId: legalSpirit, eraId: 'test-era', year: 0 }] }
+          : slot,
+      ),
+    };
+    expect(
+      evaluateSupportBonus(stateBoardToLoopBoard(placed), 'player', CHAMPION_SLOT).bonus,
+    ).toBeGreaterThan(0);
+
+    // Same placement, same verdict: support is not part of the gate.
+    expect(canPlaceFromHand(withHelpers, legalSpirit, CHAMPION_SLOT)).toEqual(
+      canPlaceFromHand(withoutHelpers, legalSpirit, CHAMPION_SLOT),
+    );
+    expect(canPlaceFromHand(withHelpers, legalSpirit, CHAMPION_SLOT).legal).toBe(true);
+
+    // Same for an illegal placement: helpers cannot make a non-contemporary
+    // contest legal either.
+    expect(
+      canPlaceFromHand(placementFixture(true, illegalSpirit), illegalSpirit, CHAMPION_SLOT),
+    ).toEqual(canPlaceFromHand(placementFixture(false, illegalSpirit), illegalSpirit, CHAMPION_SLOT));
+    expect(
+      canPlaceFromHand(placementFixture(true, illegalSpirit), illegalSpirit, CHAMPION_SLOT).legal,
+    ).toBe(false);
+  });
+
+  it('resolves deterministically through every public entry point (parent AC2e)', () => {
+    const fixture = supportedLoserBoard(true);
+    const before = structuredClone(fixture);
+
+    const support = evaluateSupportBonus(fixture, 'adversary', CHAMPION_SLOT);
+    expect(evaluateSupportBonus(fixture, 'adversary', CHAMPION_SLOT)).toEqual(support);
+
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    expect(resolveBoardFaceOffs(fixture)).toEqual(endOfBoard);
+    expect(endOfBoard.faceOffs[0].adversarySupport).toEqual(support);
+
+    const placement = { side: 'player', slotIndex: CHAMPION_SLOT } as const;
+    const immediate = resolveImmediateFaceOffs(fixture, placement);
+    expect(resolveImmediateFaceOffs(fixture, placement)).toEqual(immediate);
+    expect(immediate.steps[0].adversarySupport).toEqual(support);
+
+    // Pure: the input board is never mutated by any of the entry points.
+    expect(fixture).toEqual(before);
+  });
+
+  it('resolves both sides with identical arithmetic (parent AC2f)', () => {
+    const playerSide = resolveBoardFaceOffs(supportedPlayerBoard(2)).faceOffs[0];
+    // The mirror: the adversary now carries the capped helper pair and the
+    // player the lone strength-2 champion.
+    const adversarySide = resolveBoardFaceOffs(board([
+      card('a-helper-left', 'adversary', 1, 3, SHARED_DEATH, SHARED_BIRTH),
+      card('a-champion', 'adversary', 2, 3, SHARED_DEATH, SHARED_BIRTH),
+      card('a-helper-right', 'adversary', 3, 3, SHARED_DEATH, SHARED_BIRTH),
+      card('p-champion', 'player', 2, 2, SHARED_DEATH, SHARED_BIRTH),
+    ])).faceOffs[0];
+
+    expect(playerSide.winner).toBe('player');
+    expect(adversarySide.winner).toBe('adversary');
+    // The support arithmetic is the same for both sides …
+    expect(adversarySide.adversarySupport.totalStrength).toBe(
+      playerSide.playerSupport.totalStrength,
+    );
+    expect(adversarySide.adversarySupport.bonus).toBe(playerSide.playerSupport.bonus);
+    expect(adversarySide.adversarySupport.helpers.map((helper) => helper.strength)).toEqual(
+      playerSide.playerSupport.helpers.map((helper) => helper.strength),
+    );
+    expect(adversarySide.adversaryBonus).toBe(playerSide.playerBonus);
+    expect(adversarySide.adversaryTotal).toBe(playerSide.playerTotal);
+    // … and so is the VP basis: the winner scores the loser's base strength.
+    expect(adversarySide.adversaryVp).toBe(playerSide.playerVp);
+    expect(adversarySide.adversaryVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
+  });
+});

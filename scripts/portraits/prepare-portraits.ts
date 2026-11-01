@@ -165,7 +165,7 @@ function reconcileManifest(
       source: 'In-house (CC0 emblem)',
       author: 'Tableau Card Engine',
       licence: 'CC0-1.0',
-      sourceUrl: 'https://github.com/rgardler/tce-the-rising',
+      sourceUrl: 'https://github.com/TheWizardsCode/tce-the-rising',
     });
     known.add(`${card.side}:${card.cardId}`);
   }

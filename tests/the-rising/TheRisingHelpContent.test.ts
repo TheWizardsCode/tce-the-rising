@@ -1,16 +1,19 @@
 /**
- * Help copy for both play progression mechanics (RISE-0MVM8CU5F00909WK).
+ * Help copy for the shipped play progression mechanics (RISE-0MVM8CU5F00909WK,
+ * RISE-0MVPXOG5S007Y1SS).
  *
- * The epic ships two build-time mechanics (`latestDeath` and
- * `progressiveFaceOff`), so the in-game help must describe both and name the
- * one the build actually plays. These tests pin that contract:
+ * The game ships two build-time mechanics (`progressiveFaceOff` and
+ * `instantFaceOff`), so the in-game help must describe both and name the one
+ * the build actually plays. These tests pin that contract:
  *
- * - both mechanics are documented, with the rules that belong to each,
+ * - both surviving mechanics are documented, with the rules that belong to
+ *   each, and no retired mechanic's copy survives,
  * - the active mechanic is interpolated from the live flag (never hard-coded),
  * - the figures quoted in the copy come from the live rules constants, so the
  *   help cannot drift from the implementation,
- * - the legacy `latestDeath` copy is still accurate (it is not deleted, and it
- *   is explicitly qualified rather than presented as the only rule set).
+ * - `instantFaceOff` documents its disposal (loser to discard, winner to the
+ *   bottom of its owner's deck), its presentation on the existing surfaces and
+ *   the reuse of the `progressiveFaceOff` end condition.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -25,12 +28,38 @@ import {
   HAND_CAP,
   RISING_FINAL_YEAR,
 } from '../../src/TheRisingState';
-import { FACE_OFF_VP_PER_STRENGTH } from '../../src/TheRisingRules';
+import {
+  FACE_OFF_VP_PER_STRENGTH,
+  SUPPORT_BONUS_PER_SLOT_CAP,
+  evaluateSupportBonus,
+  type BoardCard,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
+import { ADULT_AGE_MAX, ADULT_AGE_MIN } from '../../src/TheRisingContent';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 import helpContentJson from '../../src/help-content.json';
+
+/**
+ * Collapse the JSON copy's prose wrapping and drop markdown emphasis markers so
+ * assertions match the phrasing rather than the formatting.
+ */
+function collapseWhitespace(text: string): string {
+  return text.replace(/\s+/g, ' ').replace(/[*`]/g, '');
+}
+
+/** The authored (un-interpolated) body of one help section, as plain prose. */
+function helpSectionBody(heading: string): string {
+  const found = (
+    helpContentJson as { sections: readonly { heading: string; body: string }[] }
+  ).sections.find((candidate) => candidate.heading === heading);
+  if (!found) {
+    throw new Error(`help section "${heading}" not found`);
+  }
+  return collapseWhitespace(found.body);
+}
 
 /** The joined body of every rendered help section. */
 function allHelpText(values = defaultRisingHelpValues()): string {
@@ -44,17 +73,38 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     resetProgressionMechanicOverride();
   });
 
-  it('documents a Progression Mechanics section between How to Play and Saving', () => {
+  it('documents a Progression Mechanics section between Stacking and Saving', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Progression Mechanics');
     const index = THERISING_HELP_HEADINGS.indexOf('Progression Mechanics');
-    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('How to Play');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Stacking');
     expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
   });
 
-  it('describes both mechanics by name', () => {
+  it('describes both surviving mechanics by name', () => {
     const text = allHelpText();
-    expect(text).toContain('latestDeath');
+    expect(text).toMatch(/Two progression mechanics exist/);
     expect(text).toContain('progressiveFaceOff');
+    expect(text).toContain('instantFaceOff');
+  });
+
+  it('documents the instantFaceOff disposal, presentation, end condition and sacrifice it claims', () => {
+    const text = allHelpText();
+    // Both resolved cards leave the board: loser to the discard pile, winner to
+    // the bottom of its owner's draw deck (so it can be redrawn and replayed).
+    expect(text).toMatch(/losing card goes face-up to its owner's discard pile/);
+    expect(text).toMatch(/winning card is appended to the bottom of its owner's draw deck/);
+    expect(text).toMatch(/winner can be drawn and replayed later/);
+    expect(text).toMatch(/resolved slot outside slot 0 is left empty/);
+    // The disposal is presented on the existing surfaces, with no new beat.
+    expect(text).toMatch(/presented on the existing board surfaces/);
+    expect(text).toMatch(/no separate animation/);
+    // Same arithmetic as progressiveFaceOff, including the slot-0 both-card VP
+    // and the cascade.
+    expect(text).toMatch(/exactly the same arithmetic as `progressiveFaceOff`/);
+    expect(text).toMatch(/cascading until slot 0 is uncontested or empty/);
+    // The end condition and the strategic-sacrifice objective are named.
+    expect(text).toMatch(/end condition is the same as/);
+    expect(text).toMatch(/strategic-sacrifice objective/);
   });
 
   it('names the mechanic the current build resolves, and follows the flag', () => {
@@ -68,10 +118,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     );
 
     // An injected override changes the named mechanic without touching the rest.
-    setProgressionMechanicOverride('latestDeath');
-    const legacy = allHelpText();
-    expect(legacy).toContain('This build plays latestDeath.');
-    expect(legacy).not.toContain('This build plays progressiveFaceOff.');
+    setProgressionMechanicOverride('instantFaceOff');
+    const instant = allHelpText();
+    expect(instant).toContain('This build plays instantFaceOff.');
+    expect(instant).not.toContain('This build plays progressiveFaceOff.');
 
     setProgressionMechanicOverride('progressiveFaceOff');
     expect(allHelpText()).toContain('This build plays progressiveFaceOff.');
@@ -98,7 +148,6 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     const values = defaultRisingHelpValues();
     expect(values.boardSlotCount).toBe(BOARD_SLOT_COUNT);
     expect(values.handCap).toBe(HAND_CAP);
-    expect(values.finalYear).toBe(RISING_FINAL_YEAR);
     expect(values.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
 
     const text = allHelpText(values);
@@ -119,30 +168,16 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
       handCap: 9,
       faceOffVpPerStrength: 3,
     });
-    expect(text).toContain('fills all 7 of its board slots');
     expect(text).toContain('9-card cap');
     expect(text).toContain('3 victory point per point of strength');
-  });
-
-  it('keeps the latestDeath copy accurate and explicitly qualified', () => {
-    const text = allHelpText();
-    // The legacy round-end rule is still documented, but attributed to its mechanic.
-    expect(text).toMatch(/Under the `latestDeath` progression mechanic, when a side has filled all five/);
-    expect(text).toMatch(/one placement-only grace turn/);
-    expect(text).toMatch(/Rising Clock/);
-    expect(text).toMatch(/most victory points wins/);
-    // The win condition is no longer stated as clock-only.
-    expect(text).toMatch(/under `progressiveFaceOff` it ends when one side occupies the last slot/);
   });
 
   it('authors the mechanic names and figures behind placeholders in the JSON copy', () => {
     const raw = JSON.stringify(helpContentJson);
     // The active mechanic is a placeholder, never a literal in the JSON.
-    expect(raw).not.toContain('This build plays latestDeath.');
-    expect(raw).not.toContain('This build plays progressiveFaceOff.');
+    expect(raw).not.toMatch(/This build plays [A-Za-z]+\./);
     expect(raw).toContain('{{progressionMechanic}}');
     expect(raw).toContain('{{handCap}}');
-    expect(raw).toContain('{{boardSlotCount}}');
     expect(raw).toContain('{{faceOffVpPerStrength}}');
     // No hard-coded face-off VP figure in the copy.
     expect(raw).not.toMatch(/at 1 victory point per point/);
@@ -155,5 +190,196 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(interpolateHelpText('{{progressionMechanic}}', {
       progressionMechanic: 'progressiveFaceOff',
     })).toBe('progressiveFaceOff');
+  });
+});
+
+/**
+ * The stacking help copy (RISE-0MVSRUGLB001KNO4, documentation slice of the
+ * card-stacking epic RISE-0MVOHRK1Z008MEN2).
+ *
+ * The in-game help must describe the rule the code enforces: same-side stacks
+ * gated by the shared adult window, a **one-action multi-card play** into a
+ * single slot, the summed base strength and summed VP, the whole-stack sweep
+ * and the representative-year consequence — and the eligibility ages must be
+ * interpolated from the live constants, never hard-coded.
+ */
+describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
+  it('places a Stacking section between Supporting Actors and Progression Mechanics', () => {
+    expect(THERISING_HELP_HEADINGS).toContain('Stacking');
+    const index = THERISING_HELP_HEADINGS.indexOf('Stacking');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Supporting Actors');
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Progression Mechanics');
+  });
+
+  it('states the stacking rule, the eligibility window and no depth cap', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/share a slot/);
+    expect(text).toMatch(/adult lifetime/);
+    expect(text).toMatch(/boundary years inclusive/);
+    expect(text).toMatch(/every card already in the stack/);
+    expect(text).toMatch(/no depth cap/);
+  });
+
+  it('states the one-action multi-card play into a single slot, atomically', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/One action lays several cards/);
+    expect(text).toMatch(/single action/);
+    expect(text).toMatch(/same\*\* slot/);
+    expect(text).toMatch(/one action per card/);
+    expect(text).toMatch(/atomic/);
+  });
+
+  it('states the summed strength and summed VP of a stack', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/base strength is the sum of its members' strengths/);
+    expect(text).toMatch(/once per stack/);
+    expect(text).toMatch(/losing stack's summed base strength/);
+  });
+
+  it('states the whole-stack sweep and the representative-year consequence', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/whole losing stack leaves the board/);
+    expect(text).toMatch(/never removed member by member/);
+    expect(text).toMatch(/early-dying card riding a later-dying stack-mate stays in play past its own death year/);
+    expect(text).toMatch(/one occupant/);
+  });
+
+  it('records the member-ordering rule', () => {
+    const text = allHelpText();
+    expect(text).toMatch(/strength descending/);
+    expect(text).toMatch(/later-dying card on top/);
+    expect(text).toMatch(/then card id/);
+  });
+
+  it('interpolates the live eligibility ages and leaves no unknown placeholder', () => {
+    const text = allHelpText();
+    expect(text).toContain(`birth + ${ADULT_AGE_MIN}`);
+    expect(text).toContain(`min(birth + ${ADULT_AGE_MAX}, death)`);
+    expect(text).not.toMatch(/\{\{\w+\}\}/);
+    // The raw copy stays placeholder-driven, never a hard-coded age.
+    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMin}}');
+    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMax}}');
+  });
+});
+
+/**
+ * The capped supporting-actors rule in the in-game help
+ * (RISE-0MVRN69VD006HXYF, copy slice RISE-0MVRN6GR3007HYK4).
+ *
+ * The help must state the ceiling the shipped {@link evaluateSupportBonus}
+ * enforces, and every figure it quotes for the worked example is derived from
+ * that function — so the copy can never claim a bonus the resolver would not
+ * award (and never resurrects the retired uncapped maximum).
+ */
+describe('The Rising — capped support-bonus help copy (RISE-0MVRN6GR3007HYK4)', () => {
+  const supportCard = (
+    cardId: string,
+    slotIndex: number,
+    strength: number,
+    deathYear: number,
+  ): BoardCard => ({
+    cardId,
+    side: 'player',
+    slotIndex,
+    stackIndex: 0,
+    strength,
+    deathYear,
+  });
+
+  it('quotes the cap the resolver enforces for the heaviest helper pair', () => {
+    const board: LoopBoard = {
+      cards: [
+        supportCard('p-helper-left', 0, 3, 1100),
+        supportCard('p-champion', 1, 1, 1200),
+        supportCard('p-helper-right', 2, 3, 1300),
+      ],
+    };
+    const support = evaluateSupportBonus(board, 'player', 1);
+    // The raw `ceil(sum / 2)` would award more than the shipped cap.
+    const uncapped = Math.ceil(support.totalStrength / 2);
+    expect(uncapped).toBeGreaterThan(SUPPORT_BONUS_PER_SLOT_CAP);
+    expect(support.bonus).toBe(SUPPORT_BONUS_PER_SLOT_CAP);
+
+    const text = allHelpText();
+    expect(text).toContain(`+${SUPPORT_BONUS_PER_SLOT_CAP} per side per slot`);
+    expect(text).not.toContain(
+      `+${SUPPORT_BONUS_PER_SLOT_CAP + 1} per side per slot`,
+    );
+    // The copy names both the delivered cap and the retired uncapped value.
+    expect(text).toContain(
+      `two strength-3 helpers still give +${support.bonus} rather than the uncapped +${uncapped}`,
+    );
+  });
+
+  it('derives the worked-example bonuses from the shipped arithmetic', () => {
+    // Two strength-1 helpers: `ceil(2 / 2) = 1`.
+    const weakPair: LoopBoard = {
+      cards: [
+        supportCard('p-helper-left', 0, 1, 1300),
+        supportCard('p-champion', 1, 1, 1200),
+        supportCard('p-helper-right', 2, 1, 1300),
+      ],
+    };
+    // One strength-3 helper: `ceil(3 / 2) = 2`.
+    const strongHelper: LoopBoard = {
+      cards: [
+        supportCard('p-champion', 1, 1, 1200),
+        supportCard('p-helper', 2, 3, 1300),
+      ],
+    };
+    const pair = evaluateSupportBonus(weakPair, 'player', 1);
+    const single = evaluateSupportBonus(strongHelper, 'player', 1);
+    expect(pair.bonus).toBe(1);
+    expect(single.bonus).toBe(2);
+
+    const text = allHelpText();
+    expect(text).toContain(
+      `two strength-1 helpers round up to a +${pair.bonus} bonus`,
+    );
+    expect(text).toContain(`a strength-3 helper to +${single.bonus}`);
+  });
+});
+
+/**
+ * The drawn-duel tie rule in the in-game help (RISE-0MVRMIGXS0073HDX).
+ *
+ * The resolver's tie rule changed (RISE-0MVRMI7GR006QH44): an exact-strength
+ * face-off is a **mutual destruction** — both cards leave the board and neither
+ * side scores — while a level **match-level** VP standing is still a player win
+ * (decision D2). Every help topic that describes a face-off must state the
+ * former, and only the match-outcome sentences may state the latter, so the two
+ * rules can never be confused.
+ */
+describe('The Rising — drawn-duel tie rule help copy (RISE-0MVRMIGXS0073HDX)', () => {
+  const TIE_RULE = /mutual destruction/;
+
+  it('states the mutual destruction in every topic that describes a face-off', () => {
+    for (const heading of [
+      'How to Play',
+      'Progression Mechanics',
+      'Win / Loss Conditions',
+      'Test Plan',
+    ]) {
+      const body = helpSectionBody(heading).toLowerCase();
+      expect(body, heading).toMatch(TIE_RULE);
+      // Both cards leave and neither side scores.
+      expect(body, heading).toMatch(/both cards? (leave|fall|removed)/);
+      expect(body, heading).toMatch(/neither side scores|scores nothing/);
+    }
+  });
+
+  it('keeps the match-level VP tie as a separate, labelled rule (D2)', () => {
+    const winning = helpSectionBody('Win / Loss Conditions').toLowerCase();
+    // A level VP standing at the end of the match is still a player win...
+    expect(winning).toMatch(/level victory-point standing[^.]*player win/);
+    // ...and it is named as a different rule from a drawn duel.
+    expect(winning).toMatch(/different rule|distinct from|not a drawn duel/);
+  });
+
+  it('no longer tells the player a drawn face-off is a win', () => {
+    const text = collapseWhitespace(allHelpText()).toLowerCase();
+    expect(text).not.toContain('tie is a player win');
+    // The stale in-place claim is gone from the face-off steps too.
+    expect(text).not.toMatch(/higher total wins \(a tie is/);
   });
 });
