@@ -32,30 +32,167 @@ full, a card left alone in its slot auto-wins it and scores its **own**
 strength in victory points — so a strong card that never meets an opponent
 still pays off at the resolution.
 
-| Era | Spirit | Strength | Rationale |
-|-----|--------|----------|-----------|
-| norman-lordship | Diarmait Mac Murchada | 2 | The appeal that began the invasion; a king, not a warrior |
-| norman-lordship | Ruaidrí Ua Conchobair | 3 | Last effective High King; the strongest claim to the whole island |
-| norman-lordship | Aoife Mac Murrough | 1 | A bridge between worlds; power held through marriage |
-| gaelic-resurgence | Art Mac Murrough Kavanagh | 2 | Harried the Pale for years; enduring but outlasted |
-| gaelic-resurgence | Grace O'Malley | 3 | Commanded a fleet on her own terms |
-| gaelic-resurgence | Hugh O'Neill | 3 | The last great Gaelic lord to challenge a conquest |
-| plantation-cromwell | Rory O'Donnell | 1 | The exile; his lordship slipped away |
-| plantation-cromwell | Owen Roe O'Neill | 3 | Never beaten in battle (Benburb 1646) |
-| plantation-cromwell | Patrick Sarsfield | 2 | Bold commander; the cause was lost anyway |
-| penal-united-irishmen | Jonathan Swift | 1 | A pen, not a sword |
-| penal-united-irishmen | Lord Edward FitzGerald | 2 | Died for the rising; organisation failed |
-| penal-united-irishmen | Wolfe Tone | 3 | The founding father of the republican cause |
-| union-emancipation-famine | Daniel O'Connell | 2 | Unmatched mass politics; refused the sword |
-| union-emancipation-famine | Asenath Nicholson | 1 | A witness who recorded the famine |
-| union-emancipation-famine | Thomas Davis | 1 | Young Ireland's poet, dead at thirty |
-| fenians-land-war-home-rule | James Stephens | 2 | Founded the secret brotherhood |
-| fenians-land-war-home-rule | Michael Davitt | 2 | Broke the landlord's power through the Land League |
-| fenians-land-war-home-rule | Charles Stewart Parnell | 3 | Constitutional nationalism at its height |
-| fenians-land-war-home-rule | Maud Gonne | 2 | Agitator, actress and organiser |
-| road-to-the-rising | James Connolly | 3 | Commanded the Dublin rising |
-| road-to-the-rising | Constance Markievicz | 2 | Second-in-command at St Stephen's Green |
-| road-to-the-rising | Patrick Pearse | 3 | The Rising's declared voice and leader |
+### Committed strengths — all 66 spirits
+
+This table is the committed assignment: it matches `src/data/spirit-strengths.json`
+exactly (guarded by `tests/the-rising/TheRisingBalanceGuard.test.ts`). Era ids and
+card order come from `ERAS` / `ROSTER` in `src/TheRisingContent.ts`; the
+player-facing naming of the seven chapters is owned by **RISE-0MVPX73RX000VYE9**
+rather than restated here.
+
+| Era chapter | Spirit | Strength |
+|---|---|---|
+| `norman-lordship` | Diarmait Mac Murchada | 2 |
+| `norman-lordship` | Ruaidrí Ua Conchobair | 1 |
+| `norman-lordship` | Richard de Clare, Strongbow | 3 |
+| `norman-lordship` | Aoife Mac Murrough | 1 |
+| `norman-lordship` | John de Courcy | 3 |
+| `norman-lordship` | Cathal Crobhdearg Ua Conchobair | 2 |
+| `norman-lordship` | Hugh de Lacy, Earl of Ulster | 2 |
+| `norman-lordship` | Finghin Mac Carthaigh | 2 |
+| `norman-lordship` | Richard de Burgh, 2nd Earl of Ulster | 3 |
+| `gaelic-resurgence` | Edward Bruce | 1 |
+| `gaelic-resurgence` | Art Mac Murrough Kavanagh | 2 |
+| `gaelic-resurgence` | James Butler, 3rd Earl of Ormond | 2 |
+| `gaelic-resurgence` | Gearóid Mór FitzGerald | 1 |
+| `gaelic-resurgence` | Sorley Boy MacDonnell | 2 |
+| `gaelic-resurgence` | Silken Thomas, Lord Offaly | 2 |
+| `gaelic-resurgence` | Gráinne Ní Mháille | 3 |
+| `gaelic-resurgence` | Shane O'Neill | 2 |
+| `gaelic-resurgence` | Fiach McHugh O'Byrne | 2 |
+| `gaelic-resurgence` | Aodh Mór Ó Néill | 3 |
+| `gaelic-resurgence` | Hugh Roe O'Donnell | 3 |
+| `plantation-cromwell` | Geoffrey Keating | 1 |
+| `plantation-cromwell` | Rudhraighe Ó Domhnaill | 1 |
+| `plantation-cromwell` | Eoghan Rua Ó Néill | 3 |
+| `plantation-cromwell` | Felim O'Neill of Kinard | 2 |
+| `plantation-cromwell` | Máire Rua O'Brien, Lady Inchiquin | 2 |
+| `plantation-cromwell` | Dubhaltach Mac Fhirbhisigh | 2 |
+| `plantation-cromwell` | Daibhidh Ó Bruadair | 1 |
+| `plantation-cromwell` | Richard Talbot, 1st Earl of Tyrconnell | 3 |
+| `plantation-cromwell` | Pádraig Sáirséal | 2 |
+| `penal-united-irishmen` | Jonathan Swift | 1 |
+| `penal-united-irishmen` | Aogán Ó Rathaille | 1 |
+| `penal-united-irishmen` | Turlough O'Carolan | 2 |
+| `penal-united-irishmen` | Eibhlín Dubh Ní Chonaill | 3 |
+| `penal-united-irishmen` | Art Ó Laoghaire | 2 |
+| `penal-united-irishmen` | Brian Merriman | 3 |
+| `penal-united-irishmen` | Father John Murphy | 2 |
+| `penal-united-irishmen` | Lord Edward FitzGerald | 2 |
+| `penal-united-irishmen` | Theobald Wolfe Tone | 3 |
+| `union-emancipation-famine` | Michael Dwyer | 2 |
+| `union-emancipation-famine` | Dónall Ó Conaill | 2 |
+| `union-emancipation-famine` | Anne Devlin | 3 |
+| `union-emancipation-famine` | Robert Emmet | 2 |
+| `union-emancipation-famine` | Asenath Nicholson | 3 |
+| `union-emancipation-famine` | William Smith O'Brien | 2 |
+| `union-emancipation-famine` | James Fintan Lalor | 1 |
+| `union-emancipation-famine` | Margaret Aylward | 3 |
+| `union-emancipation-famine` | Thomas Davis | 1 |
+| `union-emancipation-famine` | John Mitchel | 2 |
+| `fenians-land-war-home-rule` | John O'Mahony | 1 |
+| `fenians-land-war-home-rule` | Thomas Francis Meagher | 3 |
+| `fenians-land-war-home-rule` | James Stephens | 2 |
+| `fenians-land-war-home-rule` | Jeremiah O'Donovan Rossa | 3 |
+| `fenians-land-war-home-rule` | John Devoy | 2 |
+| `fenians-land-war-home-rule` | Charles Stewart Parnell | 3 |
+| `fenians-land-war-home-rule` | Michael Davitt | 2 |
+| `fenians-land-war-home-rule` | Fanny Parnell | 1 |
+| `fenians-land-war-home-rule` | Anna Parnell | 2 |
+| `fenians-land-war-home-rule` | Maud Gonne | 2 |
+| `road-to-the-rising` | Lady Augusta Gregory | 1 |
+| `road-to-the-rising` | Roger Casement | 2 |
+| `road-to-the-rising` | W. B. Yeats | 1 |
+| `road-to-the-rising` | Constance Markievicz | 2 |
+| `road-to-the-rising` | James Connolly | 2 |
+| `road-to-the-rising` | Eva Gore-Booth | 2 |
+| `road-to-the-rising` | James Larkin | 3 |
+| `road-to-the-rising` | Pádraig Mac Piarais | 3 |
+
+### Per-era chapters (both decks)
+
+Every chapter is bell-shaped on **both** sides (`count(2) >= count(1)`,
+`count(2) >= count(3)`, `|count(1) - count(3)| <= 1`), and both decks total the
+same **136** points (Q4 option b: the adversary deck carries the extra point).
+
+| Era chapter | Spirits | Spirit 1/2/3 | Spirit points |
+|---|---|---|---|
+| `norman-lordship` | 9 | 2 / 4 / 3 | 19 |
+| `gaelic-resurgence` | 11 | 2 / 6 / 3 | 23 |
+| `plantation-cromwell` | 9 | 3 / 4 / 2 | 17 |
+| `penal-united-irishmen` | 9 | 2 / 4 / 3 | 19 |
+| `union-emancipation-famine` | 10 | 2 / 5 / 3 | 21 |
+| `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
+| `road-to-the-rising` | 8 | 2 / 4 / 2 | 16 |
+
+| Era chapter | Adversaries | Adversary 1/2/3 | Adversary points |
+|---|---|---|---|
+| `norman-lordship` | 9 | 2 / 4 / 3 | 19 |
+| `gaelic-resurgence` | 11 | 2 / 6 / 3 | 23 |
+| `plantation-cromwell` | 9 | 2 / 4 / 3 | 19 |
+| `penal-united-irishmen` | 9 | 2 / 5 / 2 | 18 |
+| `union-emancipation-famine` | 10 | 3 / 5 / 2 | 19 |
+| `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
+| `road-to-the-rising` | 8 | 1 / 5 / 2 | 17 |
+
+Totals: **spirits 136** (66 cards) and **adversaries 136** (66 cards).
+
+### The mechanical re-assignment rule and its ranked priorities
+
+The strengths are not a hand-tuned list. `npm run balance:strength`
+(`scripts/rising-strength-balance.ts`, pure solver in `src/TheRisingBalance.ts`)
+computes them from the ranked priorities below, and `--write` persists only the
+strength numbers in place. The shipped table is the solver’s **fixed point** — a
+`--write` run on it is a no-op — which is what the guard test pins.
+
+Ranked priorities, highest first:
+
+1. **Deck equality** — both decks total the target: **136 points per deck**
+   (Q4 option b, so the adversary deck gains the odd point and the combined total
+   moves 271 → 272).
+2. **Bell curve per era chapter and per side** — the mid strength must be the
+   unique mode and the extremes must sit within one card of each other.
+3. **Gender tilt** — the women’s mean strength sits above the men’s by more than
+   0 and at most 0.5, measured over **all 132 cards** (Q5 option a). As shipped:
+   women **2.154** (13 cards), men **2.050** (119 cards), delta **+0.103**.
+4. **Change direction** — increases land on female cards and decreases on male
+   ones. 19 of the 26 changes follow that rule; the 7 male cards that gain
+   strength do so because their chapter’s only low-strength cards are male and
+   the bell curve outranks the direction rule. The solver **minimises** those
+   violations rather than eliminating them, and they are recorded here rather
+   than glossed over.
+5. **Minimal change** — fewest cards re-assigned, then the smallest total
+   absolute deviation from the previous authored values.
+
+The pass (RISE-0MVPZ33MJ002CRJC) re-assigned 26 cards. The 16 spirits, each with
+the design rationale for its new value:
+
+| Spirit | Before | After | Why |
+|---|---|---|---|
+| Ruaidrí Ua Conchobair (`ruaidri-ua-conchobair`) | 3 | 1 | a great figure, but the Norman chapter needed 3s cut to reach its bell curve, and his claim is the least militarily tested of them |
+| Edward Bruce (`edward-bruce`) | 3 | 1 | a brother-king whose Irish campaign collapsed |
+| Gearóid Mór FitzGerald (`gearaid-mor-fitzgerald`) | 3 | 1 | power delegated as Lord Deputy rather than won in the field |
+| Sorley Boy MacDonnell (`sorley-boy-macdonnell`) | 3 | 2 | a survivor and negotiator rather than a conqueror |
+| Shane O’Neill (`shane-oneill`) | 3 | 2 | formidable in Ulster but never held the island |
+| Fiach McHugh O’Byrne (`fiach-mchugh-obyrne`) | 3 | 2 | a raider of the Pale, not a national commander |
+| Dubhaltach Mac Fhirbhisigh (`dubhaltach-mac-fhirbhisigh`) | 1 | 2 | the last of the hereditary historians: a scholar whose work shaped the record |
+| Eibhlín Dubh Ní Chonaill (`eibhlin-dubh-ni-conaill`) | 1 | 3 | her lament for Art Ó Laoghaire is one of the great political poems of the century |
+| Brian Merriman (`brian-merriman`) | 1 | 3 | The Midnight Court is a foundational text of the language |
+| Anne Devlin (`anne-devlin`) | 1 | 3 | currier and courier for the 1803 rising, who held under interrogation |
+| Asenath Nicholson (`asenath-nicholson`) | 1 | 3 | a first-hand witness who documented the Famine for the world |
+| Margaret Aylward (`margaret-aylward`) | 1 | 3 | built the children’s relief network the state would not |
+| John O’Mahony (`john-omahony`) | 2 | 1 | a scholar-founder whose influence was intellectual rather than martial |
+| Roger Casement (`roger-casement`) | 3 | 2 | decisive in the cause, not in the field |
+| James Connolly (`james-connolly`) | 3 | 2 | commanded the Dublin rising; the chapter’s bell curve needed a demotion |
+| Eva Gore-Booth (`eva-gore-booth`) | 1 | 2 | poet and labour organiser alongside her sister |
+
+The other 10 changes are in `src/data/adversaries.json`: the adversary deck
+absorbs the same equality and bell-curve work (see the per-era tables above). A
+future re-assignment is produced by the tool and committed together with the
+guard’s updated expectations, never hand-edited.
+
+Cadence evidence for the pass lives in
+[`docs/balance/rising-sweep-250-strength-pass/`](./balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.md).
 
 The authored strength values above are the ones the badge displays. The roster
 and its seven era chapters may grow between releases (the deck has since

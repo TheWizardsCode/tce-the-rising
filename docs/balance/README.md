@@ -88,6 +88,27 @@ any more.
   discard replaced the pass, with the before/after balance comparison and the
   drift verdict.
 
+## Strength balance pass (RISE-0MVPZ33MJ002CRJC)
+
+- [`rising-sweep-250-strength-pass/`](./rising-sweep-250-strength-pass/confirmed-clock-cadence.md)
+  — the **current** 250-seed sweep, measured on the balance-pass tree (base commit
+  `e62feb3`) with the shipped `progressiveFaceOff` mechanic:
+  `npx tsx scripts/rising-cadence-report.ts --seeds 250 --write docs/balance/rising-sweep-250-strength-pass`.
+  Its JSON twin sits beside it, and
+  [`pre-balance-baseline-45dd97d.json`](./rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json)
+  is the same batch measured on the commit immediately before the pass, so the
+  before/after delta is reproducible from committed evidence.
+- Headline before → after (250 seeds): player win rate **0.396 → 0.408** (99 → 102
+  wins, 12 → 10 ties), average player VP **5.89 → 6.55**, average adversary VP
+  **9.37 → 9.44**, average player turns **38.02 → 39.72**, face-offs per match
+  **8.54 → 8.90**, per-face-off tie rate **0.161 → 0.175**, `last-slot` ends
+  **249 → 247**, deck-exhaustion ends **1 → 3**. **No retune decision is taken
+  here** (scope guard): the drift is a ~1.2-point win-rate move inside the
+  accepted 0.40–0.60 envelope and the shipped strengths are the solver's fixed
+  point, so a retune would need its own linked work item.
+- The strengths themselves, the ranked priorities and the per-era tables are
+  documented in [`../spirit-strength-design.md`](../spirit-strength-design.md).
+
 ## Raw sweep reports
 
 - [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — **historical
