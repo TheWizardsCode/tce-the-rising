@@ -46,6 +46,7 @@ import {
   deckBackKey,
 } from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
+import { eraCardColours } from '../TheRisingEraPalette';
 import type { RisingState } from '../TheRisingState';
 import {
   BOARD_SLOT_COUNT,
@@ -206,24 +207,7 @@ export function risingCardFaceRect(): Phaser.Geom.Rectangle {
   );
 }
 
-/** Era accent colours, keyed by era id (falls back to a neutral slate). */
-export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
-  'norman-lordship': 0x6d8fb0,
-  'gaelic-resurgence': 0x4f9d6b,
-  'plantation-cromwell': 0xb07b52,
-  'penal-united-irishmen': 0x8f6db0,
-  'union-emancipation-famine': 0xb05a5a,
-  'fenians-land-war-home-rule': 0xb0984f,
-  'road-to-the-rising': 0x4fa8b0,
-};
-
-const FALLBACK_ERA_COLOR = 0x8899aa;
-
-/** Accent colour of an adversary card's era/accent band (a hostile crimson). */
-export const RISING_ADVERSARY_ACCENT = 0x8f3b3b;
-
-/**
- * Label painted on a slot-0 both-card VP indication
+/** Label painted on a slot-0 both-card VP indication
  * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC1).
  *
  * Under the conveyor mechanic the slot-0 winner scores **both** cards — its
@@ -1123,7 +1107,7 @@ export class TheRisingRenderer {
     container.add(
       this.createAccentBand(
         spirit.id,
-        RISING_ERA_COLORS[spirit.eraId] ?? FALLBACK_ERA_COLOR,
+        eraCardColours(spirit.eraId, 'spirit').numeric,
       ),
     );
     container.add(this.createPortrait(spirit.id, 'spirit'));
@@ -1218,7 +1202,7 @@ export class TheRisingRenderer {
     bg.setName(`card-face-bg-${adversary.id}`);
     container.add(bg);
 
-    container.add(this.createAccentBand(adversary.id, RISING_ADVERSARY_ACCENT));
+    container.add(this.createAccentBand(adversary.id, eraCardColours(adversary.eraId, 'adversary').numeric));
     container.add(this.createPortrait(adversary.id, 'adversary'));
     container.add(
       this.createFaceText(

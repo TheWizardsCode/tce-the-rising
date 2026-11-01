@@ -30,7 +30,8 @@ import {
   portraitTextureKey,
   type PortraitManifestEntry,
 } from '../TheRisingPortraits';
-import { EMBLEM_ERA_COLOURS, emblemInitials } from '../TheRisingEmblem';
+import { eraCardColours, type EraCardSide } from '../TheRisingEraPalette';
+import { emblemInitials } from '../TheRisingEmblem';
 
 /** Neutral placeholder fill for a sourced portrait that could not load. */
 const NEUTRAL_FILL = '#2a3242';
@@ -43,9 +44,6 @@ const EMBLEM_STROKE = '#d9c07a';
 
 /** Parchment monogram colour used by the emblem placeholder. */
 const EMBLEM_INK = '#f2ecd9';
-
-/** Fallback era colours for an unknown era id. */
-const FALLBACK_ERA = { light: '#8899aa', dark: '#414a55' } as const;
 
 /** Display name + era for a roster card, keyed by `side:id`. */
 interface PortraitCardMeta {
@@ -130,19 +128,24 @@ function drawPortraitPlaceholder(
 
   const context = texture.getContext();
   const isEmblem = entry.kind === 'emblem';
+  // The placeholder is side-aware: a spirit emblem resolves its era green and
+  // an adversary emblem its era orange from the shared era palette
+  // (RISE-0MVPX79RN004Y01L), so a failed load still shows the side's colour.
   const meta = isEmblem ? CARD_META.get(`${entry.side}:${entry.cardId}`) : undefined;
-  const palette = isEmblem
-    ? EMBLEM_ERA_COLOURS[meta?.eraId ?? ''] ?? FALLBACK_ERA
+  const side: EraCardSide = entry.side;
+  const palette = eraCardColours(meta?.eraId, side);
+  const colours = isEmblem
+    ? { light: palette.light, dark: palette.dark }
     : undefined;
 
-  context.fillStyle = palette ? palette.dark : NEUTRAL_FILL;
+  context.fillStyle = colours ? colours.dark : NEUTRAL_FILL;
   context.fillRect(0, 0, PORTRAIT_STANDARD.width, PORTRAIT_STANDARD.height);
 
-  context.strokeStyle = palette ? EMBLEM_STROKE : NEUTRAL_STROKE;
+  context.strokeStyle = colours ? EMBLEM_STROKE : NEUTRAL_STROKE;
   context.lineWidth = 4;
   context.strokeRect(3, 3, PORTRAIT_STANDARD.width - 6, PORTRAIT_STANDARD.height - 6);
 
-  if (palette && meta) {
+  if (colours && meta) {
     context.fillStyle = EMBLEM_INK;
     context.font = "bold 44px Georgia, 'Times New Roman', serif";
     context.textAlign = 'center';

@@ -720,7 +720,14 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   and still fits the three stacked card rows), top to bottom: an era
   accent band, the portrait region, the name and the dates. Every
   inner region and font scales proportionally with the card (see
-  `src/scenes/TheRisingCardFace.ts`). The character description no longer
+  `src/scenes/TheRisingCardFace.ts`). **Era colour-coding**: spirits are
+  green by era and adversaries are orange by era (`src/TheRisingEraPalette.ts`
+  is the single palette both the renderer and the emblem generator read), so
+  a face-off reads at a glance as same-era vs same-era: the seven shaded
+  greens and seven shaded oranges step darker→brighter with the era, ending
+  in the two Irish tricolour anchors on the `road-to-the-rising` era —
+  spirit green Pantone 347 `#169B62` and adversary orange Pantone 151
+  `#FF883E`. The character description no longer
   paints on the face: hovering (or pressing and holding, on touch) **anywhere
   on the card face** — the portrait art, the accent band, the name, the dates,
   the strength badge or the border — shows a tooltip with all the information
@@ -736,6 +743,19 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   the top-right corner containing only the numeral: **1** on green, **2** on
   amber and **3** on crimson, with a numeral/background contrast of at least
   4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
+
+  The full per-era palette (all twelve non-anchor shades were chosen during
+  implementation; the producer may adjust any shade after a screenshot):
+
+  | Era | Spirit (green) | Adversary (orange) |
+  |-----|----------------|--------------------|
+  | Norman Lordship | `#1A3D2A` | `#6B3418` |
+  | Gaelic Resurgence | `#1C4A33` | `#7E3E1D` |
+  | Plantation & Cromwell | `#1F593D` | `#924A23` |
+  | Penal Law & United Irishmen | `#226947` | `#A65729` |
+  | Union, Emancipation & Famine | `#267B52` | `#BB6530` |
+  | Fenians, Land War & Home Rule | `#2A8E5D` | `#CF7337` |
+  | Road to the Rising | `#169B62` (Pantone 347) | `#FF883E` (Pantone 151) |
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
   `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
   SFX are copies of the shared default set; the four face-off SFX

@@ -206,6 +206,7 @@ function generateEmblems(
       cardId: entry.cardId,
       name: card.name,
       eraId: card.eraId,
+      side: card.side,
     });
     const file = assetFile(entry);
     fs.mkdirSync(path.dirname(file), { recursive: true });
