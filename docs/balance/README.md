@@ -336,3 +336,29 @@ table above) on the **same** committed 250-seed batch,
   (`01bbb37`, `0.308` / `6.96`) as evidence that the support cap is
   balance-neutral and that the drift was the adversary's contested-slot
   stacking, filed as RISE-0MVUWCAMF006KGWH and since fixed.
+
+## Face-off tie rule — neutral ties and the re-derived slot-0 weight (RISE-0MVRMIF0T008A72W)
+
+- [`rising-sweep-1000-progressiveFaceOff-tie-neutral.md`](./rising-sweep-1000-progressiveFaceOff-tie-neutral.md)
+  — the 1,000-seed sweep that re-derives `SLOT_ZERO_CONTEST_WEIGHT` under the
+  neutral-tie rule (decision D4 of RISE-0MVPAGZP0003EKZU): a drawn face-off now
+  destroys **both** cards and scores nothing, so a tied slot 0 is priced at `0`
+  instead of the denial cost it carried while the resolver called a tie a
+  player win. The report also carries its machine-readable twin
+  (`rising-sweep-1000-progressiveFaceOff-tie-neutral.json`).
+
+  The candidate table (`W = 0…6`) is flat: player win rate 36.8–37.3% and the
+  VP spread −3.44…−3.37, both inside the batch's ±1.5-point win-rate standard
+  error, so no candidate is distinguishable and **`W = 3` is retained** rather
+  than moved to chase noise. The material shift in this report is the rule
+  change itself (a drawn duel now removes the player's card too, and 16.1% of
+  resolved face-offs tie), which belongs to the balance pass
+  (RISE-0MVP9ZBRV0054KC4), not to a weight tune in this item.
+
+Reproduce it with:
+
+```bash
+npx tsx scripts/rising-cadence-report.ts --seeds 1000 \
+  --slot-zero-weights 0,1,2,3,4,5,6 \
+  --write docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md
+```

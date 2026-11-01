@@ -29,8 +29,8 @@
  * resolves it. **No-op stacks are suppressed:** a play is ranked only when it
  * changes the slot's outcome or advances the blocking objective, so the AI
  * stacks to turn a losing/tie slot into a win (or to earn a block) and never
- * extends an already-winning, already-uncontested or already-losing stack for
- * nothing. **Contest stacking is not eligible for the AI**: a multi-card play is
+ * extends an already-winning, already-uncontested, already-tied or
+ * already-losing stack for nothing. **Contest stacking is not eligible for the AI**: a multi-card play is
  * only considered in a slot the player does **not** occupy
  * ({@link mayPlayBatchInto}, RISE-0MVUWCAMF006KGWH), so the adversary brings one
  * champion per duel and stacks only to build its own position — see that
@@ -48,8 +48,9 @@
  * inclusive. The policy never ranks a non-coexisting contest: it never plays
  * into a slot whose occupant it could never have met, even when its strength
  * would win the face-off, and the fallback ladder prefers a slot it would win
- * against a contemporary, then an empty slot, and only when nothing better is
- * legal a slot it would lose against a contemporary. The placement gate in
+ * against a contemporary, then an empty slot, then a **tied** contemporary slot
+ * and only when nothing better is legal a slot it would lose against a
+ * contemporary. The placement gate in
  * {@link ./TheRisingState}'s `adversary-play` transition enforces the same
  * rule, so the policy cannot return a slot the transition would reject. The
  * player faces no win-first restraint, only the same coexistence gate.
@@ -110,6 +111,20 @@
  * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
  * one half of the `progressiveFaceOff` end condition). Both new weights are
  * exported, documented and overridable through {@link AdversaryTurnOptions}.
+ *
+ * **Neutral ties (RISE-0MVRMIF0T008A72W, decision D4).** A duel that ends in an
+ * exact-strength draw is a mutual destruction in the shared resolver — both
+ * cards leave and neither side scores — so the policy's per-slot verdict is
+ * **three-way** ({@link AdversaryPlacementEvaluation.outcome}): a win
+ * (`adversary`), a loss (`player`) or a neutral `tie`. A tie is neither a win
+ * (the adversary never plays a card believing a draw wins the slot) nor a denial
+ * (a drawn front scores `0`, not `−W`). The fallback ladder is therefore
+ * re-derived to four rungs — a gate-legal winning play, an uncontested slot, a
+ * neutral **tied** contest and, last, a coexisting **losing** contest: a tie
+ * trades cards one-for-one for no VP, which is worse than keeping the card in an
+ * empty slot but better than losing the slot and handing the player its
+ * strength. A no-op stack is still suppressed against the play's own outcome
+ * tier, so a stack is kept only when it changes win/tie/loss (or earns a block).
  *
  * **Strategic sacrifice (RISE-0MVPXOELJ0039KAL, parent AC7).** Under
  * `instantFaceOff` every resolved contested slot sends **both** cards off the
@@ -191,8 +206,9 @@ export interface AdversaryTurnOptions {
   readonly blockFaceoffWeight?: number;
   /**
    * Value of a **slot-0** contest or claim under `progressiveFaceOff`
-   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}). Ignored on the other
-   * objective sets.
+   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}): `+W` for an attack win or an
+   * uncontested claim, `−W` for a loss and `0` for a neutral tie. Ignored on the
+   * other objective sets.
    */
   readonly slotZeroContestWeight?: number;
   /**
@@ -253,12 +269,27 @@ export const ORDER_VIOLATION_PENALTY = 2;
  * - **Attacking** — a placement into a player-held slot 0 that the adversary
  *   would win scores +{@link SLOT_ZERO_CONTEST_WEIGHT} (it takes the both-card
  *   bonus and unblocks the timeline for a possible cascade).
- * - **Denying** — a placement into slot 0 the adversary would lose (or tie,
- *   since a tie is a player win) scores −{@link SLOT_ZERO_CONTEST_WEIGHT}: it
- *   hands the player the both-card bonus and a cascade.
+ * - **Losing** — a placement into slot 0 the adversary would **lose** scores
+ *   −{@link SLOT_ZERO_CONTEST_WEIGHT}: it hands the player the both-card bonus
+ *   and a cascade.
+ * - **Tied** — a placement into slot 0 that ends in an exact-strength **draw**
+ *   scores `0`: both cards trade, neither side takes the both-card bonus and the
+ *   shift (with any cascade) is symmetric, so the front is neither won nor
+ *   denied (decision D4, RISE-0MVRMIF0T008A72W). The retired reading priced a
+ *   drawn front as a denial because the resolver used to call a tie a player
+ *   win; it no longer does.
  * - **Claiming** — a placement into an uncontested slot 0 scores
  *   +{@link SLOT_ZERO_CONTEST_WEIGHT}: holding the front denies the player the
  *   same bonus and keeps the pressure on the end condition.
+ *
+ * The numeric value is **re-derived** from a seeded sweep under the neutral-tie
+ * rule rather than inherited from the old semantics: the candidate table, the
+ * sample size and the chosen `W` are recorded in
+ * `docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md`
+ * (RISE-0MVRMIF0T008A72W, decision D4). On that 1,000-seed batch the weight is
+ * statistically indistinguishable across `W = 2…6`, so the incumbent `3` is
+ * **retained** rather than moved to chase noise; the report records the whole
+ * candidate table and the selection rule.
  *
  * The block objective does not change with the mechanic: a winning placement's
  * only block component is the per-slot face-off denial, which these weights
@@ -499,8 +530,9 @@ export function scoreTimelinePlacement(
  * ({@link getProgressionMechanic}):
  *
  * - **`progressiveFaceOff`** — the conveyor objectives: a slot-0 placement
- *   scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the winning/claiming/losing
- *   rule, and a placement into the last slot scores
+ *   scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the winning/losing/tying/claiming
+ *   rule (`+W` for a win or an uncontested claim, `−W` for a loss and `0` for a
+ *   neutral tie — decision D4), and a placement into the last slot scores
  *   {@link LAST_SLOT_PUSH_WEIGHT} (RISE-0MVM8CT8O005U24O).
  * - **`instantFaceOff`** — the immediate resolution, with no conveyor terms:
  *   the score is the block value, the date fit and the own-order penalty.
@@ -561,17 +593,28 @@ export function scoreTimelinePlay(
 
   // Slot-0 contention and the last-slot end-condition push (`progressiveFaceOff`
   // only). A slot-0 placement wins the front (both-card bonus + cascade), loses
-  // it (the player takes the both-card bonus) or claims it uncontested; the
-  // last slot is the end-condition trigger the adversary pushes towards.
+  // it (the player takes the both-card bonus), **ties** it (both cards trade and
+  // nobody scores — neutral, decision D4) or claims it uncontested; the last
+  // slot is the end-condition trigger the adversary pushes towards.
   let slotZeroValue = 0;
   let lastSlotValue = 0;
   if (progressive) {
     if (slotIndex === 0) {
-      slotZeroValue = contested
-        ? evaluation.winning
-          ? weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT)
-          : -weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT)
-        : weightOption(options.slotZeroContestWeight, SLOT_ZERO_CONTEST_WEIGHT);
+      const slotZeroWeight = weightOption(
+        options.slotZeroContestWeight,
+        SLOT_ZERO_CONTEST_WEIGHT,
+      );
+      if (!contested || evaluation.outcome === 'adversary') {
+        // Claiming an uncontested front, or attacking and winning it: the
+        // both-card bonus plus an unblocked timeline (with any cascade).
+        slotZeroValue = slotZeroWeight;
+      } else if (evaluation.outcome === 'player') {
+        // Losing the front hands the player the both-card bonus.
+        slotZeroValue = -slotZeroWeight;
+      }
+      // A tie is neutral (`0`): both cards trade, nobody scores, and the shift
+      // is symmetric — decision D4, RISE-0MVRMIF0T008A72W. A non-contestable
+      // slot (no coexisting opponent) is not a contest, so it earns nothing.
     }
     if (slotIndex === BOARD_SLOT_COUNT - 1) {
       lastSlotValue = weightOption(options.lastSlotPushWeight, LAST_SLOT_PUSH_WEIGHT);
@@ -700,9 +743,12 @@ export interface SacrificePlacementScore {
  * Returns `null` when the mechanic is not `instantFaceOff`, the slot is not a
  * free adversary slot, the card is unknown, the placement is not gate-legal
  * (a contest by coexistence, an empty slot by the shared timeline order —
- * RISE-0MVPAAGM3008OJAB), or the placement is not a **coexisting losing**
+ * RISE-0MVPAAGM3008OJAB), or the placement is not a **coexisting non-winning**
  * contest — a winning placement or an uncontested slot has nothing to gain by
- * being read as a sacrifice.
+ * being read as a sacrifice. A neutral **tie** stays eligible: under
+ * `instantFaceOff` a draw also sends the enemy card to the discard pile, so the
+ * removal is priced exactly as a loss is (decision D4 changes the VP and the
+ * ladder rung, not the disposal).
  */
 export function scoreSacrificePlacement(
   state: RisingState,
@@ -715,7 +761,7 @@ export function scoreSacrificePlacement(
     return null;
   }
   const evaluation = evaluateAdversaryPlacement(state, slotIndex, adversaryId, options);
-  if (!evaluation || !evaluation.coexisting || !evaluation.losing) {
+  if (!evaluation || !evaluation.coexisting || (!evaluation.losing && !evaluation.tie)) {
     return null;
   }
   const board = stateBoardToLoopBoard(state, options.roster ?? ROSTER, options.deck ?? ADVERSARIES);
@@ -865,7 +911,8 @@ export function adversarySlot(
  * draws while a draw is legal (deck non-empty, hand below {@link HAND_CAP}),
  * and only when it cannot draw does it place (into the least-bad free slot).
  * Losing placements happen as that last resort when every free slot loses
- * (and, under `instantFaceOff`, as a valued sacrifice before it). This forces
+ * (and, under `instantFaceOff`, as a valued sacrifice before it); a **tied**
+ * slot is neutral and sits above a loss on that ladder (decision D4). This forces
  * the capped draw-or-play cadence without any randomness: the same state
  * always yields the same decision, and the seeded deck (F4) drives the hand
  * the draw produces.
@@ -891,19 +938,41 @@ export interface AdversaryPlacementEvaluation {
    * been alive at the same time (their adult windows intersect). Always `true`
    * for an uncontested slot — there is no opponent to meet.
    *
-   * A non-coexisting slot is not contestable: it is neither `winning` nor
-   * `losing` (RISE-0MVLFQGU7002K8KY).
+   * A non-coexisting slot is not contestable: it is neither `winning`, `losing`
+   * nor `tie` (`outcome: null`), RISE-0MVLFQGU7002K8KY.
    */
   readonly coexisting: boolean;
-  /** Whether the adversary would win the slot's face-off (strictly greater;
-   * a tie is a player win). False when no player card sits at the slot or the
-   * pair could never have coexisted. */
+  /** Whether the adversary would **win** the slot's face-off (strictly
+   * greater). False when no player card sits at the slot, the pair could never
+   * have coexisted, or the totals are equal — a tie is neutral (decision D4). */
   readonly winning: boolean;
-  /** Whether the adversary would lose the slot's face-off (tie included, since
-   * a tie is a player win). False when no player card sits at the slot or the
-   * pair could never have coexisted. */
+  /** Whether the adversary would **lose** the slot's face-off (strictly lower).
+   * False when no player card sits at the slot, the pair could never have
+   * coexisted, or the totals are equal — a tie is neutral (decision D4). */
   readonly losing: boolean;
+  /**
+   * Whether the totals are exactly equal — a **neutral** tie. The resolver
+   * destroys both cards and awards no victory points, so the policy may neither
+   * claim a win nor price a denial (decision D4, RISE-0MVRMIF0T008A72W).
+   */
+  readonly tie: boolean;
+  /**
+   * The three-state verdict — `'adversary'` (a win), `'player'` (a loss) or
+   * `'tie'` (neutral) — or `null` when there is no contest at all: an
+   * uncontested slot, or a pair that could never have coexisted.
+   */
+  readonly outcome: AdversarySlotOutcome | null;
 }
+
+/**
+ * The three-state result of one hypothetical slot: the winning side, or
+ * `'tie'` when the totals are equal (a mutual destruction, never a player win).
+ *
+ * Deliberately the same vocabulary the resolver's `SlotFaceOff.outcome` uses,
+ * so the policy and the face-off that resolves it cannot disagree
+ * (RISE-0MVRMIF0T008A72W, decision D4).
+ */
+export type AdversarySlotOutcome = 'player' | 'adversary' | 'tie';
 
 /**
  * What would happen if the adversary laid the whole play `cardIds` at
@@ -936,7 +1005,8 @@ export interface AdversaryPlayEvaluation extends AdversaryPlacementEvaluation {
  * `Σ member base strengths + chronological bonus (once per stack) + support
  * bonus`, using the **same** shared helpers the resolver uses
  * ({@link ./TheRisingRules.evaluateChronologicalBonus} and
- * {@link ./TheRisingRules.evaluateSupportBonus}), and a tie is a player win.
+ * {@link ./TheRisingRules.evaluateSupportBonus}), and an exact-strength draw is
+ * a **neutral** three-way outcome — neither a win nor a loss (decision D4).
  *
  * The play is validated as a stack: the whole resulting stack (the adversary's
  * existing members plus the play) is evaluated, and two stacks must coexist
@@ -1024,6 +1094,20 @@ function evaluateSlotWithPlay(
       adversaryCards.every((adversaryCard) => boardCardsCoexist(adversaryCard, playerCard)),
     );
   const representative = boardCardAt(board, 'adversary', slotIndex);
+  // Three-way verdict (RISE-0MVRMIF0T008A72W, decision D4): the higher total
+  // wins, and an exact tie is **neutral** — the resolver destroys both cards and
+  // awards no VP, so a tie is neither a win nor a loss for the policy.
+  const outcome: AdversarySlotOutcome | null =
+    coexisting && playerTotal !== null
+      ? adversaryTotal > playerTotal
+        ? 'adversary'
+        : adversaryTotal < playerTotal
+          ? 'player'
+          : 'tie'
+      : null;
+  const winning = outcome === 'adversary';
+  const losing = outcome === 'player';
+  const tie = outcome === 'tie';
   const playRepresentative = orderedIds.reduce((latest, id) => {
     const card = deck.find((candidate) => candidate.id === id);
     const latestCard = deck.find((candidate) => candidate.id === latest);
@@ -1035,10 +1119,6 @@ function evaluateSlotWithPlay(
     }
     return deathYear(card) > deathYear(latestCard) ? id : latest;
   }, orderedIds[orderedIds.length - 1] ?? '');
-  const winning =
-    coexisting && playerTotal !== null && adversaryTotal > playerTotal;
-  const losing =
-    coexisting && playerTotal !== null && adversaryTotal <= playerTotal;
   return {
     slotIndex,
     adversaryId: playRepresentative,
@@ -1048,6 +1128,8 @@ function evaluateSlotWithPlay(
     coexisting,
     winning,
     losing,
+    tie,
+    outcome,
     uncontested: playerCards.length === 0,
     stackDepth: adversaryCards.length,
     representativeDeathYear: representative?.deathYear ?? 0,
@@ -1062,7 +1144,8 @@ function evaluateSlotWithPlay(
  * and the harness read it): it evaluates the card against the board **as it
  * stands**, including the adversary's own stack in that slot when one exists
  * (a single-card play may extend a stack). A slot with no player card has no
- * face-off (`playerTotal: null`, neither `winning` nor `losing`).
+ * face-off (`playerTotal: null`, `outcome: null`, neither `winning`, `losing`
+ * nor `tie`).
  */
 export function evaluateAdversaryPlacement(
   state: RisingState,
@@ -1491,7 +1574,10 @@ export function adversaryChooseDiscard(
  * 2. *(`instantFaceOff` only)* a **deliberate sacrifice** worth more than it
  *    costs;
  * 3. a gate-legal play into an **uncontested** slot (nothing to lose there);
- * 4. a gate-legal **coexisting losing** play (a possible fight it would lose —
+ * 4. a gate-legal **coexisting tied** play (the cards trade for no VP, so it is
+ *    worse than keeping the card in an empty slot but better than a loss —
+ *    decision D4, RISE-0MVRMIF0T008A72W);
+ * 5. a gate-legal **coexisting losing** play (a possible fight it would lose —
  *    the last legal rung).
  *
  * A non-coexisting contested slot is never a rung: such a contest is
@@ -1561,14 +1647,18 @@ export function adversaryChoosePlacement(
   }
 
   // AC2 fallback ladder, in rung order: no winning play, so an
-  // **uncontested** slot (nothing to lose there) outranks a **coexisting
-  // contested** slot (a losing face-off is the last legal rung). A rung is
-  // exhausted before the next one is consulted, so a higher-scoring losing
-  // slot can never outrank an uncontested slot; inside a rung the existing
-  // timeline score, strength, slot, member-set and hand tie-breaks decide.
+  // **uncontested** slot (nothing to lose there) outranks a **coexisting tied**
+  // slot (the cards trade for no VP — decision D4, RISE-0MVRMIF0T008A72W), and a
+  // tied slot outranks a **coexisting losing** slot (which hands the player the
+  // slot and its strength: the last legal rung). A rung is exhausted before the
+  // next one is consulted, so a higher-scoring losing slot can never outrank an
+  // uncontested slot; inside a rung the existing timeline score, strength, slot,
+  // member-set and hand tie-breaks decide.
+  const contested = candidates.filter((candidate) => !candidate.evaluation.uncontested);
   const bestFallback =
     bestOf(candidates.filter((candidate) => candidate.evaluation.uncontested), 'fallback') ??
-    bestOf(candidates.filter((candidate) => !candidate.evaluation.uncontested), 'fallback');
+    bestOf(contested.filter((candidate) => candidate.evaluation.tie), 'fallback') ??
+    bestOf(contested.filter((candidate) => candidate.evaluation.losing), 'fallback');
   if (bestFallback !== null) {
     return choiceOf(bestFallback);
   }
@@ -1699,7 +1789,7 @@ function playCandidates(
  *   smaller play with an equal-or-better blocking objective, so the batch is a
  *   no-op. One-card plays with no own-stack baseline are always minimal.
  *
- * The comparison is on the outcome tier (winning > uncontested > losing) and
+ * The comparison is on the outcome tier (winning > uncontested > tie > losing) and
  * the resulting stack's representative death year, which is exactly the input
  * the resolver's block objective reads (`denial` is monotone in it).
  */
@@ -1752,20 +1842,30 @@ function isNoOpAgainst(
   if (playTier === 'winning') {
     return play.representativeDeathYear <= baseline.representativeDeathYear;
   }
-  // An uncontested or losing slot earns no block, so no card change can
+  // An uncontested, tied or losing slot earns no block, so no card change can
   // advance the blocking objective.
   return true;
 }
 
-/** The outcome tier of an evaluation: winning > uncontested > losing. */
+/**
+ * The outcome tier of an evaluation: winning > uncontested > tie > losing.
+ *
+ * A tie is its own tier, not a variant of a loss (decision D4,
+ * RISE-0MVRMIF0T008A72W), so an extension that flips a lost slot to a tie is a
+ * change of outcome and is kept.
+ */
 function tierOfEvaluation(evaluation: {
   readonly uncontested: boolean;
   readonly winning: boolean;
-}): 'winning' | 'uncontested' | 'losing' {
+  readonly tie: boolean;
+}): 'winning' | 'uncontested' | 'tie' | 'losing' {
   if (evaluation.uncontested) {
     return 'uncontested';
   }
-  return evaluation.winning ? 'winning' : 'losing';
+  if (evaluation.winning) {
+    return 'winning';
+  }
+  return evaluation.tie ? 'tie' : 'losing';
 }
 
 /** The deterministic choice of one ranked play. */

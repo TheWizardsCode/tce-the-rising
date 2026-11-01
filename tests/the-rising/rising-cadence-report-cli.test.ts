@@ -15,6 +15,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildReport, parseArgs } from '../../scripts/rising-cadence-report';
+import {
+  SLOT_ZERO_CONTEST_WEIGHT,
+} from '../../src/TheRisingAdversary';
 import { runHeadlessSweep, sweepSeeds } from './risingMatchHarness';
 
 describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
@@ -47,8 +50,85 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       writeDir: null,
       json: true,
       compare: true,
+      slotZeroWeight: SLOT_ZERO_CONTEST_WEIGHT,
+      slotZeroWeightCandidates: [],
     });
     expect('mechanic' in options).toBe(false);
+  });
+
+  it('parses the slot-0 weight and its candidate list (decision D4)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '3',
+      '--slot-zero-weight',
+      '2',
+      '--slot-zero-weights',
+      '1, 2 ,3',
+    ]);
+    expect(options.slotZeroWeight).toBe(2);
+    expect(options.slotZeroWeightCandidates).toEqual([1, 2, 3]);
+    // A plain run keeps measuring the shipped constant.
+    expect(parseArgs([]).slotZeroWeight).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+  });
+
+  it('rejects a malformed slot-0 weight instead of sweeping with NaN', () => {
+    expect(() => parseArgs(['--slot-zero-weight', 'nope'])).toThrow(
+      /--slot-zero-weight expects a non-negative number/,
+    );
+    expect(() => parseArgs(['--slot-zero-weight', '-1'])).toThrow(
+      /--slot-zero-weight expects a non-negative number/,
+    );
+    expect(() => parseArgs(['--slot-zero-weights', ''])).toThrow(
+      /--slot-zero-weights expects a comma-separated list/,
+    );
+    expect(() => parseArgs(['--slot-zero-weights', '1,x'])).toThrow(
+      /--slot-zero-weights expects a non-negative number/,
+    );
+  });
+
+  it('records the measured slot-0 weight and the candidate table in the report payload', () => {
+    // Two seeds keep the sweep cheap; the point of the assertion is that the
+    // metadata names the weight actually run (D4) and that every candidate row
+    // is measured on the same batch with the chosen one marked.
+    const options = parseArgs([
+      '--seeds',
+      '2',
+      '--slot-zero-weight',
+      '2',
+      '--slot-zero-weights',
+      '1,2',
+    ]);
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, {
+      adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
+    });
+    const weightSweeps = options.slotZeroWeightCandidates.map((weight) => ({
+      weight,
+      sweep:
+        weight === options.slotZeroWeight
+          ? sweep
+          : runHeadlessSweep(seeds, { adversaryOptions: { slotZeroContestWeight: weight } }),
+    }));
+    const report = buildReport(sweep, options, [], weightSweeps);
+
+    expect(report.slotZeroContest).toEqual({
+      weight: 2,
+      shippedConstant: SLOT_ZERO_CONTEST_WEIGHT,
+      overridden: true,
+    });
+    expect(report.weightSweep.map((row) => row.weight)).toEqual([1, 2]);
+    expect(report.weightSweep.filter((row) => row.chosen).map((row) => row.weight)).toEqual([
+      2,
+    ]);
+    for (const row of report.weightSweep) {
+      expect(row.seeds).toBe(2);
+      expect(row.faceOffTies).toBeGreaterThanOrEqual(0);
+      expect(row.slotZeroTies).toBeLessThanOrEqual(row.faceOffTies);
+    }
+    // The tie read-out describes the same batch as the headline sweep.
+    expect(report.tieMetrics.resolvedFaceOffs).toBe(
+      sweep.summaries.reduce((total, summary) => total + summary.faceOffs.length, 0),
+    );
   });
 
   it('names the measured mechanic and how it was selected in the report metadata', () => {

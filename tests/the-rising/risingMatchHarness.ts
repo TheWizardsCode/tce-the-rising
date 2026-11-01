@@ -58,6 +58,7 @@ import {
   evaluateAdversaryPlay,
   playAdversaryRound,
   scoreSacrificePlacement,
+  type AdversaryTurnOptions,
 } from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
@@ -781,6 +782,14 @@ export interface HeadlessMatchOptions {
    */
   readonly mechanic?: ProgressionMechanic;
   /**
+   * Overrides forwarded to every adversary-policy call the harness makes
+   * (RISE-0MVRMIF0T008A72W, decision D4): the balance sweep retunes
+   * {@link AdversaryTurnOptions.slotZeroContestWeight} to measure a candidate
+   * slot-0 weight without touching the shipped constant. Left undefined the
+   * policy's documented defaults apply, exactly as before.
+   */
+  readonly adversaryOptions?: AdversaryTurnOptions;
+  /**
    * An optional transcript recorder the harness drives exactly as the turn
    * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a clock-era board
    * resolution (historical only) records its face-offs, death sweep and clock advance, a
@@ -1297,7 +1306,7 @@ function runProgressiveMatch(
 
     // ── Adversary round: one deterministic draw, place or discard ──
     const adversaryTurnState = state;
-    const round = playAdversaryRound(state);
+    const round = playAdversaryRound(state, options.adversaryOptions);
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
         // A full adversary side has no placement; drawing or discarding is the
@@ -1313,7 +1322,7 @@ function runProgressiveMatch(
           }
           state = draw.state;
         } else if (state.adversaryHand.length > 0) {
-          const discard = adversaryDiscardCard(state);
+          const discard = adversaryDiscardCard(state, options.adversaryOptions);
           if (!discard.result.legal) {
             illegalTransitions.push(
               `adversary discard rejected: ${discard.result.reason ?? 'unknown'}`,
@@ -1361,6 +1370,7 @@ function runProgressiveMatch(
         adversaryTurnState,
         slotIndex,
         adversaryIds,
+        options.adversaryOptions,
       );
       const placedAdversary = ADVERSARIES.find(
         (candidate) => candidate.id === adversaryId,
@@ -1381,7 +1391,12 @@ function runProgressiveMatch(
           ),
         sacrifice:
           adversaryIds.length === 1 &&
-          (scoreSacrificePlacement(adversaryTurnState, slotIndex, adversaryId)?.worthIt ?? false),
+          (scoreSacrificePlacement(
+            adversaryTurnState,
+            slotIndex,
+            adversaryId,
+            options.adversaryOptions,
+          )?.worthIt ?? false),
       });
       const cascaded = applyCascade(state, 'adversary', slotIndex);
       if (cascaded === null) {

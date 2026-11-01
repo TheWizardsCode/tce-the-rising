@@ -157,7 +157,10 @@ describe('The Rising — face-off resolution and adversary win (F8 AC3)', () => 
     expect(outcome.winner).toBe('adversary');
     expect(outcome.tie).toBe(false);
 
-    // A tie is a player win.
+    // A **level VP standing** is still a player win. This is the match-level
+    // outcome rule (decision D2), deliberately distinct from a drawn **duel**:
+    // the face-off tie rule (decision D4, RISE-0MVRMIF0T008A72W) destroys both
+    // cards and scores nothing, while the end-of-match VP race is unchanged.
     expect(evaluateConfirmedMatchOutcome(3, 3).winner).toBe('player');
   });
 

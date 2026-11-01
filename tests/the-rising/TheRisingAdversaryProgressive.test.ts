@@ -182,22 +182,55 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
 
   it('a contested slot 0 the adversary would lose scores the denial cost', () => {
     const state = policyState({
-      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
-      hand: ['henry-ii'],
+      board: boardWith([[0, { player: 'hugh-oneill' }]]),
+      hand: ['james-ussher'],
     });
-    // Henry II (3) ties Ruaidrí (3) — a tie is a player win, so this contest is
-    // a loss for the adversary and slot 0 hands the player the both-card bonus.
-    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    // Ussher (1) loses to O'Neill (3) — a strict loss (both are contemporary),
+    // so slot 0 hands the player the both-card bonus and the placement scores
+    // the full denial cost (decision D4).
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'james-ussher');
     expect(evaluation?.coexisting).toBe(true);
     expect(evaluation?.winning).toBe(false);
     expect(evaluation?.losing).toBe(true);
+    expect(evaluation?.tie).toBe(false);
 
-    const score = scoreTimelinePlacement(state, 0, 'henry-ii', {
+    const score = scoreTimelinePlacement(state, 0, 'james-ussher', {
       ...zeroWeights,
       slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
     });
     expect(score?.slotZeroValue).toBe(-SLOT_ZERO_CONTEST_WEIGHT);
     expect(score?.score).toBe(-SLOT_ZERO_CONTEST_WEIGHT);
+  });
+
+  it('a contested slot 0 the adversary would tie scores nothing (ties are neutral)', () => {
+    const state = policyState({
+      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
+      hand: ['henry-ii'],
+    });
+    // Henry II (3) ties Ruaidrí (3): both cards trade for no VP and the shift is
+    // symmetric, so a drawn front is no longer priced as a denial
+    // (decision D4, RISE-0MVRMIF0T008A72W) — the score is exactly `0`.
+    const evaluation = evaluateAdversaryPlacement(state, 0, 'henry-ii');
+    expect(evaluation?.coexisting).toBe(true);
+    expect(evaluation?.winning).toBe(false);
+    expect(evaluation?.losing).toBe(false);
+    expect(evaluation?.tie).toBe(true);
+    expect(evaluation?.outcome).toBe('tie');
+
+    const score = scoreTimelinePlacement(state, 0, 'henry-ii', {
+      ...zeroWeights,
+      slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+    });
+    expect(score?.slotZeroValue).toBe(0);
+    expect(score?.score).toBe(0);
+    // The neutral value does not scale with the weight either: doubling W keeps
+    // a tie at zero, so no candidate weight can turn a draw into a denial.
+    expect(
+      scoreTimelinePlacement(state, 0, 'henry-ii', {
+        ...zeroWeights,
+        slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT * 5,
+      })?.slotZeroValue,
+    ).toBe(0);
   });
 
   it('an uncontested slot 0 claim scores the attack value', () => {
@@ -434,11 +467,12 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
   });
 
   it('is not worth it when the net does not exceed the documented threshold', () => {
-    // Henry II (strength 3, d. 1189) ties Ruaidrí (strength 3, d. 1198) — a tie
-    // is a player win, so it is a losing placement, but a middle slot frees
-    // no positional value and the cost equals the enemy strength: net 0 is
-    // **not** above the threshold, so the adversary must not throw the card
-    // away.
+    // Henry II (strength 3, d. 1189) ties Ruaidrí (strength 3, d. 1198) — a
+    // neutral tie, but `instantFaceOff` still removes the enemy card, so the tie
+    // stays priced on this objective (decision D4 changes the VP and the ladder
+    // rung, not the disposal). A middle slot frees no positional value and the
+    // cost equals the enemy strength: net 0 is **not** above the threshold, so
+    // the adversary must not throw the card away.
     const state = policyState({
       board: boardWith([[2, { player: 'ruaidri-ua-conchobair' }]]),
       hand: ['henry-ii'],
@@ -522,8 +556,9 @@ describe('The Rising — the adversary takes a deliberate sacrifice only when it
   });
 
   it('does not sacrifice when the net is not worth it — the ladder is unchanged', () => {
-    // Henry II ties Ruaidrí: net 0, so the loss is not taken. With a draw legal
-    // the decision draws, exactly as it would have before the rung existed.
+    // Henry II ties Ruaidrí: net 0, so the trade is not taken. With a draw legal
+    // the decision draws, exactly as it would have before the rung existed — a
+    // neutral tie never outranks a legal draw.
     const state = {
       ...policyState({
           board: boardWith([[2, { player: 'ruaidri-ua-conchobair' }]]),

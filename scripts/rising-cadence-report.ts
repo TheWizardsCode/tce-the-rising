@@ -64,10 +64,11 @@
 
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RISING_FINAL_YEAR, RISING_START_YEAR } from '../src/TheRisingState';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
+import { SLOT_ZERO_CONTEST_WEIGHT } from '../src/TheRisingAdversary';
 import {
   runHeadlessSweep,
   sweepSeeds,
@@ -119,6 +120,7 @@ const TRACEABILITY = [
   ['RISE-0MVPXOD4E009V20N', 'Turn-controller wiring for instantFaceOff (disposal presentation)'],
   ['RISE-0MVPXOELJ0039KAL', 'Adversary strategic-sacrifice objective'],
   ['RISE-0MVPXOHUW0084KDL', 'Validation sweep: re-entry, sacrifice and 250-seed instantFaceOff cadence (this report)'],
+  ['RISE-0MVRMIF0T008A72W', 'Adversary tilt: neutral tie and the re-derived slot-0 contest weight (this report\'s weight sweep)'],
 ] as const;
 
 export interface ReportOptions {
@@ -133,6 +135,18 @@ export interface ReportOptions {
    * comparison columns are measured fresh on this run's tree.
    */
   readonly compare: boolean;
+  /**
+   * The `SLOT_ZERO_CONTEST_WEIGHT` the **headline** sweep runs with
+   * (RISE-0MVRMIF0T008A72W, decision D4). Defaults to the shipped constant, so
+   * a plain run measures exactly what the build plays.
+   */
+  readonly slotZeroWeight: number;
+  /**
+   * Candidate slot-0 contest weights measured **additionally** on the same
+   * seeded batch, rendered as the re-derivation table (decision D4). Empty by
+   * default: the table only exists when a caller asks for a sweep.
+   */
+  readonly slotZeroWeightCandidates: readonly number[];
 }
 
 /** Percentile (`p` in `[0, 1]`) of an ascending-sorted sample. */
@@ -170,6 +184,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   let writeDir: string | null = null;
   let json = false;
   let compare = false;
+  let slotZeroWeight = SLOT_ZERO_CONTEST_WEIGHT;
+  let slotZeroWeightCandidates: readonly number[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -189,6 +205,15 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
       json = true;
     } else if (arg === '--compare') {
       compare = true;
+    } else if (arg === '--slot-zero-weight') {
+      slotZeroWeight = parseWeight(argv[index + 1], '--slot-zero-weight');
+      index += 1;
+    } else if (arg === '--slot-zero-weights') {
+      slotZeroWeightCandidates = parseWeightList(
+        argv[index + 1],
+        '--slot-zero-weights',
+      );
+      index += 1;
     } else if (arg === '--mechanic') {
       // Removed with the retired clock mechanic (RISE-0MVRZKK34008WTXJ AC1):
       // the sweep always measures the build-resolved mechanic, so a stale
@@ -202,7 +227,34 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
       throw new Error(`unknown option "${arg}"`);
     }
   }
-  return { seeds, seedPrefix, writeDir, json, compare };
+  return {
+    seeds,
+    seedPrefix,
+    writeDir,
+    json,
+    compare,
+    slotZeroWeight,
+    slotZeroWeightCandidates,
+  };
+}
+
+/** Parse one finite, non-negative weight argument (decision D4). */
+function parseWeight(raw: string | undefined, flag: string): number {
+  const value = Number(raw);
+  if (raw === undefined || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${flag} expects a non-negative number, got "${raw}"`);
+  }
+  return value;
+}
+
+/** Parse a comma-separated candidate weight list (`1,2,3`). */
+function parseWeightList(raw: string | undefined, flag: string): readonly number[] {
+  if (raw === undefined || raw.trim().length === 0) {
+    throw new Error(`${flag} expects a comma-separated list of weights, got "${raw}"`);
+  }
+  return raw
+    .split(',')
+    .map((entry) => parseWeight(entry.trim(), flag));
 }
 
 /** The base commit the measurement ran against (best effort, `-dirty` when the tree is dirty). */
@@ -267,11 +319,57 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
   };
 }
 
+/**
+ * The duel-level tie read-out of one swept batch (RISE-0MVRMIF0T008A72W).
+ *
+ * A **face-off** tie is a mutual destruction — both cards leave and nobody
+ * scores — and is the input the slot-0 weight sweep exists to price. `matchTies`
+ * is the separate match-level VP standing, which stays a player win (decision
+ * D2) and is reported only so the two rules cannot be confused.
+ */
+function tieMetricsOf(sweep: HeadlessSweepSummary) {
+  const faceOffs = sweep.summaries.flatMap((summary) => summary.faceOffs);
+  const ties = faceOffs.filter((faceOff) => faceOff.tie);
+  const slotZeroFaceOffs = faceOffs.filter((faceOff) => faceOff.slotIndex === 0);
+  return {
+    resolvedFaceOffs: faceOffs.length,
+    faceOffTies: ties.length,
+    faceOffTieRate: faceOffs.length === 0 ? 0 : Math.round((ties.length / faceOffs.length) * 10000) / 10000,
+    slotZeroFaceOffs: slotZeroFaceOffs.length,
+    slotZeroTies: slotZeroFaceOffs.filter((faceOff) => faceOff.tie).length,
+    matchTies: sweep.victoryPoints.ties,
+  };
+}
+
+/** The figures of one candidate slot-0 weight (decision D4). */
+export interface SlotZeroWeightFigure {
+  /** The candidate `SLOT_ZERO_CONTEST_WEIGHT` the batch ran with. */
+  readonly weight: number;
+  /** Whether this is the weight the shipped build uses. */
+  readonly chosen: boolean;
+  readonly seeds: number;
+  /** Share of matches the player did not lose (a level VP standing is a win, D2). */
+  readonly winRate: number;
+  readonly playerWins: number;
+  readonly averagePlayerVp: number;
+  readonly averageAdversaryVp: number;
+  /** `player − adversary` average VP (the balance envelope's spread). */
+  readonly vpSpread: number;
+  readonly averagePlayerTurns: number;
+  readonly lastSlotEnds: number;
+  readonly deckExhaustedEnds: number;
+  /** Face-off ties seen across the batch (duel-level, decision D4). */
+  readonly faceOffTies: number;
+  /** Duel ties at slot 0 — the contests the weight prices. */
+  readonly slotZeroTies: number;
+}
+
 /** Build the machine-readable cadence payload for a sweep. */
 export function buildReport(
   sweep: HeadlessSweepSummary,
   options: ReportOptions,
   companionSweeps: readonly HeadlessSweepSummary[],
+  weightSweeps: ReadonlyArray<{ readonly weight: number; readonly sweep: HeadlessSweepSummary }> = [],
 ) {
   const summaries = sweep.summaries;
   const cadence = sweep.cadence;
@@ -328,6 +426,16 @@ export function buildReport(
     mechanicSelection: {
       source: 'build-resolved',
       variable: 'VITE_RISING_PROGRESSION_MECHANIC',
+    },
+    /**
+     * The slot-0 contest weight the headline sweep ran with (decision D4).
+     * `shippedConstant` is the value compiled into the build, so a mismatch
+     * means the run measured a candidate the build does not play.
+     */
+    slotZeroContest: {
+      weight: options.slotZeroWeight,
+      shippedConstant: SLOT_ZERO_CONTEST_WEIGHT,
+      overridden: options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT,
     },
     seeds: options.seeds,
     seedPrefix: options.seedPrefix,
@@ -392,8 +500,9 @@ export function buildReport(
     outcomes: {
       playerWins: summaries.filter((summary) => summary.outcome.winner === 'player').length,
       ties: summaries.filter((summary) => summary.outcome.tie).length,
-      // Ties count as player wins (`evaluateConfirmedMatchOutcome`), so the win
-      // rate is the share of matches the player did not lose.
+      // A level **match-level** VP standing counts as a player win
+      // (`evaluateConfirmedMatchOutcome`, decision D2), so the win rate is the
+      // share of matches the player did not lose.
       winRate:
         summaries.length === 0
           ? 0
@@ -405,6 +514,39 @@ export function buildReport(
       averagePlayerVp: sweep.victoryPoints.playerAverage,
       averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
     },
+    /**
+     * The **slot-0 contest weight** this run's build plays and the duel-level
+     * tie arithmetic it prices (RISE-0MVRMIF0T008A72W, decision D4): a tie is
+     * neutral (`0`) instead of a denial, so the weight's numeric value is
+     * re-derived from {@link weightSweep} rather than inherited.
+     */
+    slotZeroContestWeight: options.slotZeroWeight,
+    tieMetrics: tieMetricsOf(sweep),
+    /**
+     * The candidate-weight re-derivation table (decision D4): each row is the
+     * same seeded batch re-run with a different `SLOT_ZERO_CONTEST_WEIGHT`
+     * under the post-change rule. Empty unless `--slot-zero-weights` was given.
+     */
+    weightSweep: weightSweeps.map(({ weight, sweep: candidate }) => {
+      const figures = figuresOf(candidate);
+      const playerVp = candidate.victoryPoints.playerAverage;
+      const adversaryVp = candidate.victoryPoints.adversaryAverage;
+      return {
+        weight,
+        chosen: weight === options.slotZeroWeight,
+        seeds: candidate.matches,
+        winRate: figures.winRate,
+        playerWins: candidate.victoryPoints.playerWins,
+        averagePlayerVp: playerVp,
+        averageAdversaryVp: adversaryVp,
+        vpSpread: Math.round((playerVp - adversaryVp) * 100) / 100,
+        averagePlayerTurns: figures.averagePlayerTurns,
+        lastSlotEnds: candidate.cadence.lastSlotMatches,
+        deckExhaustedEnds: candidate.cadence.deckExhaustedMatches,
+        faceOffTies: tieMetricsOf(candidate).faceOffTies,
+        slotZeroTies: tieMetricsOf(candidate).slotZeroTies,
+      } satisfies SlotZeroWeightFigure;
+    }),
     /**
      * The +1 chronological-bonus frequency across the batch's resolved
      * face-offs (RISE-0MVPXOHUW0084KDL AC2). The parent epic's risk register
@@ -491,6 +633,7 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
     `- Deck: the shipped 66-spirit roster (\`src/data/adversaries.json\`)`,
     `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
+    `- Slot-0 contest weight: **${report.slotZeroContest.weight}**${report.slotZeroContest.overridden ? ` (candidate override; the build ships \`${report.slotZeroContest.shippedConstant}\`)` : ' (the shipped constant)'}`,
     '',
     '## Headline cadence',
     '',
@@ -558,11 +701,13 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '',
     '## Outcomes',
     '',
-    `- Player win rate (ties count as player wins): ${pct(report.outcomes.winRate)} — ${report.outcomes.playerWins} wins, ${report.outcomes.ties} ties`,
+    `- Player win rate (a level **match-level** VP standing counts as a win — decision D2): ${pct(report.outcomes.winRate)} — ${report.outcomes.playerWins} wins, ${report.outcomes.ties} match-level ties`,
+    `- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): ${report.tieMetrics.faceOffTies} of ${report.tieMetrics.resolvedFaceOffs} resolved face-offs (${pct(report.tieMetrics.faceOffTieRate)}), ${report.tieMetrics.slotZeroTies} of them at slot 0`,
     `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
     `- Average match length: ${report.turns.average} player turns (p50 ${report.turns.p50}, p90 ${report.turns.p90}, max ${report.turns.max})`,
     '',
-    '## Per-mechanic comparison (same 250 committed seeds)',
+    ...renderWeightSweep(report, pct),
+    `## Per-mechanic comparison (same ${report.seeds} seeds)`,
     '',
     ...renderComparisonSections(report, pct),
     '## Dead-ends masked by the old `pass` path',
@@ -596,6 +741,57 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     'MEASUREMENT-ONLY: this report changes no rule; a balance retune is a separate work item.',
     '',
   ].join('\n');
+}
+
+/**
+ * Render the slot-0 contest weight re-derivation table (decision D4,
+ * RISE-0MVRMIF0T008A72W).
+ *
+ * Empty when no candidate weights were measured, so a plain run is unchanged.
+ */
+function renderWeightSweep(
+  report: ReturnType<typeof buildReport>,
+  pct: (value: number) => string,
+): string[] {
+  if (report.weightSweep.length === 0) {
+    return [];
+  }
+  const chosen = report.weightSweep.find((row) => row.chosen) ?? null;
+  const rates = report.weightSweep.map((row) => row.winRate);
+  const bestRate = Math.max(...rates);
+  const worstRate = Math.min(...rates);
+  const chosenRate = chosen?.winRate ?? 0;
+  const standardError =
+    chosen === null || chosen.seeds === 0
+      ? 0
+      : Math.sqrt((chosenRate * (1 - chosenRate)) / chosen.seeds);
+  return [
+    '## Slot-0 contest weight sweep (decision D4)',
+    '',
+    'A drawn face-off is a mutual destruction — both cards leave and neither side',
+    'scores — so a **tied slot 0 scores `0`**, not the denial cost it carried while',
+    'the resolver called a tie a player win. The numeric `SLOT_ZERO_CONTEST_WEIGHT`',
+    'is therefore re-derived rather than inherited: every row below is the same',
+    'seeded batch re-run with the post-change rule and one candidate weight.',
+    '',
+    '| W | Player win rate | Player / adversary VP | VP spread | Face-off ties | Slot-0 ties | Avg player turns | Last-slot ends | Deck-exhausted ends |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...report.weightSweep.map(
+      (row) =>
+        `| ${row.weight}${row.chosen ? ' (**chosen**)' : ''} | ${pct(row.winRate)} (${row.playerWins}/${row.seeds}) | ${row.averagePlayerVp} / ${row.averageAdversaryVp} | ${row.vpSpread} | ${row.faceOffTies} | ${row.slotZeroTies} | ${row.averagePlayerTurns} | ${row.lastSlotEnds} | ${row.deckExhaustedEnds} |`,
+    ),
+    '',
+    chosen === null
+      ? 'The shipped weight is **not** in the candidate table: include it in `--slot-zero-weights` to mark the chosen row.'
+      : `Chosen: **W = ${chosen.weight}** — ${pct(chosen.winRate)} player win rate, VP spread ${chosen.vpSpread}, ${chosen.faceOffTies} duel ties observed across ${chosen.seeds} seeds.`,
+    '',
+    `Win-rate standard error on this batch: **±${(standardError * 100).toFixed(1)} points** (p = ${chosenRate.toFixed(3)}, n = ${chosen?.seeds ?? 0}); the candidate range is ${(worstRate * 100).toFixed(1)}–${(bestRate * 100).toFixed(1)} points, so a row inside that band is statistically indistinguishable from the chosen one.`,
+    '',
+    'A duel tie is priced at `0` under every candidate weight, so the table measures',
+    'the weight\'s effect on attack/loss and claim/denial decisions only; the tie',
+    'columns are the exposure those decisions act on, not a target of their own.',
+    '',
+  ];
 }
 
 /**
@@ -645,7 +841,7 @@ function renderComparisonSections(
     row('Deliberate adversary sacrifices', values((fig) => String(fig.sacrifices))),
     '',
     'Each column is one progression mechanic played over the **same** committed',
-    '250-seed batch (`rising-sweep-0` … `rising-sweep-249`). The two shipped',
+    `${report.seeds}-seed batch (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`). The two shipped`,
     'mechanics keep their winners on the board, so neither recycles a winner from',
     'the deck bottom and neither values a deliberate loss.',
     '',
@@ -695,30 +891,55 @@ export function main(): void {
   const options = parseArgs(process.argv.slice(2));
   const seeds = sweepSeeds(options.seeds, options.seedPrefix);
   // The sweep always measures the build-resolved mechanic; the generated
-  // report names what was measured (RISE-0MVRZKK34008WTXJ AC1).
-  const sweep = runHeadlessSweep(seeds);
+  // report names what was measured (RISE-0MVRZKK34008WTXJ AC1). The slot-0
+  // weight is forwarded to every adversary-policy call (decision D4), so a
+  // candidate can be measured without touching the shipped constant.
+  const sweep = runHeadlessSweep(seeds, {
+    adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
+  });
   // `--compare` sweeps every shipped mechanic on the same batch so the report
   // carries the like-for-like per-mechanic comparison (AC2). The shipped
   // mechanics' committed reports are never regenerated.
   const companionSweeps = options.compare
     ? [...PROGRESSION_MECHANICS]
         .filter((mechanic) => mechanic !== sweep.cadence.mechanic)
-        .map((mechanic) => runHeadlessSweep(seeds, { mechanic }))
+        .map((mechanic) =>
+          runHeadlessSweep(seeds, {
+            mechanic,
+            adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
+          }),
+        )
     : [];
-  const report = buildReport(sweep, options, companionSweeps);
+  // The candidate table re-runs the same batch per weight; the headline weight
+  // is reused rather than measured twice (decision D4).
+  const weightSweeps = options.slotZeroWeightCandidates.map((weight) => ({
+    weight,
+    sweep:
+      weight === options.slotZeroWeight
+        ? sweep
+        : runHeadlessSweep(seeds, { adversaryOptions: { slotZeroContestWeight: weight } }),
+  }));
+  const report = buildReport(sweep, options, companionSweeps, weightSweeps);
 
   if (options.writeDir !== null) {
-    mkdirSync(options.writeDir, { recursive: true });
-    writeFileSync(
-      join(options.writeDir, 'confirmed-clock-cadence.json'),
-      `${JSON.stringify(report, null, 2)}\n`,
-      'utf8',
-    );
-    writeFileSync(
-      join(options.writeDir, 'confirmed-clock-cadence.md'),
-      renderMarkdown(report),
-      'utf8',
-    );
+    const json = `${JSON.stringify(report, null, 2)}\n`;
+    const markdown = renderMarkdown(report);
+    if (options.writeDir.endsWith('.md')) {
+      // A single-file report (the tie-neutral sweep lives beside the historical
+      // sweep directories rather than inside one): the markdown goes to the
+      // named file and its machine-readable twin beside it.
+      mkdirSync(dirname(options.writeDir), { recursive: true });
+      writeFileSync(options.writeDir, markdown, 'utf8');
+      writeFileSync(options.writeDir.replace(/\.md$/, '.json'), json, 'utf8');
+    } else {
+      mkdirSync(options.writeDir, { recursive: true });
+      writeFileSync(join(options.writeDir, 'confirmed-clock-cadence.json'), json, 'utf8');
+      writeFileSync(
+        join(options.writeDir, 'confirmed-clock-cadence.md'),
+        markdown,
+        'utf8',
+      );
+    }
   }
 
   if (options.json) {
