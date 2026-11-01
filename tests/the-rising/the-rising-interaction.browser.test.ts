@@ -11,11 +11,11 @@
  *   - AC2 — free **draw** (click the draw deck; gated at the hand cap) and
  *     **play** (click or drag a hand card onto any free player slot);
  *   - AC3 — the end-of-board resolution: per-slot face-offs, VP accrual, the
- *     monotonic death-date clock, the sweep, and the game-over modal. The
- *     outcome plays as a **gated** beat sequence (sweep → face-off reveal →
- *     winning-card VP fly-in → clock/VP pops, RISE-0MVCRIASQ000KZ3Y): the
- *     rules state settles immediately, while player input, the auto adversary
- *     turn and the game-over modal are held until the final beat;
+ *     monotonic death-date clock and the game-over modal. The outcome plays
+ *     as a **gated** beat sequence (face-off reveal → VP pops → timeline
+ *     shift, RISE-0MVCRIASQ000KZ3Y): the rules state settles immediately,
+ *     while player input, the auto adversary turn and the game-over modal are
+ *     held until the final beat;
  *   - AC5 — the retired models (conversation, Memory/Insight, timeline,
  *     Spirit Row) are gone from the state and the renderer.
  *

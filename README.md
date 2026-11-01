@@ -375,7 +375,7 @@ capped with no legal placement, or either draw deck running out (including the
 "the adversary could neither draw nor play" dead end) — the result is presented
 in a **dialog centred on the game
 viewport**. The dialog appears only after the deciding face-off beats finish, so
-the face-offs and the VP flight stay readable first (see
+the face-offs stay readable first (see
 [Face-off resolution feedback](#face-off-resolution-feedback)).
 
 It is built from the shared engine overlay (`createGameOverOverlay`) rather

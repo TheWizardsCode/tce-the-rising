@@ -961,12 +961,12 @@ describe('slowed face-off cadence (AC1–AC4)', () => {
 
 describe('end-of-round pair beat budget (AC5)', () => {
   it('shares the non-final pair budget with the per-slot reveal interval', () => {
-    // The fight must fit inside the same 800 ms slot the reveal already owns.
+    // The fight must fit inside the same 1,800 ms slot the reveal already owns.
     expect(RISING_END_ROUND_PAIR_BEAT_BUDGET).toBe(RISING_END_ROUND_SLOT_REVEAL_INTERVAL);
   });
 
   it('lets only the final pair borrow the trailing reveal hold', () => {
-    // The final pair may use the read hold that precedes the VP flight.
+    // The final pair may also borrow the read hold that ends the cascade.
     expect(RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET).toBe(
       RISING_END_ROUND_SLOT_REVEAL_INTERVAL + RISING_END_ROUND_REVEAL_HOLD,
     );
