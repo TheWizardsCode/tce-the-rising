@@ -339,6 +339,13 @@ table above) on the **same** committed 250-seed batch,
 
 ## Face-off tie rule — neutral ties and the re-derived slot-0 weight (RISE-0MVRMIF0T008A72W)
 
+- [`tie-neutral-disposal-decision.md`](./tie-neutral-disposal-decision.md) —
+  the **balance note** for the delivered rule (RISE-0MVRMIGXS0073HDX): a drawn
+  face-off destroys **both** cards, scores nothing and feeds no winning death
+  year, while a level **match-level** victory-point standing remains a player win
+  (decision D2). It records the expected effect — **board thinning** and the
+  removal of the **player-favoured stalemate** — against the committed sweep
+  below.
 - [`rising-sweep-1000-progressiveFaceOff-tie-neutral.md`](./rising-sweep-1000-progressiveFaceOff-tie-neutral.md)
   — the 1,000-seed sweep that re-derives `SLOT_ZERO_CONTEST_WEIGHT` under the
   neutral-tie rule (decision D4 of RISE-0MVPAGZP0003EKZU): a drawn face-off now

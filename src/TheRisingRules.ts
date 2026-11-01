@@ -618,9 +618,10 @@ export function scorePlacement(
 // **immediate face-offs** (higher total strength wins, an exact tie is a
 // mutual destruction — both cards removed, no VP — the winner's side scores
 // the loser's strength in VP, the losing card is removed)
-// and a last-slot end condition — the side with the most VP wins, a tie being a
-// player win (that match-level VP tie rule is unchanged and distinct from a
-// drawn duel, RISE-0MVRMI9F0007HXBW).
+// and a last-slot end condition — the side with the most VP wins, and a level
+// standing being a player win (that match-level VP tie rule is unchanged,
+// decision D2, and distinct from a drawn duel's mutual destruction,
+// RISE-0MVRMI9F0007HXBW).
 //
 // This section is a pure, renderer-free reference implementation of those
 // confirmed rules, written in terms of plain board fixtures; the immediate
@@ -1897,7 +1898,11 @@ export function foldImmediateResolution(
 
 /** The result of the match: the side with the most VP wins. */
 export interface ConfirmedMatchOutcome {
-  /** The winner (`'player'` on a tie — a tie is a player win). */
+  /**
+   * The winner. On a level standing it is `'player'` — the match-level rule
+   * (decision D2, {@link evaluateConfirmedMatchOutcome}); a drawn **face-off**
+   * is a different rule and destroys both cards ({@link resolveBoardFaceOffs}).
+   */
   readonly winner: BoardSide;
   /** Whether the VP totals were exactly equal. */
   readonly tie: boolean;
@@ -1906,7 +1911,8 @@ export interface ConfirmedMatchOutcome {
 }
 
 /**
- * The **match outcome**: most VP wins; **a tie is a player win**.
+ * The **match outcome**: most VP wins; on a level standing **the player wins**
+ * (decision D2 — a match-level VP tie is a player win).
  *
  * This is the **match-level VP race** rule, deliberately unchanged by the
  * drawn-duel rule (RISE-0MVPAGZP0003EKZU D2): a contested **slot** that ends in
@@ -1970,7 +1976,11 @@ export interface ProgressiveEndConditionEvaluation {
   readonly handAtCap: boolean;
   /** Whether the unable side has any legal placement for any hand card. */
   readonly hasLegalPlacement: boolean;
-  /** The match outcome if it were to end now (most VP wins; a tie is a player win). */
+  /**
+   * The match outcome if it were to end now: most VP wins, and a level standing
+   * is a player win (decision D2 — the match-level rule, distinct from a drawn
+   * face-off's mutual destruction).
+   */
   readonly outcome: ConfirmedMatchOutcome;
 }
 
@@ -2062,7 +2072,8 @@ function sideHasLegalPlacement(
  * opposing side cannot draw or play — its hand is at {@link HAND_CAP} and it
  * has no legal placement. The draw deck is deliberately ignored, so a match
  * with cards still in the deck can end this way. The outcome is evaluated with
- * the unchanged rule: most victory points win, a tie is a player win.
+ * the unchanged match-level rule (decision D2): most victory points win, and a
+ * level standing is a player win — a drawn **face-off** is a different rule.
  *
  * Pure and total: the same state and roster always give the same evaluation,
  * and an empty/partial board simply reports `over: false`.

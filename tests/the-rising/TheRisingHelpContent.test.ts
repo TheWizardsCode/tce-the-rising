@@ -42,6 +42,25 @@ import {
 } from '../../src/TheRisingProgression';
 import helpContentJson from '../../src/help-content.json';
 
+/**
+ * Collapse the JSON copy's prose wrapping and drop markdown emphasis markers so
+ * assertions match the phrasing rather than the formatting.
+ */
+function collapseWhitespace(text: string): string {
+  return text.replace(/\s+/g, ' ').replace(/[*`]/g, '');
+}
+
+/** The authored (un-interpolated) body of one help section, as plain prose. */
+function helpSectionBody(heading: string): string {
+  const found = (
+    helpContentJson as { sections: readonly { heading: string; body: string }[] }
+  ).sections.find((candidate) => candidate.heading === heading);
+  if (!found) {
+    throw new Error(`help section "${heading}" not found`);
+  }
+  return collapseWhitespace(found.body);
+}
+
 /** The joined body of every rendered help section. */
 function allHelpText(values = defaultRisingHelpValues()): string {
   return buildRisingHelpSections(values)
@@ -318,5 +337,49 @@ describe('The Rising — capped support-bonus help copy (RISE-0MVRN6GR3007HYK4)'
       `two strength-1 helpers round up to a +${pair.bonus} bonus`,
     );
     expect(text).toContain(`a strength-3 helper to +${single.bonus}`);
+  });
+});
+
+/**
+ * The drawn-duel tie rule in the in-game help (RISE-0MVRMIGXS0073HDX).
+ *
+ * The resolver's tie rule changed (RISE-0MVRMI7GR006QH44): an exact-strength
+ * face-off is a **mutual destruction** — both cards leave the board and neither
+ * side scores — while a level **match-level** VP standing is still a player win
+ * (decision D2). Every help topic that describes a face-off must state the
+ * former, and only the match-outcome sentences may state the latter, so the two
+ * rules can never be confused.
+ */
+describe('The Rising — drawn-duel tie rule help copy (RISE-0MVRMIGXS0073HDX)', () => {
+  const TIE_RULE = /mutual destruction/;
+
+  it('states the mutual destruction in every topic that describes a face-off', () => {
+    for (const heading of [
+      'How to Play',
+      'Progression Mechanics',
+      'Win / Loss Conditions',
+      'Test Plan',
+    ]) {
+      const body = helpSectionBody(heading).toLowerCase();
+      expect(body, heading).toMatch(TIE_RULE);
+      // Both cards leave and neither side scores.
+      expect(body, heading).toMatch(/both cards? (leave|fall|removed)/);
+      expect(body, heading).toMatch(/neither side scores|scores nothing/);
+    }
+  });
+
+  it('keeps the match-level VP tie as a separate, labelled rule (D2)', () => {
+    const winning = helpSectionBody('Win / Loss Conditions').toLowerCase();
+    // A level VP standing at the end of the match is still a player win...
+    expect(winning).toMatch(/level victory-point standing[^.]*player win/);
+    // ...and it is named as a different rule from a drawn duel.
+    expect(winning).toMatch(/different rule|distinct from|not a drawn duel/);
+  });
+
+  it('no longer tells the player a drawn face-off is a win', () => {
+    const text = collapseWhitespace(allHelpText()).toLowerCase();
+    expect(text).not.toContain('tie is a player win');
+    // The stale in-place claim is gone from the face-off steps too.
+    expect(text).not.toMatch(/higher total wins \(a tie is/);
   });
 });

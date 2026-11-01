@@ -54,9 +54,11 @@ and every fullness trigger — five occupied slots, not five cards per side.
 
 A stack fights as one body: `total = Σ member base strengths + chronological
 bonus (one +1 per stack) + support bonus (one read per neighbouring stack)`.
-The higher total wins, a **tie is a player win**, the winner's side scores the
-**losing stack's summed base strength**, and the **whole losing stack leaves
-the board**. These four examples are the fixtures the rules tests pin
+The higher total wins, the winner's side scores the **losing stack's summed base
+strength**, and the **whole losing stack leaves the board**. An **exact tie** is
+a **mutual destruction**: **both stacks leave the board** and **neither side
+scores** (RISE-0MVPAGZP0003EKZU) — a level **match-level** VP standing at the end
+of the match is a different rule and is still a player win (decision D2). These four examples are the fixtures the rules tests pin
 (`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
 
 | Example | Player total | Adversary total | Outcome |

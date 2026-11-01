@@ -735,8 +735,12 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     // The deck need not be empty: that distinction is what makes the condition
     // playable, so the copy has to state it.
     expect(victory).toMatch(/deck need not be empty/);
-    // The unchanged outcome rule still holds on every path.
-    expect(victory).toMatch(/tie is a\s+player win/);
+    // The match-level outcome rule still holds on every path, and it is stated
+    // as the distinct D2 rule (RISE-0MVRMIGXS0073HDX): a level victory-point
+    // standing is a player win, which is not the drawn-duel rule.
+    expect(victory.replace(/[*`]/g, '')).toMatch(
+      /level victory-point standing[^.]*player win/,
+    );
   });
 
   it('agrees with the in-game help on the mechanics and the end condition', () => {
@@ -1233,5 +1237,137 @@ describe('the coexistence discard re-baseline is documented and measured (RISE-0
     const shared = collapse(SHARED_TIMELINE_DECISION);
     expect(shared).toMatch(/resolved 2026-10-30/);
     expect(shared).toMatch(/coexistence-discard-cadence-decision\.md/);
+  });
+});
+
+/**
+ * The drawn-duel tie rule across the maintained documentation set
+ * (RISE-0MVRMIGXS0073HDX, the docs slice of RISE-0MVPAGZP0003EKZU).
+ *
+ * An exact-strength face-off is a **mutual destruction** — both cards leave the
+ * board, neither side scores and no winning death year reaches the clock — while
+ * a level **match-level** victory-point standing is still a player win
+ * (decision D2). The README, the in-game help, the balance note and the
+ * changelog must all say the same thing, so a reader can never mistake the
+ * drawn duel for the match-level tie, and the balance note must quote the
+ * committed sweep rather than an invented figure.
+ */
+describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HDX)', () => {
+  const TIE_NOTE = readFileSync(
+    fileURLToPath(
+      new URL('../../docs/balance/tie-neutral-disposal-decision.md', import.meta.url),
+    ),
+    'utf-8',
+  );
+
+  const CHANGELOG = readFileSync(
+    fileURLToPath(new URL('../../CHANGELOG.md', import.meta.url)),
+    'utf-8',
+  );
+
+  /** The committed JSON twin of the tie-neutral 1,000-seed sweep (F6). */
+  const TIE_SWEEP = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.json',
+          import.meta.url,
+        ),
+      ),
+      'utf-8',
+    ),
+  ) as {
+    baseCommit: string;
+    seeds: number;
+    mechanic: string;
+    slotZeroContest: { weight: number };
+    outcomes: { playerWins: number; ties: number; winRate: number };
+    tieMetrics: {
+      resolvedFaceOffs: number;
+      faceOffTies: number;
+      faceOffTieRate: number;
+      slotZeroTies: number;
+      matchTies: number;
+    };
+  };
+
+  /** A README section body with the markdown emphasis markers removed. */
+  function plainSection(heading: string): string {
+    return section(heading).replace(/[*`]/g, '');
+  }
+
+  it('states the mutual destruction in the README core loop', () => {
+    const coreLoop = plainSection('Core loop');
+    expect(coreLoop).toMatch(/exact tie is a mutual destruction/);
+    // The core loop speaks of stacks (the whole stack leaves), the mechanic
+    // sections of cards; both must state the two-sided removal.
+    expect(coreLoop).toMatch(/both (cards|stacks) leave the board/);
+    expect(coreLoop).toMatch(/neither side scores/);
+    // The rule is not only a face-off note: it is contrast-free of any claim
+    // that a drawn duel is won by the player.
+    expect(coreLoop).not.toContain('tie is a player win');
+  });
+
+  it('states the mutual destruction in the README progression mechanics', () => {
+    const mechanics = plainSection('Progression mechanics');
+    expect(mechanics).toMatch(/exact tie is a mutual destruction/);
+    expect(mechanics).toMatch(/both cards leave the board/);
+    expect(mechanics).toMatch(/neither side scores/);
+    // The slot-0 tie is stated explicitly: no both-card VP, both cards clear.
+    expect(mechanics).toMatch(/slot 0 tie[^.]*no victory points|tie at slot 0[^.]*no/);
+  });
+
+  it('keeps the match-level VP tie as a separate, labelled rule (D2)', () => {
+    const victory = plainSection('Victory and defeat');
+    // A level VP standing still wins for the player...
+    expect(victory).toMatch(/level victory-point standing[^.]*player win/);
+    // ...and it is named as the match-level rule, distinct from a drawn duel.
+    expect(victory).toMatch(/match-level/);
+    expect(victory).toMatch(/distinct from|different rule|not a drawn duel/);
+    // The retired "a tie is a player win" claim is gone from every README
+    // section, so no face-off context can inherit it.
+    expect(README).not.toContain('tie is a player win');
+  });
+
+  it('records the rule change and the expected balance effect in the CHANGELOG', () => {
+    // The entry sits ahead of the last released section and is unmissable.
+    const index = CHANGELOG.indexOf('## Unreleased');
+    expect(index).toBeGreaterThan(-1);
+    expect(index).toBeLessThan(CHANGELOG.indexOf('## v0.1.22'));
+    const unreleased = collapse(
+      CHANGELOG.slice(index, CHANGELOG.indexOf('\n## ', index + 1)),
+    );
+    // The rule change: a drawn duel destroys both cards and scores nothing.
+    expect(unreleased).toMatch(/drawn face-off|drawn duel|exact tie/);
+    expect(unreleased).toMatch(/both cards/);
+    expect(unreleased).toMatch(/scores nothing|neither side scores/);
+    // The balance note and the fresh sweep are both linked.
+    expect(CHANGELOG.slice(index)).toMatch(/tie-neutral-disposal-decision\.md/);
+    expect(CHANGELOG.slice(index)).toMatch(/rising-sweep-1000-progressiveFaceOff-tie-neutral/);
+  });
+
+  it('carries the balance note with the measured effect and the sweep link', () => {
+    const note = collapse(TIE_NOTE).replace(/[*`]/g, '');
+    // Board thinning and fewer player-favoured stalemates: the expected effect.
+    expect(note).toMatch(/board thinning|thins the board|thinner board/);
+    expect(note).toMatch(/player-favoured stalemates|stalemate/);
+    // The decision it records, with the D2 boundary restated.
+    expect(note).toMatch(/mutual destruction/);
+    expect(note).toMatch(/level victory-point standing[^.]*player win/);
+    expect(note).toMatch(/d2/);
+    // The fresh sweep is linked, and its figures are the committed twin's.
+    expect(TIE_NOTE).toMatch(/rising-sweep-1000-progressiveFaceOff-tie-neutral\.md/);
+    const seeds = TIE_SWEEP.seeds;
+    expect(TIE_NOTE).toContain(seeds.toLocaleString('en-GB'));
+    expect(note).toContain(
+      `${TIE_SWEEP.tieMetrics.faceOffTies} of ${TIE_SWEEP.tieMetrics.resolvedFaceOffs}`,
+    );
+    expect(note).toContain(
+      `${(TIE_SWEEP.tieMetrics.faceOffTieRate * 100).toFixed(1)}%`,
+    );
+    expect(note).toContain(`${TIE_SWEEP.tieMetrics.slotZeroTies}`);
+    // The slot-0 weight it re-derives is quoted, not assumed.
+    expect(note).toContain(`w = ${TIE_SWEEP.slotZeroContest.weight}`);
+    expect(TIE_SWEEP.mechanic).toBe('progressiveFaceOff');
   });
 });

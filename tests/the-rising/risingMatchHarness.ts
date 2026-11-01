@@ -153,13 +153,12 @@ export function buildStackedBoard(stacks: readonly StackFixture[]): LoopBoard {
 
 // ── Tie-rule fixtures (RISE-0MVRMI5XD002EDKX) ───────────────
 //
-// The face-off tie rule is being re-derived: a contested slot whose totals are
-// exactly equal becomes a **mutual destruction** — both cards leave the board,
-// neither side scores, no winning death year feeds the clock — instead of
-// today's "tie is a player win". This slice is the mandated test-first item:
-// it delivers the shared fixtures and the red matrix (see
-// `TheRisingRules.test.ts`), not the behaviour, so every later slice turns an
-// already-red, already-specific assertion green.
+// The face-off tie rule (RISE-0MVPAGZP0003EKZU): a contested slot whose totals
+// are exactly equal is a **mutual destruction** — both cards leave the board,
+// neither side scores, no winning death year feeds the clock — never the retired
+// "tie is a player win". A level **match-level** VP standing is a different rule
+// and is still a player win (decision D2). The fixtures below are the shared,
+// shipped-card boards every later slice's assertions were written against.
 //
 // Every fixture below is built from **shipped** roster and adversary cards, so
 // the strengths, adult windows and the chronological/support bonuses are real
@@ -592,9 +591,9 @@ export interface HarnessFaceOffRecord {
   /**
    * Whether the two totals are exactly equal.
    *
-   * A tied **face-off** is becoming a mutual destruction — both cards leave the
-   * board and neither side scores (the tie rule, RISE-0MVRMI5XD002EDKX) — not
-   * today's "tie is a player win". The **match-level** victory-point tie stays
+   * A tied **face-off** is a mutual destruction — both cards leave the board
+   * and neither side scores (the tie rule, RISE-0MVPAGZP0003EKZU) — not the
+   * retired "tie is a player win". The **match-level** victory-point tie stays
    * a player win (decision D2, {@link ConfirmedMatchOutcome}); the two rules are
    * deliberately distinct.
    */

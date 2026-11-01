@@ -19,13 +19,18 @@ while a slot the **other side already holds** is a **face-off**, legal whenever
 the two figures' adult lifetimes overlap, even when that leaves the combined row
 out of date order. The **discard** action is the escape hatch when no card in
 hand can be legally placed. A contested slot resolves **the moment it is
-formed**, inside the same action: the higher total strength wins (a tie is a
-player win), the loser's card leaves the board and the winner's side scores the
-loser's strength in **victory points**; when **slot 0** resolves the winner
-scores both cards, both leave the board and every remaining card shifts one
-slot towards the present, cascading until slot 0 is uncontested or empty. The
-side with the most **victory points** wins when one side **occupies the last
-slot** while the opponent is at its hand cap with no legal placement.
+formed**, inside the same action: the higher total strength wins, the loser's
+card leaves the board and the winner's side scores the loser's strength in
+**victory points**; an **exact tie** is a **mutual destruction** — **both cards
+leave the board** and **neither side scores**. When **slot 0** resolves the
+winner scores both cards, both leave the board and every remaining card shifts
+one slot towards the present, cascading until slot 0 is uncontested or empty;
+a **tie at slot 0** clears both cards with **no victory points** to either side
+and the shift still happens. The side with the most **victory points** wins when
+one side **occupies the last slot** while the opponent is at its hand cap with
+no legal placement — and a level victory-point standing at that point is a
+**player win** (the separate match-level rule, see
+[Victory and defeat](#victory-and-defeat)).
 
 ## The game
 
@@ -159,16 +164,19 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    bonus** from adjacent same-side stacks (see
    [Supporting actors](#supporting-actors) and
    [Stacking and combined plays](#stacking-and-combined-plays)) — the higher
-   total wins (a tie is a player win), the winner's side **scores the losing
-   stack's summed base strength** in victory points (the support bonus never
-   scores VP), and the **whole losing stack** leaves the board. When **slot 0**
+   total wins, the winner's side **scores the losing stack's summed base
+   strength** in victory points (the support bonus never scores VP), and the
+   **whole losing stack** leaves the board. An **exact tie** is a **mutual
+   destruction**: **both stacks leave the board**, **neither side scores** and no
+   winning death year reaches the clock. When **slot 0**
    resolves the winner additionally scores **its own stack's summed base
    strength** (victory points for both stacks), both slot-0 stacks leave the
    board, and every remaining card **shifts one slot towards the present**
    (slot *n* moves to slot *n*−1 and slot 4 empties); if that shift contests
    slot 0 again it resolves again, **cascading** until slot 0 is uncontested or
-   empty. A stack that sits alone in a slot scores nothing on its own: points
-   come only from won face-offs.
+   empty. A **tie at slot 0** removes both stacks with **no victory points** to
+   either side and still shifts. A stack that sits alone in a slot scores
+   nothing on its own: points come only from won face-offs.
 
 ### Stacking and combined plays
 
@@ -212,14 +220,16 @@ both, which is what makes seeded matches and balance sweeps reproducible.
 
 **`progressiveFaceOff`** (the default) — the immediate conveyor loop: there is
 **no grace turn, no end-of-board resolution and no clock**. A slot contested by a
-placement resolves the moment it is formed — the higher total strength wins (a
-tie is a player win), the loser's card is removed, and the winner's side scores
-the loser's strength at one victory point per point of strength. When slot 0
+placement resolves the moment it is formed — the higher total strength wins, the
+loser's card is removed, and the winner's side scores the loser's strength at one
+victory point per point of strength. An **exact tie is a mutual destruction**:
+**both cards leave the board** and **neither side scores**. When slot 0
 resolves, the winner additionally scores **its own card's** strength (victory
 points for both cards), both slot-0 cards are removed, and every remaining card
 shifts one slot towards the present (slot *n* moves to slot *n*−1 and slot 4
 empties); if the shift contests slot 0 again it resolves again, cascading until
-slot 0 is uncontested or empty.
+slot 0 is uncontested or empty. A **tie at slot 0** removes both cards with **no
+victory points** to either side, and the shift still happens.
 
 **`instantFaceOff`** — the immediate loop with disposal: a contested slot
 resolves on placement with exactly the same arithmetic as `progressiveFaceOff`
@@ -337,12 +347,22 @@ Victory points come from **won face-offs**: a won face-off scores the **losing
 stack's summed base strength** (each member 1–3 — the support bonus never scores
 VP), and resolving slot 0 also scores the winner its **own stack's summed base
 strength**. Neither side scores merely for playing a card, and a stack sitting
-alone in a slot scores nothing. The side with the most victory points wins; a
-**tie is a player win**, on both mechanics. Both totals render in the HUD. The
-confirmed match outcome is
+alone in a slot scores nothing. The side with the most victory points wins, and
+a **level victory-point standing** at the end of the match is a **player win** —
+the **match-level** outcome rule, which is **distinct from** a drawn duel: a
+drawn face-off was already resolved on the board as a **mutual destruction**
+(both cards gone, neither side scoring), so it never carries over into this
+standing. Both totals render in the HUD. The confirmed match outcome is
 the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and
 Insight-target solitaire helpers, the Memory/Insight economy and the
 conversation mechanic have all been removed.
+
+The **expected balance effect** of the drawn-duel rule is recorded in
+[`docs/balance/tie-neutral-disposal-decision.md`](docs/balance/tie-neutral-disposal-decision.md):
+mutual destruction **thins the board** faster and **removes the player-favoured
+stalemate** (a draw used to hand the player the slot and its VP), measured on the
+committed 1,000-seed sweep
+([`rising-sweep-1000-progressiveFaceOff-tie-neutral.md`](docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md)).
 
 The shared board's card faces span seven era chapters, from the Norman landing
 (1169) to the Road to the Rising (1913–1916), and the roster deliberately mixes

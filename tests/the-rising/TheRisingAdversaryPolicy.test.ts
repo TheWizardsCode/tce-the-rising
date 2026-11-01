@@ -1492,7 +1492,8 @@ describe('The Rising — the adversary judges slots with the resolver’s suppor
     // Butler, 4th Earl of Ormond (strength 2) at slot 1: `ceil(2 / 2) = +1`
     // makes its total 2 against Dubhaltach Mac Fhirbhisigh's 1 — a win. The
     // row is not chronological (1729 then 1688 descends), so the +1 is pure
-    // support; with no helper the total is 1 and the slot ties (a player win).
+    // support; with no helper the total is 1 and the slot ties — a neutral tie
+    // under the drawn-duel rule (decision D4), neither a win nor a denial.
     const state = policyState({
       board: boardWith([
         [0, { player: 'dubhaltach-mac-fhirbhisigh' }],

@@ -520,7 +520,10 @@ describe('The Rising — help content (AC6)', () => {
     expect(text).toContain('face off');
     expect(text).toContain('victory points');
     expect(text).toContain('adversary');
-    expect(text).toContain('tie is a player win');
+    // Re-derived for the drawn-duel rule (RISE-0MVRMIGXS0073HDX): a contested
+    // slot that ends level is a mutual destruction, not a player win.
+    expect(text).toContain('mutual destruction');
+    expect(text).not.toContain('tie is a player win');
   });
 
   it('documents the free draw and the shared board', () => {

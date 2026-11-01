@@ -2702,7 +2702,8 @@ describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)'
 // implementation (RISE-0MVPXOACP002W94Z). The third mechanic must not fork the
 // arithmetic: it resolves a contested slot with **exactly** the
 // `progressiveFaceOff` maths (base strength + chronological and support
-// bonuses, higher total wins, a tie is a player win, loser-strength VP, slot-0
+// bonuses, higher total wins, an exact tie as a mutual destruction (neither
+// side scores), loser-strength VP, slot-0
 // own-strength VP with a left shift, and a bounded cascade), and it reuses
 // `evaluateProgressiveEndCondition` unchanged — the deck need not be empty.
 //
