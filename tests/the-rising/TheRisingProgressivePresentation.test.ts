@@ -992,15 +992,26 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(options.destination).toEqual({ x: 260, y: 300 });
   });
 
-  it('leaves the motion to the cascade when the placement resolves a step (AC3)', () => {
-    setProgressionMechanicOverride('progressiveFaceOff');
-    // The adversary's strongest card (strongbow, strength 2 — henry-ii fell to
-    // 1 in the balance pass) beats the player's strength-1 card in slot 0, so
-    // the policy plays into the contest and the
-    // placement resolves: the cascade owns the motion and the card never
-    // reaches the board to be flown.
+  // ── Contested placements: the attack contract (RISE-0MVXBSQS9006OLMS) ────
+  //
+  // The test-first slice of the "Show attacking AI cards" epic
+  // (RISE-0MVWW0T34008WTTQ). These pins replace the retired no-flight
+  // assertion above: a contested adversary placement must present as an
+  // **attack** — the played card flies from the captured hand position to the
+  // contested slot, both combatants stay on the slot for the face-off window,
+  // and the settled outcome lands only after the flight. They are authored
+  // **red** with Vitest's `it.fails` (the repo's test-first convention,
+  // RISE-0MV5QQZDD00112QN) so the suite stays green; the implementation
+  // slices (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD) flip them to plain
+  // `it` when `animateAdversaryPlacement` stops returning early for
+  // `resolutionSteps > 0`. The green fixture-sanity test below proves each
+  // fixture genuinely resolves one or more cascade steps, so a red pin can
+  // never be a fixture or compile error.
+
+  /** strongbow (2) attacks the player-held slot 0 and wins: aoife (1). */
+  function contestedWonState(): RisingState {
     const base = adversaryPlaceState();
-    const contested: RisingState = {
+    return {
       ...base,
       board: base.board.map((slot, index) =>
         index === 0
@@ -1008,15 +1019,168 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
           : slot,
       ),
     };
-    const harness = makeProgressiveHarness(contested);
-    harness.view.handSprite = { x: 512, y: 134 };
+  }
 
-    harness.controller.startAdversaryTurn();
+  /** strongbow (2) attacks the player-held slot 0 and loses: john-de-courcy (3). */
+  function contestedLostState(): RisingState {
+    const base = adversaryPlaceState();
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? { player: [{ spiritId: 'john-de-courcy', eraId: 'gaelic', year: 1116 }], adversary: [] }
+          : slot,
+      ),
+    };
+  }
 
-    expect(harness.controller.lastImmediateResolution?.steps.length).toBeGreaterThan(0);
-    // A cascade resolved, so no flight is presented — the same rule the
-    // player's placement follows.
-    expect(harness.animator.placeAdversaryOnBoard).not.toHaveBeenCalled();
+  /** william-de-burgh (3) attacks the player-held slot 0 and ties it: john-de-courcy (3). */
+  function contestedTiedState(): RisingState {
+    const base = createInitialState({
+      seed: 'adversary-contested-tie',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: ['william-de-burgh'],
+    });
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0
+          ? { player: [{ spiritId: 'john-de-courcy', eraId: 'gaelic', year: 1116 }], adversary: [] }
+          : slot,
+      ),
+    };
+  }
+
+  it('builds won/lost/tied contested fixtures that each resolve at least one cascade step', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    // The green fixture contract: whatever the presentation becomes, these
+    // states must genuinely resolve — the attacker actually contests the slot
+    // and the cascade runs, so the red pins below fail on the presentation,
+    // never on a quiet policy decision (a draw/discard) or an empty cascade.
+    for (const [label, state] of [
+      ['won', contestedWonState()],
+      ['lost', contestedLostState()],
+      ['tied', contestedTiedState()],
+    ] as const) {
+      const harness = makeProgressiveHarness(state);
+      harness.view.handSprite = { x: 512, y: 134 };
+      const result = harness.controller.startAdversaryTurn();
+      expect(result.decision, label).toBe('place');
+      const steps = harness.controller.lastImmediateResolution?.steps.length ?? 0;
+      expect(steps, label).toBeGreaterThan(0);
+    }
+  });
+
+  it.fails(
+    'flies a contested placement once, from the captured hand position, to the contested slot (AC2)',
+    () => {
+      setProgressionMechanicOverride('progressiveFaceOff');
+      const harness = makeProgressiveHarness(contestedWonState());
+      // The hand position the player sees and the freshly painted board card:
+      // the flight must start at the former and land on the latter.
+      harness.view.handSprite = { x: 512, y: 134 };
+      harness.view.boardSprite = { x: 260, y: 300 };
+
+      harness.controller.startAdversaryTurn();
+
+      // Red today (RISE-0MVXBSQS9006OLMS AC6): the early return for
+      // `resolutionSteps > 0` means a contested placement is never flown — no
+      // `placeAdversaryOnBoard` call at all. The sink must present the attack,
+      // not leave it to the settled repaint.
+      expect(harness.animator.placeAdversaryOnBoard).toHaveBeenCalledTimes(1);
+      const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
+      // The flight lands on the contested slot (the painted board card).
+      expect(options.destination).toEqual({ x: 260, y: 300 });
+      // The flying card starts where the player saw it in the hand row,
+      // never teleported to the destination.
+      expect({ x: harness.view.boardSprite.x, y: harness.view.boardSprite.y })
+        .toEqual({ x: 512, y: 134 });
+      // A face-down hand flies face-down and reveals on landing.
+      expect(options.reveal).toBe(true);
+    },
+  );
+
+  it.fails(
+    'keeps both combatants on the contested slot for the whole presentation window, for a won, a lost and a tied attack (AC2/AC3/AC4)',
+    () => {
+      setProgressionMechanicOverride('progressiveFaceOff');
+      for (const [label, state] of [
+        ['won', contestedWonState()],
+        ['lost', contestedLostState()],
+        ['tied', contestedTiedState()],
+      ] as const) {
+        const harness = makeProgressiveHarness(state);
+        harness.view.handSprite = { x: 512, y: 134 };
+        harness.view.boardSprite = { x: 260, y: 300 };
+
+        harness.controller.startAdversaryTurn();
+
+        // Red today (RISE-0MVXBSQS9006OLMS AC6): the start tick paints the
+        // **settled** board (`cascade.next`), so the defender is already gone
+        // from a won slot and the attacker already removed from a lost/tied
+        // one before any presentation. The contract: the pre-resolution
+        // pairing — attacker beside defender — is the board the presentation
+        // starts from, and the outcome (winner stays, loser leaves, both leave
+        // on a tie) applies only after the flight.
+        expect(harness.current.board[0].player.length, label).toBe(1);
+        expect(harness.current.board[0].adversary.length, label).toBe(1);
+      }
+    },
+  );
+
+  it.fails(
+    'still presents the contested attack under reduced motion — the snap keeps the flight beat (AC5)',
+    () => {
+      setProgressionMechanicOverride('progressiveFaceOff');
+      const harness = makeProgressiveHarness(contestedWonState(), true);
+      harness.view.handSprite = { x: 512, y: 134 };
+      harness.view.boardSprite = { x: 260, y: 300 };
+
+      harness.controller.startAdversaryTurn();
+
+      // Red today: the same early return — a reduced-motion session would lose
+      // the "the AI attacked" signal entirely. Reduced motion must only remove
+      // the travel, never the placement beat.
+      expect(harness.animator.placeAdversaryOnBoard).toHaveBeenCalledTimes(1);
+      expect(harness.beats).toHaveLength(0);
+      expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('completes the round exactly once and lands the correct won/lost/tied outcome after the presentation (AC4/AC5)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    // A slot-0 contest is a cascade shift: **both** combatants leave the slot
+    // when the step is applied and the winner also scores its own stack, so
+    // the settled board is empty either way and the outcome is read from the
+    // VP totals — the presentation must never change them (AC5).
+    for (const [label, state, playerVp, adversaryVp] of [
+      // strongbow (2) beats aoife (1): 1 for the loser + 2 for its own stack.
+      ['won', contestedWonState(), 0, 3],
+      // john-de-courcy (3) beats strongbow (2): 2 for the loser + 3 for its own.
+      ['lost', contestedLostState(), 5, 0],
+      // A tie removes both and scores nobody.
+      ['tied', contestedTiedState(), 0, 0],
+    ] as const) {
+      const harness = makeProgressiveHarness(state);
+      harness.view.handSprite = { x: 512, y: 134 };
+      harness.view.boardSprite = { x: 260, y: 300 };
+      const result = harness.controller.startAdversaryTurn();
+
+      expect(result.decision, label).toBe('place');
+      const beforeVp = state.playerVp;
+      // The settled outcome lands once the presentation completes — exactly
+      // once, and the rules state is the pure cascade result, never mutated
+      // by the presentation.
+      harness.fireBeats();
+      expect(harness.onRoundCompleted, label).toHaveBeenCalledTimes(1);
+      expect(harness.current.board[0].player.length, label).toBe(0);
+      expect(harness.current.board[0].adversary.length, label).toBe(0);
+      expect(harness.current.playerVp, label).toBe(beforeVp + playerVp);
+      expect(harness.current.adversaryVp, label).toBe(state.adversaryVp + adversaryVp);
+      expect(harness.current, label).toBe(result.state);
+    }
   });
 
   it('presents no placement flight on a draw turn (AC3)', () => {

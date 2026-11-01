@@ -898,6 +898,89 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(onReveal).toHaveBeenCalledTimes(1);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
+
+  // ── Contested placement hold anchors (RISE-0MVXBSQS9006OLMS) ──────────
+  //
+  // The test-first slice of "Show attacking AI cards" (RISE-0MVWW0T34008WTTQ)
+  // reuses this entry point for a contested attack, so the later slices need
+  // a pinned answer to "when can the settled repaint land?". The placement
+  // completion (`onComplete`) is the hold anchor the controller sequences
+  // from: a face-down attack lands **and** flips before it settles
+  // (`RISING_PLACE_REVEAL_MS`), a revealed attack settles at the shared flight
+  // duration (`RISING_ANIM_DURATION`), and neither invents a timing of its own.
+  // These are green today: they pin the machinery the contested flight reuses,
+  // so the implementation cannot diverge from the player's placement pace.
+
+  it('anchors a face-down contested landing on RISING_PLACE_REVEAL_MS and a revealed one on RISING_ANIM_DURATION (AC4/AC6)', () => {
+    // Face-down: the face must be on show before the placement settles, so the
+    // anchor is the flight plus the flip — never the flight alone.
+    const hiddenScene = makeScene();
+    const hiddenAnimator = new TheRisingAnimator(hiddenScene as never, null);
+    const hiddenSettled = vi.fn();
+    hiddenAnimator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+      onComplete: hiddenSettled,
+    });
+    expect(hiddenScene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+    expect(hiddenSettled).not.toHaveBeenCalled();
+    // The flight lands: the flip starts, and the settle must not fire while the
+    // face is still turning over.
+    (hiddenScene.time.delayedCall.mock.calls[0][1] as () => void)();
+    const close = hiddenScene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    close.onComplete?.();
+    expect(hiddenSettled).not.toHaveBeenCalled();
+    const open = hiddenScene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    open.onComplete?.();
+    expect(hiddenSettled).toHaveBeenCalledTimes(1);
+    // Both beats are the project's own totals — a contested hold adds no
+    // hardcoded millisecond window of its own.
+    expect(RISING_PLACE_REVEAL_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+
+    // Revealed: the same anchor is the flight itself; there is no flip beat.
+    const openScene = makeScene();
+    const openAnimator = new TheRisingAnimator(openScene as never, null);
+    const openSettled = vi.fn();
+    openAnimator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: false,
+      onComplete: openSettled,
+    });
+    expect(openScene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+    expect(openScene.tweens.add).not.toHaveBeenCalled();
+    (openScene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(openSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps a face-down contested landing reveal-then-settle on the same tick, with no added hold delay (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const sequence: string[] = [];
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+      onReveal: () => sequence.push('reveal'),
+      onComplete: () => sequence.push('settle'),
+    });
+
+    // No travel, no flip and no delayed beat: a reduced-motion attack adds no
+    // hold delay to the round hand-off.
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The face is swapped before the settled board lands, on the same tick.
+    expect(sequence).toEqual(['reveal', 'settle']);
+  });
 });
 
 
