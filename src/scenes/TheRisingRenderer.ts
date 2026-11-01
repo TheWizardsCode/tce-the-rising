@@ -2382,8 +2382,12 @@ export class TheRisingRenderer {
 /**
  * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
  *
- * The surviving mechanics share one end condition: a side occupies the last
- * (rightmost) slot and the opponent can neither draw nor play. The copy is a
+ * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` — end the
+ * match the same way (RISE-0MVS912270025UM5): a side occupies the last
+ * (rightmost) slot and the opponent can neither draw nor play, so the copy
+ * names the last-slot end for every mechanic. The retired `latestDeath` clock
+ * wording ("The Rising reaches <year>.") was deleted with the death-date clock
+ * (RISE-0MVRZKAKN002SFWM), so no mechanic words a clock year. The copy is a
  * pure function of the settled state — presentation only, it reads the pure
  * end-condition evaluation rather than recomputing any rule.
  *

@@ -62,6 +62,7 @@ import {
   cascadeReleaseOffset,
 } from '../../src/scenes/TheRisingAnimator';
 import {
+  PROGRESSION_MECHANICS,
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
@@ -302,8 +303,17 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
 
 // ── AC1: end-state copy and indication labels ──────────────
 
-describe('progressiveFaceOff end-state copy (AC1)', () => {
-  it('words the progressive end from the last-slot occupancy', () => {
+// The copy is a pure function of the settled state: every shipped mechanic
+// words the same last-slot end. The table below is driven by the single-sourced
+// mechanic list (`PROGRESSION_MECHANICS`), so a mechanic added to the union
+// without widening the copy fails the suite (RISE-0MVS912270025UM5 AC2).
+describe.each([...PROGRESSION_MECHANICS])('$mechanic end-state copy (AC1)', (mechanic) => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('words the last-slot end from the occupancy', () => {
+    setProgressionMechanicOverride(mechanic);
     const state = endStateWith('player');
     expect(risingEndStateCopy(state)).toBe(
       'Your timeline holds the last slot — the adversary could neither draw nor play.',
@@ -314,12 +324,15 @@ describe('progressiveFaceOff end-state copy (AC1)', () => {
   });
 
   it('falls back to neutral copy when neither side holds the last slot', () => {
-    const state = createInitialState({ seed: 'copy-neutral' });
+    setProgressionMechanicOverride(mechanic);
+    const state = createInitialState({ seed: `copy-neutral-${mechanic}` });
     expect(risingEndStateCopy(state)).toBe(
       'The timeline reaches the present.',
     );
   });
+});
 
+describe('end-state copy labels (AC1)', () => {
   it('names the both-card award and the shift distinctly from a normal face-off', () => {
     expect(RISING_BOTH_CARD_VP_LABEL).toBe('BOTH CARDS');
     expect(RISING_TIMELINE_SHIFT_LABEL).toBe('Timeline shifts left');
@@ -327,9 +340,11 @@ describe('progressiveFaceOff end-state copy (AC1)', () => {
 });
 
 /**
- * A settled `progressiveFaceOff` end state: `occupant` holds the last slot and
- * the other side's hand is at the cap with its own row full (so it has no
- * legal placement).
+ * A settled immediate-face-off end state (any shipped mechanic): `occupant`
+ * holds the last slot and the other side's hand is at the cap with its own
+ * row full (so it has no legal placement). The state shape, not the mechanic,
+ * drives the evaluation, so the same fixture services every `PROGRESSION_MECHANICS`
+ * row (RISE-0MVS912270025UM5).
  */
 function endStateWith(occupant: 'player' | 'adversary'): RisingState {
   const base = createInitialState({

@@ -15,9 +15,12 @@ beat of the gated end-of-round sequence releases (RISE-0MVCRIAP3004RQF8): the
 rules state settles immediately (`risingState.gameOver === true`,
 `phase === 'game-over'`), but the modal waits until the face-off reveal and VP
 flight complete, so the deciding presentation stays readable first. A match
-ends when the Rising clock reaches 1916 after a board resolves, or sooner when
-either draw deck runs out (including the "the adversary could neither draw nor
-play" dead end).
+ends when the shared end condition holds: one side occupies the last
+(rightmost) slot and the opponent can neither draw nor play (the "the
+adversary could neither draw nor play" dead end). The retired death-date
+clock (whose end of the match was "The Rising reaches <year>") was removed
+with the `latestDeath` mechanic (RISE-0MVRZKAKN002SFWM), so no mechanic words
+that clock end anymore.
 
 Replay mode shows the same centred dialog when a saved match ends. Replay never
 loads or clears the player's checkpoint, and the dialog does not change that.
