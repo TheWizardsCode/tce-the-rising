@@ -1121,8 +1121,10 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(cascadeStepOffset(1)).toBe(RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeStepOffset(3)).toBe(3 * RISING_CASCADE_STEP_INTERVAL);
 
-    // The shift slide starts after the last step's beat, and the gate releases
-    // after the slide has landed plus the read hold.
+    // The shift slide itself is scheduled on the commit tick (the controller
+    // calls `shiftTimelineCards` when it settles the cascade, before the step
+    // beats), so `cascadeShiftOffset` only sizes the gate release: it lands
+    // after the last step's beat plus the slide duration and the read hold.
     expect(cascadeShiftOffset(1)).toBe(RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeShiftOffset(2)).toBe(2 * RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeReleaseOffset(2)).toBe(
@@ -1185,23 +1187,57 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op for a mechanic without the cascade but still completes the beat', () => {
+  it('presents the same beat under instantFaceOff as under progressiveFaceOff (AC2 parity)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    const attacker = { x: 200, y: 360 };
+
+    animator.playCascadeStep({
+      stepIndex: 0,
+      attacker: attacker as never,
+      target: { x: 200, y: 230 },
+      winnerSide: 'player',
+      bothCardVp: 3,
+      vpAt: { x: 40, y: 500 },
+      onComplete,
+    });
+
+    // Identical presentation to `progressiveFaceOff` for identical inputs: the
+    // attack lunge tween toward the target, the both-card slot-0 VP pop and
+    // (once the lunge settles) the completion callback all play.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const lunge = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
+    expect(lunge).toMatchObject({ duration: RISING_ATTACK_LUNGE_DURATION });
+    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
+    const pop = mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>;
+    expect(pop.label).toBe('Player +3 VP');
+    expect(pop.x).toBe(40);
+    expect(pop.y).toBe(500);
+  });
+
+  it('presents only the both-card award for a disposed instantFaceOff winner (AC2)', () => {
     setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const onComplete = vi.fn();
 
+    // `instantFaceOff` disposes every resolved card in the settled repaint, so
+    // in the real flow the controller finds no surviving attacker sprite: the
+    // beat must still present the award and complete, never silently no-op.
     animator.playCascadeStep({
-      stepIndex: 0,
-      attacker: { x: 0, y: 0 } as never,
-      target: { x: 1, y: 1 },
-      winnerSide: 'player',
-      bothCardVp: 4,
+      stepIndex: 1,
+      winnerSide: 'adversary',
+      bothCardVp: 2,
+      vpAt: { x: 40, y: 500 },
       onComplete,
     });
 
     expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
+    expect((mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>).label)
+      .toBe('Adversary +2 VP');
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -1255,20 +1291,66 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op for a mechanic without the cascade for the shift too', () => {
+  it('slides every surviving card under instantFaceOff as under progressiveFaceOff (AC3 parity)', () => {
     setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const onComplete = vi.fn();
-    const card = { x: 5, y: 5 };
+    const first = { x: 100, y: 300 };
+    const second = { x: 200, y: 300 };
 
     animator.shiftTimelineCards(
-      [{ target: card as never, from: { x: 0, y: 0 }, to: { x: 10, y: 10 } }],
+      [
+        { target: first as never, from: { x: 0, y: 300 }, to: { x: 100, y: 300 } },
+        { target: second as never, from: { x: 100, y: 300 }, to: { x: 200, y: 300 } },
+      ],
+      onComplete,
+    );
+
+    // Each card is placed at its pre-shift resting spot and tweened to its
+    // post-shift spot over the shift beat — the identical slide the shipped
+    // mechanic gets.
+    expect(first).toMatchObject({ x: 0, y: 300 });
+    expect(second).toMatchObject({ x: 100, y: 300 });
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const move = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(move).toMatchObject({ x: 100, y: 300, duration: RISING_TIMELINE_SHIFT_DURATION });
+    // The completion fires once every card has landed.
+    [...scene.tweens.add.mock.calls].forEach(([options]) => {
+      (options as { onComplete?: () => void }).onComplete?.();
+    });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps the shift under reduced motion under instantFaceOff with no travel (AC3)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const card = { x: 0, y: 0 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 10, y: 20 }, to: { x: 30, y: 40 } }],
       onComplete,
     );
 
     expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(card).toMatchObject({ x: 5, y: 5 });
+    expect(card).toMatchObject({ x: 30, y: 40 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes immediately for an empty move list under instantFaceOff (AC3)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+
+    animator.shiftTimelineCards([], onComplete);
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
@@ -1376,20 +1458,38 @@ describe('tied cascade step presentation (RISE-0MVRMID1B0098HAY)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op for a mechanic without the cascade but still completes the beat', () => {
+  it('presents the same tie removal under instantFaceOff as under progressiveFaceOff (parity)', () => {
     setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const onComplete = vi.fn();
+    const playerCard = { x: 100, y: 360, alpha: 1 };
+    const adversaryCard = { x: 100, y: 230, alpha: 1 };
+    const strikes = [{ x: 100, y: 360 }, { x: 100, y: 230 }];
 
     animator.playTieRemoval({
       stepIndex: 0,
-      strikes: [{ x: 10, y: 20 }],
+      strikes,
+      removed: [playerCard as never, adversaryCard as never],
       onComplete,
     });
 
-    expect(scene.add.graphics).not.toHaveBeenCalled();
-    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // One stroke per tied card, painted where that card stood, and both cards
+    // fade where they stand — the identical no-winner flourish both mechanics
+    // get.
+    expect(scene.add.graphics).toHaveBeenCalledTimes(2);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    expect(mocks.safePlaySound).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The beat completes once every stroke and card has settled.
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    for (const options of tweened) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

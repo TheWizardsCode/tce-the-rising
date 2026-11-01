@@ -1370,12 +1370,13 @@ export class TheRisingTurnController {
    * snaps (AC5); the gate releases on the derived final beat.
    *
    * The **disposal** (`instantFaceOff`) adds no beat of its own: both resolved
-   * cards leave the board in the settled repaint, so the per-step beat is the
-   * last time they are on stage and the owner's discard pile / draw-deck count
-   * present the new zone immediately afterwards, on the renderer's existing
-   * state-driven surfaces (no new SFX, no new animation). The
-   * `card-disposal` transcript events are the assertable record of where each
-   * card went.
+   * cards have already left the board in the settled repaint (the state is
+   * applied before any presentation beat), so the per-step beat runs with no
+   * surviving attacker sprite and presents the indication and slot-0 VP pop
+   * only; the owner's discard pile / draw-deck count present the new zones on
+   * that same repaint, on the renderer's existing state-driven surfaces (no
+   * new SFX, no new animation). The `card-disposal` transcript events are the
+   * assertable record of where each card went.
    */
   private presentProgressiveCascade(
     beforeCascade: RisingState,

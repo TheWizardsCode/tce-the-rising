@@ -2159,11 +2159,14 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 // end-check paths as `progressiveFaceOff`; only the pure rules disposal
 // policy differs — every resolved card leaves the board. This block proves,
 // in the **real** scene, that the disposal is presented through the existing
-// surfaces only (no new SFX, no bespoke animation): the per-step fight beat
-// is the last time the cards are on stage, the loser's portrait flips onto
-// its owner's face-up discard pile and the winner's deck count grows on the
-// settle repaint, and a `card-disposal` transcript event per moved card
-// exposes the destination for assertions.
+// surfaces only (no new SFX, no bespoke animation): the settled repaint
+// removes the resolved cards **before** the per-step beat runs (the state is
+// applied before presentation), so the beat presents the face-off indication
+// — and the slot-0 both-card VP pop when a slot-0 step is resolved — with no
+// surviving attacker to lunge, the loser's portrait flips onto its owner's
+// face-up discard pile and the winner's deck count grows on the same settle
+// repaint, and a `card-disposal` transcript event per moved card exposes the
+// destination for assertions.
 
 describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => {
   let game: Phaser.Game | null = null;

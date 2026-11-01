@@ -5,6 +5,7 @@ import {
   PROGRESSION_MECHANICS,
   type ProgressionMechanic,
   getProgressionMechanic,
+  isImmediateFaceOffMechanic,
   isProgressionMechanic,
   parseProgressionMechanic,
   resetProgressionMechanicOverride,
@@ -194,6 +195,34 @@ describe('isProgressionMechanic — type guard', () => {
     expect(isProgressionMechanic('LegacyMechanic')).toBe(false);
     expect(isProgressionMechanic(undefined)).toBe(false);
     expect(isProgressionMechanic(42)).toBe(false);
+  });
+});
+
+describe('isImmediateFaceOffMechanic — every immediate resolution gate reads one predicate (RISE-0MVS96P6U005WXSM AC1)', () => {
+  it('accepts both shipped mechanics, which both resolve immediately', () => {
+    expect(isImmediateFaceOffMechanic('progressiveFaceOff')).toBe(true);
+    expect(isImmediateFaceOffMechanic('instantFaceOff')).toBe(true);
+  });
+
+  it('rejects a retired non-immediate mechanic and any other value', () => {
+    // No literal of the retired clock mechanic appears anywhere (its item's
+    // AC6), so a generic non-immediate name stands in: the predicate must not
+    // widen silently to a value that does not resolve immediately.
+    const retired = 'legacyMechanic';
+    expect(isImmediateFaceOffMechanic(retired)).toBe(false);
+    expect(isImmediateFaceOffMechanic('')).toBe(false);
+    expect(isImmediateFaceOffMechanic(undefined)).toBe(false);
+    expect(isImmediateFaceOffMechanic(42)).toBe(false);
+  });
+
+  it('matches isProgressionMechanic for every input, since both shipped mechanics are immediate', () => {
+    // The two predicates must never disagree on a value the parser accepts:
+    // every known mechanic is immediate today, and the predicate keeps its own
+    // explicit two-value membership so a future non-immediate mechanic fails
+    // the gate instead of silently passing it.
+    for (const value of ['progressiveFaceOff', 'instantFaceOff', '', 'legacyMechanic', undefined, 42]) {
+      expect(isImmediateFaceOffMechanic(value)).toBe(isProgressionMechanic(value));
+    }
   });
 });
 

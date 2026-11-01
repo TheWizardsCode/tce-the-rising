@@ -111,6 +111,28 @@ export function isProgressionMechanic(
 }
 
 /**
+ * Whether a value is an **immediate** face-off mechanic
+ * (RISE-0MVS96P6U005WXSM AC1).
+ *
+ * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` —
+ * resolve every contested slot the moment it forms and present their beats
+ * through the same cascade, so every presentational gate that asks "does this
+ * mechanic play the cascade?" reads this single predicate instead of a bare
+ * `'progressiveFaceOff'` comparison. A future mechanic that does **not**
+ * resolve immediately returns `false` here and the animator's gate falls
+ * back to its no-op path (completion callbacks still fire), so a fourth
+ * mechanic can never silently skip the cascade again.
+ *
+ * @param value The mechanic (or any raw value, mirroring
+ *   {@link isProgressionMechanic}).
+ * @returns `true` for `progressiveFaceOff` and `instantFaceOff`, `false` for
+ *   everything else (including the retired `latestDeath` clock mechanic).
+ */
+export function isImmediateFaceOffMechanic(value: unknown): boolean {
+  return value === 'progressiveFaceOff' || value === 'instantFaceOff';
+}
+
+/**
  * Render an arbitrary raw value for a diagnostic message without throwing.
  *
  * `String(value)` can throw (e.g. an object with a hostile `toString`), and
