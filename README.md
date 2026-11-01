@@ -610,12 +610,16 @@ game-specific notes:
   dev-only *Reveal AI Cards* toggle on, the flight stays face-up and adds no
   flip — a revealed hand is never forced back to a card back
   (RISE-0MVN2IDVL002NA9C).
-- **Presentation only, never a gate** — every flight is fire-and-forget: the
-  rules state settles first and the round continues (or the cascade plays)
-  without waiting for the card to land, so a missing sprite simply means
-  nothing flies. A placement that resolves a
-  cascade is not flown at all — the cascade owns the motion, exactly as for the
-  player's own placement.
+- **Presentation only, never a gate** — the rules state settles first; every
+  flight is safety-net fire-and-forget with a **contested** exception: an
+  adversary placement that resolves a cascade is **flown** from the hand to
+  the contested slot — the attack is an event, not a repaint — and the pair
+  stays on the slot for the face-off hold (`RISING_CASCADE_HOLD` from
+  `src/scenes/TheRisingAnimator.ts`) before the settled outcome repaints and
+  the face-off beats play. Under reduced motion the hold snaps with the
+  flight. The player's own cascade-resolving placement still leaves the motion
+  to the cascade (RISE-0MVXBSR4I008N0PF,
+  RISE-0MVXBSRH4005HTCD).
 - **Reduced motion** — the draw, the reveal and the placement settle instantly
   (the card lands painted correctly with no overlay, no travel and no added
   delay) while the deal/reveal/place SFX still play in order; the animator

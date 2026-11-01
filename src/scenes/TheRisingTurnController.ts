@@ -82,6 +82,7 @@ import {
 } from './TheRisingRenderer';
 import { RISING_HELPER_TUCK_INSET_FRACTION, RISING_SLOT_DROP_PADDING } from './TheRisingConstants';
 import {
+  RISING_CASCADE_HOLD,
   cascadeReleaseOffset,
   cascadeStepOffset,
   dragFanOffsets,
@@ -647,8 +648,10 @@ export class TheRisingTurnController {
    *        hand-row anchors are the fallback), so the flight never starts at
    *        the destination and teleport the card.
    * @param onLanding the hook run when the flight lands (`onComplete`); a
-   *        contested caller applies the settled state and starts the face-off
-   *        beats from it. Omitted for the empty-slot fire-and-forget flight.
+   *        contested caller begins the face-off hold from it — the settled
+   *        state and the cascade beats follow at the hold's beat
+   *        (RISE-0MVXBSRH4005HTCD). Omitted for the empty-slot fire-and-forget
+   *        flight.
    * @returns whether a flight was started; `false` when the played card's
    *          sprite is unavailable, so the caller degrades to the settled
    *          repaint instead of waiting on a flight that never happens.
@@ -1655,12 +1658,16 @@ export class TheRisingTurnController {
         // Contested placement (RISE-0MVXBSR4I008N0PF): paint the
         // pre-resolution pairing — the attacker beside its defender on the
         // contested slot — then fly the attacker from its captured hand
-        // position, and apply the settled `cascade.next` **only** when the
-        // flight lands. The face-off beats start from that same landing, so
-        // the round is never handed on before the outcome is visible (AC1/AC2).
-        // The resolution gate opens at the commit (not the landing) so player
-        // input stays blocked throughout the flight, exactly as it is through
-        // the cascade today.
+        // position. The flight's landing opens the **hold**
+        // (RISE-0MVXBSRH4005HTCD): the pairing stays on the slot for the
+        // face-off presentation, and the settled `cascade.next` (winner stays,
+        // loser leaves / both leave on a tie) is applied **only after that
+        // beat** — the settled repaint and the cascade beats are scheduled at
+        // the landing plus the existing `RISING_CASCADE_HOLD`, never a
+        // new hardcoded millisecond window (AC1/AC2). The resolution gate
+        // opens at the commit (not the landing) so player input stays blocked
+        // throughout the flight and hold, exactly as it is through the cascade
+        // today.
         this.resolutionSequenceActive = true;
         // The placed board is interim, so it is painted without a round
         // boundary: the turn completes exactly once — when the settled state
@@ -1677,9 +1684,16 @@ export class TheRisingTurnController {
           this.onStateSettled?.(cascade.next.turn, cascade.next.phase);
           this.presentProgressiveCascade(result.state, cascade, continueCascade);
         };
+        // The landing beat begins the hold. The settled repaint never paints
+        // over a live hold, so the held losing attacker's sprite is cleaned up
+        // by the repaint when it lands, with no orphaned sprite (AC6).
+        const onLanding = (): void => {
+          this.scheduleResolutionBeat(RISING_CASCADE_HOLD, settleAndPresent);
+        };
         if (this.animator.reducedMotion) {
-          // The snap has no travel: the settled state and the beats land on the
-          // same tick, never awaiting a flight that cannot fly (AC4).
+          // The snap has no travel and no added hold delay: the settled state
+          // and the beats land on the same tick, never awaiting a flight that
+          // cannot fly (AC4).
           this.animateAdversaryPlacement(adversaryId, slotIndex, source);
           settleAndPresent();
         } else {
@@ -1687,7 +1701,7 @@ export class TheRisingTurnController {
             adversaryId,
             slotIndex,
             source,
-            settleAndPresent,
+            onLanding,
           );
           if (!flew) {
             // A missing/removed attacker sprite degrades to the settled-repaint

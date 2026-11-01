@@ -46,6 +46,7 @@ import {
   RISING_DEAL_FLIP_MS,
   RISING_PLACE_REVEAL_MS,
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
+  RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
 } from '../../src/scenes/TheRisingAnimator';
 import {
@@ -1095,7 +1096,8 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
   // The empty-slot flight above is already observable through the live
   // renderer; this pins the **contested** attack: the played card leaves the
   // adversary hand row, comes to rest on the contested slot beside the
-  // defending card, and the outcome (the loser leaving) lands only after that.
+  // defending card, and the pair holds there through the face-off — the
+  // outcome lands only after the hold, from the settled repaint.
   // Await the exported placement/cascade totals only — never a hardcoded
   // millisecond window. The won/lost/tied outcomes and the reveal modes are
   // pinned at the unit layer (`TheRisingProgressivePresentation.test.ts`,
@@ -1114,10 +1116,10 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     };
   }
 
-  // Red until the presentation slices land: RISE-0MVXBSR4I008N0PF and
-  // RISE-0MVXBSRH4005HTCD flip this to a plain `it` once
-  // `animateAdversaryPlacement` no longer returns early for a resolved step.
-  it.fails('AC1/AC2 — a contested attack flies from the hand row to the contested slot and holds both combatants before the outcome lands (RISE-0MVXBSQS9006OLMS)', async () => {
+  // Green since the presentation slices landed: RISE-0MVXBSR4I008N0PF flies
+  // the contested attack and RISE-0MVXBSRH4005HTCD holds both combatants on
+  // the slot through the face-off before the settled outcome repaints.
+  it('AC1/AC2 — a contested attack flies from the hand row to the contested slot, holds both combatants through the face-off, then the outcome lands (RISE-0MVXBSQS9006OLMS / RISE-0MVXBSRH4005HTCD)', async () => {
     const scene = await bootScene();
     setState(scene, adversaryContestedState());
     const slotCentre = scene.boardRenderer.boardSlots()[0];
@@ -1136,10 +1138,8 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     const placeSpy = vi.spyOn(scene.animator, 'placeAdversaryOnBoard');
     scene.turnController.startAdversaryTurn();
 
-    // Red today (RISE-0MVXBSQS9006OLMS AC6): a contested placement is never
-    // flown — the early return for `resolutionSteps > 0` means the settled
-    // repaint teleports the winner and removes the loser before either is
-    // presented. The attack must present as a flight.
+    // A contested placement is flown — the attack is presented as a flight,
+    // never left to the settled repaint (RISE-0MVXBSR4I008N0PF).
     expect(placeSpy).toHaveBeenCalledTimes(1);
     // The attacking card starts where the player saw it, not on its slot.
     const flying = boardCardOf(scene, 'strongbow');
@@ -1160,25 +1160,27 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
       if (sprite && Math.abs(sprite.x - expected.x) < 1 && Math.abs(sprite.y - expected.y) < 1) break;
       await waitMs(25);
     }
-    // The attacker came to rest on the contested slot centre, and it is held
-    // there beside its defender while the face-off is presented — both
-    // combatants are on stage before the outcome lands.
-    const resting = boardCardOf(scene, 'strongbow')!.sprite as unknown as { x: number; y: number };
-    expect(resting.x).toBeCloseTo(expected.x, 0);
-    expect(resting.y).toBeCloseTo(expected.y, 0);
-    expect(scene.risingState.phase).not.toBe('place');
+    // The attacker came to rest on the contested slot centre and is **held**
+    // there beside its defender for the face-off hold: both combatants are on
+    // stage before the outcome lands (AC1/AC2).
+    const resting = boardCardOf(scene, 'strongbow');
+    expect(resting).toBeTruthy();
+    expect(resting!.sprite.x).toBeCloseTo(expected.x, 0);
+    expect(resting!.sprite.y).toBeCloseTo(expected.y, 0);
+    expect(scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')?.slotIndex).toBe(0);
 
-    // The outcome then lands: the beaten defender leaves the slot and the
-    // winning attacker stays there, exactly on the slot centre.
-    const settledDeadline = Date.now() + RISING_PLACE_REVEAL_MS + RISING_CASCADE_STEP_INTERVAL + 8000;
+    // The outcome then lands at the end of the hold: this slot-0 win is a
+    // **both-card** resolution — the beaten defender leaves **and** the
+    // winning attacker's held sprite is cleaned up by the settled repaint, so
+    // no orphaned card is left floating at the slot (AC6).
+    const settledDeadline =
+      Date.now() + RISING_PLACE_REVEAL_MS + RISING_CASCADE_HOLD + RISING_CASCADE_STEP_INTERVAL + 8000;
     while (Date.now() < settledDeadline) {
       if (!scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')) break;
       await waitMs(25);
     }
     expect(scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')).toBeFalsy();
-    const settled = boardCardOf(scene, 'strongbow')!.sprite as unknown as { x: number; y: number };
-    expect(settled.x).toBeCloseTo(expected.x, 0);
-    expect(settled.y).toBeCloseTo(expected.y, 0);
+    expect(boardCardOf(scene, 'strongbow')).toBeFalsy();
   });
 });
 

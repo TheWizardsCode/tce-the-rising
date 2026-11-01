@@ -1115,7 +1115,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   );
 
   it(
-    'keeps both combatants on the contested slot until the flight lands, for a won, a lost and a tied attack (AC2/AC3/AC4)',
+    'keeps both combatants on the contested slot through the flight and the hold, for a won, a lost and a tied attack (AC2/AC3/AC4)',
     () => {
       setProgressionMechanicOverride('progressiveFaceOff');
       for (const [label, state] of [
@@ -1131,10 +1131,27 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
         // The start tick paints the **placed** board (`result.state`), so the
         // pre-resolution pairing — attacker beside defender — is the board the
-        // presentation starts from; the outcome (winner stays, loser leaves,
-        // both leave on a tie) applies only after the flight lands.
+        // presentation starts from.
         expect(harness.current.board[0].player.length, label).toBe(1);
         expect(harness.current.board[0].adversary.length, label).toBe(1);
+
+        // The flight lands and the **hold** begins: the outcome has not been
+        // applied yet — both combatants stay on the slot through the face-off
+        // presentation, scheduled at the existing cascade hold constant, never
+        // a new hardcoded millisecond window (AC1/AC2).
+        const flight = harness.animator.placeAdversaryOnBoard.mock.calls[0]![0];
+        flight?.onComplete?.();
+        expect(harness.beats, label).toHaveLength(1);
+        expect(harness.beats[0]!.offset, label).toBe(RISING_CASCADE_HOLD);
+        expect(harness.current.board[0].player.length, label).toBe(1);
+        expect(harness.current.board[0].adversary.length, label).toBe(1);
+
+        // The hold beat lands: the settled repaint applies the outcome, and
+        // the held sprite is cleaned up — for the lost case the losing
+        // attacker leaves with the repaint, never an orphaned sprite (AC6).
+        harness.fireBeats();
+        expect(harness.current.board[0].player.length, label).toBe(0);
+        expect(harness.current.board[0].adversary.length, label).toBe(0);
       }
     },
   );
@@ -1179,13 +1196,21 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
 
       expect(result.decision, label).toBe('place');
       const beforeVp = state.playerVp;
-      // The settled outcome lands only once the flight lands (the animator's
-      // `onComplete`): fire the mock's landing hook first, then the scheduled
-      // face-off beats. Exactly one round hand-off, and the rules state is the
-      // pure cascade result, never mutated by the presentation.
+      // The outcome lands only after the flight landing **and** the hold: fire
+      // the mock's landing hook, then the hold beat (which settles the state
+      // and schedules the face-off beats), then the cascade beats themselves.
+      // Exactly one round hand-off, and the rules state is the pure cascade
+      // result, never mutated by the presentation.
       const flight = harness.animator.placeAdversaryOnBoard.mock.calls[0]?.[0];
       flight?.onComplete?.();
-      harness.fireBeats();
+      // The landing opened the hold: the pairing is still on stage and the
+      // round has not been handed on (AC1).
+      expect(harness.onRoundCompleted, label).not.toHaveBeenCalled();
+      expect(harness.current.board[0].player.length, label).toBe(1);
+      expect(harness.current.board[0].adversary.length, label).toBe(1);
+      harness.fireBeats(); // the hold beat: settled repaint, beats scheduled
+      expect(harness.onRoundCompleted, label).not.toHaveBeenCalled();
+      harness.fireBeats(); // the cascade beats: fight/VP/shift, then release
       expect(harness.onRoundCompleted, label).toHaveBeenCalledTimes(1);
       expect(harness.current.board[0].player.length, label).toBe(0);
       expect(harness.current.board[0].adversary.length, label).toBe(0);
