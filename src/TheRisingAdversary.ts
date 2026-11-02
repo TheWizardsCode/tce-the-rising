@@ -22,7 +22,10 @@
  * place when the best play is winning or uncontested (or a neutral tie),
  * discard only when it loses — so no new face-off arithmetic is introduced and
  * the win-first, `instantFaceOff` sacrifice and draw-while-legal rungs are
- * unchanged.
+ * unchanged. The superseded **lowest-strength-only** rule survives as the
+ * deterministic **tie-break** among equally unplayable (or equally playable)
+ * cards, with hand order as the final tie-break
+ * (RISE-0MVWIE46B005C8ME AC2).
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
  *
@@ -151,14 +154,38 @@
  *
  * **Unplayable classification (RISE-0MVWIDZ70009USUN).**
  * {@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards}
- * answer the per-card question the discard decision will consume: a hand card
- * is **unplayable** when it has no gate-legal play in the supplied state and no
+ * answer the per-card question the discard policy consumes: a hand card is
+ * **unplayable** when it has no gate-legal play in the supplied state and no
  * single gate-legal own placement would make it playable on the next adversary
  * turn. Both halves read the same placement gate and hand enumeration as the
- * rules and the policy; the bounded one-step lookahead resolves the placement's
+ * rules and the policy, so the classification can never disagree with the
+ * placement rules; the bounded one-step lookahead resolves the placement's
  * immediate contest through the rules' own `resolveImmediateFaceOffs` and
- * rebuilds the board with `loopBoardToStateBoard`. It changes **no decision** —
- * this slice adds the read only.
+ * rebuilds the board with `loopBoardToStateBoard`.
+ *
+ * The finished policy reads that classification twice: the discard **chooser**
+ * gives up an unplayable card first
+ * ({@link adversaryChooseDiscard}), and the decision's **advantage comparison**
+ * discards it in the wider branch when the best legal play would lose its
+ * face-off ({@link discardBeatsBestPlay}, reached from {@link adversaryDecision}).
+ *
+ * **Limits of the classification** (documented, not silent): deadness is
+ * **state-dependent**, so a card unplayable now may become playable later —
+ * only **one** own placement (plus its immediate resolution) is modelled, never
+ * a chain, so a card needing two placements is classified unplayable; a hand
+ * card outside the supplied deck keeps the legacy "treated as placeable"
+ * treatment and is never unplayable; and the classifier runs only on the
+ * discard path, so a placement the comparison keeps never pays for it.
+ *
+ * **Measured cadence and the recorded re-baseline (RISE-0MVWIE76A007SC4K).**
+ * The committed 250-seed `progressiveFaceOff` sweep moves on the finished
+ * policy: `last-slot` ends 98.8% → 87.2%, deck-exhaustion ends 1.2% → 12.8%,
+ * discards 1.58 / 2.67 → 9.36 / 8.56 per side per match, average player turns
+ * 38.69 → 68.35, and the lookahead costs ~1.5× per action. The re-baselined
+ * bands are pinned in `tests/the-rising/the-rising-match.test.ts` and the
+ * figures, the movement and the **win-rate envelope breach** (0.380 against an
+ * accepted 0.40 floor, carried to the producer as RISE-0MVZEOVQG0075XSU) are
+ * recorded in `docs/balance/unplayable-discard-cadence-decision.md`.
  *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
@@ -1266,6 +1293,14 @@ function loopBoardWithPlay(
  *   the legal set (a stacked slot is one legal target), so a discard is only
  *   ever considered when a play is genuinely impossible everywhere, or when
  *   every play that does exist would lose.
+ *
+ * **Cost and limit.** The classifier — the only expensive part — runs only
+ * after the best legal play is known to lose, so a winning, uncontested or tied
+ * best play never pays for its lookahead. That lookahead models **one** own
+ * placement and its immediate resolution, so a card that would need two
+ * placements is classified unplayable and can be discarded. The cadence this
+ * branch produces (and the re-baselined targets it moves) is recorded in
+ * `docs/balance/unplayable-discard-cadence-decision.md`.
  */
 export function adversaryDecision(
   state: RisingState,
@@ -1794,7 +1829,9 @@ export interface AdversaryChoice {
  * ({@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards})
  * reports as having no gate-legal play now and none after a single legal own
  * placement — whenever the hand holds one, so the hand sheds the dead weight it
- * can never field rather than merely its weakest card. The superseded
+ * can never field rather than merely its weakest card. The lookahead is exactly
+ * **one step deep** (a chain is never explored), so a card that would need two
+ * placements is still given up first. The superseded
  * lowest-strength-only rule becomes the deterministic **tie-break**: among
  * equally unplayable (or equally playable) cards the **lowest strength** wins,
  * and equal strengths fall back to **hand order** (the earliest card wins).

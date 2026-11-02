@@ -245,12 +245,20 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/next turn can draw/);
   });
 
-  it('states the adversary obeys the same placement gate and discards only when stuck', () => {
+  it('states the adversary obeys the same placement gate and discards on the finished policy', () => {
     const adversary = section('The adversary');
 
     expect(adversary).toMatch(/contested-vs-empty/);
     expect(adversary).toMatch(/discards/);
     expect(adversary).toMatch(/no hand card has a legal placement/);
+    // The widened trigger the finished policy ships (RISE-0MVWIE5FA000Q3VX): a
+    // dead card is also discarded while a draw is illegal and the best legal
+    // placement would lose its face-off — the superseded "stuck-only" copy
+    // must not come back.
+    expect(adversary).toMatch(/cannot draw/);
+    expect(adversary).toMatch(/would lose its face-off/);
+    expect(adversary).toMatch(/lowest-strength card as the tie-break/);
+    expect(adversary).not.toMatch(/stuck-only/);
   });
 
   it('contains no free-placement claim anywhere', () => {

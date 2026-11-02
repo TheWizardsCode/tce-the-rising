@@ -77,6 +77,34 @@ any more.
   committed 250-seed batch, `last-slot` ≥ 90% (measured 97.2%), deck exhaustion
   ≤ 10% (measured 2.8%), **zero** `clock-1916` ends, ≤ 8 discards per side per
   match (measured 3.76 / 3.62) and ≤ 60 average player turns (measured 42.09).
+  **These bands were re-baselined for the current tree** by the
+  [unplayable-discard policy](#unplayable-discard-policy--measured-and-re-baselined-rise-0mvttts5l0089fbm--rise-0mvwie76a007sc4k)
+  — `last-slot` ≥ 85%, deck exhaustion ≤ 15%, ≤ 14 discards per side per match
+  and ≤ 85 average player turns — so the figures above are the coexistence-era
+  record, not today's targets.
+
+## Unplayable-discard policy — measured and re-baselined (RISE-0MVTTTS5L0089FBM / RISE-0MVWIE76A007SC4K)
+
+- [`unplayable-discard-cadence-decision.md`](./unplayable-discard-cadence-decision.md)
+  — the **recorded re-baseline** (producer answer Q3 = b). The adversary now
+  discards an **unplayable** card first (lowest strength as the tie-break) and
+  takes that discard in a wider branch, when the best legal play would lose its
+  face-off. The record carries the measured before/after, the lookahead's
+  runtime cost, the re-baselined bands, the rejected alternatives and the one
+  open producer question: the player win rate moved **0.464 → 0.380**, below the
+  accepted **0.40** envelope floor (carried as RISE-0MVZEOVQG0075XSU, not
+  silently widened).
+- [`rising-sweep-250-progressiveFaceOff-unplayable-discard/`](./rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.md)
+  — the evidence: the committed 250-seed sweep at base commit `a6dc832`, with
+  its JSON twin and the like-for-like pre-trigger baseline
+  (`pre-trigger-baseline-6247cbd.json`) measured at `6247cbd`, the commit
+  before the trigger slice.
+- Headline before → after (same 250 seeds, `progressiveFaceOff`): `last-slot`
+  ends **247 → 218** (98.8% → 87.2%), deck-exhaustion ends **3 → 32** (1.2% →
+  12.8%), discards per side **1.58 / 2.67 → 9.36 / 8.56**, average player turns
+  **38.69 → 68.35**, player win rate (ties count as wins) **0.464 → 0.380**,
+  average VP spread **2.33 → 1.87**. Zero masked stalls, illegal transitions,
+  `stuck` or `turn-cap` ends on either side.
 
 ## Dead ends
 

@@ -71,8 +71,10 @@ builds add a session-only "Reveal AI Cards" entry to the
 Settings panel's Debug Tools section so the hand can be inspected while
 debugging; production builds omit it. It keeps the win-first rule (it never
 passes over a winning placement, draws only while no placement can win and a
-draw is legal, and **discards** its lowest-strength hand card only when no hand
-card has a legal placement and no draw is legal), and inside that rule
+draw is legal, and **discards** when no hand card has a legal placement and no
+draw is legal, or while it cannot draw and the best legal placement would lose
+its face-off — giving up a card it can never field first, with the
+lowest-strength card as the tie-break), and inside that rule
 it reads the five slots as a timeline running
 towards 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
@@ -154,8 +156,9 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    placed.
 4. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same
-   contested-vs-empty placement gate; it discards only when no hand card has a
-   legal placement and no draw is legal.
+   contested-vs-empty placement gate; it discards when no hand card has a legal
+   placement and no draw is legal, or while it cannot draw and the best legal
+   placement would lose its face-off.
 5. **Immediate resolution** — a contested slot resolves **the moment it is
    formed**, inside the same action and with no grace turn and no end-of-round
    beat: each side's **stack** compares **total strength** — the **summed base
@@ -583,7 +586,7 @@ mechanic.
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, adversary turn, scene, renderer, animator and turn controller. |
-| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and stuck-only discard). |
+| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
