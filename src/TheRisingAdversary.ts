@@ -11,9 +11,10 @@
  * **place** into the least-bad free slot — a losing slot only when every free
  * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
  * When no hand card has a **legal ordered placement** and no draw is legal,
- * the policy **discards** the deterministic lowest-strength hand card instead
- * ({@link adversaryChooseDiscard} / {@link adversaryDiscardCard},
- * RISE-0MVLJDY46000S9I7 AC5) so the game never stalls.
+ * the policy **discards** the deterministic unplayable-or-lowest-strength hand
+ * card instead ({@link adversaryChooseDiscard} / {@link adversaryDiscardCard},
+ * RISE-0MVLJDY46000S9I7 AC5, unplayable preference RISE-0MVWIE46B005C8ME AC2)
+ * so the game never stalls.
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
  *
@@ -1245,9 +1246,10 @@ function loopBoardWithPlay(
  *   exists (AC4).
  * - **Discard** when no hand card has a **gate-legal play** at any slot
  *   (RISE-0MVLJDY46000S9I7 AC5): the adversary's escape hatch — it discards
- *   the lowest-strength hand card so a draw is possible again. Stacking widens
- *   the legal set (a stacked slot is one legal target), so the discard only
- *   fires when a play is genuinely impossible everywhere.
+ *   an unplayable hand card (lowest strength, then hand order, as the
+ *   tie-break; RISE-0MVWIE46B005C8ME AC2) so a draw is possible again. Stacking
+ *   widens the legal set (a stacked slot is one legal target), so the discard
+ *   only fires when a play is genuinely impossible everywhere.
  */
 export function adversaryDecision(
   state: RisingState,
@@ -1735,25 +1737,49 @@ export interface AdversaryChoice {
 }
 
 /**
- * The deterministic adversary discard choice (RISE-0MVLJDY46000S9I7 AC5).
+ * The deterministic adversary discard choice (RISE-0MVLJDY46000S9I7 AC5,
+ * unplayable preference RISE-0MVWIE46B005C8ME AC2).
  *
- * Picks the **lowest-strength** hand card, breaking ties by **hand order**
- * (the earliest hand card wins) — deterministic for a given state. A card
- * outside the supplied deck scores strength `0` (matching the legacy
- * placement escape's unknown-card treatment). Returns `null` when the hand is
- * empty.
+ * Gives up an **unplayable** hand card — one the shared classifier
+ * ({@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards})
+ * reports as having no gate-legal play now and none after a single legal own
+ * placement — whenever the hand holds one, so the hand sheds the dead weight it
+ * can never field rather than merely its weakest card. The superseded
+ * lowest-strength-only rule becomes the deterministic **tie-break**: among
+ * equally unplayable (or equally playable) cards the **lowest strength** wins,
+ * and equal strengths fall back to **hand order** (the earliest card wins).
+ *
+ * A card outside the supplied deck scores strength `0` (matching the legacy
+ * placement escape's unknown-card treatment) and is never classified
+ * unplayable, so an unknown-card hand keeps the original
+ * lowest-strength/hand-order behaviour. Returns `null` when the hand is empty.
+ *
+ * Pure and deterministic: the same state always yields the same card, and
+ * neither `state` nor `options` is mutated.
  */
 export function adversaryChooseDiscard(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): string | null {
   const deck = options.deck ?? ADVERSARIES;
+  // The shared classifier's hand-level form: hand order, bounded lookahead,
+  // and the legacy unknown-deck exemption (such a card is never unplayable).
+  const unplayable = new Set(classifyUnplayableAdversaryCards(state, options));
+  // One pass over a ranked key — unplayable first, then lowest strength, then
+  // hand order (the strict comparisons keep the earliest card on a tie).
   let best: string | null = null;
+  let bestIsUnplayable = false;
   let bestStrength = Number.POSITIVE_INFINITY;
   for (const adversaryId of state.adversaryHand) {
+    const isUnplayable = unplayable.has(adversaryId);
     const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
-    if (strength < bestStrength) {
+    const better =
+      best === null ||
+      (isUnplayable && !bestIsUnplayable) ||
+      (isUnplayable === bestIsUnplayable && strength < bestStrength);
+    if (better) {
       best = adversaryId;
+      bestIsUnplayable = isUnplayable;
       bestStrength = strength;
     }
   }
@@ -2252,8 +2278,8 @@ export interface AdversaryDiscardResult {
 }
 
 /**
- * Discard the adversary's deterministic lowest-strength hand card to its
- * face-up discard pile.
+ * Discard the adversary's deterministic unplayable-or-lowest-strength hand card
+ * to its face-up discard pile ({@link adversaryChooseDiscard}).
  *
  * The discard consumes the turn (the state enters the `discard` phase until
  * `end-turn` settles it). Pure: a rejected discard (empty hand, wrong phase)
@@ -2288,7 +2314,8 @@ export function adversaryDiscardCard(
  * **places** the strongest hand card at the lowest free board slot (a
  * contested slot resolves through the caller's immediate face-off, which this
  * helper does not run), or — when no hand card has a legal ordered placement
- * and no draw is legal — **discards** the lowest-strength hand card.
+ * and no draw is legal — **discards** the lowest-strength hand card (an
+ * unplayable one first; see {@link adversaryChooseDiscard}).
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */
@@ -2329,9 +2356,9 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * and victory points are resolved by the caller's cascade). When it says
  * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
  * placement and no draw is legal), the turn discards the deterministic
- * lowest-strength hand card to the adversary's face-up pile. A contested
- * placement resolves immediately in the caller's cascade; this helper only
- * places.
+ * unplayable-or-lowest-strength hand card to the adversary's face-up pile. A
+ * contested placement resolves immediately in the caller's cascade; this helper
+ * only places.
  */
 export function playAdversaryRound(
   state: RisingState,

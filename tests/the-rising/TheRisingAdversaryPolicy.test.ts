@@ -32,6 +32,7 @@ import {
   adversaryChooseDiscard,
   adversaryChoosePlacement,
   adversaryDecision,
+  adversaryDiscardCard,
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
   hasLegalOrderedAdversaryPlacement,
@@ -596,9 +597,11 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     ]);
   }
 
-  it('discards the lowest-strength hand card when no hand card has a legal ordered placement', () => {
+  it('discards the lowest-strength hand card when every hand card is unplayable', () => {
     // Hand at the cap (so no draw is legal), a non-empty deck, and every card
-    // unplaceable at slots 1–3 — the only progression is the discard.
+    // unplaceable at slots 1–3 — the only progression is the discard. Every
+    // card here is unplayable, so the lowest-strength tie-break decides
+    // (RISE-0MVWIE46B005C8ME AC2).
     const state = policyState({
       board: wedgedBoard(),
       hand: [
@@ -649,7 +652,97 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     expect(adversaryChooseDiscard(boulterFirst)).toBe('hugh-boulter');
   });
 
-  it('is deterministic: the same state always yields the same discard', () => {
+  /**
+   * A board where **some** cards are playable and some are not: Gerard Lake
+   * (adult 1762–1808) holds slot 0 alone, so a card dying in or after 1808 may
+   * still open slot 1 while an early-dying card can neither extend Lake's stack
+   * (their adult windows never overlap) nor stand to its right in timeline
+   * order.
+   */
+  function partlyOpenBoard() {
+    return boardWith([[0, { adversary: 'gerard-lake' }]]);
+  }
+
+  it('prefers an unplayable card over a playable card of lower strength (RISE-0MVWIE46B005C8ME AC2)', () => {
+    // King John (strength 3, d. 1216) is unplayable on this board; Timothy
+    // Healy (strength 1, d. 1916) is playable at slot 1. The superseded
+    // lowest-strength rule would have given up Healy; the unplayable
+    // preference gives up the dead weight instead.
+    const state = policyState({
+      board: partlyOpenBoard(),
+      hand: ['king-john', 'timothy-healy'],
+      deck: [],
+    });
+
+    expect(isAdversaryCardUnplayable(state, 'king-john')).toBe(true);
+    expect(isAdversaryCardUnplayable(state, 'timothy-healy')).toBe(false);
+    expect(adversaryChooseDiscard(state)).toBe('king-john');
+
+    // The trigger is untouched in this slice (RISE-0MVWIE46B005C8ME, AC "no
+    // trigger change"): because Healy is playable the decision is still
+    // `place`, so the mixed hand pins the **chooser** — the widened trigger is
+    // the next slice.
+    expect(adversaryDecision(state)).toBe('place');
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.discard).toBeNull();
+    expect(round.state.adversaryHand).toEqual(['king-john']);
+  });
+
+  it('breaks a tie between two unplayable cards by lowest strength, then hand order (AC2)', () => {
+    // Both cards are unplayable on the wedged board, so the superseded rule —
+    // lowest strength, then hand order — is the tie-break.
+    // Thomas Cromwell (strength 3, d. 1540) is the dead weight; Robert Walpole
+    // (strength 1, d. 1745) is the weakest of the two.
+    const cromwellFirst = policyState({
+      board: wedgedBoard(),
+      hand: ['thomas-cromwell', 'robert-walpole'],
+      deck: [],
+    });
+    expect(isAdversaryCardUnplayable(cromwellFirst, 'thomas-cromwell')).toBe(true);
+    expect(isAdversaryCardUnplayable(cromwellFirst, 'robert-walpole')).toBe(true);
+    expect(adversaryChooseDiscard(cromwellFirst)).toBe('robert-walpole');
+
+    // Equal strengths (both 3) tie down to hand order: King John (d. 1216) and
+    // Thomas Cromwell (d. 1540) are equally unplayable and equally strong.
+    const kingJohnFirst = policyState({
+      board: wedgedBoard(),
+      hand: ['king-john', 'thomas-cromwell'],
+      deck: [],
+    });
+    expect(adversaryChooseDiscard(kingJohnFirst)).toBe('king-john');
+
+    const cromwellFirstTie = policyState({
+      board: wedgedBoard(),
+      hand: ['thomas-cromwell', 'king-john'],
+      deck: [],
+    });
+    expect(adversaryChooseDiscard(cromwellFirstTie)).toBe('thomas-cromwell');
+  });
+
+  it('keeps the legacy unknown-card strength semantics (outside-deck cards score 0 and are never unplayable)', () => {
+    // A card outside the supplied deck scores strength 0 and is treated as
+    // placeable by the gate, so it is never preferred as "unplayable": the
+    // lowest-strength rule still gives it away first.
+    const mixed = policyState({
+      hand: ['strongbow', 'legacy-unknown-card'],
+      deck: [],
+    });
+    expect(isAdversaryCardUnplayable(mixed, 'legacy-unknown-card')).toBe(false);
+    expect(adversaryChooseDiscard(mixed)).toBe('legacy-unknown-card');
+
+    // An all-unknown hand keeps today's behaviour exactly: equal strength 0,
+    // so the earliest hand card is given up.
+    const unknownHand = policyState({
+      board: wedgedBoard(),
+      hand: ['legacy-first-card', 'legacy-second-card'],
+      deck: [],
+    });
+    expect(classifyUnplayableAdversaryCards(unknownHand)).toEqual([]);
+    expect(adversaryChooseDiscard(unknownHand)).toBe('legacy-first-card');
+  });
+
+  it('is deterministic: the same state always yields the same discard (AC4)', () => {
     const state = policyState({
       board: wedgedBoard(),
       hand: ['henry-ii', 'strongbow', 'robert-walpole'],
@@ -658,6 +751,19 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     expect(adversaryDecision(state)).toBe(adversaryDecision(state));
     expect(adversaryChooseDiscard(state)).toBe(adversaryChooseDiscard(state));
     expect(playAdversaryRound(state).state).toEqual(playAdversaryRound(state).state);
+
+    // Extended to the new preference: on the partly open board the chosen card
+    // is the unplayable one, and every repeated read agrees — same state, same
+    // card, no RNG, clock or I/O.
+    const mixed = policyState({
+      board: partlyOpenBoard(),
+      hand: ['king-john', 'timothy-healy'],
+      deck: [],
+    });
+    expect(adversaryChooseDiscard(mixed)).toBe('king-john');
+    expect(adversaryChooseDiscard(structuredClone(mixed))).toBe('king-john');
+    expect(adversaryChooseDiscard(mixed)).toBe(adversaryChooseDiscard(mixed));
+    expect(playAdversaryRound(mixed).state).toEqual(playAdversaryRound(mixed).state);
   });
 
   it('never discards when a legal ordered placement exists (the win-first cadence is unchanged)', () => {
@@ -719,6 +825,12 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     // An empty hand keeps the pre-discard behaviour: placement is attempted
     // (and reports its own no-card outcome), never a discard.
     expect(adversaryDecision(state)).not.toBe('discard');
+    // The discard action still reports its own existing illegal result — the
+    // unplayable preference introduces no new error path.
+    const discard = adversaryDiscardCard(state);
+    expect(discard.result.legal).toBe(false);
+    expect(discard.discarded).toBeNull();
+    expect(discard.state).toBe(state);
   });
 });
 
@@ -2055,9 +2167,10 @@ describe('The Rising — unplayable classifier with one-step lookahead', () => {
   });
 
   it('does not change the decision ladder or the discard chooser', () => {
-    // The classifier is a pure read: the shipped discard escape still takes the
-    // lowest-strength hand card even though the classifier reports both cards
-    // unplayable on this wedged board.
+    // The classifier is a pure read: it changes neither the decision ladder nor
+    // the discard chooser's contract. Both cards are unplayable here, so the
+    // chooser's unplayable preference (RISE-0MVWIE46B005C8ME) falls through to
+    // the lowest-strength tie-break and gives up Robert Walpole (strength 1).
     const state = policyState({
       board: wedgedBoard(),
       hand: ['king-john', 'robert-walpole'],
