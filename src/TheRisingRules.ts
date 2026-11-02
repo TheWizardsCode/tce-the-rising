@@ -85,6 +85,7 @@ import {
   getProgressionMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
+import { createAttritionRng, getFaceOffAttrition } from './TheRisingAttrition';
 
 /**
  * Insight awarded for any correct placement.
@@ -1016,6 +1017,199 @@ export function evaluateSupportBonus(
   };
 }
 
+// ── Attrition aftermath (RISE-0MVXY8HA1006M5P8) ──────────────
+//
+// Parent RISE-0MVWWBT8Y009FMZ6. Under its build-time flag a **won** face-off
+// costs the victor: its stack absorbs damage equal to the losing stack's
+// **summed base strength**, weakest member first, a member reduced to zero
+// leaving play, and equal-strength members chosen with an injected seeded RNG.
+// A winner that cannot absorb the damage is **wiped out** — a mutual
+// destruction with the tie's removal/VP semantics. The absorption loop lives
+// here, once, so the immediate path, the slot-0 cascade and every legacy
+// full-board caller read identical arithmetic (parent AC6).
+
+/**
+ * One member of the stack that must absorb attrition damage.
+ *
+ * The damaged stack is always the **winning** side's stack, so every member
+ * carries that side; {@link FaceOffStackMember} has no side (its slot implies
+ * it), so the resolver adds it before calling {@link applyAttritionDamage}.
+ */
+export interface AttritionTargetMember {
+  /** The member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The side that owns the member — the side that won the contest. */
+  readonly side: BoardSide;
+  /** The member's effective strength before the damage. */
+  readonly strength: number;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+}
+
+/**
+ * One member the attrition damage touched, in absorption order.
+ *
+ * `strengthBefore` is the member's effective strength when the damage reached
+ * it and `strengthAfter` the remainder (`0` exactly when `removed`). A member
+ * at zero is removed from play, so a consumer can read the whole aftermath
+ * without re-running the loop.
+ */
+export interface AttritionAbsorption {
+  /** The absorbed member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The side that owns the member (the winning side). */
+  readonly side: BoardSide;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+  /** The member's effective strength as the damage reached it. */
+  readonly strengthBefore: number;
+  /** The strength left after absorption (`0` when removed). */
+  readonly strengthAfter: number;
+  /** Whether the member was removed from play (`strengthAfter === 0`). */
+  readonly removed: boolean;
+}
+
+/**
+ * The attrition aftermath of one **won** face-off.
+ *
+ * Absent when the attrition ruleset is off (the shipped record is unchanged) and
+ * on an **exact-strength tie** (no winner, so no damage to pay). Present on a
+ * win and on an attrition **wipe**, where `wiped` is `true` and the slot is
+ * reported tie-equivalently (both stacks removed, nobody scores) while
+ * `winner` still names the side that won the totals before being destroyed.
+ */
+export interface SlotAttrition {
+  /**
+   * The damage absorbed: the **losing** stack's summed base strength. Support
+   * bonuses never add to it (parent decision D1).
+   */
+  readonly damage: number;
+  /**
+   * The side that won the contest on totals and paid the damage. It is also the
+   * wiped side when {@link wiped} is `true` — a wiped slot's public `winner` is
+   * `null` (tie-equivalent), so this is where the destroyed victor is named.
+   */
+  readonly winner: BoardSide;
+  /**
+   * Whether the damage was at least the winning stack's whole strength, so the
+   * victor was destroyed too (parent decision D2: a mutual destruction).
+   */
+  readonly wiped: boolean;
+  /**
+   * Every member the damage touched, in absorption order (weakest first, the
+   * equal-strength choice seeded by {@link createAttritionRng}).
+   */
+  readonly absorbed: readonly AttritionAbsorption[];
+}
+
+/**
+ * Apply attrition `damage` to a stack, weakest member first.
+ *
+ * The **single** absorption loop of the attrition ruleset (parent AC6): every
+ * resolution path reaches it through {@link resolveBoardFaceOffs}, so the
+ * arithmetic cannot be duplicated or drift. Damage eats the weakest member's
+ * strength first; a member reduced to zero is marked `removed` and the next
+ * weakest absorbs the remainder. Members that share the weakest strength are
+ * chosen in a **random-but-seeded** order from `rng` (never `Math.random()`), so
+ * the same seed replays the same choice (parent A4).
+ *
+ * Pure and total: the input members are never mutated, and a non-positive, `NaN`
+ * or infinite `damage` (or an empty/zero-strength stack) absorbs nothing. The
+ * returned entries are in the order the damage reached the members, each with
+ * its before/after strength, so a consumer can describe the whole aftermath.
+ *
+ * @param members The winning stack's members, each naming its owning side.
+ * @param damage  The total damage to absorb (the losing stack's summed base
+ *   strength in the resolver's own call).
+ * @param rng     The seeded RNG for equal-strength choices (defaults to a
+ *   deterministic RNG derived from the slot-0 context, so the helper is total).
+ * @returns The absorbed members in absorption order (`[]` when no damage lands).
+ */
+export function applyAttritionDamage(
+  members: readonly AttritionTargetMember[],
+  damage: number,
+  rng: () => number = createAttritionRng(0, 0),
+): readonly AttritionAbsorption[] {
+  if (!Number.isFinite(damage) || damage <= 0 || members.length === 0) {
+    return [];
+  }
+
+  // The loop works on a private copy: the helper never mutates its input.
+  const pending = members
+    .map((member) => ({ member, strengthAfter: Math.max(0, Math.trunc(member.strength)) }))
+    .filter((entry) => entry.strengthAfter > 0);
+  const absorbed: AttritionAbsorption[] = [];
+  let remaining = Math.trunc(damage);
+
+  while (remaining > 0) {
+    // Only members with strength left can absorb: a member already at zero has
+    // been removed, so the loop stops when the damage outlasts the stack (a
+    // wipe) instead of consuming the same removed member forever.
+    const candidates = pending.filter((entry) => entry.strengthAfter > 0);
+    if (candidates.length === 0) {
+      break;
+    }
+    const weakest = Math.min(...candidates.map((entry) => entry.strengthAfter));
+    const tied = candidates.filter((entry) => entry.strengthAfter === weakest);
+    const chosen = tied[randomIndex(rng, tied.length)]!;
+    const strengthBefore = chosen.strengthAfter;
+    const taken = Math.min(strengthBefore, remaining);
+    chosen.strengthAfter = strengthBefore - taken;
+    remaining -= taken;
+    absorbed.push({
+      cardId: chosen.member.cardId,
+      side: chosen.member.side,
+      stackIndex: chosen.member.stackIndex,
+      strengthBefore,
+      strengthAfter: chosen.strengthAfter,
+      removed: chosen.strengthAfter === 0,
+    });
+  }
+
+  return absorbed;
+}
+
+/**
+ * Pick one index in `[0, count)` from an injected RNG, never out of range.
+ *
+ * A caller-supplied RNG is trusted to honour the `[0, 1)` contract, but a
+ * hand-built one may return `1` or `NaN`: clamping keeps the choice total
+ * rather than indexing off the end of the candidate list.
+ */
+function randomIndex(rng: () => number, count: number): number {
+  if (count <= 1) {
+    return 0;
+  }
+  const value = rng();
+  const scaled = Number.isFinite(value) ? Math.floor(value * count) : 0;
+  return Math.min(count - 1, Math.max(0, scaled));
+}
+
+/**
+ * Options for {@link resolveBoardFaceOffs}.
+ *
+ * Both are optional so every existing caller keeps its behaviour: the flag
+ * defaults to the build-time resolver ({@link getFaceOffAttrition}) and the RNG
+ * to a slot-derived deterministic stream. A caller that wants a session-seeded
+ * replay passes `rng: createAttritionRng(state.seed, slotIndex, step)`.
+ */
+export interface ResolveBoardFaceOffsOptions {
+  /**
+   * Whether the attrition ruleset applies. Defaults to the build-time flag, so
+   * an ordinary caller inherits the build's ruleset without threading it; an
+   * explicit `false` is the test/tool override that keeps the shipped
+   * arithmetic (the flag-off regression pin).
+   */
+  readonly attrition?: boolean;
+  /**
+   * The seeded RNG used for equal-strength tie-breaks. Defaults to
+   * `createAttritionRng(0, slotIndex)` — deterministic from the slot, so the
+   * same board always resolves identically. Only consulted when attrition
+   * applies and two members share the weakest strength.
+   */
+  readonly rng?: () => number;
+}
+
 // ── Ordered placement (RISE-0MVLFNI8I004PK1B) ────────────────────
 // The predicate itself lives in {@link ./TheRisingOrdering} and is
 // re-exported above; `canPlaceFromHand` is its rules-layer entry point.
@@ -1090,14 +1284,28 @@ export interface SlotFaceOff {
   /** The losing **stack**'s representative member id, or `null` on a tie. */
   readonly loserCardId: string | null;
   /**
-   * Every card id **this slot** removed: the losing stack's members on a win,
-   * both stacks' members on a **tie** (one entry per member either way).
+   * Every card id **this slot** removed: the losing stack's members on a win
+   * (plus any winning member attrition reduced to zero), both stacks' members
+   * on a **tie** or an attrition **wipe** (one entry per member either way).
    */
   readonly removedCardIds: readonly string[];
   /** The winner's side gains the losing stack's **summed base strength** in VP (0 on a tie). */
   readonly playerVp: number;
   /** The losing stack's **summed base strength** in VP for the adversary (0 on a tie). */
   readonly adversaryVp: number;
+  /**
+   * The attrition aftermath of a **won** contest (RISE-0MVXY8HA1006M5P8):
+   * the damage, the paying side, whether it was wiped out and every member the
+   * damage touched.
+   *
+   * **Absent** when the attrition ruleset is off — the shipped record is
+   * unchanged — and on an exact-strength tie, which has no winner to pay. Present
+   * on a win and on an attrition wipe; a wiped slot reports tie-equivalent
+   * removal/VP fields (`winner`/`loser` `null`, no VP, no winning death year)
+   * and is listed in {@link BoardFaceOffResolution.wipedSlots}, so a consumer can
+   * tell a wipe from an exact tie.
+   */
+  readonly attrition?: SlotAttrition;
 }
 
 /**
@@ -1127,7 +1335,8 @@ export interface BoardFaceOffResolution {
   readonly winningDeathYears: readonly number[];
   /**
    * The ids of every card removed after the resolution: each losing stack's
-   * members on a win, and **both** tied stacks' members on a tie.
+   * members on a win (plus any winning member attrition reduced to zero), and
+   * **both** tied or attrition-wiped stacks' members on a tie-equivalent slot.
    */
   readonly removedCardIds: readonly string[];
   /** The player's total VP delta from all slots. */
@@ -1152,6 +1361,18 @@ export interface BoardFaceOffResolution {
    * the death years).
    */
   readonly tiedSlots: readonly number[];
+  /**
+   * The slots whose **victor was wiped out** by attrition (RISE-0MVXY8HA1006M5P8):
+   * the damage was at least the winning stack's whole strength, so both stacks
+   * left, nobody scored and the slot contributes no winning death year.
+   *
+   * Behaviourally tie-equivalent (the slot's `tie`/`outcome` read as a tie, and
+   * the slot-0 shift / disposal rules follow the tie rule), but listed
+   * **separately** from {@link tiedSlots}: an exact tie is a level contest and a
+   * wipe is a won contest whose winner could not survive the aftermath. Always
+   * empty when the attrition ruleset is off.
+   */
+  readonly wipedSlots: readonly number[];
   /** The board after removal of the losing **stacks** (whole). */
   readonly swept: LoopBoard;
 }
@@ -1188,8 +1409,24 @@ export interface BoardFaceOffResolution {
  * unplayable in normal play.
  *
  * Pure and deterministic; throws no assumptions about the caller's phase.
+ *
+ * **Attrition (RISE-0MVXY8HA1006M5P8).** When the attrition ruleset applies
+ * (`options.attrition`, defaulting to the build-time flag) a **won** slot costs
+ * the victor: its stack absorbs the losing stack's **summed base strength** as
+ * damage, weakest member first, with equal-strength members chosen from
+ * `options.rng`. A member reduced to zero leaves play, so `swept` carries the
+ * surviving members at their **reduced** effective strength. When the damage is
+ * at least the winning stack's whole strength the victor is **wiped out**: both
+ * stacks leave, nobody scores, the slot feeds no winning death year, and it is
+ * listed in {@link BoardFaceOffResolution.wipedSlots} (tie-equivalent
+ * behaviour, distinguished from an exact tie). With attrition off the record is
+ * unchanged.
  */
-export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
+export function resolveBoardFaceOffs(
+  board: LoopBoard,
+  options: ResolveBoardFaceOffsOptions = {},
+): BoardFaceOffResolution {
+  const attritionEnabled = options.attrition ?? getFaceOffAttrition();
   const faceOffs: SlotFaceOff[] = [];
   const winners: (BoardSide | null)[] = [];
   const winningDeathYears: number[] = [];
@@ -1197,6 +1434,10 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
   const removedCardIds: string[] = [];
   const voidedSlots: number[] = [];
   const tiedSlots: number[] = [];
+  const wipedSlots: number[] = [];
+  // Surviving members whose effective strength attrition reduced, keyed like
+  // `removedCardKeys` so a same-id card elsewhere is never touched.
+  const damagedStrength = new Map<string, number>();
   let playerVpGained = 0;
   let adversaryVpGained = 0;
 
@@ -1234,19 +1475,63 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     const tie = playerTotal === adversaryTotal;
     // Three-way outcome (RISE-0MVRMI7GR006QH44): the higher total wins, and an
     // exact tie has **no winner** — both cards leave and nobody scores.
-    const outcome: 'player' | 'adversary' | 'tie' = tie
-      ? 'tie'
+    const successor: BoardSide | null = tie
+      ? null
       : playerTotal > adversaryTotal
         ? 'player'
         : 'adversary';
-    const winner: BoardSide | null = outcome === 'tie' ? null : outcome;
-    const loser: BoardSide | null = outcome === 'tie' ? null : outcome === 'player' ? 'adversary' : 'player';
-    // The slot's own removals, in member order. A **tie** removes both stacks
-    // (the whole tied pair is a mutual destruction); a win removes the whole
-    // losing stack while the winner's stack is untouched.
+
+    // Attrition aftermath (parent AC2–AC5): a won contest damages the victor's
+    // stack by the losing stack's **summed base strength**. The loop itself
+    // lives once, in `applyAttritionDamage`, so no path can drift (AC6).
+    let attrition: SlotAttrition | undefined;
+    let wiped = false;
+    if (attritionEnabled && successor !== null) {
+      const winnerMembers = successor === 'player' ? playerMembers : adversaryMembers;
+      const loserBaseStrength = successor === 'player' ? adversaryBaseStrength : playerBaseStrength;
+      const absorbed = applyAttritionDamage(
+        winnerMembers.map((member) => ({ ...member, side: successor })),
+        loserBaseStrength,
+        // A missing RNG still resolves deterministically: the slot is the
+        // stream's context, so the same board always picks the same member.
+        options.rng ?? createAttritionRng(0, slot),
+      );
+      // A support bonus can win a contest but can never absorb damage, so the
+      // wipe test is the loser's damage against the winner's **summed stack
+      // strength**.
+      wiped = loserBaseStrength >= stackedBaseStrength(winnerMembers);
+      attrition = { damage: loserBaseStrength, winner: successor, wiped, absorbed };
+      if (!wiped) {
+        for (const entry of absorbed) {
+          damagedStrength.set(
+            `${entry.side}:${slot}:${entry.cardId}:${entry.stackIndex}`,
+            entry.strengthAfter,
+          );
+        }
+      }
+    }
+
+    // A wipe is a **mutual destruction**: it behaves exactly like an exact tie
+    // (both stacks leave, nobody scores, no winning death year) but is recorded
+    // separately in `wipedSlots`.
+    const tieEquivalent = tie || wiped;
+    const outcome: 'player' | 'adversary' | 'tie' = tieEquivalent ? 'tie' : successor!;
+    const winner: BoardSide | null = tieEquivalent ? null : successor;
+    const loser: BoardSide | null = tieEquivalent
+      ? null
+      : successor === 'player'
+        ? 'adversary'
+        : 'player';
+    // The slot's own removals, in member order. A **tie** or a **wipe** removes
+    // both stacks (a mutual destruction); a win removes the whole losing stack
+    // while the winner's stack stays (at its reduced strength under attrition).
     const slotRemovedCardIds: string[] = [];
-    if (outcome === 'tie') {
-      tiedSlots.push(slot);
+    if (tieEquivalent) {
+      if (wiped) {
+        wipedSlots.push(slot);
+      } else {
+        tiedSlots.push(slot);
+      }
       // Keyed by the member's **own** side and slot as well as id: a card id
       // that names both a spirit and an adversary (a hand-built board) must
       // never sweep the other side's copy elsewhere on the board.
@@ -1270,6 +1555,17 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
         // other side's copy elsewhere on the board.
         removedCardKeys.add(`${loser}:${slot}:${member.cardId}:${member.stackIndex}`);
       }
+      // Attrition removes a **winning** member whose strength the damage took
+      // to zero (AC3). The losing stack keeps its place in the removal list
+      // first; the absorbed members follow in absorption order.
+      for (const entry of attrition?.absorbed ?? []) {
+        if (!entry.removed) {
+          continue;
+        }
+        slotRemovedCardIds.push(entry.cardId);
+        removedCardIds.push(entry.cardId);
+        removedCardKeys.add(`${entry.side}:${slot}:${entry.cardId}:${entry.stackIndex}`);
+      }
     }
     const playerVp = outcome === 'player' ? adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
     const adversaryVp =
@@ -1289,7 +1585,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
       adversarySupport,
       playerTotal,
       adversaryTotal,
-      tie,
+      tie: tieEquivalent,
       outcome,
       winner,
       loser,
@@ -1298,6 +1594,7 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
       removedCardIds: slotRemovedCardIds,
       playerVp,
       adversaryVp,
+      ...(attrition ? { attrition } : {}),
     });
     // Positional: a tied slot pushes `null` at its own index.
     winners.push(winner);
@@ -1318,13 +1615,21 @@ export function resolveBoardFaceOffs(board: LoopBoard): BoardFaceOffResolution {
     adversaryVpGained,
     voidedSlots,
     tiedSlots,
+    wipedSlots,
     swept: {
-      cards: board.cards.filter(
-        (card) =>
-          !removedCardKeys.has(
+      cards: board.cards
+        .filter(
+          (card) =>
+            !removedCardKeys.has(
+              `${card.side}:${card.slotIndex}:${card.cardId}:${card.stackIndex}`,
+            ),
+        )
+        .map((card) => {
+          const strengthAfter = damagedStrength.get(
             `${card.side}:${card.slotIndex}:${card.cardId}:${card.stackIndex}`,
-          ),
-      ),
+          );
+          return strengthAfter === undefined ? card : { ...card, strength: strengthAfter };
+        }),
     },
   };
 }
@@ -1448,7 +1753,8 @@ export interface ImmediateFaceOffStep {
   readonly ownStrengthVp: number;
   /** Every card id removed from the board this step (every member of both
    * slot-0 stacks on a slot-0 resolution, every member of the losing stack
-   * otherwise). */
+   * otherwise, plus — under attrition — any winning member the damage took to
+   * zero). */
   readonly removedCardIds: readonly string[];
   /** The per-card disposal destinations this step records: each member of the
    * losing stack to its owner's face-up discard pile and, under
@@ -1484,6 +1790,38 @@ export interface ImmediateFaceOffResolution {
   readonly cascadeTerminated: boolean;
 }
 
+/**
+ * Write attrition absorbances onto a board's surviving members.
+ *
+ * The shared resolver already removes every member reduced to zero, so this only
+ * lowers the strength of survivors that absorbed a **partial** amount. Members
+ * are matched by side, card id, stack position **and** slot, so a same-id card
+ * elsewhere on the board (or on the other side) is never touched.
+ *
+ * Pure: returns the input array itself when nothing was absorbed, otherwise a
+ * fresh array with the damaged members copied.
+ */
+function withAttritionDamage(
+  cards: readonly BoardCard[],
+  absorbed: readonly AttritionAbsorption[],
+  slotIndex: number,
+): readonly BoardCard[] {
+  if (absorbed.length === 0) {
+    return cards;
+  }
+  const damaged = new Map<string, number>();
+  for (const entry of absorbed) {
+    damaged.set(`${entry.side}:${entry.cardId}:${entry.stackIndex}`, entry.strengthAfter);
+  }
+  return cards.map((card) => {
+    if (card.slotIndex !== slotIndex) {
+      return card;
+    }
+    const strengthAfter = damaged.get(`${card.side}:${card.cardId}:${card.stackIndex}`);
+    return strengthAfter === undefined ? card : { ...card, strength: strengthAfter };
+  });
+}
+
 /** Whether both sides hold a card in `slotIndex`. */
 function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
   return (
@@ -1505,14 +1843,22 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * leave a **non-slot-0** resolution, each member with a recorded destination:
  * the winning stack's members to the bottom of their owner's draw deck, the
  * losing stack's members to their owner's discard pile (Appendix Q6 = A).
+ *
+ * **Attrition (RISE-0MVXY8HA1006M5P8).** The options are handed to
+ * {@link resolveBoardFaceOffs}, so a won contest's damaged winner is read from
+ * the shared record and the surviving members are written back to the board at
+ * their **reduced** strength. The removal policy is unchanged: a wipe arrives
+ * here as a tie-equivalent outcome, so it removes both stacks, shifts at slot 0
+ * and disposes both stacks to discard exactly as an exact tie does.
  */
 function resolveImmediateSlot(
   board: LoopBoard,
   slotIndex: number,
   shiftTimeline: boolean,
   disposeWinner: boolean,
+  options: ResolveBoardFaceOffsOptions,
 ): { step: ImmediateFaceOffStep; next: LoopBoard } | null {
-  const faceOff = resolveBoardFaceOffs(board).faceOffs.find(
+  const faceOff = resolveBoardFaceOffs(board, options).faceOffs.find(
     (candidate) => candidate.slotIndex === slotIndex,
   );
   if (!faceOff) {
@@ -1580,6 +1926,16 @@ function resolveImmediateSlot(
     : loserMembers;
   const removedCardIds = removedMembers.map((member) => member.cardId);
   const removedIds = new Set(removedCardIds);
+  // Attrition also removes a **winning** member whose strength the damage took
+  // to zero, so the immediate board must drop it too even though the losing
+  // stack is the only one a plain win removes.
+  const absorbedRemovals = new Set<string>();
+  for (const entry of faceOff.attrition?.absorbed ?? []) {
+    if (entry.removed) {
+      removedCardIds.push(entry.cardId);
+      absorbedRemovals.add(`${entry.side}:${entry.cardId}:${entry.stackIndex}`);
+    }
+  }
 
   // Slot 0 scores the winner its **own** stack's summed base strength (base
   // strengths, not the bonus-inflated total) in addition to the losing stack's
@@ -1605,18 +1961,32 @@ function resolveImmediateSlot(
     // a spirit and an adversary could wipe the other side's card elsewhere — so
     // the removal stays side-scoped even though `validateAdversaries` now
     // rejects a cross-deck id collision (RISE-0MVMX6BP8003JFMG).
+    if (card.slotIndex !== slotIndex) {
+      return true;
+    }
+    // A winning member attrition reduced to zero leaves play at this slot.
+    if (absorbedRemovals.has(`${card.side}:${card.cardId}:${card.stackIndex}`)) {
+      return false;
+    }
     const stackIsRemoved = removeBoth
       ? true
       : card.side === loser;
-    if (!stackIsRemoved || card.slotIndex !== slotIndex) {
+    if (!stackIsRemoved) {
       return true;
     }
     return !removedIds.has(card.cardId);
   });
   const next: LoopBoard = {
-    cards: shiftTimeline
-      ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - 1 }))
-      : survivors,
+    cards: withAttritionDamage(
+      shiftTimeline
+        ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - 1 }))
+        : survivors,
+      // The shift already moved the slot indices, so apply the damage to the
+      // surviving members by identity (side + stack position) rather than by
+      // the pre-shift slot number.
+      faceOff.attrition?.absorbed ?? [],
+      shiftTimeline ? slotIndex - 1 : slotIndex,
+    ),
   };
 
   return {
@@ -1652,7 +2022,7 @@ function resolveImmediateSlot(
 }
 
 /** Options for {@link resolveImmediateFaceOffs}. */
-export interface ResolveImmediateFaceOffsOptions {
+export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOptions {
   /**
    * The progression mechanic whose **disposal policy** applies.
    *
@@ -1704,6 +2074,14 @@ export interface ResolveImmediateFaceOffsOptions {
  *
  * Deterministic: the same board, placement and mechanic always give an
  * identical result.
+ *
+ * **Attrition (RISE-0MVXY8HA1006M5P8).** `options.attrition` / `options.rng`
+ * are handed to the shared resolver, so a won contest damages the winning stack
+ * and the returned board carries the surviving members at their **reduced**
+ * strength; a member reduced to zero leaves the board. A **wiped** winner comes
+ * back as a tie-equivalent outcome, so it removes both stacks, awards nothing
+ * (no losing-strength and no own-strength VP), shifts at slot 0 and disposes
+ * both stacks to discard under `instantFaceOff` exactly as an exact tie does.
  */
 export function resolveImmediateFaceOffs(
   board: LoopBoard,
@@ -1731,7 +2109,7 @@ export function resolveImmediateFaceOffs(
     && placement.slotIndex !== 0
     && isContestedSlot(current, placement.slotIndex)
   ) {
-    const resolved = resolveImmediateSlot(current, placement.slotIndex, false, disposeWinner);
+    const resolved = resolveImmediateSlot(current, placement.slotIndex, false, disposeWinner, options);
     if (resolved) {
       record(resolved.step, resolved.next);
     }
@@ -1743,7 +2121,7 @@ export function resolveImmediateFaceOffs(
   // exceeded on a well-formed board.
   let cascadeSteps = 0;
   while (cascadeSteps < BOARD_SLOT_COUNT && isContestedSlot(current, 0)) {
-    const resolved = resolveImmediateSlot(current, 0, true, disposeWinner);
+    const resolved = resolveImmediateSlot(current, 0, true, disposeWinner, options);
     if (!resolved) {
       break;
     }

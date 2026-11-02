@@ -62,6 +62,10 @@ scores** (RISE-0MVPAGZP0003EKZU) — a level **match-level** VP standing at the 
 of the match is a different rule and is still a player win (decision D2). These four examples are the fixtures the rules tests pin
 (`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
 
+These are the **shipped** numbers: the attrition ruleset that can damage the
+victor is off by default and changes only the aftermath of a *won* contest —
+see [Attrition aftermath](#attrition-aftermath-build-time-flag) below.
+
 | Example | Player total | Adversary total | Outcome |
 |---------|--------------|-----------------|---------|
 | `[2,3]` vs `3` | `2 + 3 = 5` (end slot: no support, no bonus) | `3` | Player wins **3 VP**; the adversary card is removed. |
@@ -76,9 +80,11 @@ the shipped single-card balance is unchanged.
 ## Whole-stack sweep and the representative year
 
 Resolution removes a losing side's **entire stack** — never half of it — and
-leaves the winning stack untouched and in play. Resolving **slot 0** removes
-**both** slot-0 stacks, awards the winner its own stack's summed base strength
-as well, and shifts the remaining cards one slot towards the present
+leaves the winning stack in play. (Under the attrition ruleset the winner's
+stack is also damaged — see [Attrition aftermath](#attrition-aftermath-build-time-flag)
+— but a plain win still sweeps only the losing side.) Resolving **slot 0**
+removes **both** slot-0 stacks, awards the winner its own stack's summed base
+strength as well, and shifts the remaining cards one slot towards the present
 (cascading while slot 0 is contested again).
 
 The **void-slot guard** is widened with the stack shape: a contested slot whose
@@ -94,6 +100,49 @@ therefore stays in play past its own death year** — the stack's date is the
 surviving pair's date, not the earliest member's. This is the confirmed rule,
 and it is why the ordering gate checks the final stack's representative year
 once rather than each member's own year.
+
+## Attrition aftermath (build-time flag)
+
+`VITE_RISING_FACE_OFF_ATTRITION` selects an alternative **aftermath** for a won
+face-off (parent RISE-0MVWWBT8Y009FMZ6). It is a **separate boolean** build-time
+flag — read once through `getFaceOffAttrition()` in `src/TheRisingAttrition.ts`,
+defaulting to **off** with a one-time diagnostic for an unaccepted value — and
+it composes with **both** progression mechanics. It changes nothing about
+comparison, the support bonus, the VP award or which side leaves; with it off
+the resolution record is unchanged.
+
+- **The winner pays.** The winning stack absorbs damage equal to the **losing
+  stack's summed base strength** — the same quantity the VP award uses. The
+  support bonus (and the retired chronological +1) never adds to the damage.
+- **Weakest first, removed at zero.** Damage eats the winner's weakest member
+  first; a member whose strength is fully absorbed leaves play, the next
+  weakest absorbs the remainder, and the reduced strength is what later
+  face-offs, the board and the tooltip read.
+- **Equal strengths are chosen by a seeded RNG.** When two damaged members share
+  a strength, which one absorbs first is random but deterministic: the caller
+  derives the stream with `createAttritionRng(seed, slotIndex, step)` and injects
+  it as `options.rng`. Nothing draws from `Math.random()`.
+- **A wiped winner is a mutual destruction.** When the damage is at least the
+  winning stack's whole strength, **both** stacks leave, **neither side scores**,
+  and the slot contributes no winning death year. The slot behaves exactly like
+  the shipped exact-strength tie (including the slot-0 shift and the
+  `instantFaceOff` disposal destinations) but is recorded under `wipedSlots`,
+  not `tiedSlots`, so a wipe is never mistaken for a level contest.
+- **One implementation.** The absorption loop lives once, in
+  `applyAttritionDamage`, and `resolveBoardFaceOffs` — the shared resolver behind
+  the immediate per-slot path, the slot-0 both-card/shift cascade and any
+  legacy full-board caller — applies it. Each won slot's record gains an
+  optional `attrition` sub-record (`damage`, `winner`, `wiped`, `absorbed[]`
+  with each member's before/after strength), and the swept board carries the
+  surviving members at their reduced strength.
+
+Worked examples (the same two the item specifies):
+
+| Contest | Damage | Aftermath |
+|---------|--------|-----------|
+| spirit `3` vs adversary `2` | `2` | The spirit wins and is reduced from 3 to **1**. |
+| adversary `3 + 2` vs spirit `3` | `3` | The adversary wins; the strength-2 member is removed and the strength-3 member becomes **2**. |
+| strength `1` winner (support lifted its total) vs loser `2` | `2` | `2 ≥ 1` → the winner is **wiped out**: both stacks leave and nobody scores. |
 
 ## Balance considerations
 
@@ -160,5 +209,6 @@ All of this is presentation only: the stack arithmetic, the play order and the
 | Placement gate, ordering and void guard | `src/TheRisingOrdering.ts` |
 | Stack-aware state, atomic play, save normalisation | `src/TheRisingState.ts` |
 | Summed resolution, support, sweep, immediate cascade | `src/TheRisingRules.ts` |
+| Attrition flag, seeded tie-break RNG | `src/TheRisingAttrition.ts` |
 | Adversary stacking policy | `src/TheRisingAdversary.ts` |
 | Player-facing copy | `src/help-content.json`, `src/TheRisingHelpContent.ts`, `README.md` |
