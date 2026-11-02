@@ -124,6 +124,33 @@ once rather than each member's own year.
   placement to a one-card stack on load, so a resumed in-flight run plays on
   unchanged.
 
+## Presentation: how a stack (and the hand) read on screen
+
+The arithmetic above is presentation-independent, but the **surfaces** that
+carry it are part of the shipped look and are pinned by tests
+(RISE-0MVSRUEZ0009O4QG, RISE-0MVTTFYF900241LO):
+
+- **The hand is a straight row.** Both hand rows are **straight, non-overlapping
+  rows** of full card faces on the shared core `HandView` — the row steps by one
+  card width plus the shipped gap, with no arc, no tilt and no overlap — so a
+  hand card's name, dates and strength badge are readable at rest. (Earlier
+  drafts of this item fanned and tilted the hand; the producer rejected that and
+  the hand is deliberately straight.) The hand carries **no** count/strength
+  read-out; the per-card badges are the strength surface.
+- **A board stack fans.** A slot's side renders as a **fan**: the top (last
+  played) member sits on the slot centre and each member below it is offset left
+  so the stack reads as overlapping cards and stays inside its slot cell at any
+  depth (`stackFanOffsets`, `TheRisingLayoutAdapter`). The top card carries the
+  stack's **summed strength** badge and the **`×N` count pill**; a covered
+  member paints no badge of its own, so a total is never read as one card's
+  value. Deep stacks compress to the minimum offset (never below
+  `RISING_STACK_FAN_MIN_OFFSET_PX`), so **no member is ever completely hidden** —
+  a regression guard in the interaction suite pins that the painted stack keeps
+  its sliver, its `×N` pill and its summed badge.
+
+All of this is presentation only: the stack arithmetic, the play order and the
+`×N` totals stay exactly as the rules above describe.
+
 ## Where the rules live
 
 | Concern | File |
@@ -135,33 +162,3 @@ once rather than each member's own year.
 | Summed resolution, support, sweep, immediate cascade | `src/TheRisingRules.ts` |
 | Adversary stacking policy | `src/TheRisingAdversary.ts` |
 | Player-facing copy | `src/help-content.json`, `src/TheRisingHelpContent.ts`, `README.md` |
-
-## Presentation: the surfaces a stack (and a packed hand) read on
-
-The arithmetic above is presentation-independent, but the **surfaces** that
-surface it are part of the shipped look and are pinned by tests
-(RISE-0MVSRUEZ0009O4QG, RISE-0MVTTFYF900241LO):
-
-- **Board stacks.** A slot's side renders as a **fan**: the top (last played)
-  member sits on the slot centre, each member below it is offset left so the
-  stack reads as overlapping cards and stays inside its slot cell at any depth
-  (`stackFanOffsets`, `TheRisingLayoutAdapter`). The top card carries the
-  stack's **summed strength** badge and the **`×N` count pill**; a covered
-  member paints no badge of its own, so a total is never read as one card's
-  value. Deep stacks compress to the minimum offset and the `×N` pill carries
-  the depth — a regression guard pins that no member is ever completely hidden.
-- **The hands.** Both hand rows are **tightly packed fans** configured on the
-  shared core `HandView`: an overlapping step, a fixed capacity template
-  (`maxSlots`, so a card's resting slot never moves as cards are dealt, played
-  or discarded) and — see below — an optional arc and tilt, all derived from
-  the resolved hand band (`handFanGeometry`). Every covered card keeps a
-  visible sliver (its own hit target), hovering paints it above its neighbours,
-  and selecting it lifts it clear so its whole face reads. The player's fan
-  carries a small read-out (count + summed strength) above the row. **The
-  shipped rows are flat**: `handFanGeometry` also models an arc with a few
-  degrees of tilt, but the fixed layout leaves only ~2–5 px of clearance above,
-  between and below the rows, so the arc/tilt (≈10 px of vertical span) would
-  push a row into the HUD or off-screen — the smoke suite pins the flat fit,
-  and a theme with a taller band can opt back in via the options. All of this
-  is presentation only: the stack arithmetic, the play order and the `×N`
-  totals stay exactly as the rule above describes.

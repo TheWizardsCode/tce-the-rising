@@ -33,21 +33,13 @@ import {
   boardSlotCellWidth,
   boardSlotFanSpreadLimit,
   boardSlotHorizontalSlack,
-  handFanGeometry,
-  handReadout,
   stackFanOffsets,
-  RISING_HAND_FAN_ARC_RADIUS_PX,
-  RISING_HAND_FAN_MAX_TILT_DEGREES,
-  RISING_HAND_FAN_MIN_STEP_PX,
-  RISING_HAND_FAN_PREFERRED_STEP_PX,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import {
   CARD_BOARD_STACK_OFFSET_RATIO,
   CARD_FACE_HEIGHT,
   CARD_FACE_WIDTH,
 } from '../../src/scenes/TheRisingCardFace';
-import { ROSTER } from '../../src/TheRisingContent';
-import { HAND_CAP } from '../../src/TheRisingState';
 
 const VIEWPORT = { width: 1280, height: 720 };
 
@@ -57,6 +49,8 @@ const CARD_WIDTH = CARD_FACE_WIDTH;
 const CARD_HEIGHT = CARD_FACE_HEIGHT;
 /** Horizontal gap between cards (`RISING_CARD_GAP` in the renderer). */
 const CARD_GAP = 10;
+/** Hand-row card spacing (`RISING_CARD_W + RISING_CARD_GAP`). */
+const HAND_STEP = CARD_WIDTH + CARD_GAP;
 /** Half the vertical span of a board slot's two stacked cards. */
 const BOARD_STACK_HALF = CARD_HEIGHT / 2 + CARD_HEIGHT * CARD_BOARD_STACK_OFFSET_RATIO;
 const SLOT_COUNT = 5;
@@ -231,16 +225,35 @@ describe('TheRisingLayoutAdapter', () => {
 
   it('gives both hand rows the full band width and centres them on the viewport', () => {
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const idealCapRow = (SLOT_COUNT - 1) * HAND_STEP + CARD_WIDTH;
 
     for (const band of [layout.hand, layout.adversaryHand]) {
       expect(band.bounds.x).toBe(0);
       expect(band.bounds.width).toBeCloseTo(VIEWPORT.width, 5);
       expect(Math.abs(band.center.x - VIEWPORT.width / 2)).toBeLessThanOrEqual(2);
-      // A full five-card fan never compresses against the wider band: the
-      // packed fan is far narrower than the row envelope the band offers.
-      const fan = handFanGeometry(band);
-      expect(band.maxWidth).toBeGreaterThanOrEqual(fan.spanWidth);
-      expect(fan.fits).toBe(true);
+      // A full five-card hand never compresses against the wider band.
+      expect(band.maxWidth).toBeGreaterThanOrEqual(idealCapRow);
+    }
+  });
+
+  it('seats a full-capacity hand as a straight, non-overlapping row inside the band', () => {
+    // RISE-0MVTTFYF900241LO: the hand is a straight, non-overlapping row (only
+    // a board slot's stack fans). The row steps by one card width plus the
+    // shipped gap, so neighbours never overlap and the whole capacity row fits
+    // the band's usable width without compression.
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      const rowWidth = CARD_WIDTH + (SLOT_COUNT - 1) * HAND_STEP;
+      // No overlap: the step exceeds the card width by the gap.
+      expect(HAND_STEP).toBeGreaterThan(CARD_WIDTH);
+      expect(HAND_STEP - CARD_WIDTH).toBeCloseTo(CARD_GAP, 5);
+      // The full row fits the band, so it never compresses (and never fans).
+      expect(rowWidth).toBeLessThanOrEqual(band.maxWidth + 0.001);
+      // Centred on the band, the row stays inside the band's bounds.
+      const left = band.center.x - rowWidth / 2;
+      const right = band.center.x + rowWidth / 2;
+      expect(left).toBeGreaterThanOrEqual((band.bounds.x ?? 0) - 0.001);
+      expect(right).toBeLessThanOrEqual(rectRight(band.bounds) + 0.001);
     }
   });
 
@@ -399,10 +412,10 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
   });
 
   it('keeps a full five-card hand row inside the viewport', () => {
+    const rowWidth = (SLOT_COUNT - 1) * HAND_STEP + CARD_WIDTH;
     for (const band of [layout.hand, layout.adversaryHand]) {
-      const fan = handFanGeometry(band);
-      expect(fan.leftEdgeX).toBeGreaterThanOrEqual(0);
-      expect(fan.rightEdgeX).toBeLessThanOrEqual(VIEWPORT.width);
+      expect(band.center.x - rowWidth / 2).toBeGreaterThanOrEqual(0);
+      expect(band.center.x + rowWidth / 2).toBeLessThanOrEqual(VIEWPORT.width);
     }
   });
 });
@@ -627,172 +640,5 @@ describe('TheRisingLayoutAdapter — stacked-slot fan geometry', () => {
     for (const offset of offsets) {
       expect(offset).toBeGreaterThanOrEqual(-narrowSpread);
     }
-  });
-});
-
-
-// ── Hand fan geometry and read-out (RISE-0MVTTFYF900241LO) ───
-//
-// The player and adversary hands render as tightly packed fans built on the
-// shared core `HandView` (AC1). The geometry is a **capacity template** derived
-// from the resolved hand band, so a card's resting slot is stable as cards
-// arrive or leave, each covered card keeps a visible sliver, and the fan stays
-// inside its band. The read-out view model (count + summed strength) is pinned
-// here too, so the label the renderer paints cannot drift from the hand it is
-// describing (AC3).
-
-describe('TheRisingLayoutAdapter — hand fan geometry', () => {
-  const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
-
-  /** The discard column's right edge — the hand row must stay clear of it. */
-  const DISCARD_COLUMN_RIGHT = rectRight(layout.discard.bounds);
-
-  it('packs the hand into an overlapping fan at the preferred step inside the band', () => {
-    const fan = handFanGeometry(layout.hand);
-
-    expect(fan.capacity).toBe(HAND_CAP);
-    expect(fan.step).toBeCloseTo(RISING_HAND_FAN_PREFERRED_STEP_PX, 5);
-    // The step is the sliver: every covered card keeps this much of itself.
-    expect(fan.sliver).toBeCloseTo(fan.step, 5);
-    expect(fan.sliver).toBeGreaterThanOrEqual(RISING_HAND_FAN_MIN_STEP_PX);
-    // Tightly packed: the step is a fraction of the 132 px face, not a gap.
-    expect(fan.step).toBeLessThan(CARD_WIDTH / 2);
-    expect(fan.step / CARD_WIDTH).toBeCloseTo(0.27, 2);
-
-    // Five cards span 132 + 4 × 36 = 276 px, centred on the band.
-    expect(fan.spanWidth).toBeCloseTo(276, 5);
-    expect(fan.centreX).toBeCloseTo(layout.hand.center.x, 5);
-    expect(fan.leftEdgeX + fan.spanWidth / 2).toBeCloseTo(fan.centreX, 5);
-    expect(fan.rightEdgeX - fan.leftEdgeX).toBeCloseTo(fan.spanWidth, 5);
-    expect(fan.slots).toHaveLength(HAND_CAP);
-
-    // It fits the resolved band and never reaches the draw-deck/discard column.
-    expect(fan.fits).toBe(true);
-    expect(fan.leftEdgeX).toBeGreaterThan(DISCARD_COLUMN_RIGHT);
-    expect(fan.rightEdgeX).toBeLessThan(VIEWPORT.width);
-    for (const slot of fan.slots) {
-      expect(slot.x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(layout.hand.bounds.x ?? 0);
-      expect(slot.x + CARD_WIDTH / 2).toBeLessThanOrEqual(rectRight(layout.hand.bounds));
-    }
-  });
-
-  it('keeps every card on the same resting slot for hand sizes 0 to the five-card cap', () => {
-    const template = handFanGeometry(layout.hand);
-
-    for (let handSize = 0; handSize <= HAND_CAP; handSize += 1) {
-      // A hand of `handSize` occupies the first `handSize` template slots; the
-      // template itself is a pure function of the band, so none of them move.
-      const occupied = template.slots.slice(0, handSize);
-      expect(occupied).toHaveLength(handSize);
-      occupied.forEach((slot, index) => {
-        expect(slot.x).toBeCloseTo(template.slots[index]!.x, 5);
-        expect(slot.y).toBeCloseTo(template.slots[index]!.y, 5);
-        expect(slot.rotationDegrees).toBeCloseTo(template.slots[index]!.rotationDegrees, 5);
-      });
-      // Recomputing the geometry for this hand size yields the same template:
-      // adding or removing a card never re-centres the fan.
-      expect(handFanGeometry(layout.hand)).toEqual(template);
-    }
-  });
-
-  it('keeps a minimum sliver between neighbours so no card is completely covered', () => {
-    const fan = handFanGeometry(layout.hand);
-
-    for (let index = 1; index < fan.slots.length; index += 1) {
-      const gap = fan.slots[index]!.x - fan.slots[index - 1]!.x;
-      expect(gap).toBeCloseTo(fan.step, 5);
-      // The left neighbours are covered by the card to their right, but the
-      // uncovered sliver never shrinks below the minimum.
-      expect(gap).toBeGreaterThanOrEqual(RISING_HAND_FAN_MIN_STEP_PX);
-    }
-  });
-
-  it('models a shallow arc with a symmetric tilt across the row', () => {
-    const fan = handFanGeometry(layout.hand);
-    const middle = fan.slots[Math.floor(fan.slots.length / 2)]!;
-    const first = fan.slots[0]!;
-    const last = fan.slots[fan.slots.length - 1]!;
-
-    // The arc lifts the centre above the row's base line, and the edges stay
-    // on their template y — a shallow fan, not a deep curve.
-    expect(middle.y).toBeLessThan(fan.baseY);
-    expect(fan.baseY - middle.y).toBeLessThan(CARD_HEIGHT / 10);
-    expect(first.y).toBeGreaterThan(middle.y);
-    expect(last.y).toBeGreaterThan(middle.y);
-
-    // The tilt is symmetric: the left edge leans one way, the right the other,
-    // and the centre card is upright.
-    expect(first.rotationDegrees).toBeCloseTo(-RISING_HAND_FAN_MAX_TILT_DEGREES, 5);
-    expect(last.rotationDegrees).toBeCloseTo(RISING_HAND_FAN_MAX_TILT_DEGREES, 5);
-    expect(middle.rotationDegrees).toBeCloseTo(0, 5);
-    for (const slot of fan.slots) {
-      expect(Math.abs(slot.rotationDegrees)).toBeLessThanOrEqual(
-        RISING_HAND_FAN_MAX_TILT_DEGREES,
-      );
-    }
-  });
-
-  it('compresses to the minimum sliver on a narrow band and reports when it cannot fit', () => {
-    // A band only 200 px wide cannot seat five 132 px cards at a 36 px step:
-    // the fan compresses to the minimum sliver and still reports honestly.
-    const narrow = handFanGeometry(layout.hand, { maxWidth: 200 });
-    expect(narrow.step).toBeCloseTo(RISING_HAND_FAN_MIN_STEP_PX, 5);
-    expect(narrow.fits).toBe(false);
-    expect(narrow.spanWidth).toBeCloseTo(
-      CARD_WIDTH + (HAND_CAP - 1) * RISING_HAND_FAN_MIN_STEP_PX,
-      5,
-    );
-
-    // A band with room for the full preferred fan keeps the preferred step.
-    const roomy = handFanGeometry(layout.hand, { maxWidth: 4000 });
-    expect(roomy.step).toBeCloseTo(RISING_HAND_FAN_PREFERRED_STEP_PX, 5);
-    expect(roomy.fits).toBe(true);
-  });
-
-  it('honours explicit geometry overrides so a re-themed band recalculates the fan', () => {
-    const fan = handFanGeometry(layout.hand, {
-      capacity: 3,
-      cardWidth: 100,
-      preferredStep: 30,
-      maxTiltDegrees: 0,
-      arcRadius: 0,
-    });
-    expect(fan.capacity).toBe(3);
-    expect(fan.slots).toHaveLength(3);
-    expect(fan.step).toBeCloseTo(30, 5);
-    expect(fan.spanWidth).toBeCloseTo(100 + 2 * 30, 5);
-    for (const slot of fan.slots) {
-      expect(slot.rotationDegrees).toBe(0);
-      expect(slot.y).toBeCloseTo(fan.baseY, 5);
-    }
-    expect(RISING_HAND_FAN_ARC_RADIUS_PX).toBeGreaterThan(0);
-  });
-});
-
-describe('TheRisingLayoutAdapter — hand read-out view model', () => {
-  it('reads an empty hand as zero cards and zero strength', () => {
-    expect(handReadout([])).toEqual({
-      count: 0,
-      totalStrength: 0,
-      label: 'Hand 0 · Strength 0',
-    });
-  });
-
-  it('sums the hand’s card strengths alongside the card count', () => {
-    const hand = [{ strength: 2 }, { strength: 1 }, { strength: 3 }];
-    expect(handReadout(hand)).toEqual({
-      count: 3,
-      totalStrength: 6,
-      label: 'Hand 3 · Strength 6',
-    });
-  });
-
-  it('reads a full five-card hand from real roster strengths', () => {
-    const hand = ROSTER.spirits.slice(0, HAND_CAP);
-    const readout = handReadout(hand);
-    const expectedTotal = hand.reduce((sum, spirit) => sum + spirit.strength, 0);
-    expect(readout.count).toBe(HAND_CAP);
-    expect(readout.totalStrength).toBe(expectedTotal);
-    expect(readout.label).toBe(`Hand ${HAND_CAP} · Strength ${expectedTotal}`);
   });
 });

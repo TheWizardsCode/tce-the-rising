@@ -65,10 +65,7 @@ import {
   boardSlotCellWidth,
   boardSlotCentres,
   boardSlotFanSpreadLimit,
-  handFanGeometry,
-  handReadout,
   stackFanOffsets,
-  type HandFanGeometry,
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
@@ -112,11 +109,6 @@ import {
   RISING_CARD_H,
   RISING_CARD_W,
   RISING_FACE_OFF_DEPTH,
-  RISING_HAND_RAISED_DEPTH_OFFSET,
-  RISING_HAND_READOUT_FONT_COLOUR,
-  RISING_HAND_READOUT_FONT_SIZE,
-  RISING_HAND_READOUT_GAP_X,
-  RISING_HAND_READOUT_GAP_Y,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
   RISING_SLOT_FILL_COLOR,
@@ -478,21 +470,9 @@ export class TheRisingRenderer {
   public readonly playerVpText: Phaser.GameObjects.Text;
   /** HUD: the adversary's victory-point total. */
   public readonly adversaryVpText: Phaser.GameObjects.Text;
-  /**
-   * The hand read-out above the player's fan: cards held and their summed
-   * strength (RISE-0MVTTFYF900241LO AC3).
-   *
-   * Always visible (unlike the transient `N selected` count), because it is
-   * what survives any overlap depth: a packed fan hides a covered card's
-   * strength badge, so the count and the total stay readable here. It is driven
-   * by the same state the hand paints, so it cannot disagree with the row.
-   */
-  public readonly handReadoutText: Phaser.GameObjects.Text;
 
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
-  /** The player hand's capacity-template fan (geometry + the read-out anchor). */
-  private readonly handFan: HandFanGeometry;
   private readonly rosterById: ReadonlyMap<string, Spirit>;
   private readonly adversaryById: ReadonlyMap<string, Adversary>;
   /** Era chapter titles, keyed by era id, for the card tooltip. */
@@ -562,19 +542,6 @@ export class TheRisingRenderer {
    * hand row is repainted.
    */
   private handSelectionHighlights: Phaser.GameObjects.Rectangle[] = [];
-  /**
-   * The hand positions currently selected, and the lift they are raised by.
-   *
-   * Kept so {@link applyHandCardPresentation} can re-apply the selection raise
-   * over a repainted row without the two raises fighting for the same card.
-   */
-  private handSelection: readonly number[] = [];
-  private handSelectionLift = 0;
-  /**
-   * The hand position the pointer is currently over (painted above the fan),
-   * or `null`. Purely presentational — see {@link setHandHover}.
-   */
-  private hoveredHandIndex: number | null = null;
   /**
    * The `N selected` read-out above the hand row, or `null` while fewer than
    * two cards are selected.
@@ -673,29 +640,14 @@ export class TheRisingRenderer {
     });
     this.adversaryDiscardPile.setPile(this.adversaryDiscardModel);
 
-    // The shipped rows are a **flat** packed fan. `handFanGeometry` *can* add
-    // an arc and a tilt, but the resolved bands leave no room for them: the
-    // adversary row has ~2 px of headroom below the HUD and the player row's
-    // ~5 px clearances above the board and below the viewport are smaller than
-    // the ~10 px an arc+tilt needs (the smoke suite pins both). The packed
-    // overlap, the visible slivers, the stable slots and the
-    // raise-on-hover/selection carry the fan look and the readability; a
-    // theme with a taller band can opt into the arc/tilt via the options.
-    const playerFan = handFanGeometry(layout.hand, { maxTiltDegrees: 0, arcRadius: 0 });
-    const adversaryFan = handFanGeometry(layout.adversaryHand, {
-      maxTiltDegrees: 0,
-      arcRadius: 0,
-    });
-    this.handView = this.createRow(layout.hand, playerFan, (card) =>
+    this.handView = this.createRow(layout.hand, (card) =>
       this.renderSpiritFace('hand', card as unknown as Spirit),
     );
-    this.adversaryHandView = this.createRow(layout.adversaryHand, adversaryFan, (card) =>
+    this.adversaryHandView = this.createRow(layout.adversaryHand, (card) =>
       this._adversaryFacesHidden
         ? this.renderAdversaryCardBack(card as unknown as Adversary)
         : this.renderAdversaryFace(card as unknown as Adversary),
     );
-    this.handFan = handFanGeometry(layout.hand, { maxTiltDegrees: 0, arcRadius: 0 });
-    this.handReadoutText = this.createHandReadoutText();
 
     this.refreshAll();
   }
@@ -997,75 +949,21 @@ export class TheRisingRenderer {
 
   private createRow(
     band: TheRisingLayout['hand'],
-    fan: HandFanGeometry,
     renderCard: (card: Card) => Phaser.GameObjects.Container,
   ): HandView {
-    // The tightly packed fan: the overlapping step configured from the resolved
-    // hand band (never hard-coded screen positions) and pinned to the fixed
-    // capacity template, so a card's resting slot is stable as cards arrive or
-    // leave (RISE-0MVTTFYF900241LO AC1). The per-card tilt (when opted in)
-    // comes from the same geometry and is applied by the renderer
-    // (`applyHandCardPresentation`): the core HandView only rotates its default
-    // image sprites, and every Rising face is a custom-rendered container.
     return new HandView(this.scene, {
       baseX: band.center.x,
       baseY: band.center.y,
-      centerX: fan.centreX,
-      spacing: fan.step,
+      centerX: band.center.x,
+      spacing: RISING_CARD_W + RISING_CARD_GAP,
       cardWidth: RISING_CARD_W,
       cardHeight: RISING_CARD_H,
       maxWidth: band.maxWidth,
-      maxSlots: fan.capacity,
-      arcRadius: fan.arcRadius,
       showLabels: false,
       clickEnabled: false,
       selectionEnabled: false,
       renderCard,
     });
-  }
-
-  /**
-   * The player hand's fan geometry (capacity template, step and edges).
-   *
-   * Exposed for the presentation tests, which pin the rendered fan against the
-   * same pure geometry the renderer lays the row out with.
-   */
-  getHandFanGeometry(): HandFanGeometry {
-    return this.handFan;
-  }
-
-  /**
-   * Build the hand read-out above the fan (AC3).
-   *
-   * Anchored to the fan the geometry resolved — right-aligned against the
-   * leftmost card's edge, one line above the row's top edge — so the read-out
-   * follows a re-sized or re-themed band instead of a hard-coded position, and
-   * it never runs into the draw-deck/discard column or the centred
-   * `N selected` read-out.
-   */
-  private createHandReadoutText(): Phaser.GameObjects.Text {
-    const x = this.handFan.leftEdgeX - RISING_HAND_READOUT_GAP_X;
-    const y = this.handFan.baseY - RISING_CARD_H / 2 - RISING_HAND_READOUT_GAP_Y;
-    return this.scene.add
-      .text(x, y, '', {
-        fontSize: RISING_HAND_READOUT_FONT_SIZE,
-        fontStyle: 'bold',
-        color: RISING_HAND_READOUT_FONT_COLOUR,
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(1, 0.5)
-      .setName('rising-hand-readout');
-  }
-
-  /**
-   * Repaint the hand read-out from the live hand (count + summed strength).
-   *
-   * Called from {@link refreshAll}, so a draw, play or discard updates the
-   * read-out in the same repaint the row itself settles in (AC3).
-   */
-  refreshHandReadout(): void {
-    const readout = handReadout(this.resolveSpirits(this.state.hand));
-    this.handReadoutText.setText(readout.label);
   }
 
   /**
@@ -1638,13 +1536,6 @@ export class TheRisingRenderer {
     );
     this.rebuildBoard();
     this.refreshHud();
-    this.refreshHandReadout();
-    // A repaint recreates every hand sprite, so the hover raise is reset with
-    // them (the pointer is re-evaluated on its next move), and the fan tilt (if
-    // any) is re-applied to the fresh sprites (the core `HandView` custom-render
-    // path positions a card face without rotating it).
-    this.hoveredHandIndex = null;
-    this.applyHandCardPresentation();
   }
 
   /**
@@ -1896,16 +1787,10 @@ export class TheRisingRenderer {
    * (RISE-0MVSRUFHX004YPO6, parent AC5).
    *
    * One source of truth for the selection presentation: every selected card is
-   * raised out of the hand row by `lift` **along its fan tilt** and pushed above
-   * its neighbours, gets a gold outline and a soft wash **behind** its face, and
-   * — once two or more cards are selected — a `N selected` read-out appears above
-   * the row. Passing an empty list clears the group and returns every card to
-   * its resting row position.
-   *
-   * Raising the card above its neighbours is what keeps a packed-fan card's
-   * whole face — name, dates and the top-right strength badge — readable when
-   * the card to its right covers that corner at rest
-   * (RISE-0MVTTFYF900241LO AC2).
+   * raised out of the hand row by `lift`, gets a gold outline and a soft wash
+   * **behind** its face, and — once two or more cards are selected — a
+   * `N selected` read-out appears above the row. Passing an empty list clears
+   * the group and returns every card to its resting row position.
    *
    * Presentation only: the selection itself (and its legality) lives in the
    * turn controller, so the highlight can never disagree with the play the
@@ -1925,23 +1810,25 @@ export class TheRisingRenderer {
       (index) => index >= 0 && index < sprites.length,
     );
 
-    this.handSelection = selected;
-    this.handSelectionLift = lift;
-    // Return every card to its resting row position (and re-apply the hover
-    // raise for whichever card the pointer is still over), so deselecting a
-    // card or clearing the group always drops it back down.
-    this.applyHandCardPresentation();
+    // Return every card to its resting row position first, so deselecting a
+    // card (or clearing the group) always drops it back down.
+    sprites.forEach((sprite, index) => {
+      const base = this.handView.getBasePosition(index);
+      if (base) {
+        sprite.x = base.x;
+        sprite.y = base.y;
+      }
+    });
     if (selected.length === 0) return;
 
     for (const index of selected) {
       const sprite = sprites[index];
       const base = this.handView.getBasePosition(index);
       if (!sprite || !base) continue;
-      const raise = this.handRaiseOffset(index, lift);
 
       const highlight = this.scene.add.rectangle(
-        base.x + raise.x,
-        base.y + raise.y,
+        base.x,
+        base.y - lift,
         RISING_CARD_W + 8,
         RISING_CARD_H + 8,
         RISING_HAND_SELECTION_COLOUR,
@@ -1954,8 +1841,9 @@ export class TheRisingRenderer {
       }
       highlight.setName(`hand-selection-highlight-${sprite.name}`);
       highlight.setDepth(sprite.depth - 0.4);
-      highlight.setRotation((sprite as unknown as { rotation?: number }).rotation ?? 0);
       this.handSelectionHighlights.push(highlight);
+
+      sprite.y = base.y - lift;
     }
 
     if (selected.length > 1) {
@@ -1973,108 +1861,6 @@ export class TheRisingRenderer {
     }
   }
 
-  /**
-   * Raise the hovered hand card above its neighbours, or clear the raise.
-   *
-   * Purely presentational hover feedback for the packed fan: the hovered card is
-   * painted above every resting card, which reveals the whole face — name,
-   * dates and the top-right strength badge that the next card covers at rest
-   * (AC2). It deliberately does **not** move the card: the pointer must stay
-   * over the face it raised (a lift would slide the card out from under a
-   * pointer near its lower edge and flicker), and the resting row geometry
-   * never changes, so the fan cannot drift or re-centre. A selected card is
-   * additionally lifted clear, along its tilt, by `setHandSelection`.
-   *
-   * @param handIndex The hovered hand position, or `null` to clear the raise.
-   */
-  setHandHover(handIndex: number | null): void {
-    if (this.hoveredHandIndex === handIndex) return;
-    this.hoveredHandIndex = handIndex;
-    this.applyHandCardPresentation();
-  }
-
-  /**
-   * Clear the hover raise only when `handIndex` is still the hovered card.
-   *
-   * Phaser delivers `pointerout` for the card being left *and* `pointerover`
-   * for the card being entered around the same pointer move, and the two can
-   * arrive in either order; keying the clear on the index keeps the newly
-   * entered card raised.
-   */
-  clearHandHover(handIndex: number): void {
-    if (this.hoveredHandIndex === handIndex) this.setHandHover(null);
-  }
-
-  /** The hand position currently raised by hover, or `null`. */
-  get hoveredHandCardIndex(): number | null {
-    return this.hoveredHandIndex;
-  }
-
-  /**
-   * The raise offset of a hand card, perpendicular to its tilted face.
-   *
-   * Mirrors the core `HandView` selection-raise maths (`dx = d·sin θ`,
-   * `dy = −d·cos θ`), so a selected card lifts along its own tilt rather than
-   * straight up — with the flat fan this is a plain upward lift, and a themed
-   * tilted fan still raises cleanly.
-   */
-  private handRaiseOffset(index: number, distance: number): { x: number; y: number } {
-    if (distance <= 0) return { x: 0, y: 0 };
-    const sprite = this.handView.getSpriteAt(index) as
-      | (Phaser.GameObjects.GameObject & { rotation?: number })
-      | undefined;
-    const rotation = sprite?.rotation ?? 0;
-    return { x: distance * Math.sin(rotation), y: -distance * Math.cos(rotation) };
-  }
-
-  /**
-   * (Re)apply every hand card's resting position, raise and depth.
-   *
-   * The single place that decides where a hand card sits: the `HandView` base
-   * position plus the selection raise (when selected) — and, for a raised card,
-   * a depth above every resting card so its whole face reads over its
-   * neighbours (AC2). Cards are left on the template slots the core `HandView`
-   * resolved; nothing here re-centres the fan.
-   *
-   * The per-card **tilt** (when the fan opts into one) comes from the same
-   * pinned geometry the row is laid out with. The core `HandView` applies
-   * `maxRotationDegrees` on its default image path only — a custom-rendered
-   * card (which is how every Rising face is drawn) is positioned but never
-   * rotated, so the game owns the tilt and keeps it identical to the geometry
-   * the tests pin.
-   */
-  private applyHandCardPresentation(): void {
-    const sprites = this.handView.getSprites() as Array<
-      Phaser.GameObjects.GameObject &
-        Phaser.GameObjects.Components.Transform &
-        Phaser.GameObjects.Components.Depth
-    >;
-    const raisedDepth = sprites.length + RISING_HAND_RAISED_DEPTH_OFFSET;
-    sprites.forEach((sprite, index) => {
-      const base = this.handView.getBasePosition(index);
-      if (!base) return;
-      const tilt = this.handFan.slots[index]?.rotationDegrees ?? 0;
-      const rotation = (tilt * Math.PI) / 180;
-      (sprite as unknown as { rotation: number }).rotation = rotation;
-      const selected = this.handSelection.includes(index);
-      const hovered = this.hoveredHandIndex === index;
-      // Hover is a **depth** raise, not a lift: the card is painted above the
-      // neighbour that covers it, which reveals its whole face without moving
-      // the geometry the pointer is hovering (a lifted card would slide out
-      // from under a pointer near its lower edge and flicker). A selected card
-      // is lifted clear as well.
-      const distance = selected ? this.handSelectionLift : 0;
-      // Perpendicular to the card's own tilted face, so a selected card clears
-      // its neighbours evenly instead of sliding sideways into the next card.
-      const raiseX = distance * Math.sin(rotation);
-      const raiseY = -distance * Math.cos(rotation);
-      sprite.x = base.x + raiseX;
-      sprite.y = base.y + raiseY;
-      const depth = selected || hovered ? raisedDepth + index : index;
-      if (typeof sprite.setDepth === 'function') sprite.setDepth(depth);
-    });
-  }
-
   /** Clear the grouped hand selection and its count read-out. */
   clearHandSelection(): void {
     for (const highlight of this.handSelectionHighlights) {
@@ -2083,9 +1869,6 @@ export class TheRisingRenderer {
     this.handSelectionHighlights = [];
     this.handSelectionCountText?.destroy();
     this.handSelectionCountText = null;
-    this.handSelection = [];
-    this.handSelectionLift = 0;
-    this.applyHandCardPresentation();
   }
 
   /** The grouped hand-selection highlights, in selection order. */
@@ -2577,7 +2360,6 @@ export class TheRisingRenderer {
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();
     this.adversaryVpText.destroy();
-    this.handReadoutText.destroy();
   }
 }
 
