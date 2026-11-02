@@ -126,7 +126,7 @@ export function isProgressionMechanic(
  * @param value The mechanic (or any raw value, mirroring
  *   {@link isProgressionMechanic}).
  * @returns `true` for `progressiveFaceOff` and `instantFaceOff`, `false` for
- *   everything else (including the retired `latestDeath` clock mechanic).
+ *   everything else (including any retired clock-based mechanic).
  */
 export function isImmediateFaceOffMechanic(value: unknown): boolean {
   return value === 'progressiveFaceOff' || value === 'instantFaceOff';

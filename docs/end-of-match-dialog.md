@@ -19,7 +19,7 @@ ends when the shared end condition holds: one side occupies the last
 (rightmost) slot and the opponent can neither draw nor play (the "the
 adversary could neither draw nor play" dead end). The retired death-date
 clock (whose end of the match was "The Rising reaches <year>") was removed
-with the `latestDeath` mechanic (RISE-0MVRZKAKN002SFWM), so no mechanic words
+with the retired clock mechanic (RISE-0MVRZKAKN002SFWM), so no mechanic words
 that clock end anymore.
 
 Replay mode shows the same centred dialog when a saved match ends. Replay never
