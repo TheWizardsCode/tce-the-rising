@@ -45,13 +45,13 @@ import {
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
 
-/** Anna Parnell (1852–1911, adult window 1870–1911). */
+/** Anna Parnell (1852–1911, adult window 1872–1911). */
 const ANNA = 'anna-parnell';
-/** Edward Carson (1854–1916, adult window 1872–1916). */
+/** Edward Carson (1854–1916, adult window 1874–1916). */
 const CARSON = 'edward-carson';
 /** Michael Davitt (1846–1906, adult window 1864–1906). */
 const DAVITT = 'michael-davitt';
-/** George Wyndham (1863–1913, adult window 1881–1913) — the mirrored contest. */
+/** George Wyndham (1863–1913, adult window 1883–1913) — the mirrored contest. */
 const WYNDHAM = 'george-wyndham';
 
 function spirit(id: string) {
@@ -280,8 +280,8 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
   });
 
   it('agrees with the player gate when a play card cannot join the target stack', () => {
-    // Slot 0 holds Anna Parnell (window 1870–1911); Thomas Francis Meagher
-    // (window 1841–1867) can never have been her contemporary, so the whole
+    // Slot 0 holds Anna Parnell (window 1872–1911); Thomas Francis Meagher
+    // (window 1843–1867) can never have been her contemporary, so the whole
     // play is refused and the copy names Meagher and Anna.
     const state = boardState({
       cards: { 0: { player: ANNA } },
@@ -311,13 +311,13 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
    * with the placing side's existing stack members only. An **uncontested**
    * slot keeps the play-internal rule unchanged.
    *
-   * Thomas Francis Meagher (1823–1867, adult window 1841–1867) and Anna
-   * Parnell (1852–1911, window 1870–1911) share no adult year, so they cannot
+   * Thomas Francis Meagher (1823–1867, adult window 1843–1867) and Anna
+   * Parnell (1852–1911, window 1872–1911) share no adult year, so they cannot
    * form an uncontested stack; both overlap the two adversary windows below,
    * so each could contest them alone.
    */
   const MEAGHER = 'thomas-francis-meagher';
-  const contestedOccupants = ['earl-clarendon-4th', 'william-monsell-emly'] as const;
+  const contestedOccupants = ['william-monsell-emly', 'sir-george-grey'] as const;
 
   for (const occupantId of contestedOccupants) {
     it(`lays Meagher + Anna together into a slot held by ${occupantId} (AC1)`, () => {

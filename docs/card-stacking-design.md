@@ -19,8 +19,9 @@ stays one action per card.
 the adult lifetime of **every** card already in that stack and — in an
 **uncontested** slot — every other card in the same play (a contested slot
 relaxes that play-internal pair: see the contested-slot exception below). The
-window is the one the contemporary contest rule already uses: `birth + 18` to
-`min(birth + 70, death)`, with boundary years counting as an overlap
+window is the one the contemporary contest rule already uses: `birth + 20` to
+`death` — the year the figure turns twenty until its death year, with no upper
+age cap (RISE-0MVXW2HRT000GO5E) — with boundary years counting as an overlap
 (`adultWindowsOverlap` in `src/TheRisingContent.ts`). Because the windows are
 contiguous intervals, pairwise overlap is the same as "one year in which every
 member was an adult" — an **uncontested** stack reads as figures who could all
@@ -34,10 +35,10 @@ stack mixes no sides by construction.
 must still share an adult year with the **opposing figure** and with **every
 existing member of the placing side's own stack** in that slot, but the play's
 cards **need not share an adult year with each other**. That is what lets two
-spirits whose own lifetimes never meet — Thomas Meagher (adult 1841–1867) and
-Anna Parnell (adult 1870–1911) — be laid together into a slot held by Villiers
-or Monsell: each of them can meet the occupant on its own, so combining force
-there is one decisive action rather than two refused ones.
+spirits whose own lifetimes never meet — Thomas Meagher (adult 1843–1867) and
+Anna Parnell (adult 1872–1911) — be laid together into a slot held by William
+Monsell (adult 1832–1894): each of them can meet the occupant on its own, so
+combining force there is one decisive action rather than two refused ones.
 
 **Why this exception exists.** The every-pair rule is there so a same-side
 stack reads as figures who could all have been alive at the same time. A

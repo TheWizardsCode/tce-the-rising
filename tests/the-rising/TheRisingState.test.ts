@@ -1879,8 +1879,8 @@ describe('TheRisingState — contested-vs-empty adversary placement (RISE-0MVPAA
   }
 
   it('accepts a coexisting contest left of a later-dying neighbour (Test AC1 symmetry)', () => {
-    // George Wyndham (1863–1913, adult window 1881–1913) may contest Davitt's
-    // slot 2 (window 1864–1906): the pair overlaps 1881–1906. Carson (d. 1916)
+    // George Wyndham (1863–1913, adult window 1883–1913) may contest Davitt's
+    // slot 2 (window 1866–1906): the pair overlaps 1883–1906. Carson (d. 1916)
     // sits left of slot 2, so the combined timeline would read 1916 → 1913 —
     // the accepted non-monotonic contest (parent AC1/AC3).
     const state = mirrorSplitBoard(['george-wyndham']);
@@ -2333,11 +2333,11 @@ describe('TheRisingState — v6 schema: placementBonus dropped, v5 payloads migr
 const DAVITT_CARD = 'michael-davitt';
 /** Maud Gonne (1866–1953, adult window 1884–1923). */
 const MAUD_CARD = 'maud-gonne';
-/** Anna Parnell (1852–1911, adult window 1870–1911). */
+/** Anna Parnell (1852–1911, adult window 1872–1911). */
 const ANNA_CARD = 'anna-parnell';
 /** Constance Markievicz (1868–1927, adult window 1886–1927). */
 const MARKIEVICZ_CARD = 'constance-markievicz';
-/** Thomas Francis Meagher (1823–1867, adult window 1841–1867). */
+/** Thomas Francis Meagher (1823–1867, adult window 1843–1867). */
 const MEAGHER_CARD = 'thomas-francis-meagher';
 
 /** A committed placement for a shipped spirit, with its real era and year. */
@@ -2687,7 +2687,7 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
   });
 
   it('refuses the whole play when one card cannot join, leaving board and hand untouched', () => {
-    // Meagher (window 1841–1867) and Markievicz (window 1886–1927) share no
+    // Meagher (window 1843–1867) and Markievicz (window 1888–1927) share no
     // adult year, so they are not one stack. Each alone is a legal opening
     // play, which attributes the refusal to the offending card.
     const state = createInitialState({ startingHand: [MARKIEVICZ_CARD, MEAGHER_CARD] });
@@ -2717,13 +2717,14 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
     // Deliberate rule change (RISE-0MVXY2465002GQP8; parent producer decision
     // "Option A"): in a contested slot the play's cards need only coexist with
     // the opposing figure and the player's own stack members. Meagher
-    // (1841–1867) and Anna (1870–1911) share no adult year, yet both overlap
-    // Clarendon (1818–1870), so the two are one decisive action.
+    // (window 1843–1867) and Anna (window 1872–1911) share no adult year, yet
+    // both overlap Monsell (window 1832–1894), so the two are one decisive
+    // action.
     const base = createInitialState({
       startingHand: [MEAGHER_CARD, ANNA_CARD],
       drawDeck: [],
     });
-    const state = adversaryAt(base, 'earl-clarendon-4th', 2);
+    const state = adversaryAt(base, 'william-monsell-emly', 2);
     const played = transition(state, {
       type: 'place-spirit',
       placements: [at(2, MEAGHER_CARD), at(2, ANNA_CARD)],
@@ -2739,14 +2740,15 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
   });
 
   it('mirrors the contested-stack exception on the adversary side (RISE-0MVXY2465002GQP8)', () => {
-    // Clarendon (1818–1870) and Wyndham (1881–1913) share no adult year, but
-    // both overlap Anna (1870–1911), so the same face-off rule lets the
-    // adversary lay both into the player-held slot as one action.
+    // Clarendon (window 1820–1870) and Wyndham (window 1901–1913) share no
+    // adult year, but both overlap Davitt (window 1866–1906), so the same
+    // face-off rule lets the adversary lay both into the player-held slot as
+    // one action.
     const base = createInitialState({
       adversaryHand: ['earl-clarendon-4th', 'george-wyndham'],
       drawDeck: [],
     });
-    const state = playerAt(base, ANNA_CARD, 1);
+    const state = playerAt(base, DAVITT_CARD, 1);
     const played = transition(state, {
       type: 'adversary-play',
       placements: [
@@ -2763,11 +2765,11 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
 
   it('scopes the contested-stack exception to contested slots (RISE-0MVXY24AU000C2IT)', () => {
     // Parent AC4 (RISE-0MVWXDQ16003427T): the relaxed rule is symmetric and
-    // **scoped** to a face-off. Clarendon (1818–1870) and Wyndham
-    // (1881–1913) share no adult year, so they are one play only when they
-    // face a player-held card (the leg asserted by the mirrored test above).
-    // Into an empty slot, or a slot holding only the adversary's own stack,
-    // the unchanged play-internal rule still parts them.
+    // **scoped** to a face-off. Clarendon (window 1820–1870) and Wyndham
+    // (window 1901–1913) share no adult year, so they are one play only when
+    // they face a player-held card (the leg asserted by the mirrored test
+    // above). Into an empty slot, or a slot holding only the adversary's own
+    // stack, the unchanged play-internal rule still parts them.
     const pair = ['earl-clarendon-4th', 'george-wyndham'] as const;
     const play = pair.map((adversaryId) => ({
       slotIndex: 3,
@@ -2777,7 +2779,7 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
     // 1. Player-held slot: the contested exception makes the pair one action.
     const contested = playerAt(
       createInitialState({ adversaryHand: [...pair], drawDeck: [] }),
-      ANNA_CARD,
+      DAVITT_CARD,
       3,
     );
     const contestedPlay = transition(contested, {
@@ -2802,11 +2804,11 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
     expect(emptyPlay.state).toBe(empty);
 
     // 3. Only the adversary's own stack: still uncontested for the rule's
-    //    purposes. Trevelyan (1825–1886) coexists with each card alone, so the
-    //    refusal can only come from the play-internal pair rule.
+    //    purposes. Salisbury (window 1850–1903) coexists with each card alone,
+    //    so the refusal can only come from the play-internal pair rule.
     const ownStack = adversaryAt(
       createInitialState({ adversaryHand: [...pair], drawDeck: [] }),
-      'charles-trevelyan',
+      'lord-salisbury',
       3,
     );
     const ownStackPlay = transition(ownStack, { type: 'adversary-play', placements: play });
@@ -3031,7 +3033,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
   }
 
   it('agrees on a non-coexisting face-off in both directions', () => {
-    // Wyndham (adult 1881–1913) and Asenath Nicholson (adult 1810–1855) could
+    // Wyndham (adult 1883–1913) and Asenath Nicholson (adult 1812–1855) could
     // never have been alive together. The pair is the same in both shapes; only
     // the side holding the slot changes.
     const playerState = adversaryAt(
@@ -3679,5 +3681,60 @@ describe('TheRisingState — damaged board save/load (RISE-0MVXY8I670004VOV)', (
     });
     expect(preserved.board[2]!.player[0]!.strengthReduction).toBe(2);
     expect(stackStrength(preserved.board, 2, 'player')).toBe(1);
+  });
+});
+
+// ── The widened adult window on both sides of the transition ──
+//
+// The coexistence window is `[birth + 20, death]` (RISE-0MVXW2HRT000GO5E), so a
+// figure stays contestable until it dies. The player gate and the adversary
+// `adversary-play` transition share the one gate, so the mirror-image play must
+// be accepted on both sides.
+describe('TheRisingState — the widened adult window (RISE-0MVXW2HRT000GO5E)', () => {
+  const YEATS = 'wb-yeats';
+  const MONSELL = 'william-monsell-emly';
+
+  it('AC1: accepts Yeats onto a Monsell-held slot and the adversary mirror onto a Yeats-held slot', () => {
+    // Player → adversary slot: Yeats (window 1885–1939) meets Monsell
+    // (window 1832–1894) in 1885–1894.
+    const playerPlay = transition(
+      adversaryAt(createInitialState({ startingHand: [YEATS], drawDeck: [] }), MONSELL, 2),
+      { type: 'place-spirit', placements: [at(2, YEATS)] },
+    );
+    expect(playerPlay.result.legal).toBe(true);
+    expect(
+      stackMembers(playerPlay.state.board, 2, 'player').map((member) => member.spiritId),
+    ).toEqual([YEATS]);
+
+    // The mirror image: Monsell into a slot the player's Yeats holds. The
+    // transition accepts it even though Monsell would lose the face-off — the
+    // gate decides coexistence only, and the AI's win-first rule is a policy
+    // concern, not a legality one.
+    const adversaryPlay = transition(
+      playerAt(createInitialState({ adversaryHand: [MONSELL], drawDeck: [] }), YEATS, 1),
+      {
+        type: 'adversary-play',
+        placements: [{ slotIndex: 1, placement: adversaryCard(MONSELL) }],
+      },
+    );
+    expect(adversaryPlay.result.legal).toBe(true);
+  });
+
+  it('still refuses a non-contemporary contest on both sides', () => {
+    // Cromwell (window 1505–1540) never met Yeats (window 1885–1939).
+    const playerPlay = transition(
+      adversaryAt(createInitialState({ startingHand: [YEATS], drawDeck: [] }), 'thomas-cromwell', 2),
+      { type: 'place-spirit', placements: [at(2, YEATS)] },
+    );
+    expect(playerPlay.result.legal).toBe(false);
+
+    const adversaryPlay = transition(
+      playerAt(createInitialState({ adversaryHand: ['thomas-cromwell'], drawDeck: [] }), YEATS, 1),
+      {
+        type: 'adversary-play',
+        placements: [{ slotIndex: 1, placement: adversaryCard('thomas-cromwell') }],
+      },
+    );
+    expect(adversaryPlay.result.legal).toBe(false);
   });
 });

@@ -48,7 +48,7 @@ import {
 // ── Fixture boards ──────────────────────────────────────────
 //
 // Every member states its own strength, birth year and death year. Adult
-// windows are `[birth + 18, min(birth + 70, death)]`: the rival stacks of a
+// windows are `[birth + 20, death]`: the rival stacks of a
 // board are declared with **overlapping** windows, so a slot resolves rather
 // than voiding, and the two stacks of the void case are declared with windows
 // that cannot meet. No two same-side stacks are adjacent unless a case
@@ -125,7 +125,7 @@ const TIE_STACKS: readonly AttritionStack[] = [
 
 /**
  * The void slot: a 15th-century figure against a 16th-century one, so their
- * adult windows (`[1418, 1450]` and `[1518, 1550]`) never intersect.
+ * adult windows (`[1420, 1450]` and `[1520, 1550]`) never intersect.
  */
 const VOID_STACKS: readonly AttritionStack[] = [
   {

@@ -35,7 +35,7 @@ import {
   type BoardCard,
   type LoopBoard,
 } from '../../src/TheRisingRules';
-import { ADULT_AGE_MAX, ADULT_AGE_MIN } from '../../src/TheRisingContent';
+import { ADULT_AGE_MIN } from '../../src/TheRisingContent';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -271,14 +271,18 @@ describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
     expect(text).toMatch(/applies to the adversary/);
   });
 
-  it('interpolates the live eligibility ages and leaves no unknown placeholder', () => {
+  it('interpolates the live eligibility age and leaves no unknown placeholder', () => {
     const text = allHelpText();
     expect(text).toContain(`birth + ${ADULT_AGE_MIN}`);
-    expect(text).toContain(`min(birth + ${ADULT_AGE_MAX}, death)`);
+    // The window now runs until death: no upper age cap in the copy.
+    expect(text).toContain('to death');
+    expect(text).not.toMatch(/min\(birth \+ \d+, death\)/);
     expect(text).not.toMatch(/\{\{\w+\}\}/);
-    // The raw copy stays placeholder-driven, never a hard-coded age.
-    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMin}}');
-    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMax}}');
+    // The raw copy stays placeholder-driven, never a hard-coded age, and the
+    // retired upper-bound placeholder is gone (RISE-0MVXW2HRT000GO5E).
+    const rawCopy = JSON.stringify(helpContentJson);
+    expect(rawCopy).toContain('{{adultAgeMin}}');
+    expect(rawCopy).not.toContain('{{adultAgeMax}}');
   });
 });
 

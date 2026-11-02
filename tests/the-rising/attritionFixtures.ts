@@ -60,14 +60,14 @@ import {
  * `strength` is the member's **base** strength at a face-off, which need not
  * (and for the attrition arithmetic often must not) equal the shipped figure's
  * authored strength. `birthYear` and `deathYear` bound the adult window the
- * coexistence and void guards read (`[birth + 18, min(birth + 70, death)]`).
+ * coexistence and void guards read (`[birth + 20, death]`).
  */
 export interface AttritionMember {
   /** Stable card id (synthetic, or a shipped roster id). */
   readonly cardId: string;
   /** Base strength in a face-off (arbitrary; the fixture's own declaration). */
   readonly strength: number;
-  /** Birth year — the lower bound of the adult window (`birth + 18`). */
+  /** Birth year — the lower bound of the adult window (`birth + 20`). */
   readonly birthYear: number;
   /** Death year — the upper bound of the adult window and the stack's timeline year. */
   readonly deathYear: number;

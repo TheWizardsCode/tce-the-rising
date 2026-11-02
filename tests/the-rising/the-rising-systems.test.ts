@@ -24,7 +24,7 @@ import {
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER, ADVERSARIES, ADULT_AGE_MIN, ADULT_AGE_MAX, type Adversary } from '../../src/TheRisingContent';
+import { ROSTER, ADVERSARIES, ADULT_AGE_MIN, type Adversary } from '../../src/TheRisingContent';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { FACE_OFF_VP_PER_STRENGTH, applyPlay } from '../../src/TheRisingRules';
 import {
@@ -592,10 +592,9 @@ describe('The Rising — help content (AC6)', () => {
       // Every rules section states the contemporary-only rule...
       expect(lower, `${heading} must state contemporaries`).toMatch(/contemporar/);
       // ...with the live adult-window bounds (interpolated, never hard-coded)...
-      expect(lower, `${heading} adult-window lower bound`).toMatch(/birth \+ 18/);
-      expect(lower, `${heading} adult-window upper bound`).toMatch(
-        /min\(birth \+ 70, death\)|birth year plus 70/,
-      );
+      expect(lower, `${heading} adult-window lower bound`).toMatch(/birth \+ 20/);
+      expect(lower, `${heading} adult-window upper bound`).toMatch(/to death/);
+      expect(lower, `${heading} no upper age cap`).not.toMatch(/seventy|birth year plus 70/);
       // ...and that a shared boundary year counts as an overlap.
       expect(lower, `${heading} boundary years`).toMatch(/boundary year/);
       // ...and that the adversary only contests a winnable contemporary slot.
@@ -605,17 +604,20 @@ describe('The Rising — help content (AC6)', () => {
     }
   });
 
-  it('interpolates the adult-age bounds from the live content constants', () => {
+  it('interpolates the adult age from the live content constant and claims no upper cap', () => {
     const values = defaultRisingHelpValues();
     expect(values.adultAgeMin).toBe(ADULT_AGE_MIN);
-    expect(values.adultAgeMax).toBe(ADULT_AGE_MAX);
-    expect({ min: ADULT_AGE_MIN, max: ADULT_AGE_MAX }).toEqual({ min: 18, max: 70 });
+    expect(ADULT_AGE_MIN).toBe(20);
+    // The retired upper bound is gone from the template values entirely
+    // (RISE-0MVXW2HRT000GO5E).
+    expect(values).not.toHaveProperty('adultAgeMax');
 
     const allText = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n');
-    expect(allText).toContain('birth + 18');
-    expect(allText).toContain('min(birth + 70, death)');
+    expect(allText).toContain('birth + 20');
+    expect(allText).toContain('to death');
+    expect(allText).not.toMatch(/min\(birth \+ 70, death\)/);
     expect(allText).not.toMatch(/\{\{adultAge\w+\}\}/);
   });
 

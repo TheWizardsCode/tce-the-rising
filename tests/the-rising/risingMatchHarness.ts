@@ -187,7 +187,9 @@ interface TieBoardLayout {
  *
  * Both share slots 2–4 (a player-favoured contest apiece) and differ only in
  * the tied slot 0 and its neighbour slot 1, so a test can compare the two tie
- * directions without also changing the rest of the board.
+ * directions without also changing the rest of the board. Slot 3 pairs
+ * Meagher (window 1843–1867) with Carlisle (window 1822–1864), whose windows
+ * overlap, so no slot is void.
  *
  * Slot 0 is a genuine tie in both boards; **no other slot** ties, so a test
  * that resolves the board sees exactly one tied slot and can attribute every
@@ -211,7 +213,7 @@ const TIED_SLOT_LAYOUTS: Readonly<Record<TieDirection, TieBoardLayout>> = {
       'diarmait-mac-murchada',
       'richard-de-clare-strongbow',
       'grace-omalley',
-      'charles-stewart-parnell',
+      'thomas-francis-meagher',
       'sorley-boy-macdonnell',
     ],
     adversary: [
@@ -231,7 +233,7 @@ const TIED_SLOT_LAYOUTS: Readonly<Record<TieDirection, TieBoardLayout>> = {
       'richard-de-clare-strongbow',
       'hugh-de-lacy',
       'grace-omalley',
-      'charles-stewart-parnell',
+      'thomas-francis-meagher',
       'sorley-boy-macdonnell',
     ],
     adversary: [

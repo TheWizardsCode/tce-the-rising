@@ -335,7 +335,8 @@ describe('README card-animations copy for contested placements (RISE-0MVXBSRT700
  * The README is the maintained rules reference outside the game, so it must
  * state the rule the code enforces: birth-year semantics (the `dateRange.from`
  * birth year, circa-marked when estimated), the **symmetric** coexistence gate
- * with the inclusive `birth + 18` → `min(birth + 70, death)` adult windows, and
+ * with the inclusive `birth + 20` → `death` adult windows (no upper age cap,
+ * RISE-0MVXW2HRT000GO5E), and
  * the **void-slot legacy guard** that resolves an impossible pair without a
  * battle, VP or removal.
  */
@@ -344,11 +345,14 @@ describe('README contemporary-contest copy (RISE-0MVLKANYR001KJF8)', () => {
     const contest = section('Who may contest a slot');
 
     expect(contest).toMatch(/adult lifetime/);
-    expect(contest).toMatch(/birth \+ 18/);
-    expect(contest).toMatch(/min\(birth \+ 70, death\)/);
+    expect(contest).toMatch(/birth \+ 20/);
+    expect(contest).toMatch(/to `death`/);
+    // No upper age cap: the retired 70-year clamp must not reappear.
+    expect(contest).not.toMatch(/min\(birth \+ 70, death\)/);
+    expect(contest).not.toMatch(/eighteen|seventy/);
     expect(contest).toMatch(/inclusive/);
     expect(contest).toMatch(/boundary year/);
-    expect(contest).toMatch(/died before turning eighteen/);
+    expect(contest).toMatch(/died before turning twenty/);
   });
 
   it('states the symmetric legality gate for both sides', () => {
@@ -984,8 +988,8 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
 
   it('records the rule, eligibility, one-action play and member ordering', () => {
     expect(doc).toMatch(/adult lifetime/);
-    expect(doc).toMatch(/birth \+ 18/);
-    expect(doc).toMatch(/min\(birth \+ 70, death\)/);
+    expect(doc).toMatch(/birth \+ 20/);
+    expect(doc).toMatch(/death year, with no upper\s+age cap/);
     expect(doc).toMatch(/single action/);
     expect(doc).toMatch(/atomic/);
     expect(doc).toMatch(/strength descending/);
@@ -1049,11 +1053,11 @@ describe('the contested-stack exception is documented (RISE-0MVXY28NQ007JTYV)', 
     // The uncontested invariant survives and the rule is symmetric.
     expect(stacking).toMatch(/could all have been alive at the same time/);
     expect(stacking).toMatch(/applies to the adversary/);
-    // Only the two eligible-age placeholders remain for the renderer.
+    // Only the one eligible-age placeholder remains for the renderer.
     const placeholders = [
       ...renderedHelpSection('Stacking').matchAll(/\{\{(\w+)\}\}/g),
     ].map((match) => match[1]);
-    expect(new Set(placeholders)).toEqual(new Set(['adultAgeMin', 'adultAgeMax']));
+    expect(new Set(placeholders)).toEqual(new Set(['adultAgeMin']));
   });
 
   it('states the exception in the README core-loop stacking bullet', () => {

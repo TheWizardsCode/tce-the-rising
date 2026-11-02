@@ -3857,14 +3857,14 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
   }
 
   // Contested multi-card play fixtures (RISE-0MVXY28I9002BGAR). Meagher (adult
-  // window 1841–1867) and Anna Parnell (1870–1911) share no adult year, so an
-  // uncontested stack refuses the pair; both overlap Clarendon (1818–1870) and
-  // Monsell (1830–1882), so each can face off in those slots. Carson
-  // (1872–1916) overlaps Anna alone, which pins the contest-copy case.
+  // window 1843–1867) and Anna Parnell (1872–1911) share no adult year, so an
+  // uncontested stack refuses the pair; both overlap Monsell (1832–1894) and
+  // Sir George Grey (1819–1882), so each can face off in those slots. Carson
+  // (1874–1916) overlaps Anna alone, which pins the contest-copy case.
   const CONTESTED_SLOT = 3;
   const MEAGHER = 'thomas-francis-meagher';
   const ANNA = 'anna-parnell';
-  const VILLIERS = 'earl-clarendon-4th';
+  const GREY = 'sir-george-grey';
   const MONSELL = 'william-monsell-emly';
   const CARSON = 'edward-carson';
   const DAVITT = 'michael-davitt';
@@ -4141,7 +4141,7 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
 
   it('lays the non-contemporary pair into the adversary-held slot with a click, and one undo restores both', async () => {
     const scene = await bootScene();
-    setState(scene, sessionWithAdversaryAt(CONTESTED_SLOT, VILLIERS, UNION_ERA, {
+    setState(scene, sessionWithAdversaryAt(CONTESTED_SLOT, GREY, UNION_ERA, {
       hand: [MEAGHER, ANNA],
     }));
     const renderer = scene.boardRenderer;

@@ -11,7 +11,7 @@
  *    ({@link evaluatePlacementGate}):
  *    - a slot the **other side already holds** is a **face-off**, legal only
  *      when the two figures could have been alive at the same time — their
- *      adult windows `[birth + 18, min(birth + 70, death)]` intersecting,
+ *      adult windows `[birth + 20, death]` intersecting,
  *      boundary years inclusive, via {@link mayContestFigures}
  *      (RISE-0MVLFQGU7002K8KY). A legal contest may leave the **combined**
  *      board out of date order: that non-monotonic row is an accepted
@@ -1013,7 +1013,8 @@ export interface SupportBonus {
  * strengths / 2))` — at most `+2` per side per slot.
  *
  * **Eligibility (parent AC2).** A helper is an **immediately adjacent**
- * (`slotIndex ± 1`) card on the **same side** whose 18–70 adult window overlaps
+ * (`slotIndex ± 1`) card on the **same side** whose adult window (birth + 20 →
+ * death, RISE-0MVXW2HRT000GO5E) overlaps
  * its own champion's window (assumption A1 — overlap with the opponent's
  * champion is not required). The shared window predicate {@link boardCardsCoexist}
  * is reused verbatim, so support and the coexistence rule can never drift.

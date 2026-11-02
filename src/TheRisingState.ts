@@ -35,7 +35,7 @@
  *
  * **Symmetric coexistence gate (RISE-0MVLFQGU7002K8KY).** A slot may only be
  * contested by two figures who could have been alive at the same time: their
- * adult windows `[birth + 18, min(birth + 70, death)]` must intersect, with a
+ * adult windows `[birth + 20, death]` must intersect, with a
  * shared boundary year counting as an overlap ({@link mayContestFigures}).
  * Since the split (RISE-0MVPAAGM3008OJAB) this is the **only** rule a
  * contested placement answers to — ordering binds empty slots — and the

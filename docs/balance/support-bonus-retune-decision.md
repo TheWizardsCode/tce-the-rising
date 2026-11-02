@@ -32,7 +32,8 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
   pair therefore scores `+2`, not the retired `+3`. `SupportBonus.totalStrength` stays unclamped, so
   the read-out keeps reporting the real summed strength.
 - Unchanged by this decision: helper eligibility (immediately adjacent, same side, overlapping
-  18–70 adult window), the VP basis (the
+  adult window — `birth + 18` to `min(birth + 70, death)` when this decision was taken, `birth + 20`
+  to `death` since RISE-0MVXW2HRT000GO5E), the VP basis (the
   loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule, "helpers
   are never removed" and "support never gates a placement". The rule stays symmetric: the adversary
   policy reads the same `evaluateSupportBonus` (`src/TheRisingAdversary.ts`), so no arithmetic is
@@ -51,7 +52,7 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
 | Alternative | Why it lost |
 | --- | --- |
 | **No tuning** (accept the uncapped `ceil(sum / 2)`) | Rejected at intake: the uncapped bonus reached `+3` per side per slot and rigged face-off totals; under the historical `latestDeath` mechanic the post-support sweep put the player win rate at 0.684 with a 2.01 VP spread — outside the agreed envelope before any other tuning was considered. |
-| **Narrow the eligibility window** (tighten the 18–70 overlap or require opponent adjacency) | Excluded by **Q2/A** (magnitude-only) and it changes placement pressure — the coexistence/ordered-placement gates and the dead-end-elimination conclusions are built on the current eligibility rule. |
+| **Narrow the eligibility window** (tighten the adult-lifetime overlap or require opponent adjacency) | Excluded by **Q2/A** (magnitude-only) and it changes placement pressure — the coexistence/ordered-placement gates and the dead-end-elimination conclusions are built on the current eligibility rule. |
 | **Halve the divisor** (`ceil(total / 4)` or similar) | A larger, harder-to-explain swing than the minimal `+3 → +2` ceiling change, and it changes the shape of the bonus curve (every total moves) instead of clamping only the top of it. |
 | **Cap at `+1`** | Materially weakens the mechanic (support would barely register on a 6-strength helper pair). Per this item's acceptance criteria this escalation requires **producer review** rather than a silent change, so it was not applied. |
 | **Cap 2 with `floor`** (the designated first fallback) | **Measured, not adopted** — see "Fallback ladder" below. It does not move the envelope verdict, so adopting it would weaken the mechanic for no balance gain. |

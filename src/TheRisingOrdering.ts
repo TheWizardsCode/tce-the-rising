@@ -146,9 +146,9 @@ export function figureToBoardCard(
 /**
  * Whether two board cards could have contested the same slot.
  *
- * Two figures coexist iff their **adult windows** —
- * `[birth + 18, min(birth + 70, death)]`, the shared {@link adultWindow}
- * convention — intersect, a shared boundary year counting as an overlap
+ * Two figures coexist iff their **adult windows** — `[birth + 20, death]`,
+ * the shared {@link adultWindowFromYears} convention — intersect, a shared
+ * boundary year counting as an overlap
  * (RISE-0MVLFQGU7002K8KY). The overlap itself is decided by the one shared
  * helper {@link adultWindowsOverlap} (RISE-0MVSRU9I8005A4PU), so the stacking
  * gate, this predicate and the figure-level {@link mayContestFigures} cannot
@@ -176,7 +176,7 @@ type DatedFigure = Pick<Spirit | Adversary, 'dateRange'>;
  *
  * The figure-level adapter onto the one shared overlap helper
  * ({@link adultWindowsOverlap}): it turns each figure's `dateRange` into the
- * `[birth + 18, min(birth + 70, death)]` window and asks the helper. Reached by
+ * `[birth + 20, death]` window and asks the helper. Reached by
  * both the contested-slot rule ({@link mayContestFigures}) and the stacking
  * eligibility rule ({@link findPlayCoexistenceConflict}, which asks
  * {@link mayContestFigures} per pair), so "same-side stack mates" and

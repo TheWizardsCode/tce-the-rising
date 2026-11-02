@@ -22,6 +22,7 @@ import {
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
+import { adultWindowFromYears } from '../../src/TheRisingContent';
 import {
   FACE_OFF_VP_PER_STRENGTH,
   MAX_PLAY_CANDIDATES,
@@ -30,6 +31,7 @@ import {
   applyFaceOffOutcome,
   applyPlay,
   boardCardAt,
+  boardCardsCoexist,
   canPlaceFromHand,
   canPlaceInOrder,
   enumerateHandPlays,
@@ -904,7 +906,8 @@ function bonuslessFullBoard(): LoopBoard {
 // ── AC1/AC2: support bonus arithmetic and eligibility ──────
 //
 // `evaluateSupportBonus` is the single pure source of the supporting-actors
-// arithmetic: immediate same-side neighbours whose 18–70 adult window overlaps
+// arithmetic: immediate same-side neighbours whose adult window (birth + 20 →
+// death) overlaps
 // their own champion's window contribute `ceil(sum of their base strengths / 2)`
 // (parent AC1/AC2, RISE-0MVPWOYCN002TC0M).
 
@@ -1068,7 +1071,7 @@ describe('TheRisingRules — support eligibility (AC2)', () => {
   });
 
   it('rejects a neighbour whose adult window is disjoint from its champion', () => {
-    // Champion's adult window is 1318–1340; the neighbour's is 1118–1140.
+    // Champion's adult window is 1320–1340; the neighbour's is 1120–1140.
     const state = board([
       boardCard('p1', 'player', 1, 3, 1140, 1100),
       boardCard('p2', 'player', 2, 2, 1340, 1300),
@@ -1081,10 +1084,10 @@ describe('TheRisingRules — support eligibility (AC2)', () => {
   });
 
   it('counts a neighbour whose window overlaps only on a shared boundary year', () => {
-    // Neighbour window 1266–1318 (birth 1248, death 1318); champion window
-    // 1318–1340 (birth 1300, death 1340): 1318 is the shared boundary.
+    // Neighbour window 1268–1320 (birth 1248, death 1320); champion window
+    // 1320–1340 (birth 1300, death 1340): 1320 is the shared boundary.
     const state = board([
-      boardCard('p3', 'player', 3, 2, 1318, 1248),
+      boardCard('p3', 'player', 3, 2, 1320, 1248),
       boardCard('p4', 'player', 4, 2, 1340, 1300),
     ]);
     expect(evaluateSupportBonus(state, 'player', 4).helperIds).toEqual(['p3']);
@@ -2030,7 +2033,7 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
 
     // The id alone is ambiguous: the spirit wins the search.
     expect(adultWindow('james-butler-ormond', SHIPPED_ROSTER, collidingDeck)).toEqual({
-      from: 1377,
+      from: 1379,
       to: 1405,
     });
     // The figures are not: the Duke's dates overlap Ó Bruadair, the Earl's do not.
@@ -2052,9 +2055,9 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
 // the split. The empty-slot and coexistence-precedence pins were green before
 // and after — they keep the unchanged half honest.
 
-/** Anna Parnell (1852–1911, adult window 1870–1911). */
+/** Anna Parnell (1852–1911, adult window 1872–1911). */
 const ANNA = 'anna-parnell';
-/** Edward Carson (1854–1916, adult window 1872–1916), adversary. */
+/** Edward Carson (1854–1916, adult window 1874–1916), adversary. */
 const CARSON = 'edward-carson';
 /** Michael Davitt (1846–1906, adult window 1864–1906). */
 const DAVITT = 'michael-davitt';
@@ -3299,20 +3302,20 @@ function playFigure(id: string, birth: number, death: number): Spirit {
   };
 }
 
-// Adult windows are `[birth + 18, min(birth + 70, death)]`.
-const S1 = playFigure('s1', 1400, 1440); // window 1418–1440, death 1440
-const S2 = playFigure('s2', 1410, 1470); // window 1428–1470, death 1470
-const S3 = playFigure('s3', 1420, 1500); // window 1438–1490, death 1500
-const S4 = playFigure('s4', 1415, 1480); // window 1433–1480, death 1480
-const EDGE = playFigure('edge', 1390, 1430); // window 1408–1430 — overlaps S1 only
-const BOUNDARY = playFigure('boundary', 1422, 1462); // window 1440–1462 — touches S1 at 1440
-const PAST_BOUNDARY = playFigure('past-boundary', 1423, 1463); // window 1441–1463 — one year too late
-const FAR = playFigure('far', 1600, 1640); // window 1618–1640 — overlaps none
-const LATE_NEIGHBOUR = playFigure('late-neighbour', 1450, 1490); // window 1468–1490, death 1490
-const STACK_BREAKER = playFigure('stack-breaker', 1420, 1550); // window 1438–1490, death 1550
-const EARLIER = playFigure('earlier', 1400, 1435); // window 1418–1435, death 1435
-const FURTHER = playFigure('further', 1425, 1520); // window 1443–1495, death 1520
-const MID = playFigure('mid', 1440, 1510); // window 1458–1510, death 1510
+// Adult windows are `[birth + 20, death]` (RISE-0MVXW2HRT000GO5E).
+const S1 = playFigure('s1', 1400, 1440); // window 1420–1440, death 1440
+const S2 = playFigure('s2', 1410, 1470); // window 1430–1470, death 1470
+const S3 = playFigure('s3', 1420, 1500); // window 1440–1500, death 1500
+const S4 = playFigure('s4', 1415, 1480); // window 1435–1480, death 1480
+const EDGE = playFigure('edge', 1390, 1430); // window 1410–1430 — overlaps S1 only
+const BOUNDARY = playFigure('boundary', 1420, 1462); // window 1440–1462 — touches S1 at 1440
+const PAST_BOUNDARY = playFigure('past-boundary', 1421, 1463); // window 1441–1463 — one year too late
+const FAR = playFigure('far', 1600, 1640); // window 1620–1640 — overlaps none
+const LATE_NEIGHBOUR = playFigure('late-neighbour', 1450, 1490); // window 1470–1490, death 1490
+const STACK_BREAKER = playFigure('stack-breaker', 1420, 1550); // window 1440–1550, death 1550
+const EARLIER = playFigure('earlier', 1400, 1435); // window 1420–1435, death 1435
+const FURTHER = playFigure('further', 1425, 1520); // window 1445–1520, death 1520
+const MID = playFigure('mid', 1440, 1510); // window 1460–1510, death 1510
 
 const PLAY_ROSTER: Roster = {
   eras: [ERA_1],
@@ -3485,8 +3488,8 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
 
   it('requires every card of a play to coexist with every member of an existing own stack', () => {
     const state = stackedPlayState({ 2: [S1, S3] }, [S2.id, EDGE.id]);
-    // S2 overlaps both members, EDGE overlaps S1 (1418–1430) but not S3
-    // (1438–1490), so the whole play is refused and the copy names EDGE.
+    // S2 overlaps both members, EDGE overlaps S1 (1420–1430) but not S3
+    // (1440–1500), so the whole play is refused and the copy names EDGE.
     const result = canPlaceFromHand(state, [S2, EDGE], 2, PLAY_ROSTER);
     expect(result.legal).toBe(false);
     const reason = rejectionReason(result);
@@ -3572,8 +3575,8 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
     expect(canPlaceFromHand(state, [DAVITT, 'maud-gonne'], 1).legal).toBe(true);
     expect(canPlaceFromHand(state, [DAVITT], 1).legal).toBe(true);
 
-    // Davitt (1864–1906) and Meagher (1841–1867) overlap each other, but
-    // Meagher died before Carson (1872–1916) was an adult, so the play cannot
+    // Meagher (adult 1843–1867) died before Carson (adult 1874–1916) was an
+    // adult, so the play cannot
     // contest the slot — the shipped contest copy names the offending card.
     const disjoint = shippedPlayState([DAVITT, 'thomas-francis-meagher'], {
       0: { player: ANNA },
@@ -3591,13 +3594,13 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
   });
 
   it('requires a play into a contested own stack to coexist with the members and the opponent', () => {
-    // Both sides hold slot 1: Anna (window 1870–1911) and Carson (1872–1916).
+    // Both sides hold slot 1: Anna (window 1872–1911) and Carson (1874–1916).
     const state = shippedPlayState([DAVITT, 'james-butler-ormond'], {
       1: { player: ANNA, adversary: CARSON },
     });
     // Davitt (1864–1906) coexists with both, so extending the stack is legal.
     expect(canPlaceFromHand(state, [DAVITT], 1).legal).toBe(true);
-    // The 3rd Earl of Ormond (1377–1405) fails against the own member first.
+    // The 3rd Earl of Ormond (1379–1405) fails against the own member first.
     const result = canPlaceFromHand(state, ['james-butler-ormond'], 1);
     expect(result.legal).toBe(false);
     const reason = rejectionReason(result);
@@ -3643,10 +3646,12 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
 // plays, so the pinned refusals above stay green.
 describe('TheRisingRules — contested-slot stacking (RISE-0MVXY2465002GQP8)', () => {
   const MEAGHER = 'thomas-francis-meagher';
-  const CLARENDON = 'earl-clarendon-4th';
+  // Occupants whose adult window spans both Meagher's (1843–1867) and Anna's
+  // (1872–1911): Monsell (1832–1894) and Sir George Grey (1819–1882).
   const MONSELL = 'william-monsell-emly';
+  const GREY = 'sir-george-grey';
 
-  for (const occupant of [CLARENDON, MONSELL]) {
+  for (const occupant of [MONSELL, GREY]) {
     it(`lays Meagher + Anna into a slot held by ${occupant} (AC1)`, () => {
       const state = shippedPlayState([MEAGHER, ANNA], { 2: { adversary: occupant } });
       const gate = canPlaceFromHand(state, [MEAGHER, ANNA], 2);
@@ -3670,7 +3675,7 @@ describe('TheRisingRules — contested-slot stacking (RISE-0MVXY2465002GQP8)', (
     // empty slot: the exception is scoped to contested slots, so the shipped
     // "cannot share a stack" copy and every pinned refusal above stay as they
     // are.
-    const contested = shippedPlayState([MEAGHER, ANNA], { 2: { adversary: CLARENDON } });
+    const contested = shippedPlayState([MEAGHER, ANNA], { 2: { adversary: MONSELL } });
     expect(canPlaceFromHand(contested, [MEAGHER, ANNA], 2).legal).toBe(true);
     const empty = shippedPlayState([MEAGHER, ANNA], {});
     const refused = canPlaceFromHand(empty, [MEAGHER, ANNA], 0);
@@ -3920,5 +3925,69 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       expect(resolution.tiedSlots, direction).toEqual([0]);
       expect(resolution.voidedSlots, direction).toEqual([]);
     }
+  });
+});
+
+// ── The widened adult window (RISE-0MVXW2HRT000GO5E) ──
+//
+// The coexistence window is now `[birth + ADULT_AGE_MIN, death]` with
+// `ADULT_AGE_MIN = 20`: from the year the figure turns twenty until its death
+// year, with **no upper age cap**. Every consumer still reads the one
+// `adultWindowsOverlap` helper, so the contested-slot gate, the same-side
+// stacking gate and the support gate widen together and cannot drift apart.
+describe('TheRisingRules — the widened adult window (RISE-0MVXW2HRT000GO5E)', () => {
+  const YEATS = 'wb-yeats';
+  const MONSELL = 'william-monsell-emly';
+
+  it('AC1: Yeats may contest a slot held by Monsell, which the retired 70-year cap rejected', () => {
+    // Yeats (b. 1865, d. 1939) → window [1885, 1939]; Monsell (b. 1812,
+    // d. 1894) → window [1832, 1894]. They share 1885–1894. The retired window
+    // (`birth + 18` … `min(birth + 70, death)`) ended Monsell's at 1882 and
+    // started Yeats's at 1883 — the one-year gap this rule removes.
+    expect(adultWindowFromYears(1812, 1894)).toEqual({ from: 1832, to: 1894 });
+    expect(adultWindowFromYears(1865, 1939)).toEqual({ from: 1885, to: 1939 });
+
+    const state = shippedPlayState([YEATS], { 2: { adversary: MONSELL } });
+    const gate = canPlaceFromHand(state, [YEATS], 2);
+    expect(gate.legal).toBe(true);
+
+    // The board accepts the play: the gate and the committed play agree.
+    const played = applyPlay(state, [YEATS], 2);
+    expect(played.result.legal).toBe(true);
+    expect(played.state.board[2].player.map((member) => member.spiritId)).toEqual([YEATS]);
+  });
+
+  it('AC2: still rejects a pair that shares no adult year, with the existing reason copy', () => {
+    // Cromwell (window 1505–1540) and Yeats (window 1885–1939) share no year.
+    const state = shippedPlayState([YEATS], { 2: { adversary: 'thomas-cromwell' } });
+    const gate = canPlaceFromHand(state, [YEATS], 2);
+    expect(gate.legal).toBe(false);
+    const reason = gate.legal ? '' : gate.reason;
+    expect(reason).toContain('could not have been alive at the same time');
+    expect(reason).toContain('cannot be contested');
+  });
+
+  it('AC3: the contest, stacking and support gates all read the widened window', () => {
+    // One pair, three consumers. The contest predicate and the stacked-board
+    // predicate are the same helper at two adapters...
+    const yeats = shippedSpirit(YEATS);
+    const monsell = shippedAdversary(MONSELL);
+    expect(mayContestFigures(yeats, monsell)).toBe(true);
+    expect(
+      boardCardsCoexist(
+        figureToBoardCard(yeats, 'player', 1),
+        figureToBoardCard(monsell, 'adversary', 1),
+      ),
+    ).toBe(true);
+
+    // ...and the support gate sees the same overlap, so a helper whose window
+    // only reaches the champion's because the 70-year clamp is gone now lends
+    // strength (under the retired window Monsell's window ended at 1882 and
+    // Yeats's began at 1883, so this neighbour would have lent nothing).
+    const state = board([
+      boardCard('yeats', 'player', 1, 2, 1939, 1865),
+      boardCard('monsell', 'player', 2, 3, 1894, 1812),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 1).helperIds).toEqual(['monsell']);
   });
 });

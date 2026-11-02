@@ -286,8 +286,8 @@ behaviour — the era chapters remain an authored content grouping only.
 
 A face-off's champion calls on its **immediately adjacent** same-side
 neighbours, and each helper whose adult lifetime overlaps the champion's own
-adult lifetime (the same `birth + 18` → `min(birth + 70, death)` windows as the
-contemporary contest rule) lends its **base strength**. The support bonus is
+adult lifetime (the same `birth + 20` → `death` windows as the
+contemporary contest rule, RISE-0MVXW2HRT000GO5E) lends its **base strength**. The support bonus is
 `ceil(sum of the helpers' base strengths / 2)`, capped at the maximum of **+2
 per side per slot**: two strength-1 helpers give +1, one strength-3 helper +2,
 and two strength-3 helpers also +2 rather than +3. It is the **only face-off

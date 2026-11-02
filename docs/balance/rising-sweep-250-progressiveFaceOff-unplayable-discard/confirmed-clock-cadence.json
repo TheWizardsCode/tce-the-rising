@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-02T15:11:06.752Z",
-  "baseCommit": "a6dc832",
+  "generatedAt": "2026-11-02T21:34:05.707Z",
+  "baseCommit": "1dc889a-dirty",
   "mechanic": "progressiveFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
@@ -105,17 +105,17 @@
     "averageBoards": 0,
     "medianBoards": 0,
     "endReasons": {
-      "last-slot": 218,
-      "deck-exhausted": 32,
+      "last-slot": 217,
+      "deck-exhausted": 33,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0
     },
-    "lastSlotMatches": 218,
-    "deckExhaustedMatches": 32,
-    "averageImmediateFaceOffs": 11.808,
-    "averageTimelineShifts": 1.124,
-    "faceOffs": 2952
+    "lastSlotMatches": 217,
+    "deckExhaustedMatches": 33,
+    "averageImmediateFaceOffs": 11.976,
+    "averageTimelineShifts": 1.156,
+    "faceOffs": 2994
   },
   "boards": {
     "distribution": [
@@ -131,29 +131,29 @@
     "max": 0
   },
   "turns": {
-    "average": 68.35,
-    "p50": 38,
-    "p90": 221,
-    "max": 238
+    "average": 67.97,
+    "p50": 39,
+    "p90": 220,
+    "max": 240
   },
   "outcomes": {
-    "playerWins": 95,
-    "ties": 22,
-    "winRate": 0.38,
-    "averagePlayerVp": 9.82,
-    "averageAdversaryVp": 7.95
+    "playerWins": 87,
+    "ties": 18,
+    "winRate": 0.348,
+    "averagePlayerVp": 9.64,
+    "averageAdversaryVp": 8.94
   },
   "slotZeroContestWeight": 3,
   "tieMetrics": {
-    "resolvedFaceOffs": 2952,
-    "faceOffTies": 803,
-    "faceOffTieRate": 0.272,
-    "slotZeroFaceOffs": 281,
-    "slotZeroTies": 105,
-    "matchTies": 22
+    "resolvedFaceOffs": 2994,
+    "faceOffTies": 762,
+    "faceOffTieRate": 0.2545,
+    "slotZeroFaceOffs": 289,
+    "slotZeroTies": 99,
+    "matchTies": 18
   },
   "weightSweep": [],
-  "faceOffs": 2952,
+  "faceOffs": 2994,
   "disposal": {
     "replayedWinners": 0,
     "replayedWinnerSeeds": 0,
@@ -163,16 +163,16 @@
   "comparison": [
     {
       "mechanic": "progressiveFaceOff",
-      "averagePlayerTurns": 68.35,
-      "averageImmediateFaceOffs": 11.808,
-      "averageTimelineShifts": 1.124,
+      "averagePlayerTurns": 67.97,
+      "averageImmediateFaceOffs": 11.976,
+      "averageTimelineShifts": 1.156,
       "endSplit": {
-        "lastSlot": 218,
-        "deckExhausted": 32
+        "lastSlot": 217,
+        "deckExhausted": 33
       },
-      "winRate": 0.38,
-      "averagePlayerVp": 9.82,
-      "averageAdversaryVp": 7.95,
+      "winRate": 0.348,
+      "averagePlayerVp": 9.64,
+      "averageAdversaryVp": 8.94,
       "replayedWinners": 0,
       "sacrifices": 0
     }
@@ -196,6 +196,7 @@
       "rising-sweep-8",
       "rising-sweep-9",
       "rising-sweep-11",
+      "rising-sweep-12",
       "rising-sweep-13",
       "rising-sweep-14",
       "rising-sweep-15",
@@ -260,7 +261,6 @@
       "rising-sweep-78",
       "rising-sweep-79",
       "rising-sweep-80",
-      "rising-sweep-81",
       "rising-sweep-82",
       "rising-sweep-83",
       "rising-sweep-84",
@@ -274,7 +274,6 @@
       "rising-sweep-92",
       "rising-sweep-93",
       "rising-sweep-94",
-      "rising-sweep-95",
       "rising-sweep-96",
       "rising-sweep-97",
       "rising-sweep-98",
@@ -339,6 +338,7 @@
       "rising-sweep-158",
       "rising-sweep-159",
       "rising-sweep-160",
+      "rising-sweep-161",
       "rising-sweep-162",
       "rising-sweep-163",
       "rising-sweep-164",
@@ -350,6 +350,7 @@
       "rising-sweep-171",
       "rising-sweep-172",
       "rising-sweep-173",
+      "rising-sweep-174",
       "rising-sweep-175",
       "rising-sweep-176",
       "rising-sweep-177",
@@ -401,6 +402,7 @@
       "rising-sweep-226",
       "rising-sweep-227",
       "rising-sweep-228",
+      "rising-sweep-229",
       "rising-sweep-230",
       "rising-sweep-231",
       "rising-sweep-232",
@@ -422,12 +424,12 @@
       "rising-sweep-249"
     ],
     "discards": {
-      "player": 2340,
-      "adversary": 2140
+      "player": 2259,
+      "adversary": 2177
     },
     "endReasons": {
-      "last-slot": 218,
-      "deck-exhausted": 32,
+      "last-slot": 217,
+      "deck-exhausted": 33,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-02T20:24:48.421Z",
-  "baseCommit": "1398b03-dirty",
+  "generatedAt": "2026-11-02T21:34:58.426Z",
+  "baseCommit": "1dc889a-dirty",
   "mechanic": "progressiveFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
@@ -105,17 +105,17 @@
     "averageBoards": 0,
     "medianBoards": 0,
     "endReasons": {
-      "last-slot": 248,
-      "deck-exhausted": 2,
+      "last-slot": 247,
+      "deck-exhausted": 3,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0
     },
-    "lastSlotMatches": 248,
-    "deckExhaustedMatches": 2,
-    "averageImmediateFaceOffs": 11.464,
-    "averageTimelineShifts": 0.932,
-    "faceOffs": 2866
+    "lastSlotMatches": 247,
+    "deckExhaustedMatches": 3,
+    "averageImmediateFaceOffs": 12.076,
+    "averageTimelineShifts": 1.004,
+    "faceOffs": 3019
   },
   "boards": {
     "distribution": [
@@ -131,29 +131,29 @@
     "max": 0
   },
   "turns": {
-    "average": 56.29,
-    "p50": 42,
-    "p90": 117,
-    "max": 233
+    "average": 58.07,
+    "p50": 44,
+    "p90": 115,
+    "max": 238
   },
   "outcomes": {
-    "playerWins": 95,
-    "ties": 39,
-    "winRate": 0.38,
-    "averagePlayerVp": 3.74,
-    "averageAdversaryVp": 5.54
+    "playerWins": 88,
+    "ties": 35,
+    "winRate": 0.352,
+    "averagePlayerVp": 3.96,
+    "averageAdversaryVp": 6.04
   },
   "slotZeroContestWeight": 3,
   "tieMetrics": {
-    "resolvedFaceOffs": 2866,
-    "faceOffTies": 1386,
-    "faceOffTieRate": 0.4836,
-    "slotZeroFaceOffs": 233,
-    "slotZeroTies": 104,
-    "matchTies": 39
+    "resolvedFaceOffs": 3019,
+    "faceOffTies": 1428,
+    "faceOffTieRate": 0.473,
+    "slotZeroFaceOffs": 251,
+    "slotZeroTies": 109,
+    "matchTies": 35
   },
   "weightSweep": [],
-  "faceOffs": 2866,
+  "faceOffs": 3019,
   "disposal": {
     "replayedWinners": 0,
     "replayedWinnerSeeds": 0,
@@ -163,16 +163,16 @@
   "comparison": [
     {
       "mechanic": "progressiveFaceOff",
-      "averagePlayerTurns": 56.29,
-      "averageImmediateFaceOffs": 11.464,
-      "averageTimelineShifts": 0.932,
+      "averagePlayerTurns": 58.07,
+      "averageImmediateFaceOffs": 12.076,
+      "averageTimelineShifts": 1.004,
       "endSplit": {
-        "lastSlot": 248,
-        "deckExhausted": 2
+        "lastSlot": 247,
+        "deckExhausted": 3
       },
-      "winRate": 0.38,
-      "averagePlayerVp": 3.74,
-      "averageAdversaryVp": 5.54,
+      "winRate": 0.352,
+      "averagePlayerVp": 3.96,
+      "averageAdversaryVp": 6.04,
       "replayedWinners": 0,
       "sacrifices": 0
     }
@@ -197,17 +197,20 @@
       "rising-sweep-8",
       "rising-sweep-10",
       "rising-sweep-11",
+      "rising-sweep-12",
       "rising-sweep-13",
       "rising-sweep-14",
       "rising-sweep-15",
       "rising-sweep-16",
       "rising-sweep-17",
       "rising-sweep-18",
+      "rising-sweep-19",
       "rising-sweep-20",
       "rising-sweep-21",
       "rising-sweep-22",
       "rising-sweep-23",
       "rising-sweep-24",
+      "rising-sweep-25",
       "rising-sweep-26",
       "rising-sweep-27",
       "rising-sweep-28",
@@ -226,7 +229,6 @@
       "rising-sweep-42",
       "rising-sweep-43",
       "rising-sweep-44",
-      "rising-sweep-45",
       "rising-sweep-46",
       "rising-sweep-47",
       "rising-sweep-48",
@@ -274,9 +276,7 @@
       "rising-sweep-92",
       "rising-sweep-93",
       "rising-sweep-94",
-      "rising-sweep-95",
       "rising-sweep-96",
-      "rising-sweep-97",
       "rising-sweep-98",
       "rising-sweep-99",
       "rising-sweep-100",
@@ -327,7 +327,6 @@
       "rising-sweep-146",
       "rising-sweep-147",
       "rising-sweep-148",
-      "rising-sweep-149",
       "rising-sweep-150",
       "rising-sweep-151",
       "rising-sweep-152",
@@ -339,6 +338,7 @@
       "rising-sweep-158",
       "rising-sweep-159",
       "rising-sweep-160",
+      "rising-sweep-161",
       "rising-sweep-162",
       "rising-sweep-163",
       "rising-sweep-164",
@@ -352,11 +352,9 @@
       "rising-sweep-173",
       "rising-sweep-174",
       "rising-sweep-175",
-      "rising-sweep-176",
       "rising-sweep-178",
       "rising-sweep-179",
       "rising-sweep-180",
-      "rising-sweep-181",
       "rising-sweep-182",
       "rising-sweep-183",
       "rising-sweep-185",
@@ -371,10 +369,8 @@
       "rising-sweep-196",
       "rising-sweep-197",
       "rising-sweep-198",
-      "rising-sweep-199",
       "rising-sweep-200",
       "rising-sweep-201",
-      "rising-sweep-202",
       "rising-sweep-203",
       "rising-sweep-204",
       "rising-sweep-205",
@@ -383,6 +379,7 @@
       "rising-sweep-208",
       "rising-sweep-209",
       "rising-sweep-210",
+      "rising-sweep-211",
       "rising-sweep-212",
       "rising-sweep-213",
       "rising-sweep-214",
@@ -399,6 +396,7 @@
       "rising-sweep-226",
       "rising-sweep-227",
       "rising-sweep-228",
+      "rising-sweep-229",
       "rising-sweep-230",
       "rising-sweep-231",
       "rising-sweep-232",
@@ -420,12 +418,12 @@
       "rising-sweep-249"
     ],
     "discards": {
-      "player": 831,
-      "adversary": 1199
+      "player": 850,
+      "adversary": 1219
     },
     "endReasons": {
-      "last-slot": 248,
-      "deck-exhausted": 2,
+      "last-slot": 247,
+      "deck-exhausted": 3,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0

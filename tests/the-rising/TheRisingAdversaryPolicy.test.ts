@@ -370,13 +370,13 @@ describe('The Rising — adversary draws only when no placement can win', () => 
 
   it('refuses a non-contemporary contested batch the rules now allow (RISE-0MVXY24AU000C2IT)', () => {
     // Parity is a **gate** property, not a **policy** property (parent
-    // RISE-0MVWXDQ16003427T, AC3/AC4). Clarendon (adult 1818–1870) and Wyndham
-    // (adult 1881–1913) share no adult year, so they are one play only through
+    // RISE-0MVWXDQ16003427T, AC3/AC4). Clarendon (adult 1820–1870) and Wyndham
+    // (adult 1901–1913) share no adult year, so they are one play only through
     // the contested-stack exception (RISE-0MVXY2465002GQP8) — and both could
-    // have met Anna Parnell (1870–1911), so the pair is a legal, winning
-    // face-off: exactly the situation the relaxed rule admits.
+    // have met Michael Davitt (adult 1866–1906), so the pair is a legal,
+    // winning face-off: exactly the situation the relaxed rule admits.
     const state = policyState({
-      board: boardWith([[2, { player: 'anna-parnell' }]]),
+      board: boardWith([[2, { player: 'michael-davitt' }]]),
       hand: ['earl-clarendon-4th', 'george-wyndham'],
       deck: [],
     });

@@ -189,7 +189,7 @@ several of the adversary's — rather than a single card. Two or more same-side
 cards share a slot when every pair of them could have been alive at the same
 time: each candidate must share an adult year with every card already in the
 stack and — in an **uncontested** slot — with every other card in the play (the
-same `birth + 18` → `min(birth + 70, death)` windows as the
+same `birth + 20` → `death` windows as the
 [contemporary rule](#who-may-contest-a-slot)). A **contested** slot (one the
 other side already holds) is a face-off, and there only the **play-internal
 pair** is relaxed: every card of the play must still share an adult year with
@@ -278,11 +278,11 @@ attrition ruleset.
 
 A slot may only be **contested** by two figures who could have been alive at
 the same time. Each figure's **adult lifetime** is the inclusive window from
-`birth + 18` to `min(birth + 70, death)` — eighteen to seventy years old, cut
-short at death — and two lifetimes count as overlapping when they share even a
-single year, the `birth + 18` and `min(birth + 70, death)` boundary years
-included. A figure who died before turning eighteen has an empty window and can
-never contest a slot.
+`birth + 20` to `death` — from the year the figure turns twenty until its death
+year, with no upper age cap (RISE-0MVXW2HRT000GO5E) — and two lifetimes count as
+overlapping when they share even a single year, the `birth + 20` and `death`
+boundary years included. A figure who died before turning twenty has an empty
+window and can never contest a slot.
 
 **Contested placements answer to this rule alone** (RISE-0MVPAAGM3008OJAB): a
 face-off is legal whenever the two lifetimes overlap, whatever the death years
@@ -336,7 +336,7 @@ fixture) cannot be proven impossible, so it is treated as contestable.
 A champion facing off can call on its neighbours: each **immediately adjacent**
 card on the **same side** — one slot left or right, so at most two helpers for
 a middle slot and one for an end slot — whose adult lifetime overlaps the
-champion's own adult lifetime (the same `birth + 18` to `min(birth + 70, death)`
+champion's own adult lifetime (the same `birth + 20` to `death`
 windows as the [contemporary rule](#who-may-contest-a-slot)) lends its **base
 strength** to the champion. The **support bonus** is `ceil(sum of the helpers'
 base strengths / 2)`, capped at the maximum of **+2 per side per slot**: two

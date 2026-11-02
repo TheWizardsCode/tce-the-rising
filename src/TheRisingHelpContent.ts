@@ -16,14 +16,15 @@
  *
  * The copy also states the **contemporary-only contest** rule
  * (RISE-0MVLFQGU7002K8KY, RISE-0MVLKAMKJ0014Y8R): a slot may only be
- * contested by two figures whose adult lifetimes — `birth + 18` to
- * `min(birth + 70, death)`, overlapping with boundary years inclusive — could
- * have overlapped, and the adversary only contests a slot it can win against a
- * contemporary (it never plays into a slot whose occupant it could never have
- * met, even when it would win). The copy deliberately describes no rule the
- * code does not enforce, so every claim stays in lockstep with the single
- * placement gate ({@link ./TheRisingOrdering.evaluatePlacementGate}) that the
- * rules layer and the state machine's `adversary-play` transition share.
+ * contested by two figures whose adult lifetimes — from the year the figure
+ * turns `birth + 20` until its death year, overlapping with boundary years
+ * inclusive — could have overlapped (RISE-0MVXW2HRT000GO5E), and the adversary
+ * only contests a slot it can win against a contemporary (it never plays into a
+ * slot whose occupant it could never have met, even when it would win). The
+ * copy deliberately describes no rule the code does not enforce, so every claim
+ * stays in lockstep with the single placement gate
+ * ({@link ./TheRisingOrdering.evaluatePlacementGate}) that the rules layer and
+ * the state machine's `adversary-play` transition share.
  *
  * It also states the **supporting-actors** bonus
  * (RISE-0MVLHZW7B003XEHV, RISE-0MVPWP3VZ008FZ2E): a face-off's champion calls
@@ -101,7 +102,7 @@
 
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
-import { ADULT_AGE_MAX, ADULT_AGE_MIN } from './TheRisingContent';
+import { ADULT_AGE_MIN } from './TheRisingContent';
 import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import { getFaceOffAttrition } from './TheRisingAttrition';
@@ -114,18 +115,17 @@ import {
  * The dynamic values interpolated into the help copy.
  *
  * The Memory/Insight economy is retired by the confirmed core loop (AC2), so
- * the live values are the face-off VP constant, the adult-age bounds of the
- * contemporary-only contest rule (RISE-0MVLFQGU7002K8KY), the board slot count
- * and hand cap the progression copy quotes, and the resolved progression
- * mechanic (RISE-0MVM8CU5F00909WK).
+ * the live values are the face-off VP constant, the youngest adult age of the
+ * contemporary-only contest rule (RISE-0MVLFQGU7002K8KY; the rule now runs
+ * from that age until death, RISE-0MVXW2HRT000GO5E), the board slot count and
+ * hand cap the progression copy quotes, and the resolved progression mechanic
+ * (RISE-0MVM8CU5F00909WK).
  */
 export interface RisingHelpValues {
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
   /** Youngest age at which a figure can contest a slot ({@link ADULT_AGE_MIN}). */
   readonly adultAgeMin: number;
-  /** Oldest age at which a figure can contest a slot ({@link ADULT_AGE_MAX}). */
-  readonly adultAgeMax: number;
   /** Slots on the shared timeline board ({@link BOARD_SLOT_COUNT}). */
   readonly boardSlotCount: number;
   /** Cards a hand may hold ({@link HAND_CAP}). */
@@ -162,7 +162,6 @@ export function defaultRisingHelpValues(): RisingHelpValues {
   return {
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
     adultAgeMin: ADULT_AGE_MIN,
-    adultAgeMax: ADULT_AGE_MAX,
     boardSlotCount: BOARD_SLOT_COUNT,
     handCap: HAND_CAP,
     progressionMechanic: getProgressionMechanic(),
