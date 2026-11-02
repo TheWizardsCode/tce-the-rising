@@ -7,15 +7,15 @@
  * (`src/scenes/TheRisingTurnController.ts`):
  *
  *   player draw/place → adversary round ({@link playAdversaryRound}) →
- *   end-of-board resolution ({@link resolveBoardFaceOffs} +
- *   {@link advanceClockToLatestWinning} + {@link sweepBoardByClock} +
- *   {@link isConfirmedGameOver}).
+ *   immediate resolution of any contest the placement formed
+ *   ({@link resolveImmediateFaceOffs} + {@link foldImmediateResolution}) →
+ *   timeline shift and cascade on slot 0 (the conveyor cadence).
  *
  * It exists so the end-to-end verification sweep (RISE-0MV9MDU8N006HC93, AC2)
  * can exercise full matches across many seeds at unit speed — asserting that a
  * seeded match always reaches a terminal end with no deadlock and no illegal
  * state transition — and so the balance question in AC3 (deck-exhaustion
- * cadence vs 1916 reachability) can be measured, not guessed.
+ * cadence) can be measured, not guessed.
  *
  * **Dead-end elimination (RISE-0MVLJDZ3H008G5VY).** The ordered-placement
  * rules (RISE-0MVLJDVY600636W9) and the discard action (RISE-0MVLJDY46000S9I7)
@@ -39,7 +39,6 @@
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
-  RISING_FINAL_YEAR,
   canDraw,
   createAdversaryDeck,
   createInitialState,
@@ -66,7 +65,6 @@ import {
   evaluateProgressiveEndCondition,
   figureToBoardCard,
   foldImmediateResolution,
-  resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardCard,
@@ -454,15 +452,13 @@ export function readTieSlotRecord(
 /**
  * Why a headless match stopped.
  *
- * The taxonomy distinguishes the **rule-driven ends** (`clock-1916`,
- * `last-slot`, `deck-exhausted`, i.e. the `game-over` outcomes) from the two
+ * The taxonomy distinguishes the **rule-driven ends** (`last-slot`,
+ * `deck-exhausted`, i.e. the `game-over` outcomes) from the two
  * **no-legal-end** reports (`masked-stall`, `turn-cap`) and from the internal
  * hard-fail (`stuck`). Only the rule-driven ends are a legitimate way for a
  * match to stop.
  */
 export type HeadlessEndReason =
-  | 'clock-1916'    /** The clock reached {@link RISING_FINAL_YEAR} after a board resolved
-                    (the retired clock mechanic only; always 0 now). */
   | 'last-slot'     /** One side occupies the last slot while the opposing side is at
                     the hand cap with no legal placement — the
                     `progressiveFaceOff` end condition (`evaluateProgressiveEndCondition`). */
@@ -677,7 +673,7 @@ export interface HeadlessMatchSummary {
   readonly gameOver: boolean;
   /** Why the match stopped. */
   readonly endReason: HeadlessEndReason;
-  /** How many full boards resolved (each is one face-off + clock + sweep). */
+  /** How many full boards resolved (the retired end-of-board mechanic only; always 0). */
   readonly boardsResolved: number;
   /**
    * Every card the adversary played during the match, in play order, with the
@@ -696,30 +692,25 @@ export interface HeadlessMatchSummary {
    * each side's support read-out (helper card ids, base strengths and the
    * bonus) and the recorded totals — the end-to-end support record the harness
    * exposes to tests (RISE-0MVPWP59I0039SCW, parent AC5/AC9). Populated from
-   * `ImmediateFaceOffStep` under both shipped mechanics (and from the retired
-   * clock mechanic's `SlotFaceOff` when a historical fixture requests it), so
-   * the record shape is the same everywhere.
+   * `ImmediateFaceOffStep` under both shipped mechanics, so the record shape is
+   * the same everywhere.
    */
   readonly faceOffs: readonly HarnessFaceOffRecord[];
   /** Player turns taken (the state machine's `turn` counter). */
   readonly turns: number;
-  /** Retired clock cadence (always `0`): the death-date clock is gone. */
-  readonly clock: number;
   /** The player's accumulated victory points. */
   readonly playerVp: number;
   /** The adversary's accumulated victory points. */
   readonly adversaryVp: number;
-  /** Total board cards removed by face-off losers + the death sweep. */
+  /** Total board cards removed by face-off losers. */
   readonly cardsRemoved: number;
   /**
    * How many immediate face-off steps resolved during the match — the
-   * `progressiveFaceOff` cadence. Always 0 for the retired clock mechanic,
-   * whose face-offs ran inside the end-of-board resolution instead.
+   * `progressiveFaceOff` cadence.
    */
   readonly immediateFaceOffs: number;
   /**
-   * How many slot-0 conveyor shifts ran (one per slot-0 cascade step). Always
-   * 0 for the retired clock mechanic, which had no timeline shift.
+   * How many slot-0 conveyor shifts ran (one per slot-0 cascade step).
    */
   readonly timelineShifts: number;
   /**
@@ -748,10 +739,6 @@ export interface HeadlessMatchSummary {
    * rather than a pass.
    */
   readonly discards: Readonly<{ player: number; adversary: number }>;
-  /** Retired raw clock cadence input (always `0`): the clock is gone. */
-  readonly latestWinningDeathYear: number;
-  /** Retired clock advances (always empty): the clock is gone. */
-  readonly clockSteps: readonly number[];
 }
 
 /**
@@ -793,12 +780,10 @@ export interface HeadlessMatchOptions {
   readonly adversaryOptions?: AdversaryTurnOptions;
   /**
    * An optional transcript recorder the harness drives exactly as the turn
-   * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a clock-era board
-   * resolution (historical only) records its face-offs, death sweep and clock advance, a
-   * `progressiveFaceOff` cascade records its `immediate-face-off` steps (which
-   * carry the support read-out), and a match-ending resolution records the
-   * game end. Left undefined the harness records no transcript, exactly as
-   * before.
+   * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a `progressiveFaceOff`
+   * cascade records its `immediate-face-off` steps (which carry the support
+   * read-out), and a match-ending resolution records the game end. Left
+   * undefined the harness records no transcript, exactly as before.
    */
   readonly transcript?: TheRisingTranscriptRecorder;
 }
@@ -1122,15 +1107,14 @@ function checkProgressiveEnd(state: RisingState): {
  * action (draw / place / discard) followed by one adversary round. A placement
  * that forms a contested slot resolves **immediately** through the production
  * {@link resolveImmediateFaceOffs} and {@link foldImmediateResolution}, and the
- * end condition is evaluated after every action. The death-date clock, the
- * grace turn, the end-of-board resolution and the sweep are never entered — the
- * clock stays on its start year and `boardsResolved` / `clockSteps` stay empty,
- * which is exactly what makes the two immediate mechanics comparable on turn
- * count and face-off/shift cadence instead of on clock pacing. Under
- * `instantFaceOff` every resolved card also leaves the board (winner to the
- * bottom of its owner's deck, loser to its owner's discard pile), so the
- * {@link HeadlessMatchSummary.winnerReentries} record is populated when a
- * winner is drawn again and replayed (RISE-0MVPXOHUW0084KDL AC1).
+ * end condition is evaluated after every action. The retired end-of-board
+ * resolution and death sweep are never entered, so `boardsResolved` stays 0 and
+ * the two immediate mechanics are compared on turn count and face-off/shift
+ * cadence. Under `instantFaceOff` every resolved card also leaves the board
+ * (winner to the bottom of its owner's deck, loser to its owner's discard
+ * pile), so the {@link HeadlessMatchSummary.winnerReentries} record is
+ * populated when a winner is drawn again and replayed
+ * (RISE-0MVPXOHUW0084KDL AC1).
  */
 function runProgressiveMatch(
   seed: Seed,
@@ -1241,8 +1225,8 @@ function runProgressiveMatch(
     const decision = playerDecision(state);
     if (decision === 'stuck') {
       // The hand and the deck are both spent: no card is left to draw, place or
-      // discard. The clock never ends this mechanic, so the only honest report
-      // is deck exhaustion — the same rule-end the interactive loop reaches.
+      // discard. The only honest report is deck exhaustion — the confirmed
+      // "deck runs out" rule-end the interactive loop reaches.
       endReason = 'deck-exhausted';
       break;
     }
@@ -1310,7 +1294,8 @@ function runProgressiveMatch(
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
         // A full adversary side has no placement; drawing or discarding is the
-        // legal action (the same escape the retired clock path used).
+        // legal action (the same escape the discard removed the pass for on the
+        // player side).
         if (canDraw(state.adversaryHand, state.adversaryDeck).legal) {
           const draw = adversaryDraw(state);
           if (!draw.result.legal) {
@@ -1359,8 +1344,9 @@ function runProgressiveMatch(
     }
     state = round.state;
 
-    // Record the placement (and its coexistence verdict) exactly as the
-    // retired clock path did, so the whole-match invariant tests can read it.
+    // Record the placement (and its coexistence verdict) exactly as every
+    // other placement is recorded, so the whole-match invariant tests can read
+    // it.
     if (round.play.adversaryId !== null && round.play.slotIndex !== null) {
       const slotIndex = round.play.slotIndex;
       const adversaryId = round.play.adversaryId;
@@ -1438,7 +1424,6 @@ function runProgressiveMatch(
     endReason,
     boardsResolved: 0,
     turns: state.turn,
-    clock: 0,
     playerVp: state.playerVp,
     adversaryVp: state.adversaryVp,
     cardsRemoved,
@@ -1452,8 +1437,6 @@ function runProgressiveMatch(
       player: state.playerDiscard.length,
       adversary: state.adversaryDiscard.length,
     },
-    latestWinningDeathYear: 0,
-    clockSteps: [],
     immediateFaceOffs,
     timelineShifts,
   };
@@ -1494,16 +1477,6 @@ export function runHeadlessMatch(
  *
  * Pure aggregation over {@link HeadlessMatchSummary} values — it measures the
  * confirmed loop's cadence, it does not change it.
- *
- * **Overshoot semantics (RISE-0MVKU0XAY0082QO6, AC3).** `overshootMatches` /
- * `overshootRate` count matches whose **stored end clock** is after
- * {@link RISING_FINAL_YEAR} — the accepted decision's definition
- * (`docs/balance/confirmed-clock-cadence-decision.md`, finding 4) and the
- * retune target (0% after the 1916 clamp). `rawOvershootMatches` /
- * `rawOvershootRate` count the **raw cadence input** — matches whose latest
- * winning-card death year is after 1916 — which neither the 300-year step cap
- * nor the clamp can change; they are reported for traceability, not as a
- * balance target.
  */
 export interface CadenceSummary {
   /** How many matches were aggregated. */
@@ -1520,36 +1493,19 @@ export interface CadenceSummary {
   readonly medianBoards: number;
   /** How many matches ended per reason. */
   readonly endReasons: Readonly<Record<HeadlessEndReason, number>>;
-  /** Matches that ended at the 1916 clock cap. */
-  readonly clockCapMatches: number;
   /** Matches that ended by the `progressiveFaceOff` last-slot condition. */
   readonly lastSlotMatches: number;
   /** Matches that ended by deck exhaustion. */
   readonly deckExhaustedMatches: number;
-  /** Mean immediate face-off steps per match (the `progressiveFaceOff` cadence; always 0 now that the clock mechanic is removed). */
+  /** Mean immediate face-off steps per match (the `progressiveFaceOff` cadence). */
   readonly averageImmediateFaceOffs: number;
-  /** Mean slot-0 timeline shifts per match (the `progressiveFaceOff` cadence; always 0 now that the clock mechanic is removed). */
+  /** Mean slot-0 timeline shifts per match (the `progressiveFaceOff` cadence). */
   readonly averageTimelineShifts: number;
   /**
    * The number of face-offs resolved across the batch — the reclaim-rate
-   * denominator for the `instantFaceOff` disposal figures. The retired +1
-   * chronological-bonus cadence metric is gone (RISE-0MVTU0HG7002DZWM).
+   * denominator for the `instantFaceOff` disposal figures.
    */
   readonly faceOffs: number;
-  /** Matches whose **stored end clock** is after 1916 (the balance target). */
-  readonly overshootMatches: number;
-  /** Share of matches whose stored end clock is after 1916, in `[0, 1]`. */
-  readonly overshootRate: number;
-  /** Matches whose **raw** latest winning death year is after 1916 (the input). */
-  readonly rawOvershootMatches: number;
-  /** Share of matches whose raw latest winning death year is after 1916. */
-  readonly rawOvershootRate: number;
-  /** Mean per-board clock advance across every board resolved. */
-  readonly averageClockStep: number;
-  /** Largest single-board clock advance. */
-  readonly maxClockStep: number;
-  /** 95th-percentile single-board clock advance. */
-  readonly p95ClockStep: number;
 }
 
 /** Round to `places` decimals (avoids float noise in reported figures). */
@@ -1558,24 +1514,13 @@ function round(value: number, places = 4): number {
   return Math.round(value * factor) / factor;
 }
 
-/** A percentile (`p` in `[0, 1]`) of an ascending-sorted numeric sample. */
-function percentile(sorted: readonly number[], p: number): number {
-  if (sorted.length === 0) {
-    return 0;
-  }
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
-  return sorted[index] ?? 0;
-}
-
 /** Aggregate cadence statistics across a batch of headless matches. */
 export function summariseCadence(
   summaries: readonly HeadlessMatchSummary[],
 ): CadenceSummary {
   const matches = summaries.length;
   const boards = summaries.map((summary) => summary.boardsResolved).sort((a, b) => a - b);
-  const steps = summaries.flatMap((summary) => [...summary.clockSteps]).sort((a, b) => a - b);
   const endReasons: Record<HeadlessEndReason, number> = {
-    'clock-1916': 0,
     'last-slot': 0,
     'deck-exhausted': 0,
     'masked-stall': 0,
@@ -1592,13 +1537,6 @@ export function summariseCadence(
     values.length === 0
       ? 0
       : round(values.reduce((total, value) => total + value, 0) / values.length);
-  const overshootMatches = summaries.filter(
-    (summary) => summary.clock > RISING_FINAL_YEAR,
-  ).length;
-  const rawOvershootMatches = summaries.filter(
-    (summary) => summary.latestWinningDeathYear > RISING_FINAL_YEAR,
-  ).length;
-  const totalSteps = steps.reduce((total, step) => total + step, 0);
   const medianBoards =
     matches === 0
       ? 0
@@ -1613,19 +1551,11 @@ export function summariseCadence(
     averageBoards: matches === 0 ? 0 : round(boards.reduce((total, count) => total + count, 0) / matches),
     medianBoards: round(medianBoards),
     endReasons,
-    clockCapMatches: endReasons['clock-1916'],
     lastSlotMatches: endReasons['last-slot'],
     deckExhaustedMatches: endReasons['deck-exhausted'],
     averageImmediateFaceOffs: meanOf(summaries.map((summary) => summary.immediateFaceOffs)),
     averageTimelineShifts: meanOf(summaries.map((summary) => summary.timelineShifts)),
     faceOffs: faceOffs.length,
-    overshootMatches,
-    overshootRate: matches === 0 ? 0 : round(overshootMatches / matches),
-    rawOvershootMatches,
-    rawOvershootRate: matches === 0 ? 0 : round(rawOvershootMatches / matches),
-    averageClockStep: steps.length === 0 ? 0 : round(totalSteps / steps.length, 2),
-    maxClockStep: steps.length === 0 ? 0 : (steps[steps.length - 1] ?? 0),
-    p95ClockStep: percentile(steps, 0.95),
   };
 }
 
@@ -1647,26 +1577,14 @@ export function sweepSeeds(
   return Array.from({ length: Math.max(0, Math.trunc(count)) }, (_, index) => `${prefix}-${index}`);
 }
 
-/** A median of an ascending-sorted numeric sample (`0` when empty). */
-function medianOf(sorted: readonly number[]): number {
-  const count = sorted.length;
-  if (count === 0) {
-    return 0;
-  }
-  const middle = Math.floor(count / 2);
-  return count % 2 === 1
-    ? (sorted[middle] ?? 0)
-    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-}
-
 /**
  * A dead-end-aware summary of a batch of headless matches
  * (RISE-0MVLJDRFV009EQO7, AC2/AC3; elimination proved by RISE-0MVLJDZ3H008G5VY).
  *
  * Extends the cadence measurement with the **masked stalls** — the seeds on
  * which a side had no legal action at all — so a sweep can report a genuine
- * dead-end *separately* from the rule-driven `clock-1916`/`deck-exhausted`
- * ends. The first slice measured the pre-change dead-ends with this; after the
+ * dead-end *separately* from the rule-driven `deck-exhausted` ends. The first
+ * slice measured the pre-change dead-ends with this; after the
  * discard replaced the harness's `pass` the counts must be zero, and the
  * discard totals show the escape was taken instead.
  */
@@ -1677,7 +1595,7 @@ export interface HeadlessSweepSummary {
   readonly seeds: readonly Seed[];
   /** Every match summary, in seed order (for per-seed detail). */
   readonly summaries: readonly HeadlessMatchSummary[];
-  /** The unchanged cadence aggregate (boards, end reasons, clock steps, …). */
+  /** The unchanged cadence aggregate (boards, end reasons, …). */
   readonly cadence: CadenceSummary;
   /** Seeds that hit at least one masked stall, in sweep order (never deduplicated: one seed, one entry). */
   readonly maskedStallSeeds: readonly Seed[];
@@ -1694,13 +1612,6 @@ export interface HeadlessSweepSummary {
   readonly discards: Readonly<{ player: number; adversary: number }>;
   /** Seeds that reported an illegal transition (empty on a clean sweep). */
   readonly illegalTransitionSeeds: readonly Seed[];
-  /** End-clock distribution (the clock the match ended on). */
-  readonly endClock: Readonly<{
-    readonly min: number;
-    readonly median: number;
-    readonly max: number;
-    readonly average: number;
-  }>;
   /**
    * Victory-point cadence and match outcomes (`ties` counts level **VP
    * standings**, which stay player wins — decision D2; face-off ties are a
@@ -1756,8 +1667,6 @@ export function runHeadlessSweep(
     }
   }
 
-  const endClocks = summaries.map((summary) => summary.clock).sort((a, b) => a - b);
-  const totalEndClock = endClocks.reduce((total, clock) => total + clock, 0);
   const average = (values: readonly number[]): number =>
     values.length === 0
       ? 0
@@ -1774,12 +1683,6 @@ export function runHeadlessSweep(
     illegalTransitionSeeds,
     discardSeeds,
     discards: { player: playerDiscards, adversary: adversaryDiscards },
-    endClock: {
-      min: endClocks[0] ?? 0,
-      median: round(medianOf(endClocks), 2),
-      max: endClocks[endClocks.length - 1] ?? 0,
-      average: summaries.length === 0 ? 0 : round(totalEndClock / summaries.length, 2),
-    },
     victoryPoints: {
       playerAverage: average(summaries.map((summary) => summary.playerVp)),
       adversaryAverage: average(summaries.map((summary) => summary.adversaryVp)),

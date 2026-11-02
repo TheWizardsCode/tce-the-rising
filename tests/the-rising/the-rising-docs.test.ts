@@ -1217,9 +1217,7 @@ describe('the coexistence discard re-baseline is documented and measured (RISE-0
     expect(POST_COEXISTENCE_SWEEP.deadEnds.discards.adversary).toBeGreaterThan(0);
   });
 
-  it('records the accepted re-baseline: last-slot ends, no clock end, a small exhaustion tail', () => {
-    // The 1916 clock end cannot appear: the mechanic that produced it is gone.
-    expect(POST_COEXISTENCE_SWEEP.cadence.endReasons['clock-1916']).toBe(0);
+  it('records the accepted re-baseline: last-slot ends with a small exhaustion tail', () => {
     // The re-baselined cadence is last-slot-first with a small tail — the
     // inverse of the observation this item recorded (211/250 deck-exhausted).
     expect(

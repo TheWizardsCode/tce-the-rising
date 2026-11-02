@@ -82,16 +82,15 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     // The new end condition genuinely drives matches — the sweep is not
     // passing because the batch never reaches it.
     expect(sweep.cadence.lastSlotMatches, 'last-slot ends').toBeGreaterThan(0);
-    // The conveyor mechanic bypasses the death clock and the end-of-board
-    // resolution round by design: no boards, no clock steps, and every match
-    // ends on the start year. Its cadence is measured in immediate face-offs
-    // and timeline shifts instead.
+    // The conveyor mechanic bypasses the end-of-board resolution round by
+    // design: no boards are ever resolved, and every match ends on the start
+    // year. Its cadence is measured in immediate face-offs and timeline shifts
+    // instead.
     expect(sweep.cadence.averageBoards).toBe(0);
     expect(sweep.cadence.averageImmediateFaceOffs, 'immediate face-offs per match').toBeGreaterThan(0);
     expect(sweep.cadence.averageTimelineShifts, 'timeline shifts per match').toBeGreaterThan(0);
     for (const summary of sweep.summaries) {
       expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
-      expect(summary.clockSteps).toEqual([]);
     }
   }, SWEEP_TIMEOUT);
 

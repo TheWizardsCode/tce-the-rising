@@ -192,9 +192,8 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     const sweep = runHeadlessSweep(SWEEP_SEEDS, SWEEP_OPTIONS);
     const matches = SWEEP_SEEDS.length;
 
-    // AC1 — the clock end no longer exists, so the only accepted ends are the
-    // two rule-driven ones, and the accepted mix is last-slot-first.
-    expect(sweep.cadence.endReasons['clock-1916'], 'retired clock ends').toBe(0);
+    // AC1 — the only accepted ends are the two rule-driven ones, and the
+    // accepted mix is last-slot-first.
     expect(
       sweep.cadence.lastSlotMatches + sweep.cadence.deckExhaustedMatches,
       'rule-driven ends',
@@ -253,7 +252,6 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     expect(sweep.maskedStallBySide).toEqual({ player: 0, adversary: 0 });
     expect(sweep.discardSeeds).toEqual([]);
     expect(sweep.discards).toEqual({ player: 0, adversary: 0 });
-    expect(sweep.endClock).toEqual({ min: 0, median: 0, max: 0, average: 0 });
     expect(sweep.victoryPoints).toEqual({
       playerAverage: 0,
       adversaryAverage: 0,
@@ -446,9 +444,8 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
     expect(recorder).not.toBeNull();
     if (!match || !recorder) return;
 
-    // The headless run completes without error and reached a rule-driven end.
-    // (`clock-1916` is not in this set: the clock mechanic was retired by
-    // RISE-0MVRZKAKN002SFWM, so no shipped match can end on it.)
+    // The headless run completes without error and reached a rule-driven end
+    // (the last-slot condition or deck exhaustion).
     expect(match.illegalTransitions).toEqual([]);
     expect(match.maskedStalls).toEqual([]);
     expect(CLEAN_END_REASONS).toContain(match.endReason);
@@ -910,5 +907,43 @@ describe('TheRisingMatch — a stacked play is one action through the harness (R
     const round = playAdversaryRound(settled.state);
     expect(round.result.legal).toBe(true);
     expect(round.state).not.toBe(settled.state);
+  });
+});
+
+/**
+ * The retired clock surface (RISE-0MVV1I6MF006TP5J).
+ *
+ * The death-date clock cannot advance under any shipped rules path, so the
+ * harness no longer models it: the end-reason taxonomy holds only the end
+ * conditions the harness can actually reach, the match/sweep summaries carry no
+ * `clock`/`endClock`/clock-step fields and the cadence aggregates expose no
+ * clock-derived metric. These specs pin the **absence** behaviourally — the
+ * summary objects a sweep returns simply have no clock fields and the
+ * aggregated end-reason set has no 1916 member.
+ */
+describe('The Rising — the retired clock surface is gone from the harness (RISE-0MVV1I6MF006TP5J)', () => {
+  it('reports no clock fields and no 1916 end on a real progressiveFaceOff sweep', () => {
+    const sweep = runHeadlessSweep(sweepSeeds(20), { mechanic: 'progressiveFaceOff' });
+    // The summary a sweep reports carries no clock surface at all.
+    for (const summary of sweep.summaries) {
+      expect(Object.keys(summary)).not.toContain('clock');
+      expect(Object.keys(summary)).not.toContain('clockSteps');
+      expect(Object.keys(summary)).not.toContain('latestWinningDeathYear');
+    }
+    expect(Object.keys(sweep)).not.toContain('endClock');
+    // The cadence aggregate exposes no clock-derived metric.
+    const cadenceKeys = Object.keys(sweep.cadence);
+    expect(cadenceKeys).not.toContain('clockCapMatches');
+    expect(cadenceKeys).not.toContain('overshootMatches');
+    expect(cadenceKeys).not.toContain('rawOvershootMatches');
+    expect(cadenceKeys).not.toContain('averageClockStep');
+    expect(cadenceKeys).not.toContain('maxClockStep');
+    expect(cadenceKeys).not.toContain('p95ClockStep');
+    // The end-reason taxonomy has no 1916 member, while the two reachable
+    // rule-driven ends are still reported.
+    const endReasonKeys = Object.keys(sweep.cadence.endReasons);
+    expect(endReasonKeys).not.toContain('clock-1916');
+    expect(endReasonKeys).toContain('last-slot');
+    expect(endReasonKeys).toContain('deck-exhausted');
   });
 });
