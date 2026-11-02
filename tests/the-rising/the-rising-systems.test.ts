@@ -470,6 +470,7 @@ describe('The Rising — help content (AC6)', () => {
       'Supporting Actors',
       'Stacking',
       'Progression Mechanics',
+      'Face-off Attrition',
       'Saving and Resuming',
       'Features',
       'Controls',

@@ -90,9 +90,18 @@ scores** (RISE-0MVPAGZP0003EKZU) — a level **match-level** VP standing at the 
 of the match is a different rule and is still a player win (decision D2). These four examples are the fixtures the rules tests pin
 (`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
 
-These are the **shipped** numbers: the attrition ruleset that can damage the
-victor is off by default and changes only the aftermath of a *won* contest —
-see [Attrition aftermath](#attrition-aftermath-build-time-flag) below.
+**Flag off (the shipped default).** The four examples below are the whole
+aftermath: the higher total wins, the winner's side scores the losing stack's
+summed base strength, the **whole losing stack leaves the board** and the
+winning stack stays in play at full strength.
+
+**Flag on** (`VITE_RISING_FACE_OFF_ATTRITION=true`). Comparison, the support
+bonus, the VP award and the losing-stack sweep are unchanged, but the winning
+stack then absorbs damage equal to the losing stack's summed base strength — see
+[Attrition aftermath](#attrition-aftermath-build-time-flag) below, which records
+the weakest-first absorption, the seeded equal-strength tie-break and the
+mutual wipe. No figure in the table below changes under the flag: damage is an
+*aftermath* of a win, never a modifier of the comparison.
 
 | Example | Player total | Adversary total | Outcome |
 |---------|--------------|-----------------|---------|

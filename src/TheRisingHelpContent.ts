@@ -69,6 +69,17 @@
  * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the
  * copy states only behaviour the build can actually play.
  *
+ * The **Face-off Attrition** section (parent RISE-0MVWWBT8Y009FMZ6, docs slice
+ * RISE-0MVXY8LN2001657F) documents the optional attrition aftermath: the
+ * build-time `VITE_RISING_FACE_OFF_ATTRITION` flag, the winner absorbing the
+ * losing stack's summed base strength, weakest-first absorption with removal at
+ * zero, the seeded equal-strength tie-break, the mutual wipe and the two worked
+ * examples. It names whether this build plays the ruleset
+ * (`{{faceOffAttrition}}`, interpolated from {@link getFaceOffAttrition}) and
+ * states that there is no in-game switch, so the copy never invents a Settings
+ * toggle and never claims the victor is always untouched. Every rule it states
+ * is the arithmetic {@link ./TheRisingRules.resolveBoardFaceOffs} applies.
+ *
  * The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is
  * documented with its **disposal** and **zone** invariants: a contested slot resolves with
  * the same arithmetic as `progressiveFaceOff`, but every resolved card then
@@ -93,6 +104,7 @@ import helpContentJson from './help-content.json';
 import { ADULT_AGE_MAX, ADULT_AGE_MIN } from './TheRisingContent';
 import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
+import { getFaceOffAttrition } from './TheRisingAttrition';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -120,6 +132,14 @@ export interface RisingHelpValues {
   readonly handCap: number;
   /** The progression mechanic this build plays (the resolved build-time flag). */
   readonly progressionMechanic: ProgressionMechanic;
+  /**
+   * Whether this build plays the attrition face-off ruleset.
+   *
+   * Resolved from {@link getFaceOffAttrition} so the copy names the ruleset the
+   * build actually plays, exactly as the progression copy names its mechanic
+   * (parent RISE-0MVWWBT8Y009FMZ6, docs slice RISE-0MVXY8LN2001657F).
+   */
+  readonly faceOffAttrition: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -146,6 +166,7 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     boardSlotCount: BOARD_SLOT_COUNT,
     handCap: HAND_CAP,
     progressionMechanic: getProgressionMechanic(),
+    faceOffAttrition: getFaceOffAttrition() ? 'enabled' : 'disabled',
   };
 }
 

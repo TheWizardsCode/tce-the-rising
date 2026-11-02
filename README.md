@@ -264,8 +264,15 @@ and a winner can be drawn and replayed later. Under `instantFaceOff` the
 adversary may also deliberately lose a face-off when removing your card is worth
 more than the card it gives up (its strategic-sacrifice objective).
 
+Both mechanics can also play the optional **attrition aftermath**: an independent
+build-time flag under which a **won** face-off damages the winning stack instead
+of leaving it at full strength (see
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). With
+the flag off — the default — the descriptions above are the whole rule.
+
 The in-game **Help → Progression Mechanics** page states the same rules with the
-live constants of the build.
+live constants of the build, and **Help → Face-off Attrition** describes the
+attrition ruleset.
 
 ### Who may contest a slot
 
@@ -561,6 +568,7 @@ changing one requires a new build:
 | Variable | Values | Default |
 |----------|--------|---------|
 | `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
+| `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `false` (off) |
 
 `progressiveFaceOff` (the default) resolves contested slots immediately and
 moves the timeline left (see
@@ -590,6 +598,69 @@ or unrecognised value falls back to `progressiveFaceOff` and reports one
 diagnostic; parsing never throws, so a mis-typed build still runs the default
 mechanic.
 
+**Face-off attrition (`VITE_RISING_FACE_OFF_ATTRITION`).** A second, independent
+boolean flag selects an alternative **aftermath** for a *won* face-off: the
+winning stack absorbs damage equal to the **losing stack's summed base
+strength** — the same quantity the victory-point award uses, so the support
+bonus never adds to the damage. It is a standalone build-time flag, orthogonal
+to `VITE_RISING_PROGRESSION_MECHANIC`, so attrition composes with **both**
+`progressiveFaceOff` and `instantFaceOff`: comparison, the support bonus, the
+victory-point award, the whole-losing-stack sweep, the slot-0 both-card/shift
+rule and the `instantFaceOff` disposal rule are all unchanged, and only the
+winner's aftermath differs. With it off — the default — every face-off
+resolution, VP award and board state is exactly the shipped game (pinned by a
+regression suite).
+
+Accepted values are `true` and `false` (trimmed, case-insensitive); unset, blank
+and anything else resolve to **off** with one diagnostic and never throw, so a
+mis-typed build still plays the established ruleset. There is no Settings Panel
+entry and no saved preference — changing it requires a new build. It is parsed
+by `src/TheRisingAttrition.ts` only (`getFaceOffAttrition()` is the single read
+point, with `parseFaceOffAttrition` for the pure parse).
+
+```bash
+VITE_RISING_FACE_OFF_ATTRITION=true npm run build
+# it composes with either mechanic, e.g.:
+VITE_RISING_FACE_OFF_ATTRITION=true \
+  VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+```
+
+Under the flag the aftermath follows three rules, implemented once in the shared
+resolver (`resolveBoardFaceOffs`, via `applyAttritionDamage`) so the immediate
+per-slot path, the slot-0 both-card/shift cascade and any legacy full-board
+caller cannot drift:
+
+1. **Weakest first, removed at zero.** Damage eats the winning stack from its
+   weakest member upward: a member whose strength is fully absorbed is removed
+   from play, the next weakest absorbs the remainder, and the survivor's reduced
+   strength is what every later face-off, the board and the tooltip read. The
+   reduction persists on the board placement (additive optional
+   `strengthReduction`) and through save/load, and it is never written to the
+   authored roster data.
+2. **Equal strengths are a seeded tie-break.** When two damaged members share a
+   strength, which one absorbs first is random but deterministic from the
+   session seed: the stream is derived from `(seed, slot, step)`
+   (`createAttritionRng`) and injected as `options.rng`, so the same seeds
+   replay the same tie-break and nothing reads `Math.random()`.
+3. **A wiped winner is a mutual destruction.** When the damage is at least the
+   winning stack's whole strength, **both** stacks leave the board and **neither
+   side scores** — exactly like an exact-strength tie, including the slot-0
+   shift and the `instantFaceOff` disposal rule, but recorded as a wipe
+   (`wipedSlots`) so it is never mistaken for a level contest.
+
+Worked examples (the two the ruleset reproduces exactly):
+
+| Contest | Damage | Aftermath |
+|---------|--------|-----------|
+| spirit `3` vs adversary `2` | `2` | The spirit wins and is reduced from `3` to **`1`**. |
+| adversary `3 + 2` vs spirit `3` | `3` | The adversary wins; its strength-`2` member is removed and its strength-`3` member becomes **`2`**. |
+
+Both mechanics apply the same aftermath arithmetic; under `instantFaceOff` the
+surviving (possibly damaged) winner still leaves the board for the bottom of its
+owner's draw deck at the end of the resolution, so the reduction is not carried
+into a replay — it is a board fact, not a roster fact, and a redrawn card
+returns at its authored strength.
+
 ## Project layout
 
 | Path | Purpose |
@@ -599,6 +670,7 @@ mechanic.
 | `src/` | Game code: content, rules, economy, adversary turn, scene, renderer, animator and turn controller. |
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
+| `src/TheRisingAttrition.ts` | The build-time face-off attrition resolver: reads `VITE_RISING_FACE_OFF_ATTRITION` once and exposes `getFaceOffAttrition()` as the single source of truth, plus the seeded `createAttritionRng` tie-break helper (see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |

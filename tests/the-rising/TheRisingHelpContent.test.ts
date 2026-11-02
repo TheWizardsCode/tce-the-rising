@@ -40,6 +40,10 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  resetFaceOffAttritionOverride,
+  setFaceOffAttritionOverride,
+} from '../../src/TheRisingAttrition';
 import helpContentJson from '../../src/help-content.json';
 
 /**
@@ -73,11 +77,11 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     resetProgressionMechanicOverride();
   });
 
-  it('documents a Progression Mechanics section between Stacking and Saving', () => {
+  it('documents a Progression Mechanics section between Stacking and Attrition', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Progression Mechanics');
     const index = THERISING_HELP_HEADINGS.indexOf('Progression Mechanics');
     expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Stacking');
-    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Face-off Attrition');
   });
 
   it('describes both surviving mechanics by name', () => {
@@ -353,6 +357,116 @@ describe('The Rising — capped support-bonus help copy (RISE-0MVRN6GR3007HYK4)'
       `two strength-1 helpers round up to a +${pair.bonus} bonus`,
     );
     expect(text).toContain(`a strength-3 helper to +${single.bonus}`);
+  });
+});
+
+/**
+ * The attrition help copy (parent RISE-0MVWWBT8Y009FMZ6, docs slice
+ * RISE-0MVXY8LN2001657F).
+ *
+ * A build can opt into the attrition aftermath at build time, so the in-game
+ * help must describe the rule (winner absorbs the loser's summed base strength,
+ * weakest first, removed at zero, seeded tie-break, mutual wipe), name the
+ * ruleset this build plays, and never imply a Settings toggle. The copy is the
+ * deliverable here, so these assertions read the authored section and the
+ * rendered text rather than grepping an arbitrary phrase.
+ */
+describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
+  afterEach(() => {
+    resetFaceOffAttritionOverride();
+  });
+
+  it('places a Face-off Attrition section between Progression Mechanics and Saving', () => {
+    expect(THERISING_HELP_HEADINGS).toContain('Face-off Attrition');
+    const index = THERISING_HELP_HEADINGS.indexOf('Face-off Attrition');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Progression Mechanics');
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
+  });
+
+  it('states the build-time flag and that there is no in-game switch', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toContain('VITE_RISING_FACE_OFF_ATTRITION');
+    expect(body).toMatch(/no in-game switch/);
+    expect(body).toMatch(/no saved preference/);
+    // A Settings entry is out of scope for the ruleset, so the copy never
+    // invents one.
+    expect(body).not.toMatch(/settings/i);
+  });
+
+  it('states the damage basis and that the losing stack still leaves', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/damage equal to the losing stack's summed base strength/);
+    expect(body).toMatch(/never the support bonus/);
+    expect(body).toMatch(/losing stack leaves the board/);
+  });
+
+  it('states weakest-first absorption, removal at zero and the persisted reduction', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/weakest member upward/);
+    expect(body).toMatch(/fully absorbed is removed from play/);
+    expect(body).toMatch(/reduced strength is what later face-offs/);
+    expect(body).toMatch(/card tooltip/);
+  });
+
+  it('states the seeded equal-strength tie-break determinism', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/share a strength/);
+    expect(body).toMatch(/random but deterministic from the session seed/);
+    expect(body).toMatch(/same seed reproduces the same tie-break/);
+    // The copy never claims unseeded randomness.
+    expect(body).not.toMatch(/math\.random/i);
+  });
+
+  it('states the mutual wipe and its tie-equivalent behaviour', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/wiped winner is a mutual destruction/);
+    expect(body).toMatch(/both stacks leave the board/);
+    expect(body).toMatch(/neither side scores/);
+    expect(body).toMatch(/slot-0 shift/);
+    expect(body).toMatch(/instantFaceOff/);
+    expect(body).toMatch(/wipe rather than a tie/);
+  });
+
+  it('states the two worked examples', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/spirit of strength 3 beats an adversary of strength 2/);
+    expect(body).toMatch(/reduced from 3 to 1/);
+    expect(body).toMatch(/adversary stack of strengths 3 and 2/);
+    expect(body).toMatch(/strength-2 member is removed/);
+    expect(body).toMatch(/strength-3 member becomes 2/);
+  });
+
+  it('names the ruleset this build plays, and follows the flag', () => {
+    // The shipped default is off, so the copy names the disabled ruleset.
+    expect(defaultRisingHelpValues().faceOffAttrition).toBe('disabled');
+    expect(allHelpText()).toContain(
+      'For this build the attrition ruleset is disabled.',
+    );
+
+    setFaceOffAttritionOverride(true);
+    const enabled = allHelpText();
+    expect(enabled).toContain(
+      'For this build the attrition ruleset is enabled.',
+    );
+    expect(enabled).not.toContain(
+      'For this build the attrition ruleset is disabled.',
+    );
+
+    setFaceOffAttritionOverride(false);
+    expect(allHelpText()).toContain(
+      'For this build the attrition ruleset is disabled.',
+    );
+  });
+
+  it('authors the resolved status behind a placeholder in the JSON copy', () => {
+    const raw = JSON.stringify(helpContentJson);
+    expect(raw).toContain('{{faceOffAttrition}}');
+    expect(raw).not.toContain('attrition ruleset is enabled');
+    expect(raw).not.toContain('attrition ruleset is disabled');
+    // No placeholder survives rendering at either flag value.
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+    setFaceOffAttritionOverride(true);
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
   });
 });
 

@@ -33,6 +33,10 @@ import {
   PROGRESSION_MECHANICS,
 } from '../../src/TheRisingProgression';
 import {
+  DEFAULT_FACE_OFF_ATTRITION,
+  FACE_OFF_ATTRITION_ENV_VAR,
+} from '../../src/TheRisingAttrition';
+import {
   describeOrderingViolations,
   figureToBoardCard,
   findOrderingViolations,
@@ -46,6 +50,7 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildStackedBoard } from './risingMatchHarness';
+import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { TWO_CARD_STACK } from './stackFixtures';
 
 const README = readFileSync(
@@ -1597,5 +1602,218 @@ describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HD
     // The slot-0 weight it re-derives is quoted, not assumed.
     expect(note).toContain(`w = ${TIE_SWEEP.slotZeroContest.weight}`);
     expect(TIE_SWEEP.mechanic).toBe('progressiveFaceOff');
+  });
+});
+
+/**
+ * The attrition documentation pass (parent RISE-0MVWWBT8Y009FMZ6, docs slice
+ * RISE-0MVXY8LN2001657F — parent AC9).
+ *
+ * The attrition ruleset ships **off**, so the docs must split the flag-off
+ * aftermath (the shipped game: the whole losing stack leaves and the winner is
+ * untouched) from the flag-on one (the winner absorbs the loser's summed base
+ * strength, weakest first) and must never state the unconditional claim that
+ * the victor is always untouched. The copy is the deliverable, so these
+ * assertions read the committed documents by section and pin the figures to the
+ * delivered resolver rather than to an invented example.
+ */
+describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
+  /** Collapse the prose wrapping, drop emphasis markers and lowercase. */
+  const plain = (text: string): string => collapse(text).replace(/[*`]/g, '');
+
+  /** The README's build-time configuration section, as plain prose. */
+  const buildConfig = (): string => plain(section('Build-time gameplay configuration'));
+
+  /** The card-stacking design note, as plain prose. */
+  const stackingDoc = (): string => plain(STACKING_DESIGN_DOC);
+
+  /** The spirit-strength design note, as plain prose. */
+  const strengthDoc = (): string => plain(DESIGN_DOC);
+
+  /** The balance README, as plain prose. */
+  const balanceReadme = (): string => plain(BALANCE_README);
+
+  /** The two worked-example boards, declared exactly as the docs state them. */
+  const EXAMPLE_ONE: readonly AttritionStack[] = [
+    {
+      side: 'player',
+      slotIndex: 2,
+      members: [
+        { cardId: 'strength-3-spirit', strength: 3, birthYear: 1400, deathYear: 1450 },
+      ],
+    },
+    {
+      side: 'adversary',
+      slotIndex: 2,
+      members: [
+        { cardId: 'strength-2-adversary', strength: 2, birthYear: 1420, deathYear: 1470 },
+      ],
+    },
+  ];
+
+  const EXAMPLE_TWO: readonly AttritionStack[] = [
+    {
+      side: 'player',
+      slotIndex: 2,
+      members: [
+        { cardId: 'strength-3-spirit', strength: 3, birthYear: 1400, deathYear: 1450 },
+      ],
+    },
+    {
+      side: 'adversary',
+      slotIndex: 2,
+      members: [
+        { cardId: 'adversary-three', strength: 3, birthYear: 1400, deathYear: 1450 },
+        { cardId: 'adversary-two', strength: 2, birthYear: 1420, deathYear: 1470 },
+      ],
+    },
+  ];
+
+  /** The single won face-off of a one-slot board, resolved under the flag. */
+  function wonFaceOff(stacks: readonly AttritionStack[]) {
+    const resolution = resolveBoardFaceOffs(buildAttritionBoard(stacks), {
+      attrition: true,
+    });
+    expect(resolution.faceOffs).toHaveLength(1);
+    return { resolution, faceOff: resolution.faceOffs[0]! };
+  }
+
+  it('names the flag, its default, its values and its fallback in the README', () => {
+    const config = buildConfig();
+
+    expect(config).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
+    // The resolver's default is off, and the copy must not claim otherwise.
+    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(false);
+    expect(config).toMatch(/off.{0,40}the default|default\).{0,20}every face-off/);
+    // Accepted values and the fallback diagnostic, exactly as the parser
+    // behaves (trimmed, case-insensitive; anything else is off with one
+    // diagnostic and never throws).
+    expect(config).toMatch(/accepted values are true and false/);
+    expect(config).toMatch(/trimmed, case-insensitive/);
+    expect(config).toMatch(/unset, blank\s+and anything else resolve to off/);
+    expect(config).toMatch(/one diagnostic/);
+    expect(config).toMatch(/never throw/);
+    expect(config).toContain('src/therisingattrition.ts');
+  });
+
+  it('states that the flag is orthogonal to the mechanic and composes with both', () => {
+    const config = buildConfig();
+
+    expect(config).toContain(PROGRESSION_MECHANIC_ENV_VAR.toLowerCase());
+    expect(config).toMatch(/orthogonal/);
+    expect(config).toMatch(/composes with both/);
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(config).toContain(mechanic.toLowerCase());
+    }
+    // The unchanged parts are named, so the copy scopes the flag to the
+    // aftermath rather than implying a different comparison or scoring rule.
+    expect(config).toMatch(/only the\s+winner's aftermath differs/);
+    // A Settings/UI toggle is out of scope for the ruleset; the copy says so.
+    expect(config).toMatch(/no settings panel\s+entry/);
+    expect(config).not.toMatch(/settings toggle|toggle in settings/);
+  });
+
+  it('states the three aftermath rules and the seeded tie-break', () => {
+    const config = buildConfig();
+
+    expect(config).toMatch(/weakest first, removed at zero/);
+    expect(config).toMatch(/weakest member upward/);
+    expect(config).toMatch(/equal strengths are a seeded tie-break/);
+    expect(config).toMatch(/same seeds\s+replay the same tie-break/);
+    expect(config).toMatch(/nothing reads\s+math\.random/);
+    expect(config).toMatch(/a wiped winner is a mutual destruction/);
+    expect(config).toMatch(/both\s+stacks leave the board and neither\s+side scores/);
+    expect(config).toMatch(/wipedslots/);
+  });
+
+  it('quotes worked examples that match the delivered resolver', () => {
+    const first = wonFaceOff(EXAMPLE_ONE);
+    expect(first.faceOff.outcome).toBe('player');
+    expect(first.faceOff.attrition).toMatchObject({
+      damage: 2,
+      winner: 'player',
+      wiped: false,
+      absorbed: [{ cardId: 'strength-3-spirit', strengthBefore: 3, strengthAfter: 1 }],
+    });
+
+    const second = wonFaceOff(EXAMPLE_TWO);
+    expect(second.faceOff.outcome).toBe('adversary');
+    expect(second.faceOff.attrition?.damage).toBe(3);
+    expect(second.faceOff.attrition?.wiped).toBe(false);
+    expect(second.faceOff.attrition?.absorbed).toMatchObject([
+      { cardId: 'adversary-two', strengthBefore: 2, strengthAfter: 0, removed: true },
+      { cardId: 'adversary-three', strengthBefore: 3, strengthAfter: 2, removed: false },
+    ]);
+
+    // The README's table states those two outcomes verbatim.
+    const config = buildConfig();
+    expect(config).toMatch(/spirit 3 vs adversary 2/);
+    expect(config).toMatch(/reduced from 3 to 1/);
+    expect(config).toMatch(/adversary 3 \+ 2 vs spirit 3/);
+    expect(config).toMatch(/strength-2 member is removed/);
+    expect(config).toMatch(/strength-3 member becomes 2/);
+  });
+
+  it('splits the card-stacking arithmetic into flag-off and flag-on aftermaths', () => {
+    const doc = stackingDoc();
+
+    expect(doc).toMatch(/attrition aftermath \(build-time flag\)/);
+    expect(doc).toMatch(/flag off \(the shipped default\)/);
+    expect(doc).toMatch(/winning stack stays in play at full strength/);
+    expect(doc).toMatch(/flag on/);
+    expect(doc).toMatch(/absorbs damage equal to the losing stack's summed base strength/);
+    // The unchanged comparison and sweep rules survive the flag-on sentence.
+    expect(doc).toMatch(/whole losing stack leaves the board/);
+    expect(doc).toMatch(/exact-strength tie/);
+    // The doc's own worked examples match the resolver's absorption order.
+    expect(doc).toMatch(/the spirit wins and is reduced from 3 to 1/);
+    expect(doc).toMatch(/the strength-2 member is removed and the strength-3 member becomes 2/);
+  });
+
+  it('no longer claims the victor is always untouched', () => {
+    // The stale conditional claim the item targets: the winner is never
+    // damaged. It must be gone from every documentation surface.
+    for (const [name, text] of [
+      ['README', plain(README)],
+      ['card-stacking design', stackingDoc()],
+      ['spirit-strength design', strengthDoc()],
+      ['balance README', balanceReadme()],
+    ] as const) {
+      expect(text, name).not.toMatch(/winner is (always )?untouched/);
+      expect(text, name).not.toMatch(/victor is (always )?unaffected/);
+      expect(text, name).not.toMatch(/winning stack (is|stays) untouched/);
+    }
+  });
+
+  it('notes the attrition ruleset effect on the 1–3 scale without re-tuning it', () => {
+    const doc = strengthDoc();
+
+    expect(doc).toMatch(/attrition and the 1–3 scale \(build-time ruleset\)/);
+    expect(doc).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
+    expect(doc).toMatch(/ability to absorb a win/);
+    expect(doc).toMatch(/strength-1 or strength-2 member is usually consumed outright/);
+    expect(doc).toMatch(/authored strengths.{0,80}unchanged/);
+    expect(doc).toMatch(/out of scope/);
+    expect(doc).toMatch(/flag-off build plays exactly the\n?\s*scale/);
+    expect(doc).toMatch(/separate, measured/);
+  });
+
+  it('explains the sweep ruleset selection and pins the flag-off baseline', () => {
+    const doc = balanceReadme();
+
+    expect(doc).toMatch(/ruleset selection \(attrition build flag\)/);
+    expect(doc).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
+    // Selection is the build variable, never a per-run flag.
+    expect(doc).toMatch(/there is no --ruleset\n?\s*flag/);
+    expect(doc).toMatch(/flag-off output is the existing baseline/);
+    expect(doc).toMatch(/every committed sweep in this\n?\s*directory was measured with the flag off/);
+    expect(doc).toMatch(/none of their figures change/);
+    // The flag-on procedure and its composability are stated.
+    expect(doc).toMatch(/vite_rising_face_off_attrition=true/);
+    expect(doc).toMatch(/--write docs\/balance\/rising-sweep-250-attrition/);
+    expect(doc).toMatch(/compose/);
+    expect(doc).toContain(PROGRESSION_MECHANIC_ENV_VAR.toLowerCase());
+    // The metadata gap is stated honestly rather than claimed away.
+    expect(doc).toMatch(/does not yet echo the attrition flag/);
   });
 });

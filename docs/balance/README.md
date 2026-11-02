@@ -21,6 +21,37 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 Add `--compare` to sweep every shipped mechanic on the same batch and record the
 like-for-like per-mechanic comparison table in one report.
 
+### Ruleset selection (attrition build flag)
+
+A sweep always measures the **build-resolved** ruleset: there is no `--ruleset`
+flag, just as there is no `--mechanic` flag. The optional **attrition**
+aftermath (parent RISE-0MVWWBT8Y009FMZ6) is selected the same way the
+progression mechanic is — by the build-time
+`VITE_RISING_FACE_OFF_ATTRITION` variable, which
+`getFaceOffAttrition()` in `src/TheRisingAttrition.ts` reads once and every
+face-off resolution consults by default:
+
+```bash
+# Flag off (the default): the established ruleset — the existing baseline.
+npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+
+# Flag on: a won face-off damages the winning stack.
+VITE_RISING_FACE_OFF_ATTRITION=true \
+  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+  --write docs/balance/rising-sweep-250-attrition
+```
+
+Flag-off output is the **existing baseline**: every committed sweep in this
+directory was measured with the flag off, so none of their figures change, and a
+flag-off re-run reproduces them (a flag-off `--compare` is likewise unchanged).
+The two switches **compose** — set both `VITE_RISING_FACE_OFF_ATTRITION=true`
+and `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` to measure attrition under
+the disposal mechanic. The report's metadata names the **progression mechanic**
+it measured; it does not yet echo the attrition flag, so record the
+`VITE_RISING_FACE_OFF_ATTRITION` value alongside any saved flag-on report
+(a flag-on baseline is the separate verification child of the same parent, and
+no committed flag-on sweep exists yet).
+
 The `rising-sweep-250-clock/`, `rising-sweep-250-clock-support/`,
 `rising-sweep-250/` and `rising-sweep-1000/` directories are **historical —
 recorded under the removed mechanic; retained as removal evidence**. They are

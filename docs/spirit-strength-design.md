@@ -372,3 +372,26 @@ the per-card scale that stack sums are built from. The full rule, the worked
 arithmetic examples and the balance consequences (summed-VP inflation and the
 adversary's stacking appetite) are recorded in
 [`docs/card-stacking-design.md`](card-stacking-design.md).
+
+## Attrition and the 1–3 scale (build-time ruleset)
+
+The optional **attrition** aftermath (parent RISE-0MVWWBT8Y009FMZ6, flag
+`VITE_RISING_FACE_OFF_ATTRITION`, off by default) changes what a *won* face-off
+costs without touching the authored values above. The winning stack absorbs
+damage equal to the **losing stack's summed base strength**, weakest member
+first, so the 1–3 scale reads as a card's **ability to absorb a win**: a
+strength-1 or strength-2 member is usually consumed outright by a single loss,
+a strength-3 member can survive one average loss, and a stack's summed strength
+is a pool that successive wins draw down. Because the damage is the same
+quantity the VP award uses, the scale keeps its meaning for both scoring and
+wear.
+
+The authored strengths, the `1:1` player/adversary mirroring and every
+committed sweep baseline are **unchanged**: the flag-off build plays exactly the
+scale this document describes, and re-tuning the 1–3 values for the attrition
+ruleset is explicitly out of scope here — it would be a separate, measured
+balance item like every other retune. The rules, the seeded equal-strength
+tie-break, the mutual wipe and the worked arithmetic are recorded in
+[`docs/card-stacking-design.md`](card-stacking-design.md#attrition-aftermath-build-time-flag),
+and the sweep-selection procedure is in
+[`docs/balance/README.md`](balance/README.md#ruleset-selection-attrition-build-flag).
