@@ -12,11 +12,17 @@ Reproduce a sweep on the current tree. The report always measures the
 a usage error:
 
 ```bash
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
 VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --write docs/balance/rising-sweep-250-instantFaceOff
 ```
+
+> `--script` is required: without it `vite-node` consumes the script path and
+> puts its own binary at `argv[1]`, so the report's "run only when executed"
+> guard never fires and the command exits **silently with no output**. `tsx`
+> (used by the 1,000-seed command below) needs no flag, but it cannot read
+> `import.meta.env`, so a flag-on sweep must go through `vite-node`.
 
 Add `--compare` to sweep every shipped mechanic on the same batch and record the
 like-for-like per-mechanic comparison table in one report.
@@ -33,24 +39,60 @@ face-off resolution consults by default:
 
 ```bash
 # Flag off (the default): the established ruleset — the existing baseline.
-npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
 
 # Flag on: a won face-off damages the winning stack.
 VITE_RISING_FACE_OFF_ATTRITION=true \
-  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --write docs/balance/rising-sweep-250-attrition
 ```
 
 Flag-off output is the **existing baseline**: every committed sweep in this
-directory was measured with the flag off, so none of their figures change, and a
+directory was measured with the flag off, bar the explicitly labelled flag-on
+`rising-sweep-250-attrition/` sweep below, so none of their figures change, and a
 flag-off re-run reproduces them (a flag-off `--compare` is likewise unchanged).
 The two switches **compose** — set both `VITE_RISING_FACE_OFF_ATTRITION=true`
 and `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` to measure attrition under
 the disposal mechanic. The report's metadata names the **progression mechanic**
-it measured; it does not yet echo the attrition flag, so record the
-`VITE_RISING_FACE_OFF_ATTRITION` value alongside any saved flag-on report
-(a flag-on baseline is the separate verification child of the same parent, and
-no committed flag-on sweep exists yet).
+it measured; it does not yet echo the attrition flag, so a saved flag-on report
+is named for the flag and its `VITE_RISING_FACE_OFF_ATTRITION` value recorded
+beside it (as below).
+
+**Flag-off parity is a test, not an opinion**
+(RISE-0MVXY8MJB002LFJ8).
+`tests/the-rising/TheRisingAttritionIntegration.test.ts` re-measures the
+committed current-tree baseline —
+[`rising-sweep-250-progressiveFaceOff-unplayable-discard/`](./rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.json)
+— and asserts the whole measured payload matches it field for field, generation
+metadata aside. (The older 1,000-seed
+`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin is not the parity
+target: it predates the unplayable-discard re-baseline and the report schema's
+clock-field removal, so it is history rather than a description of what today's
+flag-off build plays.) The same suite plays a flag-on headless batch to a
+rule-driven end, round-trips a damaged board through the save/load seam
+mid-match, and asserts a damaged stack fights again at its reduced strength.
+
+### Attrition sweep evidence — committed flag-on baseline (RISE-0MVXY8MJB002LFJ8)
+
+- [`rising-sweep-250-attrition/`](./rising-sweep-250-attrition/confirmed-clock-cadence.md)
+  — the 250-seed flag-on sweep (`progressiveFaceOff`, the shipped default), the
+  comparable counterpart of the flag-off baseline above. Every match ends on a
+  rule-driven end, with **0** masked stalls, **0** illegal transitions and **0**
+  `stuck`/`turn-cap` ends; the report names its base commit as `1398b03-dirty`
+  because it was generated on the verification tree with that slice's test and
+  documentation changes in progress (those changes touch no rule, so the
+  figures are exactly what the flag-on build plays).
+- Headline, same 250 seeds, flag off → flag on: player win rate (ties count as
+  wins) **0.38 → 0.38**, average victory points player / adversary **9.82 /
+  7.95 → 3.74 / 5.54**, average player turns **68.35 → 56.29**, resolved
+  face-offs **2952 → 2866**, duel-level tie rate **27.2% → 48.4%**, `last-slot`
+  ends **218 → 248**, deck-exhaustion ends **32 → 2**.
+- The attrition ruleset is measured, not merely switched on: the winner now
+  absorbs the loser's strength, so the duel-tie rate rises from 27.2% to 48.4%
+  (×1.78) and the player's average VP falls from 9.82 to 3.74, while every match
+  still terminates on a rule-driven end. No rule was tuned here and no baseline
+  was re-derived: shipping the flag off leaves the shipped game byte-for-byte
+  unchanged.
 
 The `rising-sweep-250-clock/`, `rising-sweep-250-clock-support/`,
 `rising-sweep-250/` and `rising-sweep-1000/` directories are **historical —
@@ -241,7 +283,7 @@ Reproduce it with (the build variable selects the mechanic; there is no
 
 ```bash
 VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-  npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --compare --write docs/balance/rising-sweep-250-instantFaceOff
 ```
 

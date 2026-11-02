@@ -1816,4 +1816,18 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     // The metadata gap is stated honestly rather than claimed away.
     expect(doc).toMatch(/does not yet echo the attrition flag/);
   });
+
+  it('records the committed flag-on sweep and the flag-off parity pin', () => {
+    // RISE-0MVXY8MJB002LFJ8: the verification child commits the comparable
+    // flag-on sweep and names the baseline its parity test re-measures, so a
+    // reader can check both figures and the guarantee against the tree.
+    const readme = collapse(BALANCE_README);
+    expect(readme).toMatch(/rising-sweep-250-attrition/);
+    expect(readme).toMatch(/rising-sweep-250-progressivefaceoff-unplayable-discard/);
+    expect(readme).toMatch(/field for field/);
+    // The parity target is the current-tree baseline, and the older twin is
+    // explicitly labelled history rather than a description of today's build.
+    expect(readme).toMatch(/rising-sweep-1000-progressivefaceoff-tie-neutral/);
+    expect(readme).toMatch(/not the parity target/);
+  });
 });

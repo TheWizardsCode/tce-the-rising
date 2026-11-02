@@ -71,6 +71,7 @@ import {
   type BoardFaceOffResolution,
   type BoardSide,
   type CardDisposal,
+  type FaceOffStackMember,
   type ImmediateFaceOffResolution,
   type LoopBoard,
   type ImmediateFaceOffStep,
@@ -579,6 +580,15 @@ export interface HarnessFaceOffRecord {
   readonly playerStrength: number;
   /** The adversary champion's base strength (before support). */
   readonly adversaryStrength: number;
+  /**
+   * The player stack's members, bottom to top, at the strength the face-off
+   * read for each (RISE-0MVXY8MJB002LFJ8). A member that attrition has already
+   * damaged fights at its **reduced** strength, so this read-out is how a suite
+   * proves a damaged stack was reused in a later face-off.
+   */
+  readonly playerMembers: readonly FaceOffStackMember[];
+  /** The adversary stack's members, bottom to top (see {@link playerMembers}). */
+  readonly adversaryMembers: readonly FaceOffStackMember[];
   /** The player champion's support read-out (helper ids, base strengths, bonus). */
   readonly playerSupport: SupportBonus;
   /** The adversary champion's support read-out (helper ids, base strengths, bonus). */
@@ -786,6 +796,19 @@ export interface HeadlessMatchOptions {
    * undefined the harness records no transcript, exactly as before.
    */
   readonly transcript?: TheRisingTranscriptRecorder;
+  /**
+   * An optional **save/load seam** applied to the settled state at the start of
+   * every turn (RISE-0MVXY8MJB002LFJ8).
+   *
+   * The harness hands the state it is about to act on to the hook and continues
+   * with whatever the hook returns, so a caller can round-trip a match through
+   * the production persistence seam (`serializeRisingState` /
+   * `deserializeRisingState`, or the versioned serializer) at a chosen turn —
+   * the mid-match save/load check the attrition epic asks for — while the
+   * harness keeps containing no persistence logic of its own. Left undefined
+   * the state is used as-is, exactly as before.
+   */
+  readonly checkpoint?: (state: RisingState) => RisingState;
 }
 
 /**
@@ -1035,6 +1058,8 @@ function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecor
     adversaryId: step.adversaryId,
     playerStrength: step.playerStrength,
     adversaryStrength: step.adversaryStrength,
+    playerMembers: step.playerMembers,
+    adversaryMembers: step.adversaryMembers,
     playerSupport: step.playerSupport,
     adversarySupport: step.adversarySupport,
     playerTotal: step.playerTotal,
@@ -1224,6 +1249,13 @@ function runProgressiveMatch(
 
   while (guard < maxTurns) {
     guard += 1;
+
+    // A caller-supplied save/load seam runs on the settled state before this
+    // turn's action, so a mid-match persistence round-trip is exercised by the
+    // same loop every sweep runs (RISE-0MVXY8MJB002LFJ8).
+    if (options.checkpoint) {
+      state = options.checkpoint(state);
+    }
 
     // ── Player action: draw, place or discard (one action) ──
     const decision = playerDecision(state);
