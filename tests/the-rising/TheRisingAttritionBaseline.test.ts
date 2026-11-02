@@ -48,11 +48,12 @@ import {
 // ── Fixture boards ──────────────────────────────────────────
 //
 // Every member states its own strength, birth year and death year. Adult
-// windows are `[birth + 18, min(birth + 70, death)]`; rival stacks overlap
-// while the products of a whole window are disposed of for a later test (each
-// one is verified by its assertion), and no two same-side stacks are ever
-// adjacent unless a case says so — so a support bonus is only present where a
-// case deliberately introduces a helper.
+// windows are `[birth + 18, min(birth + 70, death)]`: the rival stacks of a
+// board are declared with **overlapping** windows, so a slot resolves rather
+// than voiding, and the two stacks of the void case are declared with windows
+// that cannot meet. No two same-side stacks are adjacent unless a case
+// deliberately introduces a helper, so a support bonus appears only where a
+// case is about support.
 
 /** The winner's stack: strengths 3 and 2 (total 5), died 1450 and 1475. */
 const WINNING_STACK: AttritionStack = {
