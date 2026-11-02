@@ -140,6 +140,17 @@
  * shipped mechanics keep their documented ladder byte-identical
  * ({@link scoreSacrificePlacement} / {@link adversaryChooseSacrifice}).
  *
+ * **Unplayable classification (RISE-0MVWIDZ70009USUN).**
+ * {@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards}
+ * answer the per-card question the discard decision will consume: a hand card
+ * is **unplayable** when it has no gate-legal play in the supplied state and no
+ * single gate-legal own placement would make it playable on the next adversary
+ * turn. Both halves read the same placement gate and hand enumeration as the
+ * rules and the policy; the bounded one-step lookahead resolves the placement's
+ * immediate contest through the rules' own `resolveImmediateFaceOffs` and
+ * rebuilds the board with `loopBoardToStateBoard`. It changes **no decision** —
+ * this slice adds the read only.
+ *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
  * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the shared face-off
@@ -172,6 +183,7 @@ import {
   stackMembers,
   topOfStack,
   transition,
+  type BoardSlot,
   type RisingState,
 } from './TheRisingState';
 import {
@@ -181,6 +193,8 @@ import {
   evaluatePlacementGate,
   evaluateSupportBonus,
   figureToBoardCard,
+  loopBoardToStateBoard,
+  resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type FaceOffResolution,
   type BoardCard,
@@ -1454,6 +1468,211 @@ export function hasLegalOrderedAdversaryPlacement(
     suppressNoOps(state, options, playCandidates(state, options)).length > 0 ||
     legacyPlacementChoice(state, options) !== null
   );
+}
+
+/**
+ * Whether `adversaryId` — a card in the adversary's hand — has **any
+ * gate-legal play** in `state`: a single-card placement, or a batch play into
+ * a slot the player does not hold ({@link mayPlayBatchInto}), accepted by the
+ * single placement gate ({@link isPlayGateLegal} →
+ * `evaluatePlacementGate`).
+ *
+ * Derived from the very enumeration the policy ranks
+ * ({@link enumerateHandPlays}) and the same gate the rules use, so this is
+ * never a second, hand-rolled legality check. A card outside the supplied deck
+ * has no known dates, so the gate treats it as placeable and this helper
+ * reports it playable — the legacy unknown-card escape, preserved.
+ */
+function hasGateLegalPlayForCard(
+  state: RisingState,
+  adversaryId: string,
+  options: AdversaryTurnOptions,
+): boolean {
+  if (!state.adversaryHand.includes(adversaryId)) {
+    return false;
+  }
+  if (isAdversaryCardOnBoard(state, adversaryId)) {
+    return false;
+  }
+  for (const play of enumerateHandPlays(state.adversaryHand)) {
+    if (!play.cardIds.includes(adversaryId)) {
+      continue;
+    }
+    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds.length)) {
+      continue;
+    }
+    if (play.cardIds.some((id) => isAdversaryCardOnBoard(state, id))) {
+      continue;
+    }
+    if (isPlayGateLegal(state, play.slotIndex, play.cardIds, options)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The per-slot board after `orderedIds` is laid into `slotIndex` — the exact
+ * shape the `adversary-play` transition builds (the play's members appended to
+ * the adversary's existing stack, in {@link orderAdversaryPlay} order). Used by
+ * the lookahead only; pure, never mutating `state`.
+ */
+function boardAfterAdversaryPlay(
+  state: RisingState,
+  slotIndex: number,
+  orderedIds: readonly string[],
+  deck: AdversaryDeck,
+): readonly BoardSlot[] {
+  const placements = orderedIds.map((adversaryId) => ({
+    adversaryId,
+    eraId: deck.find((card) => card.id === adversaryId)?.eraId ?? '',
+  }));
+  return state.board.map((slot, index) =>
+    index === slotIndex
+      ? {
+          ...slot,
+          adversary: [
+            ...stackMembers(state.board, index, 'adversary'),
+            ...placements,
+          ],
+        }
+      : slot,
+  );
+}
+
+/**
+ * Whether **one** already-enumerated candidate play would make `adversaryId`
+ * playable on the following adversary turn.
+ *
+ * The lookahead models the unblocking mechanism the placement triggers: the
+ * immediate face-off resolution ({@link resolveImmediateFaceOffs} with the
+ * build-resolved mechanic). A placement alone can never unblock a card — every
+ * extra own card only tightens the coexistence and timeline constraints — but
+ * the resolution can clear stacks and, at slot 0, shift the row left and empty
+ * the last slot. The next board is rebuilt with
+ * {@link loopBoardToStateBoard}, so the re-test reads exactly the rules' own
+ * per-slot shape rather than a parallel projection.
+ *
+ * Bounded: it walks the candidates in the enumeration's deterministic order and
+ * returns on the **first** unblocking play; candidates that resolve nothing (an
+ * uncontested placement has no immediate contest) are skipped without a
+ * re-test.
+ */
+function lookaheadMakesCardPlayable(
+  state: RisingState,
+  adversaryId: string,
+  options: AdversaryTurnOptions,
+  candidates: readonly RankedPlacement[],
+): boolean {
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const mechanic = getProgressionMechanic();
+  for (const candidate of candidates) {
+    const slotIndex = candidate.evaluation.slotIndex;
+    const placedState: RisingState = {
+      ...state,
+      board: boardAfterAdversaryPlay(
+        state,
+        slotIndex,
+        candidate.evaluation.adversaryIds,
+        deck,
+      ),
+    };
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(placedState, roster, deck),
+      { side: 'adversary', slotIndex },
+      { mechanic },
+    );
+    if (resolution.steps.length === 0) {
+      continue;
+    }
+    const lookaheadState: RisingState = {
+      ...placedState,
+      board: loopBoardToStateBoard(resolution.board, placedState.board),
+    };
+    if (hasGateLegalPlayForCard(lookaheadState, adversaryId, options)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a hand card is **unplayable**: it has no gate-legal play in `state`
+ * **and** no single gate-legal own placement in that state would make it
+ * playable on the next adversary turn.
+ *
+ * Both halves read the shared placement gate
+ * ({@link hasGateLegalPlayForCard} → `evaluatePlacementGate`); the lookahead
+ * applies one already-enumerated candidate play, resolves its immediate
+ * contest with the rules' own `resolveImmediateFaceOffs`, rebuilds the board
+ * with `loopBoardToStateBoard` and re-tests the card. Because that resolution
+ * can clear a stack and — at slot 0 — shift the row left and empty the last
+ * slot, a card can be unplayable now yet become playable after a legal own
+ * placement; such a card is **not** unplayable.
+ *
+ * Limits: exactly one step is modelled (never a chain), and a card outside the
+ * supplied deck keeps the legacy "treated as placeable" treatment, so it is
+ * never classified unplayable. A card that is not in the hand is not a hand
+ * card and returns `false`. Pure and deterministic: the same state always
+ * yields the same answer, with no RNG, clock or I/O, and neither the state nor
+ * `options` is mutated.
+ *
+ * @param state       The state to read (never mutated).
+ * @param adversaryId The hand card to classify.
+ * @param options     Turn options (deck, roster and the ranking weights).
+ */
+export function isAdversaryCardUnplayable(
+  state: RisingState,
+  adversaryId: string,
+  options: AdversaryTurnOptions = {},
+): boolean {
+  if (!state.adversaryHand.includes(adversaryId)) {
+    return false;
+  }
+  if (hasGateLegalPlayForCard(state, adversaryId, options)) {
+    return false;
+  }
+  return !lookaheadMakesCardPlayable(
+    state,
+    adversaryId,
+    options,
+    playCandidates(state, options),
+  );
+}
+
+/**
+ * The hand-level form of {@link isAdversaryCardUnplayable}: every unplayable
+ * card in `state.adversaryHand`, in **hand order** (the deterministic order the
+ * discard chooser consumes).
+ *
+ * Bounded: the candidate space is enumerated lazily, and only once a card in
+ * the supplied state has been found unplayable — a state whose hand is fully
+ * playable performs no lookahead at all. Each candidate play is examined once
+ * per card and the lookahead short-circuits on the first unblocking play.
+ *
+ * Pure and deterministic, with the same criterion, one-step lookahead,
+ * unknown-deck exemption and limits as {@link isAdversaryCardUnplayable}.
+ */
+export function classifyUnplayableAdversaryCards(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): readonly string[] {
+  let candidates: readonly RankedPlacement[] | null = null;
+  const unplayable: string[] = [];
+  for (const adversaryId of state.adversaryHand) {
+    if (isAdversaryCardOnBoard(state, adversaryId)) {
+      continue;
+    }
+    if (hasGateLegalPlayForCard(state, adversaryId, options)) {
+      continue;
+    }
+    candidates ??= playCandidates(state, options);
+    if (!lookaheadMakesCardPlayable(state, adversaryId, options, candidates)) {
+      unplayable.push(adversaryId);
+    }
+  }
+  return unplayable;
 }
 
 /** The outcome of the adversary drawing a card (F8 AC1). */

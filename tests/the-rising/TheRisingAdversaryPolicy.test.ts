@@ -37,6 +37,8 @@ import {
   hasLegalOrderedAdversaryPlacement,
   playAdversaryRound,
   scoreTimelinePlacement,
+  classifyUnplayableAdversaryCards,
+  isAdversaryCardUnplayable,
   type AdversaryPlacementEvaluation,
 } from '../../src/TheRisingAdversary';
 import {
@@ -1892,5 +1894,185 @@ describe('The Rising — the adversary never stacks into a face-off (RISE-0MVUWC
     }
     // The sweep really fought: single-card contests still happen.
     expect(contests).toBeGreaterThan(0);
+  });
+});
+
+// ── RISE-0MVWIDZ70009USUN — unplayable classifier with one-step lookahead ──
+
+describe('The Rising — unplayable classifier with one-step lookahead', () => {
+  /**
+   * The wedged board: the adversary holds Gerald FitzGerald (adult 1353–1398)
+   * at slot 0 and Richard II (adult 1385–1400) at slot 4. Slots 1–3 are empty
+   * but would need a death year between 1398 and 1400, so an early- or
+   * late-dying hand card has no gate-legal play anywhere, and neither own
+   * stack can be extended by a non-contemporary card.
+   */
+  function wedgedBoard() {
+    return boardWith([
+      [0, { adversary: 'gerald-fitzgerald-desmond' }],
+      [4, { adversary: 'richard-ii' }],
+    ]);
+  }
+
+  /** One own stack at the front; every empty slot must die after 1808. */
+  function lateFrontBoard() {
+    return boardWith([[0, { adversary: 'gerard-lake' }]]);
+  }
+
+  /** Five own stacks whose adult windows never overlap Gerard Lake (1762–1808). */
+  function stackedBoard() {
+    return boardWith([
+      [0, { adversary: 'henry-ii' }],
+      [1, { adversary: 'strongbow' }],
+      [2, { adversary: 'king-john' }],
+      [3, { adversary: 'gerald-fitzgerald-desmond' }],
+      [4, { adversary: 'richard-ii' }],
+    ]);
+  }
+
+  /**
+   * A front contest the adversary can join: player Aoife MacMurrough (adult
+   * 1163–1188) holds slot 0, and slots 1–4 hold own stacks that Gerard Lake
+   * (adult 1762–1808) can neither coexist with nor stand to the right of.
+   * William Marshal (adult 1164–1219) *does* coexist with Aoife, so one
+   * gate-legal placement at slot 0 resolves the front contest, clears both
+   * slot-0 stacks and shifts the row left — freeing slot 4 for Lake
+   * (1808 > Richard II's 1400).
+   */
+  function lookaheadBoard() {
+    return boardWith([
+      [0, { player: 'aoife-mac-murrough' }],
+      [1, { adversary: 'strongbow' }],
+      [2, { adversary: 'king-john' }],
+      [3, { adversary: 'gerald-fitzgerald-desmond' }],
+      [4, { adversary: 'richard-ii' }],
+    ]);
+  }
+
+  it('classifies a single-card block as unplayable (no slot is gate-legal)', () => {
+    // King John (d. 1216) cannot coexist with either own stack, and every empty
+    // slot between them would read out of timeline order.
+    const state = policyState({ board: wedgedBoard(), hand: ['king-john'], deck: [] });
+    expect(isAdversaryCardUnplayable(state, 'king-john')).toBe(true);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual(['king-john']);
+  });
+
+  it('classifies a card the empty-slot timeline ordering rejects as unplayable', () => {
+    // Gerard Lake (d. 1808) holds slot 0; King John (d. 1216) cannot extend that
+    // stack (their adult windows never overlap) and every empty slot to its
+    // right must read non-decreasing, so 1216 left of 1808 is rejected.
+    const state = policyState({ board: lateFrontBoard(), hand: ['king-john'], deck: [] });
+    expect(isAdversaryCardUnplayable(state, 'king-john')).toBe(true);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual(['king-john']);
+  });
+
+  it('classifies a contest the coexistence gate rejects as unplayable', () => {
+    // The only contest is Aoife's slot 0; Gerard Lake (adult 1762–1808) could
+    // never have met her (adult 1163–1188), so the shared gate refuses it, and
+    // no own stack can be extended.
+    const state = policyState({ board: lookaheadBoard(), hand: ['gerard-lake'], deck: [] });
+    expect(isAdversaryCardUnplayable(state, 'gerard-lake')).toBe(true);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual(['gerard-lake']);
+  });
+
+  it('classifies a blocked stack (batch) play as unplayable', () => {
+    // Every slot already holds an own stack, so the only route is to extend
+    // one — and Gerard Lake shares no adult window with any of its members.
+    const state = policyState({ board: stackedBoard(), hand: ['gerard-lake'], deck: [] });
+    expect(isAdversaryCardUnplayable(state, 'gerard-lake')).toBe(true);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual(['gerard-lake']);
+  });
+
+  it('does not classify a card a one-step lookahead unblocks as unplayable', () => {
+    // Control: with no other card in hand there is no legal own placement, so
+    // Lake is unplayable.
+    const control = policyState({
+      board: lookaheadBoard(),
+      hand: ['gerard-lake'],
+      deck: [],
+    });
+    expect(classifyUnplayableAdversaryCards(control)).toEqual(['gerard-lake']);
+
+    // William Marshal is gate-legal at slot 0 (it coexists with Aoife).
+    // resolves the front contest, the row shifts left and slot 4 opens for
+    // Lake — a legal own placement that makes it playable on the next turn.
+    const state = policyState({
+      board: lookaheadBoard(),
+      hand: ['gerard-lake', 'william-marshal'],
+      deck: [],
+    });
+    expect(isAdversaryCardUnplayable(state, 'gerard-lake')).toBe(false);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual([]);
+  });
+
+  it('never classifies a card outside the supplied deck as unplayable', () => {
+    // The legacy escape treats an unknown deck card as placeable, so the
+    // classifier keeps that treatment even on a wedged board.
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: ['legacy-unknown-card'],
+      deck: [],
+    });
+    expect(isAdversaryCardUnplayable(state, 'legacy-unknown-card')).toBe(false);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual([]);
+  });
+
+  it('performs no lookahead (and reports nothing) when every hand card is playable', () => {
+    const state = policyState({
+      hand: ['strongbow', 'william-marshal'],
+      deck: [],
+    });
+    expect(classifyUnplayableAdversaryCards(state)).toEqual([]);
+  });
+
+  it('is deterministic and pure: repeated calls and a structurally equal clone agree', () => {
+    // Gerard Lake is unblocked by Diarmait's front placement; John FitzGerald
+    // Desmond (d. 1261) stays unplayable — the shifted row still cannot hold it.
+    const state = policyState({
+      board: lookaheadBoard(),
+      hand: ['gerard-lake', 'william-marshal', 'john-fitzgerald-desmond'],
+      deck: [],
+    });
+    const snapshot = structuredClone(state);
+    const options = {};
+
+    const first = classifyUnplayableAdversaryCards(state, options);
+    const second = classifyUnplayableAdversaryCards(state, options);
+    const cloned = classifyUnplayableAdversaryCards(structuredClone(state), options);
+
+    expect(first).toEqual(['john-fitzgerald-desmond']);
+    expect(second).toEqual(first);
+    expect(cloned).toEqual(first);
+    // The read mutates neither the state nor the options object.
+    expect(state).toEqual(snapshot);
+    expect(options).toEqual({});
+    // The per-card predicate is the same classification.
+    for (const adversaryId of state.adversaryHand) {
+      expect(isAdversaryCardUnplayable(state, adversaryId, options)).toBe(
+        first.includes(adversaryId),
+      );
+    }
+  });
+
+  it('does not change the decision ladder or the discard chooser', () => {
+    // The classifier is a pure read: the shipped discard escape still takes the
+    // lowest-strength hand card even though the classifier reports both cards
+    // unplayable on this wedged board.
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: ['king-john', 'robert-walpole'],
+      deck: [],
+    });
+    const decisionBefore = adversaryDecision(state);
+    const discardBefore = adversaryChooseDiscard(state);
+
+    expect(classifyUnplayableAdversaryCards(state)).toEqual([
+      'king-john',
+      'robert-walpole',
+    ]);
+    expect(adversaryDecision(state)).toBe(decisionBefore);
+    expect(adversaryChooseDiscard(state)).toBe(discardBefore);
+    expect(decisionBefore).toBe('discard');
+    expect(discardBefore).toBe('robert-walpole');
   });
 });
