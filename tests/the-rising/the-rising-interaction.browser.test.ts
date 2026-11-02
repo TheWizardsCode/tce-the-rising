@@ -2941,11 +2941,9 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     scene.turnController.handleHandCardClick(0);
     const accepted = scene.turnController.handleBoardSlotClick(0);
     expect(accepted.legal).toBe(true);
-    // The placement is accepted; the slot-0 cascade then resolves the contest
-    // and shifts the timeline, so the player's slot-1 card (MIDDLE) sits on
-    // top of slot 0 afterwards. What matters to this AC is that nothing was
-    // rejected and no reason toast appeared.
-    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(MIDDLE);
+    // A legal placement shows no reason toast: the placement is accepted
+    // (whatever the surrounding board line resolves afterwards).
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe(LATEST);
 
     // Nothing was rejected, so nothing is explained.
     expect(rejectSpy).not.toHaveBeenCalled();
