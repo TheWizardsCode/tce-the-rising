@@ -678,10 +678,11 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     expect(isAdversaryCardUnplayable(state, 'timothy-healy')).toBe(false);
     expect(adversaryChooseDiscard(state)).toBe('king-john');
 
-    // The trigger is untouched in this slice (RISE-0MVWIE46B005C8ME, AC "no
-    // trigger change"): because Healy is playable the decision is still
-    // `place`, so the mixed hand pins the **chooser** — the widened trigger is
-    // the next slice.
+    // The chooser's preference, and now the widened trigger
+    // (RISE-0MVWIE5FA000Q3VX AC3) on top of it: because Healy's play is
+    // **uncontested** it concedes no VP, so the advantage comparison keeps the
+    // placement and the discard is never reached — the mixed hand still pins
+    // the **chooser**.
     expect(adversaryDecision(state)).toBe('place');
     const round = playAdversaryRound(state);
     expect(round.decision).toBe('place');
@@ -764,11 +765,39 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     expect(adversaryChooseDiscard(structuredClone(mixed))).toBe('king-john');
     expect(adversaryChooseDiscard(mixed)).toBe(adversaryChooseDiscard(mixed));
     expect(playAdversaryRound(mixed).state).toEqual(playAdversaryRound(mixed).state);
+
+    // Extended to the widened trigger (RISE-0MVWIE5FA000Q3VX AC3): a state that
+    // takes the new branch — draw illegal, a dead card in hand, the best legal
+    // play a losing contest — decides, discards and advances identically on
+    // every read, with the classifier and its one-step lookahead inside the
+    // decision.
+    const losing = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerald-fitzgerald-desmond' }],
+        [1, { player: 'wolfe-tone' }],
+        [4, { adversary: 'richard-ii' }],
+      ]),
+      hand: [
+        'king-john',
+        'charles-cornwallis',
+        'gerard-lake',
+        'sir-john-moore',
+        'thomas-judkin-fitzgerald',
+      ],
+      deck: ['strongbow'],
+    });
+    expect(adversaryDecision(losing)).toBe('discard');
+    expect(adversaryDecision(structuredClone(losing))).toBe('discard');
+    expect(adversaryChooseDiscard(losing)).toBe('king-john');
+    expect(adversaryChooseDiscard(structuredClone(losing))).toBe('king-john');
+    expect(playAdversaryRound(losing).state).toEqual(playAdversaryRound(losing).state);
   });
 
-  it('never discards when a legal ordered placement exists (the win-first cadence is unchanged)', () => {
-    // An empty board accepts every card at every slot, so the adversary never
-    // discards: with the hand at the cap it places instead.
+  it('keeps the placement while it is more advantageous than discarding (AC3)', () => {
+    // The comparison, not a blanket "a legal play exists": an empty board
+    // accepts every card at every slot, so the best legal play is uncontested
+    // and concedes nothing — the adversary places instead of discarding, even
+    // with the hand at the cap (so no draw is legal).
     const placeable = policyState({
       hand: [
         'strongbow',
@@ -823,7 +852,9 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     const state = policyState({ board: wedgedBoard(), hand: [], deck: [] });
     expect(adversaryChooseDiscard(state)).toBeNull();
     // An empty hand keeps the pre-discard behaviour: placement is attempted
-    // (and reports its own no-card outcome), never a discard.
+    // (and reports its own no-card outcome), never a discard — and the
+    // advantage comparison (RISE-0MVWIE5FA000Q3VX AC3) cannot reach a
+    // `discard` either, because it needs a dead card to give up.
     expect(adversaryDecision(state)).not.toBe('discard');
     // The discard action still reports its own existing illegal result — the
     // unplayable preference introduces no new error path.
@@ -831,6 +862,188 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     expect(discard.result.legal).toBe(false);
     expect(discard.discarded).toBeNull();
     expect(discard.state).toBe(state);
+  });
+});
+
+// ── RISE-0MVWIE5FA000Q3VX — discard trigger and advantage comparison (AC3) ──
+
+describe('The Rising — discard only when it is more advantageous (AC3)', () => {
+  /**
+   * A board whose **only** legal plays are contests at slot 1 that the
+   * adversary loses: Gerald FitzGerald Desmond (adult 1353–1398, strength 2)
+   * holds slot 0 and Richard II (d. 1400) slot 4, so the shared timeline
+   * rejects every opening at slots 1–3 and every own-stack extension (slot 1's
+   * Wolfe Tone, d. 1798, already breaks the row's non-decreasing order), and
+   * Wolfe Tone's strength 3 wins slot 1 against every coexisting card below.
+   * No no-op stack is involved: the contests are the only legal plays.
+   */
+  function loseOnlyBoard() {
+    return boardWith([
+      [0, { adversary: 'gerald-fitzgerald-desmond' }],
+      [1, { player: 'wolfe-tone' }],
+      [4, { adversary: 'richard-ii' }],
+    ]);
+  }
+
+  /**
+   * The same wedged shape, but slot 1 holds Jonathan Swift (strength 1,
+   * d. 1745), so a strong coexisting hand card **wins** there.
+   */
+  function winAvailableBoard() {
+    return boardWith([
+      [0, { adversary: 'gerald-fitzgerald-desmond' }],
+      [1, { player: 'jonathan-swift' }],
+      [4, { adversary: 'richard-ii' }],
+    ]);
+  }
+
+  it('discards the dead card when the best legal play would lose a face-off (AC3)', () => {
+    // Hand at the cap (so no draw is legal) with one genuinely dead card —
+    // King John (d. 1216) coexists with nothing on the board and fits no empty
+    // slot — and four cards whose only legal play is a losing contest at
+    // slot 1 (strength 2 against Wolfe Tone's 3, conceding 2 VP). Discarding is
+    // therefore the more advantageous action (Q1 = b).
+    const state = policyState({
+      board: loseOnlyBoard(),
+      hand: [
+        'king-john', //            dead: the card the discard gives up
+        'charles-cornwallis', //   strength 2, loses the slot-1 contest
+        'gerard-lake', //          strength 2, loses
+        'sir-john-moore', //       strength 2, loses
+        'thomas-judkin-fitzgerald', // strength 1, loses
+      ],
+      deck: ['strongbow'],
+    });
+
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    // A legal play **does** exist — the widened trigger is the comparison, not
+    // the old "no legal play" gate.
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
+    const legalPlay = adversaryChoosePlacement(state);
+    expect(legalPlay).not.toBeNull();
+    const evaluation = evaluateAdversaryPlay(
+      state,
+      legalPlay!.slotIndex,
+      legalPlay!.adversaryIds ?? [legalPlay!.adversaryId],
+    );
+    expect(evaluation?.losing).toBe(true);
+    expect(evaluation?.uncontested).toBe(false);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual(['king-john']);
+
+    expect(adversaryDecision(state)).toBe('discard');
+    expect(adversaryChooseDiscard(state)).toBe('king-john');
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.decision).toBe('discard');
+    expect(round.discard?.discarded).toBe('king-john');
+    expect(round.draw).toBeNull();
+    // Nothing was placed: the crucial, previously contested slot is still the
+    // player's alone.
+    expect(round.play.adversaryId).toBeNull();
+    expect(round.state.board[1]?.adversary).toEqual([]);
+    expect(round.state.adversaryDiscard).toEqual(['king-john']);
+    expect(round.state.adversaryHand).toHaveLength(4);
+  });
+
+  it('still draws while a draw is legal, on the same lose-only board (AC3)', () => {
+    // The comparison is reached only when a draw is illegal: below the cap with
+    // a non-empty deck the draw rung wins first, exactly as before.
+    const state = policyState({
+      board: loseOnlyBoard(),
+      hand: ['king-john', 'charles-cornwallis', 'gerard-lake', 'sir-john-moore'],
+      deck: ['strongbow'],
+    });
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
+    expect(adversaryDecision(state)).toBe('draw');
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('draw');
+    expect(round.discard).toBeNull();
+    expect(round.state.adversaryHand).toContain('strongbow');
+  });
+
+  it('keeps placing when the best legal play is uncontested (AC3)', () => {
+    // Gerard Lake (adult 1762–1808) holds slot 0, so Timothy Healy (d. 1916)
+    // has a free slot and King John is dead. An uncontested slot concedes no
+    // VP, so the placement beats the discard even with a dead card in hand.
+    const state = policyState({
+      board: boardWith([[0, { adversary: 'gerard-lake' }]]),
+      hand: ['king-john', 'timothy-healy'],
+      deck: [],
+    });
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual(['king-john']);
+    expect(adversaryDecision(state)).toBe('place');
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.discard).toBeNull();
+    expect(round.play.adversaryId).toBe('timothy-healy');
+  });
+
+  it('keeps placing when the best legal play would win (AC3)', () => {
+    // Slot 1 holds Jonathan Swift (strength 1), so William III (strength 3)
+    // wins it. The win-first rung is unchanged: a winning play is never traded
+    // for a discard, even though the hand is full of dead cards.
+    const state = policyState({
+      board: winAvailableBoard(),
+      hand: [
+        'king-john',
+        'william-iii',
+        'charles-cornwallis',
+        'gerard-lake',
+        'sir-john-moore',
+      ],
+      deck: ['strongbow'],
+    });
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    expect(classifyUnplayableAdversaryCards(state)).toContain('king-john');
+    expect(adversaryDecision(state)).toBe('place');
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.discard).toBeNull();
+    expect(round.play.adversaryId).toBe('william-iii');
+    expect(round.play.slotIndex).toBe(1);
+  });
+
+  it('never discards when the hand holds no unplayable card, even if the best play loses (AC3)', () => {
+    // Same lose-only board, but every hand card is playable (each one coexists
+    // with Wolfe Tone and loses the contest). With nothing dead to give up the
+    // placement stands: the discard is a remedy for a dead card, not for a
+    // bad position.
+    const state = policyState({
+      board: loseOnlyBoard(),
+      hand: [
+        'charles-cornwallis',
+        'gerard-lake',
+        'sir-john-moore',
+        'thomas-judkin-fitzgerald',
+        'henry-charles-sirr',
+      ],
+      deck: ['strongbow'],
+    });
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual([]);
+    expect(adversaryDecision(state)).toBe('place');
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.discard).toBeNull();
+  });
+
+  it('keeps placing when the only contest is a neutral tie (AC3)', () => {
+    // Robert Walpole and Hugh Boulter (strength 1 each) only **tie** Jonathan
+    // Swift (also strength 1), so the best play is a neutral tie: neither side
+    // scores. A tie concedes no VP, so the placement is kept.
+    const state = policyState({
+      board: winAvailableBoard(),
+      hand: ['robert-walpole', 'hugh-boulter'],
+      deck: [],
+    });
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    expect(classifyUnplayableAdversaryCards(state)).toEqual([]);
+    expect(adversaryDecision(state)).toBe('place');
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.discard).toBeNull();
   });
 });
 

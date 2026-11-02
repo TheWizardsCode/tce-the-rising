@@ -10,11 +10,19 @@
  * both sides, would be won), otherwise **draw** while a draw is legal, otherwise
  * **place** into the least-bad free slot — a losing slot only when every free
  * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
- * When no hand card has a **legal ordered placement** and no draw is legal,
- * the policy **discards** the deterministic unplayable-or-lowest-strength hand
- * card instead ({@link adversaryChooseDiscard} / {@link adversaryDiscardCard},
- * RISE-0MVLJDY46000S9I7 AC5, unplayable preference RISE-0MVWIE46B005C8ME AC2)
- * so the game never stalls.
+ * **Discarding a dead card is the escape hatch, in two shapes**
+ * (RISE-0MVWIE5FA000Q3VX AC3, Q1 = b): when no hand card has a **legal ordered
+ * placement** *and* no draw is legal, the policy **discards** the deterministic
+ * unplayable-or-lowest-strength hand card ({@link adversaryChooseDiscard} /
+ * {@link adversaryDiscardCard}, RISE-0MVLJDY46000S9I7 AC5, unplayable
+ * preference RISE-0MVWIE46B005C8ME AC2) so the game never stalls; and while a
+ * draw is illegal it also discards when the hand holds an **unplayable** card
+ * and the best legal play would **lose its face-off**, conceding the lost
+ * stack's base strength as VP. The comparison is the chooser's own ranking —
+ * place when the best play is winning or uncontested (or a neutral tie),
+ * discard only when it loses — so no new face-off arithmetic is introduced and
+ * the win-first, `instantFaceOff` sacrifice and draw-while-legal rungs are
+ * unchanged.
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
  *
@@ -1241,15 +1249,23 @@ function loopBoardWithPlay(
  * - **Draw** when no play can win and a draw is legal (AC3) — a draw
  *   only ever happens while there is no winning play and no likely winning
  *   play, hunting for a card that can.
- * - **Place** when it cannot draw (deck empty or hand at the cap): the
- *   fallback below still avoids Losing slots whenever a non-losing one
- *   exists (AC4).
- * - **Discard** when no hand card has a **gate-legal play** at any slot
- *   (RISE-0MVLJDY46000S9I7 AC5): the adversary's escape hatch — it discards
- *   an unplayable hand card (lowest strength, then hand order, as the
- *   tie-break; RISE-0MVWIE46B005C8ME AC2) so a draw is possible again. Stacking
- *   widens the legal set (a stacked slot is one legal target), so the discard
- *   only fires when a play is genuinely impossible everywhere.
+ * - **Place** when it cannot draw (deck empty or hand at the cap) *unless*
+ *   discarding a dead card is more advantageous
+ *   (RISE-0MVWIE5FA000Q3VX AC3): the fallback below still avoids losing slots
+ *   whenever a non-losing one exists (AC4).
+ * - **Discard** the dead card in two shapes (RISE-0MVWIE5FA000Q3VX AC3,
+ *   Q1 = b): when no hand card has a **gate-legal play** at any slot
+ *   (RISE-0MVLJDY46000S9I7 AC5) — the adversary's original escape hatch — and,
+ *   while a **draw is illegal**, when the hand holds an **unplayable** card and
+ *   the chooser's best legal play is a **losing contest**, which is the one
+ *   play that concedes VP. The advantage comparison reuses the chooser's own
+ *   ranking, so it never introduces new face-off arithmetic
+ *   ({@link discardBeatsBestPlay}). The discarded card is an unplayable one
+ *   (lowest strength, then hand order, as the tie-break;
+ *   RISE-0MVWIE46B005C8ME AC2) so a draw is possible again. Stacking widens
+ *   the legal set (a stacked slot is one legal target), so a discard is only
+ *   ever considered when a play is genuinely impossible everywhere, or when
+ *   every play that does exist would lose.
  */
 export function adversaryDecision(
   state: RisingState,
@@ -1272,11 +1288,45 @@ export function adversaryDecision(
   // No win, no draw: when no hand card has a gate-legal play at any slot, the
   // side's only progression is to discard (RISE-0MVLJDY46000S9I7 AC5) — the
   // escape hatch that makes a draw legal again. Otherwise the least-bad
-  // placement stands.
+  // placement stands unless the advantage comparison below prefers the discard.
   if (!hasLegalOrderedAdversaryPlacement(state, options)) {
     return 'discard';
   }
+  if (discardBeatsBestPlay(state, options)) {
+    return 'discard';
+  }
   return 'place';
+}
+
+/**
+ * Whether discarding the hand's dead card is **more advantageous** than the
+ * best legal play — the Q1 = b comparison (RISE-0MVWIE5FA000Q3VX AC3).
+ *
+ * The operationalisation, reused rather than re-derived: the best legal play is
+ * the play {@link adversaryChoosePlacement} would make (shared through
+ * {@link keptCandidates} and {@link bestFallbackPlay}, so the decision and the
+ * chooser can never disagree), and the discard wins only when that play is a
+ * **losing contest** — the single play that concedes VP, the lost stack's base
+ * strength. An **uncontested** slot concedes nothing and a **tied** contest
+ * trades for no VP, so both keep the placement; a **winning** play never
+ * reaches this comparison because the win-first rung takes it first. Reached
+ * only when a draw is illegal (deck empty or hand at the cap).
+ *
+ * Bounded cost: the candidate ranking is the chooser's own, and the classifier —
+ * the only expensive part, with its one-step lookahead — runs only after the
+ * best legal play has been found to lose, so a state whose best play is
+ * winning, uncontested or tied never pays for it. A hand holding no unplayable
+ * card never discards.
+ */
+function discardBeatsBestPlay(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): boolean {
+  const best = bestLegalPlay(state, options);
+  if (best === null || !best.evaluation.losing) {
+    return false;
+  }
+  return classifyUnplayableAdversaryCards(state, options).length > 0;
 }
 
 /** The slots the adversary could still play into (no adversary card yet). */
@@ -1857,14 +1907,10 @@ export function adversaryChoosePlacement(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryChoice | null {
-  const all = playCandidates(state, options);
-  // No-op suppression drops plays that change no outcome. When **every** legal
-  // play is a no-op (e.g. only extensions of an already-winning own stack are
-  // gate-legal), keep the least-bad play so the turn can still act — the
-  // `adversaryDecision` uses the same suppressed view, so it draws or discards
-  // instead when nothing useful exists.
-  const kept = suppressNoOps(state, options, all);
-  const candidates = kept.length > 0 ? kept : all;
+  // The chooser's candidate set: gate-legal plays with no-op stacks suppressed
+  // ({@link keptCandidates}). `adversaryDecision`'s advantage comparison reads
+  // the same view, so the two can never disagree.
+  const candidates = keptCandidates(state, options);
 
   // AC2: a play wins somewhere — rank the winning set by the timeline
   // score first, then the resolved margin.
@@ -1887,19 +1933,8 @@ export function adversaryChoosePlacement(
     return { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex };
   }
 
-  // AC2 fallback ladder, in rung order: no winning play, so an
-  // **uncontested** slot (nothing to lose there) outranks a **coexisting tied**
-  // slot (the cards trade for no VP — decision D4, RISE-0MVRMIF0T008A72W), and a
-  // tied slot outranks a **coexisting losing** slot (which hands the player the
-  // slot and its strength: the last legal rung). A rung is exhausted before the
-  // next one is consulted, so a higher-scoring losing slot can never outrank an
-  // uncontested slot; inside a rung the existing timeline score, strength, slot,
-  // member-set and hand tie-breaks decide.
-  const contested = candidates.filter((candidate) => !candidate.evaluation.uncontested);
-  const bestFallback =
-    bestOf(candidates.filter((candidate) => candidate.evaluation.uncontested), 'fallback') ??
-    bestOf(contested.filter((candidate) => candidate.evaluation.tie), 'fallback') ??
-    bestOf(contested.filter((candidate) => candidate.evaluation.losing), 'fallback');
+  // AC2 fallback ladder ({@link bestFallbackPlay}).
+  const bestFallback = bestFallbackPlay(candidates);
   if (bestFallback !== null) {
     return choiceOf(bestFallback);
   }
@@ -2109,6 +2144,71 @@ function tierOfEvaluation(evaluation: {
   return evaluation.tie ? 'tie' : 'losing';
 }
 
+/**
+ * The chooser's candidate set: every gate-legal play, with **no-op stacks**
+ * suppressed.
+ *
+ * No-op suppression drops plays that change no outcome. When **every** legal
+ * play is a no-op (e.g. only extensions of an already-winning own stack are
+ * gate-legal), the full set is kept so the turn can still act —
+ * `adversaryDecision` reads the same view, so it draws or discards instead when
+ * nothing useful exists. Shared by {@link adversaryChoosePlacement} and the
+ * discard trigger's advantage comparison, so the decision and the chooser can
+ * never disagree about which plays exist.
+ */
+function keptCandidates(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): readonly RankedPlacement[] {
+  const all = playCandidates(state, options);
+  const kept = suppressNoOps(state, options, all);
+  return kept.length > 0 ? kept : all;
+}
+
+/**
+ * The best play of the chooser's **no-win fallback ladder**, in rung order: an
+ * **uncontested** slot (nothing to lose there) outranks a **coexisting tied**
+ * slot (the cards trade for no VP — decision D4, RISE-0MVRMIF0T008A72W), and a
+ * tied slot outranks a **coexisting losing** slot (which hands the player the
+ * slot and its strength: the last legal rung). A rung is exhausted before the
+ * next one is consulted, so a higher-scoring losing slot can never outrank an
+ * uncontested slot; inside a rung the existing timeline score, strength, slot,
+ * member-set and hand tie-breaks decide ({@link isMoreValuable}).
+ */
+function bestFallbackPlay(
+  candidates: readonly RankedPlacement[],
+): RankedPlacement | null {
+  const contested = candidates.filter((candidate) => !candidate.evaluation.uncontested);
+  return (
+    bestOf(candidates.filter((candidate) => candidate.evaluation.uncontested), 'fallback') ??
+    bestOf(contested.filter((candidate) => candidate.evaluation.tie), 'fallback') ??
+    bestOf(contested.filter((candidate) => candidate.evaluation.losing), 'fallback')
+  );
+}
+
+/**
+ * The **best legal play** the policy would take from the position: the winning
+ * play when one exists, otherwise the no-win fallback ladder's best
+ * ({@link bestFallbackPlay}). `null` only when no scored candidate exists (the
+ * legacy unknown-card escape and the discard branch handle that).
+ *
+ * This is the chooser's own answer, shared with the discard trigger's advantage
+ * comparison ({@link discardBeatsBestPlay}), so "the best legal play" means
+ * exactly the play {@link adversaryChoosePlacement} would make.
+ */
+function bestLegalPlay(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): RankedPlacement | null {
+  const candidates = keptCandidates(state, options);
+  return (
+    bestOf(
+      candidates.filter((candidate) => candidate.evaluation.winning),
+      'winning',
+    ) ?? bestFallbackPlay(candidates)
+  );
+}
+
 /** The deterministic choice of one ranked play. */
 function choiceOf(candidate: RankedPlacement): AdversaryChoice {
   const ids = candidate.evaluation.adversaryIds;
@@ -2313,9 +2413,10 @@ export function adversaryDiscardCard(
  * from the adversary's own seeded deck into its hand (free, capped),
  * **places** the strongest hand card at the lowest free board slot (a
  * contested slot resolves through the caller's immediate face-off, which this
- * helper does not run), or — when no hand card has a legal ordered placement
- * and no draw is legal — **discards** the lowest-strength hand card (an
- * unplayable one first; see {@link adversaryChooseDiscard}).
+ * helper does not run), or **discards** a hand card when no legal play exists
+ * and no draw is legal, or when the best legal play would lose a face-off and
+ * an unplayable card is in hand (an unplayable one first; see
+ * {@link adversaryChooseDiscard} and {@link adversaryDecision}).
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */
@@ -2349,14 +2450,21 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * Run one whole headless adversary turn with the win-aware draw-or-play
  * policy (RISE-0MVBEJ3S8006YFHK).
  *
- * When {@link adversaryDecision} says **draw**, the turn draws the front card
+ * The action is the one {@link adversaryDecision} picks: **draw**, **place** or
+ * **discard** (the two discard shapes — no legal play at all, or a lose-only
+ * legal play while a draw is illegal — are documented there).
+ *
+ * When it says **draw**, the turn draws the front card
  * of the adversary's seeded deck into its hand. When it says **place**, the
  * adversary commits its winning (or least-bad) placement via
  * {@link beginAdversaryTurn} (the turn only places: a contested slot's face-off
  * and victory points are resolved by the caller's cascade). When it says
  * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
- * placement and no draw is legal), the turn discards the deterministic
- * unplayable-or-lowest-strength hand card to the adversary's face-up pile. A
+ * placement and no draw is legal — or the widened trigger of
+ * RISE-0MVWIE5FA000Q3VX AC3: a draw is illegal, an unplayable card is in hand
+ * and the best legal play would lose its face-off), the turn discards the
+ * deterministic unplayable-or-lowest-strength hand card to the adversary's
+ * face-up pile. A
  * contested placement resolves immediately in the caller's cascade; this helper
  * only places.
  */

@@ -64,36 +64,49 @@ const CLEAN_END_REASONS = ['last-slot', 'deck-exhausted'] as const;
 /**
  * The **accepted** coexistence/discard cadence targets
  * (RISE-0MVMX5GFK000AFFQ, recorded in
- * `docs/balance/coexistence-discard-cadence-decision.md`).
+ * `docs/balance/coexistence-discard-cadence-decision.md`; re-baselined by the
+ * unplayable-discard policy, RISE-0MVTTTS5L0089FBM and its trigger slice
+ * RISE-0MVWIE5FA000Q3VX).
  *
- * The observation this item recorded was a discard grind: under the symmetric
- * coexistence gate the committed 250-seed batch ended **211/250** by deck
- * exhaustion, averaging ~52 discards per side per match. It was a property of
- * the retired clock loop — the conveyor mechanics that ship end the same batch
- * on the `last-slot` rule — and the clock mechanic itself is gone
- * (RISE-0MVRZKAKN002SFWM), so the `1916` end no longer exists. The support cap
- * and the adversary stacking fix are the balance half of the chain; the fresh
- * 1,000-seed sweep (`docs/balance/rising-sweep-1000-post-coexistence/`)
- * re-baselines the shipped cadence to: matches end on the `last-slot` rule with
- * a small deck-exhaustion tail, the discard stays a normal legal action (a few
- * per match) instead of a grind, and the `1916` clock end no longer exists at
- * all.
+ * The observation RISE-0MVMX5GFK000AFFQ recorded was a discard grind: under the
+ * symmetric coexistence gate the committed 250-seed batch ended **211/250** by
+ * deck exhaustion, averaging ~52 discards per side per match. It was a property
+ * of the retired clock loop — the conveyor mechanics that ship end the same
+ * batch on the `last-slot` rule — and the clock mechanic itself is gone
+ * (RISE-0MVRZKAKN002SFWM), so the `1916` end no longer exists.
  *
  * These are the targets the suite pins so the grind cannot come back silently.
- * The bands are deliberately looser than the measured figures (97.2% last-slot,
- * 3.8 / 3.6 discards per side, 42.09 turns on the committed batch) so ordinary
+ * The bands are deliberately looser than the measured figures so ordinary
  * seed/content drift does not churn the suite, while an order-of-magnitude
- * regression fails it.
+ * regression fails it. The figures are the committed 250-seed
+ * `progressiveFaceOff` batch measured at the change that last moved them, so
+ * the headroom and the measurement are always stated together:
+ *
+ * - pre-discard-policy (RISE-0MVMX5GFK000AFFQ era): 97.2% last-slot, 3.8 / 3.6
+ *   discards per side, 42.09 turns;
+ * - with the unplayable-discard policy (RISE-0MVWIE5FA000Q3VX, 2026-11-02):
+ *   **87.2%** last-slot (218/250), **1.58 / 2.67** discards per side per match,
+ *   **38.69** turns before the widened trigger and **9.36 / 8.56** discards,
+ *   **68.35** turns after it.
+ *
+ * The movement is the end-condition coupling the policy's own docs warn about:
+ * a discard makes a draw legal again, so an AI that discards a dead card
+ * instead of conceding a losing face-off defers the `last-slot` end.
+ * Re-baselining it is the producer's Q3 = b answer ("re-measure and re-baseline
+ * with the decision recorded"); the recorded decision is the sibling item
+ * RISE-0MVWIE76A007SC4K's `docs/balance/unplayable-discard-cadence-decision.md`.
+ * The ceiling still sits far below the grind this item was filed for (~52
+ * discards per side, 172.84 turns), so a return to it fails the suite.
  */
 const ACCEPTED_CADENCE_TARGETS = {
-  /** Share of the batch that must end on the `last-slot` rule (measured 0.972). */
-  minLastSlotShare: 0.9,
-  /** Share that may still end by deck exhaustion — the accepted tail (measured 0.028). */
-  maxDeckExhaustedShare: 0.1,
-  /** Disposal ceiling per side per match (measured 3.76 / 3.62; the grind was ~52). */
-  maxDiscardsPerSidePerMatch: 8,
-  /** Pacing ceiling in average player turns per match (measured 42.09). */
-  maxAverageTurns: 60,
+  /** Share of the batch that must end on the `last-slot` rule (measured 0.872). */
+  minLastSlotShare: 0.85,
+  /** Share that may still end by deck exhaustion — the accepted tail (measured 0.128). */
+  maxDeckExhaustedShare: 0.15,
+  /** Disposal ceiling per side per match (measured 9.36 / 8.56; the grind was ~52). */
+  maxDiscardsPerSidePerMatch: 14,
+  /** Pacing ceiling in average player turns per match (measured 68.35; the grind was 172.84). */
+  maxAverageTurns: 85,
 } as const;
 
 function runSweep(): HeadlessMatchSummary[] {
