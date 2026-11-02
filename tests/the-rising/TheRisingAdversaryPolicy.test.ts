@@ -361,6 +361,60 @@ describe('The Rising — adversary draws only when no placement can win', () => 
     expect(round.state.adversaryHand).toHaveLength(HAND_CAP - 1);
     expect(round.state.adversaryHand).not.toContain(round.play.adversaryId);
   });
+
+  it('refuses a non-contemporary contested batch the rules now allow (RISE-0MVXY24AU000C2IT)', () => {
+    // Parity is a **gate** property, not a **policy** property (parent
+    // RISE-0MVWXDQ16003427T, AC3/AC4). Clarendon (adult 1818–1870) and Wyndham
+    // (adult 1881–1913) share no adult year, so they are one play only through
+    // the contested-stack exception (RISE-0MVXY2465002GQP8) — and both could
+    // have met Anna Parnell (1870–1911), so the pair is a legal, winning
+    // face-off: exactly the situation the relaxed rule admits.
+    const state = policyState({
+      board: boardWith([[2, { player: 'anna-parnell' }]]),
+      hand: ['earl-clarendon-4th', 'george-wyndham'],
+      deck: [],
+    });
+    const batch = [
+      { slotIndex: 2, placement: { adversaryId: 'earl-clarendon-4th', eraId: 'test-era' } },
+      { slotIndex: 2, placement: { adversaryId: 'george-wyndham', eraId: 'test-era' } },
+    ] as const;
+
+    // The `adversary-play` transition accepts the pair into the player-held
+    // slot — the adversary side of the symmetric rule, no special case.
+    expect(transition(state, { type: 'adversary-play', placements: [...batch] }).result.legal)
+      .toBe(true);
+    expect(
+      evaluateAdversaryPlay(state, 2, ['earl-clarendon-4th', 'george-wyndham']),
+    ).toMatchObject({ adversaryTotal: 4, playerTotal: 2, winning: true, losing: false });
+
+    // The same pair into an **empty** slot stays refused by the shared gate, so
+    // the contested slot is the only place this batch is legal at all.
+    expect(
+      transition(state, {
+        type: 'adversary-play',
+        placements: batch.map((entry) => ({ ...entry, slotIndex: 0 })),
+      }).result.legal,
+    ).toBe(false);
+
+    // The AI's **policy** is deliberately narrower (RISE-0MVUWCAMF006KGWH): a
+    // multi-card play is only eligible in a slot the player does not hold, so
+    // the one winning play on this board is never chosen. Parity holds because
+    // the gate the transition and the candidate filter share accepts the play;
+    // the refusal here is the later batch-eligibility setting, measured on the
+    // 250-seed sweep, and not a second coexistence rule.
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(2);
+
+    // No dangling candidate: the play the filter does advertise is accepted by
+    // the transition, so the decision and the rules never disagree.
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.decision).toBe('place');
+    expect(round.play.adversaryIds).toBeUndefined();
+  });
 });
 
 // ── AC1: the resolver's support arithmetic applies on both sides ──

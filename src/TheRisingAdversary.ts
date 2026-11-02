@@ -1391,8 +1391,15 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  * - a slot the player already holds is a **face-off**, gated by coexistence
  *   alone — every card of the play must overlap the opposing figure and every
  *   existing member of the adversary's own stack, while the play's cards need
- *   not overlap each other (RISE-0MVXY2465002GQP8), and a legal contest may
- *   leave the combined shared timeline non-monotonic (the accepted trade-off);
+ *   not overlap each other (RISE-0MVXY2465002GQP8). A legal contest may leave
+ *   the combined shared timeline non-monotonic (the accepted trade-off).
+ *   The contested-slot exception is **symmetric**: the same relaxed pair rule
+ *   applies when the player faces off, because the player's `canPlaceFromHand`
+ *   and this gate are one helper. Parity is pinned by RISE-0MVXY24AU000C2IT
+ *   (parent RISE-0MVWXDQ16003427T), which also pins that it is a **gate**
+ *   property — the AI's own batch-eligibility policy
+ *   ({@link mayPlayBatchInto}, RISE-0MVUWCAMF006KGWH) still declines to stack
+ *   into a contest, and that policy is deliberately unaffected;
  * - an **empty** slot keeps the combined projection
  *   ({@link stateBoardToLoopBoard}) in non-decreasing death-year order, checked
  *   **once** on the final stack shape
@@ -1472,6 +1479,14 @@ function isPlayGateLegal(
  *
  * Single-card contests are unaffected: the AI still fights, and still wins,
  * whenever one card wins.
+ *
+ * This is a **policy** setting, not a rule. The relaxed contested-stack rule
+ * (RISE-0MVXY2465002GQP8) is a property of the shared placement gate and is
+ * symmetric for both sides (RISE-0MVXY24AU000C2IT, parent
+ * RISE-0MVWXDQ16003427T): the `adversary-play` transition accepts a
+ * non-contemporary pair into a player-held slot even though this filter never
+ * offers one, so the two must not be conflated — removing the restriction below
+ * would change the AI's balance, not the rules.
  */
 function mayPlayBatchInto(
   state: RisingState,

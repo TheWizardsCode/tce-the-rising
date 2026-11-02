@@ -38,6 +38,7 @@ import {
 } from '../../src/TheRisingState';
 import {
   canPlaceFromHand,
+  evaluatePlacementGate,
   foldImmediateResolution,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
@@ -2758,6 +2759,62 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
     expect(played.state.adversaryHand).toEqual([]);
   });
 
+  it('scopes the contested-stack exception to contested slots (RISE-0MVXY24AU000C2IT)', () => {
+    // Parent AC4 (RISE-0MVWXDQ16003427T): the relaxed rule is symmetric and
+    // **scoped** to a face-off. Clarendon (1818–1870) and Wyndham
+    // (1881–1913) share no adult year, so they are one play only when they
+    // face a player-held card (the leg asserted by the mirrored test above).
+    // Into an empty slot, or a slot holding only the adversary's own stack,
+    // the unchanged play-internal rule still parts them.
+    const pair = ['earl-clarendon-4th', 'george-wyndham'] as const;
+    const play = pair.map((adversaryId) => ({
+      slotIndex: 3,
+      placement: adversaryCard(adversaryId),
+    }));
+
+    // 1. Player-held slot: the contested exception makes the pair one action.
+    const contested = playerAt(
+      createInitialState({ adversaryHand: [...pair], drawDeck: [] }),
+      ANNA_CARD,
+      3,
+    );
+    const contestedPlay = transition(contested, {
+      type: 'adversary-play',
+      placements: play,
+    });
+    expect(contestedPlay.result.legal).toBe(true);
+    expect(
+      stackMembers(contestedPlay.state.board, 3, 'adversary').map((member) => member.adversaryId),
+    ).toEqual([...pair]);
+
+    // 2. Empty slot: no exception applies, so the non-contemporary pair is
+    //    still refused — and the board and hand are untouched.
+    const empty = createInitialState({ adversaryHand: [...pair], drawDeck: [] });
+    const emptyPlay = transition(empty, { type: 'adversary-play', placements: play });
+    expect(emptyPlay.result.legal).toBe(false);
+    if (!emptyPlay.result.legal) {
+      expect(emptyPlay.result.reason).toContain('George Wyndham');
+      expect(emptyPlay.result.reason).toContain('George Villiers, 4th Earl of Clarendon');
+      expect(emptyPlay.result.reason).toContain('cannot share a stack');
+    }
+    expect(emptyPlay.state).toBe(empty);
+
+    // 3. Only the adversary's own stack: still uncontested for the rule's
+    //    purposes. Trevelyan (1825–1886) coexists with each card alone, so the
+    //    refusal can only come from the play-internal pair rule.
+    const ownStack = adversaryAt(
+      createInitialState({ adversaryHand: [...pair], drawDeck: [] }),
+      'charles-trevelyan',
+      3,
+    );
+    const ownStackPlay = transition(ownStack, { type: 'adversary-play', placements: play });
+    expect(ownStackPlay.result.legal).toBe(false);
+    if (!ownStackPlay.result.legal) {
+      expect(ownStackPlay.result.reason).toContain('cannot share a stack');
+    }
+    expect(ownStackPlay.state).toBe(ownStack);
+  });
+
   it('refuses a play that spans two slots in one event', () => {
     const state = createInitialState({ startingHand: [DAVITT_CARD, MAUD_CARD] });
     const before = structuredClone(state);
@@ -2930,5 +2987,169 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
     const drawn = transition(played.state, { type: 'draw' });
     expect(drawn.result.legal).toBe(true);
     expect(drawn.state.hand).toEqual([MARKIEVICZ_CARD]);
+  });
+});
+
+// ── Gate parity: the adversary uses the player's gate (RISE-0MVXY24AU000C2IT) ──
+//
+// Parent RISE-0MVWXDQ16003427T, AC3 (single shared gate, adversary half) and
+// AC4 (symmetric for the adversary). `playerPlayRejection` and
+// `adversaryPlayRejection` both decide through `evaluatePlacementGate`, so the
+// player gate and the `adversary-play` transition must return the same verdict
+// **and the same copy** for mirrored figures and dates. The mirrors below swap
+// which side occupies the slot; the figures carry identical date ranges, so a
+// divergence in either consumer would change both the verdict and the wording.
+
+describe('TheRisingState — the adversary shares the player’s placement gate (RISE-0MVXY24AU000C2IT)', () => {
+  /** A shipped spirit figure by id. */
+  function spiritFigure(spiritId: string) {
+    const found = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!found) throw new Error(`Unknown spirit: ${spiritId}`);
+    return found;
+  }
+
+  /** A shipped adversary figure by id. */
+  function adversaryFigure(adversaryId: string) {
+    const found = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+    if (!found) throw new Error(`Unknown adversary: ${adversaryId}`);
+    return found;
+  }
+
+  /** A refused gate verdict's copy, failing loudly when the gate accepted. */
+  function refusalReason(
+    verdict: { readonly legal: true } | { readonly legal: false; readonly reason: string },
+  ): string {
+    if (verdict.legal) throw new Error('expected the shared gate to refuse the play');
+    return verdict.reason;
+  }
+
+  /** Replace every supplied figure name with one token, so the copy templates compare. */
+  function canonical(reason: string, names: readonly string[]): string {
+    return names.reduce((text, name) => text.split(name).join('<figure>'), reason);
+  }
+
+  it('agrees on a non-coexisting face-off in both directions', () => {
+    // Wyndham (adult 1881–1913) and Asenath Nicholson (adult 1810–1855) could
+    // never have been alive together. The pair is the same in both shapes; only
+    // the side holding the slot changes.
+    const playerState = adversaryAt(
+      createInitialState({ startingHand: ['asenath-nicholson'], drawDeck: [] }),
+      'george-wyndham',
+      2,
+    );
+    const adversaryState = playerAt(
+      createInitialState({ adversaryHand: ['george-wyndham'], drawDeck: [] }),
+      'asenath-nicholson',
+      2,
+    );
+
+    const playerVerdict = canPlaceFromHand(playerState, 'asenath-nicholson', 2);
+    const adversaryVerdict = transition(adversaryState, {
+      type: 'adversary-play',
+      placements: [{ slotIndex: 2, placement: adversaryCard('george-wyndham') }],
+    }).result;
+
+    // Same verdict: both refuse the face-off.
+    expect(playerVerdict.legal).toBe(false);
+    expect(adversaryVerdict.legal).toBe(false);
+    if (playerVerdict.legal) {
+      throw new Error('the player gate must refuse the mirrored play');
+    }
+    if (adversaryVerdict.legal) {
+      throw new Error('the adversary gate must refuse the mirrored play');
+    }
+
+    // Both are the shared gate's copy verbatim — no consumer re-words it.
+    expect(playerVerdict.reason).toBe(
+      refusalReason(
+        evaluatePlacementGate({
+          board: stateBoardToLoopBoard(playerState),
+          slotIndex: 2,
+          candidate: spiritFigure('asenath-nicholson'),
+          contested: true,
+          opposing: adversaryFigure('george-wyndham'),
+        }),
+      ),
+    );
+    expect(adversaryVerdict.reason).toBe(
+      refusalReason(
+        evaluatePlacementGate({
+          board: stateBoardToLoopBoard(adversaryState),
+          slotIndex: 2,
+          candidate: adversaryFigure('george-wyndham'),
+          contested: true,
+          opposing: spiritFigure('asenath-nicholson'),
+        }),
+      ),
+    );
+
+    // And the same copy: only the figure names (the mirror) differ.
+    expect(canonical(adversaryVerdict.reason, ['George Wyndham', 'Asenath Nicholson'])).toBe(
+      canonical(playerVerdict.reason, ['Asenath Nicholson', 'George Wyndham']),
+    );
+  });
+
+  it('agrees on an ordering violation in an empty slot in both directions', () => {
+    // The empty-slot half of the gate. The candidate dies in 1219 and the right
+    // neighbour in 1176 on both sides — Courcy / Marshal (1219) beside
+    // Strongbow / Richard de Clare, Strongbow (1176) — so the timeline reads
+    // out of order left to right whichever side plays.
+    const playerState = adversaryAt(
+      createInitialState({ startingHand: ['john-de-courcy'], drawDeck: [] }),
+      'strongbow',
+      2,
+    );
+    const adversaryState = playerAt(
+      createInitialState({ adversaryHand: ['william-marshal'], drawDeck: [] }),
+      'richard-de-clare-strongbow',
+      2,
+    );
+
+    const playerVerdict = canPlaceFromHand(playerState, 'john-de-courcy', 1);
+    const adversaryVerdict = transition(adversaryState, {
+      type: 'adversary-play',
+      placements: [{ slotIndex: 1, placement: adversaryCard('william-marshal') }],
+    }).result;
+
+    expect(playerVerdict.legal).toBe(false);
+    expect(adversaryVerdict.legal).toBe(false);
+    if (playerVerdict.legal) {
+      throw new Error('the player gate must refuse the mirrored play');
+    }
+    if (adversaryVerdict.legal) {
+      throw new Error('the adversary gate must refuse the mirrored play');
+    }
+
+    expect(playerVerdict.reason).toBe(
+      refusalReason(
+        evaluatePlacementGate({
+          board: stateBoardToLoopBoard(playerState),
+          slotIndex: 1,
+          candidate: spiritFigure('john-de-courcy'),
+          contested: false,
+          opposing: null,
+        }),
+      ),
+    );
+    expect(adversaryVerdict.reason).toBe(
+      refusalReason(
+        evaluatePlacementGate({
+          board: stateBoardToLoopBoard(adversaryState),
+          slotIndex: 1,
+          candidate: adversaryFigure('william-marshal'),
+          contested: false,
+          opposing: null,
+        }),
+      ),
+    );
+    expect(canonical(adversaryVerdict.reason, [
+      'William Marshal, 1st Earl of Pembroke',
+      'Richard de Clare, Strongbow',
+    ])).toBe(
+      canonical(playerVerdict.reason, [
+        'John de Courcy',
+        'Richard de Clare, 2nd Earl of Pembroke',
+      ]),
+    );
   });
 });
