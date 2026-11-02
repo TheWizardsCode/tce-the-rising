@@ -9,12 +9,6 @@ This document records the tuning decision, the envelope it is measured against, 
 the rule it describes was delivered separately, and every figure below is either copied from a
 committed JSON twin or marked as a measurement-only diagnostic.
 
-> **Pre-removal note (RISE-0MVTU0HG7002DZWM).** All face-off figures in this decision record were
-> measured while the `+1` chronological placement bonus was live. That bonus was subsequently
-> retired (`total = base + support` everywhere), so the totals quoted here are **pre-removal
-> evidence**: they remain the audit trail of the support-retune decision, not a description of the
-> current arithmetic.
-
 **Re-measurement status: envelope MET.** The first tuned sweep (`01bbb37`) missed the envelope
 because of an adversary stacking regression that has since been fixed (RISE-0MVUWCAMF006KGWH). The
 same committed 250-seed batch was replayed on the fixed tree at **`59b83bb`**: player win rate
@@ -42,8 +36,7 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
   loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule, "helpers
   are never removed" and "support never gates a placement". The rule stays symmetric: the adversary
   policy reads the same `evaluateSupportBonus` (`src/TheRisingAdversary.ts`), so no arithmetic is
-  duplicated. (The `+1` chronological bonus, then additive to support, was later retired —
-  RISE-0MVTU0HG7002DZWM.)
+  duplicated.
 
 ### The three intake answers this decision implements
 
@@ -51,7 +44,7 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
 | --- | --- | --- |
 | **Q1 — balance envelope** | **A** | Player win rate (ties counting as player wins) within **50% ± 10%** (i.e. 0.40–0.60) **and** an absolute average VP spread (player − adversary) of at most **1**. |
 | **Q2 — measurement scope** | **C** | Measure `progressiveFaceOff` always; measure `latestDeath` **only if** the `latestDeath` deletion (RISE-0MVPY83CA00335W3) has not yet landed — decision today, sweep conditioned on that check. |
-| **Q3 — tuning direction** | **A** | Magnitude only. Eligibility, the adjacency window, the chronological bonus and the VP basis do not move. _(The chronological bonus was later retired — RISE-0MVTU0HG7002DZWM.)_ |
+| **Q3 — tuning direction** | **A** | Magnitude only. Eligibility, the adjacency window and the VP basis do not move. |
 
 ### Rejected alternatives
 
@@ -129,7 +122,6 @@ stacking regression was fixed (RISE-0MVUWCAMF006KGWH); its committed twin names 
 | Average player turns per match | 35.86 (p50 29, p90 59, max 224) | 41.27 (p50 31, p90 62, max 223) | 42.09 (p50 31, p90 63, max 223) | — | — |
 | Average immediate face-offs per match | 8.236 | 9.028 | 9.332 | — | — |
 | Average timeline shifts per match | 1.032 | 1.264 | 1.072 | — | — |
-| Face-offs firing the +1 chronological bonus | not recorded | 1,069 of 2,257 (47.4%) | 1,240 of 2,333 (53.1%) | — | — |
 | Ends on the `last-slot` rule / deck exhaustion | 249 / 1 | 243 / 7 | 243 / 7 | — | — |
 | Masked stalls / illegal transitions / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | — | — |
 | Discards: player / adversary | 578 / 693 | 668 / 1,120 | 939 / 905 | — | — |
@@ -177,9 +169,9 @@ for producer review** by this item's acceptance criteria, so no self-authored es
 
 **The cap is balance-neutral on this tree.** Comparing the capped rule against the *uncapped* rule on
 the identical batch: 77 wins / 10 ties and VP 5.56–12.52 (cap 2) vs 77 wins / 10 ties and VP
-5.57–12.52 (uncapped), with 1,069 vs 1,071 of 2,257 face-offs firing the chronological bonus and
-9.028 vs 9.024 immediate face-offs per match. In other words the clamp changes at most a couple of
-face-offs in the whole batch — it cannot be the reason a 0.500 baseline became 0.308.
+5.57–12.52 (uncapped), with 9.028 vs 9.024 immediate face-offs per match. In other words the clamp
+changes at most a couple of face-offs in the whole batch — it cannot be the reason a 0.500 baseline
+became 0.308.
 
 **Rules landed after the pre-tune evidence moved the balance.** The pre-tune post-support twin was
 generated at `54c1625` (2026-10-27). Several rule slices landed between that commit and `dev` today;

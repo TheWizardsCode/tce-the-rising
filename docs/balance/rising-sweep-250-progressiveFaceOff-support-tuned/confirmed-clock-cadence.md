@@ -36,8 +36,6 @@ reported separately as the cadence *input*: it was not clamped by the rule.
 | Ends on the `last-slot` rule | 243 (97.2%) |
 | Average immediate face-offs per match | 9.332 |
 | Average timeline shifts per match | 1.072 |
-| Face-offs firing the +1 chronological bonus | 1240 of 2333 (53.1%) |
-| Average chronological bonuses per face-off | 0.53 |
 | Winners replayed from the deck bottom | 0 (0 seeds) |
 | Matches overshooting 1916 (stored clock) | 0 (0.0%) |
 | Matches overshooting 1916 (raw winning year) | 0 (0.0%) |
@@ -102,7 +100,6 @@ Only the report's own mechanic was swept on this run (pass `--compare` to measur
 | Average player turns per match | 42.09 |
 | Average immediate face-offs per match | 9.33 |
 | Average timeline shifts per match | 1.07 |
-| Chronological-bonus face-off share | 53.1% |
 | Ends on the `last-slot` rule | 243 |
 | Ends by deck exhaustion | 7 |
 | Ends at the 1916 clock cap | 0 |

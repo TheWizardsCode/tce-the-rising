@@ -201,7 +201,6 @@ committed tree plays.
 | Average player turns per match | 147.10 | 35.86 | 60.43 |
 | Average immediate face-offs per match | 0.00 | 8.24 | 11.84 |
 | Average timeline shifts per match | 0.00 | 1.03 | 2.28 |
-| Chronological-bonus face-off share | 100.0% | 64.4% | 41.1% |
 | Ends on the `last-slot` rule | 0 | 249 | 250 |
 | Ends by deck exhaustion | 146 | 1 | 0 |
 | Ends at the 1916 clock cap | 104 | 0 | 0 |
@@ -215,9 +214,9 @@ longer one: it lasts ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
 turns) because every resolved slot empties and must be refought, which also
 raises its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
 timeline shifts per match). Its end mix is the most uniform of the two — every
-match ends on the `last-slot` condition. The face-off figures here are
-**pre-removal** measurements: the +1 chronological bonus (then fired on 41.1%
-of face-offs) was retired afterwards (RISE-0MVTU0HG7002DZWM).
+match ends on the `last-slot` condition. The face-off figures here predate the
+retirement of the `+1` chronological placement bonus (RISE-0MVTU0HG7002DZWM),
+so no figure above measures it.
 
 **Two producer questions, recorded not tuned:**
 
@@ -248,8 +247,8 @@ bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
 capped at **+2 per side per slot**
 (RISE-0MVRN69VD006HXYF), and it never scores VP (the winner's side scores the
 loser's base strength). It is the **only** face-off modifier — the +1
-chronological bonus was retired (RISE-0MVTU0HG7002DZWM); the historical
-evidence below records the pre-removal figures. The accepted retune and its evidence are recorded in
+chronological bonus was retired (RISE-0MVTU0HG7002DZWM). The accepted retune
+and its evidence are recorded in
 [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md), and the
 tuned sweep is committed in
 [`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md). The

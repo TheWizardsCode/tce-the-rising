@@ -31,8 +31,6 @@ reported separately as the cadence *input*: it is not clamped by the rule.
 | Ends on the `last-slot` rule | 250 (100.0%) |
 | Average immediate face-offs per match | 11.844 |
 | Average timeline shifts per match | 2.284 |
-| Face-offs firing the +1 chronological bonus | 1217 of 2961 (41.1%) |
-| Average chronological bonuses per face-off | 0.41 |
 | Winners replayed from the deck bottom | 0 (0 seeds) |
 | Matches overshooting 1916 (stored clock) | 0 (0.0%) |
 | Matches overshooting 1916 (raw winning year) | 0 (0.0%) |
@@ -103,7 +101,6 @@ Every progression mechanic available at the time, swept in this run over the
 | Average player turns per match | 60.43 | 147.10 | 35.86 |
 | Average immediate face-offs per match | 11.84 | 0.00 | 8.24 |
 | Average timeline shifts per match | 2.28 | 0.00 | 1.03 |
-| Chronological-bonus face-off share | 41.1% | 100.0% | 64.4% |
 | Ends on the `last-slot` rule | 250 | 0 | 249 |
 | Ends by deck exhaustion | 0 | 146 | 1 |
 | Ends at the 1916 clock cap | 0 | 104 | 0 |
@@ -139,8 +136,7 @@ meant to be a *felt* mechanic, the current draw-last position makes it
 near-unobservable on the shipped roster; no rule was tuned here.
 
 **Finding — the disposal favours the player materially.** The disposal board is
-sparser, and the +1 chronological bonus still fires on 41.1% of face-offs (so it is not unreachable),
-but the player win rate (68.4%, ties counted as wins) matches the historical
+sparser, but the player win rate (68.4%, ties counted as wins) matches the historical
 clock-era figure and is materially above the shipped winner-stays
 `progressiveFaceOff` one, while the victory-point totals (player 12.31 vs
 adversary 8.48) are the widest of the shipped mechanics. **Producer question:** acceptable

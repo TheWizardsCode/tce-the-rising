@@ -16,8 +16,9 @@
  * discipline to the in-game help (`src/help-content.json`), the README's
  * Supporting actors section and the balance docs
  * (`docs/spirit-strength-design.md`, `docs/balance/README.md`): the copy must
- * state the eligibility, the `ceil(sum / 2)` rounding, the stacking with the
- * +1 chronological bonus and the worked example — and the worked-example
+ * state the eligibility, the `ceil(sum / 2)` rounding, the stacking over summed
+ * base strength (the retired +1 chronological bonus is gone) and the worked
+ * example — and the worked-example
  * figures must agree with the delivered support arithmetic
  * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
  * copy cannot silently drift from the implementation.
@@ -424,7 +425,8 @@ function boardCard(
  * The in-game help (`src/help-content.json`) and the README must state the
  * same rule the code enforces: immediately adjacent same-side helpers whose
  * adult windows overlap the champion's, the `ceil(sum / 2)` rounding, the
- * stacking with the +1 chronological bonus, and the worked example — and the
+ * stacking over summed base strength (the retired +1 chronological bonus is
+ * gone), and the worked example — and the
  * committed figures must agree with the delivered arithmetic
  * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
  * copy cannot silently drift.
@@ -670,8 +672,8 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     // The third mechanic's cadence evidence lands with the validation sweep
     // (RISE-0MVPXOHUW0084KDL): the README must link the committed report and
     // quote the like-for-like figures a pacing decision needs — turns,
-    // immediate face-offs, timeline shifts, the +1 chronological-bonus
-    // frequency, the end-condition mix and the victory-point split.
+    // immediate face-offs, timeline shifts, the end-condition mix and the
+    // victory-point split.
     expect(BALANCE_README).toMatch(/rising-sweep-250-instantFaceOff/);
     expect(BALANCE_README).toMatch(/RISE-0MVPXOHUW0084KDL/);
     const instantSweep = sectionOf(
@@ -683,15 +685,95 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     expect(instantSweep).toMatch(/60\.43/);
     expect(instantSweep).toMatch(/11\.84/);
     expect(instantSweep).toMatch(/2\.28/);
-    // The chronological-bonus frequency and the exercised sacrifice are
-    // recorded rather than guessed.
-    expect(instantSweep).toMatch(/41\.1%/);
+    // The exercised sacrifice is recorded rather than guessed, and the retired
+    // +1 chronological bonus is stated as retired — never quoted as a live
+    // metric (RISE-0MVTU0HG7002DZWM).
     expect(instantSweep).toMatch(/1127/);
+    expect(instantSweep).toMatch(/retirement of the `\+1` chronological placement bonus/);
+    expect(instantSweep).not.toMatch(/41\.1%/);
     // The end-condition mix and the victory-point split are stated, so the
     // three-way comparison is quoted in the docs, not only generated.
     expect(instantSweep).toMatch(/last-slot/);
     expect(instantSweep).toMatch(/deck exhaustion/);
     expect(instantSweep).toMatch(/12\.31 \/ 8\.48/);
+  });
+});
+
+/**
+ * The retired `+1` chronological bonus leaves the committed balance evidence
+ * (RISE-0MVTU0HG7002DZWM AC5, RISE-0MVZ9KEGI0088QEN).
+ *
+ * The bonus left the arithmetic, so no committed sweep report may still quote
+ * it as a measured metric — neither the generated Markdown report nor its JSON
+ * twin, which are the evidence the balance decisions are read from. The
+ * reports are not re-measured here: the assertions check that the retired rows
+ * and blocks are gone while the figures around them are intact, so a table was
+ * pruned rather than gutted.
+ */
+describe('the retired +1 chronological bonus is gone from the committed sweep evidence', () => {
+  /** Committed sweep reports that carried the bonus rows and blocks. */
+  const SWEEP_REPORTS = [
+    'rising-sweep-250-strength-pass/confirmed-clock-cadence',
+    'rising-sweep-250-instantFaceOff/confirmed-clock-cadence',
+    'rising-sweep-250-progressiveFaceOff-batch-fix/confirmed-clock-cadence',
+    'rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence',
+    'rising-sweep-1000-post-coexistence/confirmed-clock-cadence',
+    'rising-sweep-1000-progressiveFaceOff-tie-neutral',
+  ];
+
+  function readEvidence(relative: string): string {
+    return readFileSync(
+      fileURLToPath(new URL(`../../docs/balance/${relative}`, import.meta.url)),
+      'utf-8',
+    );
+  }
+
+  it.each(SWEEP_REPORTS)('%s quotes no chronological-bonus metric', (report) => {
+    const markdown = collapse(readEvidence(`${report}.md`));
+    expect(markdown).not.toContain('face-offs firing the +1 chronological bonus');
+    expect(markdown).not.toContain('average chronological bonuses per face-off');
+    expect(markdown).not.toContain('chronological-bonus face-off share');
+    // The surrounding cadence rows survive, so the tables are pruned, not blanked.
+    expect(markdown).toContain('average immediate face-offs per match');
+    expect(markdown).toContain('average timeline shifts per match');
+  });
+
+  it.each(SWEEP_REPORTS)('%s twin carries no chronologicalBonus block', (report) => {
+    const twin = JSON.parse(readEvidence(`${report}.json`)) as {
+      chronologicalBonus?: unknown;
+      cadence: { chronologicalBonus?: unknown; averageImmediateFaceOffs: number };
+    };
+    // Neither the top-level block nor the per-sweep cadence block may survive.
+    expect(twin.chronologicalBonus).toBeUndefined();
+    expect(twin.cadence.chronologicalBonus).toBeUndefined();
+    // ...and the twin still carries the cadence the decisions read.
+    expect(twin.cadence.averageImmediateFaceOffs).toBeGreaterThan(0);
+  });
+
+  it('drops the block from the pre-balance baseline twin beside the strength pass', () => {
+    const baseline = JSON.parse(
+      readEvidence('rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json'),
+    ) as { chronologicalBonus?: unknown; cadence: { chronologicalBonus?: unknown } };
+    expect(baseline.chronologicalBonus).toBeUndefined();
+    expect(baseline.cadence.chronologicalBonus).toBeUndefined();
+  });
+
+  it('removes the rows and the pre-removal framing from the decision records', () => {
+    // The three decision records no longer mention the bonus at all: the rows
+    // that quoted it and the notes that framed the figures as pre-removal are
+    // both gone (the producer chose deletion over annotation).
+    for (const record of [
+      'coexistence-discard-cadence-decision',
+      'support-bonus-retune-decision',
+      'tie-neutral-disposal-decision',
+    ]) {
+      expect(collapse(readEvidence(`${record}.md`))).not.toContain('chronological');
+    }
+    // The evidence index keeps only a retirement note — never a measured figure.
+    expect(BALANCE_README).not.toMatch(/41\.1%/);
+    expect(BALANCE_README).not.toMatch(/chronological-bonus face-off share/i);
+    expect(BALANCE_README).not.toMatch(/chronological bonuses per face-off/i);
+    expect(BALANCE_README).toMatch(/retirement of the `\+1` chronological placement bonus/);
   });
 });
 
