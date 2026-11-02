@@ -1302,8 +1302,8 @@ describe('the coexistence discard re-baseline is documented and measured (RISE-0
  * (RISE-0MVRMIGXS0073HDX, the docs slice of RISE-0MVPAGZP0003EKZU).
  *
  * An exact-strength face-off is a **mutual destruction** — both cards leave the
- * board, neither side scores and no winning death year reaches the clock — while
- * a level **match-level** victory-point standing is still a player win
+ * board and neither side scores — while a level **match-level** victory-point
+ * standing is still a player win
  * (decision D2). The README, the in-game help, the balance note and the
  * changelog must all say the same thing, so a reader can never mistake the
  * drawn duel for the match-level tie, and the balance note must quote the

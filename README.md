@@ -166,8 +166,8 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    total wins, the winner's side **scores the losing stack's summed base
    strength** in victory points (the support bonus never scores VP), and the
    **whole losing stack** leaves the board. An **exact tie** is a **mutual
-   destruction**: **both stacks leave the board**, **neither side scores** and no
-   winning death year reaches the clock. When **slot 0**
+   destruction**: **both stacks leave the board** and **neither side scores**.
+   When **slot 0**
    resolves the winner additionally scores **its own stack's summed base
    strength** (victory points for both stacks), both slot-0 stacks leave the
    board, and every remaining card **shifts one slot towards the present**
