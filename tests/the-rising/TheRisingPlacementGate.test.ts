@@ -35,9 +35,13 @@ import {
 } from '../../src/TheRisingState';
 import { hasLegalOrderedAdversaryPlacement } from '../../src/TheRisingAdversary';
 import {
+  applyPlay,
   canPlaceFromHand,
   evaluatePlacementGate,
   evaluateProgressiveEndCondition,
+  findPlayCoexistenceConflict,
+  mayContestFigures,
+  orderSpiritPlay,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
 
@@ -296,5 +300,147 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
     expect(gate.legal ? '' : gate.reason).toContain('Thomas Francis Meagher');
     expect(gate.legal ? '' : gate.reason).toContain('Anna Parnell');
     expect(canPlaceFromHand(state, [DAVITT, 'thomas-francis-meagher'], 0)).toEqual(gate);
+  });
+});
+
+describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002GQP8)', () => {
+  /**
+   * Deliberate rule change (RISE-0MVXY2465002GQP8; parent producer decision
+   * "Option A"): in a **contested** slot the cards of one play no longer need
+   * to coexist with each other — each must coexist with the opposing card and
+   * with the placing side's existing stack members only. An **uncontested**
+   * slot keeps the play-internal rule unchanged.
+   *
+   * Thomas Francis Meagher (1823–1867, adult window 1841–1867) and Anna
+   * Parnell (1852–1911, window 1870–1911) share no adult year, so they cannot
+   * form an uncontested stack; both overlap the two adversary windows below,
+   * so each could contest them alone.
+   */
+  const MEAGHER = 'thomas-francis-meagher';
+  const contestedOccupants = ['earl-clarendon-4th', 'william-monsell-emly'] as const;
+
+  for (const occupantId of contestedOccupants) {
+    it(`lays Meagher + Anna together into a slot held by ${occupantId} (AC1)`, () => {
+      const state = boardState({
+        cards: { 2: { adversary: occupantId } },
+        hand: [MEAGHER, ANNA],
+      });
+      const gate = evaluatePlacementGate({
+        board: stateBoardToLoopBoard(state),
+        slotIndex: 2,
+        candidate: spirit(MEAGHER),
+        contested: true,
+        opposing: adversary(occupantId),
+        playmates: [spirit(ANNA)],
+      });
+      expect(gate.legal).toBe(true);
+      // Each card alone is legal too, so the exception smuggles nothing past
+      // the gate: the play is exactly the one-card verdicts combined.
+      expect(playerGate(state, MEAGHER, 2).legal).toBe(true);
+      expect(playerGate(state, ANNA, 2).legal).toBe(true);
+      // The player gate is the helper: same verdict, and `applyPlay` commits
+      // the whole play in one action, in the deterministic play order.
+      expect(canPlaceFromHand(state, [MEAGHER, ANNA], 2)).toEqual(gate);
+      const played = applyPlay(state, [MEAGHER, ANNA], 2);
+      expect(played.result).toEqual(gate);
+      expect(played.state.hand).toEqual([]);
+      expect(played.state.board[2].player.map((member) => member.spiritId)).toEqual(
+        orderSpiritPlay([MEAGHER, ANNA]),
+      );
+      // One placement action keeps the single-card turn cadence.
+      expect(played.state.turn).toBe(state.turn);
+    });
+  }
+
+  it('applies the exception when the occupant id is outside the rosters (resolved-occupant edge)', () => {
+    // `contested` is raw occupancy, never inferred from a resolvable
+    // `opposing`: an occupant whose id is outside the shipped rosters makes
+    // the slot a face-off. A one-card play is already legal there (an unknown
+    // figure is contestable), so the multi-card play must be judged the same
+    // way rather than refused on a play-internal pair.
+    const multi = evaluatePlacementGate({
+      board: { cards: [] },
+      slotIndex: 1,
+      candidate: spirit(MEAGHER),
+      contested: true,
+      opposing: null,
+      playmates: [spirit(ANNA)],
+    });
+    expect(multi.legal).toBe(true);
+    for (const id of [MEAGHER, ANNA]) {
+      expect(
+        evaluatePlacementGate({
+          board: { cards: [] },
+          slotIndex: 1,
+          candidate: spirit(id),
+          contested: true,
+          opposing: null,
+        }).legal,
+        id,
+      ).toBe(true);
+    }
+  });
+
+  it('scopes the exception to the play: stack and contest conflicts still reject (AC1/AC6)', () => {
+    // A contested slot skips the play-internal pair only. A card that cannot
+    // join the opposing figure still reports the contest scope, with the
+    // shipped contest copy naming both figures.
+    const contest = findPlayCoexistenceConflict({
+      play: [spirit(MEAGHER), spirit(ANNA)],
+      opposing: adversary(CARSON),
+      contested: true,
+    });
+    expect(contest).toEqual({
+      card: spirit(MEAGHER),
+      other: adversary(CARSON),
+      scope: 'contest',
+    });
+    // A card that cannot join the placing side's own stack member still
+    // reports the stack scope, even in a face-off.
+    const stack = findPlayCoexistenceConflict({
+      play: [spirit('james-butler-ormond')],
+      members: [spirit(ANNA)],
+      opposing: adversary(CARSON),
+      contested: true,
+    });
+    expect(stack?.scope).toBe('stack');
+    // Without the contested flag the play-internal pair binds exactly as it
+    // did before this item.
+    const play = findPlayCoexistenceConflict({
+      play: [spirit(MEAGHER), spirit(ANNA)],
+    });
+    expect(play?.scope).toBe('play');
+  });
+
+  it('leaves every single-card contention verdict unchanged (one-card regression guard)', () => {
+    // A one-card play has no playmate, so the new flag can only ever be a
+    // no-op for it: every shipped spirit keeps exactly the coexistence verdict
+    // it had against an adversary-held slot.
+    const state = boardState({ cards: { 2: { adversary: CARSON } } });
+    const carson = adversary(CARSON);
+    for (const figure of ROSTER.spirits) {
+      const gate = evaluatePlacementGate({
+        board: stateBoardToLoopBoard(state),
+        slotIndex: 2,
+        candidate: figure,
+        contested: true,
+        opposing: carson,
+      });
+      expect(gate.legal, figure.id).toBe(mayContestFigures(figure, carson));
+    }
+    // Mirrored: every shipped adversary keeps its verdict against a
+    // spirit-held slot.
+    const anna = spirit(ANNA);
+    const mirrored = boardState({ cards: { 2: { player: ANNA } } });
+    for (const figure of ADVERSARIES) {
+      const gate = evaluatePlacementGate({
+        board: stateBoardToLoopBoard(mirrored),
+        slotIndex: 2,
+        candidate: figure,
+        contested: true,
+        opposing: anna,
+      });
+      expect(gate.legal, figure.id).toBe(mayContestFigures(figure, anna));
+    }
   });
 });

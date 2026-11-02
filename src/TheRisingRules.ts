@@ -141,8 +141,12 @@ export {
  *
  * - **Eligibility** — every card of the play must share an adult year with
  *   every card already in the target stack, with every other card of the play,
- *   and — when the slot is contested — with the opposing card. The overlap is
- *   the one shared helper (`adultWindowsOverlap`), reached through
+ *   and — when the slot is contested — with the opposing card. In a
+ *   **contested** slot the play-internal requirement is relaxed: the cards need
+ *   only coexist with the opposing figure and the player's existing stack
+ *   members, so combining force in a face-off is one decisive action even when
+ *   the play-mates never shared an adult year (RISE-0MVXY2465002GQP8). The
+ *   overlap is the one shared helper (`adultWindowsOverlap`), reached through
  *   {@link mayContestFigures} / {@link evaluatePlacementGate}, so the rules
  *   layer carries no inline window comparison and no second "adult age".
  * - **Ordering** — a contested slot is a **face-off** gated by coexistence

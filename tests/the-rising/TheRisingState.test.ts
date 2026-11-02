@@ -2710,6 +2710,54 @@ describe('TheRisingState — plays apply atomically in one action (RISE-0MVSRUDC
     ).toBe(true);
   });
 
+  it('lays non-contemporary play-mates together into a contested slot (RISE-0MVXY2465002GQP8)', () => {
+    // Deliberate rule change (RISE-0MVXY2465002GQP8; parent producer decision
+    // "Option A"): in a contested slot the play's cards need only coexist with
+    // the opposing figure and the player's own stack members. Meagher
+    // (1841–1867) and Anna (1870–1911) share no adult year, yet both overlap
+    // Clarendon (1818–1870), so the two are one decisive action.
+    const base = createInitialState({
+      startingHand: [MEAGHER_CARD, ANNA_CARD],
+      drawDeck: [],
+    });
+    const state = adversaryAt(base, 'earl-clarendon-4th', 2);
+    const played = transition(state, {
+      type: 'place-spirit',
+      placements: [at(2, MEAGHER_CARD), at(2, ANNA_CARD)],
+    });
+    expect(played.result.legal).toBe(true);
+    expect(
+      stackMembers(played.state.board, 2, 'player').map((member) => member.spiritId),
+    ).toEqual([MEAGHER_CARD, ANNA_CARD]);
+    expect(played.state.hand).toEqual([]);
+    // One action, not one per card: the single-card turn cadence is kept.
+    expect(played.state.turn).toBe(state.turn);
+    expect(played.state.lastPlacedSpiritId).toBe(ANNA_CARD);
+  });
+
+  it('mirrors the contested-stack exception on the adversary side (RISE-0MVXY2465002GQP8)', () => {
+    // Clarendon (1818–1870) and Wyndham (1881–1913) share no adult year, but
+    // both overlap Anna (1870–1911), so the same face-off rule lets the
+    // adversary lay both into the player-held slot as one action.
+    const base = createInitialState({
+      adversaryHand: ['earl-clarendon-4th', 'george-wyndham'],
+      drawDeck: [],
+    });
+    const state = playerAt(base, ANNA_CARD, 1);
+    const played = transition(state, {
+      type: 'adversary-play',
+      placements: [
+        { slotIndex: 1, placement: adversaryCard('earl-clarendon-4th') },
+        { slotIndex: 1, placement: adversaryCard('george-wyndham') },
+      ],
+    });
+    expect(played.result.legal).toBe(true);
+    expect(
+      stackMembers(played.state.board, 1, 'adversary').map((member) => member.adversaryId),
+    ).toEqual(['earl-clarendon-4th', 'george-wyndham']);
+    expect(played.state.adversaryHand).toEqual([]);
+  });
+
   it('refuses a play that spans two slots in one event', () => {
     const state = createInitialState({ startingHand: [DAVITT_CARD, MAUD_CARD] });
     const before = structuredClone(state);

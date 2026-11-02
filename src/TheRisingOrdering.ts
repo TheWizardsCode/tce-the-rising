@@ -12,7 +12,10 @@
  *   face-off if there are overlapping adult years"). It is gated by the
  *   coexistence rule **alone** ({@link mayContestFigures}): the two figures may
  *   contest the slot whenever their adult windows overlap, **regardless** of the
- *   death years of cards in other slots.
+ *   death years of cards in other slots. A multi-card play into a contested slot
+ *   is one decisive action: its cards need to coexist with the opposing figure
+ *   and the placing side's own stack members, but not with each other
+ *   (RISE-0MVXY2465002GQP8).
  * - **Empty slot** — free on both sides, so the placement **opens** it. The
  *   chronological rule binds: the candidate must keep the **combined** shared
  *   five-slot timeline — player **and** adversary cards — in **non-decreasing
@@ -243,7 +246,9 @@ export function describeCoexistenceRejection(
  * `card` is always a card **in the play** — the offending card the rejection
  * copy names — and `other` is the figure it cannot join: a member of the
  * side's existing stack (`stack`), another card of the same play (`play`), or
- * the opposing card in a contested slot (`contest`).
+ * the opposing card in a contested slot (`contest`). The `play` scope only
+ * arises for an **uncontested** play: a contested slot skips the play-internal
+ * pair rule (RISE-0MVXY2465002GQP8).
  */
 export interface PlayCoexistenceConflict {
   /** The card in the play whose adult window does not overlap. */
@@ -267,21 +272,40 @@ export interface PlayCoexistenceConflict {
  * {@link adultWindowsOverlap} (via {@link mayContestFigures}), so the rules
  * layer carries no inline window comparison of its own.
  *
+ * **Contested-slot exception** (RISE-0MVXY2465002GQP8; parent producer
+ * decision "Option A"). A contested slot is a **face-off**, and combining force
+ * there is one decisive action: with {@link contested} set, each card of the
+ * play is judged only against the opposing card and the placing side's existing
+ * stack members — the **play-internal** pair rule is skipped, so two figures
+ * that never shared an adult year can still be laid together to face an
+ * opponent each of them could meet. The exception is symmetric (either side
+ * placing) and scoped to contested slots: an **uncontested** play (empty slot,
+ * or only the placing side's own stack) keeps the play-internal pair rule
+ * unchanged. `contested` is raw occupancy — never inferred from `opposing`,
+ * which is `null` for an occupant whose id is outside the shipped rosters even
+ * though such a slot is still a face-off.
+ *
  * The scan is deterministic and reports the **first** conflict, so a rejection
  * always names the same offending card: existing stack members bottom → top,
- * then the play's other cards in play order, then the opposing card.
+ * then the play's other cards in play order (uncontested only), then the
+ * opposing card.
  *
- * @param input.play     The play's figures, in play order.
- * @param input.members  The side's stack already in the target slot, bottom → top.
- * @param input.opposing The opposing figure in a contested slot, or `null`.
+ * @param input.play      The play's figures, in play order.
+ * @param input.members   The side's stack already in the target slot, bottom → top.
+ * @param input.opposing  The opposing figure in a contested slot, or `null`.
+ * @param input.contested Whether the target slot is contested (raw occupancy).
+ *   When `true`, the play-internal pair rule is skipped
+ *   (RISE-0MVXY2465002GQP8).
  */
 export function findPlayCoexistenceConflict(input: {
   readonly play: readonly GateFigure[];
   readonly members?: readonly GateFigure[];
   readonly opposing?: GateFigure | null;
+  readonly contested?: boolean;
 }): PlayCoexistenceConflict | null {
   const members = input.members ?? [];
   const opposing = input.opposing ?? null;
+  const contested = input.contested ?? false;
   for (const card of input.play) {
     for (const member of members) {
       if (!mayContestFigures(card, member)) {
@@ -289,10 +313,15 @@ export function findPlayCoexistenceConflict(input: {
       }
     }
   }
-  for (let index = 0; index < input.play.length; index += 1) {
-    for (let other = index + 1; other < input.play.length; other += 1) {
-      if (!mayContestFigures(input.play[index], input.play[other])) {
-        return { card: input.play[index], other: input.play[other], scope: 'play' };
+  // A contested slot is a face-off: the play doesn't have to form one
+  // contemporary stack with itself, only with the opponent and the placing
+  // side's existing members (RISE-0MVXY2465002GQP8).
+  if (!contested) {
+    for (let index = 0; index < input.play.length; index += 1) {
+      for (let other = index + 1; other < input.play.length; other += 1) {
+        if (!mayContestFigures(input.play[index], input.play[other])) {
+          return { card: input.play[index], other: input.play[other], scope: 'play' };
+        }
       }
     }
   }
@@ -549,6 +578,9 @@ export interface PlacementGateInput {
    * occupancy: `board[slotIndex]?.adversary` for a player placement,
    * `board[slotIndex]?.player` for an adversary placement). Occupancy — not
    * the resolvability of the occupant — is what makes the slot a face-off.
+   * A contested slot also relaxes the play-internal coexistence rule: the
+   * cards of one play need only coexist with the opposing card and the
+   * placing side's own stack members (RISE-0MVXY2465002GQP8).
    */
   readonly contested: boolean;
   /**
@@ -563,8 +595,10 @@ export interface PlacementGateInput {
    * The **other cards of the same play** (the candidate excluded), in play
    * order. A multi-card play is validated as one atomic action
    * (RISE-0MVSRU9I8005A4PU): every card must coexist with every other card of
-   * the play, with every existing stack member and with the opposing card.
-   * Omitted for a one-card play, which is the ordinary placement.
+   * the play, with every existing stack member and with the opposing card. In
+   * a **contested** slot the play-internal requirement is relaxed — see
+   * {@link PlacementGateInput.contested} (RISE-0MVXY2465002GQP8). Omitted for
+   * a one-card play, which is the ordinary placement.
    */
   readonly playmates?: readonly GateFigure[];
   /**
@@ -610,7 +644,11 @@ export interface PlacementGateInput {
  *   every existing stack member, every other card of the play, and the
  *   opposing card when the slot is contested
  *   ({@link findPlayCoexistenceConflict}, one shared overlap helper). The
- *   first conflict rejects the whole play, naming the offending card.
+ *   first conflict rejects the whole play, naming the offending card. In a
+ *   **contested** slot the play's cards need only coexist with the opposing
+ *   card and the own stack members — they need not coexist with each other
+ *   (RISE-0MVXY2465002GQP8); an **uncontested** play keeps the play-internal
+ *   rule.
  * - **Ordering** — checked **once**, on the final stack shape: the resulting
  *   representative year (`max(deathYear)` over the existing members and every
  *   card of the play) must keep the combined timeline non-decreasing
@@ -642,6 +680,11 @@ export function evaluatePlacementGate(input: PlacementGateInput): LegalityResult
     play,
     members: ownMembers,
     opposing: contested ? opposing : null,
+    // Raw occupancy, passed explicitly (RISE-0MVXY2465002GQP8): a contested
+    // slot skips the play-internal pair rule even when the occupant has no
+    // resolvable figure (`opposing` is `null`), where inferring from
+    // `opposing` would keep the pair refused though each card alone is legal.
+    contested,
   });
   if (conflict) {
     return illegalAction(describePlayCoexistenceRejection(conflict, slotIndex));

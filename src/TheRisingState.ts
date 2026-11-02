@@ -881,12 +881,14 @@ function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
  * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
  * adversary already holds is a **face-off** gated by coexistence alone — legal
  * whenever every card of the play could have been alive alongside the opposing
- * figure, whatever the death years of cards in other slots — and an
- * **uncontested** slot (empty, or holding only the player's own stack) keeps
- * the **combined** shared timeline in non-decreasing representative-death-year
- * order (RISE-0MVNZXRMZ001EZTC). The gate runs **once** over the play's final
- * stack shape, so a batch cannot sneak an out-of-order or non-coexisting card
- * past the rule: one offending card refuses the whole play.
+ * figure and the player's own stack members, whatever the death years of cards
+ * in other slots; the play's cards need not coexist with each other in a
+ * face-off (RISE-0MVXY2465002GQP8) — and an **uncontested** slot (empty, or
+ * holding only the player's own stack) keeps the **combined** shared timeline in
+ * non-decreasing representative-death-year order (RISE-0MVNZXRMZ001EZTC). The
+ * gate runs **once** over the play's final stack shape, so a batch cannot sneak
+ * an out-of-order or non-coexisting card past the rule: one offending card
+ * refuses the whole play.
  *
  * Precedence is the gate's: a contested pair that could never coexist is
  * reported with the coexistence copy only — a neighbour's date is never
@@ -936,13 +938,15 @@ function playerPlayRejection(
  * Delegates to the **single** placement gate
  * ({@link ./TheRisingOrdering.evaluatePlacementGate},
  * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
- * player already holds is a **face-off** gated by coexistence alone, while an
- * **uncontested** slot (empty, or holding only the adversary's own stack) keeps
- * the **combined** shared timeline in non-decreasing representative-death-year
- * order (RISE-0MVNZXRMZ001EZTC). Because the transition, `canPlaceFromHand` and
- * the AI policy's candidate filter share the helper, a direct (AI, harness or
- * UI) play can never be accepted where the player gate would refuse it, or
- * refused where the AI believes it legal.
+ * player already holds is a **face-off** gated by coexistence alone — every card
+ * of the play must overlap the opposing figure and the adversary's own stack
+ * members, but not each other (RISE-0MVXY2465002GQP8) — while an **uncontested**
+ * slot (empty, or holding only the adversary's own stack) keeps the **combined**
+ * shared timeline in non-decreasing representative-death-year order
+ * (RISE-0MVNZXRMZ001EZTC). Because the transition, `canPlaceFromHand` and the AI
+ * policy's candidate filter share the helper, a direct (AI, harness or UI) play
+ * can never be accepted where the player gate would refuse it, or refused where
+ * the AI believes it legal.
  *
  * Precedence is the gate's: a contested pair that could never coexist is
  * reported with the coexistence copy only — a neighbour's date is never

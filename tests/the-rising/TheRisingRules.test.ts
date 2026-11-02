@@ -3634,6 +3634,102 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
   });
 });
 
+// ── Contested-slot stacking (RISE-0MVXY2465002GQP8) ──
+//
+// Deliberate rule change (parent producer decision "Option A"): in a
+// **contested** slot the cards of one play no longer need to coexist with each
+// other — each must coexist with the opposing card and the placing side's own
+// stack members. The play-internal rule survives, unchanged, for **uncontested**
+// plays, so the pinned refusals above stay green.
+describe('TheRisingRules — contested-slot stacking (RISE-0MVXY2465002GQP8)', () => {
+  const MEAGHER = 'thomas-francis-meagher';
+  const CLARENDON = 'earl-clarendon-4th';
+  const MONSELL = 'william-monsell-emly';
+
+  for (const occupant of [CLARENDON, MONSELL]) {
+    it(`lays Meagher + Anna into a slot held by ${occupant} (AC1)`, () => {
+      const state = shippedPlayState([MEAGHER, ANNA], { 2: { adversary: occupant } });
+      const gate = canPlaceFromHand(state, [MEAGHER, ANNA], 2);
+      expect(gate.legal).toBe(true);
+      // Each card alone is legal as well, so the batch is exactly the two
+      // one-card verdicts combined.
+      expect(canPlaceFromHand(state, [MEAGHER], 2).legal).toBe(true);
+      expect(canPlaceFromHand(state, [ANNA], 2).legal).toBe(true);
+      // One atomic action, deterministic play order, hand emptied.
+      const played = applyPlay(state, [MEAGHER, ANNA], 2);
+      expect(played.result.legal).toBe(true);
+      expect(played.state.hand).toEqual([]);
+      expect(
+        stackMembers(played.state.board, 2, 'player').map((member) => member.spiritId),
+      ).toEqual(orderSpiritPlay([MEAGHER, ANNA]));
+    });
+  }
+
+  it('keeps the play-internal rule for an uncontested slot (AC2)', () => {
+    // The same non-contemporary pair is legal in a face-off and refused in an
+    // empty slot: the exception is scoped to contested slots, so the shipped
+    // "cannot share a stack" copy and every pinned refusal above stay as they
+    // are.
+    const contested = shippedPlayState([MEAGHER, ANNA], { 2: { adversary: CLARENDON } });
+    expect(canPlaceFromHand(contested, [MEAGHER, ANNA], 2).legal).toBe(true);
+    const empty = shippedPlayState([MEAGHER, ANNA], {});
+    const refused = canPlaceFromHand(empty, [MEAGHER, ANNA], 0);
+    expect(refused.legal).toBe(false);
+    const reason = rejectionReason(refused);
+    expect(reason).toContain('Thomas Francis Meagher');
+    expect(reason).toContain('Anna Parnell');
+    expect(reason).toContain('cannot share a stack');
+  });
+
+  it('still refuses a contested play whose card cannot join the opponent or an own member (AC6)', () => {
+    // Meagher cannot meet Carson, so the whole play is refused with the
+    // shipped contest copy — never the same-side copy.
+    const contest = shippedPlayState([MEAGHER, ANNA], { 1: { adversary: CARSON } });
+    const refusedContest = canPlaceFromHand(contest, [MEAGHER, ANNA], 1);
+    expect(refusedContest.legal).toBe(false);
+    const contestReason = rejectionReason(refusedContest);
+    expect(contestReason).toContain('Thomas Francis Meagher');
+    expect(contestReason).toContain('Edward Carson, Baron Carson');
+    expect(contestReason).toContain('could not have been alive at the same time');
+    expect(contestReason).toContain('cannot be contested');
+    expect(contestReason).not.toContain('cannot share a stack');
+
+    // The own-stack member rule binds in a face-off too: the 3rd Earl of
+    // Ormond cannot join Anna, who already holds the player's side.
+    const stack = shippedPlayState([DAVITT, 'james-butler-ormond'], {
+      1: { player: ANNA, adversary: CARSON },
+    });
+    const refusedStack = canPlaceFromHand(stack, [DAVITT, 'james-butler-ormond'], 1);
+    expect(refusedStack.legal).toBe(false);
+    const stackReason = rejectionReason(refusedStack);
+    expect(stackReason).toContain('James Butler, 3rd Earl of Ormond');
+    expect(stackReason).toContain('Anna Parnell');
+    expect(stackReason).toContain('cannot share a stack');
+  });
+
+  it('refuses atomically and never consults neighbours’ dates in a face-off (AC5)', () => {
+    // A refused contested play places nothing and leaves the state untouched.
+    const state = shippedPlayState([MEAGHER, ANNA], { 1: { adversary: CARSON } });
+    const before = structuredClone(state);
+    const applied = applyPlay(state, [MEAGHER, ANNA], 1);
+    expect(applied.result.legal).toBe(false);
+    expect(applied.state).toBe(state);
+    expect(applied.state).toEqual(before);
+
+    // A legal contested play is gated by coexistence alone: Meagher (d. 1867)
+    // and Anna (d. 1911) share no adult year, yet both overlap Monsell. The
+    // left neighbour (Carson, d. 1916) and the right neighbour (Davitt,
+    // d. 1906) would both break the timeline, and are never consulted for the
+    // face-off.
+    const pinned = shippedPlayState([MEAGHER, ANNA], {
+      0: { adversary: CARSON },
+      1: { adversary: MONSELL },
+      2: { player: DAVITT },
+    });
+    expect(canPlaceFromHand(pinned, [MEAGHER, ANNA], 1).legal).toBe(true);
+  });
+});
+
 // ── Tie rule: end-of-board matrix (RISE-0MVRMI5XD002EDKX) ──
 //
 // The test-first slice of the face-off tie-rule epic (RISE-0MVPAGZP0003EKZU).

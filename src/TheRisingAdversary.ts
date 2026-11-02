@@ -1389,9 +1389,10 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  * the player's `canPlaceFromHand` agree by construction:
  *
  * - a slot the player already holds is a **face-off**, gated by coexistence
- *   alone — every card of the play must overlap the opposing figure (and the
- *   play's own members), and a legal contest may leave the combined shared
- *   timeline non-monotonic (the accepted trade-off);
+ *   alone — every card of the play must overlap the opposing figure and every
+ *   existing member of the adversary's own stack, while the play's cards need
+ *   not overlap each other (RISE-0MVXY2465002GQP8), and a legal contest may
+ *   leave the combined shared timeline non-monotonic (the accepted trade-off);
  * - an **empty** slot keeps the combined projection
  *   ({@link stateBoardToLoopBoard}) in non-decreasing death-year order, checked
  *   **once** on the final stack shape
