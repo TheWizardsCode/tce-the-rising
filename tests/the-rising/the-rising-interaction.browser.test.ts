@@ -3845,6 +3845,57 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     });
   }
 
+  // Contested multi-card play fixtures (RISE-0MVXY28I9002BGAR). Meagher (adult
+  // window 1841–1867) and Anna Parnell (1870–1911) share no adult year, so an
+  // uncontested stack refuses the pair; both overlap Clarendon (1818–1870) and
+  // Monsell (1830–1882), so each can face off in those slots. Carson
+  // (1872–1916) overlaps Anna alone, which pins the contest-copy case.
+  const CONTESTED_SLOT = 3;
+  const MEAGHER = 'thomas-francis-meagher';
+  const ANNA = 'anna-parnell';
+  const VILLIERS = 'earl-clarendon-4th';
+  const MONSELL = 'william-monsell-emly';
+  const CARSON = 'edward-carson';
+  const DAVITT = 'michael-davitt';
+  const UNION_ERA = 'union-emancipation-famine';
+  const FENIAN_ERA = 'fenians-land-war-home-rule';
+  /** Meagher (strength 3) under Anna (strength 2): `orderSpiritPlay` order. */
+  const MEAGHER_ANNA_STACK: readonly string[] = [MEAGHER, ANNA];
+
+  /**
+   * The contested-slot variant of {@link sessionWithoutAdversaryPlays}: the
+   * named adversary already holds `slot`, so the slot is a face-off
+   * (RISE-0MVXY28I9002BGAR). The empty adversary hand and one-card deck keep
+   * the auto round that follows a play to a draw, so it never contests the
+   * slot under test.
+   */
+  function sessionWithAdversaryAt(
+    slot: number,
+    adversaryId: string,
+    eraId: string,
+    overrides: Partial<RisingState> = {},
+  ): RisingState {
+    const base = sessionWithoutAdversaryPlays(overrides);
+    return {
+      ...base,
+      board: base.board.map((boardSlot, index) =>
+        index === slot
+          ? { ...boardSlot, adversary: [{ adversaryId, eraId }] }
+          : boardSlot,
+      ),
+    };
+  }
+
+  /** Wait until the gated face-off presentation releases player input. */
+  async function waitForResolutionRelease(scene: TheRisingScene): Promise<void> {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      if (!scene.turnController.isResolutionSequencePlaying) return;
+      await waitMs(25);
+    }
+    throw new Error('The face-off presentation never released the resolution gate.');
+  }
+
   /** The live reason toasts on the scene at the shared toast depth. */
   function toastTexts(scene: TheRisingScene): string[] {
     return scene.children.list
@@ -4067,6 +4118,180 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     expect(placed.legal).toBe(true);
     expect(playerStack(scene, 2)).toEqual(EARLIEST_MIDDLE_STACK);
     expect(scene.risingState.hand).toEqual([]);
+  });
+
+  // ── Contested multi-card play (RISE-0MVXY28I9002BGAR) ─────────────
+  //
+  // The producer-approved contested-slot exception is decided by the shared
+  // placement gate (RISE-0MVXY2465002GQP8). These interaction specs prove the
+  // UI already derives its highlights and its click/drag landings from that
+  // gate: no production change is needed, and the click and drag paths land the
+  // same one-action stack in `orderSpiritPlay` order.
+
+  it('lays the non-contemporary pair into the adversary-held slot with a click, and one undo restores both', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithAdversaryAt(CONTESTED_SLOT, VILLIERS, UNION_ERA, {
+      hand: [MEAGHER, ANNA],
+    }));
+    const renderer = scene.boardRenderer;
+    const before = structuredClone(scene.risingState.board[CONTESTED_SLOT]);
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+
+    // The contested slot is the only target the whole play accepts: an empty
+    // slot keeps the play-internal coexistence rule and refuses the pair.
+    const highlighted = renderer
+      .getBoardSlotRects()
+      .map((rect, slot) => (rect.getData('validDrop') ? slot : -1))
+      .filter((slot) => slot >= 0);
+    expect(highlighted).toEqual([CONTESTED_SLOT]);
+
+    // A click on the highlighted slot lands both cards as one stack. This is
+    // the controller's click path — the same handler the tiled slot zone
+    // invokes (the interactive card face owns the top hit test at the slot's
+    // centre, so the rest of this suite drives occupied-slot clicks through
+    // the handler as well).
+    const placed = scene.turnController.handleBoardSlotClick(CONTESTED_SLOT);
+    expect(placed.legal).toBe(true);
+
+    // Both cards landed as one stack in the deterministic play order, and the
+    // immediate face-off resolved against the occupant as one action.
+    expect(playerStack(scene, CONTESTED_SLOT)).toEqual(MEAGHER_ANNA_STACK);
+    expect(scene.risingState.board[CONTESTED_SLOT].adversary).toEqual([]);
+    expect(
+      scene.risingState.lastFaceOff?.spiritMembers?.map((member) => member.cardId),
+    ).toEqual(MEAGHER_ANNA_STACK);
+    expect(scene.risingState.hand).toEqual([]);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+
+    await waitForResolutionRelease(scene);
+
+    // One undo restores the previous stack and the whole hand.
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.board[CONTESTED_SLOT]).toEqual(before);
+    expect(scene.risingState.hand).toEqual([MEAGHER, ANNA]);
+  });
+
+  it('lands the same stack by dragging either selected card onto the contested slot', async () => {
+    const scene = await bootScene();
+    const slot = CONTESTED_SLOT + 1;
+    setState(scene, sessionWithAdversaryAt(slot, MONSELL, UNION_ERA, {
+      hand: [MEAGHER, ANNA],
+    }));
+    const renderer = scene.boardRenderer;
+    const target = renderer.boardSlots()[slot];
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    const pressed = renderer.handView.getBasePosition(1)!;
+    const follower = renderer.handView.getSprites()[0] as unknown as { x: number; y: number };
+    const followerRestX = follower.x;
+
+    const release = await dragAndHold(scene, pressed.x, pressed.y, target.x, target.y);
+    // The fan carries the whole selection: the other selected card travelled
+    // with the pressed one instead of staying in the hand row.
+    expect(follower.x).not.toBeCloseTo(followerRestX, 1);
+    expect(Math.abs(follower.x - target.x)).toBeLessThan(RISING_CARD_W);
+
+    await release();
+
+    // The drag lands exactly the stack the click path lands.
+    expect(playerStack(scene, slot)).toEqual(MEAGHER_ANNA_STACK);
+    expect(scene.risingState.board[slot].adversary).toEqual([]);
+    expect(scene.risingState.hand).toEqual([]);
+  });
+
+  it('keeps the uncontested refusal: the pair is not highlighted on an empty or own-only slot', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    const assertRefused = (slot: number): void => {
+      const before = structuredClone(scene.risingState.board[slot]);
+      scene.turnController.handleHandCardClick(0);
+      scene.turnController.handleHandCardClick(1);
+      const highlighted = renderer
+        .getBoardSlotRects()
+        .map((rect, index) => (rect.getData('validDrop') ? index : -1))
+        .filter((index) => index >= 0);
+      expect(highlighted).not.toContain(slot);
+
+      const refused = scene.turnController.handleBoardSlotClick(slot);
+      expect(refused.legal).toBe(false);
+      expect(
+        toastTexts(scene).some((text) => flatten(text).includes('cannot share a stack')),
+      ).toBe(true);
+
+      // Atomic refusal: nothing placed, the hand and the selection untouched.
+      expect(scene.risingState.board[slot]).toEqual(before);
+      expect(scene.risingState.hand).toEqual([MEAGHER, ANNA]);
+      expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+    };
+
+    // Empty slot: the play-internal coexistence rule still binds.
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [MEAGHER, ANNA] }));
+    assertRefused(CONTESTED_SLOT);
+
+    // Own-only stack: still uncontested, so the same rule refuses the pair.
+    // Davitt's window (1864–1906) overlaps both cards, so the clash is the
+    // play-internal pair rather than an own-stack member.
+    const ownOnly = sessionWithoutAdversaryPlays({ hand: [MEAGHER, ANNA] });
+    const withDavitt: RisingState = {
+      ...ownOnly,
+      board: ownOnly.board.map((boardSlot, index) =>
+        index === CONTESTED_SLOT
+          ? {
+              ...boardSlot,
+              player: [{ spiritId: DAVITT, eraId: FENIAN_ERA, year: 1906 }],
+            }
+          : boardSlot,
+      ),
+    };
+    setState(scene, withDavitt);
+    assertRefused(CONTESTED_SLOT);
+  });
+
+  it('refuses a play one of whose cards cannot meet the occupant, naming that card with the contest copy', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithAdversaryAt(CONTESTED_SLOT, CARSON, FENIAN_ERA, {
+      hand: [MEAGHER, ANNA],
+    }));
+    const renderer = scene.boardRenderer;
+
+    // The refusal is the play's, not the slot's: Anna alone could face Carson.
+    expect(applyPlay(scene.risingState, [ANNA], CONTESTED_SLOT).result.legal).toBe(true);
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+
+    const highlighted = renderer
+      .getBoardSlotRects()
+      .map((rect, slot) => (rect.getData('validDrop') ? slot : -1))
+      .filter((slot) => slot >= 0);
+    expect(highlighted).not.toContain(CONTESTED_SLOT);
+
+    const refused = scene.turnController.handleBoardSlotClick(CONTESTED_SLOT);
+    expect(refused.legal).toBe(false);
+
+    // The shipped contest copy names the offending card and the figure it
+    // cannot meet, not the play-mate it also cannot join.
+    const toast = toastTexts(scene).map(flatten);
+    expect(
+      toast.some((text) =>
+        text.includes('Thomas Francis Meagher')
+        && text.includes('Edward Carson')
+        && text.includes('could not have been alive at the same time')
+        && text.includes('slot cannot be contested'),
+      ),
+    ).toBe(true);
+
+    // Atomic: nothing placed, hand and selection untouched.
+    expect(scene.risingState.board[CONTESTED_SLOT]).toEqual({
+      player: [],
+      adversary: [{ adversaryId: CARSON, eraId: FENIAN_ERA }],
+    });
+    expect(scene.risingState.hand).toEqual([MEAGHER, ANNA]);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
   });
 });
 
