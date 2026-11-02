@@ -149,7 +149,11 @@ the resolution record is unchanged.
 - **Equal strengths are chosen by a seeded RNG.** When two damaged members share
   a strength, which one absorbs first is random but deterministic: the caller
   derives the stream with `createAttritionRng(seed, slotIndex, step)` and injects
-  it as `options.rng`. Nothing draws from `Math.random()`.
+  it as `options.rng`. Nothing draws from `Math.random()`. The immediate path can
+  instead pass the session seed (`options.seed`), which derives a stream **per
+  step** from `(seed, slotIndex, step)` — the turn controller and the headless
+  harness pass `state.seed` — so each step of a slot-0 cascade has its own draw
+  sequence and the same match seed replays the same cascade.
 - **A wiped winner is a mutual destruction.** When the damage is at least the
   winning stack's whole strength, **both** stacks leave, **neither side scores**,
   and the slot contributes no winning death year. The slot behaves exactly like
@@ -162,7 +166,12 @@ the resolution record is unchanged.
   legacy full-board caller — applies it. Each won slot's record gains an
   optional `attrition` sub-record (`damage`, `winner`, `wiped`, `absorbed[]`
   with each member's before/after strength), and the swept board carries the
-  surviving members at their reduced strength.
+  surviving members at their reduced strength. The immediate path copies that
+  sub-record **verbatim** onto every step it records (`ImmediateFaceOffStep`),
+  so a step never re-derives the damage — the per-slot win, the slot-0
+  both-card win and a cascade step all report exactly what the shared resolver
+  decided, and a cascaded, already-damaged stack fights at the strength the
+  board carries rather than at its authored strength.
 - **The damage is a board fact and it persists.** A surviving member's damage is
   stored **on its board placement** (`SpiritPlacement.strengthReduction` /
   `AdversaryPlacement.strengthReduction`, additive and optional) by the

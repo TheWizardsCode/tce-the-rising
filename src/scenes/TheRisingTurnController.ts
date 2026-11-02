@@ -1276,9 +1276,14 @@ export class TheRisingTurnController {
     placement: ImmediatePlacement,
     direction: 'player-play' | 'adversary-play',
   ): ProgressiveCascade {
+    // The session seed, so an attrition equal-strength tie-break (and every step
+    // of a slot-0 cascade) replays identically for the same match seed
+    // (RISE-0MVXY8J160004XZC). Harmless with the attrition ruleset off: the
+    // stream is never consulted.
     const resolution = resolveImmediateFaceOffs(
       stateBoardToLoopBoard(placedState),
       placement,
+      { seed: placedState.seed },
     );
     let next = placedState;
     for (const step of resolution.steps) {

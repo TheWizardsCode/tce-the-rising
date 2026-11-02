@@ -35,11 +35,15 @@ import {
 } from '../../src/TheRisingState';
 import {
   foldImmediateResolution,
+  resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
+  type BoardCard,
+  type ImmediateFaceOffStep,
   type ImmediatePlacement,
   type LoopBoard,
 } from '../../src/TheRisingRules';
+import { createAttritionRng } from '../../src/TheRisingAttrition';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -913,5 +917,432 @@ describe('stacked immediate resolution removes the whole losing stack (RISE-0MVS
     expect(resolution.playerVpGained).toBe(0);
     expect(resolution.adversaryVpGained).toBe(0);
     expect(resolution.board.cards).toEqual([]);
+  });
+});
+
+// ── Attrition parity — immediate, slot-0 and cascade (RISE-0MVXY8J160004XZC) ──
+//
+// The attrition arithmetic lives **once**, in the shared resolver. These specs
+// pin that the immediate per-slot path and the slot-0 both-card/shift cascade
+// report exactly that arithmetic — the same damage, the same absorption order
+// and, on a wipe, tie-equivalent slot-0 behaviour — so the paths can never
+// drift (parent AC6), and that a wipe is a mutual destruction (parent AC5).
+
+/**
+ * Place a player **stack** whose members carry persisted attrition damage (test
+ * fixture only). The reduction is the field the `resolve-slot` fold writes, so a
+ * fixture built this way is exactly a board that already fought and was hurt.
+ */
+function withDamagedPlayerStack(
+  state: RisingState,
+  slotIndex: number,
+  members: readonly { spiritId: string; strengthReduction?: number }[],
+): RisingState {
+  const board = state.board.map((slot, index) =>
+    index === slotIndex
+      ? {
+          ...slot,
+          player: members.map((member) => ({
+            spiritId: member.spiritId,
+            eraId: PLAYER_ERA,
+            year: 1100,
+            ...(member.strengthReduction === undefined
+              ? {}
+              : { strengthReduction: member.strengthReduction }),
+          })),
+        }
+      : slot,
+  );
+  return { ...state, board };
+}
+
+/**
+ * A contested **slot 2** the player wins with its strength-3 champion against a
+ * strength-2 adversary — contemporary figures (both die in 1176), so the slot
+ * resolves instead of voiding. The winner pays 2 and survives at 1.
+ */
+function damageableSlotTwoState(): RisingState {
+  return withAdversary(
+    withPlayer(stateWith({ phase: 'idle' }), 2, STRONG_SPIRIT, 1116),
+    2,
+    STRONG_ADVERSARY,
+  );
+}
+
+/**
+ * An equal-strength winning stack (Ruaidrí and Aoife, both strength 1) against a
+ * strength-1 adversary: the damage of 1 must be applied to **one** of the two
+ * equal members, so which one is the seeded tie-break's decision.
+ */
+function equalStrengthWinnerState(): RisingState {
+  return withAdversary(
+    withPlayerStack(stateWith({ phase: 'idle' }), 2, ['ruaidri-ua-conchobair', LATE_SPIRIT]),
+    2,
+    'henry-ii',
+  );
+}
+
+/**
+ * A slot-0 contest the player wins **only** because of support: Hugh de Lacy
+ * (2) +2 from John de Courcy next door (3) beats King John (3). The damage of 3
+ * is at least the winner's whole strength of 2, so the victor is wiped out.
+ */
+function slotZeroWipeState(): RisingState {
+  let state = stateWith({ phase: 'idle' });
+  // The support helper: a strength-3 spirit next to slot 0 contributes +2.
+  state = withPlayer(state, 1, TIE_SPIRIT, 1168);
+  state = withAdversary(state, 0, OTHER_ADVERSARY);
+  return withPlayer(state, 0, 'hugh-de-lacy', 1194);
+}
+
+/** The same wipe shape, but as an exact-strength tie: no support on either side. */
+function slotZeroExactTieState(): RisingState {
+  return withPlayer(
+    withAdversary(stateWith({ phase: 'idle' }), 0, OTHER_ADVERSARY),
+    0,
+    TIE_SPIRIT,
+    1168,
+  );
+}
+
+/**
+ * The slot-0 fields a wipe and an exact tie must agree on. Everything that is a
+ * property of the **slot** is here; the wipe marker (`step.attrition.wiped`) and
+ * the board-specific strengths are deliberately not.
+ */
+function slotZeroBehaviour(step: ImmediateFaceOffStep): Record<string, unknown> {
+  return {
+    outcome: step.outcome,
+    tie: step.tie,
+    winner: step.winner,
+    loser: step.loser,
+    loserCardId: step.loserCardId,
+    playerVp: step.playerVp,
+    adversaryVp: step.adversaryVp,
+    bothCardVp: step.bothCardVp,
+    ownStrengthVp: step.ownStrengthVp,
+    shifted: step.shifted,
+    // Every member of both slot-0 stacks leaves, and every one of them is
+    // disposed of to its owner's discard pile.
+    removedPerSide: [step.playerMembers.length, step.adversaryMembers.length],
+    disposalDestinations: [...new Set(step.disposals.map((entry) => entry.destination))],
+  };
+}
+
+describe('immediate resolution reports the shared attrition aftermath (AC6)', () => {
+  it('copies the shared resolver’s record - damage, winner, wipe and absorption order', () => {
+    const loop = stateBoardToLoopBoard(damageableSlotTwoState());
+    const shared = resolveBoardFaceOffs(loop, { attrition: true }).faceOffs.find(
+      (candidate) => candidate.slotIndex === 2,
+    )!;
+
+    const resolution = resolveImmediateFaceOffs(
+      loop,
+      { side: 'player', slotIndex: 2 },
+      { attrition: true, mechanic: 'progressiveFaceOff' },
+    );
+
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0]!;
+    // The explicit equality the parent AC6 asks for: the immediate step and the
+    // legacy full-board caller report the same aftermath for the same stacks.
+    expect(step.attrition).toEqual(shared.attrition);
+    expect(step.attrition).toEqual({
+      damage: 2,
+      winner: 'player',
+      wiped: false,
+      absorbed: [
+        {
+          cardId: STRONG_SPIRIT,
+          side: 'player',
+          stackIndex: 0,
+          strengthBefore: 3,
+          strengthAfter: 1,
+          removed: false,
+        },
+      ],
+    });
+    // The post-damage member strength, for the fold to persist.
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: STRONG_SPIRIT,
+        side: 'player',
+        stackIndex: 0,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
+    ]);
+  });
+
+  it('reports the same damage as a legacy full-board caller for the same stacks (AC6)', () => {
+    // A genuine **full** board — every slot contested — so the legacy caller
+    // resolves all five battles while the immediate path resolves only the one
+    // the placement contested. Every slot holds the same contemporary pair, so
+    // both sides read the same support bonus and the slot under test resolves
+    // identically either way.
+    const pairAt = (slotIndex: number): BoardCard[] => [
+      {
+        cardId: STRONG_SPIRIT,
+        side: 'player',
+        slotIndex,
+        stackIndex: 0,
+        strength: 3,
+        birthYear: 1130,
+        deathYear: 1176,
+      },
+      {
+        cardId: STRONG_ADVERSARY,
+        side: 'adversary',
+        slotIndex,
+        stackIndex: 0,
+        strength: 2,
+        birthYear: 1130,
+        deathYear: 1176,
+      },
+    ];
+    const fullBoard: LoopBoard = {
+      cards: [0, 1, 2, 3, 4].flatMap((slotIndex) => pairAt(slotIndex)),
+    };
+
+    const full = resolveBoardFaceOffs(fullBoard, { attrition: true });
+    const immediate = resolveImmediateFaceOffs(
+      fullBoard,
+      { side: 'player', slotIndex: 2 },
+      { attrition: true, mechanic: 'progressiveFaceOff' },
+    );
+
+    expect(full.faceOffs).toHaveLength(5);
+    const shared = full.faceOffs.find((candidate) => candidate.slotIndex === 2)!;
+    // The placement's own slot resolves first; the then-contested slot 0 keeps
+    // cascading afterwards, which is the shipped slot-0 rule and is not what
+    // this spec compares.
+    expect(immediate.steps[0]!.slotIndex).toBe(2);
+    expect(immediate.steps[0]!.attrition).toEqual(shared.attrition);
+    expect(immediate.steps[0]!.attrition).toMatchObject({
+      damage: 2,
+      winner: 'player',
+      wiped: false,
+    });
+  });
+
+  it('keeps the damaged winner on the board with its reduced strength (non-slot-0 win)', () => {
+    const before = damageableSlotTwoState();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      { side: 'player', slotIndex: 2 },
+      { attrition: true, mechanic: 'progressiveFaceOff' },
+    );
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    // The winner stays, with the damage stored on its placement…
+    expect(stackMembers(folded.state.board, 2, 'player')).toMatchObject([
+      { spiritId: STRONG_SPIRIT, strengthReduction: 2 },
+    ]);
+    // …the losing stack is gone whole…
+    expect(stackMembers(folded.state.board, 2, 'adversary')).toEqual([]);
+    // …and the losing stack's summed base strength still scores.
+    expect(folded.state.playerVp).toBe(2);
+    // Every later rules read sees the reduced strength.
+    expect(
+      stateBoardToLoopBoard(folded.state).cards.map((card) => [card.cardId, card.strength]),
+    ).toEqual([[STRONG_SPIRIT, 1]]);
+  });
+
+  it('reports both slot-0 VP components and the damage, and still clears and shifts', () => {
+    const before = withAdversary(
+      withPlayer(stateWith({ phase: 'idle' }), 0, STRONG_SPIRIT, 1116),
+      0,
+      STRONG_ADVERSARY,
+    );
+
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+      { attrition: true, mechanic: 'progressiveFaceOff' },
+    );
+
+    const step = resolution.steps[0]!;
+    // The shipped both-card award is untouched by attrition.
+    expect(step.outcome).toBe('player');
+    expect(step.playerVp).toBe(5); // losing stack 2 + own stack 3
+    expect(step.ownStrengthVp).toBe(3);
+    expect(step.bothCardVp).toBe(true);
+    // …and the damage is reported on the same step.
+    expect(step.attrition).toMatchObject({ damage: 2, winner: 'player', wiped: false });
+    // Both slot-0 stacks still leave and the row still shifts.
+    expect([...step.removedCardIds].sort()).toEqual([STRONG_SPIRIT, STRONG_ADVERSARY].sort());
+    expect(step.shifted).toBe(true);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('treats a slot-0 wipe exactly like an exact-strength tie, except for the wipe marker (AC5)', () => {
+    const wipe = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(slotZeroWipeState()),
+      SLOT_ZERO_PLACEMENT,
+      { attrition: true, mechanic: 'instantFaceOff' },
+    );
+    const tie = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(slotZeroExactTieState()),
+      SLOT_ZERO_PLACEMENT,
+      { attrition: true, mechanic: 'instantFaceOff' },
+    );
+
+    const wipeStep = wipe.steps[0]!;
+    const tieStep = tie.steps[0]!;
+
+    // The wipe really was a won contest whose victor could not survive…
+    expect(wipeStep.attrition).toMatchObject({ damage: 3, winner: 'player', wiped: true });
+    // …and it behaves like the level contest on every field of the slot.
+    expect(slotZeroBehaviour(wipeStep)).toEqual(slotZeroBehaviour(tieStep));
+
+    // No losing-strength VP and no own-strength VP, `bothCardVp: false`.
+    expect(wipeStep.playerVp).toBe(0);
+    expect(wipeStep.adversaryVp).toBe(0);
+    expect(wipeStep.ownStrengthVp).toBe(0);
+    expect(wipeStep.bothCardVp).toBe(false);
+    expect(wipeStep.winner).toBeNull();
+    expect(wipeStep.loser).toBeNull();
+
+    // Both stacks leave, the row shifts and both stacks go to discard under
+    // `instantFaceOff` — the same disposal rule the tie gets.
+    expect([...wipeStep.removedCardIds].sort()).toEqual(['hugh-de-lacy', OTHER_ADVERSARY].sort());
+    expect(wipeStep.shifted).toBe(true);
+    expect(wipeStep.disposals.map((entry) => [entry.cardId, entry.destination]).sort()).toEqual(
+      [
+        ['hugh-de-lacy', 'discard'],
+        [OTHER_ADVERSARY, 'discard'],
+      ].sort(),
+    );
+
+    // The **only** difference between the two records is the wipe marker.
+    expect(wipeStep.attrition?.wiped).toBe(true);
+    expect(tieStep.attrition).toBeUndefined();
+  });
+
+  it('does not wipe the same slot-0 win when the attrition ruleset is off (regression pin)', () => {
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(slotZeroWipeState()),
+      SLOT_ZERO_PLACEMENT,
+      { attrition: false, mechanic: 'progressiveFaceOff' },
+    );
+
+    const step = resolution.steps[0]!;
+    expect(step.outcome).toBe('player');
+    expect(step.winner).toBe('player');
+    expect(step.playerVp).toBe(5); // losing stack 3 + own stack 2
+    expect(step.attrition).toBeUndefined();
+  });
+
+  it('leaves every other field of a non-zero win untouched when the flag is off', () => {
+    const loop = stateBoardToLoopBoard(damageableSlotTwoState());
+    const placement: ImmediatePlacement = { side: 'player', slotIndex: 2 };
+    const options = { mechanic: 'progressiveFaceOff' as const };
+
+    const off = resolveImmediateFaceOffs(loop, placement, { ...options, attrition: false });
+    const on = resolveImmediateFaceOffs(loop, placement, { ...options, attrition: true });
+
+    const { attrition, strengthReductions, ...onBehaviour } = on.steps[0]!;
+    expect(attrition?.damage).toBe(2);
+    expect(strengthReductions).toHaveLength(1);
+    // Flag off: the record gains no attrition field and nothing else changes.
+    expect(off.steps[0]).not.toHaveProperty('attrition');
+    expect(off.steps[0]).not.toHaveProperty('strengthReductions');
+    expect(onBehaviour).toEqual(off.steps[0]);
+    // The winner kept its whole strength on the board.
+    expect(
+      off.board.cards.map((card) => [card.cardId, card.strength]),
+    ).toEqual([[STRONG_SPIRIT, 3]]);
+    expect(off.steps[0]!.playerVp).toBe(2);
+  });
+
+  it('reads a shifted, already-damaged stack’s reduced strength in a cascade step', () => {
+    // Slot 0 resolves (the player wins and both stacks leave), so slot 1 shifts
+    // into slot 0. The shifted player stack carries persisted damage — John de
+    // Courcy authored at 3, reduced to 1 by an earlier face-off — so the cascade
+    // must fight at 1, read from the board and never re-derived from the roster.
+    let before = withPlayer(stateWith({ phase: 'idle' }), 0, STRONG_SPIRIT, 1116);
+    before = withAdversary(before, 0, STRONG_ADVERSARY);
+    before = withDamagedPlayerStack(before, 1, [{ spiritId: TIE_SPIRIT, strengthReduction: 2 }]);
+    before = withAdversary(before, 1, OTHER_ADVERSARY);
+
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+      { attrition: true, mechanic: 'progressiveFaceOff' },
+    );
+
+    expect(resolution.steps).toHaveLength(2);
+    expect(resolution.steps[0]!.attrition).toMatchObject({ damage: 2, wiped: false });
+
+    const cascade = resolution.steps[1]!;
+    expect(cascade.slotIndex).toBe(0);
+    expect(cascade.playerBaseStrength).toBe(1);
+    expect(cascade.adversaryBaseStrength).toBe(3);
+    expect(cascade.outcome).toBe('adversary');
+
+    // The cascade reports the same aftermath the shared resolver reports for the
+    // board it actually fought on.
+    const shiftedBoard: LoopBoard = {
+      cards: [
+        {
+          cardId: TIE_SPIRIT,
+          side: 'player',
+          slotIndex: 0,
+          stackIndex: 0,
+          strength: 1,
+          birthYear: 1168,
+          deathYear: 1219,
+        },
+        {
+          cardId: OTHER_ADVERSARY,
+          side: 'adversary',
+          slotIndex: 0,
+          stackIndex: 0,
+          strength: 3,
+          birthYear: 1184,
+          deathYear: 1216,
+        },
+      ],
+    };
+    const shared = resolveBoardFaceOffs(shiftedBoard, { attrition: true }).faceOffs[0]!;
+    expect(cascade.attrition).toEqual(shared.attrition);
+    expect(cascade.attrition).toMatchObject({ damage: 1, winner: 'adversary', wiped: false });
+    // A slot-0 step removes both stacks and shifts, so no surviving member needs
+    // a persisted reduction — the reduced strength the cascade fought at came
+    // from the board, which is the point of this fixture.
+    expect(cascade.strengthReductions).toBeUndefined();
+  });
+
+  it('derives a per-step seeded tie-break, so the same seed replays the same cascade', () => {
+    const loop = stateBoardToLoopBoard(equalStrengthWinnerState());
+    const placement: ImmediatePlacement = { side: 'player', slotIndex: 2 };
+    const run = (seed: number) =>
+      resolveImmediateFaceOffs(loop, placement, {
+        attrition: true,
+        mechanic: 'progressiveFaceOff',
+        seed,
+      });
+
+    // Same seed, same resolution.
+    expect(run(7)).toEqual(run(7));
+
+    // The step's stream is the shared resolver's documented
+    // `createAttritionRng(seed, slotIndex, stepIndex)` derivation, so the two
+    // paths consume the tie-break identically.
+    const shared = resolveBoardFaceOffs(loop, {
+      attrition: true,
+      rng: createAttritionRng(7, 2, 0),
+    }).faceOffs.find((candidate) => candidate.slotIndex === 2)!;
+    expect(run(7).steps[0]?.attrition).toEqual(shared.attrition);
+
+    // The tie-break is genuinely live: different seeds pick a different one of
+    // the two equal-strength members.
+    const chosenMembers = new Set(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((seed) =>
+        (run(seed).steps[0]?.attrition?.absorbed ?? []).map((entry) => entry.cardId).join(','),
+      ),
+    );
+    expect(chosenMembers.size).toBeGreaterThan(1);
   });
 });

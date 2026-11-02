@@ -1157,10 +1157,14 @@ function runProgressiveMatch(
     side: 'player' | 'adversary',
     slotIndex: number,
   ): RisingState | null => {
-    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(placedState), {
-      side,
-      slotIndex,
-    });
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(placedState),
+      { side, slotIndex },
+      // The session seed, matching the turn controller: an attrition
+      // equal-strength tie-break is reproducible per step of a cascade
+      // (RISE-0MVXY8J160004XZC).
+      { seed: placedState.seed },
+    );
     const fold = foldImmediateResolution(
       placedState,
       resolution,

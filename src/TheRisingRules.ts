@@ -1867,6 +1867,25 @@ export interface ImmediateFaceOffStep {
    * makes the reduced strength survive into every later face-off.
    */
   readonly strengthReductions?: readonly StackStrengthReduction[];
+  /**
+   * The attrition aftermath of this step's **won** contest
+   * (RISE-0MVXY8J160004XZC): the damage the winner paid, the paying side,
+   * whether it was wiped out and every member the damage touched, in
+   * absorption order.
+   *
+   * Copied verbatim from the shared resolver's {@link SlotFaceOff.attrition}, so
+   * the immediate per-slot path, the slot-0 both-card/shift cascade and any
+   * legacy full-board caller report the **same** damage for the same stacks
+   * (parent AC6) — the step never re-derives it.
+   *
+   * Absent when the attrition ruleset is off (a flag-off step is byte-identical
+   * to the pre-attrition record), on an **exact-strength tie** (no winner to
+   * pay) and on a **voided** slot (no battle). Present on a win and on an
+   * attrition **wipe**, where `wiped` is `true` — which is what distinguishes a
+   * wipe from an exact tie even though every other field of the step behaves
+   * like a tie.
+   */
+  readonly attrition?: SlotAttrition;
   /** Whether the timeline shifted one slot left after this step. */
   readonly shifted: boolean;
 }
@@ -1956,6 +1975,11 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * their **reduced** strength. The removal policy is unchanged: a wipe arrives
  * here as a tie-equivalent outcome, so it removes both stacks, shifts at slot 0
  * and disposes both stacks to discard exactly as an exact tie does.
+ *
+ * The aftermath is also copied onto the step as
+ * {@link ImmediateFaceOffStep.attrition} (RISE-0MVXY8J160004XZC), so the
+ * transcript, the renderer and the tests read the damage off the resolution
+ * record instead of re-deriving it.
  */
 function resolveImmediateSlot(
   board: LoopBoard,
@@ -2034,12 +2058,18 @@ function resolveImmediateSlot(
   const removedIds = new Set(removedCardIds);
   // Attrition also removes a **winning** member whose strength the damage took
   // to zero, so the immediate board must drop it too even though the losing
-  // stack is the only one a plain win removes.
+  // stack is the only one a plain win removes. When the whole slot is removed
+  // anyway (a slot-0 shift, a tie-equivalent wipe, `instantFaceOff`) every
+  // member is already in `removedCardIds`, so the absorbed member must not be
+  // listed a second time — a duplicate would double-count the removal for every
+  // consumer that totals `removedCardIds`.
   const absorbedRemovals = new Set<string>();
   for (const entry of faceOff.attrition?.absorbed ?? []) {
     if (entry.removed) {
-      removedCardIds.push(entry.cardId);
       absorbedRemovals.add(`${entry.side}:${entry.cardId}:${entry.stackIndex}`);
+      if (!removeBoth) {
+        removedCardIds.push(entry.cardId);
+      }
     }
   }
   // The **surviving** damaged members, for the state fold to persist
@@ -2142,6 +2172,10 @@ function resolveImmediateSlot(
       // Only a step that actually damaged a survivor carries the field, so an
       // undamaged (or flag-off) step record is unchanged.
       ...(strengthReductions.length === 0 ? {} : { strengthReductions }),
+      // The shared resolver's aftermath, reported verbatim (AC6): the immediate
+      // path never re-derives the damage, so a wipe here is exactly the wipe a
+      // legacy full-board call reports for the same stacks.
+      ...(faceOff.attrition ? { attrition: faceOff.attrition } : {}),
       shifted: shiftTimeline,
     },
     next,
@@ -2160,6 +2194,21 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
    * arithmetic is identical under either mechanic.
    */
   readonly mechanic?: ProgressionMechanic;
+  /**
+   * The session seed for this resolution's equal-strength attrition
+   * tie-breaks (RISE-0MVXY8J160004XZC).
+   *
+   * One call resolves a whole **cascade**, and every step is its own contest, so
+   * a single stream would let one step's draws shift the next step's. When a
+   * seed is supplied the entry point derives a stream **per step** —
+   * `createAttritionRng(seed, slotIndex, stepIndex)` — so each step's tie-break
+   * depends only on its own context and the same match seed replays the same
+   * cascade. Ignored when {@link ResolveBoardFaceOffsOptions.rng} is supplied
+   * (an explicit stream is the more specific contract); with neither, the shared
+   * resolver's own deterministic default applies and the flag-off path is never
+   * consulted.
+   */
+  readonly seed?: number;
 }
 
 /**
@@ -2205,10 +2254,19 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  * **Attrition (RISE-0MVXY8HA1006M5P8).** `options.attrition` / `options.rng`
  * are handed to the shared resolver, so a won contest damages the winning stack
  * and the returned board carries the surviving members at their **reduced**
- * strength; a member reduced to zero leaves the board. A **wiped** winner comes
- * back as a tie-equivalent outcome, so it removes both stacks, awards nothing
- * (no losing-strength and no own-strength VP), shifts at slot 0 and disposes
- * both stacks to discard under `instantFaceOff` exactly as an exact tie does.
+ * strength; a member reduced to zero leaves the board. Each step's
+ * {@link ImmediateFaceOffStep.attrition} reports that aftermath verbatim, and a
+ * surviving winner also reports its `strengthReductions` for the fold to
+ * persist. A **wiped** winner comes back as a tie-equivalent outcome, so it
+ * removes both stacks, awards nothing (no losing-strength and no own-strength
+ * VP), shifts at slot 0 and disposes both stacks to discard under
+ * `instantFaceOff` exactly as an exact tie does — the `wiped` marker is the only
+ * difference between the two.
+ *
+ * **Seeded cascade.** `options.seed` (or an explicit `options.rng`) makes each
+ * step's equal-strength tie-break reproducible; with a seed the stream is
+ * derived per step from `(seed, slotIndex, stepIndex)`, so the second step of a
+ * cascade never inherits the first step's draws.
  */
 export function resolveImmediateFaceOffs(
   board: LoopBoard,
@@ -2221,6 +2279,22 @@ export function resolveImmediateFaceOffs(
   let playerVpGained = 0;
   let adversaryVpGained = 0;
   let current = board;
+
+  /**
+   * The options for the step about to resolve, with its attrition tie-break
+   * stream derived from the session seed and the step's own context. An
+   * explicit `rng` is passed through untouched, and without a seed the shared
+   * resolver's deterministic default applies.
+   */
+  const stepOptions = (slotIndex: number): ResolveBoardFaceOffsOptions => {
+    if (options.rng !== undefined || options.seed === undefined) {
+      return options;
+    }
+    return {
+      ...options,
+      rng: createAttritionRng(options.seed, slotIndex, steps.length),
+    };
+  };
 
   const record = (step: ImmediateFaceOffStep, next: LoopBoard): void => {
     steps.push(step);
@@ -2236,7 +2310,13 @@ export function resolveImmediateFaceOffs(
     && placement.slotIndex !== 0
     && isContestedSlot(current, placement.slotIndex)
   ) {
-    const resolved = resolveImmediateSlot(current, placement.slotIndex, false, disposeWinner, options);
+    const resolved = resolveImmediateSlot(
+      current,
+      placement.slotIndex,
+      false,
+      disposeWinner,
+      stepOptions(placement.slotIndex),
+    );
     if (resolved) {
       record(resolved.step, resolved.next);
     }
@@ -2248,7 +2328,7 @@ export function resolveImmediateFaceOffs(
   // exceeded on a well-formed board.
   let cascadeSteps = 0;
   while (cascadeSteps < BOARD_SLOT_COUNT && isContestedSlot(current, 0)) {
-    const resolved = resolveImmediateSlot(current, 0, true, disposeWinner, options);
+    const resolved = resolveImmediateSlot(current, 0, true, disposeWinner, stepOptions(0));
     if (!resolved) {
       break;
     }
