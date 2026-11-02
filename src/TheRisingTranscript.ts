@@ -128,6 +128,12 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * event shapes (RISE-0MVTU0HG7002DZWM): `placementBonus` is removed from
  * {@link RisingFaceOffEvent} and {@link RisingImmediateFaceOffEvent} — a
  * **removal**, so the module convention bumps (additive extensions never do).
+ *
+ * Attrition (RISE-0MVXY8JUX004RBAK) adds the `attrition` and `attrition-wipe`
+ * events **additively** — still no bump (`5` stays): a won face-off under the
+ * attrition ruleset reports the damage its victor paid, and a wipe is recorded
+ * as its own distinguishable entry. A flag-off match, or one played before the
+ * ruleset existed, simply contains neither.
  */
 export const THERISING_TRANSCRIPT_VERSION = 5;
 
@@ -410,6 +416,79 @@ export interface RisingImmediateFaceOffEvent {
 }
 
 /**
+ * One member an attrition step's damage touched, in absorption order
+ * (RISE-0MVXY8JUX004RBAK).
+ *
+ * Copied verbatim from the rules layer's `AttritionAbsorption`, so the
+ * transcript reports the member's id, owner, stack position, the strength it
+ * fought at, the strength it keeps (`0` exactly when it left play) without
+ * re-running the absorption loop.
+ */
+export interface RisingAttritionAbsorption {
+  /** The absorbed member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The side that owns the member — the side that paid the damage. */
+  readonly side: 'player' | 'adversary';
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+  /** The member's effective strength as the damage reached it. */
+  readonly strengthBefore: number;
+  /** The strength left after absorption (`0` when removed). */
+  readonly strengthAfter: number;
+  /** Whether the member was removed from play (`strengthAfter === 0`). */
+  readonly removed: boolean;
+}
+
+/** The fields every attrition entry carries, whichever branch recorded it. */
+export interface RisingAttritionRecord {
+  readonly turn: number;
+  /** The slot whose won face-off the damage followed. */
+  readonly slotIndex: number;
+  /** The 0-based index of the step inside an immediate-resolution cascade. */
+  readonly cascadeStep: number;
+  /** The side that **paid** the damage — the side that won the contest. */
+  readonly side: 'player' | 'adversary';
+  /** The damage absorbed: the losing stack's summed base strength. */
+  readonly damage: number;
+  /** Every member the damage touched, in absorption order (weakest first). */
+  readonly absorbed: readonly RisingAttritionAbsorption[];
+  /**
+   * The members the **damage** removed from play (`strengthAfter === 0`), in
+   * absorption order. The losing stack's departure is the resolution event's
+   * own removal list, so it is not repeated here.
+   */
+  readonly removedCardIds: readonly string[];
+}
+
+/**
+ * A **won** face-off's attrition damage, paid by a victor that survived at its
+ * reduced strength (RISE-0MVXY8JUX004RBAK).
+ *
+ * Recorded only when the attrition ruleset is on and the slot was **won**: an
+ * exact-strength tie has no winner to pay, so it records no attrition entry.
+ * A victor the damage destroyed is recorded as a distinguishable
+ * {@link RisingAttritionWipeEvent} instead, so a wipe can never be read as an
+ * ordinary damaged win.
+ */
+export interface RisingAttritionEvent extends RisingAttritionRecord {
+  readonly type: 'attrition';
+}
+
+/**
+ * A **won** face-off whose victor the damage **wiped out** — a mutual
+ * destruction (RISE-0MVXY8JUX004RBAK).
+ *
+ * The slot itself is tie-equivalent (both stacks leave, nobody scores), so this
+ * entry is what distinguishes a wipe from an exact-strength tie: it names the
+ * side that won the totals and was then destroyed by the damage it absorbed.
+ */
+export interface RisingAttritionWipeEvent extends RisingAttritionRecord {
+  readonly type: 'attrition-wipe';
+  /** Always `true` — a wipe is the branch key. */
+  readonly wiped: true;
+}
+
+/**
  * A disposed card's standing in the battle it left.
  *
  * `winner` → the redeployed winner (its owner's draw deck); `loser` → the
@@ -534,6 +613,8 @@ export type TheRisingTranscriptEvent =
   | RisingAdversaryPlayedEvent
   | RisingVpAwardedEvent
   | RisingImmediateFaceOffEvent
+  | RisingAttritionEvent
+  | RisingAttritionWipeEvent
   | RisingCardDisposalEvent
   | RisingBothCardVpEvent
   | RisingTimelineShiftEvent
@@ -857,6 +938,54 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   }
 
   /**
+   * Record one attrition aftermath of a cascade step (RISE-0MVXY8JUX004RBAK).
+   *
+   * A **won** face-off under the attrition ruleset costs the victor the losing
+   * stack's summed base strength: this records who paid, how much, and every
+   * member the damage touched (its strength before and after, and whether it
+   * left play). A victor the damage **wiped out** is recorded as the
+   * distinguishable `attrition-wipe` entry — the slot itself is tie-equivalent,
+   * so this is the only record that names the side that won and was destroyed.
+   *
+   * Returns `null` — recording nothing — when the step carries no attrition
+   * record: the ruleset is off, the slot tied, or a survivor lost no strength.
+   * A flag-off transcript therefore contains no attrition entry at all.
+   *
+   * The figures come straight from the rules resolution (`step.attrition`), so
+   * the transcript never re-derives the damage and the same seed always records
+   * the same absorption order.
+   */
+  recordAttrition(
+    turn: number,
+    step: ImmediateFaceOffStep,
+    cascadeStep: number,
+  ): RisingAttritionEvent | RisingAttritionWipeEvent | null {
+    const attrition = step.attrition;
+    if (!attrition) return null;
+    const record: RisingAttritionRecord = {
+      turn,
+      slotIndex: step.slotIndex,
+      cascadeStep,
+      side: attrition.winner,
+      damage: attrition.damage,
+      absorbed: attrition.absorbed.map((entry) => ({
+        cardId: entry.cardId,
+        side: entry.side,
+        stackIndex: entry.stackIndex,
+        strengthBefore: entry.strengthBefore,
+        strengthAfter: entry.strengthAfter,
+        removed: entry.removed,
+      })),
+      removedCardIds: attrition.absorbed
+        .filter((entry) => entry.removed)
+        .map((entry) => entry.cardId),
+    };
+    return attrition.wiped
+      ? (this.recordEvent({ type: 'attrition-wipe', ...record, wiped: true }) as RisingAttritionWipeEvent)
+      : (this.recordEvent({ type: 'attrition', ...record }) as RisingAttritionEvent);
+  }
+
+  /**
    * Record one resolved card's disposal out of a cascade step
    * (`instantFaceOff`, RISE-0MVPXOD4E009V20N).
    *
@@ -973,6 +1102,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVpTotal += step.playerVp;
       adversaryVpTotal += step.adversaryVp;
       this.recordImmediateFaceOff(turn, step, cascadeStep, options.direction);
+      // The step's attrition aftermath (RISE-0MVXY8JUX004RBAK): the damage its
+      // victor paid, or the distinguishable wipe entry. A flag-off (or tied)
+      // step records nothing, so its transcript is unchanged.
+      this.recordAttrition(turn, step, cascadeStep);
       // `outcome` is the branch key throughout (RISE-0MVRMID1B0098HAY): a
       // **tied** step has no winner, so both cards are disposed of as ties and
       // no VP/both-card award is recorded for it.

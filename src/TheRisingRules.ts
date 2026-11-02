@@ -67,6 +67,7 @@ import {
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
+  effectiveStrength,
   isAdversarySlotFree,
   isSlotFree,
   isValidSlotIndex,
@@ -749,7 +750,9 @@ function withPersistedReduction(card: BoardCard, strengthReduction: number | und
   if (strengthReduction === undefined || strengthReduction <= 0) {
     return card;
   }
-  return { ...card, strength: Math.max(0, card.strength - strengthReduction) };
+  // The **same** helper the state's stack accessors and the presentation layer
+  // use (RISE-0MVXY8JUX004RBAK), so a damaged card reads one value everywhere.
+  return { ...card, strength: effectiveStrength(card.strength, strengthReduction) };
 }
 
 /**

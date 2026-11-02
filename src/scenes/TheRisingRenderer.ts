@@ -90,6 +90,7 @@ import {
   artFitScale,
   badgeNumeralFontSize,
   badgeStrengthValue,
+  cardBadgeStrength,
   formatStackCountLabel,
   formatStackTotalLabel,
   regionCentre,
@@ -276,6 +277,22 @@ export interface StackFaceSurfacing {
 interface FaceSurfacingOptions {
   /** Present on the top card of a multi-card stack: `×N` plus the stack total. */
   readonly stack?: StackFaceSurfacing;
+  /**
+   * This card's own **effective** strength for the badge, when attrition has
+   * damaged it (RISE-0MVXY8JUX004RBAK).
+   *
+   * The value is resolved by the caller through the shared
+   * `effectiveStrength` helper (`cardBadgeStrength` in
+   * {@link ./TheRisingCardFace}), so a damaged card's badge never advertises the
+   * authored strength it no longer holds. Absent for an undamaged card and for a
+   * hand card, which keeps the authored badge byte-identical.
+   */
+  readonly strength?: number;
+  /**
+   * The attrition damage this card has absorbed (`0`/absent when undamaged),
+   * carried so the tooltip can state the reduction next to the effective value.
+   */
+  readonly strengthReduction?: number;
   /**
    * Suppress this card's own strength badge. Set on a stack's covered members:
    * only the top card of a stack may show a strength, and it shows the stack's
@@ -1033,7 +1050,9 @@ export class TheRisingRenderer {
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
 
-    this.attachCardTooltip(container, () => this.cardTooltipText(spirit, surfacing.stackSummary));
+    this.attachCardTooltip(container, () =>
+      this.cardTooltipText(spirit, surfacing.stackSummary, surfacing.strengthReduction),
+    );
 
     return container;
   }
@@ -1127,7 +1146,7 @@ export class TheRisingRenderer {
     container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
 
     this.attachCardTooltip(container, () =>
-      this.cardTooltipText(adversary, surfacing.stackSummary),
+      this.cardTooltipText(adversary, surfacing.stackSummary, surfacing.strengthReduction),
     );
 
     return container;
@@ -1240,14 +1259,18 @@ export class TheRisingRenderer {
    * (RISE-0MVSRUEZ0009O4QG, parent AC5). The total is the one the rules/state
    * accessors supplied — never re-derived here.
    */
-  private cardTooltipText(card: Spirit | Adversary, stackSummary?: CardStackSummary): string {
+  private cardTooltipText(
+    card: Spirit | Adversary,
+    stackSummary?: CardStackSummary,
+    strengthReduction?: number,
+  ): string {
     const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
     const side: PortraitSide = 'testimonies' in card ? 'spirit' : 'adversary';
     const attribution = portraitAttribution(card.id, side);
     return cardTooltipContent(
       'testimonies' in card
-        ? spiritTooltipSource(card, eraTitle)
-        : adversaryTooltipSource(card, eraTitle),
+        ? spiritTooltipSource(card, eraTitle, strengthReduction)
+        : adversaryTooltipSource(card, eraTitle, strengthReduction),
       attribution?.lines ?? [],
       stackSummaryLines(stackSummary),
     );
@@ -1448,7 +1471,9 @@ export class TheRisingRenderer {
     group.setName(`strength-badge-group-${cardId}`);
     if (surfacing.hideStrength && !surfacing.stack) return group;
 
-    const displayed = surfacing.stack ? surfacing.stack.totalStrength : strength;
+    const displayed = surfacing.stack
+      ? surfacing.stack.totalStrength
+      : surfacing.strength ?? strength;
     const colour = BADGE_COLOURS[badgeStrengthValue(displayed)];
     const numeralColour = BADGE_NUMERAL_COLOURS[badgeStrengthValue(displayed)];
     const centre = toCardRelative(BADGE_CENTRE);
@@ -1660,10 +1685,21 @@ export class TheRisingRenderer {
           ? (member as SpiritPlacement).spiritId
           : (member as AdversaryPlacement).adversaryId;
       const isTop = index === depth - 1;
+      // The card's own strength as the board holds it: attrition damage is read
+      // through the shared helper, so a damaged card's badge shows the reduced
+      // value and a stack's top card shows the reduced total
+      // (RISE-0MVXY8JUX004RBAK).
+      const authored = side === 'player'
+        ? this.rosterById.get(cardId)?.strength
+        : this.adversaryById.get(cardId)?.strength;
+      const strengthReduction = member.strengthReduction;
+      const effective = cardBadgeStrength(authored ?? 0, strengthReduction);
       const surfacing: FaceSurfacingOptions = {
         ...(isTop && depth > 1
           ? { stack: { depth, totalStrength } satisfies StackFaceSurfacing }
           : {}),
+        ...(authored === undefined ? {} : { strength: effective }),
+        ...(strengthReduction === undefined ? {} : { strengthReduction }),
         // Only a stack's top card shows a strength, and it shows the total, so
         // a covered member never advertises its own single-card value.
         ...(depth > 1 && !isTop ? { hideStrength: true } : {}),
@@ -1706,12 +1742,26 @@ export class TheRisingRenderer {
     if (side === 'player') {
       for (const member of stackMembers(this.state.board, slot, 'player')) {
         const spirit = this.rosterById.get(member.spiritId);
-        if (spirit) summaryMembers.push({ name: spirit.name, strength: spirit.strength });
+        if (spirit) {
+          const damage = member.strengthReduction;
+          summaryMembers.push({
+            name: spirit.name,
+            strength: cardBadgeStrength(spirit.strength, damage),
+            ...(damage === undefined || damage <= 0 ? {} : { strengthReduction: damage }),
+          });
+        }
       }
     } else {
       for (const member of stackMembers(this.state.board, slot, 'adversary')) {
         const adversary = this.adversaryById.get(member.adversaryId);
-        if (adversary) summaryMembers.push({ name: adversary.name, strength: adversary.strength });
+        if (adversary) {
+          const damage = member.strengthReduction;
+          summaryMembers.push({
+            name: adversary.name,
+            strength: cardBadgeStrength(adversary.strength, damage),
+            ...(damage === undefined || damage <= 0 ? {} : { strengthReduction: damage }),
+          });
+        }
       }
     }
     return {

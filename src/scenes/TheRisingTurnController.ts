@@ -1469,6 +1469,13 @@ export class TheRisingTurnController {
       removedCardIds: step.removedCardIds,
       playerVp: step.playerVp,
       adversaryVp: step.adversaryVp,
+      // The attrition aftermath rides along to the presentation layer
+      // (RISE-0MVXY8JUX004RBAK): the damage the victor paid, the members it
+      // touched and the wipe marker. The animator/renderer can animate the
+      // collapse from this record alone — the controller re-derives nothing.
+      // The state fold receives the same step record, where the **persistable**
+      // half is `strengthReductions` (the surviving members' reduced strength).
+      ...(step.attrition ? { attrition: step.attrition } : {}),
     };
     const indication = this.renderer.showFaceOffIndication(battle);
     if (indication) {

@@ -34,6 +34,7 @@
  */
 
 import type { Adversary, Spirit } from './TheRisingContent';
+import { effectiveStrength } from './TheRisingState';
 
 /** The DOM tooltip's usable content width: 320 px cap minus 8 px padding each side. */
 export const CARD_TOOLTIP_MAX_WIDTH_PX = 304;
@@ -181,8 +182,21 @@ export function wrapTooltipText(
 export interface CardStackSummaryMember {
   /** The member's full name as used on its own card face. */
   readonly name: string;
-  /** The member's own base strength (`1`–`3`). */
+  /**
+   * The member's strength as the stack shows it (`1`–`3` for an undamaged
+   * member) — the **effective** value for a damaged one
+   * (RISE-0MVXY8JUX004RBAK).
+   */
   readonly strength: number;
+  /**
+   * How many strength points attrition has taken from the member.
+   *
+   * Absent (or `0`) for an undamaged member, so the line it produces is
+   * byte-identical to the pre-attrition tooltip; a positive value makes the
+   * line state the reduction (`strength 1, reduced from 3`) rather than leaving
+   * a player to wonder why a strength-3 card reads as 1.
+   */
+  readonly strengthReduction?: number;
 }
 
 /**
@@ -226,9 +240,54 @@ export function stackSummaryLines(summary: CardStackSummary | undefined): readon
     `Stack of ${count} — total strength ${summary.totalStrength}, representative year ${year}`,
   ];
   for (const member of summary.members) {
-    lines.push(`${member.name} (strength ${member.strength})`);
+    lines.push(`${member.name} (strength ${describeMemberStrength(member.strength, member.strengthReduction)})`);
   }
   return lines;
+}
+
+/**
+ * The **authored** strength a reduced card was damaged from, or `null` when the
+ * card is undamaged (RISE-0MVXY8JUX004RBAK).
+ *
+ * `reduction` absent, `0` or negative means attrition took nothing from the
+ * card, so a caller renders exactly the value it always did; a positive
+ * reduction yields the authored figure to name alongside the effective one.
+ *
+ * @param strength The card's effective strength.
+ * @param reduction The points attrition has taken from it, if any.
+ */
+function authoredFrom(strength: number, reduction: number | undefined): number | null {
+  if (reduction === undefined || reduction <= 0) return null;
+  return strength + reduction;
+}
+
+/**
+ * One card's strength for a tooltip line, stating the reduction it absorbed.
+ *
+ * `3` for an undamaged strength-3 card (unchanged output), `1 (reduced from 3)`
+ * for the same card after attrition took two points.
+ *
+ * @param strength The card's effective strength.
+ * @param reduction The points attrition has taken from it, if any.
+ */
+export function describeStrength(strength: number, reduction?: number): string {
+  const authored = authoredFrom(strength, reduction);
+  return authored === null ? String(strength) : `${strength} (reduced from ${authored})`;
+}
+
+/**
+ * One stack member's strength for a tooltip line, stating the reduction it
+ * absorbed.
+ *
+ * `2` for an undamaged member (unchanged output), `1, reduced from 3` for the
+ * same member after attrition took two points.
+ *
+ * @param strength The member's effective strength.
+ * @param reduction The points attrition has taken from it, if any.
+ */
+export function describeMemberStrength(strength: number, reduction?: number): string {
+  const authored = authoredFrom(strength, reduction);
+  return authored === null ? String(strength) : `${strength}, reduced from ${authored}`;
 }
 
 /** Every fact a card tooltip must show about one card. */
@@ -239,8 +298,19 @@ export interface CardTooltipSource {
   readonly dateRangeLabel: string;
   /** The era chapter title the card belongs to. */
   readonly eraTitle: string;
-  /** Strength on the 1–3 scale. */
+  /**
+   * The card's strength as the board holds it — the **effective** value for a
+   * damaged card (RISE-0MVXY8JUX004RBAK).
+   */
   readonly strength: number;
+  /**
+   * The attrition damage the card has absorbed, if any.
+   *
+   * Absent (or `0`) for an undamaged card, so its tooltip text is
+   * byte-identical to the pre-attrition one; a positive value makes the strength
+   * line state the reduction.
+   */
+  readonly strengthReduction?: number;
   /** The description that used to be painted on the face. */
   readonly summary: string;
 }
@@ -250,13 +320,23 @@ export interface CardTooltipSource {
  *
  * @param spirit The spirit card.
  * @param eraTitle The resolved era chapter title for `spirit.eraId`.
+ * @param strengthReduction The attrition damage the card has absorbed, if any —
+ *   the strength it reports is the **effective** one, with the reduction stated
+ *   alongside it (RISE-0MVXY8JUX004RBAK). Omit for an undamaged card.
  */
-export function spiritTooltipSource(spirit: Spirit, eraTitle: string): CardTooltipSource {
+export function spiritTooltipSource(
+  spirit: Spirit,
+  eraTitle: string,
+  strengthReduction?: number,
+): CardTooltipSource {
   return {
     name: spirit.name,
     dateRangeLabel: spirit.dateRange.label,
     eraTitle,
-    strength: spirit.strength,
+    strength: effectiveStrength(spirit.strength, strengthReduction),
+    ...(strengthReduction === undefined || strengthReduction <= 0
+      ? {}
+      : { strengthReduction }),
     summary: spirit.summary,
   };
 }
@@ -266,16 +346,23 @@ export function spiritTooltipSource(spirit: Spirit, eraTitle: string): CardToolt
  *
  * @param adversary The adversary card.
  * @param eraTitle The resolved era chapter title for `adversary.eraId`.
+ * @param strengthReduction The attrition damage the card has absorbed, if any —
+ *   the strength it reports is the **effective** one, with the reduction stated
+ *   alongside it (RISE-0MVXY8JUX004RBAK). Omit for an undamaged card.
  */
 export function adversaryTooltipSource(
   adversary: Adversary,
   eraTitle: string,
+  strengthReduction?: number,
 ): CardTooltipSource {
   return {
     name: adversary.name,
     dateRangeLabel: adversary.dateRange.label,
     eraTitle,
-    strength: adversary.strength,
+    strength: effectiveStrength(adversary.strength, strengthReduction),
+    ...(strengthReduction === undefined || strengthReduction <= 0
+      ? {}
+      : { strengthReduction }),
     summary: adversary.summary,
   };
 }
@@ -301,7 +388,7 @@ export function cardTooltipLines(
     source.name,
     `Dates: ${source.dateRangeLabel}`,
     `Era: ${source.eraTitle}`,
-    `Strength: ${source.strength}`,
+    `Strength: ${describeStrength(source.strength, source.strengthReduction)}`,
     source.summary,
   ];
   // A blank separator keeps an appended block (the stack summary, the portrait

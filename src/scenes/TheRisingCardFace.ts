@@ -56,6 +56,8 @@
  * @module src/scenes/TheRisingCardFace
  */
 
+import { effectiveStrength } from '../TheRisingState';
+
 /** Width of a rendered card face, in logical pixels (132 = 96 × 1.375). */
 export const CARD_FACE_WIDTH = 132;
 
@@ -302,6 +304,47 @@ export function formatStackCountLabel(depth: number): string {
  */
 export function formatStackTotalLabel(total: number): string {
   return String(Math.max(0, Math.round(total)));
+}
+
+/**
+ * The strength a card face's badge paints for **one** card
+ * (RISE-0MVXY8JUX004RBAK).
+ *
+ * A card that has absorbed attrition damage must never show its authored
+ * strength: the badge renders the **effective** value (`authored − reduction`,
+ * floored at `0`) through the one shared helper the rules and state layers use,
+ * so the face, the tooltip and the face-off panel can never disagree about a
+ * damaged card. An undamaged card (absent or non-positive reduction) reads its
+ * authored strength unchanged, so the flag-off build is byte-identical.
+ *
+ * The result feeds {@link formatStackTotalLabel} and {@link badgeStrengthValue}
+ * exactly as an undamaged single-card value does.
+ *
+ * @param authoredStrength The card's authored (roster) strength.
+ * @param strengthReduction The attrition damage the card has absorbed, if any.
+ */
+export function cardBadgeStrength(
+  authoredStrength: number,
+  strengthReduction?: number,
+): number {
+  return effectiveStrength(authoredStrength, strengthReduction);
+}
+
+/**
+ * The numeral a card face's badge paints for one card.
+ *
+ * The reduced value for a damaged card, the authored value otherwise, rendered
+ * through the shared badge formatter so a reduced card shows (for example)
+ * `1` rather than the `3` it was authored at (RISE-0MVXY8JUX004RBAK).
+ *
+ * @param authoredStrength The card's authored (roster) strength.
+ * @param strengthReduction The attrition damage the card has absorbed, if any.
+ */
+export function cardBadgeLabel(
+  authoredStrength: number,
+  strengthReduction?: number,
+): string {
+  return formatStackTotalLabel(cardBadgeStrength(authoredStrength, strengthReduction));
 }
 
 /**

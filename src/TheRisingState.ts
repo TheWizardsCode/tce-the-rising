@@ -880,10 +880,19 @@ export function stackStrength(
  * One card's effective strength: its authored strength minus the attrition
  * damage it has absorbed, floored at `0` and never negative.
  *
+ * This is the **single** strength read the whole game shares
+ * (RISE-0MVXY8JUX004RBAK): the rules layer (through
+ * `stateBoardToLoopBoard`), the stack accessors here and the presentation
+ * layer (card badge, tooltip) all resolve a damaged card through it, so no
+ * surface can advertise an authored value the board no longer holds. An
+ * undamaged card (absent or non-positive reduction) is returned unchanged, so
+ * the flag-off board, badge and tooltip are byte-identical to the pre-attrition
+ * build.
+ *
  * An unknown authored strength (`undefined`) contributes nothing, the tolerance
  * every other roster-resolving accessor in this module applies.
  */
-function effectiveStrength(
+export function effectiveStrength(
   authoredStrength: number | undefined,
   strengthReduction: number | undefined,
 ): number {

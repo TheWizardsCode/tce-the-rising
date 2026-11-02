@@ -48,6 +48,8 @@ import {
   formatStackTotalLabel,
   artDisplaySize,
   artFitScale,
+  cardBadgeLabel,
+  cardBadgeStrength,
   preservesPortraitAspect,
   regionCentre,
   regionWithinCard,
@@ -56,6 +58,7 @@ import {
   type CardFaceRegion,
   type StrengthValue,
 } from '../../src/scenes/TheRisingCardFace';
+import { createInitialState, stackStrength } from '../../src/TheRisingState';
 
 /** The text bands that must never be overlapped by the art region. */
 const TEXT_BANDS: ReadonlyArray<{ name: string; region: CardFaceRegion }> = [
@@ -487,5 +490,91 @@ describe('TheRisingCardFace — stack surfacing', () => {
       hex(CARD_STACK_COUNT_BACKGROUND),
     );
     expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// ── Damaged-strength presentation (RISE-0MVXY8JUX004RBAK) ───
+//
+// Parent RISE-0MVWWBT8Y009FMZ6 makes a won face-off damage the victor: the
+// winning stack absorbs the loser's summed base strength, weakest member first.
+// A face is presentation only, so the damage must arrive already resolved on
+// the placement — but it must never be *ignored*: a reduced card shows the
+// strength it actually fights at, and a damaged stack shows the reduced total.
+
+describe('Card-face badge — damaged strength (RISE-0MVXY8JUX004RBAK)', () => {
+  it('paints the reduced value for a damaged card, never its authored strength', () => {
+    // A strength-3 card that absorbed two points fights — and reads — as 1.
+    expect(cardBadgeStrength(3, 2)).toBe(1);
+    expect(cardBadgeLabel(3, 2)).toBe('1');
+    // The numeral's colour keys off the displayed value, so the reduced card
+    // reads as the low-threat green rather than the authored crimson.
+    expect(badgeStrengthValue(cardBadgeStrength(3, 2))).toBe(1);
+    expect(BADGE_COLOURS[badgeStrengthValue(cardBadgeStrength(3, 2))]).toBe(
+      BADGE_COLOURS[1],
+    );
+  });
+
+  it('leaves an undamaged card’s badge byte-identical (flag-off regression)', () => {
+    for (const strength of [1, 2, 3] as const) {
+      expect(cardBadgeStrength(strength)).toBe(strength);
+      expect(cardBadgeStrength(strength, 0)).toBe(strength);
+      expect(cardBadgeStrength(strength, -1)).toBe(strength);
+      expect(cardBadgeLabel(strength)).toBe(formatStackTotalLabel(strength));
+    }
+  });
+
+  it('floors a reduction at zero instead of painting a negative strength', () => {
+    expect(cardBadgeStrength(1, 5)).toBe(0);
+    expect(cardBadgeLabel(1, 5)).toBe('0');
+    // The palette clamps out-of-range values, so a zero never indexes a
+    // missing colour.
+    expect(badgeStrengthValue(cardBadgeStrength(1, 5))).toBe(1);
+  });
+
+  it('renders a damaged stack’s reduced summed total, not its authored sum', () => {
+    // Strongbow (3) and Diarmait (2) each absorbed one point: the authored sum
+    // of 5 is no longer a strength the board holds, so the badge must read 3.
+    const base = createInitialState({
+      startingHand: [],
+      adversaryHand: [],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 0
+        ? {
+            player: [
+              {
+                spiritId: 'richard-de-clare-strongbow',
+                eraId: 'norman-lordship',
+                year: 1116,
+                strengthReduction: 1,
+              },
+              {
+                spiritId: 'diarmait-mac-murchada',
+                eraId: 'norman-lordship',
+                year: 1135,
+                strengthReduction: 1,
+              },
+            ],
+            adversary: [],
+          }
+        : slot,
+    );
+
+    const total = stackStrength(board, 0, 'player');
+    expect(total).toBe(3);
+    expect(formatStackTotalLabel(total)).toBe('3');
+    // An undamaged stack of the same members still sums to its authored value.
+    const undamaged = board.map((slot, index) =>
+      index === 0
+        ? {
+            player: slot.player.map(({ strengthReduction: _dropped, ...member }) => member),
+            adversary: [],
+          }
+        : slot,
+    );
+    expect(stackStrength(undamaged, 0, 'player')).toBe(5);
+    expect(formatStackTotalLabel(stackStrength(undamaged, 0, 'player'))).toBe('5');
   });
 });
