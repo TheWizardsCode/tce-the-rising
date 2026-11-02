@@ -17,6 +17,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
+import type { Adversary, Roster, Spirit } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
@@ -29,6 +30,7 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  ATTRITION_LOSS_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
   adversaryDecision,
@@ -57,6 +59,10 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  resetFaceOffAttritionOverride,
+  setFaceOffAttritionOverride,
+} from '../../src/TheRisingAttrition';
 
 /**
  * These fixtures pin the shared win-first policy surface: the ladder that
@@ -2454,5 +2460,332 @@ describe('The Rising — unplayable classifier with one-step lookahead', () => {
     expect(adversaryChooseDiscard(state)).toBe(discardBefore);
     expect(decisionBefore).toBe('discard');
     expect(discardBefore).toBe('robert-walpole');
+  });
+});
+
+// ── AC7: adversary policy parity under attrition ────────────
+//
+// Parent RISE-0MVWWBT8Y009FMZ6 AC7, delivered by RISE-0MVXY8KRE0021XKE. Under
+// the attrition flag a *won* contest damages the winner's stack by the losing
+// stack's summed base strength, so a crippling win — and especially a wipe —
+// must stop looking like a free victory to the policy.
+//
+// These cases use a **controlled fixture roster/deck** (identical adult windows,
+// explicit strengths) rather than the shipped cards, so each number in the
+// expectation is the fixture's own declaration and a roster rebalance cannot
+// quietly rewrite what is pinned. Every assertion reads the public policy API
+// (`scoreTimelinePlacement`, `adversaryChoosePlacement`,
+// `adversaryDecision`) or the shared resolver — never an internal helper.
+describe('The Rising — adversary policy parity under attrition (AC7)', () => {
+  afterEach(() => {
+    resetFaceOffAttritionOverride();
+  });
+
+  const FIXTURE_DATES = { from: 1200, to: 1230, label: '1200–1230' } as const;
+
+  /** A fixture spirit with an explicit strength and adult window. */
+  function fixtureSpirit(id: string, strength: 1 | 2 | 3): Spirit {
+    const base = ROSTER.spirits[0]!;
+    return {
+      ...base,
+      id,
+      name: id,
+      commonName: id,
+      dateRange: { ...FIXTURE_DATES },
+      strength,
+    };
+  }
+
+  /** A fixture adversary with an explicit strength and adult window. */
+  function fixtureAdversary(id: string, strength: 1 | 2 | 3): Adversary {
+    const base = ADVERSARIES[0]!;
+    return {
+      ...base,
+      id,
+      name: id,
+      commonName: id,
+      dateRange: { ...FIXTURE_DATES },
+      strength,
+    };
+  }
+
+  const fixtureRoster: Roster = {
+    eras: ROSTER.eras,
+    spirits: [fixtureSpirit('fx-player-1', 1), fixtureSpirit('fx-player-2', 2)],
+  };
+
+  const fixtureDeck: readonly Adversary[] = [
+    fixtureAdversary('fx-adversary-1a', 1),
+    fixtureAdversary('fx-adversary-1b', 1),
+    fixtureAdversary('fx-adversary-1c', 1),
+    fixtureAdversary('fx-adversary-1d', 1),
+    fixtureAdversary('fx-adversary-2', 2),
+    fixtureAdversary('fx-adversary-2b', 2),
+    fixtureAdversary('fx-adversary-3', 3),
+  ];
+
+  const fixtureOptions = { roster: fixtureRoster, deck: fixtureDeck };
+
+  /** The state after `adversaryId` is laid at `slotIndex`, without resolving. */
+  function stateAfterPlay(
+    state: RisingState,
+    slotIndex: number,
+    adversaryId: string,
+  ): RisingState {
+    return {
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === slotIndex
+          ? {
+              ...slot,
+              adversary: [
+                ...stackMembers(state.board, index, 'adversary'),
+                { adversaryId, eraId: 'test-era' },
+              ],
+            }
+          : slot,
+      ),
+    };
+  }
+
+  /** The resolver's attrition aftermath for the play on `state`. */
+  function resolverAttrition(
+    state: RisingState,
+    slotIndex: number,
+  ): { readonly loss: number; readonly wiped: boolean; readonly damage: number } {
+    const resolution = resolveBoardFaceOffs(
+      stateBoardToLoopBoard(state, fixtureRoster, fixtureDeck),
+      { attrition: true, rng: () => 0 },
+    );
+    const attrition = resolution.faceOffs.find(
+      (faceOff) => faceOff.slotIndex === slotIndex,
+    )?.attrition;
+    return {
+      loss:
+        attrition?.absorbed.reduce(
+          (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
+          0,
+        ) ?? 0,
+      wiped: attrition?.wiped ?? false,
+      damage: attrition?.damage ?? 0,
+    };
+  }
+
+  // A winnable-but-costly contest: the strength-3 fixture beats a strength-1 or
+  // strength-2 player at slot 2, and the loser's base strength is the damage.
+  function contestedBoard(playerId: string) {
+    return boardWith([[2, { player: playerId }]]);
+  }
+
+  it('flag off: the attrition weight is inert, so every score and choice is unchanged', () => {
+    setFaceOffAttritionOverride(false);
+    const cheap = policyState({
+      board: contestedBoard('fx-player-1'),
+      hand: ['fx-adversary-3'],
+    });
+    const crippling = policyState({
+      board: contestedBoard('fx-player-2'),
+      hand: ['fx-adversary-3'],
+    });
+
+    const cheapScore = scoreTimelinePlacement(cheap, 2, 'fx-adversary-3', fixtureOptions);
+    const cripplingScore = scoreTimelinePlacement(
+      crippling,
+      2,
+      'fx-adversary-3',
+      fixtureOptions,
+    );
+    expect(cheapScore?.attritionLoss).toBe(0);
+    expect(cheapScore?.attritionWipe).toBe(false);
+    expect(cripplingScore?.attritionLoss).toBe(0);
+    // Identical timeline objectives: the two wins are indistinguishable while
+    // the flag is off, so the default policy choice is the winning contest.
+    expect(cheapScore?.score).toBe(cripplingScore?.score);
+    expect(adversaryChoosePlacement(cheap, fixtureOptions)).toEqual({
+      adversaryId: 'fx-adversary-3',
+      slotIndex: 2,
+    });
+
+    // A huge weight is ignored entirely while the flag is off — the regression
+    // pin that the flag, not the option, gates the new arithmetic.
+    const heavy = scoreTimelinePlacement(cheap, 2, 'fx-adversary-3', {
+      ...fixtureOptions,
+      attritionLossWeight: 1_000,
+    });
+    expect(heavy).toEqual(cheapScore);
+  });
+
+  it('flag on: a crippling winning placement scores lower than an equivalent cheaper win', () => {
+    setFaceOffAttritionOverride(true);
+    const cheap = policyState({
+      board: contestedBoard('fx-player-1'),
+      hand: ['fx-adversary-3'],
+    });
+    const crippling = policyState({
+      board: contestedBoard('fx-player-2'),
+      hand: ['fx-adversary-3'],
+    });
+
+    const cheapScore = scoreTimelinePlacement(cheap, 2, 'fx-adversary-3', fixtureOptions);
+    const cripplingScore = scoreTimelinePlacement(
+      crippling,
+      2,
+      'fx-adversary-3',
+      fixtureOptions,
+    );
+
+    // Both win (3 v 1 and 3 v 2) and share the same timeline objectives; only
+    // the attrition cost differs: 1 point versus 2.
+    expect(cheapScore?.attritionLoss).toBe(1);
+    expect(cripplingScore?.attritionLoss).toBe(2);
+    expect(cheapScore?.attritionWipe).toBe(false);
+    expect(cripplingScore?.attritionWipe).toBe(false);
+    expect(cripplingScore!.score).toBe(
+      cheapScore!.score - (2 - 1) * ATTRITION_LOSS_WEIGHT,
+    );
+
+    // The overridable weight isolates the effect: at zero the two wins score
+    // exactly the same, so nothing else in the scoring changed.
+    const weightless = { ...fixtureOptions, attritionLossWeight: 0 };
+    expect(
+      scoreTimelinePlacement(crippling, 2, 'fx-adversary-3', weightless)?.score,
+    ).toBe(scoreTimelinePlacement(cheap, 2, 'fx-adversary-3', weightless)?.score);
+  });
+
+  it('flag on: a wiping win ranks below a crippling-but-surviving win', () => {
+    setFaceOffAttritionOverride(true);
+    // Wipe: the own stack would fight at base 2 + support 1 = 3 against a
+    // strength-2 player — it wins the totals, but the strength-2 damage wipes
+    // the whole base-2 stack (a mutual destruction, no VP).
+    const wipeState = policyState({
+      board: boardWith([
+        [1, { adversary: 'fx-adversary-2' }],
+        [2, { player: 'fx-player-2', adversary: 'fx-adversary-1a' }],
+      ]),
+      hand: ['fx-adversary-1b'],
+    });
+    // Crippling survivor: the same own base 2 + support 1 = 3 against a
+    // strength-1 player — it wins and pays 1, keeping one point of strength.
+    const surviveState = policyState({
+      board: boardWith([
+        [1, { adversary: 'fx-adversary-2b' }],
+        [2, { player: 'fx-player-1', adversary: 'fx-adversary-2' }],
+      ]),
+      hand: ['fx-adversary-1c'],
+    });
+
+    const wipe = scoreTimelinePlacement(wipeState, 2, 'fx-adversary-1b', fixtureOptions);
+    const survive = scoreTimelinePlacement(
+      surviveState,
+      2,
+      'fx-adversary-1c',
+      fixtureOptions,
+    );
+
+    expect(wipe?.attritionWipe).toBe(true);
+    expect(wipe?.attritionLoss).toBe(2);
+    expect(survive?.attritionWipe).toBe(false);
+    expect(survive?.attritionLoss).toBe(1);
+    // The wipe loses the whole stack (the floor), so it scores strictly below
+    // the survivable win on identical timeline objectives.
+    expect(wipe!.score).toBeLessThan(survive!.score);
+  });
+
+  it('flag on: a wiping win never outranks a safe non-contest placement', () => {
+    setFaceOffAttritionOverride(true);
+    // Slot 1 supports slot 2 (own strength 2 → +1), slot 2 already holds a
+    // strength-1 own card and a strength-2 player card. Extending slot 2 with
+    // the strength-1 hand card wins 3 v 2 but is wiped by the 2 damage. Slot 0
+    // is empty, so every hand card has a safe uncontested placement there. The
+    // hand is at the cap, so the adversary must place.
+    const state = policyState({
+      board: boardWith([
+        [1, { adversary: 'fx-adversary-2' }],
+        [2, { player: 'fx-player-2', adversary: 'fx-adversary-1a' }],
+      ]),
+      hand: [
+        'fx-adversary-1b',
+        'fx-adversary-1c',
+        'fx-adversary-1d',
+        'fx-adversary-1e',
+        'fx-adversary-1f',
+      ],
+      deck: [],
+    });
+
+    expect(adversaryDecision(state, fixtureOptions)).toBe('place');
+    expect(
+      scoreTimelinePlacement(state, 2, 'fx-adversary-1b', fixtureOptions)?.attritionWipe,
+    ).toBe(true);
+    const choice = adversaryChoosePlacement(state, fixtureOptions);
+    expect(choice).not.toBeNull();
+    // The chosen slot is uncontested: the wipe is tie-equivalent, so a safe
+    // placement always outranks it.
+    expect(state.board[choice!.slotIndex]?.player).toHaveLength(0);
+
+    // Flag off pins the old over-valuation: the same winning totals at slot 2
+    // are taken as a free win.
+    setFaceOffAttritionOverride(false);
+    expect(adversaryChoosePlacement(state, fixtureOptions)).toEqual({
+      adversaryId: 'fx-adversary-1b',
+      slotIndex: 2,
+    });
+  });
+
+  it('flag on: the policy’s loss and wipe equal the resolver’s for the same stacks', () => {
+    setFaceOffAttritionOverride(true);
+    const wipeState = policyState({
+      board: boardWith([
+        [1, { adversary: 'fx-adversary-2' }],
+        [2, { player: 'fx-player-2', adversary: 'fx-adversary-1a' }],
+      ]),
+      hand: ['fx-adversary-1b'],
+    });
+    const surviveState = policyState({
+      board: boardWith([
+        [1, { adversary: 'fx-adversary-2b' }],
+        [2, { player: 'fx-player-1', adversary: 'fx-adversary-2' }],
+      ]),
+      hand: ['fx-adversary-1c'],
+    });
+
+    const cases = [
+      { state: wipeState, adversaryId: 'fx-adversary-1b', damage: 2 },
+      { state: surviveState, adversaryId: 'fx-adversary-1c', damage: 1 },
+    ];
+    for (const { state, adversaryId, damage } of cases) {
+      const score = scoreTimelinePlacement(state, 2, adversaryId, fixtureOptions);
+      const resolved = resolverAttrition(stateAfterPlay(state, 2, adversaryId), 2);
+      // The damage is the losing (player) stack's summed base strength, and the
+      // absorption is the shared helper's — the policy reports exactly the
+      // resolver's loss and wipe verdict.
+      expect(resolved.damage).toBe(damage);
+      expect(score?.attritionLoss).toBe(resolved.loss);
+      expect(score?.attritionWipe).toBe(resolved.wiped);
+    }
+  });
+
+  it('flag on: the chosen play is deterministic for the same state and seed', () => {
+    setFaceOffAttritionOverride(true);
+    const state = policyState({
+      board: boardWith([
+        [1, { adversary: 'fx-adversary-2' }],
+        [2, { player: 'fx-player-2', adversary: 'fx-adversary-1a' }],
+      ]),
+      hand: [
+        'fx-adversary-1b',
+        'fx-adversary-1c',
+        'fx-adversary-1d',
+        'fx-adversary-1e',
+        'fx-adversary-1f',
+      ],
+      deck: [],
+    });
+
+    const first = adversaryChoosePlacement(state, fixtureOptions);
+    const second = adversaryChoosePlacement(state, fixtureOptions);
+    const cloned = adversaryChoosePlacement(structuredClone(state), fixtureOptions);
+    expect(second).toEqual(first);
+    expect(cloned).toEqual(first);
   });
 });

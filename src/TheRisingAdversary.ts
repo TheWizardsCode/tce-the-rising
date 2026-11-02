@@ -214,6 +214,7 @@ import {
   RISING_START_YEAR,
   canDraw,
   drawCard,
+  effectiveStrength,
   isValidSlotIndex,
   stackDepth,
   stackMembers,
@@ -228,6 +229,7 @@ import {
   boardCardsCoexist,
   evaluatePlacementGate,
   evaluateSupportBonus,
+  applyAttritionDamage,
   figureToBoardCard,
   loopBoardToStateBoard,
   resolveImmediateFaceOffs,
@@ -241,6 +243,7 @@ import {
   getProgressionMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
+import { getFaceOffAttrition } from './TheRisingAttrition';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -287,6 +290,11 @@ export interface AdversaryTurnOptions {
    * taken under `instantFaceOff` (defaults to {@link SACRIFICE_THRESHOLD}).
    * Ignored under the shipped mechanics. */
   readonly sacrificeThreshold?: number;
+  /** Value per point of effective strength the adversary's own stack would
+   * lose to a won contest under the attrition ruleset (defaults to
+   * {@link ATTRITION_LOSS_WEIGHT}). Ignored while
+   * {@link getFaceOffAttrition} is off. */
+  readonly attritionLossWeight?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -429,6 +437,27 @@ export const SACRIFICE_THRESHOLD = 0;
 /** Default value of a winning placement that denies an earlier-dated player card (see {@link DATE_FIT_WEIGHT}). */
 export const BLOCK_FACEOFF_WEIGHT = 2;
 
+/**
+ * Default cost per point of effective strength the adversary's own stack would
+ * lose to a won contest under the attrition ruleset (parent AC7,
+ * RISE-0MVXY8KRE0021XKE).
+ *
+ * Under attrition a winner absorbs damage equal to the losing stack's summed
+ * base strength (parent decision D1), so a contest the adversary *wins* can
+ * still cripple — or wipe — the very stack it won with. The policy prices that
+ * cost by subtracting `ATTRITION_LOSS_WEIGHT × lostStrength` from the play's
+ * timeline score, where `lostStrength` comes from the shared absorption helper
+ * (`applyAttritionDamage`), never from re-implemented arithmetic. A wipe —
+ * damage at least the winning stack's whole strength — loses the **whole**
+ * stack, so its penalty is the full own strength: the floor below any survivable
+ * outcome. The policy additionally treats a would-be wipe as tie-equivalent
+ * (both stacks leave, nobody scores), so it can never outrank a safe
+ * non-contest placement.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const ATTRITION_LOSS_WEIGHT = 1;
+
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
   /** The band (and slot) index, 0 = earliest. */
@@ -528,6 +557,14 @@ export interface TimelinePlacementScore {
   readonly slotZeroValue: number;
   /** The weighted last-slot push value — zero outside `progressiveFaceOff`. */
   readonly lastSlotValue: number;
+  /** The effective strength the adversary's resulting stack would lose to the
+   * won contest's attrition damage — zero when the attrition flag is off or the
+   * placement does not win. A wipe reports the whole own stack strength. */
+  readonly attritionLoss: number;
+  /** Whether the winning placement would wipe the adversary's own stack
+   * (damage at least its whole strength — a tie-equivalent mutual destruction,
+   * never a real win). Always `false` while the attrition flag is off. */
+  readonly attritionWipe: boolean;
   /** The combined weighted score; higher is better. */
   readonly score: number;
 }
@@ -548,6 +585,52 @@ function ownOrderViolations(board: LoopBoard): number {
     }
   }
   return violations;
+}
+
+/** The attrition aftermath of the adversary's stack at one slot of a board. */
+interface AttritionOutcome {
+  /** Effective strength the stack would lose to the contest's damage. */
+  readonly loss: number;
+  /** Whether the damage would destroy the whole stack (a wipe). */
+  readonly wiped: boolean;
+}
+
+/**
+ * The attrition aftermath of the adversary's stack at `slotIndex` on `board` —
+ * the shared damage helper applied exactly as the resolver applies it.
+ *
+ * The damage is the **player** stack's summed base strength (the losing stack
+ * under a win — parent decision D1, bonuses never add) and the absorption runs
+ * through `applyAttritionDamage`, so the policy cannot drift from the resolver
+ * (parent AC6, this item's single-source-of-truth AC). The wipe test is the
+ * resolver's: damage at least the winning stack's own summed (effective)
+ * strength destroys it, because a support bonus can win a contest but can never
+ * absorb damage. Pure and total; an empty or zero-strength stack reports no
+ * loss.
+ */
+function attritionOutcomeFor(board: LoopBoard, slotIndex: number): AttritionOutcome {
+  const members = boardCardsAt(board, 'adversary', slotIndex).map((card) => ({
+    cardId: card.cardId,
+    side: 'adversary' as const,
+    strength: card.strength,
+    stackIndex: card.stackIndex,
+  }));
+  if (members.length === 0) {
+    return { loss: 0, wiped: false };
+  }
+  const ownStrength = members.reduce((total, member) => total + member.strength, 0);
+  const damage = boardCardsAt(board, 'player', slotIndex).reduce(
+    (total, card) => total + card.strength,
+    0,
+  );
+  const absorbed = applyAttritionDamage(members, damage);
+  const loss = absorbed.reduce(
+    (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
+    0,
+  );
+  // A wipe loses the whole stack — the floor below every survivable outcome
+  // (a survivor always keeps at least one point of strength).
+  return { loss, wiped: damage >= ownStrength };
 }
 
 /**
@@ -595,6 +678,15 @@ export function scoreTimelinePlacement(
  * representative year** (`max(deathYear)` over the existing members and the
  * play — parent AC2, RISE-0MVSRUDWZ001OST1), so the policy's arithmetic matches
  * the resolver's for a stacked board as well as a single card.
+ *
+ * **Attrition (parent AC7, RISE-0MVXY8KRE0021XKE).** While
+ * {@link getFaceOffAttrition} is on, a **winning** placement also pays the
+ * effective strength its own resulting stack would lose to the contest's
+ * damage: `ATTRITION_LOSS_WEIGHT × lostStrength`, computed with the shared
+ * absorption helper (`applyAttritionDamage`) over the same board the resolver
+ * reads. A wipe loses the whole stack, so its penalty is the full own strength
+ * — the floor below any survivable outcome. Flag off: nothing is subtracted
+ * and every score is unchanged.
  *
  * Returns `null` for an illegal placement (unknown card, or a contested slot
  * whose two stacks could never have been alive at the same time): a
@@ -670,12 +762,29 @@ export function scoreTimelinePlay(
     }
   }
 
+  // Attrition (parent AC7): a *won* contest damages the victor's stack by the
+  // losing stack's summed base strength. Price that loss only when the flag is
+  // on and the placement actually wins — losses and ties already lose the whole
+  // stack through their ladder rungs, and an uncontested slot pays nothing.
+  let attritionLoss = 0;
+  let attritionWipe = false;
+  if (getFaceOffAttrition() && evaluation.winning) {
+    const attrition = attritionOutcomeFor(board, slotIndex);
+    attritionLoss = attrition.loss;
+    attritionWipe = attrition.wiped;
+  }
+  const attritionPenalty =
+    attritionLoss > 0
+      ? weightOption(options.attritionLossWeight, ATTRITION_LOSS_WEIGHT) * attritionLoss
+      : 0;
+
   const score =
     blockValue +
     slotZeroValue +
     lastSlotValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
-    weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations;
+    weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations -
+    attritionPenalty;
 
   return {
     dateFit,
@@ -685,6 +794,8 @@ export function scoreTimelinePlay(
     mechanic,
     slotZeroValue,
     lastSlotValue,
+    attritionLoss,
+    attritionWipe,
     score,
   };
 }
@@ -1210,6 +1321,12 @@ export function evaluateAdversaryPlacement(
  * `cardIds` must already be in {@link orderAdversaryPlay} order — the caller
  * (`evaluateAdversaryPlay`) orders before calling, so the `stackIndex` sequence
  * is the deterministic stack shape the transition will create.
+ *
+ * An existing board member carries its **persisted attrition reduction** into
+ * the projected card (`effectiveStrength`, the same read the rules layer's
+ * `stateBoardToLoopBoard` applies), so the policy's totals, support bonus and
+ * attrition damage match the resolver's for a damaged board. A freshly played
+ * card is authored strength — it has no reduction yet.
  */
 function loopBoardWithPlay(
   state: RisingState,
@@ -1219,6 +1336,10 @@ function loopBoardWithPlay(
   roster: Roster,
 ): LoopBoard {
   const cards: BoardCard[] = [];
+  const withReduction = (card: BoardCard, strengthReduction: number | undefined): BoardCard =>
+    strengthReduction === undefined || strengthReduction <= 0
+      ? card
+      : { ...card, strength: effectiveStrength(card.strength, strengthReduction) };
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     if (slot === slotIndex) {
       continue; // the target slot is rebuilt below, existing stack plus play
@@ -1226,27 +1347,47 @@ function loopBoardWithPlay(
     stackMembers(state.board, slot, 'player').forEach((member, stackIndex) => {
       const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
       if (spirit) {
-        cards.push(figureToBoardCard(spirit, 'player', slot, stackIndex));
+        cards.push(
+          withReduction(
+            figureToBoardCard(spirit, 'player', slot, stackIndex),
+            member.strengthReduction,
+          ),
+        );
       }
     });
     stackMembers(state.board, slot, 'adversary').forEach((member, stackIndex) => {
       const adversary = deck.find((candidate) => candidate.id === member.adversaryId);
       if (adversary) {
-        cards.push(figureToBoardCard(adversary, 'adversary', slot, stackIndex));
+        cards.push(
+          withReduction(
+            figureToBoardCard(adversary, 'adversary', slot, stackIndex),
+            member.strengthReduction,
+          ),
+        );
       }
     });
   }
   stackMembers(state.board, slotIndex, 'player').forEach((member, stackIndex) => {
     const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
     if (spirit) {
-      cards.push(figureToBoardCard(spirit, 'player', slotIndex, stackIndex));
+      cards.push(
+        withReduction(
+          figureToBoardCard(spirit, 'player', slotIndex, stackIndex),
+          member.strengthReduction,
+        ),
+      );
     }
   });
   const existing = stackMembers(state.board, slotIndex, 'adversary');
   existing.forEach((member, stackIndex) => {
     const adversary = deck.find((candidate) => candidate.id === member.adversaryId);
     if (adversary) {
-      cards.push(figureToBoardCard(adversary, 'adversary', slotIndex, stackIndex));
+      cards.push(
+        withReduction(
+          figureToBoardCard(adversary, 'adversary', slotIndex, stackIndex),
+          member.strengthReduction,
+        ),
+      );
     }
   });
   cardIds.forEach((id, index) => {
@@ -1268,7 +1409,11 @@ function loopBoardWithPlay(
  *
  * - **Place** when a **play** — one card, or several laid into one slot
  *   (stacking, RISE-0MVOHRK1Z008MEN2) — in a free or own slot would win its
- *   face-off (AC2): a winning play is never passed over for a draw.
+ *   face-off (AC2): a winning play is never passed over for a draw. Under the
+ *   attrition flag a win that would **wipe** the adversary's own stack is
+ *   tie-equivalent (both stacks leave for no VP — parent AC7, delivered by
+ *   RISE-0MVXY8KRE0021XKE), so it does not count as a win here; it is placed
+ *   only on the fallback ladder, below every safe non-contest placement.
  * - **Place** a deliberate sacrifice (RISE-0MVPXOELJ0039KAL, parent AC7) when
  *   the mechanic is `instantFaceOff` and a losing placement's net exceeds the
  *   documented sacrifice threshold — decided, not accidental. The rung is
@@ -1508,6 +1653,10 @@ function mayPlayBatchInto(
  * reports a winning slot the transition would reject. The enumeration is
  * `enumerateHandPlays`' (a one-slot-at-a-time source of truth), so a winning
  * single card is found before any subset of it.
+ *
+ * **Attrition (parent AC7).** A play that wins on totals but would wipe the
+ * adversary's own stack is a tie-equivalent mutual destruction, not a win, so
+ * it never satisfies the win-first rung.
  */
 function hasWinningPlay(
   state: RisingState,
@@ -1525,7 +1674,12 @@ function hasWinningPlay(
     }
     const evaluation = evaluateAdversaryPlay(state, play.slotIndex, play.cardIds, options);
     if (evaluation?.winning) {
-      return true;
+      // Under attrition a win that would wipe the own stack destroys both
+      // stacks for no VP (parent AC7): it is not a win the policy may take.
+      const timeline = scoreTimelinePlay(state, play.slotIndex, play.cardIds, options);
+      if (!timeline?.attritionWipe) {
+        return true;
+      }
     }
   }
   return false;
@@ -1920,9 +2074,17 @@ export function adversaryChooseDiscard(
  * 3. a gate-legal play into an **uncontested** slot (nothing to lose there);
  * 4. a gate-legal **coexisting tied** play (the cards trade for no VP, so it is
  *    worse than keeping the card in an empty slot but better than a loss —
- *    decision D4, RISE-0MVRMIF0T008A72W);
+ *    decision D4, RISE-0MVRMIF0T008A72W); under the attrition flag a winning
+ *    placement that would **wipe** the own stack joins this rung, because a
+ *    wipe is a tie-equivalent mutual destruction (parent AC7, delivered by
+ *    RISE-0MVXY8KRE0021XKE) — so it never outranks rung 3 and always ranks
+ *    below a survivable win;
  * 5. a gate-legal **coexisting losing** play (a possible fight it would lose —
  *    the last legal rung).
+ *
+ * Under attrition the winning rung (1) excludes a would-be wipe, and every won
+ * play additionally pays `ATTRITION_LOSS_WEIGHT × lostStrength` in its timeline
+ * score ({@link scoreTimelinePlay}).
  *
  * A non-coexisting contested slot is never a rung: such a contest is
  * historically impossible, so the policy does not rank it at all. Inside each
@@ -1966,9 +2128,10 @@ export function adversaryChoosePlacement(
   const candidates = keptCandidates(state, options);
 
   // AC2: a play wins somewhere — rank the winning set by the timeline
-  // score first, then the resolved margin.
+  // score first, then the resolved margin. Under attrition a would-be wipe is
+  // tie-equivalent, not a win (parent AC7), so it never enters this rung.
   const bestWin = bestOf(
-    candidates.filter((candidate) => candidate.evaluation.winning),
+    candidates.filter((candidate) => candidate.evaluation.winning && !isAttritionWipedWin(candidate)),
     'winning',
   );
   if (bestWin !== null) {
@@ -2121,12 +2284,17 @@ function playCandidates(
  * The comparison is on the outcome tier (winning > uncontested > tie > losing) and
  * the resulting stack's representative death year, which is exactly the input
  * the resolver's block objective reads (`denial` is monotone in it).
+ *
+ * Under attrition a **wipe** is its own severity: a play that turns a
+ * tie-equivalent wipe into a survivable win (or the reverse) changes the cost
+ * even though both win on totals, so it is never a no-op.
  */
 function suppressNoOps(
   state: RisingState,
   options: AdversaryTurnOptions,
   candidates: readonly RankedPlacement[],
 ): RankedPlacement[] {
+  const attritionOn = getFaceOffAttrition();
   // The slot's existing stack (no new cards) is the baseline an extension must
   // improve on; `null` for a slot with no adversary stack (an ordinary play).
   const baselines = new Map<number, AdversaryPlayEvaluation>();
@@ -2136,9 +2304,32 @@ function suppressNoOps(
       baselines.set(slot, baseline);
     }
   }
+  // The baseline wipe state reads the board **as it stands** — the same
+  // projection `stateBoardToLoopBoard` gives the resolver.
+  const baselineBoard = attritionOn
+    ? stateBoardToLoopBoard(state, options.roster ?? ROSTER, options.deck ?? ADVERSARIES)
+    : null;
+  const baselineWipes = new Map<number, boolean>();
+  if (baselineBoard) {
+    for (const [slot, baseline] of baselines) {
+      baselineWipes.set(
+        slot,
+        baseline.winning && attritionOutcomeFor(baselineBoard, slot).wiped,
+      );
+    }
+  }
   return candidates.filter((candidate) => {
-    const baseline = baselines.get(candidate.evaluation.slotIndex);
-    if (baseline && isNoOpAgainst(candidate.evaluation, baseline)) {
+    const slotIndex = candidate.evaluation.slotIndex;
+    const baseline = baselines.get(slotIndex);
+    if (
+      baseline &&
+      isNoOpAgainst(
+        candidate.evaluation,
+        baseline,
+        candidate.timeline.attritionWipe,
+        baselineWipes.get(slotIndex) ?? false,
+      )
+    ) {
       return false;
     }
     if (candidate.memberCount === 1) {
@@ -2147,10 +2338,15 @@ function suppressNoOps(
     return !candidates.some(
       (other) =>
         other !== candidate &&
-        other.evaluation.slotIndex === candidate.evaluation.slotIndex &&
+        other.evaluation.slotIndex === slotIndex &&
         other.memberCount < candidate.memberCount &&
         other.handIndexes.every((handIndex) => candidate.handIndexes.includes(handIndex)) &&
-        isNoOpAgainst(candidate.evaluation, other.evaluation),
+        isNoOpAgainst(
+          candidate.evaluation,
+          other.evaluation,
+          candidate.timeline.attritionWipe,
+          other.timeline.attritionWipe,
+        ),
     );
   });
 }
@@ -2158,12 +2354,18 @@ function suppressNoOps(
 /**
  * Whether `play` changes nothing relative to `baseline`: the same outcome tier
  * and (in a winning slot) no later representative year, so the block objective
- * cannot improve.
+ * cannot improve. A wipe and a survivable win are different outcomes even
+ * though both win on totals, so a severity change is never a no-op.
  */
 function isNoOpAgainst(
   play: AdversaryPlayEvaluation,
   baseline: AdversaryPlayEvaluation,
+  playWipe = false,
+  baselineWipe = false,
 ): boolean {
+  if (playWipe !== baselineWipe) {
+    return false;
+  }
   const playTier = tierOfEvaluation(play);
   if (playTier !== tierOfEvaluation(baseline)) {
     return false;
@@ -2219,6 +2421,21 @@ function keptCandidates(
 }
 
 /**
+ * Whether a ranked play wins on totals but would be wiped by the won contest's
+ * attrition damage.
+ *
+ * A wipe is a **mutual destruction** in the resolver (both stacks leave, no VP
+ * either side — parent decision D2), so the policy treats it as
+ * tie-equivalent rather than as a win: it must never outrank a safe
+ * non-contest placement, and it ranks below every crippling-but-surviving win
+ * (parent AC7, RISE-0MVXY8KRE0021XKE). Always `false` while the attrition flag
+ * is off, so the shipped ladder is byte-identical.
+ */
+function isAttritionWipedWin(candidate: RankedPlacement): boolean {
+  return candidate.evaluation.winning && candidate.timeline.attritionWipe;
+}
+
+/**
  * The best play of the chooser's **no-win fallback ladder**, in rung order: an
  * **uncontested** slot (nothing to lose there) outranks a **coexisting tied**
  * slot (the cards trade for no VP — decision D4, RISE-0MVRMIF0T008A72W), and a
@@ -2227,6 +2444,11 @@ function keptCandidates(
  * next one is consulted, so a higher-scoring losing slot can never outrank an
  * uncontested slot; inside a rung the existing timeline score, strength, slot,
  * member-set and hand tie-breaks decide ({@link isMoreValuable}).
+ *
+ * Under attrition a would-be wipe joins the **tie** rung (both stacks leave, no
+ * VP — parent AC7), so it can never outrank the uncontested rung and still beats
+ * a plain loss. Its full-stack attrition penalty keeps it below a real tie
+ * within that rung.
  */
 function bestFallbackPlay(
   candidates: readonly RankedPlacement[],
@@ -2234,7 +2456,12 @@ function bestFallbackPlay(
   const contested = candidates.filter((candidate) => !candidate.evaluation.uncontested);
   return (
     bestOf(candidates.filter((candidate) => candidate.evaluation.uncontested), 'fallback') ??
-    bestOf(contested.filter((candidate) => candidate.evaluation.tie), 'fallback') ??
+    bestOf(
+      contested.filter(
+        (candidate) => candidate.evaluation.tie || isAttritionWipedWin(candidate),
+      ),
+      'fallback',
+    ) ??
     bestOf(contested.filter((candidate) => candidate.evaluation.losing), 'fallback')
   );
 }
@@ -2256,7 +2483,9 @@ function bestLegalPlay(
   const candidates = keptCandidates(state, options);
   return (
     bestOf(
-      candidates.filter((candidate) => candidate.evaluation.winning),
+      candidates.filter(
+        (candidate) => candidate.evaluation.winning && !isAttritionWipedWin(candidate),
+      ),
       'winning',
     ) ?? bestFallbackPlay(candidates)
   );
