@@ -49,6 +49,16 @@
  * (folded from the resolution's chronological bonus) is dropped, and
  * `RISING_STATE_VERSION` moves `5` → `6`.
  *
+ * The **persisted attrition reduction** (`RISE-0MVXY8I670004VOV`) is another
+ * **additive** extension, so no version bump is due at v6: a damaged card's
+ * damage rides on its own board placement as an optional
+ * `strengthReduction`, and `deserializeRisingState` treats its absence as "no
+ * damage", so a v5 checkpoint written before the field existed loads as a
+ * reduction-free board and a damaged board round-trips byte-identically. A
+ * malformed value is dropped rather than failing the load, exactly as an
+ * absent field is tolerated — the same normalise-on-load discipline the dual
+ * board-slot shape and the discard piles use.
+ *
  * Migration stays **forward-only** (the core rejects a payload from a newer
  * schema), and it is a **pure function of the payload**: no I/O,
  * no time, no randomness, and no throw when a payload already lacks the

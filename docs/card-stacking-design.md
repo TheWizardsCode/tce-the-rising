@@ -163,6 +163,18 @@ the resolution record is unchanged.
   optional `attrition` sub-record (`damage`, `winner`, `wiped`, `absorbed[]`
   with each member's before/after strength), and the swept board carries the
   surviving members at their reduced strength.
+- **The damage is a board fact and it persists.** A surviving member's damage is
+  stored **on its board placement** (`SpiritPlacement.strengthReduction` /
+  `AdversaryPlacement.strengthReduction`, additive and optional) by the
+  `resolve-slot` fold, so the reduction survives the rest of the match and a
+  save/load round trip. It is never written to `ROSTER`/`ADVERSARIES`: every
+  rules read sees `authored − strengthReduction` through
+  `stateBoardToLoopBoard` (floored at 0), `loopBoardToStateBoard` carries a
+  surviving card's damage back into the rebuilt slot, and a card that leaves the
+  board for a zone (a deck, a discard pile, the Clouded area) leaves its damage
+  behind — replayed later, it returns at authored strength (A2). No
+  `RISING_STATE_VERSION` bump is due: a checkpoint written before the field
+  existed loads as a reduction-free board.
 
 Worked examples (the same two the item specifies):
 

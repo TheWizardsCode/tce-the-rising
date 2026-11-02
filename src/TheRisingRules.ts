@@ -708,16 +708,65 @@ export function stateBoardToLoopBoard(
       const spirit = roster.spirits.find(
         (candidate) => candidate.id === member.spiritId,
       );
-      if (spirit) cards.push(figureToBoardCard(spirit, 'player', slot, stackIndex));
+      if (spirit) {
+        cards.push(
+          withPersistedReduction(
+            figureToBoardCard(spirit, 'player', slot, stackIndex),
+            member.strengthReduction,
+          ),
+        );
+      }
     });
     stackMembers(state.board, slot, 'adversary').forEach((member, stackIndex) => {
       const adversary = adversaryDeck.find(
         (candidate) => candidate.id === member.adversaryId,
       );
-      if (adversary) cards.push(figureToBoardCard(adversary, 'adversary', slot, stackIndex));
+      if (adversary) {
+        cards.push(
+          withPersistedReduction(
+            figureToBoardCard(adversary, 'adversary', slot, stackIndex),
+            member.strengthReduction,
+          ),
+        );
+      }
     });
   }
   return { cards };
+}
+
+/**
+ * Apply a card's persisted attrition reduction to the `BoardCard` a rules read
+ * sees (RISE-0MVXY8I670004VOV).
+ *
+ * A placement stores how many strength points it has absorbed
+ * (`strengthReduction`); the rules layer reads the **effective** strength
+ * `authored − reduction`, floored at `0`, so comparison, VP, damage and the
+ * support bonus all use the reduced value without any consumer re-deriving it.
+ * An undamaged card (absent/zero reduction) is returned as-is, so the flag-off
+ * board is byte-identical to the pre-attrition one.
+ */
+function withPersistedReduction(card: BoardCard, strengthReduction: number | undefined): BoardCard {
+  if (strengthReduction === undefined || strengthReduction <= 0) {
+    return card;
+  }
+  return { ...card, strength: Math.max(0, card.strength - strengthReduction) };
+}
+
+/**
+ * The reduction a resolved card's effective strength stands for: the points
+ * between its authored strength and the strength the rules just fought at, or
+ * `undefined` when it fought at (or above) its authored strength.
+ *
+ * Only a positive **whole** number of points is a persisted board fact, so a
+ * hand-built fixture that fights at an arbitrary strength carries no reduction
+ * when reconstructed (`loopBoardToStateBoard`).
+ */
+function persistedReduction(
+  authoredStrength: number,
+  effectiveStrength: number,
+): number | undefined {
+  const reduction = authoredStrength - effectiveStrength;
+  return Number.isInteger(reduction) && reduction > 0 ? reduction : undefined;
 }
 
 /**
@@ -729,6 +778,13 @@ export function stateBoardToLoopBoard(
  * `stackIndex` so a multi-member stack keeps its bottom-to-top order
  * (swept/losing stacks never come back). Immutable: each slot is replaced,
  * never mutated.
+ *
+ * **Persisted attrition (RISE-0MVXY8I670004VOV).** A surviving card that fought
+ * at a reduced strength keeps that damage on the rebuilt placement as its
+ * `strengthReduction` (`authored − effective`), so a reduced board round-trips
+ * `stateBoardToLoopBoard` → `loopBoardToStateBoard` without losing the damage.
+ * A card at (or above) its authored strength carries no field, so an undamaged
+ * board rebuilds byte-identically.
  */
 export function loopBoardToStateBoard(
   board: LoopBoard,
@@ -745,12 +801,16 @@ export function loopBoardToStateBoard(
       const spirit = ROSTER.spirits.find((candidate) => candidate.id === card.cardId);
       if (!spirit) continue;
       const members = playerMembers.get(card.slotIndex) ?? [];
+      const strengthReduction = persistedReduction(spirit.strength, card.strength);
       members.push({
         stackIndex: card.stackIndex,
         placement: {
           spiritId: spirit.id,
           eraId: spirit.eraId,
           year: spirit.dateRange.from,
+          // Only a damaged card carries the field, so an undamaged board keeps
+          // the exact persisted shape it had before the field existed.
+          ...(strengthReduction === undefined ? {} : { strengthReduction }),
         },
       });
       playerMembers.set(card.slotIndex, members);
@@ -758,9 +818,14 @@ export function loopBoardToStateBoard(
       const adversary = ADVERSARIES.find((candidate) => candidate.id === card.cardId);
       if (!adversary) continue;
       const members = adversaryMembers.get(card.slotIndex) ?? [];
+      const strengthReduction = persistedReduction(adversary.strength, card.strength);
       members.push({
         stackIndex: card.stackIndex,
-        placement: { adversaryId: adversary.id, eraId: adversary.eraId },
+        placement: {
+          adversaryId: adversary.id,
+          eraId: adversary.eraId,
+          ...(strengthReduction === undefined ? {} : { strengthReduction }),
+        },
       });
       adversaryMembers.set(card.slotIndex, members);
     }
@@ -1067,6 +1132,34 @@ export interface AttritionAbsorption {
   readonly strengthAfter: number;
   /** Whether the member was removed from play (`strengthAfter === 0`). */
   readonly removed: boolean;
+}
+
+/**
+ * One surviving member's strength reduction from this step's attrition damage
+ * (RISE-0MVXY8I670004VOV).
+ *
+ * A structural mirror of the state layer's `StackMemberReduction`: the state
+ * module cannot import the rules layer (a cycle), so the shape is declared
+ * there too and this record satisfies it structurally. It is the
+ * **persistence-facing** view of an {@link AttritionAbsorption}: the members
+ * the damage did **not** remove, with the effective strength they fought at
+ * (`strengthBefore`) and the strength they keep (`strengthAfter`), so the
+ * `resolve-slot` fold can store `strengthBefore − strengthAfter` on the board
+ * placement and every later face-off reads the reduced strength. A member
+ * reduced to zero is removed from play instead and never appears here — the
+ * removal fields already express it.
+ */
+export interface StackStrengthReduction {
+  /** The absorbed member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The side that owns the member — the side that won the contest. */
+  readonly side: BoardSide;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+  /** The member's effective strength as the damage reached it. */
+  readonly strengthBefore: number;
+  /** The strength left after absorption (`> 0`; a removed member is not reported). */
+  readonly strengthAfter: number;
 }
 
 /**
@@ -1761,6 +1854,19 @@ export interface ImmediateFaceOffStep {
    * `instantFaceOff`, each member of the winning stack to the bottom of its
    * owner's draw deck. Empty under the shipped mechanics. */
   readonly disposals: readonly CardDisposal[];
+  /**
+   * The surviving members of the **winning** stack whose strength this step's
+   * attrition damage lowered (RISE-0MVXY8I670004VOV).
+   *
+   * Absent when the attrition ruleset is off, on an exact tie or an attrition
+   * wipe (no winner survives) and whenever no surviving member lost strength —
+   * so a flag-off step is byte-identical to the pre-attrition record and the
+   * state fold adds nothing. Members the damage removed are **not** listed:
+   * `removedCardIds` already names them. Each entry is what the `resolve-slot`
+   * fold persists on the board placement (as `strengthReduction`), which is what
+   * makes the reduced strength survive into every later face-off.
+   */
+  readonly strengthReductions?: readonly StackStrengthReduction[];
   /** Whether the timeline shifted one slot left after this step. */
   readonly shifted: boolean;
 }
@@ -1936,6 +2042,24 @@ function resolveImmediateSlot(
       absorbedRemovals.add(`${entry.side}:${entry.cardId}:${entry.stackIndex}`);
     }
   }
+  // The **surviving** damaged members, for the state fold to persist
+  // (RISE-0MVXY8I670004VOV): `strengthBefore − strengthAfter` becomes the
+  // member's `strengthReduction` on the board, so every later rules read sees
+  // the reduced strength. Only present when the ruleset damaged a survivor that
+  // **stays on the board** — a slot-0 shift, a wipe and `instantFaceOff` all
+  // remove the winning stack, so a member of it has nothing to persist — and a
+  // flag-off step keeps the pre-attrition record shape.
+  const strengthReductions: StackStrengthReduction[] = removeBoth
+    ? []
+    : (faceOff.attrition?.absorbed ?? [])
+        .filter((entry) => !entry.removed)
+        .map((entry) => ({
+          cardId: entry.cardId,
+          side: entry.side,
+          stackIndex: entry.stackIndex,
+          strengthBefore: entry.strengthBefore,
+          strengthAfter: entry.strengthAfter,
+        }));
 
   // Slot 0 scores the winner its **own** stack's summed base strength (base
   // strengths, not the bonus-inflated total) in addition to the losing stack's
@@ -2015,6 +2139,9 @@ function resolveImmediateSlot(
       ownStrengthVp,
       removedCardIds,
       disposals,
+      // Only a step that actually damaged a survivor carries the field, so an
+      // undamaged (or flag-off) step record is unchanged.
+      ...(strengthReductions.length === 0 ? {} : { strengthReductions }),
       shifted: shiftTimeline,
     },
     next,

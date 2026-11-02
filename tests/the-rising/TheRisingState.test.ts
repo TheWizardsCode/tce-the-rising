@@ -40,6 +40,8 @@ import {
   canPlaceFromHand,
   evaluatePlacementGate,
   foldImmediateResolution,
+  loopBoardToStateBoard,
+  resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
@@ -3151,5 +3153,531 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
         'Richard de Clare, 2nd Earl of Pembroke',
       ]),
     );
+  });
+});
+
+// ── Persisted attrition reductions on the board (RISE-0MVXY8I670004VOV) ────
+//
+// The attrition aftermath (RISE-0MVXY8HA1006M5P8) computes the damage; this
+// child keeps it. A reduction is stored **on the board placement**
+// (`strengthReduction`) and never on roster data, the rules layer's
+// `stateBoardToLoopBoard` applies it (`authored − reduction`, floored at 0) so
+// every later face-off resolves against the effective strength,
+// `loopBoardToStateBoard` carries it back, and it survives save/load —
+// additively, with no `RISING_STATE_VERSION` bump.
+
+/** A committed player placement built from the shipped figure — the shape
+ * `loopBoardToStateBoard` rebuilds (real era id and `dateRange.from`). */
+function shippedPlacement(spiritId: string): SpiritPlacement {
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+  return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+}
+
+/** A committed adversary placement built from the shipped figure. */
+function shippedAdversaryPlacement(adversaryId: string) {
+  const adversary = ADVERSARIES.find((candidate) => candidate.id === adversaryId)!;
+  return { adversaryId, eraId: adversary.eraId };
+}
+
+/**
+ * A damaged board in the shape `loopBoardToStateBoard` rebuilds: a player
+ * strength-3 champion reduced from 3 to 1 in slot 2 and a strength-2 adversary
+ * reduced from 2 to 1 in slot 3, with an undamaged player card beside them.
+ */
+function damagedBoardState(): RisingState {
+  const state = emptyBoardState({ phase: 'place' });
+  const board = state.board.map((slot, index) => {
+    if (index === 2) {
+      return { ...slot, player: [{ ...shippedPlacement(WINNING_PLAYER_CARD), strengthReduction: 2 }] };
+    }
+    if (index === 3) {
+      return {
+        ...slot,
+        player: [shippedPlacement(SLOT0_PLAYER_CARD)],
+        adversary: [{ ...shippedAdversaryPlacement(ADVERSARY_CARD), strengthReduction: 1 }],
+      };
+    }
+    return slot;
+  });
+  return { ...state, board };
+}
+
+describe('TheRisingState — persisted attrition reductions (RISE-0MVXY8I670004VOV)', () => {
+  /** `state` with every player (or adversary) placement at `slotIndex` marked
+   * as having absorbed `strengthReduction` points. */
+  function damaged(
+    state: RisingState,
+    side: 'player' | 'adversary',
+    slotIndex: number,
+    strengthReduction: number,
+  ): RisingState {
+    return {
+      ...state,
+      board: state.board.map((slot, index) => {
+        if (index !== slotIndex) {
+          return slot;
+        }
+        return side === 'player'
+          ? { ...slot, player: slot.player.map((m) => ({ ...m, strengthReduction })) }
+          : { ...slot, adversary: slot.adversary.map((m) => ({ ...m, strengthReduction })) };
+      }),
+    };
+  }
+
+  /** A player strength-3 champion faces a strength-2 adversary in slot 2. */
+  function duelState(): RisingState {
+    return withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 2, WINNING_PLAYER_CARD],
+      ['adversary', 2, ADVERSARY_CARD],
+    ]);
+  }
+
+  /** The winning player placement as the fold stores it, with `reduction` points. */
+  function damagedChampion(reduction: number): SpiritPlacement {
+    return { ...placement(WINNING_PLAYER_CARD, 1110), strengthReduction: reduction };
+  }
+
+  it('applies a persisted reduction in stateBoardToLoopBoard, floored at zero, without touching roster data', () => {
+    const authored = ROSTER.spirits.find((candidate) => candidate.id === WINNING_PLAYER_CARD)!.strength;
+    expect(authored).toBe(3);
+    const state = damaged(duelState(), 'player', 2, 2);
+    const card = stateBoardToLoopBoard(state).cards.find(
+      (candidate) => candidate.cardId === WINNING_PLAYER_CARD,
+    );
+    expect(card?.strength).toBe(1);
+
+    // A hand-written over-reduction is clamped instead of going negative.
+    const overReduced = damaged(state, 'player', 2, authored + 5);
+    expect(
+      stateBoardToLoopBoard(overReduced).cards.find(
+        (candidate) => candidate.cardId === WINNING_PLAYER_CARD,
+      )?.strength,
+    ).toBe(0);
+
+    // The roster is never mutated and the state keeps its authored strength
+    // plus the board-only reduction.
+    expect(ROSTER.spirits.find((candidate) => candidate.id === WINNING_PLAYER_CARD)!.strength).toBe(3);
+    expect(state.board[2]!.player[0]).toEqual(damagedChampion(2));
+  });
+
+  it('reads the reduced strength through stackStrength, the one stack read-out', () => {
+    expect(stackStrength(duelState().board, 2, 'player')).toBe(3);
+    expect(stackStrength(damaged(duelState(), 'player', 2, 2).board, 2, 'player')).toBe(1);
+    expect(stackStrength(damaged(duelState(), 'adversary', 2, 1).board, 2, 'adversary')).toBe(1);
+  });
+
+  it('carries surviving reductions back through loopBoardToStateBoard, leaving undamaged cards bare', () => {
+    const state = damagedBoardState();
+    const rebuilt = loopBoardToStateBoard(stateBoardToLoopBoard(state), state.board);
+    expect(rebuilt[2]!.player).toEqual([{ ...shippedPlacement(WINNING_PLAYER_CARD), strengthReduction: 2 }]);
+    expect(rebuilt[3]!.adversary).toEqual([
+      { ...shippedAdversaryPlacement(ADVERSARY_CARD), strengthReduction: 1 },
+    ]);
+    // An undamaged card rebuilds without the field, so an undamaged board
+    // serialises exactly as it did before the field existed.
+    expect(rebuilt[3]!.player).toEqual([shippedPlacement(SLOT0_PLAYER_CARD)]);
+    expect(rebuilt[3]!.player[0]).not.toHaveProperty('strengthReduction');
+  });
+
+  it('records a real attrition resolution’s reductions on the surviving member and feeds the next face-off', () => {
+    const state = duelState();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(state),
+      { side: 'adversary', slotIndex: 2 },
+      { attrition: true },
+    );
+    expect(resolution.steps).toHaveLength(1);
+    // The step reports the surviving damaged member — the removed loser is not
+    // a reduction, it is a removal.
+    expect(resolution.steps[0]!.strengthReductions).toEqual([
+      {
+        cardId: WINNING_PLAYER_CARD,
+        side: 'player',
+        stackIndex: 0,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
+    ]);
+
+    const folded = foldImmediateResolution(state, resolution, 'adversary-play');
+    expect(folded.rejected).toBeNull();
+    expect(stackMembers(folded.state.board, 2, 'player')).toEqual([damagedChampion(2)]);
+    expect(stackStrength(folded.state.board, 2, 'player')).toBe(1);
+
+    // The reduction persists into the **next** face-off: the champion that
+    // beat a strength-2 adversary at authored 3 now loses to one at 1.
+    const later = withCards(folded.state, [['adversary', 2, ADVERSARY_CARD]]);
+    const nextResolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(later),
+      { side: 'adversary', slotIndex: 2 },
+      { attrition: false },
+    );
+    expect(nextResolution.steps[0]).toMatchObject({
+      outcome: 'adversary',
+      playerStrength: 1,
+      adversaryStrength: 2,
+      removedCardIds: [WINNING_PLAYER_CARD],
+    });
+  });
+
+  it('leaves the board bare when the attrition flag is off (regression pin)', () => {
+    const state = duelState();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(state),
+      { side: 'adversary', slotIndex: 2 },
+      { attrition: false },
+    );
+    expect(resolution.steps[0]).not.toHaveProperty('strengthReductions');
+    const folded = foldImmediateResolution(state, resolution, 'adversary-play');
+    expect(folded.state.board[2]!.player).toEqual([placement(WINNING_PLAYER_CARD, 1110)]);
+  });
+
+  it('reports no reductions when the resolution removes the winning stack (a slot-0 shift)', () => {
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 0, WINNING_PLAYER_CARD],
+      ['adversary', 0, ADVERSARY_CARD],
+    ]);
+    const board = stateBoardToLoopBoard(state);
+    // The damage was computed (the shared record reports the aftermath)…
+    expect(resolveBoardFaceOffs(board, { attrition: true }).faceOffs[0]?.attrition?.wiped).toBe(
+      false,
+    );
+    const resolution = resolveImmediateFaceOffs(board, { side: 'adversary', slotIndex: 0 }, {
+      attrition: true,
+    });
+    // …but both slot-0 stacks leave on the shift, so there is nothing to keep.
+    expect(resolution.steps[0]).not.toHaveProperty('strengthReductions');
+    expect(resolution.steps[0]?.removedCardIds).toEqual([
+      WINNING_PLAYER_CARD,
+      ADVERSARY_CARD,
+    ]);
+  });
+
+  it('reports no reductions when instantFaceOff disposes of the winning stack', () => {
+    const state = duelState();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(state),
+      { side: 'adversary', slotIndex: 2 },
+      { attrition: true, mechanic: 'instantFaceOff' },
+    );
+    expect(resolution.steps[0]).not.toHaveProperty('strengthReductions');
+    expect(resolution.steps[0]?.removedCardIds).toContain(WINNING_PLAYER_CARD);
+  });
+
+  it('gives a card placed from hand no reduction: leaving the board discards the damage (A2)', () => {
+    const state = handState([WINNING_PLAYER_CARD]);
+    const placed = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 3,
+      placement: placement(WINNING_PLAYER_CARD, 1110),
+    });
+    expect(placed.result.legal).toBe(true);
+    expect(stackMembers(placed.state.board, 3, 'player')).toEqual([
+      placement(WINNING_PLAYER_CARD, 1110),
+    ]);
+    expect(stackStrength(placed.state.board, 3, 'player')).toBe(3);
+  });
+});
+
+describe('TheRisingState — resolve-slot reduction validation (RISE-0MVXY8I670004VOV)', () => {
+  /** `slotResolution` bound to this fixture's strength-3 champion. */
+  function championResolution(overrides: Partial<SlotResolution> = {}): SlotResolution {
+    return slotResolution({ playerId: WINNING_PLAYER_CARD, ...overrides });
+  }
+
+  /** `tieResolution` bound to this fixture's strength-3 champion (both stacks
+   * removed, which is what an attrition wipe's tie-equivalent outcome looks
+   * like). */
+  function championTie(overrides: Partial<SlotResolution> = {}): SlotResolution {
+    return tieResolution({
+      playerId: WINNING_PLAYER_CARD,
+      removedCardIds: [WINNING_PLAYER_CARD, ADVERSARY_CARD],
+      ...overrides,
+    });
+  }
+
+  /** A player strength-3 champion faces a strength-2 adversary in slot 2. */
+  function duelState(): RisingState {
+    return withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 2, WINNING_PLAYER_CARD],
+      ['adversary', 2, ADVERSARY_CARD],
+    ]);
+  }
+
+  /** One reduction of the winning champion from 3 to 1. */
+  const CHAMPION_REDUCTION = {
+    cardId: WINNING_PLAYER_CARD,
+    side: 'player' as const,
+    stackIndex: 0,
+    strengthBefore: 3,
+    strengthAfter: 1,
+  };
+
+  it('accepts a reduction on the winning stack and stores the damage on the surviving member', () => {
+    const state = duelState();
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: championResolution({ strengthReductions: [CHAMPION_REDUCTION] }),
+    });
+    expect(resolved.result).toEqual({ legal: true });
+    expect(resolved.state.board[2]).toEqual({
+      player: [{ ...placement(WINNING_PLAYER_CARD, 1110), strengthReduction: 2 }],
+      adversary: [],
+    });
+    expect(resolved.state.playerVp).toBe(state.playerVp + 2);
+  });
+
+  it('accumulates a second reduction onto the member’s existing damage', () => {
+    const state = { ...duelState() };
+    const preReduced: RisingState = {
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              player: slot.player.map((member) => ({ ...member, strengthReduction: 1 })),
+            }
+          : slot,
+      ),
+    };
+    const resolved = transition(preReduced, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: championResolution({
+        strengthReductions: [{ ...CHAMPION_REDUCTION, strengthBefore: 2, strengthAfter: 1 }],
+      }),
+    });
+    expect(resolved.result).toEqual({ legal: true });
+    expect(stackMembers(resolved.state.board, 2, 'player')[0]?.strengthReduction).toBe(2);
+  });
+
+  it('rejects reduction shapes the rules could not produce, naming the rule broken, and leaves the state untouched', () => {
+    const base = duelState();
+    const withSecondPlayer = withCards(base, [['player', 3, SLOT0_PLAYER_CARD]]);
+    const preReduced: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              player: slot.player.map((member) => ({ ...member, strengthReduction: 1 })),
+            }
+          : slot,
+      ),
+    };
+
+    const cases: ReadonlyArray<readonly [string, RisingState, SlotResolution, RegExp]> = [
+      [
+        'a reduction naming a card off the resolving slot',
+        withSecondPlayer,
+        championResolution({
+          strengthReductions: [
+            {
+              cardId: SLOT0_PLAYER_CARD,
+              side: 'player',
+              stackIndex: 0,
+              strengthBefore: 2,
+              strengthAfter: 1,
+            },
+          ],
+        }),
+        /not a member of the player's stack at slot 2/,
+      ],
+      [
+        'a reduction naming the wrong stack position',
+        base,
+        championResolution({
+          strengthReductions: [{ ...CHAMPION_REDUCTION, stackIndex: 1 }],
+        }),
+        /not at stack position 1 of the player's stack at slot 2/,
+      ],
+      [
+        'a zero-point reduction',
+        base,
+        championResolution({
+          strengthReductions: [{ ...CHAMPION_REDUCTION, strengthAfter: 3 }],
+        }),
+        /must take at least one point off/,
+      ],
+      [
+        'a negative reduction',
+        base,
+        championResolution({
+          strengthReductions: [{ ...CHAMPION_REDUCTION, strengthBefore: 1, strengthAfter: 3 }],
+        }),
+        /must take at least one point off/,
+      ],
+      [
+        'a reduction to zero, which is a removal',
+        base,
+        championResolution({
+          strengthReductions: [{ ...CHAMPION_REDUCTION, strengthAfter: 0 }],
+        }),
+        /is removed from play, not reduced/,
+      ],
+      [
+        'a fractional reduction',
+        base,
+        championResolution({
+          strengthReductions: [{ ...CHAMPION_REDUCTION, strengthAfter: 1.5 }],
+        }),
+        /must be whole numbers/,
+      ],
+      [
+        'an oversized reduction past the authored strength',
+        preReduced,
+        championResolution({ strengthReductions: [CHAMPION_REDUCTION] }),
+        /at or past its authored strength of 3/,
+      ],
+      [
+        'a reduction naming the losing stack',
+        base,
+        championResolution({
+          strengthReductions: [
+            {
+              cardId: ADVERSARY_CARD,
+              side: 'adversary',
+              stackIndex: 0,
+              strengthBefore: 2,
+              strengthAfter: 1,
+            },
+          ],
+        }),
+        /Only the winning stack absorbs face-off damage/,
+      ],
+      [
+        'a reduction on a tied face-off',
+        base,
+        championTie({
+          removedCardIds: [WINNING_PLAYER_CARD, ADVERSARY_CARD],
+          strengthReductions: [CHAMPION_REDUCTION],
+        }),
+        /Only the winning stack absorbs face-off damage/,
+      ],
+      [
+        'the same member reduced twice in one step',
+        base,
+        championResolution({
+          strengthReductions: [
+            { ...CHAMPION_REDUCTION, strengthBefore: 3, strengthAfter: 2 },
+            { ...CHAMPION_REDUCTION, strengthBefore: 2, strengthAfter: 1 },
+          ],
+        }),
+        /reduced more than once in one step/,
+      ],
+    ];
+
+    for (const [label, state, resolution, reason] of cases) {
+      const result = transition(state, {
+        type: 'resolve-slot',
+        direction: 'player-play',
+        resolution,
+      });
+      expect(result.result.legal, label).toBe(false);
+      if (!result.result.legal) {
+        expect(result.result.reason, label).toMatch(reason);
+      }
+      expect(result.state, label).toBe(state);
+    }
+  });
+
+  it('accepts an attrition wipe that matches the tie-equivalent rule: both stacks leave, nobody scores', () => {
+    const state = duelState();
+    // A wipe arrives as the tie-equivalent outcome the shared resolver
+    // produces: no winner, every member of both stacks removed, no VP.
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: championTie(),
+    });
+    expect(resolved.result).toEqual({ legal: true });
+    expect(resolved.state.board[2]).toEqual({ player: [], adversary: [] });
+    expect(resolved.state.playerVp).toBe(0);
+    expect(resolved.state.adversaryVp).toBe(0);
+    expect(resolved.state.lastFaceOff).toMatchObject({ outcome: 'tie', loserRemoved: null });
+  });
+
+  it('rejects an attrition wipe whose removals or VP break the tie-equivalent rule', () => {
+    const state = duelState();
+    const cases: ReadonlyArray<readonly [string, SlotResolution, RegExp]> = [
+      [
+        'a wipe removing only the losing stack',
+        championTie({ removedCardIds: [ADVERSARY_CARD] }),
+        /removes both cards in slot 2/,
+      ],
+      [
+        'a wipe scoring victory points',
+        championTie({ playerVp: 2 }),
+        /awards no victory points/,
+      ],
+    ];
+    for (const [label, resolution, reason] of cases) {
+      const result = transition(state, {
+        type: 'resolve-slot',
+        direction: 'player-play',
+        resolution,
+      });
+      expect(result.result.legal, label).toBe(false);
+      if (!result.result.legal) {
+        expect(result.result.reason, label).toMatch(reason);
+      }
+      expect(result.state, label).toBe(state);
+    }
+  });
+});
+
+describe('TheRisingState — damaged board save/load (RISE-0MVXY8I670004VOV)', () => {
+  it('round-trips a damaged board byte-identically through the versioned serializer', () => {
+    const state = damagedBoardState();
+    const payload = serializeRisingStateVersioned(state);
+    const restored = deserializeRisingStateVersioned(payload);
+    expect(restored).toEqual(state);
+    expect(serializeRisingStateVersioned(restored)).toEqual(payload);
+    expect(isRisingState(restored)).toBe(true);
+    // The restored board is still read at its reduced strength.
+    expect(stackStrength(restored.board, 2, 'player')).toBe(1);
+    expect(stackStrength(restored.board, 3, 'adversary')).toBe(1);
+  });
+
+  it('loads a v5 payload without the field as a reduction-free board', () => {
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: 5,
+      data: JSON.stringify({ ...createInitialState({ seed: 'v5-no-reductions' }), version: 5 }),
+    });
+    expect(restored.version).toBe(RISING_STATE_VERSION);
+    const placements = restored.board.flatMap((slot) => [...slot.player, ...slot.adversary]);
+    expect(placements.every((member) => !('strengthReduction' in member))).toBe(true);
+    expect(isRisingState(restored)).toBe(true);
+  });
+
+  it('drops a malformed reduction instead of failing the load, keeping a well-formed one', () => {
+    const state = damagedBoardState();
+    const payload = serializeRisingStateVersioned(state);
+    const parsed = JSON.parse(payload.data) as {
+      board: Array<{ player: Array<Record<string, unknown>>; adversary: Array<Record<string, unknown>> }>;
+    };
+    // A zero and a negative are both "no reduction"; a string is not a number.
+    parsed.board[2]!.player[0]!.strengthReduction = 0;
+    parsed.board[3]!.adversary[0]!.strengthReduction = -1;
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: payload.schemaVersion,
+      data: JSON.stringify(parsed),
+    });
+    expect(restored.board[2]!.player[0]).not.toHaveProperty('strengthReduction');
+    expect(restored.board[3]!.adversary[0]).not.toHaveProperty('strengthReduction');
+    expect(isRisingState(restored)).toBe(true);
+
+    // A well-formed reduction still loads (and keeps working).
+    const withValid = JSON.parse(payload.data) as {
+      board: Array<{ player: Array<Record<string, unknown>>; adversary: Array<Record<string, unknown>> }>;
+    };
+    withValid.board[2]!.player[0]!.strengthReduction = 2;
+    const preserved = deserializeRisingStateVersioned({
+      schemaVersion: payload.schemaVersion,
+      data: JSON.stringify(withValid),
+    });
+    expect(preserved.board[2]!.player[0]!.strengthReduction).toBe(2);
+    expect(stackStrength(preserved.board, 2, 'player')).toBe(1);
   });
 });
