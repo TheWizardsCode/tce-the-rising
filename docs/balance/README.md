@@ -151,22 +151,36 @@ any more.
   ≤ 10% (measured 2.8%), **zero** `clock-1916` ends, ≤ 8 discards per side per
   match (measured 3.76 / 3.62) and ≤ 60 average player turns (measured 42.09).
   **These bands were re-baselined for the current tree** by the
-  [unplayable-discard policy](#unplayable-discard-policy--measured-and-re-baselined-rise-0mvttts5l0089fbm--rise-0mvwie76a007sc4k)
+  [unplayable-discard policy](#unplayable-discard-policy--measured-re-baselined-and-envelope-accepted-rise-0mvttts5l0089fbm--rise-0mvwie76a007sc4k--rise-0mvzeovqg0075xsu)
   — `last-slot` ≥ 85%, deck exhaustion ≤ 15%, ≤ 14 discards per side per match
   and ≤ 85 average player turns — so the figures above are the coexistence-era
   record, not today's targets.
 
-## Unplayable-discard policy — measured and re-baselined (RISE-0MVTTTS5L0089FBM / RISE-0MVWIE76A007SC4K)
+## Unplayable-discard policy — measured, re-baselined and envelope-accepted (RISE-0MVTTTS5L0089FBM / RISE-0MVWIE76A007SC4K / RISE-0MVZEOVQG0075XSU)
 
 - [`unplayable-discard-cadence-decision.md`](./unplayable-discard-cadence-decision.md)
-  — the **recorded re-baseline** (producer answer Q3 = b). The adversary now
-  discards an **unplayable** card first (lowest strength as the tie-break) and
-  takes that discard in a wider branch, when the best legal play would lose its
-  face-off. The record carries the measured before/after, the lookahead's
-  runtime cost, the re-baselined bands, the rejected alternatives and the one
-  open producer question: the player win rate moved **0.464 → 0.380**, below the
-  accepted **0.40** envelope floor (carried as RISE-0MVZEOVQG0075XSU, not
-  silently widened).
+  — the **recorded re-baseline** (producer answer Q3 = b) and, since the
+  **producer ruling A** of 2026-11-02 (RISE-0MVZEOVQG0075XSU), the **accepted
+  balance position** for the current game. The adversary now discards an
+  **unplayable** card first (lowest strength as the tie-break) and takes that
+  discard in a wider branch, when the best legal play would lose its face-off.
+  The record carries the measured before/after, the lookahead's runtime cost,
+  the re-baselined cadence bands, the rejected alternatives and the accepted
+  envelope.
+- **Accepted envelope (ruling A, 2026-11-02).** The player win rate moved
+  **0.464 → 0.380** and the average VP spread **2.33 → 1.87**. Ruling A
+  re-baselines the envelope to a player win-rate (ties count as wins) floor
+  **0.38** and an average VP-spread ceiling **1.9** — both measured values meet
+  them exactly, and both replace the **0.40–0.60** / **≤ 1** retune envelope of
+  RISE-0MVR5OPTK006V05H, which is **superseded for the current game** (it stays
+  the envelope of its own era's measurement). No figure in this directory
+  claims the 0.40 floor or the ≤ 1 spread still applies to today's build.
+- **Band the suite should pin (follow-up test item).** The record names a
+  recommended win-rate band **0.30 ≤ win rate ≤ 0.48** (measured 0.380) and a
+  VP-spread ceiling **≤ 2.6** (measured 1.87) as `ACCEPTED_CADENCE_TARGETS`
+  additions, using the same headroom convention as the pinned cadence bands.
+  They are **not pinned yet** — that is a test change, carried as a follow-up
+  item rather than bundled into the measurement-and-decision item.
 - [`rising-sweep-250-progressiveFaceOff-unplayable-discard/`](./rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.md)
   — the evidence: the committed 250-seed sweep at base commit `a6dc832`, with
   its JSON twin and the like-for-like pre-trigger baseline
@@ -205,8 +219,11 @@ any more.
   **8.54 → 8.90**, per-face-off tie rate **0.161 → 0.175**, `last-slot` ends
   **249 → 247**, deck-exhaustion ends **1 → 3**. **No retune decision is taken
   here** (scope guard): the drift is a ~1.2-point win-rate move inside the
-  accepted 0.40–0.60 envelope and the shipped strengths are the solver's fixed
-  point, so a retune would need its own linked work item.
+  then-accepted 0.40–0.60 envelope and the shipped strengths are the solver's
+  fixed point, so a retune would need its own linked work item. That envelope is
+  **superseded for the current game** — see the accepted envelope in
+  [Unplayable-discard policy](#unplayable-discard-policy--measured-re-baselined-and-envelope-accepted-rise-0mvttts5l0089fbm--rise-0mvwie76a007sc4k--rise-0mvzeovqg0075xsu);
+  the figures here are the strength-pass era's own record.
 - The strengths themselves, the ranked priorities and the per-era tables are
   documented in [`../spirit-strength-design.md`](../spirit-strength-design.md).
 

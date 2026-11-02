@@ -13,7 +13,7 @@ beside it (`pre-trigger-baseline-6247cbd.json`).
 This document changes **no rule**. The policy change it measures was delivered
 by the sibling slices named under [Traceability](#traceability); a policy
 correction arising from this record belongs to a new work item (see
-[The decision](#the-decision-accept-and-re-baseline-the-cadence-record-the-envelope-breach)).
+[The decision](#the-decision-accept-and-re-baseline-the-cadence-and-accept-the-re-baselined-envelope)).
 
 ## What changed, in one paragraph
 
@@ -124,7 +124,7 @@ fail on an assertion. The batch was deliberately **not** shrunk — the 250-seed
 measurement is the pinned cadence evidence — so the headroom absorbs a slower
 host instead of weakening the evidence.
 
-## The decision: accept and re-baseline the cadence, record the envelope breach
+## The decision: accept and re-baseline the cadence, and accept the re-baselined envelope
 
 **Accepted and re-baselined (Q3 = b).** On the committed 250-seed batch the
 finished policy is recorded as the current cadence: matches end on the
@@ -145,47 +145,78 @@ turns):
 | `clock-1916` ends | exactly 0 (unchanged) | 0 |
 | masked stalls / `stuck` / `turn-cap` | exactly 0 (unchanged) | 0 |
 
-**The win-rate envelope is breached, and is not re-baselined here.** The
-accepted retune envelope (RISE-0MVR5OPTK006V05H) is a player win rate of
-**0.40–0.60** (ties count as wins) with an average VP spread **≤ 1**. The
-finished policy measures **0.380** — below the floor — and a spread of **1.87**,
-above the ceiling. The spread was already outside the envelope at the
-pre-trigger baseline (2.33, owned by intervening items — the neutral-tie rule,
-the strength balance pass and others — not by this policy), but the
-**8.4-point win-rate drop belongs to this trigger**.
+### The accepted balance envelope (producer ruling A, 2026-11-02)
 
-That envelope is a producer decision, so this record does **not** widen it. The
-recorded position is:
+The **retune envelope** of RISE-0MVR5OPTK006V05H — player win rate **0.40–0.60**
+(ties count as wins) with an average VP spread **≤ 1** — is **superseded for the
+current game**. The producer answered the envelope question carried by
+**RISE-0MVZEOVQG0075XSU** with **A — accept a re-baselined envelope**, so this
+record is the accepted balance position for the shipped policy:
+
+| Metric (250 seeds, `progressiveFaceOff`, `a6dc832`) | Measured | Accepted envelope (ruling A) | Was |
+| --- | --- | --- | --- |
+| Player win rate (ties count as wins) | **0.380** | floor **0.38** — **met** | 0.40 floor |
+| Average VP spread (player − adversary) | **1.87** | ceiling **1.9** — **met** | ≤ 1 ceiling |
+
+The two bounds sit at the measurement, so the accepted envelope records the
+current game rather than restoring the pre-trigger position: the finished policy
+measures a win rate **8.4 points** below the old 0.40 floor and a spread
+**0.87** above the old ≤ 1 ceiling. The spread was already outside the old
+envelope at the pre-trigger baseline (2.33, owned by intervening items — the
+neutral-tie rule, the strength balance pass and others — not by this policy),
+while the win-rate drop belongs to this trigger.
+
+The recorded position is therefore:
 
 1. the **cadence** is re-baselined as above (the suite pins the measured
    bands, so a regression fails the suite);
-2. the **win-rate envelope is recorded as unmet**, with the measured 0.380
-   quoted against the 0.40 floor, and is carried to the producer as an explicit
-   decision — *accept a re-baselined envelope, or authorise a retune of the
-   advantage comparison* — in the follow-up item **RISE-0MVZEOVQG0075XSU**;
+2. the **win-rate and VP-spread envelope is re-baselined by producer ruling**
+   (RISE-0MVZEOVQG0075XSU, answer A) to a win-rate floor **0.38** and a
+   VP-spread ceiling **1.9**, replacing the 0.40–0.60 / ≤ 1 retune envelope of
+   RISE-0MVR5OPTK006V05H for the current game;
 3. **no rule or policy correction is made in this slice** (documentation and
    measurement only).
 
+### The band the suite should pin (follow-up test item, not this slice)
+
+The cadence bands are pinned by `ACCEPTED_CADENCE_TARGETS` above; the win-rate
+and VP-spread bounds are **named here but not pinned by this slice**, because
+editing `tests/the-rising/the-rising-match.test.ts` is a test change and this
+item is measurement-and-decision only. Recommended additions, using the same
+headroom convention as the cadence bands:
+
+| Proposed pinned target | Band | Measured |
+| --- | --- | --- |
+| `minWinRate` / `maxWinRate` | **0.30 ≤ win rate ≤ 0.48** | 0.380 |
+| `maxAverageVpSpread` | **≤ 2.6** | 1.87 |
+
+Pinning them is carried as the follow-up test item named in
+[RISE-0MVZEOVQG0075XSU](#traceability); until it lands, a win-rate or
+VP-spread regression is visible only in a fresh sweep, not in the suite.
+
 ### Does AC3's operationalisation survive as specified? (the Q3 question)
 
-**No — not inside the accepted envelope.** The operationalisation was
-implemented exactly as specified (place when the best legal play is winning,
-uncontested or a neutral tie; discard the dead card when it would lose a
-face-off) and it behaves as specified: no illegal action, no dead end, no
-stall. But it moves the win rate 8.4 points down and the match length 77% up,
-taking the batch below the 0.40 floor of the producer-approved envelope.
+**It survives on the re-baselined envelope, and only because the producer said
+so.** The operationalisation was implemented exactly as specified (place when
+the best legal play is winning, uncontested or a neutral tie; discard the dead
+card when it would lose a face-off) and it behaves as specified: no illegal
+action, no dead end, no stall. It does move the win rate 8.4 points down and the
+match length 77% up, which took the batch below the 0.40 floor of the old
+producer-approved envelope — so the movement was carried to the producer as an
+explicit decision rather than absorbed, and ruling **A** (2026-11-02) accepted
+the re-baselined envelope recorded above.
 
-So the honest recorded answer is: **the operationalisation is delivered as
-specified, and is not certified by this record as surviving the balance
-envelope.** Whether it survives is the producer's call, informed by the figures
-above; this record deliberately neither hides the movement behind a widened
-envelope nor reverses a producer answer (Q1 = b) on the agent's own authority.
+So the recorded answer is: **the operationalisation is delivered as specified
+and sits inside the envelope the producer re-baselined for the current game.**
+This record neither hides the movement behind a widened envelope of its own
+making nor reverses a producer answer (Q1 = b) on the agent's own authority; the
+widen is the producer's recorded ruling (RISE-0MVZEOVQG0075XSU).
 
 ## Rejected alternatives
 
 | Alternative | Why it lost |
 | --- | --- |
-| Silently widen the win-rate envelope to cover 0.380 | A silent re-baseline of a producer decision — exactly what Q3 = b rules out. The envelope is a producer decision; the breach is recorded instead. |
+| Silently widen the win-rate envelope to cover 0.380 | A silent re-baseline of a producer decision — exactly what Q3 = b rules out. The envelope is a producer decision; the breach was recorded and carried to the producer instead, and only their recorded ruling **A** widens it. |
 | Retune the advantage comparison inside this slice (e.g. discard only on a losing play *and* a stronger condition) | Out of scope by the item's constraints (documentation and measurement only) and it would reverse a producer answer without a recorded decision. It is the fallback the follow-up item carries. |
 | Narrow the trigger back to the stuck branch | Reverses Q1 = b and the sibling slice's delivered behaviour; possible only through the follow-up decision, not as a side effect of a documentation slice. |
 | Claim the VP spread (1.87) is caused by this change | False attribution: it was 2.33 before the trigger and is owned by intervening items, not by this policy. Recorded as context only. |
@@ -194,10 +225,13 @@ envelope nor reverses a producer answer (Q1 = b) on the agent's own authority.
 
 ## Residual risks
 
-- **The win-rate breach is real and open.** 0.380 against a 0.40 floor, with
-  22 ties and 155 adversary `last-slot` wins of 218. Until the producer decides,
-  the shipped policy sits outside the accepted envelope. The pinned cadence
-  bands do not cover the win rate, so the suite will not fail on it.
+- **The win rate is accepted at its measurement, not restored.** 0.380 against
+  the re-baselined **0.38** floor, with 22 ties and 155 adversary `last-slot`
+  wins of 218 — the accepted envelope records the current game and leaves almost
+  no headroom below it, so any further win-rate slip fails the envelope on
+  evidence even though the suite does not pin it yet. The pinned cadence bands
+  do not cover the win rate, so the suite will not fail on it until the
+  follow-up test item lands.
 - **The card-exhaustion tail nearly doubled** (1.2% → 12.8%). All 32 such
   matches are player wins, so the tail masks part of the win-rate movement; a
   shift in that tail will move the recorded win rate in either direction.
@@ -219,14 +253,15 @@ envelope nor reverses a producer answer (Q1 = b) on the agent's own authority.
 
 ## What would overturn this decision
 
-- **A producer ruling that the 0.40 floor stands.** Then the cadence bands above
+- **A producer ruling reversing A and restoring the 0.40 floor** (or the
+  0.40–0.60 / ≤ 1 retune envelope generally). Then the cadence bands above
   survive as evidence, and the trigger's advantage comparison must be retuned or
   narrowed by a new item — this re-baseline is superseded as the *balance*
-  position (the measurement stands).
-- **A producer ruling accepting a re-baselined envelope** (a win-rate floor at
-  or below 0.380 and a VP-spread ceiling at or above 1.87) — then this record
-  becomes the accepted balance position and only the pinned band needs a
-  one-line update.
+  position (the measurement stands). Ruling **A** already decided against this
+  on 2026-11-02; only a later recorded ruling could overturn it.
+- **The follow-up test item pinning the named band** (`0.30 ≤ win rate ≤ 0.48`,
+  VP-spread ceiling `≤ 2.6`) — then the accepted envelope is enforced by the
+  suite and only a fresh sweep can re-open it.
 - **A rule change that moves the end-reason mix or the discard volume beyond the
   pinned bands** — a fresh sweep and a new re-baseline, never a silent drift.
 - **Evidence that the deck-exhaustion tail or the match length is unacceptable**
@@ -245,15 +280,17 @@ envelope nor reverses a producer answer (Q1 = b) on the agent's own authority.
   comparison (AC3), which measured the movement this record re-baselines.
 - **RISE-0MVWIE76A007SC4K** — this item: the recorded re-baseline and the policy
   documentation (AC6, AC8, the full-suite half of AC7).
-- **RISE-0MVZEOVQG0075XSU** — follow-up: the producer decision on the win-rate
-  envelope (accept a re-baselined envelope, or authorise a retune of the
-  advantage comparison). This record neither pre-empts nor hides it.
+- **RISE-0MVZEOVQG0075XSU** — the producer decision on the win-rate envelope:
+  **ruling A, accept a re-baselined envelope** (2026-11-02), recorded above. The
+  recommended pinned band (`0.30 ≤ win rate ≤ 0.48`, VP-spread ceiling `≤ 2.6`)
+  is named in this record as a follow-up test item.
 - **RISE-0MVMX5GFK000AFFQ** — the coexistence cadence decision whose re-baseline
   bands this record supersedes for the current tree, and whose "what would
   overturn this decision" clause (fresh sweep, recorded decision) this record
   satisfies.
 - **RISE-0MVR5OPTK006V05H** — the producer-approved retune envelope
-  (win rate 0.40–0.60, VP spread ≤ 1) that the finished policy breaches.
+  (win rate 0.40–0.60, VP spread ≤ 1), **superseded for the current game** by
+  ruling A above; it remains the envelope of its own era's measurement.
 - **RISE-0MVRMIF0T008A72W** / [`tie-neutral-disposal-decision.md`](./tie-neutral-disposal-decision.md)
   — the neutral-tie rule that owns the pre-trigger VP-spread drift.
 - Evidence:
