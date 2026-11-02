@@ -45,6 +45,12 @@
  * its members' strengths summed plus the support read per
  * stack, the winner scores the losing stack's summed base strength, the
  * **whole losing stack** leaves the board and a stack is one slot occupant.
+ * It also states the **contested-slot exception**
+ * (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T): in a face-off each
+ * card of the play need only coexist with the opposing card and the placing
+ * side's own stack members, so the play's cards need not coexist with each
+ * other, while an uncontested stack keeps the every-pair rule and the
+ * "figures who could all have been alive at the same time" invariant.
  * It also records the member-ordering rule (strength descending, later-dying
  * on top, then card id) and the representative-year consequence: because a
  * stack is never removed member by member, an early-dying card riding a

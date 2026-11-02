@@ -1017,6 +1017,87 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
 });
 
 /**
+ * The contested-stack exception (RISE-0MVXY28NQ007JTYV, documentation slice of
+ * the contested-stack epic RISE-0MVWXDQ16003427T).
+ *
+ * A play into a **contested** slot need not form one contemporary stack with
+ * itself: each card of the play must coexist with the opposing figure and the
+ * placing side's own stack members, while the play's cards need not coexist
+ * with each other. The exception is scoped to contested slots, symmetric across
+ * the two sides, and it deliberately relaxes the "figures who could all have
+ * been alive at the same time" invariant for a same-side stack. Every surface
+ * that states the stacking rule must therefore state the exception and its
+ * rationale, or the deliberate break reads as a bug — these assertions pin the
+ * help, README and design-note copy so it cannot drift back (parent AC8).
+ */
+describe('the contested-stack exception is documented (RISE-0MVXY28NQ007JTYV)', () => {
+  it('states the exception and its scope in the in-game help', () => {
+    const stacking = helpSection('Stacking');
+    // The exception is named and scoped to a contested (face-off) slot.
+    expect(stacking).toMatch(/contested slot is the one exception/);
+    expect(stacking).toMatch(/face-off/);
+    // Each card still has to meet the occupant and the placing side's own stack.
+    expect(stacking).toMatch(/opposing card/);
+    expect(stacking).toMatch(/own stack/);
+    // ... while the cards laid together need not meet each other.
+    expect(stacking).toMatch(/need \*\*not\*\* overlap each other/);
+    // The uncontested invariant survives and the rule is symmetric.
+    expect(stacking).toMatch(/could all have been alive at the same time/);
+    expect(stacking).toMatch(/applies to the adversary/);
+    // Only the two eligible-age placeholders remain for the renderer.
+    const placeholders = [
+      ...renderedHelpSection('Stacking').matchAll(/\{\{(\w+)\}\}/g),
+    ].map((match) => match[1]);
+    expect(new Set(placeholders)).toEqual(new Set(['adultAgeMin', 'adultAgeMax']));
+  });
+
+  it('states the exception in the README core-loop stacking bullet', () => {
+    const coreLoop = section('Core loop');
+    expect(coreLoop).toMatch(/contested/);
+    expect(coreLoop).toMatch(/opposing figure/);
+    expect(coreLoop).toMatch(/need not overlap each other/);
+  });
+
+  it('states the exception, its scope and its symmetry in the README stacking section', () => {
+    const stacking = section('Stacking and combined plays');
+    expect(stacking).toMatch(/contested/);
+    expect(stacking).toMatch(/face-off/);
+    expect(stacking).toMatch(/play-internal pair/);
+    expect(stacking).toMatch(/opposing figure/);
+    expect(stacking).toMatch(/need not share one with each other/);
+    expect(stacking).toMatch(/uncontested/);
+    expect(stacking).toMatch(/symmetric/);
+  });
+
+  it('scopes the member-against-member gate in who may contest a slot', () => {
+    const contest = section('Who may contest a slot');
+    // The play-internal requirement is scoped to uncontested slots ...
+    expect(contest).toMatch(/uncontested slot, every other card of the same play/);
+    // ... and the contested case is stated rather than left implied.
+    expect(contest).toMatch(/need not overlap each other/);
+  });
+
+  it('records the exception, its rationale and the surviving invariant in the design note', () => {
+    const doc = collapse(STACKING_DESIGN_DOC);
+    // The exception is named as a scope of the eligibility rule.
+    expect(doc).toMatch(/contested-slot exception/);
+    expect(doc).toMatch(/play-internal pair rule is relaxed/);
+    expect(doc).toMatch(/need not share an adult year with each other/);
+    expect(doc).toMatch(/every existing member of the placing side's own stack/);
+    // The rationale explains why the invariant is deliberately broken here.
+    expect(doc).toMatch(/why this exception exists/);
+    expect(doc).toMatch(/face-off is already a contest between individuals/);
+    // Uncontested stacks keep the invariant, and the rule is symmetric.
+    expect(doc).toMatch(/uncontested/);
+    expect(doc).toMatch(/could all have been alive at the same time/);
+    expect(doc).toMatch(/symmetric/);
+    // The worked case from the parent item is cited, so the copy stays concrete.
+    expect(doc).toMatch(/thomas meagher/);
+    expect(doc).toMatch(/anna parnell/);
+  });
+});
+
+/**
  * The design note's worked examples against the delivered arithmetic.
  *
  * Each figure below is computed by the shipped `resolveBoardFaceOffs`, so the

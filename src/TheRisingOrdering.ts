@@ -272,8 +272,9 @@ export interface PlayCoexistenceConflict {
  * {@link adultWindowsOverlap} (via {@link mayContestFigures}), so the rules
  * layer carries no inline window comparison of its own.
  *
- * **Contested-slot exception** (RISE-0MVXY2465002GQP8; parent producer
- * decision "Option A"). A contested slot is a **face-off**, and combining force
+ * **Contested-slot exception** (RISE-0MVXY2465002GQP8; documented in
+ * RISE-0MVXY28NQ007JTYV for parent RISE-0MVWXDQ16003427T under the producer's
+ * "Option A" decision). A contested slot is a **face-off**, and combining force
  * there is one decisive action: with {@link contested} set, each card of the
  * play is judged only against the opposing card and the placing side's existing
  * stack members — the **play-internal** pair rule is skipped, so two figures
@@ -343,6 +344,10 @@ export function findPlayCoexistenceConflict(input: {
  * it always has. A same-side clash (with an existing stack member or with
  * another card of the play) says instead that the figures cannot share a
  * stack, and always names the offending card and the figure it cannot join.
+ * The `play` scope is therefore only reachable for an **uncontested** play:
+ * the contested-slot exception skips the play-internal pairs
+ * (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T), so a face-off never
+ * rejects a card because of another card of its own play.
  */
 export function describePlayCoexistenceRejection(
   conflict: PlayCoexistenceConflict,
@@ -647,7 +652,8 @@ export interface PlacementGateInput {
  *   first conflict rejects the whole play, naming the offending card. In a
  *   **contested** slot the play's cards need only coexist with the opposing
  *   card and the own stack members — they need not coexist with each other
- *   (RISE-0MVXY2465002GQP8); an **uncontested** play keeps the play-internal
+ *   (RISE-0MVXY2465002GQP8; documentation RISE-0MVXY28NQ007JTYV, parent
+ *   RISE-0MVWXDQ16003427T); an **uncontested** play keeps the play-internal
  *   rule.
  * - **Ordering** — checked **once**, on the final stack shape: the resulting
  *   representative year (`max(deathYear)` over the existing members and every

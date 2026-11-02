@@ -253,6 +253,20 @@ describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
     expect(text).toMatch(/then card id/);
   });
 
+  it('states the contested-slot exception and its scope', () => {
+    // A contested slot is a face-off: the play's cards need only coexist with
+    // the opposing card and the placing side's own stack members
+    // (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T).
+    const text = allHelpText();
+    expect(text).toMatch(/contested slot is the one exception/);
+    expect(text).toMatch(/opposing card/);
+    expect(text).toMatch(/own stack/);
+    expect(text).toMatch(/need \*\*not\*\* overlap each other/);
+    // The uncontested invariant survives, and the rule is symmetric.
+    expect(text).toMatch(/could all have been alive at the same time/);
+    expect(text).toMatch(/applies to the adversary/);
+  });
+
   it('interpolates the live eligibility ages and leaves no unknown placeholder', () => {
     const text = allHelpText();
     expect(text).toContain(`birth + ${ADULT_AGE_MIN}`);

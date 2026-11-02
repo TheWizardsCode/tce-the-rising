@@ -127,12 +127,14 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    - **Stacking and combined plays** — a slot you already hold is not closed to
      you: you may lay one card onto your own stack, or lay **several hand cards
      together** into the same slot as the turn's **single action**, whenever
-     every card joining the stack overlaps every member already there (and
-     every other card in the play) and the resulting stack keeps the shared
-     timeline in order (see
-     [Stacking and combined plays](#stacking-and-combined-plays)). A multi-card
-     play must land in **one** slot; cards spread across different slots cost
-     one action each.
+     every card joining the stack overlaps every member already there — and, in
+     an uncontested slot, every other card in the play — and the resulting stack
+     keeps the shared timeline in order (see
+     [Stacking and combined plays](#stacking-and-combined-plays)). A **contested**
+     slot relaxes only that play-internal pair: each card must still overlap the
+     opposing figure and your own stack there, but the cards of the play need
+     not overlap each other. A multi-card play must land in **one** slot; cards
+     spread across different slots cost one action each.
 
    Existing cards are never re-sorted.
    Clicking the selected card again **deselects** it (a legal no-op) and returns
@@ -186,10 +188,17 @@ A slot may hold a **stack** of one side's cards — several of your spirits, or
 several of the adversary's — rather than a single card. Two or more same-side
 cards share a slot when every pair of them could have been alive at the same
 time: each candidate must share an adult year with every card already in the
-stack and with every other card in the play (the same `birth + 18` →
-`min(birth + 70, death)` windows as the
-[contemporary rule](#who-may-contest-a-slot)). There is **no depth cap** —
-only the hand, the deck and the five-slot board limit a stack.
+stack and — in an **uncontested** slot — with every other card in the play (the
+same `birth + 18` → `min(birth + 70, death)` windows as the
+[contemporary rule](#who-may-contest-a-slot)). A **contested** slot (one the
+other side already holds) is a face-off, and there only the **play-internal
+pair** is relaxed: every card of the play must still share an adult year with
+the **opposing figure** and with **every member of your own stack** in that
+slot, but the cards laid together need not share one with each other. The rule
+is **symmetric** — the adversary plays by the same gate — and an uncontested
+stack still reads as figures who could all have been alive at the same time.
+There is **no depth cap** — only the hand, the deck and the five-slot board
+limit a stack.
 
 **One action, one slot.** Select two or more hand cards and click the target
 slot, or drag any one of the selected cards onto it, to lay them **all at
@@ -289,12 +298,14 @@ nothing better is legal a slot it would lose against a contemporary.
 
 **Stacks and coexistence.** A stack accepts a new card only when the
 coexistence gate passes **member against member**: the candidate must overlap
-the adult lifetime of **every** card already in the stack it joins, every other
-card of the same play, and — when the slot is contested — the opposing stack,
-so a single impossible pair makes the whole play illegal. The **void-slot**
-guard is widened the same way: a contested slot whose two stacks contain any
-impossible pair resolves **void**, with no battle, no victory points to either
-side and neither stack removed.
+the adult lifetime of **every** card already in the stack it joins and, in an
+uncontested slot, every other card of the same play. In a **contested**
+slot the play's cards instead each have to overlap the opposing stack and your
+own stack there — the cards of the play need not overlap each other — so a
+single impossible required pair makes the whole play illegal either way. The
+**void-slot** guard is widened the same way: a contested slot whose two stacks
+contain any impossible pair resolves **void**, with no battle, no victory points
+to either side and neither stack removed.
 
 **Birth-year semantics.** A card's `dateRange.from` is its birth year — the
 figure's documented year of birth, or a flagged estimate — and `dateRange.to`
