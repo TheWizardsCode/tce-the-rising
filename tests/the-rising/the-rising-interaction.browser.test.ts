@@ -1156,12 +1156,23 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     expect(scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')?.slotIndex).toBe(0);
 
     // Wait for the flight to land on the contested slot — bounded by the
-    // exported placement total, never a literal window.
+    // exported placement total, never a literal window. The rest threshold is
+    // the assertion's own sub-pixel window (not a looser 1 px one): a 1 px
+    // window is satisfied by the tween's **last moving frame**, which then
+    // fails the 0.5 px rest assertion on a loaded machine
+    // (RISE-0MVZMYA6M0040ADK).
+    const REST_TOLERANCE_PX = 0.05;
     const landedDeadline = Date.now() + RISING_PLACE_REVEAL_MS + 8000;
     while (Date.now() < landedDeadline) {
       const live = boardCardOf(scene, 'strongbow');
       const sprite = live?.sprite as unknown as { x: number; y: number } | undefined;
-      if (sprite && Math.abs(sprite.x - expected.x) < 1 && Math.abs(sprite.y - expected.y) < 1) break;
+      if (
+        sprite &&
+        Math.abs(sprite.x - expected.x) < REST_TOLERANCE_PX &&
+        Math.abs(sprite.y - expected.y) < REST_TOLERANCE_PX
+      ) {
+        break;
+      }
       await waitMs(25);
     }
     // The attacker came to rest on the contested slot centre and is **held**
