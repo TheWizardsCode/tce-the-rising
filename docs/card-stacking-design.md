@@ -251,19 +251,26 @@ carry it are part of the shipped look and are pinned by tests
   read-out; the per-card badges are the strength surface.
 - **A board stack fans and tilts.** A slot's side renders as a **fan**: the top
   (last played) member sits upright on the slot centre and each member below it
-  is offset left **and tilted slightly** (≤ 4°, proportional to its offset) so
-  the stack reads as a fanned pile (`stackFanSpreads`,
-  `TheRisingLayoutAdapter`). The fan budget is derived from the **inter-card
-  gap** the spread timeline row opens up (not half the slot cell's slack), and
-  the step is floored at the top-left strength badge's width, so every covered
-  member's badge stays readable for two- and three-deep stacks at the shipped
-  geometry. The top card carries the stack's **summed strength** badge and the
-  **`×N` count pill**; a covered member paints no badge of its own, so a total
-  is never read as one card's value. Deeper stacks compress the step to the
-  remaining budget (never below `RISING_STACK_FAN_MIN_OFFSET_PX`) and the pill
-  carries the depth, so **no member is ever completely hidden** — a regression
-  guard in the interaction suite pins that the painted, tilted stack keeps its
-  sliver, its `×N` pill and its summed badge.
+  is offset left **and tilted** (up to 19° — the shipped 4° cap plus the
+  producer's "another 15 degrees" — proportional to its offset) so the stack
+  reads as a fanned pile (`stackFanSpreads`, `TheRisingLayoutAdapter`). The step
+  **aims at twice the top-left badge's width** (the producer's "double their
+  spacing") and is clamped by the fan budget: the smaller of the spread row's
+  **inter-card gap** and the **board band's end margin**, less the room a tilted
+  card's corner spends. A two-deep stack therefore spends the whole shipped
+  budget (≈48 px, up from ≈29 px) and tilts to the 19° cap; deeper stacks
+  compress the step to the remaining budget (never below
+  `RISING_STACK_FAN_MIN_OFFSET_PX`) and the pill carries the depth, so **no
+  member is ever completely hidden** — a regression guard in the interaction
+  suite pins that the painted, tilted stack keeps its sliver, its `×N` pill and
+  its summed badge.
+- **Every card shows its own strength; the top card shows the total.** The top
+  card carries the stack's **summed strength** badge and the **`×N` count
+  pill**; every covered member paints **its own** strength badge, which the fan
+  exposes in the top-left corner (the producer rejected hiding it — "the
+  strength of the bottom card (of 2) is not visible"), so a card's value is
+  never lost behind the card above it and a total is never read as one card's
+  value.
 - **The strength badge sits top-left.** Every card face (player hand, board,
   adversary hand and adversary board) paints the circular strength badge in the
   **top-left** corner — the one an overlapping stack neighbour never covers —

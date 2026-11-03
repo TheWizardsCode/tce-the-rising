@@ -346,9 +346,11 @@ interface FaceSurfacingOptions {
    */
   readonly strengthReduction?: number;
   /**
-   * Suppress this card's own strength badge. Set on a stack's covered members:
-   * only the top card of a stack may show a strength, and it shows the stack's
-   * total, so no face ever advertises a misleading single-card value.
+   * Suppress this card's own strength badge. Only the top card of a stack
+   * carries the stack's **summed** strength; its covered members show their own
+   * single-card strength instead (`RISE-0MVTTFYF900241LO` AC5 — the producer's
+   * "the strength of the bottom card (of 2) is not visible"), so nothing passes
+   * this any more. It stays for callers that must mute a face deliberately.
    */
   readonly hideStrength?: boolean;
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
@@ -1575,8 +1577,11 @@ export class TheRisingRenderer {
    * the card's own value on an ordinary placement, or the **stack total** when
    * the card tops a stack (`surfacing.stack`) — never a single-card value that
    * would understate a stack (RISE-0MVSRUEZ0009O4QG, parent AC5). A covered
-   * stack member (`surfacing.hideStrength`) paints no badge at all: only the
-   * top card carries the stack's strength.
+   * stack member paints its **own** strength badge (`RISE-0MVTTFYF900241LO`
+   * AC5: the producer rejected hiding it — "the strength of the bottom card (of
+   * 2) is not visible"), which the fan exposes in the top-left corner; only the
+   * top card shows the summed total together with the `×N` pill, so the two are
+   * never mistaken for one another.
    *
    * The badge circle's colour is keyed by the displayed value clamped to the
    * 1–3 palette ({@link badgeStrengthValue}), and its numeral shrinks as the
@@ -1824,9 +1829,9 @@ export class TheRisingRenderer {
           : {}),
         ...(authored === undefined ? {} : { strength: effective }),
         ...(strengthReduction === undefined ? {} : { strengthReduction }),
-        // Only a stack's top card shows a strength, and it shows the total, so
-        // a covered member never advertises its own single-card value.
-        ...(depth > 1 && !isTop ? { hideStrength: true } : {}),
+        // A covered member shows its **own** strength (the fan exposes its
+        // top-left badge); only the top card shows the stack's summed total
+        // (RISE-0MVTTFYF900241LO AC5).
         ...(stackSummary ? { stackSummary } : {}),
       };
 

@@ -80,6 +80,7 @@ import {
 import type { RisingDragData } from '../../src/scenes/TheRisingTurnController';
 import {
   BADGE_CENTRE,
+  BADGE_RADIUS,
   CARD_ACCENT_REGION,
   CARD_ART_REGION,
   CARD_DATES_FONT_SIZE,
@@ -104,11 +105,13 @@ import { RISING_PLAYER_BACK_KEY, RISING_ADVERSARY_BACK_KEY } from '../../src/sce
 import {
   RISING_STACK_FAN_MIN_OFFSET_PX,
   RISING_STACK_BADGE_STEP_PX,
+  RISING_STACK_FAN_SEPARATION_PX,
   RISING_STACK_TILT_MAX_DEGREES,
   boardSlotCellWidth,
   boardSlotFanBudget,
   boardRowGeometry,
   targetChevronY,
+  tiltedCardHalfWidth,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { dismissIllegalMoveToast } from '@ui';
 
@@ -3628,8 +3631,9 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     expect(xs[xs.length - 1]).toBeCloseTo(slotCentre.x, 5);
     expect(stack[stack.length - 1]!.rotation).toBeCloseTo(0, 6);
 
-    // The fan budget comes from the inter-card gap, and every member stays
-    // within it and tilts (≤ 4°) the way it fans (RISE-0MVWVW3J8003QBCX AC3).
+    // The fan budget comes from the inter-card gap and the band's end margin,
+    // and every member stays within it and tilts (up to 19°) the way it fans
+    // (RISE-0MVWVW3J8003QBCX AC3, tilted further by RISE-0MVTTFYF900241LO AC5).
     const budget = boardSlotFanBudget(renderer.getLayout().board, BOARD_SLOT_COUNT);
     const maxAngle = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
     for (const card of stack) {
@@ -3641,13 +3645,20 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
       expect(card.rotation).toBeCloseTo((offset / budget) * maxAngle, 5);
     }
 
-    // The leftmost tilted corner stays clear of the neighbouring slot's card.
+    // The leftmost tilted corner spends the inter-slot separation at the
+    // widened tilt cap: it may graze the neighbouring slot's card edge, but
+    // never by more than the reserved separation and never near that card's
+    // readable top-left badge (RISE-0MVTTFYF900241LO AC5).
     const bottom = stack[0]!;
-    const halfWidth =
-      (RISING_CARD_W / 2) * Math.abs(Math.cos(bottom.rotation)) +
-      (RISING_CARD_H / 2) * Math.abs(Math.sin(bottom.rotation));
-    const neighbourRightEdge = renderer.boardSlots()[2]!.x + RISING_CARD_W / 2;
-    expect(bottom.x - halfWidth).toBeGreaterThanOrEqual(neighbourRightEdge - 1e-6);
+    const halfWidth = tiltedCardHalfWidth(bottom.rotation);
+    const neighbourCentre = renderer.boardSlots()[2]!.x;
+    const neighbourRightEdge = neighbourCentre + RISING_CARD_W / 2;
+    expect(neighbourRightEdge - (bottom.x - halfWidth)).toBeLessThanOrEqual(
+      RISING_STACK_FAN_SEPARATION_PX + 1e-6,
+    );
+    expect(bottom.x - halfWidth).toBeGreaterThan(
+      neighbourCentre - RISING_CARD_W / 2 + BADGE_CENTRE.x - BADGE_RADIUS,
+    );
 
     // The stack is painted bottom → top, so the latest card covers the rest.
     const display = scene.children.list;
@@ -3660,7 +3671,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     expect(top).toBe(stack[stack.length - 1]);
   });
 
-  it('surfaces the stack total and the ×N count on the top card and hides single-card values below it', async () => {
+  it('surfaces the stack total and the ×N count on the top card and every covered member\u2019s own strength', async () => {
     const scene = await bootScene();
     setState(scene, stackedBoard());
     const renderer = scene.boardRenderer;
@@ -3673,10 +3684,16 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const count = findNamed(stack[stack.length - 1], `stack-count-${topId}`);
     expect(count?.text).toBe('×5');
 
-    // Covered members advertise no strength of their own, so the stack can
-    // never be read as a single card.
+    // Every covered member shows **its own** strength, so a fan never hides a
+    // card's value behind the card above it (RISE-0MVTTFYF900241LO AC5: the
+    // producer rejected hiding it). Only the top card carries the stack total
+    // and the count pill.
+    const ownStrengths = [2, 1, 3, 1] as const;
     for (const [index, cardId] of DEEP_MEMBERS.slice(0, -1).entries()) {
-      expect(findNamed(stack[index], `strength-badge-numeral-${cardId}`)).toBeUndefined();
+      expect(
+        findNamed(stack[index], `strength-badge-numeral-${cardId}`)?.text,
+        `covered member ${cardId} lost its own strength`,
+      ).toBe(String(ownStrengths[index]));
       expect(findNamed(stack[index], `stack-count-${cardId}`)).toBeUndefined();
     }
 
@@ -3685,6 +3702,53 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     expect(single).toHaveLength(1);
     expect(findNamed(single[0], 'strength-badge-numeral-john-de-courcy')?.text).toBe('3');
     expect(findNamed(single[0], 'stack-count-john-de-courcy')).toBeUndefined();
+  });
+
+  it('fans and tilts a two-card stack by the audited step and keeps the bottom card\u2019s strength in the sliver', async () => {
+    // The producer's audit of RISE-0MVTTFYF900241LO asked the stacked cards to
+    // "rotate another 15 degrees" and "double their spacing", and reported that
+    // "the strength of the bottom card (of 2) is not visible".
+    const scene = await bootScene();
+    setState(
+      scene,
+      sessionState({
+        board: [
+          {
+            player: [playerPlacementOf('diarmait-mac-murchada'), playerPlacementOf('ruaidri-ua-conchobair')],
+            adversary: [],
+          },
+          { player: [], adversary: [] },
+          { player: [], adversary: [] },
+          { player: [], adversary: [] },
+          { player: [], adversary: [] },
+        ],
+      }),
+    );
+    const renderer = scene.boardRenderer;
+    const slotCentre = renderer.boardSlots()[0]!;
+    const [bottom, top] = renderer.findBoardStack('player', 0);
+    expect(top!.x).toBeCloseTo(slotCentre.x, 5);
+    expect(top!.rotation).toBeCloseTo(0, 6);
+
+    // The fan spends the whole budget, which is wider than the shipped badge
+    // step, and the covered card tilts to the widened cap.
+    const budget = boardSlotFanBudget(renderer.getLayout().board, BOARD_SLOT_COUNT);
+    expect(Math.abs(bottom!.x - top!.x)).toBeGreaterThan(RISING_STACK_BADGE_STEP_PX);
+    expect(Math.abs(bottom!.x - top!.x)).toBeCloseTo(budget, 5);
+    const maxAngle = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
+    expect(RISING_STACK_TILT_MAX_DEGREES).toBe(19);
+    expect(Math.abs(bottom!.rotation)).toBeCloseTo(maxAngle, 5);
+
+    // The bottom card's own strength badge is painted and sits in the exposed
+    // sliver: left of the card that covers it, so the value is readable.
+    const bottomId = 'diarmait-mac-murchada';
+    const badge = findNamed(bottom, `strength-badge-numeral-${bottomId}`);
+    expect(badge?.text).toBe('2');
+    const badgePoint = cardFacePoint(bottom!, {
+      x: BADGE_CENTRE.x - RISING_CARD_W / 2,
+      y: BADGE_CENTRE.y - RISING_CARD_H / 2,
+    });
+    expect(badgePoint.x).toBeLessThan(top!.x - RISING_CARD_W / 2);
   });
 
   it('shows each side’s total strength with its member count in the contested-slot panel', async () => {
@@ -3786,7 +3850,9 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
       expect(gap, `member ${index} is completely covered`).toBeGreaterThanOrEqual(
         RISING_STACK_FAN_MIN_OFFSET_PX - 0.001,
       );
-      expect(gap).toBeLessThanOrEqual(RISING_STACK_BADGE_STEP_PX + 0.001);
+      // The step never exceeds the doubled target (the fan aims at twice the
+      // badge width and compresses deeper stacks into the budget).
+      expect(gap).toBeLessThanOrEqual(RISING_STACK_BADGE_STEP_PX * 2 + 0.001);
     }
 
     // The stack's own surfaces survive the fan: a `×N` count pill and the

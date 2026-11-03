@@ -235,15 +235,17 @@ row** spreads the five slots across the board band with a reserved margin at
 each end, so the row fills the space the band already owns and an end slot's
 stack still stays clear of the band edge. A board slot's **stack** is what
 fans: the top (most recently played) member sits upright on the slot centre and
-each member below it is offset left **and tilted slightly** (≤ 4°), so the
-stack reads as a fanned pile. The fan is sized to the gap between slots and
-floored at the strength badge's width, so every covered member's **top-left**
-badge stays readable (two- and three-deep stacks at the shipped layout); deeper
-stacks compress and the **`×N` count pill** carries the depth. The top card
-carries the stack's **summed strength** badge and that pill, so a summed value
-is never mistaken for a single card's strength. Presentation only: the
-straight hand and the fanned stack never change the rules, the hand cap, the
-deck column or the board.
+each member below it is offset left **and tilted** (up to 19° — the shipped 4°
+cap plus the producer's "another 15 degrees"), so the stack reads as a fanned
+pile. The step aims at **twice** the strength badge's width (the producer's
+"double their spacing") and is clamped by the inter-slot gap and the band's end
+margin, so a two-deep stack spreads as far as the row allows; deeper stacks
+compress and the **`×N` count pill** carries the depth. The top card carries
+the stack's **summed strength** badge and that pill, while every covered member
+shows **its own** strength badge in the exposed top-left corner — so a summed
+value is never mistaken for a single card's strength, and no card's value hides
+behind the card above it. Presentation only: the straight hand and the fanned
+stack never change the rules, the hand cap, the deck column or the board.
 
 ### Progression mechanics
 

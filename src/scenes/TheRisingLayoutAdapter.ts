@@ -635,25 +635,92 @@ export function stackFanOffsets(depth: number, options: StackFanOptions = {}): r
 
 // ── Tilted, gap-sized stack fan (RISE-0MVWVW3J8003QBCX) ─────
 //
-// The shipped fan spends half the slot cell's slack and never tilts, so a
-// covered member's strength badge (now in the top-left corner) is hidden behind
-// its neighbour. The row is spread (RISE-0MVWVW3J8003QBCX F1) and the fan is
-// re-sized to the **inter-card gap** the wider row opens up, with the step
-// floored at the badge's horizontal extent so a covered member's badge stays
-// readable, and a small per-member tilt so the pile reads as a fanned stack.
+// The original fan spent half the slot cell's slack and never tilted, so a
+// covered member's strength badge (now in the top-left corner) was hidden
+// behind its neighbour. The row is spread (RISE-0MVWVW3J8003QBCX F1) and the
+// fan is re-sized to the **inter-card gap** the wider row opens up, with the
+// step floored at the badge's horizontal extent so a covered member's badge
+// stays readable, and a per-member tilt so the pile reads as a fanned stack.
+//
+// The producer's audit of RISE-0MVTTFYF900241LO (2026-11-03) then asked for
+// "another 15 degrees" of rotation and "double" the spacing — so the tilt cap
+// is the shipped 4° plus 15° (19°) and the step **target** is twice the badge
+// floor. The row's inter-card gap and the board band's reserved end margin
+// bound how much of that target a fan can actually spend (see
+// {@link boardSlotFanBudget}); a two-deep stack spends the whole budget, deeper
+// stacks compress and let the `×N` pill carry the depth.
 
 /**
  * The gap kept between a fanned stack's outermost edge (including a tilted
  * card's corner overhang) and the neighbouring slot's card/fan, in logical
  * pixels. The fan budget is the inter-card gap minus this separation.
+ *
+ * At the widened tilt cap the rotated corner spends most of this separation, so
+ * a fully spread fan may **graze** a neighbouring card's edge — but never by
+ * more than this value, and never anywhere near the neighbour's readable
+ * top-left strength badge.
  */
 export const RISING_STACK_FAN_SEPARATION_PX = 6;
 
-/** The maximum tilt of a fanned board card, in degrees (parent AC3: ≤ 4°). */
-export const RISING_STACK_TILT_MAX_DEGREES = 4;
+/**
+ * The maximum tilt of a fanned board card, in degrees.
+ *
+ * The shipped cap was 4° (RISE-0MVWVW3J8003QBCX AC3); the producer's audit of
+ * RISE-0MVTTFYF900241LO asked for "another 15 degrees", so the cap is 19°.
+ */
+export const RISING_STACK_TILT_MAX_DEGREES = 19;
+
+/**
+ * Multiplier applied to {@link RISING_STACK_BADGE_STEP_PX} to form a fan's
+ * **preferred** step.
+ *
+ * The producer's audit of RISE-0MVTTFYF900241LO asked the stacked cards to
+ * "double their spacing", so the preferred step is twice the badge floor. The
+ * resolved fan budget clamps it for the shipped row — the step is a target, not
+ * a promise (see {@link boardSlotFanBudget}).
+ */
+export const RISING_STACK_FAN_STEP_SCALE = 2;
+
+/**
+ * The clear space kept between a fully spread, fully tilted end-slot fan and
+ * the board band's edge, in logical pixels.
+ *
+ * An end slot (0 or the last) has the band edge rather than a neighbouring slot
+ * on its open side, so this margin — not the inter-card gap — bounds its fan at
+ * the widened tilt cap. It is the ≥ 10 px guarantee RISE-0MVWVW3J8003QBCX AC1
+ * asks for.
+ */
+export const RISING_STACK_FAN_BAND_MARGIN_PX = 10;
 
 /** Radians per degree, for converting the tilt limit. */
 const DEGREES_TO_RADIANS = Math.PI / 180;
+
+/**
+ * The horizontal half-extent of a card rotated by `angle` radians.
+ *
+ * A rotated rectangle's axis-aligned footprint grows with the tilt, which is
+ * what a fan's outer members have to spend of the inter-slot room. Pure, so the
+ * fan budget and the tests derive the same overhang the renderer paints.
+ *
+ * @param angle     Rotation in radians (the sign does not matter).
+ * @param cardWidth  Rendered card width (defaults to the shipped 132 px).
+ * @param cardHeight Rendered card height (defaults to the shipped 163 px).
+ */
+export function tiltedCardHalfWidth(
+  angle: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+  cardHeight: number = CARD_FACE_HEIGHT,
+): number {
+  return (
+    (cardWidth / 2) * Math.abs(Math.cos(angle)) +
+    (cardHeight / 2) * Math.abs(Math.sin(angle))
+  );
+}
+
+/** The fan budget at the tilt cap: the widest a fully tilted fan member reaches. */
+const TILTED_FAN_HALF_WIDTH_PX = tiltedCardHalfWidth(
+  RISING_STACK_TILT_MAX_DEGREES * DEGREES_TO_RADIANS,
+);
 
 /**
  * The horizontal extent of the top-left strength badge from the card's left
@@ -689,12 +756,22 @@ export function boardSlotGap(
 }
 
 /**
- * The horizontal budget a board stack's fan may spend, derived from the
- * inter-card gap minus the inter-slot separation.
+ * The horizontal budget a board stack's fan may spend.
  *
- * At the spread shipped geometry (pitch ≈198.4 px) the gap is ≈66.4 px, so the
- * budget is ≈60.4 px — enough to expose a three-deep stack's badges while
- * keeping clear of the neighbouring slot (parent AC3).
+ * Two bounds apply, and the smaller wins:
+ *
+ * - the **inter-card gap** less the inter-slot separation (≈60.4 px at the
+ *   shipped pitch of ≈198.4 px), the room between a slot's fan and its
+ *   neighbour's card; and
+ * - the **board band's end margin**: the tilted outer corner of a fully spread
+ *   fan must stop {@link RISING_STACK_FAN_BAND_MARGIN_PX} short of the band edge
+ *   on a slot with no neighbour (≈48 px at the shipped row).
+ *
+ * The end-margin bound is what decides the shipped budget once the tilt cap
+ * rises to 19°: the rotated corner spends ≈23 px of horizontal room, so a wider
+ * fan would push an end slot's pile through the band edge. Consumers treat the
+ * value as a **maximum** offset — {@link stackFanSpreads} still aims at the
+ * doubled step target and only compresses to this budget when it must.
  *
  * @param band      The resolved board band.
  * @param slotCount The number of slots the row holds.
@@ -705,7 +782,20 @@ export function boardSlotFanBudget(
   slotCount: number,
   cardWidth: number = CARD_FACE_WIDTH,
 ): number {
-  return Math.max(0, boardSlotGap(band, slotCount, cardWidth) - RISING_STACK_FAN_SEPARATION_PX);
+  const gapBudget = Math.max(
+    0,
+    boardSlotGap(band, slotCount, cardWidth) - RISING_STACK_FAN_SEPARATION_PX,
+  );
+  const { centres } = boardRowGeometry(band, slotCount);
+  const boundsLeft = band.bounds.x;
+  if (centres.length === 0 || boundsLeft === undefined) return gapBudget;
+  // The end slot's fan opens towards the band edge, so its tilted outer corner
+  // must stop the reserved margin short of `bounds.x`.
+  const endMarginBudget = Math.max(
+    0,
+    centres[0].x - boundsLeft - RISING_STACK_FAN_BAND_MARGIN_PX - TILTED_FAN_HALF_WIDTH_PX,
+  );
+  return Math.min(gapBudget, endMarginBudget);
 }
 
 /** One member of a tilted stack fan: its horizontal offset and its tilt. */
@@ -720,7 +810,8 @@ export interface StackFanSpread {
 export interface StackFanSpreadOptions {
   /** The gap-derived fan budget (see {@link boardSlotFanBudget}). */
   readonly budget?: number;
-  /** The step floor: the badge's horizontal extent from the card's left edge. */
+  /** The base of the step target: the badge's horizontal extent, doubled by
+   * {@link RISING_STACK_FAN_STEP_SCALE}. */
   readonly badgeStep?: number;
   /** The absolute offset the fan compresses to and never goes below. */
   readonly minOffset?: number;
@@ -734,15 +825,18 @@ export interface StackFanSpreadOptions {
  * Index `0` is the bottom-most member and index `depth - 1` the **top**, which
  * sits exactly on the slot centre (`offset 0`, `angle 0`) and is painted last
  * so it covers the members below. The members below fan to the **left** (the
- * exposed sliver is the top-left badge corner) and tilt slightly, each angle
+ * exposed sliver is the top-left badge corner) and tilt, each angle
  * proportional to its horizontal offset and clamped to the tilt limit.
  *
- * The step is the badge's horizontal extent while the gap budget affords it, so
- * depths 2–3 expose every covered member's badge fully at the shipped geometry;
- * deeper stacks compress the step to the remaining budget (`budget / steps`)
- * and the `×N` pill carries the depth. The fan never exceeds the budget, so it
- * cannot overlap a neighbouring slot's card or fan (the budget already reserves
- * the inter-slot separation and the rotated-corner overhang).
+ * The step aims at **twice** the badge's horizontal extent
+ * ({@link RISING_STACK_FAN_STEP_SCALE}, the producer's "double their spacing")
+ * and compresses to the remaining budget (`budget / steps`) when the row cannot
+ * afford the target: a two-deep stack takes the whole budget, so its spacing is
+ * as close to double the shipped step as the inter-card gap and the band's end
+ * margin allow, and deeper stacks close up with the `×N` pill carrying the
+ * depth. Offsets never exceed the budget; at the widened tilt cap the outermost
+ * rotated corner may graze a neighbouring card's edge by at most
+ * {@link RISING_STACK_FAN_SEPARATION_PX}, well clear of its readable corner.
  *
  * Pure and renderer-free (consumed by the renderer and the animator).
  *
@@ -758,12 +852,13 @@ export function stackFanSpreads(
   if (count === 1) return [{ offset: 0, angle: 0 }];
   const budget = Math.max(0, options.budget ?? RISING_STACK_FAN_MAX_SPREAD_PX);
   const badgeStep = Math.max(1, options.badgeStep ?? RISING_STACK_BADGE_STEP_PX);
+  const stepTarget = badgeStep * RISING_STACK_FAN_STEP_SCALE;
   const minimum = Math.max(1, options.minOffset ?? RISING_STACK_FAN_MIN_OFFSET_PX);
   const maxAngle =
     Math.max(0, options.maxAngleDegrees ?? RISING_STACK_TILT_MAX_DEGREES) *
     DEGREES_TO_RADIANS;
   const steps = count - 1;
-  const step = Math.max(minimum, Math.min(badgeStep, budget / steps));
+  const step = Math.max(minimum, Math.min(stepTarget, budget / steps));
   const spreads: StackFanSpread[] = [];
   for (let index = 0; index < count; index += 1) {
     const spread = Math.min((steps - index) * step, budget);
