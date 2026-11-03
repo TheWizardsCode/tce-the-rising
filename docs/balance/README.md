@@ -193,6 +193,51 @@ any more.
   average VP spread **2.33 → 1.87**. Zero masked stalls, illegal transitions,
   `stuck` or `turn-cap` ends on either side.
 
+## Contested-slot gate cadence — post-split re-measurement and decision (RISE-0MVRN4V5H0015D7M)
+
+- [`contested-slot-gate-cadence-decision.md`](./contested-slot-gate-cadence-decision.md)
+  — the **recorded decision** (producer **Q1 = C, Q2 = A, Q3 = A**, 2026-10-28):
+  the contested-vs-empty placement split **stands**, no compensating retune is
+  taken, and the evidence is committed last on the final tree. It records the
+  final-tree **envelope verdict per shipped mechanic**, the **pacing verdict**,
+  the committed reference sweeps, the exact reproduction commands, the standing
+  rule that the gate is **never re-tightened** to move these numbers, and the
+  extension path if a later producer decision converts the accept into a retune.
+- **The producer-facing finding.** The shipped default, `progressiveFaceOff`,
+  measures a player win rate of **0.348** on the final tree — **below the current
+  accepted floor 0.38** (producer ruling A, RISE-0MVZEOVQG0075XSU), which
+  explicitly says any further slip fails the envelope. `instantFaceOff` measures
+  **0.580** (inside). The split is **not** the cause: its own measured step is
+  win 0.500 → 0.516 (+1.6 pp); the final-tree fall belongs to the unplayable-
+  discard policy (RISE-0MVWIE76A007SC4K, 0.516 → 0.380) and the widened adult
+  window (RISE-0MVXW2HRT000GO5E, 0.380 → 0.348).
+- [`rising-sweep-250-progressiveFaceOff-final-tree/`](./rising-sweep-250-progressiveFaceOff-final-tree/confirmed-clock-cadence.md)
+  — the accepted final-tree 250-seed `progressiveFaceOff` sweep (base commit
+  `fc36b55`): win rate **0.348**, VP **9.64 / 8.94**, **67.97** player turns,
+  **9.04 / 8.71** discards per match, zero `stuck`/`masked-stall`/illegal
+  transitions.
+- [`rising-sweep-250-instantFaceOff-final-tree/`](./rising-sweep-250-instantFaceOff-final-tree/confirmed-clock-cadence.md)
+  — the accepted final-tree 250-seed `instantFaceOff` sweep (base commit
+  `fc36b55`): win rate **0.580**, VP **10.26 / 9.92**, **69.50** player turns,
+  zero dead-ends.
+
+Reproduce each mechanic per build (there is no `--mechanic` flag; the build
+variable selects the mechanic):
+
+```bash
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --write docs/balance/rising-sweep-250-progressiveFaceOff-final-tree
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --write docs/balance/rising-sweep-250-instantFaceOff-final-tree
+```
+
+The pre-split `-support/` and post-tune `-support-tuned/` directories remain
+**attribution history** for this decision, not comparison points; the
+`latestDeath` continuity evidence is the retained historical
+[`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) (evidence
+only — the mechanic is deleted, so it is not re-measured or gated).
+
 ## Dead ends
 
 - [`dead-end-baseline.md`](./dead-end-baseline.md) — the pre-change baseline

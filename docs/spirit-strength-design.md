@@ -338,6 +338,16 @@ player turns 35.86 → 42.09). The full decision, the fallback ladder and the
 attribution of the residual miss are recorded in
 [`support-bonus-retune-decision.md`](balance/support-bonus-retune-decision.md).
 
+**Current game (superseding note).** The **0.40–0.60 / ≤ 1** envelope quoted
+above is the support-tune era's record. Producer ruling A (RISE-0MVZEOVQG0075XSU)
+re-baselined the accepted envelope for the current game to a player win-rate
+floor **0.38** and an average VP-spread ceiling **1.9**. On the current final
+tree the shipped default, `progressiveFaceOff`, measures **0.348** (below the
+floor) and `instantFaceOff` measures **0.580**; the contested-vs-empty split is
+not the cause. The final-tree evidence, the attribution to the unplayable-discard
+policy and the widened adult window, and the retune extension path are recorded
+in [`balance/contested-slot-gate-cadence-decision.md`](balance/contested-slot-gate-cadence-decision.md).
+
 ## Adversary placement: timeline bands and blocking (RISE-0MVEWCLVV006WN8L)
 
 The adversary places by a timeline-aware policy in `src/TheRisingAdversary.ts`,

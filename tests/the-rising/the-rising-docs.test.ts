@@ -717,6 +717,44 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
 });
 
 /**
+ * The contested-slot gate cadence decision is indexed and its final-tree
+ * figures are quoted where the docs quote cadence (RISE-0MVRN4V5H0015D7M AC7).
+ *
+ * The decision's own content is pinned by
+ * `contested-slot-gate-decision-docs.test.ts`; this block pins the **evidence
+ * index** and the player-facing quoted figures, so the balance README, the
+ * root README and the strength design doc cannot drift from the committed
+ * decision and the committed final-tree sweeps.
+ */
+describe('contested-slot gate cadence decision is indexed and quoted (RISE-0MVRN4V5H0015D7M)', () => {
+  it('links the decision record and both final-tree sweeps from the balance evidence index', () => {
+    expect(BALANCE_README).toMatch(/contested-slot-gate-cadence-decision/);
+    expect(BALANCE_README).toMatch(/rising-sweep-250-progressiveFaceOff-final-tree/);
+    expect(BALANCE_README).toMatch(/rising-sweep-250-instantFaceOff-final-tree/);
+    expect(BALANCE_README).toMatch(/RISE-0MVRN4V5H0015D7M/);
+  });
+
+  it('records the final-tree verdicts and the current accepted envelope in the index', () => {
+    // The shipped default is below the ruling-A floor; the disposal mechanic is
+    // inside. The index must state both, not just the convenient one.
+    expect(BALANCE_README).toMatch(/0\.348/);
+    expect(BALANCE_README).toMatch(/0\.580/);
+    expect(BALANCE_README).toMatch(/0\.38/);
+    expect(BALANCE_README).toMatch(/RISE-0MVZEOVQG0075XSU/);
+  });
+
+  it('quotes the final-tree figures and the current envelope where the README and design doc quote cadence', () => {
+    for (const doc of [README, DESIGN_DOC]) {
+      expect(collapse(doc)).toMatch(/contested-slot-gate-cadence-decision/);
+      expect(doc).toMatch(/0\.348/);
+      expect(doc).toMatch(/0\.580/);
+      expect(doc).toMatch(/0\.38/);
+      expect(doc).toMatch(/RISE-0MVZEOVQG0075XSU/);
+    }
+  });
+});
+
+/**
  * The retired `+1` chronological bonus leaves the committed balance evidence
  * (RISE-0MVTU0HG7002DZWM AC5, RISE-0MVZ9KEGI0088QEN).
  *

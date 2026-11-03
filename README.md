@@ -366,6 +366,15 @@ and `|spread| ≤ 1` — with the decision, its evidence links and the fallback
 ladder recorded in
 [`docs/balance/support-bonus-retune-decision.md`](docs/balance/support-bonus-retune-decision.md).
 
+**Current game (superseding note).** The **0.40–0.60 / ≤ 1** envelope above is
+the support-tune era's record. Producer ruling A (RISE-0MVZEOVQG0075XSU)
+re-baselined the accepted envelope for the current game to a player win-rate
+floor **0.38** and an average VP-spread ceiling **1.9**. On the current final
+tree the shipped default, `progressiveFaceOff`, measures **0.348** (below the
+floor) and `instantFaceOff` measures **0.580**; the split is not the cause. See
+[`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md)
+for the final-tree evidence, the attribution and the retune extension path.
+
 ### Victory and defeat
 
 How a match ends is the same under both shipped mechanics —
