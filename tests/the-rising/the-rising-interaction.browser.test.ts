@@ -6068,3 +6068,222 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
     }
   });
 });
+
+// ── Screenshot-pinned legibility sweep (RISE-0MVWNZ6RR008N3KW) ──
+//
+// Slice 5 of RISE-0MVTPB2XZ0081Y0Q is the design gate: it pins the occupied-slot
+// indicators with screenshots (one empty slot, a single card, a deep stack and a
+// face-off target) and proves the marks stay legible — no crowding of the ×N
+// pill or the strength badge, a face-off panel always wins, and the marks are
+// static (no tween) so a screenshot is deterministic. Every assertion reads the
+// public surface; no production change is involved.
+
+/** The first descendant (depth-first) whose name starts with *prefix*. */
+function findNamedPrefix(
+  root: unknown,
+  prefix: string,
+): (Phaser.GameObjects.GameObject & { text?: string }) | undefined {
+  const node = root as { name?: string; list?: unknown[] };
+  if (!node) return undefined;
+  if (typeof node.name === 'string' && node.name.startsWith(prefix)) {
+    return node as unknown as Phaser.GameObjects.GameObject & { text?: string };
+  }
+  for (const child of node.list ?? []) {
+    const hit = findNamedPrefix(child, prefix);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+describe('TheRisingScene indicator legibility sweep (RISE-0MVWNZ6RR008N3KW)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    dismissIllegalMoveToast(scene);
+    scene.turnController.refresh();
+  }
+
+  /** Select the fixture card, then assert the expected indicator set is up. */
+  function selectAndAssert(
+    scene: TheRisingScene,
+    targetCase: TargetGlowCase,
+  ): void {
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    expect(highlightedSlots(scene)).toEqual(targetCase.legal);
+    expect(targetIndicatorSlots(scene).length).toBeGreaterThan(0);
+  }
+
+  function caseByName(name: string): TargetGlowCase {
+    const found = TARGET_GLOW_CASES.find((candidate) => candidate.name === name);
+    expect(found, `fixture "${name}" exists`).toBeDefined();
+    return found!;
+  }
+
+  it('AC1 — screenshots pin the empty, single-card, deep-stack and face-off cases', async () => {
+    const scene = await bootScene();
+    expect(document.querySelector('#game-container canvas')).toBeTruthy();
+
+    // (a) A legal **empty** slot: the hand card has empty legal slots and no
+    // occupied one, so the full-cell highlight is the only mark. Asserted before
+    // the shot so the empty-slot pin can never be a blank canvas.
+    const emptyOnly = slotBoard({
+      4: { player: [playerCard('hugh-de-lacy', 'norman-lordship', 1176)] },
+    });
+    setState(scene, emptyOnly);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    const emptyLegal = highlightedSlots(scene).filter(
+      (slot) => !occupiedSlots(scene).includes(slot),
+    );
+    expect(emptyLegal.length, 'an empty legal slot is advertised').toBeGreaterThan(0);
+    expect(
+      targetIndicatorSlots(scene),
+      'an empty legal slot gains no above-card indicator',
+    ).toEqual([]);
+    await page.screenshot({
+      path: '__screenshots__/the-rising-interaction.browser.test.ts/target-indicator-empty-slot-1.png',
+    });
+
+    // (b) single card, (c) deep stack, (d) adversary face-off target.
+    const sweep = [
+      { image: 'target-indicator-single-card', fixture: caseByName('a legal slot holding a single player card') },
+      { image: 'target-indicator-deep-stack', fixture: caseByName('a legal slot holding a deep player stack') },
+      { image: 'target-indicator-face-off', fixture: caseByName('a legal adversary-held face-off target') },
+    ] as const;
+
+    for (const shot of sweep) {
+      setState(scene, shot.fixture.state);
+      selectAndAssert(scene, shot.fixture);
+      // A blank screenshot can never pass silently: assert the marks first.
+      expect(targetIndicatorNames(scene).length).toBeGreaterThan(0);
+      await page.screenshot({
+        path: `__screenshots__/the-rising-interaction.browser.test.ts/${shot.image}-1.png`,
+      });
+    }
+  });
+
+  it('AC2 — the chevron never crowds the ×N pill or the strength badge; the glow sits behind the card', async () => {
+    const scene = await bootScene();
+
+    for (const name of [
+      'a legal slot holding a single player card',
+      'a legal slot holding a deep player stack',
+    ]) {
+      const targetCase = caseByName(name);
+      setState(scene, targetCase.state);
+      selectAndAssert(scene, targetCase);
+
+      const slot = targetCase.glows[0]!.slot;
+      const chevron = targetChevrons(scene).find(
+        (mark) => (mark.getData('slotIndex') as number) === slot,
+      )!;
+      expect(chevron, `${name} paints a chevron`).toBeTruthy();
+      const chevronBounds = chevron.getBounds();
+
+      const top = scene.boardRenderer.findBoardCard(targetCase.glows[0]!.side, slot)!;
+      const badge = findNamedPrefix(top, 'strength-badge-numeral-');
+      expect(badge, 'the top card carries a strength badge').toBeTruthy();
+      const badgeBounds = badge!.getBounds();
+      expect(
+        Phaser.Geom.Rectangle.Overlaps(chevronBounds, badgeBounds),
+        `the chevron crowds the strength badge (${name})`,
+      ).toBe(false);
+
+      // A stacked card also carries its ×N pill directly below the badge.
+      const pill = findNamedPrefix(top, 'stack-count-');
+      if (pill) {
+        expect(
+          Phaser.Geom.Rectangle.Overlaps(chevronBounds, pill.getBounds()),
+          `the chevron crowds the ×N pill (${name})`,
+        ).toBe(false);
+      }
+
+      // The glow is painted **behind** the card, so it can never cover the
+      // badge even where its outline encloses the face.
+      const glow = targetGlows(scene).find(
+        (mark) => (mark.getData('slotIndex') as number) === slot,
+      )!;
+      expect(glow, `${name} paints a glow`).toBeTruthy();
+      expect(glow.depth).toBeLessThan(top.depth);
+    }
+  });
+
+  it('AC3 — the face-off layer sits at RISING_FACE_OFF_DEPTH and above every indicator', async () => {
+    const scene = await bootScene();
+    const targetCase = caseByName('a legal adversary-held face-off target');
+    setState(scene, targetCase.state);
+    selectAndAssert(scene, targetCase);
+
+    // The constant ordering the guidance promises.
+    expect(RISING_SLOT_TARGET_CHEVRON_DEPTH).toBeLessThan(RISING_FACE_OFF_DEPTH);
+    expect(RISING_SLOT_TARGET_GLOW_DEPTH).toBeLessThan(RISING_FACE_OFF_DEPTH);
+
+    const indicators = scene.boardRenderer.getBoardTargetIndicators();
+    expect(indicators.length).toBeGreaterThan(0);
+    for (const indicator of indicators) {
+      expect(indicator.depth).toBeLessThan(RISING_FACE_OFF_DEPTH);
+    }
+
+    // A slot indication painted by the renderer sits at the face-off depth, so a
+    // duel panel always wins over the legal-target marks.
+    const panel = scene.boardRenderer.showAutoWinIndication(
+      targetCase.glows[0]!.slot,
+      'player',
+      1,
+    );
+    expect(panel).toBeTruthy();
+    const panelObject = scene.children.list.find(
+      (child) => child.name === `auto-win-indicator-${targetCase.glows[0]!.slot}`,
+    );
+    expect(panelObject, 'the face-off-depth indication is painted').toBeTruthy();
+    expect(panelObject!.depth).toBe(RISING_FACE_OFF_DEPTH);
+    for (const indicator of indicators) {
+      expect(panelObject!.depth).toBeGreaterThan(indicator.depth);
+    }
+  });
+
+  it('AC4 — the indicators are static: no tween or timeline drives them', async () => {
+    const scene = await bootScene();
+    const targetCase = caseByName('a legal slot holding a deep player stack');
+    setState(scene, targetCase.state);
+    selectAndAssert(scene, targetCase);
+
+    const indicators = scene.boardRenderer.getBoardTargetIndicators();
+    expect(indicators.length).toBeGreaterThan(0);
+    for (const indicator of indicators) {
+      expect(scene.tweens.getTweensOf(indicator)).toHaveLength(0);
+    }
+  });
+});
