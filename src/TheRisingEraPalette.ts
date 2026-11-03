@@ -1,35 +1,52 @@
 /**
- * 1916: The Rising — era colour palette (RISE-0MVPX79RN004Y01L).
+ * 1916: The Rising — era identity palette and timeline strip
+ * (RISE-0MVPX79RN004Y01L).
  *
- * The single, Phaser-free source of truth for the era colour identity of card
- * faces. The visual identity rule: **spirits are green by era, adversaries are
- * orange by era** — a face-off reads at a glance as same-era vs same-era, and
- * an era's chapter identity is visible on the card face.
+ * The single, Phaser-free source of truth for the era identity a card face
+ * carries and for the side tint of the in-house emblems.
  *
- * Rule and anchors
- * ----------------
- * - Every era id in {@link ERAS} maps to a **spirit** (green) and an
- *   **adversary** (orange) colour. Each colour ships in the numeric
- *   (0xRRGGBB) form the Phaser renderer fills the accent band with and the
- *   CSS-hex `light`/`dark` pair the emblem generator paints its gradient
- *   with, so the two consumers never drift apart again.
- * - The seven green shades step darker → brighter with the era, and the seven
- *   orange shades likewise, so the palette reads as one coherent family per
- *   side (each shade is pairwise-distinct — asserted in
- *   `tests/the-rising/TheRisingEraPalette.test.ts`).
- * - The **road-to-the-rising** shades are the Irish tricolour anchors: spirit
+ * The card-face rule — a timeline strip
+ * -------------------------------------
+ * The accent band across the top of every card face is a **timeline strip**
+ * with **one consistent background** on every card of both sides: a neutral
+ * slate track divided into one position per era, with the **card's own era
+ * position shaded lighter**. Era identity therefore reads from *where* the
+ * block sits, not from a hue — a spirit and an adversary of the same era shade
+ * the same position, so a face-off reads at a glance as same-era vs same-era.
+ *
+ * - The strip has **one position per era**: the seven ids of {@link ERAS}, in
+ *   roster order (oldest first). Position `i` is the fractional span
+ *   `[i / 7, (i + 1) / 7]` of the band, so the shading never drifts out of
+ *   step with the authored eras.
+ * - The band's colours ({@link RISING_ERA_BAND}) are **side-agnostic**: the
+ *   track, the lighter block and the dividers are identical on spirit and
+ *   adversary faces. Only the block's position carries information.
+ * - The band is painted clear of the top-left strength badge (see
+ *   `CARD_ACCENT_REGION` in `src/scenes/TheRisingCardFace.ts`), because the
+ *   badge would otherwise cover the oldest era's whole position.
+ * - An unknown or absent era id resolves to **no block**
+ *   ({@link eraBandPosition} returns `undefined`), so the renderer still
+ *   paints the full track and nothing crashes.
+ *
+ * The emblem rule — side tint (retained)
+ * --------------------------------------
+ * In-house emblems are portraits rather than the band, so they keep a per-era
+ * **side tint**: a spirit emblem is tinted with its era's green and an
+ * adversary emblem with its era's orange ({@link RISING_ERA_PALETTE}, consumed
+ * through {@link eraCardColours}). That is what makes an emblem instantly
+ * readable as "ours" or "theirs" without relying on the strip.
+ *
+ * - The **road-to-the-rising** tints are the Irish tricolour anchors: spirit
  *   green Pantone 347 (`#169B62`) and adversary orange Pantone 151
- *   (`#FF883E`) — exact values, pinned by unit test (AC2/AC3).
+ *   (`#FF883E`) — exact values, pinned by unit test.
  * - An unknown or absent era id resolves to the neutral fallback shades the
- *   pre-existing renderer/emblem code used (`#8899aa` / `#414a55`), so a
- *   card with a foreign era id still paints a band (AC5).
+ *   pre-existing emblem code used.
  * - The strength-badge palette is untouched: a strength value reads the same
  *   on both sides of a slot.
  *
- * The remaining twelve shades (all but the two tricolour anchors) were chosen
- * during implementation per the work item's open-question default and may be
- * adjusted by the producer after a screenshot; they are recorded here and in
- * the README "Card faces and strength badge" section.
+ * The twelve emblem shades other than the two tricolour anchors were chosen
+ * during implementation and are recorded here and in the README "Card faces
+ * and strength badge" section.
  *
  * @module TheRisingEraPalette
  */
@@ -60,11 +77,105 @@ export interface EraSidePalette {
 }
 
 /**
- * The seven era palettes, keyed by the era ids in {@link ERAS}.
+ * One era's position on the card-face timeline strip.
+ *
+ * The strip divides the accent band into one equal position per era, in
+ * {@link ERAS} order (oldest first), so a card's era reads from the *place*
+ * its block is shaded rather than from a hue.
+ */
+export interface EraBandPosition {
+  /** Zero-based position along the strip (0 = oldest era). */
+  readonly index: number;
+  /** Left edge of the position as a fraction of the band's width (0…1). */
+  readonly left: number;
+  /** Width of the position as a fraction of the band's width (0…1). */
+  readonly width: number;
+}
+
+/**
+ * The three colours of the shared era strip.
+ *
+ * They are **side-agnostic**: every spirit and every adversary face paints the
+ * same track, block and dividers; only the block's position differs by era.
+ */
+export interface EraBandPalette {
+  /** Consistent background painted across every face of both sides. */
+  readonly track: number;
+  /** Lighter block shading the card's own era position. */
+  readonly marker: number;
+  /** Thin divider separating adjacent era positions. */
+  readonly divider: number;
+}
+
+/**
+ * The one shared era-strip palette (numeric `0xRRGGBB`, as Phaser fills).
+ *
+ * A deep slate track keeps the strip visually quiet on both the spirit and
+ * the adversary face, while the warm parchment block is far lighter than the
+ * track, so the shaded position reads even at card size. The dividers are a
+ * darker line between them, so the seven positions are legible as divisions
+ * rather than as one continuous bar.
+ */
+export const RISING_ERA_BAND: EraBandPalette = {
+  track: 0x2f3745,
+  marker: 0xe6d3a3,
+  divider: 0x141a24,
+};
+
+/** Width of an era-position divider, in card-local pixels. */
+export const ERA_BAND_DIVIDER_WIDTH = 1;
+
+/** How many positions the strip carries — one per era in {@link ERAS}. */
+export const ERA_BAND_SEGMENT_COUNT = ERAS.length;
+
+/**
+ * Build the strip positions from {@link ERAS}, so the two can never drift.
+ *
+ * Each era owns the equal span `[i / n, (i + 1) / n]` of the band; the
+ * positions are contiguous and the last ends exactly at `1`.
+ */
+function buildEraBandPositions(): Record<string, EraBandPosition> {
+  const width = 1 / ERAS.length;
+  const positions: Record<string, EraBandPosition> = {};
+  ERAS.forEach((era, index) => {
+    positions[era.id] = { index, left: index * width, width };
+  });
+  return positions;
+}
+
+/**
+ * The seven era positions on the timeline strip, keyed by the era ids in
+ * {@link ERAS}.
+ *
+ * Oldest is `index` 0 at the left of the band; `road-to-the-rising` is last,
+ * at the right, where the game's clock ends.
+ */
+export const ERA_BAND_POSITIONS: Readonly<Record<string, EraBandPosition>> =
+  buildEraBandPositions();
+
+/**
+ * Resolve a card's era position on the timeline strip.
+ *
+ * This is the single wiring point the renderer consumes for both faces: pass
+ * the card's `eraId` (from `spirit.eraId` or `adversary.eraId`) and get the
+ * block's fractional span. An unknown or absent era id resolves to
+ * `undefined`, which the renderer paints as the plain track — a card with a
+ * foreign era id never crashes and never leaves the band unpainted.
+ *
+ * @param eraId The card's era id (may be unknown or absent).
+ * @returns The era's strip position, or `undefined` when the era is unknown.
+ */
+export function eraBandPosition(eraId: string | undefined): EraBandPosition | undefined {
+  return ERA_BAND_POSITIONS[eraId ?? ''];
+}
+
+/**
+ * The seven era emblem tints, keyed by the era ids in {@link ERAS}.
  *
  * Spirits are green-based (darker → brighter with the era, ending in the
  * tricolour green); adversaries are orange-based by the same ramp, ending in
- * the tricolour orange.
+ * the tricolour orange. These tint the in-house emblems' gradient and its
+ * shield, and are not painted on the card-face strip.
  */
 export const RISING_ERA_PALETTE: Readonly<Record<string, EraSidePalette>> = {
   'norman-lordship': {
@@ -100,9 +211,9 @@ export const RISING_ERA_PALETTE: Readonly<Record<string, EraSidePalette>> = {
 /**
  * Neutral fallback shades for an unknown or absent era id.
  *
- * These are the exact values the pre-existing renderer and emblem generator
- * used (`0x8899aa` / `#8899aa` / `#414a55`), so an unrecognised era id keeps
- * painting a band on both faces (AC5).
+ * These are the exact values the pre-existing emblem generator used
+ * (`0x8899aa` / `#8899aa` / `#414a55`), so an unrecognised era id keeps
+ * painting an emblem (`AC5`).
  */
 export const FALLBACK_ERA_COLOURS: EraCardColours = {
   numeric: 0x8899aa,
@@ -111,16 +222,18 @@ export const FALLBACK_ERA_COLOURS: EraCardColours = {
 };
 
 /**
- * Resolve a card's era colour for one side, falling back for unknown eras.
+ * Resolve an emblem's era tint for one side, falling back for unknown eras.
  *
- * This is the single wiring point the renderer (accent band) and the emblem
- * generator (gradient) consume: pass the card's `eraId` and its side and get
- * the side's exact palette entry, or the neutral fallback when the era is not
- * one of the seven {@link ERAS} ids.
+ * This is the single wiring point the emblem generator (gradient and shield)
+ * and the portrait placeholder consume: pass the card's `eraId` and its side
+ * and get the side's exact tint, or the neutral fallback when the era is not
+ * one of the seven {@link ERAS} ids. The card-face **strip** does not use this
+ * — it reads {@link eraBandPosition} instead, because the strip's colours are
+ * side-agnostic.
  *
  * @param eraId The card's era id (may be unknown or absent).
  * @param side Which side of the slot the card sits on.
- * @returns The era's colour for that side (or the neutral fallback).
+ * @returns The era's emblem tint for that side (or the neutral fallback).
  */
 export function eraCardColours(eraId: string | undefined, side: EraCardSide): EraCardColours {
   const era = RISING_ERA_PALETTE[eraId ?? ''];

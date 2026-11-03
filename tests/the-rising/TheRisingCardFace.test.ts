@@ -123,13 +123,17 @@ describe('Card-face metrics — enlarged card geometry (AC1)', () => {
 
 describe('Card-face metrics — proportional inner geometry (AC3)', () => {
   it('keeps the accent and text bands at the width fractions they held at 96×130', () => {
+    // The era strip's base is `{23, 4, 68, 10}`: it starts clear of the
+    // top-left strength badge so all seven era positions stay visible
+    // (RISE-0MVPX79RN004Y01L) — the deliberate change from the original
+    // full-width `{5, 4, 86, 10}` band. The text bands keep their fractions.
     const baseWidths: Readonly<Record<string, number>> = {
-      'accent band': 86 / BASE_CARD_WIDTH,
+      'accent band': 68 / BASE_CARD_WIDTH,
       name: 88 / BASE_CARD_WIDTH,
       dates: 88 / BASE_CARD_WIDTH,
     };
     const baseOffsets: Readonly<Record<string, number>> = {
-      'accent band': 5 / BASE_CARD_WIDTH,
+      'accent band': 23 / BASE_CARD_WIDTH,
       name: 4 / BASE_CARD_WIDTH,
       dates: 4 / BASE_CARD_WIDTH,
     };
@@ -228,6 +232,17 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
 });
 
 describe('Card-face metrics — card and region geometry (AC1)', () => {
+
+  it('keeps the era band clear of the strength badge so every era position is visible', () => {
+    // The badge is a corner stamp drawn over the face; if the band started
+    // under it, the oldest era's block would be hidden
+    // (RISE-0MVPX79RN004Y01L, revision 2).
+    expect(CARD_ACCENT_REGION.x).toBeGreaterThanOrEqual(BADGE_CENTRE.x + BADGE_RADIUS);
+    expect(
+      CARD_ACCENT_REGION.x + CARD_ACCENT_REGION.width,
+      'the band must stay inside the face',
+    ).toBeLessThanOrEqual(CARD_FACE_WIDTH);
+  });
 
   it('keeps every region fully inside the card bounds', () => {
     for (const { name, region } of TEXT_BANDS) {

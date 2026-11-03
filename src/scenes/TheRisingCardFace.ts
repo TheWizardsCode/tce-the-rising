@@ -19,9 +19,10 @@
  *
  *   accent band → portrait art region → name → dates
  *
- * with the strength badge overlaid in the top-left corner. The description
- * (`summary`) no longer paints on the face — it lives in the card tooltip —
- * and the freed band is spent on a larger, single-line dates band.
+ * with the strength badge overlaid in the top-left corner and the accent band
+ * starting to its right, so the band's era positions are never covered. The
+ * description (`summary`) no longer paints on the face — it lives in the card
+ * tooltip — and the freed band is spent on a larger, single-line dates band.
  *
  * **Top-left badge (RISE-0MVWVW3J8003QBCX).** The badge sits in the top-left
  * corner, the one edge an overlapping stack neighbour does not cover, so a
@@ -119,15 +120,19 @@ function scaleRegion(
 }
 
 /**
- * The era accent band across the top of the face (at 96×130: `{5, 4, 86, 10}`).
+ * The era timeline strip across the top of the face (at 96×130: `{23, 4, 68, 10}`).
  *
- * Sits below the card's border inset and leaves room for the top-left
- * strength badge to overlap it without clipping.
+ * It starts **clear of the top-left strength badge** (base `{12, 10}` centre,
+ * radius 9), because the badge is a corner stamp drawn over the face and would
+ * otherwise cover the strip's leftmost era position completely — including the
+ * oldest era's block (RISE-0MVPX79RN004Y01L). It keeps the same 4 px top inset
+ * and 5 px right inset the full-width band had, so the face's outer margins are
+ * unchanged.
  */
 export const CARD_ACCENT_REGION: CardFaceRegion = scaleRegion({
-  x: 5,
+  x: 23,
   y: 4,
-  width: 86,
+  width: 68,
   height: 10,
 });
 
@@ -185,10 +190,10 @@ export const BADGE_RADIUS = 9 * CARD_FACE_SCALE_X;
  * (base: `{12, 10}`).
  *
  * The badge is the mirror of the original top-right corner (base `{84, 10}`,
- * mirrored to `96 − 84 = 12`): it clears the portrait art region while
- * overlapping the accent band, so it reads as a corner stamp, and it sits in
- * the corner an overlapping stack neighbour never covers
- * (RISE-0MVWVW3J8003QBCX).
+ * mirrored to `96 − 84 = 12`): it clears the portrait art region, so it reads
+ * as a corner stamp, and it sits in the corner an overlapping stack neighbour
+ * never covers (RISE-0MVWVW3J8003QBCX). The era strip starts to its right
+ * ({@link CARD_ACCENT_REGION}), so the badge never hides an era position.
  */
 export const BADGE_CENTRE = {
   x: 12 * CARD_FACE_SCALE_X,

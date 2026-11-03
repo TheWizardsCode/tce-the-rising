@@ -89,6 +89,7 @@ import {
   toCardRelative,
 } from '../../src/scenes/TheRisingCardFace';
 import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
+import { RISING_ERA_BAND } from '../../src/TheRisingEraPalette';
 import { EMBLEM_ORIGIN_STATEMENT, displayUrl } from '../../src/TheRisingAttribution';
 import {
   RISING_BOARD_CARD_OFFSET,
@@ -6285,5 +6286,104 @@ describe('TheRisingScene indicator legibility sweep (RISE-0MVWNZ6RR008N3KW)', ()
     for (const indicator of indicators) {
       expect(scene.tweens.getTweensOf(indicator)).toHaveLength(0);
     }
+  });
+});
+
+describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    dismissIllegalMoveToast(scene);
+    scene.turnController.refresh();
+  }
+
+  it('AC2/AC3 — paints one shared strip on both faces, shading each card’s own era position', async () => {
+    const scene = await bootScene();
+    const board: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
+      player: [],
+      adversary: [],
+    }));
+    board[2] = {
+      player: [{ spiritId: EARLIEST, eraId: 'norman-lordship', year: 1171 }],
+      adversary: [{ adversaryId: 'george-wyndham', eraId: 'road-to-the-rising' }],
+    };
+    setState(scene, sessionState({ hand: [], board }));
+
+    const spiritCard = scene.boardRenderer.findBoardCard(
+      'player',
+      2,
+    ) as Phaser.GameObjects.Container;
+    const adversaryCard = scene.boardRenderer.findBoardCard(
+      'adversary',
+      2,
+    ) as Phaser.GameObjects.Container;
+    expect(spiritCard, 'the spirit board card is missing').toBeTruthy();
+    expect(adversaryCard, 'the adversary board card is missing').toBeTruthy();
+
+    const spiritBand = spiritCard.getByName(
+      `card-accent-${EARLIEST}`,
+    ) as Phaser.GameObjects.Container;
+    const adversaryBand = adversaryCard.getByName(
+      'card-accent-george-wyndham',
+    ) as Phaser.GameObjects.Container;
+    expect(spiritBand, 'the spirit era strip is missing').toBeTruthy();
+    expect(adversaryBand, 'the adversary era strip is missing').toBeTruthy();
+
+    // One consistent background: the track is identical on both sides.
+    const spiritTrack = spiritBand.getByName(
+      `card-era-track-${EARLIEST}`,
+    ) as Phaser.GameObjects.Rectangle;
+    const adversaryTrack = adversaryBand.getByName(
+      'card-era-track-george-wyndham',
+    ) as Phaser.GameObjects.Rectangle;
+    expect(spiritTrack.fillColor).toBe(RISING_ERA_BAND.track);
+    expect(adversaryTrack.fillColor).toBe(RISING_ERA_BAND.track);
+
+    // Each face shades its own era's position with the lighter block.
+    const spiritMarker = spiritBand.getByName(
+      `card-era-marker-${EARLIEST}`,
+    ) as Phaser.GameObjects.Rectangle;
+    const adversaryMarker = adversaryBand.getByName(
+      'card-era-marker-george-wyndham',
+    ) as Phaser.GameObjects.Rectangle;
+    expect(spiritMarker, 'the oldest era has no block').toBeTruthy();
+    expect(adversaryMarker, 'the newest era has no block').toBeTruthy();
+    expect(spiritMarker.fillColor).toBe(RISING_ERA_BAND.marker);
+    expect(adversaryMarker.fillColor).toBe(RISING_ERA_BAND.marker);
+    // Oldest era vs newest: the block sits at opposite ends of the strip.
+    expect(spiritMarker.x).toBeLessThan(adversaryMarker.x);
   });
 });

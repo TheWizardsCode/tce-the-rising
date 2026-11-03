@@ -46,7 +46,12 @@ import {
   deckBackKey,
 } from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
-import { eraCardColours } from '../TheRisingEraPalette';
+import {
+  ERA_BAND_DIVIDER_WIDTH,
+  ERA_BAND_SEGMENT_COUNT,
+  RISING_ERA_BAND,
+  eraBandPosition,
+} from '../TheRisingEraPalette';
 import type { RisingState } from '../TheRisingState';
 import {
   BOARD_SLOT_COUNT,
@@ -1062,7 +1067,7 @@ export class TheRisingRenderer {
    * Paint a spirit card face as a self-contained container.
    *
    * The face is built from the shared {@link CARD_*_REGION} metrics, in order:
-   * the era accent band, the dedicated portrait art region, the name and the
+   * the era timeline strip, the dedicated portrait art region, the name and the
    * (enlarged) dates. The description (`summary`) moved to the card tooltip
    * (RISE-0MVN2CN56000P3BO), and `Strength N` is gone — strength now lives in
    * the badge. The container is positioned by `HandView` (hand) or by the board
@@ -1094,12 +1099,7 @@ export class TheRisingRenderer {
     bg.setName(`card-face-bg-${spirit.id}`);
     container.add(bg);
 
-    container.add(
-      this.createAccentBand(
-        spirit.id,
-        eraCardColours(spirit.eraId, 'spirit').numeric,
-      ),
-    );
+    container.add(this.createEraBand(spirit.id, spirit.eraId));
     container.add(this.createPortrait(spirit.id, 'spirit'));
     container.add(
       this.createFaceText(
@@ -1194,7 +1194,7 @@ export class TheRisingRenderer {
     bg.setName(`card-face-bg-${adversary.id}`);
     container.add(bg);
 
-    container.add(this.createAccentBand(adversary.id, eraCardColours(adversary.eraId, 'adversary').numeric));
+    container.add(this.createEraBand(adversary.id, adversary.eraId));
     container.add(this.createPortrait(adversary.id, 'adversary'));
     container.add(
       this.createFaceText(
@@ -1228,22 +1228,71 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Paint the era/accent band from the shared accent region.
+   * Paint the era timeline strip from the shared accent region.
    *
-   * Named `card-accent-<id>` so tests can locate it, and positioned from
-   * {@link CARD_ACCENT_REGION} so every face shares the band geometry.
+   * The strip is one consistent track on every face of both sides
+   * ({@link RISING_ERA_BAND}), divided into one position per era
+   * ({@link ERA_BAND_SEGMENT_COUNT}) with this card's own era position shaded
+   * by the lighter block — resolved from the card's own `eraId`, so a spirit
+   * and an adversary of the same era shade the same place and a face-off reads
+   * as same-era vs same-era at a glance. An unknown or absent era id paints
+   * the track and dividers only (never an unpainted band).
+   *
+   * The container is named `card-accent-<id>` (its parts
+   * `card-era-track-<id>`, `card-era-divider-<id>-<n>` and
+   * `card-era-marker-<id>`) so tests can locate them, and it is positioned
+   * from {@link CARD_ACCENT_REGION}, which starts clear of the top-left
+   * strength badge so all seven positions stay visible
+   * (RISE-0MVPX79RN004Y01L).
    */
-  private createAccentBand(cardId: string, colour: number): Phaser.GameObjects.Rectangle {
+  private createEraBand(
+    cardId: string,
+    eraId: string | undefined,
+  ): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(`card-accent-${cardId}`);
+
     const centre = toCardRelative(regionCentre(CARD_ACCENT_REGION));
-    const band = this.scene.add.rectangle(
+    const { width, height } = CARD_ACCENT_REGION;
+    const left = centre.x - width / 2;
+
+    const track = this.scene.add.rectangle(
       centre.x,
       centre.y,
-      CARD_ACCENT_REGION.width,
-      CARD_ACCENT_REGION.height,
-      colour,
+      width,
+      height,
+      RISING_ERA_BAND.track,
     );
-    band.setName(`card-accent-${cardId}`);
-    return band;
+    track.setName(`card-era-track-${cardId}`);
+    container.add(track);
+
+    for (let index = 1; index < ERA_BAND_SEGMENT_COUNT; index += 1) {
+      const divider = this.scene.add.rectangle(
+        left + (width * index) / ERA_BAND_SEGMENT_COUNT,
+        centre.y,
+        ERA_BAND_DIVIDER_WIDTH,
+        height,
+        RISING_ERA_BAND.divider,
+      );
+      divider.setName(`card-era-divider-${cardId}-${index}`);
+      container.add(divider);
+    }
+
+    const position = eraBandPosition(eraId);
+    if (position) {
+      const blockWidth = width * position.width;
+      const marker = this.scene.add.rectangle(
+        left + width * position.left + blockWidth / 2,
+        centre.y,
+        blockWidth,
+        height,
+        RISING_ERA_BAND.marker,
+      );
+      marker.setName(`card-era-marker-${cardId}`);
+      container.add(marker);
+    }
+
+    return container;
   }
 
   /**

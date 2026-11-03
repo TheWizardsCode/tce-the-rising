@@ -1,61 +1,188 @@
 /**
- * 1916: The Rising — era palette unit tests (RISE-0MVPX79RN004Y01L).
+ * 1916: The Rising — era timeline band + emblem palette unit tests
+ * (RISE-0MVPX79RN004Y01L).
  *
- * Behavioural assertions on the Phaser-free era palette module
+ * Behavioural assertions on the Phaser-free era module
  * (`src/TheRisingEraPalette.ts`), the single source of truth for the era
- * colour identity of spirit and adversary card faces:
+ * identity of card faces and for the side tint of in-house emblems:
  *
- *   - the palette is keyed by exactly the seven `ERAS` ids, each exposing a
- *     spirit (green) and an adversary (orange) colour in the numeric form the
- *     renderer needs and the CSS-hex light/dark pair the emblem generator
- *     needs (AC1);
- *   - the seven spirit greens are pairwise distinct, with the
- *     `road-to-the-rising` shade the Irish tricolour green (Pantone 347,
- *     `#169B62`) exactly (AC2);
- *   - the seven adversary oranges are pairwise distinct, with the
- *     `road-to-the-rising` shade the Irish tricolour orange (Pantone 151,
- *     `#FF883E`) exactly (AC3);
- *   - the band-colour resolver wires a card's `eraId` to its side palette for
- *     both spirit and adversary faces (AC6);
- *   - the emblem palette resolver is side-aware: the same era tints a spirit
- *     emblem green and an adversary emblem orange (AC4/AC6);
- *   - an unknown or absent era id resolves to the existing neutral fallback on
- *     both sides (AC5).
+ *   - the **band position model** is keyed by exactly the seven `ERAS` ids,
+ *     numbered 0…6 in roster order, and divides the strip into contiguous
+ *     seventh-wide positions (AC1);
+ *   - the **band palette** is one shared track / marker / divider set with no
+ *     per-side or per-era variant, and the era block is lighter than the track
+ *     (AC2);
+ *   - every shipped spirit **and** adversary card resolves a band position
+ *     from its own `eraId`, and same-era cards of either side resolve the same
+ *     position (AC2/AC6);
+ *   - an unknown or absent era id resolves to no block, so the renderer still
+ *     paints the track (AC5);
+ *   - the **emblem palette** keeps its side tint: a spirit emblem takes the
+ *     era's green and an adversary emblem the era's orange, with the
+ *     `road-to-the-rising` tints the Irish tricolour anchors (AC4).
  *
  * The strength-badge palette (`BADGE_COLOURS`) is out of scope and untouched.
  */
 import { describe, expect, it } from 'vitest';
-import { ERAS } from '../../src/TheRisingContent';
+import { ADVERSARIES, ERAS, SPIRITS } from '../../src/TheRisingContent';
 import {
+  ERA_BAND_POSITIONS,
   FALLBACK_ERA_COLOURS,
+  RISING_ERA_BAND,
   RISING_ERA_PALETTE,
+  eraBandPosition,
   eraCardColours,
   type EraCardColours,
 } from '../../src/TheRisingEraPalette';
 
-/** The seven canonical era ids, in roster order. */
+/** The seven canonical era ids, in roster order (oldest first). */
 const ERA_IDS = ERAS.map((era) => era.id);
 
-/** The Irish tricolour anchors required by the description. */
+/** The Irish tricolour anchors the emblem tints keep. */
 const TRICOLOUR_GREEN = { light: '#169B62', numeric: 0x169b62 };
 const TRICOLOUR_ORANGE = { light: '#FF883E', numeric: 0xff883e };
 
-/** The neutral fallback shades the pre-existing code resolved unknowns to. */
+/** The neutral fallback shades the emblem palette resolves unknowns to. */
 const FALLBACK_NUMERIC = 0x8899aa;
 const FALLBACK_LIGHT = '#8899aa';
 const FALLBACK_DARK = '#414a55';
 
-/** Parse a `#rrggbb` hex into its 0xRRGGBB numeric form (mirrors `parseInt`). */
-function numericOf(hex: string): number {
-  return Number.parseInt(hex.slice(1), 16);
+/** Relative luminance of a Phaser numeric colour, per WCAG 2.x. */
+function luminance(colour: number): number {
+  const channels = [
+    ((colour >> 16) & 0xff) / 255,
+    ((colour >> 8) & 0xff) / 255,
+    (colour & 0xff) / 255,
+  ];
+  const linear = channels.map((channel) =>
+    channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
 }
 
-describe('Era palette — key set (AC1)', () => {
+describe('Era band — one position per era (AC1)', () => {
+  it('models exactly the seven ERAS ids', () => {
+    expect(Object.keys(ERA_BAND_POSITIONS).sort()).toEqual([...ERA_IDS].sort());
+    expect(ERA_IDS).toHaveLength(7);
+  });
+
+  it('numbers the positions 0…6 in ERAS order, so the strip runs oldest first', () => {
+    ERA_IDS.forEach((eraId, index) => {
+      const position = eraBandPosition(eraId);
+      expect(position, `missing band position for "${eraId}"`).toBeDefined();
+      expect(position!.index, `${eraId} index`).toBe(index);
+    });
+  });
+
+  it('puts the road-to-the-rising at the far (newest) end of the strip', () => {
+    const last = eraBandPosition('road-to-the-rising')!;
+    expect(last.index).toBe(ERA_IDS.length - 1);
+    expect(last.left).toBeCloseTo((ERA_IDS.length - 1) / ERA_IDS.length, 10);
+  });
+
+  it('divides the strip into contiguous, equal, non-overlapping positions', () => {
+    const width = 1 / ERA_IDS.length;
+    ERA_IDS.forEach((eraId, index) => {
+      const position = eraBandPosition(eraId)!;
+      expect(position.width, `${eraId} width`).toBeCloseTo(width, 10);
+      expect(position.left, `${eraId} left`).toBeCloseTo(index * width, 10);
+    });
+    // Position i ends exactly where position i+1 starts, and the last ends at 1.
+    for (let index = 1; index < ERA_IDS.length; index += 1) {
+      const previous = eraBandPosition(ERA_IDS[index - 1])!;
+      const current = eraBandPosition(ERA_IDS[index])!;
+      expect(previous.left + previous.width).toBeCloseTo(current.left, 10);
+    }
+    const last = eraBandPosition(ERA_IDS[ERA_IDS.length - 1])!;
+    expect(last.left + last.width).toBeCloseTo(1, 10);
+  });
+
+  it('gives every era a distinct position on the strip', () => {
+    const lefts = ERA_IDS.map((eraId) => eraBandPosition(eraId)!.left);
+    expect(new Set(lefts).size).toBe(ERA_IDS.length);
+  });
+});
+
+describe('Era band — one shared palette (AC2)', () => {
+  it('exposes exactly a track, a marker and a divider colour', () => {
+    expect(Object.keys(RISING_ERA_BAND).sort()).toEqual(['divider', 'marker', 'track']);
+    for (const colour of Object.values(RISING_ERA_BAND)) {
+      expect(Number.isInteger(colour)).toBe(true);
+    }
+  });
+
+  it('shades the era block lighter than the consistent track', () => {
+    expect(luminance(RISING_ERA_BAND.marker)).toBeGreaterThan(
+      luminance(RISING_ERA_BAND.track),
+    );
+  });
+
+  it('keeps the divider distinct from both the track and the era block', () => {
+    expect(new Set(Object.values(RISING_ERA_BAND)).size).toBe(3);
+  });
+
+  it('carries no per-side variant: the band is identical for spirits and adversaries', () => {
+    // The model is keyed by era id alone — a side is not part of the band.
+    for (const key of Object.keys(ERA_BAND_POSITIONS)) {
+      expect(ERA_IDS, `unexpected band key "${key}"`).toContain(key);
+      expect(key).not.toBe('spirit');
+      expect(key).not.toBe('adversary');
+    }
+  });
+});
+
+describe('Era band — era-id wiring for both sides (AC2, AC6)', () => {
+  it('resolves the strip position of every shipped spirit from its eraId', () => {
+    expect(SPIRITS.length).toBeGreaterThan(0);
+    for (const spirit of SPIRITS) {
+      const position = eraBandPosition(spirit.eraId);
+      expect(position, `spirit "${spirit.id}" has no band position`).toBeDefined();
+      expect(position!.index, `spirit "${spirit.id}" era position`).toBe(
+        ERA_IDS.indexOf(spirit.eraId),
+      );
+    }
+  });
+
+  it('resolves the strip position of every shipped adversary from its eraId', () => {
+    expect(ADVERSARIES.length).toBeGreaterThan(0);
+    for (const adversary of ADVERSARIES) {
+      const position = eraBandPosition(adversary.eraId);
+      expect(position, `adversary "${adversary.id}" has no band position`).toBeDefined();
+      expect(position!.index, `adversary "${adversary.id}" era position`).toBe(
+        ERA_IDS.indexOf(adversary.eraId),
+      );
+    }
+  });
+
+  it('shades a spirit and an adversary of the same era at the same position', () => {
+    const eraId = 'norman-lordship';
+    const spirit = SPIRITS.find((card) => card.eraId === eraId)!;
+    const adversary = ADVERSARIES.find((card) => card.eraId === eraId)!;
+    expect(spirit).toBeDefined();
+    expect(adversary).toBeDefined();
+    expect(eraBandPosition(spirit.eraId)).toEqual(eraBandPosition(adversary.eraId));
+  });
+});
+
+describe('Era band — unknown-era fallback (AC5)', () => {
+  it('resolves no block for an unknown era id, so only the track is painted', () => {
+    expect(eraBandPosition('not-an-era')).toBeUndefined();
+    // The track survives an unknown era: it is not era-keyed at all.
+    expect(RISING_ERA_BAND.track).toBeGreaterThanOrEqual(0);
+  });
+
+  it('resolves no block for an absent or empty era id', () => {
+    expect(eraBandPosition(undefined)).toBeUndefined();
+    expect(eraBandPosition('')).toBeUndefined();
+  });
+});
+
+describe('Emblem palette — key set (AC4)', () => {
   it('is keyed by exactly the seven ERAS ids', () => {
     expect(Object.keys(RISING_ERA_PALETTE).sort()).toEqual([...ERA_IDS].sort());
   });
 
-  it('exposes a spirit and an adversary colour for every era', () => {
+  it('exposes a spirit and an adversary tint for every era', () => {
     for (const eraId of ERA_IDS) {
       const entry = RISING_ERA_PALETTE[eraId];
       expect(entry, `missing palette entry for "${eraId}"`).toBeDefined();
@@ -71,104 +198,42 @@ describe('Era palette — key set (AC1)', () => {
         expect(
           colours.numeric,
           `${eraId}/${side}: numeric must equal parseInt(light, 16)`,
-        ).toBe(numericOf(colours.light));
+        ).toBe(Number.parseInt(colours.light.slice(1), 16));
       }
     }
   });
 });
 
-describe('Era palette — spirit greens (AC2)', () => {
-  const greens = ERA_IDS.map((eraId) => ({
-    eraId,
-    colours: RISING_ERA_PALETTE[eraId]!.spirit,
-  }));
-
-  it('binds the road-to-the-rising shade to the tricolour green exactly', () => {
-    const colours = RISING_ERA_PALETTE['road-to-the-rising']!.spirit;
-    expect(colours.light).toBe(TRICOLOUR_GREEN.light);
-    expect(colours.numeric).toBe(TRICOLOUR_GREEN.numeric);
+describe('Emblem palette — retained side tint (AC4)', () => {
+  it('binds the road-to-the-rising tints to the two tricolour anchors exactly', () => {
+    const spirit = RISING_ERA_PALETTE['road-to-the-rising']!.spirit;
+    const adversary = RISING_ERA_PALETTE['road-to-the-rising']!.adversary;
+    expect(spirit.light).toBe(TRICOLOUR_GREEN.light);
+    expect(spirit.numeric).toBe(TRICOLOUR_GREEN.numeric);
+    expect(adversary.light).toBe(TRICOLOUR_ORANGE.light);
+    expect(adversary.numeric).toBe(TRICOLOUR_ORANGE.numeric);
   });
 
-  it('provides seven pairwise-distinct shades', () => {
-    const hexes = greens.map(({ colours }) => colours.light);
-    expect(new Set(hexes).size).toBe(7);
-    // Pairwise on the numeric form too, since the renderer paints with it.
-    const numerics = greens.map(({ colours }) => colours.numeric);
-    expect(new Set(numerics).size).toBe(7);
-  });
-});
-
-describe('Era palette — adversary oranges (AC3)', () => {
-  const oranges = ERA_IDS.map((eraId) => ({
-    eraId,
-    colours: RISING_ERA_PALETTE[eraId]!.adversary,
-  }));
-
-  it('binds the road-to-the-rising shade to the tricolour orange exactly', () => {
-    const colours = RISING_ERA_PALETTE['road-to-the-rising']!.adversary;
-    expect(colours.light).toBe(TRICOLOUR_ORANGE.light);
-    expect(colours.numeric).toBe(TRICOLOUR_ORANGE.numeric);
-  });
-
-  it('provides seven pairwise-distinct shades', () => {
-    const hexes = oranges.map(({ colours }) => colours.light);
-    expect(new Set(hexes).size).toBe(7);
-    const numerics = oranges.map(({ colours }) => colours.numeric);
-    expect(new Set(numerics).size).toBe(7);
-  });
-});
-
-describe('Band colour resolver — era wiring (AC6)', () => {
-  it('resolves each spirit eraId to its green band colour', () => {
-    for (const eraId of ERA_IDS) {
-      const expected = RISING_ERA_PALETTE[eraId]!.spirit;
-      expect(eraCardColours(eraId, 'spirit')).toEqual(expected);
-      expect(eraCardColours(eraId, 'spirit').numeric).toBe(expected.numeric);
-    }
-  });
-
-  it('resolves each adversary eraId to its orange band colour', () => {
-    for (const eraId of ERA_IDS) {
-      const expected = RISING_ERA_PALETTE[eraId]!.adversary;
-      expect(eraCardColours(eraId, 'adversary')).toEqual(expected);
-      expect(eraCardColours(eraId, 'adversary').numeric).toBe(expected.numeric);
-    }
-  });
-
-  it('never paints the two sides of a slot with the same band colour', () => {
-    for (const eraId of ERA_IDS) {
-      const spirit = eraCardColours(eraId, 'spirit');
-      const adversary = eraCardColours(eraId, 'adversary');
-      expect(spirit.light, `${eraId}: spirit and adversary differ`).not.toBe(
-        adversary.light,
-      );
-    }
-  });
-});
-
-describe('Emblem palette resolver — side awareness (AC4, AC6)', () => {
   it('tints a spirit emblem green and an adversary emblem orange for the same era', () => {
     for (const eraId of ERA_IDS) {
       const spirit = eraCardColours(eraId, 'spirit');
       const adversary = eraCardColours(eraId, 'adversary');
-      // A "green" read sensibly: G is the dominant channel in the spirit hex.
       const g = Number.parseInt(spirit.light.slice(3, 5), 16);
       const r = Number.parseInt(spirit.light.slice(1, 3), 16);
       const b = Number.parseInt(spirit.light.slice(5, 7), 16);
       expect(g, `${eraId}: spirit shade is green-dominant`).toBeGreaterThan(r);
       expect(g, `${eraId}: spirit shade is green-dominant`).toBeGreaterThan(b);
-      // An "orange" read: R is the dominant channel in the adversary hex.
       const ar = Number.parseInt(adversary.light.slice(1, 3), 16);
       const ag = Number.parseInt(adversary.light.slice(3, 5), 16);
       const ab = Number.parseInt(adversary.light.slice(5, 7), 16);
       expect(ar, `${eraId}: adversary shade is red-dominant`).toBeGreaterThan(ag);
       expect(ar, `${eraId}: adversary shade is red-dominant`).toBeGreaterThan(ab);
+      // The two sides of one era never share a tint.
+      expect(spirit.light, `${eraId}: sides differ`).not.toBe(adversary.light);
     }
   });
-});
 
-describe('Era palette — unknown era fallback (AC5)', () => {
-  it('keeps the neutral fallback for an unknown era id on both sides', () => {
+  it('keeps the neutral emblem fallback for an unknown or absent era id', () => {
     const fallback: EraCardColours = {
       numeric: FALLBACK_NUMERIC,
       light: FALLBACK_LIGHT,
@@ -177,16 +242,7 @@ describe('Era palette — unknown era fallback (AC5)', () => {
     expect(FALLBACK_ERA_COLOURS).toEqual(fallback);
     expect(eraCardColours('not-an-era', 'spirit')).toEqual(fallback);
     expect(eraCardColours('not-an-era', 'adversary')).toEqual(fallback);
-  });
-
-  it('keeps the neutral fallback for an absent era id on both sides', () => {
-    const fallback: EraCardColours = {
-      numeric: FALLBACK_NUMERIC,
-      light: FALLBACK_LIGHT,
-      dark: FALLBACK_DARK,
-    };
     expect(eraCardColours(undefined, 'spirit')).toEqual(fallback);
-    expect(eraCardColours(undefined, 'adversary')).toEqual(fallback);
-    expect(eraCardColours('', 'spirit')).toEqual(fallback);
+    expect(eraCardColours('', 'adversary')).toEqual(fallback);
   });
 });

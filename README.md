@@ -842,16 +842,21 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   and still fits the three stacked card rows), top to bottom: an era
   accent band, the portrait region, the name and the dates. Every
   inner region and font scales proportionally with the card (see
-  `src/scenes/TheRisingCardFace.ts`). **Era colour-coding**: spirits are
-  green by era and adversaries are orange by era (`src/TheRisingEraPalette.ts`
-  is the single palette both the renderer and the emblem generator read), so
-  a face-off reads at a glance as same-era vs same-era: the seven shaded
-  greens and seven shaded oranges step darker→brighter with the era, ending
-  in the two Irish tricolour anchors on the `road-to-the-rising` era —
-  spirit green Pantone 347 `#169B62` and adversary orange Pantone 151
-  `#FF883E`. The character description no longer
-  paints on the face: hovering (or pressing and holding, on touch) **anywhere
-  on the card face** — the portrait art, the accent band, the name, the dates,
+  `src/scenes/TheRisingCardFace.ts`). **Era timeline strip**: the band across
+  the top of every face is one consistent slate track — the same on spirit and
+  adversary faces — divided into **seven positions, one per era chapter**, in
+  the order the eras are authored in `ERAS` (oldest first). The card's **own
+  era position is shaded with a lighter block**, so an era reads from *where*
+  the block sits rather than from a hue: a spirit and an adversary of the same
+  era shade the same position, and a face-off reads at a glance as same-era vs
+  same-era. The strip starts to the right of the strength badge so all seven
+  positions stay visible, and a card with an unknown era id still paints the
+  plain track (`src/TheRisingEraPalette.ts` is the single model the renderer
+  reads). The in-house emblems keep a per-era **side tint** — a spirit emblem
+  green, an adversary emblem orange — so a portrait still reads as "ours" or
+  "theirs". The character description no longer paints on the face: hovering
+  (or pressing and holding, on touch) **anywhere on the card face** — the
+  portrait art, the accent band, the name, the dates,
   the strength badge or the border — shows a tooltip with all the information
   about that card: name, dates, era, strength and description, via the engine's
   shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
@@ -868,18 +873,18 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   The top-left corner is the one an overlapping stack neighbour never covers,
   so a covered member's strength stays readable in a fan.
 
-  The full per-era palette (all twelve non-anchor shades were chosen during
-  implementation; the producer may adjust any shade after a screenshot):
+  The seven era positions, oldest (leftmost on the strip) first, with the
+  emblems' representative side tint per era:
 
-  | Era | Spirit (green) | Adversary (orange) |
-  |-----|----------------|--------------------|
-  | Norman Lordship | `#1A3D2A` | `#6B3418` |
-  | Gaelic Resurgence | `#1C4A33` | `#7E3E1D` |
-  | Plantation & Cromwell | `#1F593D` | `#924A23` |
-  | Penal Law & United Irishmen | `#226947` | `#A65729` |
-  | Union, Emancipation & Famine | `#267B52` | `#BB6530` |
-  | Fenians, Land War & Home Rule | `#2A8E5D` | `#CF7337` |
-  | Road to the Rising | `#169B62` (Pantone 347) | `#FF883E` (Pantone 151) |
+  | # | Era | Spirit emblem | Adversary emblem |
+  |---|-----|---------------|------------------|
+  | 1 | Norman Lordship | `#1A3D2A` | `#6B3418` |
+  | 2 | Gaelic Resurgence | `#1C4A33` | `#7E3E1D` |
+  | 3 | Plantation & Cromwell | `#1F593D` | `#924A23` |
+  | 4 | Penal Law & United Irishmen | `#226947` | `#A65729` |
+  | 5 | Union, Emancipation & Famine | `#267B52` | `#BB6530` |
+  | 6 | Fenians, Land War & Home Rule | `#2A8E5D` | `#CF7337` |
+  | 7 | Road to the Rising | `#169B62` (Pantone 347) | `#FF883E` (Pantone 151) |
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
   `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
   SFX are copies of the shared default set; the four face-off SFX
