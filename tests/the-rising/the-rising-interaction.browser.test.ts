@@ -52,8 +52,15 @@ import {
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_SLOT_FILL_ALPHA,
+  RISING_SLOT_HIGHLIGHT_FILL_ALPHA,
+  RISING_SLOT_HIGHLIGHT_STROKE_COLOR,
+  RISING_SLOT_HIGHLIGHT_STROKE_WIDTH,
+  RISING_SLOT_STROKE_COLOR,
+  RISING_SLOT_STROKE_WIDTH,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
+import type { RisingDragData } from '../../src/scenes/TheRisingTurnController';
 import {
   BADGE_CENTRE,
   CARD_ACCENT_REGION,
@@ -374,6 +381,68 @@ function sessionState(overrides: Partial<RisingState> = {}): RisingState {
     }),
     ...overrides,
   };
+}
+
+/**
+ * Slot indices whose placeholder is currently painted as a valid drop.
+ *
+ * Reads the paint the player sees: the renderer's own slot placeholders and
+ * the `validDrop` flag it sets from the controller's legality source, so a test
+ * can never disagree with what the screen advertises
+ * (RISE-0MVWNYW66003SMNL AC1).
+ */
+function highlightedSlots(scene: TheRisingScene): number[] {
+  return scene.boardRenderer
+    .getBoardSlotRects()
+    .map((rect, index) => (rect.getData('validDrop') === true ? index : -1))
+    .filter((index) => index >= 0);
+}
+
+/**
+ * Slot indices that already hold a card on either side.
+ *
+ * Uses the public `findBoardCard` lookup, so occupancy is the same fact the
+ * player sees on the board rather than a private renderer detail
+ * (RISE-0MVWNYW66003SMNL AC1).
+ */
+function occupiedSlots(scene: TheRisingScene): number[] {
+  return scene.boardRenderer
+    .getBoardSlotRects()
+    .map((_, index) => (
+      scene.boardRenderer.findBoardCard('player', index)
+      || scene.boardRenderer.findBoardCard('adversary', index)
+        ? index
+        : -1
+    ))
+    .filter((index) => index >= 0);
+}
+
+/**
+ * Slot indices that are both still empty and advertised for the given drag
+ * payload — the "you can open a new slot here" half of the guidance
+ * (RISE-0MVWNYW66003SMNL AC1).
+ */
+function legalAndEmptySlots(
+  scene: TheRisingScene,
+  data: RisingDragData,
+): number[] {
+  const occupied = new Set(occupiedSlots(scene));
+  return scene.turnController
+    .getValidDropSlots(data)
+    .filter((index) => !occupied.has(index));
+}
+
+/**
+ * The names of every display-list object the above-card indicator slices will
+ * add (`board-slot-target-glow-…` / `board-slot-target-chevron-…`).
+ *
+ * Empty today; this is the absence guard for RISE-0MVWNYW66003SMNL AC4, which
+ * becomes a real assertion once slices 2 and 3 create the indicators.
+ */
+function targetIndicatorNames(scene: TheRisingScene): string[] {
+  return scene.children.list
+    .map((child) => child.name)
+    .filter((name) => name.startsWith('board-slot-target-'));
 }
 
 describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
@@ -3142,14 +3211,6 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     return toastsIn(scene).map((toast) => toast.text);
   }
 
-  /** Slot indices whose placeholder is currently painted as a valid drop. */
-  function highlightedSlots(scene: TheRisingScene): number[] {
-    return scene.boardRenderer
-      .getBoardSlotRects()
-      .map((rect, index) => (rect.getData('validDrop') === true ? index : -1))
-      .filter((index) => index >= 0);
-  }
-
   /**
    * A board where the player has hugh-de-lacy (d. 1243) at slot 1 and the hand
    * holds aoife-mac-murrough (d. 1188): only slot 0 keeps the shared row
@@ -4543,5 +4604,421 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     expect(shown).toContain(`Author: ${flatten(entry.author)}`);
     expect(shown).toContain(`Licence: ${flatten(entry.licence)}`);
     expect(shown).toContain('Portrait URL:');
+  });
+});
+
+// ── Empty-slot highlight regression baseline (RISE-0MVWNYW66003SMNL) ──
+//
+// Slice 1 of RISE-0MVTPB2XZ0081Y0Q pins today's legal-slot behaviour and its
+// single legality source **before** the above-card indicators land. One hand
+// card (aoife-mac-murrough, d. 1188, adult from 1165) faces a matrix of boards,
+// and every assertion reads the public renderer/controller surface only:
+// `getBoardSlotRects`, `getValidDropSlots` and `findBoardCard`.
+
+/** The board-slot highlight cases the fixture matrix must cover (AC1). */
+const SLOT_HIGHLIGHT_CASES = [
+  'legal-empty',
+  'legal-single-card',
+  'legal-deep-stack',
+  'legal-face-off',
+  'out-of-order',
+  'non-contemporary',
+] as const;
+
+type SlotHighlightCase = (typeof SLOT_HIGHLIGHT_CASES)[number];
+
+/** The hand position every fixture exercises. */
+const FIXTURE_HAND_INDEX = 0;
+
+/** The hand card every fixture plays: adult 1165–1188. */
+const FIXTURE_SPIRIT_ID = LATEST;
+
+/** A player card as the board stores it (`year` is the birth year). */
+function playerCard(spiritId: string, eraId: string, year: number) {
+  return { spiritId, eraId, year };
+}
+
+/** An adversary card as the board stores it. */
+function adversaryCard(adversaryId: string, eraId: string) {
+  return { adversaryId, eraId };
+}
+
+/**
+ * A board fixture: the hand holds only the card under test, and the given
+ * slots are filled exactly as provided.
+ */
+function slotBoard(
+  overrides: Readonly<Record<number, Partial<BoardSlot>>>,
+): RisingState {
+  const base = sessionState({ hand: [FIXTURE_SPIRIT_ID] });
+  return {
+    ...base,
+    board: base.board.map((slot, index) => ({ ...slot, ...(overrides[index] ?? {}) })),
+  };
+}
+
+/**
+ * One row of the fixture matrix.
+ *
+ * `legal` is the **exact** set the rules advertise for the hand card; the other
+ * groups partition that set (and its complement) into the cases AC1 names, so
+ * the matrix cannot claim coverage a board does not actually exercise.
+ */
+interface HighlightFixture {
+  readonly name: string;
+  readonly state: RisingState;
+  /** Every slot `getValidDropSlots` should return for the hand card. */
+  readonly legal: readonly number[];
+  /** Empty slots among {@link legal}. */
+  readonly emptyLegal: readonly number[];
+  /** Player-held slots among {@link legal}. */
+  readonly playerLegal: readonly number[];
+  /** Adversary-held (face-off) slots among {@link legal}. */
+  readonly faceOffLegal: readonly number[];
+  /** Empty slots the combined-timeline order forbids. */
+  readonly outOfOrder: readonly number[];
+  /** Adversary-held slots the coexistence rule forbids. */
+  readonly nonContemporary: readonly number[];
+  /** Slots holding a card on either side. */
+  readonly occupied: readonly number[];
+}
+
+const HIGHLIGHT_FIXTURES: readonly HighlightFixture[] = [
+  {
+    name: 'a legal empty slot; a player slot too late to share an adult year',
+    state: slotBoard({
+      4: { player: [playerCard('hugh-de-lacy', 'norman-lordship', 1176)] },
+    }),
+    legal: [0, 1, 2, 3],
+    emptyLegal: [0, 1, 2, 3],
+    playerLegal: [],
+    faceOffLegal: [],
+    outOfOrder: [],
+    nonContemporary: [],
+    occupied: [4],
+  },
+  {
+    name: 'a legal slot holding a single player card',
+    state: slotBoard({
+      0: { player: [playerCard('cathal-crobhdearg', 'norman-lordship', 1153)] },
+    }),
+    legal: [0],
+    emptyLegal: [],
+    playerLegal: [0],
+    faceOffLegal: [],
+    outOfOrder: [1, 2, 3, 4],
+    nonContemporary: [],
+    occupied: [0],
+  },
+  {
+    name: 'a legal slot holding a deep player stack',
+    state: slotBoard({
+      0: {
+        player: [
+          playerCard('john-de-courcy', 'norman-lordship', 1150),
+          playerCard('cathal-crobhdearg', 'norman-lordship', 1153),
+          playerCard('ruaidri-ua-conchobair', 'norman-lordship', 1116),
+        ],
+      },
+    }),
+    legal: [0],
+    emptyLegal: [],
+    playerLegal: [0],
+    faceOffLegal: [],
+    outOfOrder: [1, 2, 3, 4],
+    nonContemporary: [],
+    occupied: [0],
+  },
+  {
+    name: 'a legal adversary-held face-off target',
+    state: slotBoard({
+      2: { adversary: [adversaryCard('henry-ii', 'norman-lordship')] },
+    }),
+    legal: [0, 1, 2],
+    emptyLegal: [0, 1],
+    playerLegal: [],
+    faceOffLegal: [2],
+    outOfOrder: [3, 4],
+    nonContemporary: [],
+    occupied: [2],
+  },
+  {
+    name: 'an empty slot out of order left of an earlier-dying card',
+    state: slotBoard({
+      4: {
+        player: [playerCard('richard-de-clare-strongbow', 'norman-lordship', 1130)],
+      },
+    }),
+    legal: [4],
+    emptyLegal: [],
+    playerLegal: [4],
+    faceOffLegal: [],
+    outOfOrder: [0, 1, 2, 3],
+    nonContemporary: [],
+    occupied: [4],
+  },
+  {
+    name: 'a non-contemporary adversary-held slot',
+    state: slotBoard({
+      1: { adversary: [adversaryCard('maurice-fitzgerald-offaly', 'norman-lordship')] },
+    }),
+    legal: [0],
+    emptyLegal: [0],
+    playerLegal: [],
+    faceOffLegal: [],
+    outOfOrder: [2, 3, 4],
+    nonContemporary: [1],
+    occupied: [1],
+  },
+];
+
+describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    dismissIllegalMoveToast(scene);
+    scene.turnController.refresh();
+  }
+
+  type PointerStep = { type: 'mousedown' | 'mousemove' | 'mouseup'; x: number; y: number };
+
+  /** Dispatch native DOM pointer events at scene coordinates, in order. */
+  async function dispatchPointer(
+    scene: TheRisingScene,
+    steps: readonly PointerStep[],
+  ): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    for (const step of steps) {
+      canvas.dispatchEvent(new MouseEvent(step.type, {
+        clientX: rect.left + (step.x / scene.scale.width) * rect.width,
+        clientY: rect.top + (step.y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    // Let Phaser process the final pointer-up's drag-end/drop dispatch.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  /** The drag payload for the fixture's hand card. */
+  function fixtureDragData(): RisingDragData {
+    return { kind: 'hand', handIndex: FIXTURE_HAND_INDEX, spiritId: FIXTURE_SPIRIT_ID };
+  }
+
+  /** A fixture that exercises both empty and occupied legal slots. */
+  function mixedFixture(): HighlightFixture {
+    const fixture = HIGHLIGHT_FIXTURES.find(
+      (candidate) => candidate.emptyLegal.length > 0 && candidate.faceOffLegal.length > 0,
+    );
+    expect(fixture).toBeDefined();
+    return fixture!;
+  }
+
+  it('AC1 — the fixture matrix covers every highlight case and the shared helpers read it back', async () => {
+    const scene = await bootScene();
+    const covered = new Set<SlotHighlightCase>();
+
+    for (const fixture of HIGHLIGHT_FIXTURES) {
+      setState(scene, fixture.state);
+      const data = fixtureDragData();
+
+      // Nothing is advertised until a card is picked up or dragged.
+      expect(highlightedSlots(scene)).toEqual([]);
+      expect(occupiedSlots(scene)).toEqual(fixture.occupied);
+
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+      // The three helpers agree with the family every declared slot belongs to.
+      expect(highlightedSlots(scene)).toEqual(fixture.legal);
+      expect(legalAndEmptySlots(scene, data)).toEqual(fixture.emptyLegal);
+      for (const slot of fixture.emptyLegal) {
+        expect(highlightedSlots(scene)).toContain(slot);
+        expect(occupiedSlots(scene)).not.toContain(slot);
+      }
+      for (const slot of fixture.playerLegal) {
+        expect(highlightedSlots(scene)).toContain(slot);
+        expect(occupiedSlots(scene)).toContain(slot);
+        expect(fixture.state.board[slot]?.player.length ?? 0).toBeGreaterThan(0);
+      }
+      for (const slot of fixture.faceOffLegal) {
+        expect(highlightedSlots(scene)).toContain(slot);
+        expect(occupiedSlots(scene)).toContain(slot);
+        expect(fixture.state.board[slot]?.adversary.length ?? 0).toBeGreaterThan(0);
+      }
+      for (const slot of fixture.outOfOrder) {
+        expect(highlightedSlots(scene)).not.toContain(slot);
+        expect(occupiedSlots(scene)).not.toContain(slot);
+      }
+      for (const slot of fixture.nonContemporary) {
+        expect(highlightedSlots(scene)).not.toContain(slot);
+        expect(fixture.state.board[slot]?.adversary.length ?? 0).toBeGreaterThan(0);
+      }
+
+      // Record the cases this board genuinely exercises (not what it claims).
+      if (fixture.emptyLegal.length > 0) covered.add('legal-empty');
+      if (fixture.playerLegal.some(
+        (slot) => (fixture.state.board[slot]?.player.length ?? 0) === 1,
+      )) covered.add('legal-single-card');
+      if (fixture.playerLegal.some(
+        (slot) => (fixture.state.board[slot]?.player.length ?? 0) >= 3,
+      )) covered.add('legal-deep-stack');
+      if (fixture.faceOffLegal.length > 0) covered.add('legal-face-off');
+      if (fixture.outOfOrder.length > 0) covered.add('out-of-order');
+      if (fixture.nonContemporary.length > 0) covered.add('non-contemporary');
+
+      // Return to the resting board before the next fixture.
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(highlightedSlots(scene)).toEqual([]);
+    }
+
+    expect([...covered].sort()).toEqual([...SLOT_HIGHLIGHT_CASES].sort());
+  });
+
+  it('AC2 — the selection path and the drag path advertise getValidDropSlots exactly in every fixture', async () => {
+    const scene = await bootScene();
+
+    for (const fixture of HIGHLIGHT_FIXTURES) {
+      setState(scene, fixture.state);
+      const data = fixtureDragData();
+
+      // Selection path: handleHandCardClick → highlightDropSlotsForSelection.
+      expect(highlightedSlots(scene)).toEqual([]);
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      const selectionHighlights = highlightedSlots(scene);
+      expect(selectionHighlights).toEqual(scene.turnController.getValidDropSlots(data));
+      expect(selectionHighlights).toEqual(fixture.legal);
+
+      // Deselect: the guidance is withdrawn again.
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(highlightedSlots(scene)).toEqual([]);
+
+      // Drag path: onDragStart paints the same set from the same source.
+      const source = scene.boardRenderer.handView.getBasePosition(FIXTURE_HAND_INDEX);
+      expect(source).toBeTruthy();
+      const handRow = scene.boardRenderer.getLayout().hand;
+      await dispatchPointer(scene, [
+        { type: 'mousedown', x: source!.x, y: source!.y },
+        { type: 'mousemove', x: source!.x + 6, y: source!.y },
+        { type: 'mousemove', x: handRow.center.x, y: handRow.center.y },
+      ]);
+      const dragHighlights = highlightedSlots(scene);
+      expect(dragHighlights).toEqual(scene.turnController.getValidDropSlots(data));
+      expect(dragHighlights).toEqual(fixture.legal);
+      // The two gestures cannot disagree, by construction and by this assertion.
+      expect(dragHighlights).toEqual(selectionHighlights);
+
+      // Releasing over the hand row cancels, leaving the state untouched.
+      await dispatchPointer(scene, [
+        { type: 'mouseup', x: handRow.center.x, y: handRow.center.y },
+      ]);
+      expect(highlightedSlots(scene)).toEqual([]);
+      expect(scene.risingState.hand).toContain(FIXTURE_SPIRIT_ID);
+    }
+  });
+
+  it('AC3 — an empty legal slot keeps the shipped highlight and an illegal slot keeps the idle styling', async () => {
+    const fixture = mixedFixture();
+    const scene = await bootScene();
+    setState(scene, fixture.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+    const emptySlot = fixture.emptyLegal[0]!;
+    const illegalSlot = fixture.outOfOrder[0]!;
+    const rects = scene.boardRenderer.getBoardSlotRects();
+    const highlighted = rects[emptySlot]!;
+    const idle = rects[illegalSlot]!;
+
+    // The empty legal slot still carries the shipped full-card treatment:
+    // the highlight stroke colour, the 3 px stroke and the 20 % tint.
+    expect(highlighted.getData('validDrop')).toBe(true);
+    expect(highlighted.strokeColor).toBe(RISING_SLOT_HIGHLIGHT_STROKE_COLOR);
+    expect(highlighted.lineWidth).toBe(RISING_SLOT_HIGHLIGHT_STROKE_WIDTH);
+    expect(highlighted.fillAlpha).toBeCloseTo(RISING_SLOT_HIGHLIGHT_FILL_ALPHA, 5);
+    // …and is visibly different from the idle parchment placeholder.
+    expect(highlighted.strokeColor).not.toBe(RISING_SLOT_STROKE_COLOR);
+    expect(highlighted.lineWidth).not.toBe(RISING_SLOT_STROKE_WIDTH);
+
+    // An illegal (out-of-order) slot keeps the idle styling untouched.
+    expect(idle.getData('validDrop')).toBe(false);
+    expect(idle.strokeColor).toBe(RISING_SLOT_STROKE_COLOR);
+    expect(idle.lineWidth).toBe(RISING_SLOT_STROKE_WIDTH);
+    expect(idle.fillAlpha).toBeCloseTo(RISING_SLOT_FILL_ALPHA, 5);
+  });
+
+  it('AC4 — no above-card indicator exists in any fixture', async () => {
+    const scene = await bootScene();
+
+    for (const fixture of HIGHLIGHT_FIXTURES) {
+      setState(scene, fixture.state);
+      // Every fixture advertises at least one slot, so the guard is never
+      // vacuous through an empty highlight set.
+      expect(fixture.legal.length).toBeGreaterThan(0);
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(highlightedSlots(scene)).toEqual(fixture.legal);
+      // Passes trivially today and becomes the absence guard once slices 2
+      // and 3 create the `board-slot-target-*` indicators.
+      expect(targetIndicatorNames(scene)).toEqual([]);
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    }
+  });
+
+  it('AC6 — empty and occupied legal slots are both advertised and the empty slot keeps its treatment', async () => {
+    const fixture = mixedFixture();
+    const scene = await bootScene();
+    setState(scene, fixture.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+    const emptySlot = fixture.emptyLegal[0]!;
+    const faceOffSlot = fixture.faceOffLegal[0]!;
+
+    // Both treatments are advertised: the slot that still needs opening and
+    // the slot whose occupant the card will face off against.
+    expect(highlightedSlots(scene)).toContain(emptySlot);
+    expect(highlightedSlots(scene)).toContain(faceOffSlot);
+    expect(occupiedSlots(scene)).not.toContain(emptySlot);
+    expect(scene.boardRenderer.findBoardCard('adversary', faceOffSlot)).toBeTruthy();
+
+    // The empty legal slot keeps the existing full-card placeholder treatment
+    // and gains no above-card chevron.
+    const rect = scene.boardRenderer.getBoardSlotRects()[emptySlot]!;
+    expect(rect.strokeColor).toBe(RISING_SLOT_HIGHLIGHT_STROKE_COLOR);
+    expect(rect.lineWidth).toBe(RISING_SLOT_HIGHLIGHT_STROKE_WIDTH);
+    expect(rect.fillAlpha).toBeCloseTo(RISING_SLOT_HIGHLIGHT_FILL_ALPHA, 5);
+    expect(targetIndicatorNames(scene)).toEqual([]);
   });
 });
