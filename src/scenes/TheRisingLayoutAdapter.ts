@@ -47,7 +47,7 @@ import {
   type ScreenLayoutDocument,
 } from '@ui/screen-layout-schema';
 import risingLayoutJson from '../layouts/rising.layout.json';
-import { CARD_FACE_WIDTH } from './TheRisingCardFace';
+import { BADGE_RADIUS, CARD_FACE_SCALE_X, CARD_FACE_WIDTH } from './TheRisingCardFace';
 import { BOARD_SLOT_COUNT } from '../TheRisingState';
 
 /** The canonical The Rising viewport used to resolve SLL anchors. */
@@ -580,4 +580,144 @@ export function stackFanOffsets(depth: number, options: StackFanOptions = {}): r
     offsets.push(spread === 0 ? 0 : -spread);
   }
   return offsets;
+}
+
+// ── Tilted, gap-sized stack fan (RISE-0MVWVW3J8003QBCX) ─────
+//
+// The shipped fan spends half the slot cell's slack and never tilts, so a
+// covered member's strength badge (now in the top-left corner) is hidden behind
+// its neighbour. The row is spread (RISE-0MVWVW3J8003QBCX F1) and the fan is
+// re-sized to the **inter-card gap** the wider row opens up, with the step
+// floored at the badge's horizontal extent so a covered member's badge stays
+// readable, and a small per-member tilt so the pile reads as a fanned stack.
+
+/**
+ * The gap kept between a fanned stack's outermost edge (including a tilted
+ * card's corner overhang) and the neighbouring slot's card/fan, in logical
+ * pixels. The fan budget is the inter-card gap minus this separation.
+ */
+export const RISING_STACK_FAN_SEPARATION_PX = 6;
+
+/** The maximum tilt of a fanned board card, in degrees (parent AC3: ≤ 4°). */
+export const RISING_STACK_TILT_MAX_DEGREES = 4;
+
+/** Radians per degree, for converting the tilt limit. */
+const DEGREES_TO_RADIANS = Math.PI / 180;
+
+/**
+ * The horizontal extent of the top-left strength badge from the card's left
+ * edge, in logical pixels.
+ *
+ * The badge centre sits `12` units (base) in from the left edge and its radius
+ * is `9` units (base), so on the shipped 132×163 face the badge reaches
+ * `12 × 1.375 + 9 × 1.375 = 28.875 px`. A fan step at least this wide leaves a
+ * covered member's top-left badge fully exposed — the floor the fan step is
+ * held to while the gap budget allows (RISE-0MVWVW3J8003QBCX AC3).
+ */
+export const RISING_STACK_BADGE_STEP_PX = 12 * CARD_FACE_SCALE_X + BADGE_RADIUS;
+
+/**
+ * The inter-card gap of a spread row: the clear space between two adjacent
+ * slots' card faces.
+ *
+ * Derived from the resolved band's pitch ({@link boardRowGeometry}) rather than
+ * the slot cell, so a re-themed or re-spread board recalculates the gap.
+ *
+ * @param band      The resolved board band.
+ * @param slotCount The number of slots the row holds.
+ * @param cardWidth The rendered card face width (defaults to the shipped 132 px).
+ */
+export function boardSlotGap(
+  band: RisingBandLayout,
+  slotCount: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+): number {
+  const { pitch } = boardRowGeometry(band, slotCount);
+  return Math.max(0, pitch - cardWidth);
+}
+
+/**
+ * The horizontal budget a board stack's fan may spend, derived from the
+ * inter-card gap minus the inter-slot separation.
+ *
+ * At the spread shipped geometry (pitch ≈198.4 px) the gap is ≈66.4 px, so the
+ * budget is ≈60.4 px — enough to expose a three-deep stack's badges while
+ * keeping clear of the neighbouring slot (parent AC3).
+ *
+ * @param band      The resolved board band.
+ * @param slotCount The number of slots the row holds.
+ * @param cardWidth The rendered card face width (defaults to the shipped 132 px).
+ */
+export function boardSlotFanBudget(
+  band: RisingBandLayout,
+  slotCount: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+): number {
+  return Math.max(0, boardSlotGap(band, slotCount, cardWidth) - RISING_STACK_FAN_SEPARATION_PX);
+}
+
+/** One member of a tilted stack fan: its horizontal offset and its tilt. */
+export interface StackFanSpread {
+  /** Horizontal offset from the slot centre (≤ 0: the fan opens leftward). */
+  readonly offset: number;
+  /** Tilt in radians (≤ 0; the top member is exactly `0`). */
+  readonly angle: number;
+}
+
+/** Overrides for {@link stackFanSpreads}; every value has a shipped default. */
+export interface StackFanSpreadOptions {
+  /** The gap-derived fan budget (see {@link boardSlotFanBudget}). */
+  readonly budget?: number;
+  /** The step floor: the badge's horizontal extent from the card's left edge. */
+  readonly badgeStep?: number;
+  /** The absolute offset the fan compresses to and never goes below. */
+  readonly minOffset?: number;
+  /** The maximum per-member tilt, in degrees. */
+  readonly maxAngleDegrees?: number;
+}
+
+/**
+ * The per-member offsets **and tilts** of a board stack's fan, bottom → top.
+ *
+ * Index `0` is the bottom-most member and index `depth - 1` the **top**, which
+ * sits exactly on the slot centre (`offset 0`, `angle 0`) and is painted last
+ * so it covers the members below. The members below fan to the **left** (the
+ * exposed sliver is the top-left badge corner) and tilt slightly, each angle
+ * proportional to its horizontal offset and clamped to the tilt limit.
+ *
+ * The step is the badge's horizontal extent while the gap budget affords it, so
+ * depths 2–3 expose every covered member's badge fully at the shipped geometry;
+ * deeper stacks compress the step to the remaining budget (`budget / steps`)
+ * and the `×N` pill carries the depth. The fan never exceeds the budget, so it
+ * cannot overlap a neighbouring slot's card or fan (the budget already reserves
+ * the inter-slot separation and the rotated-corner overhang).
+ *
+ * Pure and renderer-free (consumed by the renderer and the animator).
+ *
+ * @param depth   The stack's depth; `0` yields no members, `1` one centred.
+ * @param options Optional overrides; each defaults to the shipped geometry.
+ */
+export function stackFanSpreads(
+  depth: number,
+  options: StackFanSpreadOptions = {},
+): readonly StackFanSpread[] {
+  const count = Math.max(0, Math.floor(depth));
+  if (count === 0) return [];
+  if (count === 1) return [{ offset: 0, angle: 0 }];
+  const budget = Math.max(0, options.budget ?? RISING_STACK_FAN_MAX_SPREAD_PX);
+  const badgeStep = Math.max(1, options.badgeStep ?? RISING_STACK_BADGE_STEP_PX);
+  const minimum = Math.max(1, options.minOffset ?? RISING_STACK_FAN_MIN_OFFSET_PX);
+  const maxAngle =
+    Math.max(0, options.maxAngleDegrees ?? RISING_STACK_TILT_MAX_DEGREES) *
+    DEGREES_TO_RADIANS;
+  const steps = count - 1;
+  const step = Math.max(minimum, Math.min(badgeStep, budget / steps));
+  const spreads: StackFanSpread[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const spread = Math.min((steps - index) * step, budget);
+    const offset = spread === 0 ? 0 : -spread;
+    const angle = budget === 0 ? 0 : (offset / budget) * maxAngle;
+    spreads.push({ offset, angle: angle === 0 ? 0 : angle });
+  }
+  return spreads;
 }
