@@ -78,7 +78,9 @@ import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, 
 import { RISING_PLAYER_BACK_KEY, RISING_ADVERSARY_BACK_KEY } from '../../src/scenes/TheRisingDeckAssets';
 import {
   RISING_STACK_FAN_MIN_OFFSET_PX,
-  RISING_STACK_FAN_PREFERRED_OFFSET_PX,
+  RISING_STACK_BADGE_STEP_PX,
+  RISING_STACK_TILT_MAX_DEGREES,
+  boardSlotFanBudget,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { dismissIllegalMoveToast } from '@ui';
 
@@ -3459,7 +3461,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     return undefined;
   }
 
-  it('fans a stack inside its slot cell, keeping the most recently played card on top', async () => {
+  it('fans and tilts a stack inside its gap budget, keeping the most recently played card on top', async () => {
     const scene = await bootScene();
     setState(scene, stackedBoard());
     const renderer = scene.boardRenderer;
@@ -3468,23 +3470,35 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const stack = renderer.findBoardStack('player', 3);
     expect(stack).toHaveLength(DEEP_MEMBERS.length);
 
-    // The top of the stack sits at the slot centre; every card below it fans to
-    // the left, in stack order.
+    // The top of the stack sits at the slot centre, upright; every card below it
+    // fans to the left, in stack order.
     const xs = stack.map((card) => card.x);
     for (let index = 1; index < xs.length; index += 1) {
       expect(xs[index]!).toBeGreaterThan(xs[index - 1]!);
     }
     expect(xs[xs.length - 1]).toBeCloseTo(slotCentre.x, 5);
+    expect(stack[stack.length - 1]!.rotation).toBeCloseTo(0, 6);
 
-    // The whole fan stays inside the slot cell and never reaches a neighbour.
-    const cellWidth =
-      renderer.getLayout().board.bounds.width! / BOARD_SLOT_COUNT;
-    const cellLeft = slotCentre.x - cellWidth / 2;
-    const cellRight = slotCentre.x + cellWidth / 2;
+    // The fan budget comes from the inter-card gap, and every member stays
+    // within it and tilts (≤ 4°) the way it fans (RISE-0MVWVW3J8003QBCX AC3).
+    const budget = boardSlotFanBudget(renderer.getLayout().board, BOARD_SLOT_COUNT);
+    const maxAngle = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
     for (const card of stack) {
-      expect(card.x - RISING_CARD_W / 2).toBeGreaterThanOrEqual(cellLeft);
-      expect(card.x + RISING_CARD_W / 2).toBeLessThanOrEqual(cellRight);
+      const offset = card.x - slotCentre.x;
+      expect(offset).toBeLessThanOrEqual(1e-6);
+      expect(offset).toBeGreaterThanOrEqual(-budget - 1e-6);
+      expect(Math.abs(card.rotation)).toBeLessThanOrEqual(maxAngle + 1e-6);
+      // Proportional to the offset: a leftward fan tilts leftward.
+      expect(card.rotation).toBeCloseTo((offset / budget) * maxAngle, 5);
     }
+
+    // The leftmost tilted corner stays clear of the neighbouring slot's card.
+    const bottom = stack[0]!;
+    const halfWidth =
+      (RISING_CARD_W / 2) * Math.abs(Math.cos(bottom.rotation)) +
+      (RISING_CARD_H / 2) * Math.abs(Math.sin(bottom.rotation));
+    const neighbourRightEdge = renderer.boardSlots()[2]!.x + RISING_CARD_W / 2;
+    expect(bottom.x - halfWidth).toBeGreaterThanOrEqual(neighbourRightEdge - 1e-6);
 
     // The stack is painted bottom → top, so the latest card covers the rest.
     const display = scene.children.list;
@@ -3623,7 +3637,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
       expect(gap, `member ${index} is completely covered`).toBeGreaterThanOrEqual(
         RISING_STACK_FAN_MIN_OFFSET_PX - 0.001,
       );
-      expect(gap).toBeLessThanOrEqual(RISING_STACK_FAN_PREFERRED_OFFSET_PX + 0.001);
+      expect(gap).toBeLessThanOrEqual(RISING_STACK_BADGE_STEP_PX + 0.001);
     }
 
     // The stack's own surfaces survive the fan: a `×N` count pill and the

@@ -62,12 +62,11 @@ import {
 import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
 import { evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
-  boardSlotCellWidth,
+  boardSlotFanBudget,
   boardSlotCentres,
   boardRowGeometry,
   type RisingRowGeometry,
-  boardSlotFanSpreadLimit,
-  stackFanOffsets,
+  stackFanSpreads,
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
@@ -1645,12 +1644,12 @@ export class TheRisingRenderer {
    * **stacks**, from `state.board` per-slot occupancy.
    *
    * A side's stack is painted as a **fan** (RISE-0MVSRUEZ0009O4QG): every member
-   * is drawn, bottom → top, each below the top offset horizontally by
-   * {@link stackFanOffsets} so the stack reads as overlapping cards and stays
-   * inside its slot cell at any depth. The **top of the stack** — its last
-   * member in the play order the rules apply — sits at the slot centre, carries
-   * the stack's total strength and the `×N` count pill, and is the card the
-   * resolution/undo lookups resolve to.
+   * is drawn, bottom → top, each below the top offset horizontally and tilted by
+   * {@link stackFanSpreads} so the stack reads as overlapping cards and every
+   * covered member's top-left strength badge stays readable. The **top of the
+   * stack** — its last member in the play order the rules apply — sits at the
+   * slot centre, carries the stack's total strength and the `×N` count pill,
+   * and is the card the resolution/undo lookups resolve to.
    */
   private rebuildBoard(): void {
     this.clearBoard();
@@ -1678,7 +1677,7 @@ export class TheRisingRenderer {
     const depth = stackDepth(this.state.board, slot, side);
     if (depth === 0) return;
 
-    const offsets = stackFanOffsets(depth, { maxSpread: this.stackFanSpreadLimit() });
+    const spreads = stackFanSpreads(depth, { budget: this.stackFanBudget() });
     const totalStrength = stackStrength(this.state.board, slot, side);
     const y = centre.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const stackSummary =
@@ -1729,7 +1728,11 @@ export class TheRisingRenderer {
       }
       if (!sprite) return;
 
-      sprite.setPosition(centre.x + (offsets[index] ?? 0), y);
+      const spread = spreads[index] ?? { offset: 0, angle: 0 };
+      sprite.setPosition(centre.x + spread.offset, y);
+      // Tilt each member (the top card is upright on the slot centre) so the
+      // pile reads as a fanned stack (RISE-0MVWVW3J8003QBCX AC3).
+      sprite.setRotation(spread.angle);
       sprite.setData('boardSide', side);
       sprite.setData('boardSlot', slot);
       sprite.setData('cardId', cardId);
@@ -1785,12 +1788,13 @@ export class TheRisingRenderer {
   }
 
   /**
-   * How far either side of its centre a fanned card may travel in this layout's
-   * slot cell — derived from the resolved board band, so a re-themed board
-   * recalculates the budget rather than inheriting the shipped one.
+   * The horizontal budget a board stack's fan may spend — derived from the
+   * inter-card gap of the resolved board band, so a re-spread or re-themed
+   * board recalculates the budget rather than inheriting the shipped one
+   * (RISE-0MVWVW3J8003QBCX AC3).
    */
-  private stackFanSpreadLimit(): number {
-    return boardSlotFanSpreadLimit(boardSlotCellWidth(this.layout.board, BOARD_SLOT_COUNT));
+  private stackFanBudget(): number {
+    return boardSlotFanBudget(this.layout.board, BOARD_SLOT_COUNT);
   }
 
   /**
