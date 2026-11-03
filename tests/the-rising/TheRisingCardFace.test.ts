@@ -11,7 +11,7 @@
  *   - the art region preserves the canonical 140:190 portrait ratio, is the
  *     dominant element, and never overlaps the accent band or text bands
  *     (AC1);
- *   - the strength badge sits in the top-right corner with a shared geometry
+ *   - the strength badge sits in the top-left corner with a shared geometry
  *     and a distinct, legible (≥4.5:1) colour for each of 1/2/3 (AC2);
  *   - the fit-inside scaling helper never distorts or crops a portrait (AC1);
  *   - the text bands are ordered, non-overlapping and — after the description
@@ -222,7 +222,7 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
 
   it('keeps the strength badge proportional to the enlarged card', () => {
     expect(BADGE_RADIUS / CARD_FACE_WIDTH).toBeCloseTo(9 / BASE_CARD_WIDTH, 9);
-    expect(BADGE_CENTRE.x / CARD_FACE_WIDTH).toBeCloseTo(84 / BASE_CARD_WIDTH, 9);
+    expect(BADGE_CENTRE.x / CARD_FACE_WIDTH).toBeCloseTo(12 / BASE_CARD_WIDTH, 9);
     expect(BADGE_CENTRE.y / CARD_FACE_HEIGHT).toBeCloseTo(10 / BASE_CARD_HEIGHT, 9);
   });
 });
@@ -301,10 +301,22 @@ describe('Card-face metrics — card and region geometry (AC1)', () => {
 });
 
 describe('Card-face metrics — strength badge (AC2)', () => {
-  it('places the badge in the top-right corner of the card', () => {
+  it('places the badge in the top-left corner of the card', () => {
     expect(BADGE_RADIUS).toBeGreaterThan(0);
-    expect(BADGE_CENTRE.x).toBeGreaterThan(CARD_FACE_WIDTH / 2);
+    // Top-left: left of and above the face's centre lines
+    // (RISE-0MVWVW3J8003QBCX — the corner an overlapping neighbour never covers).
+    expect(BADGE_CENTRE.x).toBeLessThan(CARD_FACE_WIDTH / 2);
     expect(BADGE_CENTRE.y).toBeLessThan(CARD_FACE_HEIGHT / 2);
+  });
+
+  it('mirrors the original top-right inset into the top-left corner', () => {
+    // The original badge sat 12 units (base) in from the right edge; the
+    // relocated badge sits the same 12 units in from the left edge.
+    const baseInset = 96 - 84;
+    expect(BADGE_CENTRE.x).toBeCloseTo(baseInset * (CARD_FACE_WIDTH / 96), 9);
+    // The badge's left edge is the mirrored inset, and it is fully inside.
+    expect(BADGE_CENTRE.x - BADGE_RADIUS).toBeGreaterThanOrEqual(0);
+    expect(BADGE_CENTRE.y - BADGE_RADIUS).toBeGreaterThanOrEqual(0);
   });
 
   it('keeps the whole badge circle inside the card bounds', () => {
@@ -482,6 +494,29 @@ describe('TheRisingCardFace — stack surfacing', () => {
     };
     expect(regionsOverlap(CARD_STACK_COUNT_REGION, badgeBox)).toBe(false);
     expect(CARD_STACK_COUNT_REGION.y).toBeGreaterThan(BADGE_CENTRE.y);
+  });
+
+  it('left-aligns the ×N pill with the relocated top-left badge', () => {
+    // The pill's left edge lines up with the badge's left edge, so the two read
+    // as one corner stamp (RISE-0MVWVW3J8003QBCX AC2).
+    const badgeLeft = BADGE_CENTRE.x - BADGE_RADIUS;
+    expect(CARD_STACK_COUNT_REGION.x).toBeCloseTo(badgeLeft, 6);
+    // It hangs directly below the badge, not beside it.
+    const badgeBottom = BADGE_CENTRE.y + BADGE_RADIUS;
+    expect(CARD_STACK_COUNT_REGION.y).toBeGreaterThanOrEqual(badgeBottom - 1e-9);
+  });
+
+  it('relocates the shared badge and pill for every face surface', () => {
+    // Every face (player hand, player board, adversary hand, adversary board)
+    // is painted through the renderer's one shared badge/pill path, which reads
+    // these single module constants — so asserting the shared contract covers
+    // all four surfaces at once (no per-surface top-right override exists).
+    expect(BADGE_CENTRE.x).toBeLessThan(CARD_FACE_WIDTH / 2);
+    expect(CARD_STACK_COUNT_REGION.x).toBeCloseTo(BADGE_CENTRE.x - BADGE_RADIUS, 6);
+    // The shared constants are the only badge/pill geometry the faces consume:
+    // the badge radius and the pill region both live here, not per surface.
+    expect(BADGE_RADIUS).toBeGreaterThan(0);
+    expect(regionWithinCard(CARD_STACK_COUNT_REGION)).toBe(true);
   });
 
   it('keeps the ×N label legible on its pill (WCAG ≥ 4.5:1)', () => {

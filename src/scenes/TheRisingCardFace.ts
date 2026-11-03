@@ -19,9 +19,14 @@
  *
  *   accent band → portrait art region → name → dates
  *
- * with the strength badge overlaid in the top-right corner. The description
+ * with the strength badge overlaid in the top-left corner. The description
  * (`summary`) no longer paints on the face — it lives in the card tooltip —
  * and the freed band is spent on a larger, single-line dates band.
+ *
+ * **Top-left badge (RISE-0MVWVW3J8003QBCX).** The badge sits in the top-left
+ * corner, the one edge an overlapping stack neighbour does not cover, so a
+ * covered member's strength stays readable in a fan. The `×N` count pill sits
+ * directly below it, left-aligned with the badge's left edge.
  *
  * **Stack surfacing (RISE-0MVSRUEZ0009O4QG).** A stacked board card carries the
  * stack's **total** strength in that badge instead of a single-card value, plus
@@ -176,14 +181,17 @@ export const CARD_DATES_REGION: CardFaceRegion = scaleRegion({
 export const BADGE_RADIUS = 9 * CARD_FACE_SCALE_X;
 
 /**
- * Centre of the strength badge in card-local coordinates: the top-right corner
- * (base: `{84, 10}`).
+ * Centre of the strength badge in card-local coordinates: the top-left corner
+ * (base: `{12, 10}`).
  *
- * The badge clears the art region while overlapping the accent band, so it
- * reads as a corner stamp.
+ * The badge is the mirror of the original top-right corner (base `{84, 10}`,
+ * mirrored to `96 − 84 = 12`): it clears the portrait art region while
+ * overlapping the accent band, so it reads as a corner stamp, and it sits in
+ * the corner an overlapping stack neighbour never covers
+ * (RISE-0MVWVW3J8003QBCX).
  */
 export const BADGE_CENTRE = {
-  x: 84 * CARD_FACE_SCALE_X,
+  x: 12 * CARD_FACE_SCALE_X,
   y: 10 * CARD_FACE_SCALE_Y,
 } as const;
 
@@ -251,17 +259,20 @@ export const CARD_DATES_MAX_LINES = 1;
 export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);
 
 /**
- * The `×N` stack-count pill, immediately below the strength badge.
+ * The `×N` stack-count pill, directly below the strength badge and
+ * left-aligned with it.
  *
  * A stacked board card must read as a **stack** at a glance
  * (RISE-0MVSRUEZ0009O4QG, parent AC5), so the top card carries both the
- * stack's total strength badge and this compact count pill. At the 96×130 base
- * the pill is `{70, 20, 24, 11}`; scaled it is `{96.25, 25.08, 33, 13.79}` —
+ * stack's total strength badge and this compact count pill. With the badge in
+ * the top-left corner (RISE-0MVWVW3J8003QBCX) the pill sits directly below it,
+ * its left edge aligned with the badge's left edge. At the 96×130 base the
+ * pill is `{3, 20, 24, 11}`; scaled it is `{4.125, 25.08, 33, 13.79}` —
  * fully inside the 132×163 face, clear of the strength badge above it, of the
- * portrait art region to its left and of the dates band below it.
+ * portrait art region to its right and of the dates band below it.
  */
 export const CARD_STACK_COUNT_REGION: CardFaceRegion = scaleRegion({
-  x: 70,
+  x: 3,
   y: 20,
   width: 24,
   height: 11,
