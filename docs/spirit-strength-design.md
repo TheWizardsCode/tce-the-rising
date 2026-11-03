@@ -211,9 +211,12 @@ on the authored dates.
 ## Strength presentation on the card face
 
 The old `Strength N` text line is gone. Every spirit and adversary card face
-now shows strength as a **circular badge in the top-right corner** containing
+now shows strength as a **circular badge in the top-left corner** containing
 only the numeral, on a background colour that differs for each value and is
-shared by both faces:
+shared by both faces. The top-left corner is the one an overlapping stack
+neighbour never covers, so a fanned board stack keeps every member's badge
+readable; the `×N` stack-count pill sits directly below the badge, left-aligned
+with it.
 
 | Strength | Badge background | Numeral | Contrast ratio |
 |----------|------------------|---------|----------------|

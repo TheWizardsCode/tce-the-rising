@@ -1080,6 +1080,40 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
 });
 
 /**
+ * Presentation copy for the spread timeline row, the relocated strength badge
+ * and the tilted stack fan (RISE-0MVWVW3J8003QBCX AC3, AC4, AC5).
+ *
+ * The badge moved from the top-right corner — the edge a fanning neighbour
+ * covers — to the top-left, and every covered stack member now paints its own
+ * badge while the top card carries the summed total and the `×N` pill. Both
+ * facts are player-facing promises, so the README, the in-game help and the two
+ * design notes must state them, and the stale "covered member paints no badge"
+ * wording must not creep back (a producer decision on 2026-11-03 resolved the
+ * conflict with RISE-0MVSRUEZ0009O4QG in favour of showing each member's own
+ * badge).
+ */
+describe('badge and stack-fan presentation copy (RISE-0MVWVW3J8003QBCX)', () => {
+  it('describes the strength badge in the top-left corner, never the top-right', () => {
+    const design = collapse(DESIGN_DOC);
+    expect(design).toMatch(/circular badge in the top-left corner/);
+    expect(design).not.toMatch(/top-right/);
+  });
+
+  it('states that every covered stack member keeps its own badge', () => {
+    const stacking = collapse(STACKING_DESIGN_DOC);
+    expect(stacking).toMatch(/every covered member paints \*\*its own\*\* strength badge/);
+    expect(stacking).not.toMatch(/covered member paints no badge/);
+
+    expect(collapse(README)).toMatch(
+      /every covered member shows its \*\*own top-left\*\* strength badge/,
+    );
+    expect(collapse(helpSection('Stacking'))).toMatch(
+      /every card in the stack shows \*\*its own\*\* strength badge in the exposed top-left corner/,
+    );
+  });
+});
+
+/**
  * The contested-stack exception (RISE-0MVXY28NQ007JTYV, documentation slice of
  * the contested-stack epic RISE-0MVWXDQ16003427T).
  *
