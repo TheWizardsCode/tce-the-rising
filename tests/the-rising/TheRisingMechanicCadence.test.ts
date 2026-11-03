@@ -135,11 +135,18 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     assertCleanSweep(progressive);
     assertCleanSweep(instant);
 
-    // The disposal version takes longer than the winner-stays version because
-    // every resolved slot empties and must be refought.
+    // Pace: the winner-stays version is now the **longer** of the two. The
+    // disposal mechanic used to outlast it because every resolved slot empties
+    // and must be refought, but giving `instantFaceOff` the shared immediate
+    // objectives — the slot-0 contest and the last-slot end-condition push
+    // (RISE-0MVYA85LY0090EBA, `isImmediateFaceOffMechanic`) — makes its
+    // adversary drive the shared last-slot end directly, so it ends in *fewer*
+    // turns while still re-contesting more face-offs (asserted below).
+    // Measured on the committed 250-seed batch at `3745c46`:
+    // `progressiveFaceOff` 67.97 vs `instantFaceOff` 65.35 player turns.
     const averageTurns = (sweep: HeadlessSweepSummary): number =>
       sweep.summaries.reduce((total, summary) => total + summary.turns, 0) / sweep.matches;
-    expect(averageTurns(progressive)).toBeLessThan(averageTurns(instant));
+    expect(averageTurns(progressive)).toBeGreaterThan(averageTurns(instant));
 
     // Immediate cadence: the disposal empties every resolved slot, so
     // `instantFaceOff` re-contests and resolves more face-offs and shifts per

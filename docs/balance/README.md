@@ -220,6 +220,16 @@ any more.
   — the accepted final-tree 250-seed `instantFaceOff` sweep (base commit
   `fc36b55`): win rate **0.580**, VP **10.26 / 9.92**, **69.50** player turns,
   zero dead-ends.
+- **Pacing re-baseline after the widened immediate objectives.** Both figures
+  above are the `fc36b55` snapshot. Widening `instantFaceOff`'s adversary
+  objective set to the slot-0 contest and the last-slot push
+  (RISE-0MVYA85LY0090EBA) re-orders the pair: a fresh 250-seed `--compare` run
+  at `3745c46` measures **67.97** player turns for `progressiveFaceOff` and
+  **65.35** for `instantFaceOff` (immediate face-offs 11.98 / 13.15, timeline
+  shifts 1.16 / 2.63, win rate 0.348 / 0.508). The disposal mechanic is
+  therefore the *shorter* of the two on the current tree — the like-for-like
+  cadence assertion in `tests/the-rising/TheRisingMechanicCadence.test.ts` pins
+  that direction.
 
 Reproduce each mechanic per build (there is no `--mechanic` flag; the build
 variable selects the mechanic):
@@ -372,14 +382,26 @@ committed tree plays.
 | Winners replayed from the deck bottom | 0 | 0 | 0 |
 | Deliberate adversary sacrifices | 0 | 0 | 1127 |
 
-**Observed pacing.** Of the shipped mechanics the disposal version is the
-longer one: it lasts ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
+**Observed pacing.** At this base the disposal version was the longer of the
+two: it lasted ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
 turns) because every resolved slot empties and must be refought, which also
-raises its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
-timeline shifts per match). Its end mix is the most uniform of the two — every
-match ends on the `last-slot` condition. The face-off figures here predate the
+raised its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
+timeline shifts per match). Its end mix was the most uniform of the two — every
+match ended on the `last-slot` condition. The face-off figures here predate the
 retirement of the `+1` chronological placement bonus (RISE-0MVTU0HG7002DZWM),
 so no figure above measures it.
+
+> **The ordering has since reversed — re-measured on the current tree.** Giving
+> `instantFaceOff` the shared immediate objectives (the slot-0 contest and the
+> last-slot end-condition push, RISE-0MVYA85LY0090EBA) makes its adversary drive
+> the shared `last-slot` end directly, so the disposal mechanic now ends in
+> **fewer** player turns than the winner-stays mechanic: on the committed
+> 250-seed batch at `3745c46`, `progressiveFaceOff` measures **67.97** and
+> `instantFaceOff` **65.35** player turns, while the disposal still re-contests
+> more face-offs (13.15 vs 11.98) and shifts more (2.63 vs 1.16). Both mechanics
+> stay end-clean (zero `stuck`, `masked-stall`, `turn-cap` and illegal
+> transitions). The direction is pinned by
+> `tests/the-rising/TheRisingMechanicCadence.test.ts` (AC2).
 
 **Two producer questions, recorded not tuned:**
 
