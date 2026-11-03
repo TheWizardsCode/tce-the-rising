@@ -9,12 +9,12 @@
  *   - the **band position model** is keyed by exactly the seven `ERAS` ids,
  *     numbered 0…6 in roster order, and divides the strip into contiguous
  *     seventh-wide positions (AC1);
- *   - the **band palette** is one shared track / marker / divider set with no
- *     per-side or per-era variant, and the era block is lighter than the track
- *     (AC2);
+ *   - the **band palette** keeps one shared track and divider set, while the
+ *     era block's colour is the side's Irish tricolour anchor — green for
+ *     spirits, orange for adversaries — and is lighter than the track (AC2);
  *   - every shipped spirit **and** adversary card resolves a band position
  *     from its own `eraId`, and same-era cards of either side resolve the same
- *     position (AC2/AC6);
+ *     position, while the block's colour resolves from the side (AC2/AC6);
  *   - an unknown or absent era id resolves to no block, so the renderer still
  *     paints the track (AC5);
  *   - the **emblem palette** keeps its side tint: a spirit emblem takes the
@@ -30,6 +30,7 @@ import {
   FALLBACK_ERA_COLOURS,
   RISING_ERA_BAND,
   RISING_ERA_PALETTE,
+  eraBandMarker,
   eraBandPosition,
   eraCardColours,
   type EraCardColours,
@@ -103,26 +104,41 @@ describe('Era band — one position per era (AC1)', () => {
   });
 });
 
-describe('Era band — one shared palette (AC2)', () => {
-  it('exposes exactly a track, a marker and a divider colour', () => {
+describe('Era band — shared track, side-coloured era block (AC2)', () => {
+  it('exposes a shared track and divider plus a marker per side', () => {
     expect(Object.keys(RISING_ERA_BAND).sort()).toEqual(['divider', 'marker', 'track']);
-    for (const colour of Object.values(RISING_ERA_BAND)) {
-      expect(Number.isInteger(colour)).toBe(true);
+    expect(Number.isInteger(RISING_ERA_BAND.track)).toBe(true);
+    expect(Number.isInteger(RISING_ERA_BAND.divider)).toBe(true);
+    expect(Object.keys(RISING_ERA_BAND.marker).sort()).toEqual(['adversary', 'spirit']);
+    expect(Number.isInteger(RISING_ERA_BAND.marker.spirit)).toBe(true);
+    expect(Number.isInteger(RISING_ERA_BAND.marker.adversary)).toBe(true);
+  });
+
+  it('colours the era block with the Irish tricolour anchors, per side', () => {
+    expect(eraBandMarker('spirit')).toBe(TRICOLOUR_GREEN.numeric);
+    expect(eraBandMarker('adversary')).toBe(TRICOLOUR_ORANGE.numeric);
+  });
+
+  it('shades the era block lighter than the consistent track on both sides', () => {
+    for (const side of ['spirit', 'adversary'] as const) {
+      expect(luminance(eraBandMarker(side)), `${side} block vs track`).toBeGreaterThan(
+        luminance(RISING_ERA_BAND.track),
+      );
     }
   });
 
-  it('shades the era block lighter than the consistent track', () => {
-    expect(luminance(RISING_ERA_BAND.marker)).toBeGreaterThan(
-      luminance(RISING_ERA_BAND.track),
-    );
+  it('keeps the track and divider identical for both sides and distinct from each other', () => {
+    // Track and divider are side-agnostic, so they live outside the marker map.
+    expect(RISING_ERA_BAND.track).not.toBe(RISING_ERA_BAND.divider);
+    expect(RISING_ERA_BAND.track).not.toBe(eraBandMarker('spirit'));
+    expect(RISING_ERA_BAND.track).not.toBe(eraBandMarker('adversary'));
+    expect(RISING_ERA_BAND.divider).not.toBe(eraBandMarker('spirit'));
+    expect(RISING_ERA_BAND.divider).not.toBe(eraBandMarker('adversary'));
+    // The two sides never share a highlight colour.
+    expect(eraBandMarker('spirit')).not.toBe(eraBandMarker('adversary'));
   });
 
-  it('keeps the divider distinct from both the track and the era block', () => {
-    expect(new Set(Object.values(RISING_ERA_BAND)).size).toBe(3);
-  });
-
-  it('carries no per-side variant: the band is identical for spirits and adversaries', () => {
-    // The model is keyed by era id alone — a side is not part of the band.
+  it('keys the position model by era id alone: no per-side band variant', () => {
     for (const key of Object.keys(ERA_BAND_POSITIONS)) {
       expect(ERA_IDS, `unexpected band key "${key}"`).toContain(key);
       expect(key).not.toBe('spirit');
@@ -161,6 +177,19 @@ describe('Era band — era-id wiring for both sides (AC2, AC6)', () => {
     expect(spirit).toBeDefined();
     expect(adversary).toBeDefined();
     expect(eraBandPosition(spirit.eraId)).toEqual(eraBandPosition(adversary.eraId));
+  });
+
+  it('paints a spirit block green and an adversary block orange for every era', () => {
+    for (const eraId of ERA_IDS) {
+      expect(eraBandMarker('spirit'), `${eraId} spirit highlight`).toBe(
+        TRICOLOUR_GREEN.numeric,
+      );
+      expect(eraBandMarker('adversary'), `${eraId} adversary highlight`).toBe(
+        TRICOLOUR_ORANGE.numeric,
+      );
+      // Position is still era-driven, so the era is not lost to the side colour.
+      expect(eraBandPosition(eraId)!.index).toBe(ERA_IDS.indexOf(eraId));
+    }
   });
 });
 

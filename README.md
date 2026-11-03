@@ -848,13 +848,17 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   the top of every face is one consistent slate track — the same on spirit and
   adversary faces — divided into **seven positions, one per era chapter**, in
   the order the eras are authored in `ERAS` (oldest first). The card's **own
-  era position is shaded with a lighter block**, so an era reads from *where*
-  the block sits rather than from a hue: a spirit and an adversary of the same
-  era shade the same position, and a face-off reads at a glance as same-era vs
-  same-era. The strip starts to the right of the strength badge so all seven
-  positions stay visible, and a card with an unknown era id still paints the
-  plain track (`src/TheRisingEraPalette.ts` is the single model the renderer
-  reads). The in-house emblems keep a per-era **side tint** — a spirit emblem
+  era position is shaded with an era block**, so an era reads from *where* the
+  block sits rather than from a hue: a spirit and an adversary of the same era
+  shade the same position, and a face-off reads at a glance as same-era vs
+  same-era. The block's **colour carries the side** — the Irish tricolour
+  green (`#169B62`) on spirit faces and the Irish tricolour orange (`#FF883E`)
+  on adversary faces, the same anchors the emblems use — so ownership reads
+  from the highlight and era from its position. The track and the divider
+  ticks are identical on both sides and for every era. The strip starts to the
+  right of the strength badge so all seven positions stay visible, and a card
+  with an unknown era id still paints the plain track
+  (`src/TheRisingEraPalette.ts` is the single model the renderer reads). The in-house emblems keep a per-era **side tint** — a spirit emblem
   green, an adversary emblem orange — so a portrait still reads as "ours" or
   "theirs". The character description no longer paints on the face: hovering
   (or pressing and holding, on touch) **anywhere on the card face** — the
@@ -875,8 +879,10 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   The top-left corner is the one an overlapping stack neighbour never covers,
   so a covered member's strength stays readable in a fan.
 
-  The seven era positions, oldest (leftmost on the strip) first, with the
-  emblems' representative side tint per era:
+  The seven era positions, oldest (leftmost on the strip) first. The block
+  position is the same on both sides; the block colour is the side's anchor
+  (spirit `#169B62`, adversary `#FF883E`). The per-era tints below are the
+  **emblems'** representative side tint, not the strip:
 
   | # | Era | Spirit emblem | Adversary emblem |
   |---|-----|---------------|------------------|

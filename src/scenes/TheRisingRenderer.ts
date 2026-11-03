@@ -50,7 +50,9 @@ import {
   ERA_BAND_DIVIDER_WIDTH,
   ERA_BAND_SEGMENT_COUNT,
   RISING_ERA_BAND,
+  eraBandMarker,
   eraBandPosition,
+  type EraCardSide,
 } from '../TheRisingEraPalette';
 import type { RisingState } from '../TheRisingState';
 import {
@@ -1101,7 +1103,7 @@ export class TheRisingRenderer {
     bg.setName(`card-face-bg-${spirit.id}`);
     container.add(bg);
 
-    container.add(this.createEraBand(spirit.id, spirit.eraId));
+    container.add(this.createEraBand(spirit.id, spirit.eraId, 'spirit'));
     container.add(this.createPortrait(spirit.id, 'spirit'));
     container.add(
       this.createFaceText(
@@ -1196,7 +1198,7 @@ export class TheRisingRenderer {
     bg.setName(`card-face-bg-${adversary.id}`);
     container.add(bg);
 
-    container.add(this.createEraBand(adversary.id, adversary.eraId));
+    container.add(this.createEraBand(adversary.id, adversary.eraId, 'adversary'));
     container.add(this.createPortrait(adversary.id, 'adversary'));
     container.add(
       this.createFaceText(
@@ -1232,13 +1234,16 @@ export class TheRisingRenderer {
   /**
    * Paint the era timeline strip from the shared accent region.
    *
-   * The strip is one consistent track on every face of both sides
-   * ({@link RISING_ERA_BAND}), divided into one position per era
+   * The strip is one consistent track and divider set on every face of both
+   * sides ({@link RISING_ERA_BAND}), divided into one position per era
    * ({@link ERA_BAND_SEGMENT_COUNT}) with this card's own era position shaded
-   * by the lighter block — resolved from the card's own `eraId`, so a spirit
-   * and an adversary of the same era shade the same place and a face-off reads
-   * as same-era vs same-era at a glance. An unknown or absent era id paints
-   * the track and dividers only (never an unpainted band).
+   * by the era block — resolved from the card's own `eraId`, so a spirit and
+   * an adversary of the same era shade the same place and a face-off reads as
+   * same-era vs same-era at a glance. The block's colour is the side's Irish
+   * tricolour anchor ({@link eraBandMarker}): green for spirits, orange for
+   * adversaries, so a card's ownership also reads from the highlight. An
+   * unknown or absent era id paints the track and dividers only (never an
+   * unpainted band).
    *
    * The container is named `card-accent-<id>` (its parts
    * `card-era-track-<id>`, `card-era-divider-<id>-<n>` and
@@ -1250,6 +1255,7 @@ export class TheRisingRenderer {
   private createEraBand(
     cardId: string,
     eraId: string | undefined,
+    side: EraCardSide,
   ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
     container.setName(`card-accent-${cardId}`);
@@ -1288,7 +1294,7 @@ export class TheRisingRenderer {
         centre.y,
         blockWidth,
         height,
-        RISING_ERA_BAND.marker,
+        eraBandMarker(side),
       );
       marker.setName(`card-era-marker-${cardId}`);
       container.add(marker);

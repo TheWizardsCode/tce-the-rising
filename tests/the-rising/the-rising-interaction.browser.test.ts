@@ -90,7 +90,7 @@ import {
   toCardRelative,
 } from '../../src/scenes/TheRisingCardFace';
 import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
-import { RISING_ERA_BAND } from '../../src/TheRisingEraPalette';
+import { RISING_ERA_BAND, eraBandMarker } from '../../src/TheRisingEraPalette';
 import { EMBLEM_ORIGIN_STATEMENT, displayUrl } from '../../src/TheRisingAttribution';
 import {
   RISING_BOARD_CARD_OFFSET,
@@ -6396,7 +6396,7 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
     scene.turnController.refresh();
   }
 
-  it('AC2/AC3 — paints one shared strip on both faces, shading each card’s own era position', async () => {
+  it('AC2/AC3 — paints one shared strip on both faces, shading each card’s own era position with the side colour', async () => {
     const scene = await bootScene();
     const board: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
       player: [],
@@ -6438,7 +6438,7 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
     expect(spiritTrack.fillColor).toBe(RISING_ERA_BAND.track);
     expect(adversaryTrack.fillColor).toBe(RISING_ERA_BAND.track);
 
-    // Each face shades its own era's position with the lighter block.
+    // Each face shades its own era's position, coloured by its own side.
     const spiritMarker = spiritBand.getByName(
       `card-era-marker-${EARLIEST}`,
     ) as Phaser.GameObjects.Rectangle;
@@ -6447,8 +6447,9 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
     ) as Phaser.GameObjects.Rectangle;
     expect(spiritMarker, 'the oldest era has no block').toBeTruthy();
     expect(adversaryMarker, 'the newest era has no block').toBeTruthy();
-    expect(spiritMarker.fillColor).toBe(RISING_ERA_BAND.marker);
-    expect(adversaryMarker.fillColor).toBe(RISING_ERA_BAND.marker);
+    expect(spiritMarker.fillColor).toBe(eraBandMarker('spirit'));
+    expect(adversaryMarker.fillColor).toBe(eraBandMarker('adversary'));
+    expect(spiritMarker.fillColor).not.toBe(adversaryMarker.fillColor);
     // Oldest era vs newest: the block sits at opposite ends of the strip.
     expect(spiritMarker.x).toBeLessThan(adversaryMarker.x);
   });

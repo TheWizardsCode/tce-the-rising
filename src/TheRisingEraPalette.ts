@@ -18,9 +18,15 @@
  *   roster order (oldest first). Position `i` is the fractional span
  *   `[i / 7, (i + 1) / 7]` of the band, so the shading never drifts out of
  *   step with the authored eras.
- * - The band's colours ({@link RISING_ERA_BAND}) are **side-agnostic**: the
- *   track, the lighter block and the dividers are identical on spirit and
- *   adversary faces. Only the block's position carries information.
+ * - The band's **track and dividers** ({@link RISING_ERA_BAND}) are
+ *   **side-agnostic and era-agnostic**: every spirit and every adversary face
+ *   paints the same slate track and the same divider ticks. The **block's
+ *   position** carries the era.
+ * - The **block's colour carries the side**: the era highlight is the Irish
+ *   tricolour green (`#169B62`) on spirit faces and the Irish tricolour orange
+ *   (`#FF883E`) on adversary faces — the same anchors the emblems use — so a
+ *   card's ownership reads from the highlight while its era reads from where
+ *   the highlight sits.
  * - The band is painted clear of the top-left strength badge (see
  *   `CARD_ACCENT_REGION` in `src/scenes/TheRisingCardFace.ts`), because the
  *   badge would otherwise cover the oldest era's whole position.
@@ -93,33 +99,38 @@ export interface EraBandPosition {
 }
 
 /**
- * The three colours of the shared era strip.
+ * The colours of the shared era strip (numeric `0xRRGGBB`, as Phaser fills).
  *
- * They are **side-agnostic**: every spirit and every adversary face paints the
- * same track, block and dividers; only the block's position differs by era.
+ * The track and dividers are **side-agnostic**: every spirit and every
+ * adversary face paints the same slate track and the same divider ticks. The
+ * era block's **position** differs by era and its **colour** differs by side.
  */
 export interface EraBandPalette {
   /** Consistent background painted across every face of both sides. */
   readonly track: number;
-  /** Lighter block shading the card's own era position. */
-  readonly marker: number;
   /** Thin divider separating adjacent era positions. */
   readonly divider: number;
+  /** Era-block highlight per side — Irish tricolour green / orange. */
+  readonly marker: Readonly<Record<EraCardSide, number>>;
 }
 
 /**
  * The one shared era-strip palette (numeric `0xRRGGBB`, as Phaser fills).
  *
  * A deep slate track keeps the strip visually quiet on both the spirit and
- * the adversary face, while the warm parchment block is far lighter than the
- * track, so the shaded position reads even at card size. The dividers are a
- * darker line between them, so the seven positions are legible as divisions
- * rather than as one continuous bar.
+ * the adversary face. The dividers are a darker line, so the seven positions
+ * are legible as divisions rather than as one continuous bar. The era block is
+ * the **Irish tricolour anchor for the face's side** — green (`#169B62`) for
+ * spirits, orange (`#FF883E`) for adversaries — so the highlight is instantly
+ * readable as "ours" or "theirs" while its position still encodes the era.
  */
 export const RISING_ERA_BAND: EraBandPalette = {
   track: 0x2f3745,
-  marker: 0xe6d3a3,
   divider: 0x141a24,
+  marker: {
+    spirit: 0x169b62,
+    adversary: 0xff883e,
+  },
 };
 
 /** Width of an era-position divider, in card-local pixels. */
@@ -167,6 +178,21 @@ export const ERA_BAND_POSITIONS: Readonly<Record<string, EraBandPosition>> =
  */
 export function eraBandPosition(eraId: string | undefined): EraBandPosition | undefined {
   return ERA_BAND_POSITIONS[eraId ?? ''];
+}
+
+/**
+ * Resolve the era-block highlight colour for one side.
+ *
+ * The block's **position** comes from {@link eraBandPosition}; this adds the
+ * side signal: the Irish tricolour green for a spirit face and the Irish
+ * tricolour orange for an adversary face, for every era. The track and
+ * dividers never vary — only the block's colour and position do.
+ *
+ * @param side Which side of the slot the card sits on.
+ * @returns The era-block highlight colour for that side.
+ */
+export function eraBandMarker(side: EraCardSide): number {
+  return RISING_ERA_BAND.marker[side];
 }
 
 /**
@@ -228,8 +254,8 @@ export const FALLBACK_ERA_COLOURS: EraCardColours = {
  * and the portrait placeholder consume: pass the card's `eraId` and its side
  * and get the side's exact tint, or the neutral fallback when the era is not
  * one of the seven {@link ERAS} ids. The card-face **strip** does not use this
- * — it reads {@link eraBandPosition} instead, because the strip's colours are
- * side-agnostic.
+ * — it reads {@link eraBandPosition} and {@link eraBandMarker} instead, because
+ * the strip's track is shared and its block is the side's tricolour anchor.
  *
  * @param eraId The card's era id (may be unknown or absent).
  * @param side Which side of the slot the card sits on.
