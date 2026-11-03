@@ -439,8 +439,9 @@ export function createTheRisingLayout(
 // across the five slots (217.6 px at the shipped 1280×720 layout), so a 132 px
 // card face leaves ≈85 px of horizontal slack. The fan may spend half of that
 // either side of the card centre — less a small margin — and no more: beyond
-// that, deeper stacks **compress to the minimum offset** and the `×N` badge
-// carries the truth, so a stack of any depth never spills into a neighbour.
+// that, deeper stacks **compress to the minimum offset** (the top card's
+// tooltip summary states the true depth), so a stack of any depth never spills
+// into a neighbour.
 
 /** The shipped board slot cell width in logical pixels (≈217.6 px). */
 export const BOARD_SLOT_CELL_WIDTH_PX =
@@ -647,8 +648,8 @@ export function stackFanOffsets(depth: number, options: StackFanOptions = {}): r
 // is the shipped 4° plus 15° (19°) and the step **target** is twice the badge
 // floor. The row's inter-card gap and the board band's reserved end margin
 // bound how much of that target a fan can actually spend (see
-// {@link boardSlotFanBudget}); a two-deep stack spends the whole budget, deeper
-// stacks compress and let the `×N` pill carry the depth.
+// {@link boardSlotFanBudget}); a two-deep stack spends the whole budget and
+// deeper stacks compress onto the remaining budget.
 
 /**
  * The gap kept between a fanned stack's outermost edge (including a tilted
@@ -833,8 +834,8 @@ export interface StackFanSpreadOptions {
  * and compresses to the remaining budget (`budget / steps`) when the row cannot
  * afford the target: a two-deep stack takes the whole budget, so its spacing is
  * as close to double the shipped step as the inter-card gap and the band's end
- * margin allow, and deeper stacks close up with the `×N` pill carrying the
- * depth. Offsets never exceed the budget; at the widened tilt cap the outermost
+ * margin allow, and deeper stacks close up onto the remaining budget (the
+ * top card's tooltip summary states the true depth). Offsets never exceed the budget; at the widened tilt cap the outermost
  * rotated corner may graze a neighbouring card's edge by at most
  * {@link RISING_STACK_FAN_SEPARATION_PX}, well clear of its readable corner.
  *

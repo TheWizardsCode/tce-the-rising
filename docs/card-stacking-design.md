@@ -260,25 +260,34 @@ carry it are part of the shipped look and are pinned by tests
   card's corner spends. A two-deep stack therefore spends the whole shipped
   budget (≈48 px, up from ≈29 px) and tilts to the 19° cap; deeper stacks
   compress the step to the remaining budget (never below
-  `RISING_STACK_FAN_MIN_OFFSET_PX`) and the pill carries the depth, so **no
-  member is ever completely hidden** — a regression guard in the interaction
-  suite pins that the painted, tilted stack keeps its sliver, its `×N` pill and
-  its summed badge.
-- **Every card shows its own strength; the top card shows the total.** The top
-  card carries the stack's **summed strength** badge and the **`×N` count
-  pill**; every covered member paints **its own** strength badge, which the fan
-  exposes in the top-left corner (the producer rejected hiding it — "the
-  strength of the bottom card (of 2) is not visible"), so a card's value is
-  never lost behind the card above it and a total is never read as one card's
-  value.
+  `RISING_STACK_FAN_MIN_OFFSET_PX`), so **no member is ever completely
+  hidden** — a regression guard in the interaction suite pins that the painted,
+  tilted stack keeps its sliver and every member's own badge.
+- **Every card shows its own strength (RISE-0MW122SOF006HFB7).** Every member
+  of a board stack — the **top card included** — paints **its own** strength
+  badge, which the fan exposes in the top-left corner (the producer rejected
+  hiding a covered member's badge — "the strength of the bottom card (of 2) is
+  not visible"). No face paints a summed stack total and no `×N` count pill is
+  drawn on a face: a stack reads as individual cards, not a summed blob. The
+  producer's 2026-11-03 decision reverses the summed-badge/count-pill
+  presentation of `RISE-0MVSRUEZ0009O4QG` for the card face only.
+- **The stack total stays discoverable off the face (AC4).** The stack's
+  summed strength and depth remain rules values, surfaced by the card
+  **tooltip**'s stack summary (every member's strength, the `totalStrength` and
+  the representative year) and by the **face-off panel**, which paints each
+  side's total plus its `×N` member count (`formatStackCountLabel`) — so
+  removing the face total loses no face-off information.
 - **The strength badge sits top-left.** Every card face (player hand, board,
   adversary hand and adversary board) paints the circular strength badge in the
   **top-left** corner — the one an overlapping stack neighbour never covers —
-  with the `×N` count pill directly below it, left-aligned, so a covered
-  member's strength is never lost behind the next card.
+  so a covered member's strength is never lost behind the next card. The space
+  the count pill vacated below the badge is deliberately left **empty**: the
+  badge centre/radius, the portrait art region, the accent strip, the name and
+  dates bands and the stack-fan geometry are unchanged.
 
 All of this is presentation only: the stack arithmetic, the play order and the
-`×N` totals stay exactly as the rules above describe.
+summed totals the rules and the face-off panel use stay exactly as the rules
+above describe.
 
 ## Where the rules live
 

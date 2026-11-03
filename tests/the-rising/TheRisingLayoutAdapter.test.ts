@@ -628,13 +628,14 @@ describe('TheRisingLayoutAdapter — stacked-slot fan geometry', () => {
     }
   });
 
-  it('collapses members past the floor onto the outermost offset, leaving the count badge to state the depth', () => {
+  it('collapses members past the floor onto the outermost offset, leaving the depth to the tooltip summary', () => {
     const offsets = stackFanOffsets(30);
     const distinct = new Set(offsets.map((offset) => offset.toFixed(3)));
     // The fan's footprint stops growing with depth: a 40-card stack occupies no
     // more distinct positions than a 30-card one, and never more than the
     // spread / floor arithmetic allows, because the surplus members pile up on
-    // the outermost offset and the `×N` badge states the true depth.
+    // the outermost offset (the top card's tooltip summary states the true
+    // depth).
     expect(distinct.size).toBeLessThanOrEqual(
       Math.ceil(SPREAD_LIMIT / RISING_STACK_FAN_MIN_OFFSET_PX) + 2,
     );
@@ -936,7 +937,7 @@ describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J800
     expect(Math.abs(wide[0]!.offset - wide[1]!.offset)).toBeCloseTo(stepTarget, 5);
 
     // A three-deep stack splits the budget, so its top gap is half of it — the
-    // step compresses and the ×N pill carries the depth.
+    // step compresses.
     const three = stackFanSpreads(3, { budget });
     const threeTopStep = Math.abs(three[2]!.offset - three[1]!.offset);
     expect(threeTopStep).toBeCloseTo(budget / 2, 5);
@@ -949,7 +950,7 @@ describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J800
       expect(spreads).toHaveLength(depth);
       expect(spreads[depth - 1]!.offset).toBe(0);
       expect(spreads[0]!.offset).toBeCloseTo(-budget, 5);
-      // Deeper stacks step below the badge floor — the ×N pill carries depth.
+      // Deeper stacks step below the badge floor — the fan closes up.
       const topStep = Math.abs(spreads[depth - 1]!.offset - spreads[depth - 2]!.offset);
       expect(topStep).toBeLessThan(RISING_STACK_BADGE_STEP_PX);
       expect(topStep).toBeGreaterThan(0);

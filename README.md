@@ -239,13 +239,16 @@ fans: the top (most recently played) member sits upright on the slot centre and
 cap plus the producer's "another 15 degrees"), so the stack reads as a fanned
 pile. The step aims at **twice** the strength badge's width (the producer's
 "double their spacing") and is clamped by the inter-slot gap and the band's end
-margin, so a two-deep stack spreads as far as the row allows; deeper stacks
-compress and the **`×N` count pill** carries the depth. The top card carries
-the stack's **summed strength** badge and that pill, while every covered member
-shows its **own top-left** strength badge in the exposed corner — so a summed
-value is never mistaken for a single card's strength, and no card's value hides
-behind the card above it. Presentation only: the straight hand and the fanned
-stack never change the rules, the hand cap, the deck column or the board.
+margin, so a two-deep stack spreads as far as the row allows and deeper stacks
+close up. **Every card in a stack — the top card included — shows its own
+strength** in its top-left badge, and no card face carries a count pill, so each
+card reads as its own contributor instead of part of a summed blob. The stack's
+**summed strength** and its depth stay discoverable in the card **tooltip**
+(hover any member: every member's strength, the total and the representative
+year) and in the **face-off panel**, which states each side's total and its
+`×N` member count — so dropping the face total loses no face-off information.
+Presentation only: the straight hand and the fanned stack never change the
+rules, the hand cap, the deck column or the board.
 
 ### Progression mechanics
 

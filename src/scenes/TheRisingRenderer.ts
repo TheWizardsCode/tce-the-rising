@@ -82,6 +82,7 @@ import {
   BADGE_CENTRE,
   BADGE_COLOURS,
   BADGE_NUMERAL_COLOURS,
+  BADGE_NUMERAL_FONT_SIZE,
   BADGE_RADIUS,
   CARD_ACCENT_REGION,
   CARD_ART_REGION,
@@ -92,17 +93,11 @@ import {
   CARD_NAME_FONT_SIZE,
   CARD_NAME_MAX_LINES,
   CARD_NAME_REGION,
-  CARD_STACK_COUNT_BACKGROUND,
-  CARD_STACK_COUNT_COLOUR,
-  CARD_STACK_COUNT_FONT_SIZE,
-  CARD_STACK_COUNT_REGION,
-  CARD_STACK_COUNT_STROKE,
   artFitScale,
-  badgeNumeralFontSize,
   badgeStrengthValue,
   cardBadgeStrength,
   formatStackCountLabel,
-  formatStackTotalLabel,
+  formatStrengthLabel,
   regionCentre,
   toCardRelative,
 } from './TheRisingCardFace';
@@ -308,29 +303,15 @@ export interface BoardFaceOffMarker {
 }
 
 /**
- * The stack surfacing a board face paints when it **tops** a multi-card stack
- * (RISE-0MVSRUEZ0009O4QG, parent AC5).
- *
- * The values come straight from the state's stack accessors
- * (`stackStrength` / `stackDepth`) — the renderer never re-derives a total —
- * so the badge, the tooltip and the face-off panel always agree.
- */
-export interface StackFaceSurfacing {
-  /** The stack's depth (`×N` on the count pill). */
-  readonly depth: number;
-  /** The stack's summed base strength (the badge numeral). */
-  readonly totalStrength: number;
-}
-
-/**
  * What a board face paints beyond the card's own facts.
  *
  * Only board faces are affected: hand cards always show their own single-card
- * strength badge and no stack summary.
+ * strength badge and no stack summary. Every face — stacked or not — badges
+ * **its own** strength (`RISE-0MW122SOF006HFB7`): no face carries a stack total
+ * or an `×N` count pill, and the summed total and depth read from the tooltip's
+ * stack summary and the face-off panel.
  */
 interface FaceSurfacingOptions {
-  /** Present on the top card of a multi-card stack: `×N` plus the stack total. */
-  readonly stack?: StackFaceSurfacing;
   /**
    * This card's own **effective** strength for the badge, when attrition has
    * damaged it (RISE-0MVXY8JUX004RBAK).
@@ -348,11 +329,12 @@ interface FaceSurfacingOptions {
    */
   readonly strengthReduction?: number;
   /**
-   * Suppress this card's own strength badge. Only the top card of a stack
-   * carries the stack's **summed** strength; its covered members show their own
-   * single-card strength instead (`RISE-0MVTTFYF900241LO` AC5 — the producer's
-   * "the strength of the bottom card (of 2) is not visible"), so nothing passes
-   * this any more. It stays for callers that must mute a face deliberately.
+   * Suppress this card's own strength badge entirely.
+   *
+   * Nothing passes this any more — every stack member, the top card included,
+   * shows its own strength (`RISE-0MVTTFYF900241LO` AC5 and
+   * `RISE-0MW122SOF006HFB7` AC1). It stays for callers that must mute a face
+   * deliberately.
    */
   readonly hideStrength?: boolean;
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
@@ -1579,23 +1561,19 @@ export class TheRisingRenderer {
   /**
    * Paint the circular strength badge from the shared badge metrics.
    *
-   * The badge shows the **summed** strength of the side that owns the card:
-   * the card's own value on an ordinary placement, or the **stack total** when
-   * the card tops a stack (`surfacing.stack`) — never a single-card value that
-   * would understate a stack (RISE-0MVSRUEZ0009O4QG, parent AC5). A covered
-   * stack member paints its **own** strength badge (`RISE-0MVTTFYF900241LO`
-   * AC5: the producer rejected hiding it — "the strength of the bottom card (of
-   * 2) is not visible"), which the fan exposes in the top-left corner; only the
-   * top card shows the summed total together with the `×N` pill, so the two are
-   * never mistaken for one another.
+   * The badge shows **this card's own** strength: the authored value on an
+   * ordinary card, or the attrition-reduced value when the card has absorbed
+   * damage (`surfacing.strength`, `RISE-0MVXY8JUX004RBAK`). Every member of a
+   * board stack paints its own badge — never a summed stack total
+   * (`RISE-0MW122SOF006HFB7` AC1).
    *
    * The badge circle's colour is keyed by the displayed value clamped to the
-   * 1–3 palette ({@link badgeStrengthValue}), and its numeral shrinks as the
-   * value gains digits ({@link badgeNumeralFontSize}) so a summed total stays
-   * inside the rim. The circle and its numeral are named
-   * (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit and browser
-   * tests can locate them; a stack's top card additionally gets the `×N` count
-   * pill (`stack-count-<id>`) from {@link createStackCountBadge}.
+   * 1–3 palette ({@link badgeStrengthValue}), and its numeral is a single digit
+   * at the shared {@link BADGE_NUMERAL_FONT_SIZE}. The circle and its numeral
+   * are named (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit
+   * and browser tests can locate them. No `×N` count pill is painted on a card
+   * face (the `CARD_STACK_COUNT_*` geometry and `createStackCountBadge` were
+   * removed): a stack's depth reads in the face-off panel and the tooltip.
    */
   private createStrengthBadge(
     strength: number,
@@ -1604,11 +1582,9 @@ export class TheRisingRenderer {
   ): Phaser.GameObjects.Container {
     const group = this.scene.add.container(0, 0, []);
     group.setName(`strength-badge-group-${cardId}`);
-    if (surfacing.hideStrength && !surfacing.stack) return group;
+    if (surfacing.hideStrength) return group;
 
-    const displayed = surfacing.stack
-      ? surfacing.stack.totalStrength
-      : surfacing.strength ?? strength;
+    const displayed = surfacing.strength ?? strength;
     const colour = BADGE_COLOURS[badgeStrengthValue(displayed)];
     const numeralColour = BADGE_NUMERAL_COLOURS[badgeStrengthValue(displayed)];
     const centre = toCardRelative(BADGE_CENTRE);
@@ -1618,8 +1594,8 @@ export class TheRisingRenderer {
     badge.setName(`strength-badge-${cardId}`);
 
     const numeral = this.scene.add
-      .text(centre.x, centre.y, formatStackTotalLabel(displayed), {
-        fontSize: `${badgeNumeralFontSize(displayed)}px`,
+      .text(centre.x, centre.y, formatStrengthLabel(displayed), {
+        fontSize: `${BADGE_NUMERAL_FONT_SIZE}px`,
         fontStyle: 'bold',
         color: numeralColour,
         fontFamily: FONT_FAMILY,
@@ -1628,51 +1604,6 @@ export class TheRisingRenderer {
     numeral.setName(`strength-badge-numeral-${cardId}`);
 
     group.add([badge, numeral]);
-    if (surfacing.stack && surfacing.stack.depth > 1) {
-      group.add(this.createStackCountBadge(surfacing.stack.depth, cardId));
-    }
-    return group;
-  }
-
-  /**
-   * Paint the compact `×N` stack-count pill below the strength badge.
-   *
-   * The pill exists so a deep stack's depth stays legible even when the fan has
-   * compressed to its minimum offset — the geometry stops growing, the count
-   * carries the truth (parent AC5). It sits in the shared
-   * {@link CARD_STACK_COUNT_REGION} and is named `stack-count-badge-<id>` /
-   * `stack-count-<id>`.
-   */
-  private createStackCountBadge(depth: number, cardId: string): Phaser.GameObjects.Container {
-    const centre = toCardRelative(regionCentre(CARD_STACK_COUNT_REGION));
-
-    const pill = this.scene.add.rectangle(
-      centre.x,
-      centre.y,
-      CARD_STACK_COUNT_REGION.width,
-      CARD_STACK_COUNT_REGION.height,
-      CARD_STACK_COUNT_BACKGROUND,
-      0.92,
-    );
-    pill.setStrokeStyle(1, CARD_STACK_COUNT_STROKE, 0.85);
-    const rounded = pill as unknown as { setRounded?: (radius: number) => void };
-    if (typeof rounded.setRounded === 'function') {
-      rounded.setRounded(CARD_STACK_COUNT_REGION.height / 2);
-    }
-    pill.setName(`stack-count-badge-${cardId}`);
-
-    const label = this.scene.add
-      .text(centre.x, centre.y, formatStackCountLabel(depth), {
-        fontSize: `${CARD_STACK_COUNT_FONT_SIZE}px`,
-        fontStyle: 'bold',
-        color: CARD_STACK_COUNT_COLOUR,
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5);
-    label.setName(`stack-count-${cardId}`);
-
-    const group = this.scene.add.container(0, 0, [pill, label]);
-    group.setName(`stack-count-group-${cardId}`);
     return group;
   }
 
@@ -1771,8 +1702,10 @@ export class TheRisingRenderer {
    * {@link stackFanSpreads} so the stack reads as overlapping cards and every
    * covered member's top-left strength badge stays readable. The **top of the
    * stack** — its last member in the play order the rules apply — sits at the
-   * slot centre, carries the stack's total strength and the `×N` count pill,
-   * and is the card the resolution/undo lookups resolve to.
+   * slot centre and is the card the resolution/undo lookups resolve to. Every
+   * member, the top card included, badges its own strength; the stack's summed
+   * total and depth read from the tooltip's stack summary and the face-off
+   * panel (`RISE-0MW122SOF006HFB7`).
    */
   private rebuildBoard(): void {
     this.clearBoard();
@@ -1788,9 +1721,10 @@ export class TheRisingRenderer {
   /**
    * Paint one side's stack at a slot as a fan of card faces.
    *
-   * Everything the faces surface — the depth, the summed strength and the
+   * The stack's **tooltip summary** — the depth, the summed strength and the
    * representative year — is read through the state's stack accessors, so the
-   * renderer never re-derives a total (parent AC5, epic AC3).
+   * renderer never re-derives a total (epic AC3). No badge on the face paints
+   * that total and no `×N` count pill is drawn (`RISE-0MW122SOF006HFB7`).
    */
   private paintBoardStack(
     slot: number,
@@ -1819,25 +1753,20 @@ export class TheRisingRenderer {
         side === 'player'
           ? (member as SpiritPlacement).spiritId
           : (member as AdversaryPlacement).adversaryId;
-      const isTop = index === depth - 1;
       // The card's own strength as the board holds it: attrition damage is read
       // through the shared helper, so a damaged card's badge shows the reduced
-      // value and a stack's top card shows the reduced total
-      // (RISE-0MVXY8JUX004RBAK).
+      // value (RISE-0MVXY8JUX004RBAK).
       const authored = side === 'player'
         ? this.rosterById.get(cardId)?.strength
         : this.adversaryById.get(cardId)?.strength;
       const strengthReduction = member.strengthReduction;
       const effective = cardBadgeStrength(authored ?? 0, strengthReduction);
       const surfacing: FaceSurfacingOptions = {
-        ...(isTop && depth > 1
-          ? { stack: { depth, totalStrength } satisfies StackFaceSurfacing }
-          : {}),
         ...(authored === undefined ? {} : { strength: effective }),
         ...(strengthReduction === undefined ? {} : { strengthReduction }),
-        // A covered member shows its **own** strength (the fan exposes its
-        // top-left badge); only the top card shows the stack's summed total
-        // (RISE-0MVTTFYF900241LO AC5).
+        // Every member — the top card included — shows its **own** strength
+        // (RISE-0MW122SOF006HFB7 AC1); only the tooltip carries the stack
+        // summary, so the summed total stays discoverable (AC4).
         ...(stackSummary ? { stackSummary } : {}),
       };
 
@@ -1868,8 +1797,11 @@ export class TheRisingRenderer {
 
   /**
    * The stack read-out a board card's tooltip carries: every member's name and
-   * own base strength, plus the summed total and representative year the stack
-   * accessors supplied.
+   * own effective strength, plus the summed total and representative year the
+   * stack accessors supplied.
+   *
+   * This is where a stack's summed strength stays discoverable now that no card
+   * **face** paints it (`RISE-0MW122SOF006HFB7` AC4).
    */
   private boardStackSummary(
     slot: number,

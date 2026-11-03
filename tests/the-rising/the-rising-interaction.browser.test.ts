@@ -3671,33 +3671,38 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     expect(top).toBe(stack[stack.length - 1]);
   });
 
-  it('surfaces the stack total and the ×N count on the top card and every covered member\u2019s own strength', async () => {
+  it('badges every card in a stack with its own strength and paints no ×N pill on any face', async () => {
     const scene = await bootScene();
     setState(scene, stackedBoard());
     const renderer = scene.boardRenderer;
     const stack = renderer.findBoardStack('player', 3);
     const topId = DEEP_MEMBERS[DEEP_MEMBERS.length - 1]!;
 
-    // 2 + 1 + 3 + 1 + 2 = 9, not the top card's own 2.
+    // The stack's members are 2 + 1 + 3 + 1 + 2 = 9 as a rules total, but no
+    // card face paints that sum: the top card badges **its own** 2
+    // (RISE-0MW122SOF006HFB7 AC1).
     const numeral = findNamed(stack[stack.length - 1], `strength-badge-numeral-${topId}`);
-    expect(numeral?.text).toBe('9');
-    const count = findNamed(stack[stack.length - 1], `stack-count-${topId}`);
-    expect(count?.text).toBe('×5');
+    expect(numeral?.text).toBe('2');
+    // …and the card-face count pill is gone from every member, the top included
+    // (AC2).
+    expect(findNamed(stack[stack.length - 1], `stack-count-${topId}`)).toBeUndefined();
 
-    // Every covered member shows **its own** strength, so a fan never hides a
-    // card's value behind the card above it (RISE-0MVTTFYF900241LO AC5: the
-    // producer rejected hiding it). Only the top card carries the stack total
-    // and the count pill.
-    const ownStrengths = [2, 1, 3, 1] as const;
-    for (const [index, cardId] of DEEP_MEMBERS.slice(0, -1).entries()) {
+    // Every member shows **its own** strength, so a fan never hides a card's
+    // value behind the card above it (RISE-0MVTTFYF900241LO AC5).
+    const ownStrengths = [2, 1, 3, 1, 2] as const;
+    for (const [index, cardId] of DEEP_MEMBERS.entries()) {
       expect(
         findNamed(stack[index], `strength-badge-numeral-${cardId}`)?.text,
-        `covered member ${cardId} lost its own strength`,
+        `stack member ${cardId} lost its own strength`,
       ).toBe(String(ownStrengths[index]));
       expect(findNamed(stack[index], `stack-count-${cardId}`)).toBeUndefined();
+      expect(findNamed(stack[index], `stack-count-group-${cardId}`)).toBeUndefined();
     }
 
-    // A lone card keeps its own badge and gets no count pill.
+    // No object named `stack-count-*` exists anywhere on the rendered board.
+    expect(findNamedPrefix(stack[stack.length - 1]!, 'stack-count-')).toBeUndefined();
+
+    // A lone card keeps its own badge and carries no pill either.
     const single = renderer.findBoardStack('player', 0);
     expect(single).toHaveLength(1);
     expect(findNamed(single[0], 'strength-badge-numeral-john-de-courcy')?.text).toBe('3');
@@ -3830,7 +3835,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     expect(hide).toHaveBeenCalled();
   });
 
-  it('never hides a deep board stack member completely and keeps its count and total', async () => {
+  it('never hides a deep board stack member completely and badges each with its own strength', async () => {
     // Regression guard (RISE-0MVTTFYF900241LO AC3): a slot's stack fans, and a
     // deep stack must never cover a member completely. The geometry is pinned
     // by the unit tests; this spec pins the **painted** stack so a presentation
@@ -3855,20 +3860,26 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
       expect(gap).toBeLessThanOrEqual(RISING_STACK_BADGE_STEP_PX * 2 + 0.001);
     }
 
-    // The stack's own surfaces survive the fan: a `×N` count pill and the
-    // summed strength badge on the top card.
+    // The stack's fan survives, and every member still badges its own strength;
+    // no card face paints a summed total or a `×N` count pill
+    // (RISE-0MW122SOF006HFB7).
     const topId = DEEP_MEMBERS[DEEP_MEMBERS.length - 1]!;
     const top = stack[stack.length - 1]!;
-    const pill = findNamed(top, `stack-count-${topId}`);
-    expect(pill, 'the stack lost its ×N count pill').toBeTruthy();
-    expect(pill!.text).toBe(`×${stack.length}`);
+    expect(
+      findNamed(top, `stack-count-${topId}`),
+      'a card face paints a ×N count pill again',
+    ).toBeUndefined();
     const numeral = findNamed(top, `strength-badge-numeral-${topId}`);
-    expect(numeral, 'the stack lost its summed-strength badge').toBeTruthy();
-    const expectedTotal = DEEP_MEMBERS.reduce(
-      (sum, id) => sum + ROSTER.spirits.find((spirit) => spirit.id === id)!.strength,
-      0,
-    );
-    expect(numeral!.text).toBe(String(expectedTotal));
+    expect(numeral, 'the top card lost its own strength badge').toBeTruthy();
+    const ownStrength = (id: string): number =>
+      ROSTER.spirits.find((spirit) => spirit.id === id)!.strength;
+    expect(numeral!.text).toBe(String(ownStrength(topId)));
+    for (const [index, cardId] of DEEP_MEMBERS.entries()) {
+      expect(
+        findNamed(stack[index], `strength-badge-numeral-${cardId}`)?.text,
+        `stack member ${cardId} lost its own strength`,
+      ).toBe(String(ownStrength(cardId)));
+    }
   });
 
   it('pins the stacked-slot layout for one, two and deep stacks (screenshot sweep)', async () => {
@@ -6140,10 +6151,10 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
 //
 // Slice 5 of RISE-0MVTPB2XZ0081Y0Q is the design gate: it pins the occupied-slot
 // indicators with screenshots (one empty slot, a single card, a deep stack and a
-// face-off target) and proves the marks stay legible — no crowding of the ×N
-// pill or the strength badge, a face-off panel always wins, and the marks are
-// static (no tween) so a screenshot is deterministic. Every assertion reads the
-// public surface; no production change is involved.
+// face-off target) and proves the marks stay legible — no crowding of the
+// strength badge, a face-off panel always wins, and the marks are static (no
+// tween) so a screenshot is deterministic. Every assertion reads the public
+// surface; no production change is involved.
 
 /** The first descendant (depth-first) whose name starts with *prefix*. */
 function findNamedPrefix(
@@ -6261,7 +6272,7 @@ describe('TheRisingScene indicator legibility sweep (RISE-0MVWNZ6RR008N3KW)', ()
     }
   });
 
-  it('AC2 — the chevron never crowds the ×N pill or the strength badge; the glow sits behind the card', async () => {
+  it('AC2 — the chevron never crowds the strength badge; the glow sits behind the card', async () => {
     const scene = await bootScene();
 
     for (const name of [
@@ -6288,14 +6299,9 @@ describe('TheRisingScene indicator legibility sweep (RISE-0MVWNZ6RR008N3KW)', ()
         `the chevron crowds the strength badge (${name})`,
       ).toBe(false);
 
-      // A stacked card also carries its ×N pill directly below the badge.
-      const pill = findNamedPrefix(top, 'stack-count-');
-      if (pill) {
-        expect(
-          Phaser.Geom.Rectangle.Overlaps(chevronBounds, pill.getBounds()),
-          `the chevron crowds the ×N pill (${name})`,
-        ).toBe(false);
-      }
+      // No card face carries the retired `×N` count pill, so there is nothing
+      // below the badge for the chevron to crowd (RISE-0MW122SOF006HFB7 AC2).
+      expect(findNamedPrefix(top, 'stack-count-')).toBeUndefined();
 
       // The glow is painted **behind** the card, so it can never cover the
       // badge even where its outline encloses the face.

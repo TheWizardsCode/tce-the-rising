@@ -1084,8 +1084,7 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
  * and the tilted stack fan (RISE-0MVWVW3J8003QBCX AC3, AC4, AC5).
  *
  * The badge moved from the top-right corner — the edge a fanning neighbour
- * covers — to the top-left, and every covered stack member now paints its own
- * badge while the top card carries the summed total and the `×N` pill. Both
+ * covers — to the top-left, and every card in a stack paints its own badge. Both
  * facts are player-facing promises, so the README, the in-game help and the two
  * design notes must state them, and the stale "covered member paints no badge"
  * wording must not creep back (a producer decision on 2026-11-03 resolved the
@@ -1099,17 +1098,70 @@ describe('badge and stack-fan presentation copy (RISE-0MVWVW3J8003QBCX)', () => 
     expect(design).not.toMatch(/top-right/);
   });
 
-  it('states that every covered stack member keeps its own badge', () => {
+  it('states that every card in a stack keeps its own badge', () => {
     const stacking = collapse(STACKING_DESIGN_DOC);
-    expect(stacking).toMatch(/every covered member paints \*\*its own\*\* strength badge/);
+    expect(stacking).toMatch(/every member of a board stack — the \*\*top card included\*\*/);
+    expect(stacking).toMatch(/paints \*\*its own\*\* strength badge/);
     expect(stacking).not.toMatch(/covered member paints no badge/);
 
     expect(collapse(README)).toMatch(
-      /every covered member shows its \*\*own top-left\*\* strength badge/,
+      /every card in a stack — the top card included — shows its own strength/,
     );
     expect(collapse(helpSection('Stacking'))).toMatch(
-      /every card in the stack shows \*\*its own\*\* strength badge in the exposed top-left corner/,
+      /every card in the stack — the top card included — shows its own strength/,
     );
+  });
+});
+
+/**
+ * The own-strength badge reversal (RISE-0MW122SOF006HFB7 AC2, AC4, AC8).
+ *
+ * The producer decided each card face states **that card's own** strength: no
+ * face paints a summed stack total and the card-face `×N` count pill is gone.
+ * The summed total stays a rules value, surfaced by the card tooltip and the
+ * face-off panel — so every player-facing surface must stop promising a summed
+ * badge and a count pill on a face, and must name where the total now lives.
+ * These assertions pin the copy on all four surfaces so the old reading cannot
+ * creep back.
+ */
+describe('own-strength card-face copy (RISE-0MW122SOF006HFB7)', () => {
+  it('stops promising a summed badge and a count pill on the card face', () => {
+    const surfaces = [
+      ['README', collapse(README)],
+      ['help', collapse(helpSection('Stacking'))],
+      ['card-stacking design', collapse(STACKING_DESIGN_DOC)],
+      ['spirit-strength design', collapse(DESIGN_DOC)],
+    ] as const;
+    for (const [surface, text] of surfaces) {
+      // The exact promises the reversed presentation made about a card face.
+      expect(text, `${surface} still promises a summed top-card badge`).not.toMatch(
+        /top card (carries|shows) the stack's/,
+      );
+      expect(text, `${surface} still promises a pill below the badge`).not.toMatch(
+        /pill sits directly below/,
+      );
+      expect(text, `${surface} still lets the pill carry the depth`).not.toMatch(
+        /pill carries the depth/,
+      );
+      expect(text, `${surface} still names a stack-count pill`).not.toMatch(
+        /stack-count pill/,
+      );
+      // …and each surface states the new reading: every card, top included.
+      expect(text, `${surface} does not state that every card badges its own strength`).toMatch(
+        /its own/i,
+      );
+    }
+  });
+
+  it('names the tooltip and the face-off panel as where the stack total lives', () => {
+    // A removed surface is only safe when the player is told where the
+    // information went (AC4).
+    expect(collapse(README)).toMatch(/tooltip/);
+    expect(collapse(README)).toMatch(/face-off panel/);
+    expect(collapse(helpSection('Stacking'))).toMatch(/tooltip/);
+    expect(collapse(helpSection('Stacking'))).toMatch(/face-off panel/);
+    expect(collapse(STACKING_DESIGN_DOC)).toMatch(/stack total stays discoverable off the face/);
+    expect(collapse(DESIGN_DOC)).toMatch(/card tooltip's stack summary and the face-off panel/);
   });
 });
 
