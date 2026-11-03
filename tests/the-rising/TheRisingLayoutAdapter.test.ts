@@ -33,6 +33,7 @@ import {
   boardSlotCellWidth,
   boardSlotFanSpreadLimit,
   boardSlotHorizontalSlack,
+  boardRowGeometry,
   stackFanOffsets,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import {
@@ -640,5 +641,134 @@ describe('TheRisingLayoutAdapter — stacked-slot fan geometry', () => {
     for (const offset of offsets) {
       expect(offset).toBeGreaterThanOrEqual(-narrowSpread);
     }
+  });
+});
+
+// ── Timeline row envelope (RISE-0MVWVW3J8003QBCX) ─────────────
+//
+// The five timeline slots used to be packed into 692 px of the board band's
+// 1088 px. The row now fills the band, inset by a reserved end margin at each
+// side so a fanned/tilted stack on an end slot never runs off the row. Every
+// expectation below is derived from the resolved band (never a hard-coded
+// screen pixel): the target anchors are supplied as the SLL document the
+// implementation will ship.
+
+describe('TheRisingLayoutAdapter — timeline row envelope (RISE-0MVWVW3J8003QBCX)', () => {
+  /** The reserved end margin, as a fraction of the 1280 px viewport width. */
+  const TARGET_LEFT_ANCHOR = 0.1875; // x = 240 at 1280
+  const TARGET_RIGHT_ANCHOR = 0.9625; // x = 1232 at 1280
+
+  /** A copy of the shipped document with the target board row anchors. */
+  function targetDocument(): typeof THE_RISING_LAYOUT {
+    const board = THE_RISING_LAYOUT.zones.board!;
+    return {
+      ...THE_RISING_LAYOUT,
+      zones: {
+        ...THE_RISING_LAYOUT.zones,
+        board: {
+          ...board,
+          anchors: {
+            ...(board.anchors ?? {}),
+            left: { x: TARGET_LEFT_ANCHOR, y: 0.533 },
+            center: { x: (TARGET_LEFT_ANCHOR + TARGET_RIGHT_ANCHOR) / 2, y: 0.533 },
+            right: { x: TARGET_RIGHT_ANCHOR, y: 0.533 },
+          },
+        },
+      },
+    };
+  }
+
+  const layout = createTheRisingLayout(targetDocument(), VIEWPORT);
+  const geometry = boardRowGeometry(layout.board, SLOT_COUNT);
+
+  it('spreads five slot centres evenly across the band, inset by the reserved margin', () => {
+    const boundsLeft = layout.board.bounds.x ?? 0;
+    const boundsRight = boundsLeft + (layout.board.bounds.width ?? 0);
+
+    // The row envelope is the band inset by ≈48 px per side (240 → 1232).
+    expect(geometry.marginLeft).toBeCloseTo(48, 5);
+    expect(geometry.marginRight).toBeCloseTo(48, 5);
+    expect(geometry.envelopeLeft).toBeCloseTo(240, 5);
+    expect(geometry.envelopeRight).toBeCloseTo(1232, 5);
+
+    // Pitch ≈198.4 px: (1088 − 2 × 48) / 5.
+    expect(geometry.pitch).toBeCloseTo(198.4, 5);
+    expect(geometry.centres).toHaveLength(SLOT_COUNT);
+    for (let slot = 0; slot < SLOT_COUNT; slot += 1) {
+      expect(geometry.centres[slot].x).toBeCloseTo(240 + 198.4 * (slot + 0.5), 5);
+      expect(geometry.centres[slot].y).toBeCloseTo(layout.board.center.y, 5);
+    }
+
+    // Every centre is inside the band, and its card-sized placeholder never
+    // overlaps a neighbour (pitch > card width).
+    for (let slot = 1; slot < SLOT_COUNT; slot += 1) {
+      expect(geometry.centres[slot].x - geometry.centres[slot - 1].x).toBeGreaterThan(
+        CARD_WIDTH,
+      );
+    }
+    expect(geometry.centres[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(boundsLeft);
+    expect(
+      geometry.centres[SLOT_COUNT - 1].x + CARD_WIDTH / 2,
+    ).toBeLessThanOrEqual(boundsRight);
+  });
+
+  it('tiles the row envelope edge to edge so every drawn slot is hittable', () => {
+    // The drop-cell width is max(card width, pitch) — the shipped tiling rule.
+    const cellWidth = Math.max(CARD_WIDTH, geometry.pitch);
+    const firstLeft = geometry.centres[0].x - cellWidth / 2;
+    const lastRight = geometry.centres[SLOT_COUNT - 1].x + cellWidth / 2;
+
+    // The cells cover the envelope exactly, with no drawn-but-unhittable strip.
+    expect(firstLeft).toBeCloseTo(geometry.envelopeLeft, 5);
+    expect(lastRight).toBeCloseTo(geometry.envelopeRight, 5);
+
+    // Contiguous: adjacent cells share an edge (no gap between them).
+    for (let slot = 1; slot < SLOT_COUNT; slot += 1) {
+      const previousRight = geometry.centres[slot - 1].x + cellWidth / 2;
+      const thisLeft = geometry.centres[slot].x - cellWidth / 2;
+      expect(thisLeft).toBeCloseTo(previousRight, 5);
+    }
+  });
+
+  it('keeps a fanned, tilted end-slot stack ≥ 10 px inside the band edge', () => {
+    // The fan spends the inter-card gap minus a small inter-slot separation; a
+    // tilted card's corners travel ≈5.5 px further than its axis-aligned box.
+    const FAN_SEPARATION = 6;
+    const TILT_OVERHANG = 5.5;
+    const gap = geometry.pitch - CARD_WIDTH;
+    const fanBudget = gap - FAN_SEPARATION;
+    const boundsLeft = layout.board.bounds.x ?? 0;
+
+    const leftmostCardEdge = geometry.centres[0].x - fanBudget - CARD_WIDTH / 2 - TILT_OVERHANG;
+    expect(leftmostCardEdge - boundsLeft).toBeGreaterThanOrEqual(10);
+    // The reserved margin is what makes that clearance possible.
+    expect(geometry.marginLeft).toBeGreaterThanOrEqual(10);
+  });
+
+  it('derives the same contract from the resolved band at a custom viewport', () => {
+    const wide = { width: 1920, height: 1080 };
+    const wideLayout = createTheRisingLayout(targetDocument(), wide);
+    const wideGeometry = boardRowGeometry(wideLayout.board, SLOT_COUNT);
+    const boundsLeft = wideLayout.board.bounds.x ?? 0;
+    const boundsRight = boundsLeft + (wideLayout.board.bounds.width ?? 0);
+
+    // The margins and pitch scale with the band: (0.85 × 1920) − 2 × margin
+    // over five slots, with the same reserved 48/1280 fraction.
+    const expectedMargin = 48 * (wide.width / VIEWPORT.width);
+    expect(wideGeometry.marginLeft).toBeCloseTo(expectedMargin, 5);
+    expect(wideGeometry.pitch).toBeCloseTo(
+      ((boundsRight - boundsLeft) - 2 * expectedMargin) / SLOT_COUNT,
+      5,
+    );
+    // No placeholder overlaps a neighbour, and the row stays inside the band.
+    for (let slot = 1; slot < SLOT_COUNT; slot += 1) {
+      expect(wideGeometry.centres[slot].x - wideGeometry.centres[slot - 1].x).toBeGreaterThan(
+        CARD_WIDTH,
+      );
+    }
+    expect(wideGeometry.centres[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(boundsLeft);
+    expect(wideGeometry.centres[SLOT_COUNT - 1].x + CARD_WIDTH / 2).toBeLessThanOrEqual(
+      boundsRight,
+    );
   });
 });

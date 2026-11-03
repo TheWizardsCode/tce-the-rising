@@ -306,13 +306,77 @@ function buildBand(
 }
 
 /**
- * Compute the on-screen centres of an evenly spaced card row inside a band.
+ * The resolved geometry of an evenly spaced card row inside a band
+ * (RISE-0MVWVW3J8003QBCX).
+ *
+ * This is the **one** shared row-geometry contract (parent AC1): the timeline
+ * row's envelope, pitch, slot centres and the reserved end margins all derive
+ * from the resolved board band here, so the placeholders, the interactive drop
+ * cells and the painted cards can never drift apart. The renderer and the turn
+ * controller consume these values rather than re-deriving pitch from adjacent
+ * centres.
+ */
+export interface RisingRowGeometry {
+  /** One centre per slot, left → right, on the band's centre line. */
+  readonly centres: readonly PixelPoint[];
+  /** Distance between adjacent slot centres (the row pitch). */
+  readonly pitch: number;
+  /** Left edge of the row envelope (the band's `left` anchor). */
+  readonly envelopeLeft: number;
+  /** Right edge of the row envelope (the band's `right` anchor). */
+  readonly envelopeRight: number;
+  /** Space reserved between the band's left edge and the envelope. */
+  readonly marginLeft: number;
+  /** Space reserved between the envelope and the band's right edge. */
+  readonly marginRight: number;
+}
+
+/**
+ * Compute the on-screen geometry of an evenly spaced card row inside a band.
  *
  * A band's `left`/`right` anchors mark the row envelope: `slotCount` slots
  * share the span equally, so slot 0 sits half a cell in from `left` and the
- * last slot sits half a cell in from `right`. This is the single geometry
- * contract for the shared board slots, reused by the renderer and exercised
- * directly by tests.
+ * last slot sits half a cell in from `right`. The reserved margin at each end
+ * is whatever the SLL leaves between the band's own rect and its anchors, so a
+ * full-depth fanned/tilted stack on an end slot has room to spread without
+ * running off the band (RISE-0MVWVW3J8003QBCX).
+ *
+ * This is the single geometry contract for the shared board slots, reused by
+ * the renderer and the turn controller and exercised directly by tests.
+ *
+ * @param band      A resolved band anchor row (e.g. `board`).
+ * @param slotCount Number of evenly spaced slots (clamped to at least one).
+ */
+export function boardRowGeometry(
+  band: RisingBandLayout,
+  slotCount: number,
+): RisingRowGeometry {
+  const count = Math.max(1, Math.floor(slotCount));
+  const envelopeLeft = band.left.x;
+  const envelopeRight = band.right.x;
+  const span = Math.max(0, envelopeRight - envelopeLeft);
+  const pitch = span / count;
+  const centres: PixelPoint[] = [];
+  for (let slot = 0; slot < count; slot += 1) {
+    centres.push({ x: envelopeLeft + pitch * (slot + 0.5), y: band.center.y });
+  }
+  const boundsLeft = band.bounds.x ?? 0;
+  const boundsRight = boundsLeft + (band.bounds.width ?? 0);
+  return {
+    centres,
+    pitch,
+    envelopeLeft,
+    envelopeRight,
+    marginLeft: envelopeLeft - boundsLeft,
+    marginRight: boundsRight - envelopeRight,
+  };
+}
+
+/**
+ * Compute the on-screen centres of an evenly spaced card row inside a band.
+ *
+ * Thin wrapper over {@link boardRowGeometry}: the centres are the single
+ * geometry contract the renderer, the turn controller and the tests share.
  *
  * @param band      A resolved band anchor row (e.g. `board`).
  * @param slotCount Number of evenly spaced slots (clamped to at least one).
@@ -321,14 +385,7 @@ export function boardSlotCentres(
   band: RisingBandLayout,
   slotCount: number,
 ): PixelPoint[] {
-  const count = Math.max(1, Math.floor(slotCount));
-  const span = Math.max(1, band.right.x - band.left.x);
-  const centres: PixelPoint[] = [];
-  for (let slot = 0; slot < count; slot += 1) {
-    const position = count === 1 ? 0.5 : (slot + 0.5) / count;
-    centres.push({ x: band.left.x + span * position, y: band.center.y });
-  }
-  return centres;
+  return boardRowGeometry(band, slotCount).centres.slice();
 }
 
 /**
