@@ -3629,6 +3629,156 @@ describe('TheRisingState — resolve-slot reduction validation (RISE-0MVXY8I6700
   });
 });
 
+
+describe('TheRisingState — a winning-member attrition removal must match the record (RISE-0MVWWBT8Y009FMZ6)', () => {
+  const WEAK_WINNER = 'ruaidri-ua-conchobair'; // strength 1
+  const STRONG_WINNER = 'john-de-courcy'; // strength 3
+
+  /** A player stack of strength 1 + strength 3 in slot 2 against a strength-2 adversary. */
+  function winnerStackState(): RisingState {
+    const base = withCards(emptyBoardState({ phase: 'place' }), [['adversary', 2, ADVERSARY_CARD]]);
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? { ...slot, player: [placement(WEAK_WINNER, 1110), placement(STRONG_WINNER, 1110)] }
+          : slot,
+      ),
+    };
+  }
+
+  /** The absorption the damage produced: the strength-1 member whole, one point off the other. */
+  const ABSORBED = [
+    { cardId: WEAK_WINNER, side: 'player' as const, stackIndex: 0, strengthBefore: 1, strengthAfter: 0, removed: true },
+    { cardId: STRONG_WINNER, side: 'player' as const, stackIndex: 1, strengthBefore: 3, strengthAfter: 2, removed: false },
+  ];
+
+  /** The surviving member's attrition reduction, for the fold to persist. */
+  const SURVIVOR_REDUCTION = {
+    cardId: STRONG_WINNER,
+    side: 'player' as const,
+    stackIndex: 1,
+    strengthBefore: 3,
+    strengthAfter: 2,
+  };
+
+  /** The step the shared resolver produces for that contest. */
+  function removalResolution(overrides: Partial<SlotResolution> = {}): SlotResolution {
+    return slotResolution({
+      slotIndex: 2,
+      playerId: WEAK_WINNER,
+      removedCardIds: [ADVERSARY_CARD, WEAK_WINNER],
+      attrition: { damage: 2, winner: 'player', wiped: false, absorbed: ABSORBED },
+      strengthReductions: [SURVIVOR_REDUCTION],
+      ...overrides,
+    });
+  }
+
+  it('removes the zeroed winning member and persists the survivor’s reduction', () => {
+    const state = winnerStackState();
+    const resolved = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: removalResolution(),
+    });
+
+    expect(resolved.result).toEqual({ legal: true });
+    // The zeroed member left the stack; its stack-mate is still there at the
+    // reduced strength every later face-off reads.
+    expect(stackMembers(resolved.state.board, 2, 'player')).toEqual([
+      { ...placement(STRONG_WINNER, 1110), strengthReduction: 1 },
+    ]);
+    expect(resolved.state.board[2]!.adversary).toEqual([]);
+    expect(resolved.state.playerVp).toBe(state.playerVp + 2);
+    // The surviving member's stack position is preserved (index 1 of 2 became
+    // index 0 of 1) and it is not mistaken for the removed member.
+    expect(stackDepth(resolved.state.board, 2, 'player')).toBe(1);
+  });
+
+  it('folds a real rules resolution of the same shape (end to end)', () => {
+    const state = winnerStackState();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(state),
+      { side: 'player', slotIndex: 2 },
+      { attrition: true },
+    );
+    const folded = foldImmediateResolution(state, resolution, 'player-play');
+
+    expect(folded.rejected).toBeNull();
+    expect(stackStrength(folded.state.board, 2, 'player')).toBe(2);
+    expect(folded.state.board[2]!.adversary).toEqual([]);
+  });
+
+  it('rejects a winning-member removal the attrition record does not account for', () => {
+    const state = winnerStackState();
+    const cases: ReadonlyArray<readonly [string, SlotResolution, RegExp]> = [
+      [
+        'a winning removal with no attrition record at all',
+        removalResolution({ attrition: undefined, strengthReductions: [SURVIVOR_REDUCTION] }),
+        /removes exactly the losing card\(s\)/,
+      ],
+      [
+        'an attrition record naming a removed member off the winning stack',
+        removalResolution({
+          attrition: {
+            damage: 2,
+            winner: 'player',
+            wiped: false,
+            absorbed: [
+              { ...ABSORBED[0]!, cardId: ADVERSARY_CARD, stackIndex: 0 },
+              ABSORBED[1]!,
+            ],
+          },
+        }),
+        /is not a member of the player's stack at slot 2/,
+      ],
+      [
+        'a removed member that is not at zero after the damage',
+        removalResolution({
+          attrition: {
+            damage: 2,
+            winner: 'player',
+            wiped: false,
+            absorbed: [
+              { ...ABSORBED[0]!, strengthAfter: 1 },
+              ABSORBED[1]!,
+            ],
+          },
+        }),
+        /must be at zero after the damage/,
+      ],
+      [
+        'a removed member at the wrong stack position',
+        removalResolution({
+          attrition: {
+            damage: 2,
+            winner: 'player',
+            wiped: false,
+            absorbed: [
+              { ...ABSORBED[0]!, stackIndex: 1 },
+              ABSORBED[1]!,
+            ],
+          },
+        }),
+        /is not at stack position 1 of the player's stack at slot 2/,
+      ],
+    ];
+
+    for (const [label, resolution, reason] of cases) {
+      const result = transition(state, {
+        type: 'resolve-slot',
+        direction: 'player-play',
+        resolution,
+      });
+      expect(result.result.legal, label).toBe(false);
+      if (!result.result.legal) {
+        expect(result.result.reason, label).toMatch(reason);
+      }
+      expect(result.state, label).toBe(state);
+    }
+  });
+});
+
 describe('TheRisingState — damaged board save/load (RISE-0MVXY8I670004VOV)', () => {
   it('round-trips a damaged board byte-identically through the versioned serializer', () => {
     const state = damagedBoardState();

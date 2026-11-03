@@ -186,7 +186,11 @@ the resolution record is unchanged.
   stored **on its board placement** (`SpiritPlacement.strengthReduction` /
   `AdversaryPlacement.strengthReduction`, additive and optional) by the
   `resolve-slot` fold, so the reduction survives the rest of the match and a
-  save/load round trip. It is never written to `ROSTER`/`ADVERSARIES`: every
+  save/load round trip. The fold also applies the removal the damage implies: a
+  **winning** member the damage reduced to zero leaves the board with the losing
+  stack (the step's `attrition` sub-record must name it, so a persisted
+  resolution cannot clear a winning member the rules did not remove). It is
+  never written to `ROSTER`/`ADVERSARIES`: every
   rules read sees `authored − strengthReduction` through
   `stateBoardToLoopBoard` (floored at 0), `loopBoardToStateBoard` carries a
   surviving card's damage back into the rebuilt slot, and a card that leaves the

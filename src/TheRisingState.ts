@@ -465,7 +465,8 @@ export interface SlotResolution {
   readonly bothCardVp: boolean;
   /** Every card id this step removes from the board (every member of both
    * slot-0 stacks on a shift, **both** stacks on a tie, every member of the
-   * losing stack otherwise). */
+   * losing stack otherwise, plus — under attrition — any **winning** member the
+   * damage reduced to zero, which {@link SlotResolution.attrition} must name). */
   readonly removedCardIds: readonly string[];
   /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
   readonly shifted: boolean;
@@ -512,6 +513,64 @@ export interface SlotResolution {
    * (already in {@link SlotResolution.removedCardIds}) and is never listed here.
    */
   readonly strengthReductions?: readonly StackMemberReduction[];
+  /**
+   * The attrition aftermath of a **won** contest this step records
+   * (`RISE-0MVWWBT8Y009FMZ6`).
+   *
+   * A structural mirror of the rules layer's `SlotAttrition` (the state module
+   * cannot import the rules layer — a cycle), so an `ImmediateFaceOffStep`
+   * satisfies it as-is. The fold reads it to justify a removal of a **winning**
+   * member (the damage reduced it to zero) and refuses a step that removes a
+   * winning member the record does not account for. Absent when the attrition
+   * ruleset is off, so a flag-off resolution folds exactly as before.
+   */
+  readonly attrition?: SlotAttritionAftermath;
+}
+
+/**
+ * One member the attrition damage touched, as the `resolve-slot` fold accepts
+ * it (`RISE-0MVWWBT8Y009FMZ6`).
+ *
+ * A structural mirror of the rules layer's `AttritionAbsorption`: the member's
+ * stack position and its effective strength before and after the damage, plus
+ * the {@link SlotAttritionAbsorption.removed} marker (`true` exactly when the
+ * damage took the member to zero, so it leaves play).
+ */
+export interface SlotAttritionAbsorption {
+  /** The absorbed member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The side that owns the member — the side that won the contest. */
+  readonly side: BoardSide;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+  /** The member's effective strength as the damage reached it. */
+  readonly strengthBefore: number;
+  /** The strength left after absorption (`0` exactly when removed). */
+  readonly strengthAfter: number;
+  /** Whether the member was removed from play (`strengthAfter === 0`). */
+  readonly removed: boolean;
+}
+
+/**
+ * The attrition aftermath of one **won** face-off, as the `resolve-slot` fold
+ * accepts it (`RISE-0MVWWBT8Y009FMZ6`).
+ *
+ * A structural mirror of the rules layer's `SlotAttrition`. `winner` names the
+ * side that won on totals and paid the damage — on an attrition **wipe** that
+ * side is the destroyed victor even though the step's `winner` is `null` (a
+ * wipe reports the tie-equivalent outcome). `absorbed` names every member the
+ * damage touched, in absorption order, so the fold removes exactly the winning
+ * members the record marks `removed`.
+ */
+export interface SlotAttritionAftermath {
+  /** The damage absorbed: the losing stack's summed base strength. */
+  readonly damage: number;
+  /** The side that won the contest on totals and paid the damage. */
+  readonly winner: BoardSide;
+  /** Whether the damage also destroyed the victor (a mutual destruction). */
+  readonly wiped: boolean;
+  /** Every member the damage touched, in absorption order. */
+  readonly absorbed: readonly SlotAttritionAbsorption[];
 }
 
 /**
@@ -1671,7 +1730,8 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       // representative must belong to the losing stack, a **tie** clears every
       // member of both stacks, a slot-0 shift clears every member of both
       // stacks, and every other step clears every member of the losing stack
-      // plus every disposed card.
+      // plus every disposed card and every winning member the attrition damage
+      // took to zero (which the step's attrition record must name).
       if (resolution.loserCardId !== null && !losingStackIds.includes(resolution.loserCardId)) {
         return reject(
           state,
@@ -1705,10 +1765,55 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         // The losing stack always leaves whole; a disposing mechanic
         // (`instantFaceOff`) also removes the winning stack, so the expected
         // removals are the losing stack plus every card this step records a
-        // destination for.
+        // destination for. Under attrition the **winning** stack may also lose
+        // a member the damage took to zero (parent AC3), so the step's attrition
+        // record must name every such member: the fold accepts exactly the
+        // removals the record accounts for and nothing else
+        // (RISE-0MVWWBT8Y009FMZ6).
+        const winningStackIds = resolution.winner === 'player' ? playerStackIds : adversaryStackIds;
         const expectedRemovals = new Set<string>(losingStackIds);
         for (const disposal of disposals) {
           expectedRemovals.add(disposal.cardId);
+        }
+        for (const absorbed of resolution.attrition?.absorbed ?? []) {
+          if (!absorbed.removed) {
+            continue;
+          }
+          if (absorbed.side !== resolution.winner) {
+            return reject(
+              state,
+              'Only the winning stack absorbs face-off damage: a removed member may not name the losing stack.',
+            );
+          }
+          if (!winningStackIds.includes(absorbed.cardId)) {
+            return reject(
+              state,
+              `Removed card "${absorbed.cardId}" is not a member of the ${absorbed.side}'s stack at slot ${resolution.slotIndex}.`,
+            );
+          }
+          if (
+            !Number.isInteger(absorbed.stackIndex)
+            || absorbed.stackIndex < 0
+            || absorbed.stackIndex >= winningStackIds.length
+            || winningStackIds[absorbed.stackIndex] !== absorbed.cardId
+          ) {
+            return reject(
+              state,
+              `Removed card "${absorbed.cardId}" is not at stack position ${absorbed.stackIndex} of the ${absorbed.side}'s stack at slot ${resolution.slotIndex}.`,
+            );
+          }
+          if (
+            !Number.isInteger(absorbed.strengthBefore)
+            || !Number.isInteger(absorbed.strengthAfter)
+            || absorbed.strengthAfter !== 0
+            || absorbed.strengthAfter >= absorbed.strengthBefore
+          ) {
+            return reject(
+              state,
+              `A removed card must be at zero after the damage and its strengths whole numbers ("${absorbed.cardId}": ${absorbed.strengthBefore} → ${absorbed.strengthAfter}).`,
+            );
+          }
+          expectedRemovals.add(absorbed.cardId);
         }
         const matchesRemovals =
           removed.size === expectedRemovals.size
@@ -1716,7 +1821,7 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         if (!matchesRemovals) {
           return reject(
             state,
-            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card.`,
+            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card and any winning member the attrition damage took to zero.`,
           );
         }
       }
@@ -1787,6 +1892,12 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           );
         }
         const reductionKey = `${reduction.side}:${reduction.cardId}`;
+        if (removed.has(reduction.cardId)) {
+          return reject(
+            state,
+            `"${reduction.cardId}" is removed by this step and cannot also be reduced: a member at zero leaves play.`,
+          );
+        }
         if (reducedMembers.has(reductionKey)) {
           return reject(
             state,
@@ -1805,20 +1916,21 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           );
         }
       }
-      // The removal is **side-scoped** and **slot-scoped**: the losing side's
-      // whole stack leaves the resolving slot and nothing else does. A removal
-      // keyed on the raw id alone would also wipe the other side's card of the
-      // same id on an unrelated slot (the failure mode RISE-0MVNABLJG000FLRQ
-      // fixed), so the side scope stays even though the decks' ids are now
-      // unique (RISE-0MVMX6BP8003JFMG). A resolved side's **whole stack** leaves
-      // the board — a losing stack is never left half-removed (parent AC2,
-      // RISE-0MVSRU8Y3001CZGD).
-      //
-      // The winner's stack leaves only when the resolution removes it too (a
-      // slot-0 shift, or `instantFaceOff` disposing of it), which the
-      // removals-validation above has already pinned.
-      const playerSideRemoved = isTie || loserSide === 'player' || removed.has(resolution.playerId);
-      const adversarySideRemoved = isTie || loserSide === 'adversary' || removed.has(resolution.adversaryId);
+      // The removal is **side-scoped** and **slot-scoped**: a removed member
+      // leaves only from the resolving slot, and a side's stack is only emptied
+      // when the resolution removes **every** member of it — the losing stack
+      // (parent AC2, RISE-0MVSRU8Y3001CZGD), both stacks on a tie / slot-0 shift
+      // / `instantFaceOff`, or — under attrition — a winning member the damage
+      // took to zero while its stack-mates survive (RISE-0MVWWBT8Y009FMZ6).
+      // Keying the side on the **representative** id alone would empty a whole
+      // winning stack when the damage happened to remove the top member.
+      // A removal keyed on the raw id alone would also wipe the other side's card
+      // of the same id on an unrelated slot (the failure mode
+      // RISE-0MVNABLJG000FLRQ fixed), so the slot scope stays.
+      const stackFullyRemoved = (cardIds: readonly string[]): boolean =>
+        isTie || (cardIds.length > 0 && cardIds.every((cardId) => removed.has(cardId)));
+      const playerSideRemoved = stackFullyRemoved(playerStackIds);
+      const adversarySideRemoved = stackFullyRemoved(adversaryStackIds);
       // Fold the disposal destinations into the existing arrays: the loser is
       // pushed to its owner's face-up discard pile and the winner appended to
       // the bottom of its owner's draw deck. Purely additive — no new persisted
@@ -1856,10 +1968,18 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           return {
             player: playerSideRemoved
               ? []
-              : withStrengthReductions(slot.player, 'player', reductions),
+              : withStrengthReductions(
+                  slot.player.filter((member) => !removed.has(memberId(member))),
+                  'player',
+                  reductions,
+                ),
             adversary: adversarySideRemoved
               ? []
-              : withStrengthReductions(slot.adversary, 'adversary', reductions),
+              : withStrengthReductions(
+                  slot.adversary.filter((member) => !removed.has(memberId(member))),
+                  'adversary',
+                  reductions,
+                ),
           };
         }),
         playerVp: state.playerVp + resolution.playerVp,

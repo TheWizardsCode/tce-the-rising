@@ -1346,3 +1346,102 @@ describe('immediate resolution reports the shared attrition aftermath (AC6)', ()
     expect(chosenMembers.size).toBeGreaterThan(1);
   });
 });
+
+// ── Attrition removals fold into the board (RISE-0MVWWBT8Y009FMZ6) ──
+//
+// A won contest can remove a **winning** member: the damage eats the victor's
+// weakest member first, and a member reduced to zero leaves play. The reported
+// defect was that the `resolve-slot` fold rejected such a step (its removal set
+// held a winning member the fold did not expect), so `foldImmediateResolution`
+// and the turn controller abandoned the cascade and **nothing** happened on the
+// board — the loser stayed, the damage was never applied. These specs pin the
+// fold end to end, from the rules resolution to the settled state.
+
+/** A strength-1 + strength-3 player stack in slot 2 against a strength-2 adversary. */
+function weakestWinnerState(): RisingState {
+  return withAdversary(
+    withPlayerStack(stateWith({ phase: 'idle' }), 2, ['ruaidri-ua-conchobair', TIE_SPIRIT]),
+    2,
+    STRONG_ADVERSARY,
+  );
+}
+
+/**
+ * The reported board shape: a strength-2 spirit meets an adversary stack of two
+ * strength-2 members. The damage of 2 takes one equal-strength member whole.
+ */
+function equalStrengthAdversaryWinnerState(): RisingState {
+  return withAdversaryStack(
+    withPlayer(stateWith({ phase: 'idle' }), 2, WEAK_SPIRIT, 1135),
+    2,
+    [STRONG_ADVERSARY, 'william-marshal'],
+  );
+}
+
+describe('foldImmediateResolution — a winning member removed by attrition (AC3)', () => {
+  it('removes the winning member the damage took to zero and reduces the survivor', () => {
+    const before = weakestWinnerState();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      { side: 'player', slotIndex: 2 },
+      { attrition: true, mechanic: 'progressiveFaceOff' },
+    );
+    const step = resolution.steps[0]!;
+
+    // The shared arithmetic: damage 2 eats the strength-1 member whole, then
+    // takes one point off the strength-3 member.
+    expect(step.attrition).toMatchObject({ damage: 2, wiped: false });
+    expect(step.removedCardIds).toEqual([STRONG_ADVERSARY, 'ruaidri-ua-conchobair']);
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: TIE_SPIRIT,
+        side: 'player',
+        stackIndex: 1,
+        strengthBefore: 3,
+        strengthAfter: 2,
+      },
+    ]);
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+
+    // The step folds (the defect: it was rejected, so the whole contest was
+    // abandoned) and the losing stack leaves with it.
+    expect(folded.rejected).toBeNull();
+    expect(folded.applied).toBe(1);
+    expect(folded.state.board[2]!.adversary).toEqual([]);
+    // The zeroed winning member is off the board; its stack-mate stays at the
+    // reduced strength every later face-off reads.
+    expect(stackMembers(folded.state.board, 2, 'player')).toEqual([
+      { spiritId: TIE_SPIRIT, eraId: PLAYER_ERA, year: 1100, strengthReduction: 1 },
+    ]);
+    expect(folded.state.playerVp).toBe(before.playerVp + 2);
+  });
+
+  it('removes one of two equal-strength winning members and scores the win (the reported defect)', () => {
+    const before = equalStrengthAdversaryWinnerState();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      { side: 'player', slotIndex: 2 },
+      { attrition: true, mechanic: 'progressiveFaceOff', seed: 4 },
+    );
+    const step = resolution.steps[0]!;
+
+    expect(step.attrition).toMatchObject({ damage: 2, winner: 'adversary', wiped: false });
+    // The player's card and one of the two equal adversary members leave.
+    expect(step.removedCardIds).toHaveLength(2);
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+
+    const survivingMembers = stackMembers(folded.state.board, 2, 'adversary');
+    expect(survivingMembers).toHaveLength(1);
+    // The seed chose exactly the member the record marks removed.
+    const removedMember = step.attrition!.absorbed.find((entry) => entry.removed)!;
+    expect(survivingMembers[0]!.adversaryId).not.toBe(removedMember.cardId);
+    // The survivor paid nothing: the damage took the other member whole.
+    expect(survivingMembers[0]).not.toHaveProperty('strengthReduction');
+    // The loser left and the adversary scored its win.
+    expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
+    expect(folded.state.adversaryVp).toBe(before.adversaryVp + 2);
+  });
+});
