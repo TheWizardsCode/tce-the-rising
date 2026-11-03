@@ -517,3 +517,23 @@ describe('The Rising — drawn-duel tie rule help copy (RISE-0MVRMIGXS0073HDX)',
     expect(text).not.toMatch(/higher total wins \(a tie is/);
   });
 });
+
+describe('The Rising — legal-target guidance help copy (RISE-0MVTPB2XZ0081Y0Q)', () => {
+  it('names the two treatments: a full-cell highlight on empty, above-card marks on occupied', () => {
+    const controls = helpSectionBody('Controls');
+
+    // An empty legal slot keeps the shipped full-cell highlight…
+    expect(controls).toMatch(/full-cell highlight/);
+    // …while an occupied legal slot is marked above the cards, so a card never
+    // hides the guidance.
+    expect(controls).toMatch(/above the cards/);
+    expect(controls).toMatch(/outline around the top card/);
+    expect(controls).toMatch(/chevron over the cell/);
+    // Both occupied shapes are named: your own spirit (a stack) and the
+    // adversary's (a face-off).
+    expect(controls).toMatch(/your own spirit/);
+    expect(controls).toMatch(/stack target/);
+    expect(controls).toMatch(/adversary figure/);
+    expect(controls).toMatch(/face-off target/);
+  });
+});

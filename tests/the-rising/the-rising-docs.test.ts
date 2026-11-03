@@ -225,6 +225,22 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/rejected with a reason/);
   });
 
+  it('describes the two legal-target treatments (empty cell vs above-card marks)', () => {
+    const coreLoop = section('Core loop');
+
+    // An empty legal slot keeps the full-cell highlight…
+    expect(coreLoop).toMatch(/full-cell highlight/);
+    // …while an occupied legal slot is marked above the cards.
+    expect(coreLoop).toMatch(/above the cards/);
+    expect(coreLoop).toMatch(/outline glow around the top\s+card/);
+    expect(coreLoop).toMatch(/chevron over the cell/);
+    // The mark names both occupied shapes: your own spirit and the adversary's.
+    expect(coreLoop).toMatch(/your own spirit/);
+    expect(coreLoop).toMatch(/stack target/);
+    expect(coreLoop).toMatch(/adversary\s+figure/);
+    expect(coreLoop).toMatch(/face-off target/);
+  });
+
   it('records the accepted non-monotonic contested timeline', () => {
     const contest = section('Who may contest a slot');
 

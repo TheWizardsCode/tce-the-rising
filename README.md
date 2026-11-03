@@ -105,8 +105,8 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    below the cap of five (a hand at five must play or discard before it can
    draw again).
 2. **Play** — select a hand card and click (or drag it onto) a **highlighted
-   slot on your side of the shared board**. What the slot accepts depends on
-   what is already there:
+   slot** on the shared board — an empty slot or one that already holds a card.
+   What the slot accepts depends on what is already there:
    - **Empty slot (free on both sides)** — you are opening it, so the **shared
      timeline** still binds: the card's death year must keep the **whole board**
      in **non-decreasing order left → right** — later than (or equal to) every
@@ -142,8 +142,13 @@ Each turn is a single decision — **draw**, **play** or **discard**:
 
    **Guidance, for click and drag alike.** While a card is selected for a click
    or held for a drag, every slot that accepts it is highlighted and every slot
-   that does not stays dark; the two input paths share one legality source
-   (`getValidDropSlots` → `applyPlay`), so they can never disagree. A card that
+   that does not stays dark. The mark matches what the slot already holds: an
+   **empty** legal slot keeps the **full-cell highlight**, while an occupied
+   legal slot is marked **above the cards** — an outline glow around the top
+   card and a chevron over the cell — whether it holds **your own spirit** (a
+   stack target) or an **adversary figure** (a face-off target), so the guidance
+   reads the same at any stack depth. The two input paths share one legality
+   source (`getValidDropSlots` → `applyPlay`), so they can never disagree. A card that
    **no** slot can take — common under ordered placement — is explained as soon
    as it is picked up, so an empty highlight set is never mistaken for a broken
    control. Releasing a dragged card back over your hand cards cancels the move

@@ -1865,6 +1865,11 @@ export class TheRisingRenderer {
    *
    * The placeholders sit behind the two cards of each slot and are never made
    * interactive, so they cannot swallow input intended for a card or a drop.
+   *
+   * Rebuilding tears down **both** above-card treatments
+   * ({@link clearBoardSlotRects}); the turn controller re-applies the current
+   * legality set through {@link setBoardSlotHighlights} from `reapplySelection`
+   * after a repaint, so a rebuild never leaves a stale glow or chevron behind.
    */
   rebuildBoardSlotRects(): void {
     this.clearBoardSlotRects();
@@ -1938,7 +1943,12 @@ export class TheRisingRenderer {
     this.paintBoardTargetChevrons(valid);
   }
 
-  /** Clear every board-slot highlight. */
+  /**
+   * Withdraw **every** legal-target treatment through the single entry point:
+   * the empty-slot full-cell highlight and the occupied-slot above-card glow
+   * plus chevron. Called from deselect, drag end, a play and every repaint, so no
+   * stale mark survives an event.
+   */
   clearBoardSlotHighlights(): void {
     this.setBoardSlotHighlights([]);
   }
@@ -2629,7 +2639,13 @@ export class TheRisingRenderer {
     this.boardTargetChevrons.push(chevron);
   }
 
-  /** Apply (or remove) the valid-drop styling and data flag on one slot. */
+  /**
+   * Apply (or remove) the **empty-slot cell** treatment on one placeholder —
+   * the full-cell stroke and tint an empty legal slot shows. An occupied legal
+   * slot is instead marked above the cards by {@link paintBoardTargetGlows}
+   * (an outline glow) and {@link paintSlotTargetChevron} (a cell chevron), so the
+   * two treatments never fight for the same pixels.
+   */
   private applySlotHighlight(
     rect: Phaser.GameObjects.Rectangle,
     highlighted: boolean,
