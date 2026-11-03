@@ -52,12 +52,21 @@ import {
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_HELPER_TUCK_DEPTH,
+  RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
   RISING_SLOT_HIGHLIGHT_FILL_ALPHA,
   RISING_SLOT_HIGHLIGHT_STROKE_COLOR,
   RISING_SLOT_HIGHLIGHT_STROKE_WIDTH,
+  RISING_SLOT_RADIUS,
   RISING_SLOT_STROKE_COLOR,
   RISING_SLOT_STROKE_WIDTH,
+  RISING_SLOT_TARGET_GLOW_DEPTH,
+  RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
+  RISING_SLOT_TARGET_GLOW_FILL_COLOR,
+  RISING_SLOT_TARGET_GLOW_MARGIN,
+  RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
+  RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
 import type { RisingDragData } from '../../src/scenes/TheRisingTurnController';
@@ -444,6 +453,24 @@ function targetIndicatorNames(scene: TheRisingScene): string[] {
   return scene.children.list
     .map((child) => child.name)
     .filter((name) => name.startsWith('board-slot-target-'));
+}
+
+/**
+ * Slot indices carrying an above-card indicator, parsed from the stable
+ * indicator names (`board-slot-target-glow-<slot>-<side>` /
+ * `board-slot-target-chevron-<slot>`).
+ *
+ * Slice 1 could only assert the display list held **no** indicator; once slices
+ * 2 and 3 create them this is the absence guard: a slot that leaked a mark is
+ * named by index instead of the guard passing trivially.
+ */
+function targetIndicatorSlots(scene: TheRisingScene): number[] {
+  const slots = new Set<number>();
+  for (const name of targetIndicatorNames(scene)) {
+    const match = /^board-slot-target-(?:glow|chevron)-(\d+)/.exec(name);
+    if (match) slots.add(Number(match[1]));
+  }
+  return [...slots].sort((a, b) => a - b);
 }
 
 describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
@@ -5030,7 +5057,7 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
     expect(idle.fillAlpha).toBeCloseTo(RISING_SLOT_FILL_ALPHA, 5);
   });
 
-  it('AC4 — no above-card indicator exists in any fixture', async () => {
+  it('AC4 — above-card indicators appear only on legal-and-occupied slots in every fixture', async () => {
     const scene = await bootScene();
 
     for (const fixture of HIGHLIGHT_FIXTURES) {
@@ -5040,10 +5067,15 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
       expect(fixture.legal.length).toBeGreaterThan(0);
       scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
       expect(highlightedSlots(scene)).toEqual(fixture.legal);
-      // Passes trivially today and becomes the absence guard once slices 2
-      // and 3 create the `board-slot-target-*` indicators.
-      expect(targetIndicatorNames(scene)).toEqual([]);
+      // Slice 1 asserted the display list held no `board-slot-target-*`
+      // object; slice 2 creates the glow marks, so the same guard now names
+      // the slots that must not carry one. A mark on an illegal slot or on a
+      // legal **empty** slot still fails here.
+      expect(targetIndicatorSlots(scene)).toEqual(
+        fixture.legal.filter((slot) => fixture.occupied.includes(slot)),
+      );
       scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(targetIndicatorSlots(scene)).toEqual([]);
     }
   });
 
@@ -5064,11 +5096,428 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
     expect(scene.boardRenderer.findBoardCard('adversary', faceOffSlot)).toBeTruthy();
 
     // The empty legal slot keeps the existing full-card placeholder treatment
-    // and gains no above-card chevron.
+    // and gains no above-card indicator (the occupied face-off target does).
     const rect = scene.boardRenderer.getBoardSlotRects()[emptySlot]!;
     expect(rect.strokeColor).toBe(RISING_SLOT_HIGHLIGHT_STROKE_COLOR);
     expect(rect.lineWidth).toBe(RISING_SLOT_HIGHLIGHT_STROKE_WIDTH);
     expect(rect.fillAlpha).toBeCloseTo(RISING_SLOT_HIGHLIGHT_FILL_ALPHA, 5);
+    expect(targetIndicatorSlots(scene)).not.toContain(emptySlot);
+    expect(targetIndicatorSlots(scene)).toContain(faceOffSlot);
+  });
+});
+
+// ── Top-card glow on occupied legal slots (RISE-0MVWNYZBI002LA5P) ──
+//
+// Slice 2 of RISE-0MVTPB2XZ0081Y0Q draws the above-card half of the legal-target
+// guidance: while a hand card is selected or held for a drag, every slot that is
+// both legal and already occupied shows one rounded outline glow around the top
+// card of **each** side present. Empty legal slots keep the shipped full-cell
+// highlight (slice 1) and illegal slots keep the idle styling. Every assertion
+// reads the public renderer surface — `getBoardTargetIndicators`,
+// `findBoardCard`, `getBoardSlotRects` and the controller's `getValidDropSlots`
+// — never pixels and never private fields.
+
+/** One fixture: the exact legal slot set and the exact glow set it must paint. */
+interface TargetGlowCase {
+  readonly name: string;
+  readonly state: RisingState;
+  /** Every slot `getValidDropSlots` advertises for the fixture's hand card. */
+  readonly legal: readonly number[];
+  /** Every (slot, side) pair that holds a top card and must glow. */
+  readonly glows: ReadonlyArray<{ readonly slot: number; readonly side: 'player' | 'adversary' }>;
+}
+
+/**
+ * The glow fixture matrix (AC6).
+ *
+ * `glows` is declared from the board — which side holds a top card where — not
+ * read back from the renderer, so the exact-set assertion cannot agree with a
+ * bug. Legality is pinned from the rules and cross-checked against
+ * `getValidDropSlots` in the test.
+ */
+const TARGET_GLOW_CASES: readonly TargetGlowCase[] = [
+  {
+    name: 'a legal slot holding a single player card',
+    state: slotBoard({
+      0: { player: [playerCard('cathal-crobhdearg', 'norman-lordship', 1153)] },
+    }),
+    legal: [0],
+    glows: [{ slot: 0, side: 'player' }],
+  },
+  {
+    name: 'a legal slot holding a deep player stack',
+    state: slotBoard({
+      0: {
+        player: [
+          playerCard('john-de-courcy', 'norman-lordship', 1150),
+          playerCard('cathal-crobhdearg', 'norman-lordship', 1153),
+          playerCard('ruaidri-ua-conchobair', 'norman-lordship', 1116),
+        ],
+      },
+    }),
+    legal: [0],
+    glows: [{ slot: 0, side: 'player' }],
+  },
+  {
+    name: 'a legal adversary-held face-off target',
+    state: slotBoard({
+      2: { adversary: [adversaryCard('henry-ii', 'norman-lordship')] },
+    }),
+    legal: [0, 1, 2],
+    glows: [{ slot: 2, side: 'adversary' }],
+  },
+  {
+    // The transient both-sides shape: a slot holding a player stack **and** an
+    // adversary figure, legal because every pair coexists with the hand card.
+    name: 'a transient both-sides slot',
+    state: slotBoard({
+      2: {
+        player: [playerCard('cathal-crobhdearg', 'norman-lordship', 1153)],
+        adversary: [adversaryCard('henry-ii', 'norman-lordship')],
+      },
+    }),
+    legal: [0, 1, 2],
+    glows: [
+      { slot: 2, side: 'player' },
+      { slot: 2, side: 'adversary' },
+    ],
+  },
+  {
+    name: 'a non-contemporary adversary slot no play may enter',
+    state: slotBoard({
+      1: { adversary: [adversaryCard('maurice-fitzgerald-offaly', 'norman-lordship')] },
+    }),
+    legal: [0],
+    glows: [],
+  },
+];
+
+/** The glow indicators the renderer currently exposes (AC4). */
+function targetGlows(scene: TheRisingScene): readonly Phaser.GameObjects.Rectangle[] {
+  return scene.boardRenderer.getBoardTargetIndicators();
+}
+
+/** The `slot:side` pairs the glow layer currently paints, in a stable order. */
+function glowKeys(scene: TheRisingScene): string[] {
+  return targetGlows(scene)
+    .map((glow) => `${glow.getData('slotIndex') as number}:${glow.getData('targetSide') as string}`)
+    .sort();
+}
+
+/**
+ * The `slot:side` pairs that are both legal and occupied, derived from the
+ * public surface (the controller's legality set and `findBoardCard`), so AC6's
+ * "equals the legal-and-occupied set exactly" is an independent cross-check of
+ * the declared fixture expectation.
+ */
+function legalAndOccupiedPairs(scene: TheRisingScene, data: RisingDragData): string[] {
+  const pairs: string[] = [];
+  for (const slot of scene.turnController.getValidDropSlots(data)) {
+    for (const side of ['player', 'adversary'] as const) {
+      if (scene.boardRenderer.findBoardCard(side, slot)) pairs.push(`${slot}:${side}`);
+    }
+  }
+  return pairs.sort();
+}
+
+/** Display-list objects registered with (or queued for) the scene's input. */
+function interactiveObjects(scene: TheRisingScene): Phaser.GameObjects.GameObject[] {
+  const plugin = scene.input as unknown as {
+    _list?: Phaser.GameObjects.GameObject[];
+    _pendingInsertion?: Phaser.GameObjects.GameObject[];
+  };
+  return [...(plugin._list ?? []), ...(plugin._pendingInsertion ?? [])];
+}
+
+/** The pointer event names a renderer object could listen for. */
+const POINTER_EVENTS = [
+  'pointerdown',
+  'pointerup',
+  'pointermove',
+  'pointerover',
+  'pointerout',
+  'pointerenter',
+  'pointerleave',
+] as const;
+
+/** How many pointer handlers an object carries (0 for a non-interactive mark). */
+function pointerHandlerCount(object: Phaser.GameObjects.GameObject): number {
+  return POINTER_EVENTS.reduce((total, event) => total + object.listenerCount(event), 0);
+}
+
+describe('TheRisingScene occupied-slot target glow (RISE-0MVWNYZBI002LA5P)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    dismissIllegalMoveToast(scene);
+    scene.turnController.refresh();
+  }
+
+  /** The drag payload for the fixture matrix's hand card. */
+  function fixtureDragData(): RisingDragData {
+    return { kind: 'hand', handIndex: FIXTURE_HAND_INDEX, spiritId: FIXTURE_SPIRIT_ID };
+  }
+
+  /** The stable name the renderer must give one (slot, side) glow. */
+  function glowName(slot: number, side: 'player' | 'adversary'): string {
+    return `board-slot-target-glow-${slot}-${side}`;
+  }
+
+  it('AC1 — one rounded glow per side present in every legal occupied slot, centred on the top card', async () => {
+    const scene = await bootScene();
+
+    for (const targetCase of TARGET_GLOW_CASES) {
+      setState(scene, targetCase.state);
+      // Nothing is painted until a card is picked up.
+      expect(targetGlows(scene)).toEqual([]);
+
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(highlightedSlots(scene)).toEqual(targetCase.legal);
+
+      expect(targetGlows(scene).map((glow) => glow.name)).toEqual(
+        targetCase.glows.map(({ slot, side }) => glowName(slot, side)),
+      );
+
+      for (const { slot, side } of targetCase.glows) {
+        const glow = targetGlows(scene).find((candidate) => candidate.name === glowName(slot, side));
+        expect(glow, `${glowName(slot, side)} is painted`).toBeDefined();
+        const top = scene.boardRenderer.findBoardCard(side, slot);
+        expect(top, `slot ${slot} holds a ${side} top card`).toBeTruthy();
+
+        // Centred on that top card (the last member of a stack), not the cell.
+        expect(glow!.x).toBeCloseTo(top!.x, 5);
+        expect(glow!.y).toBeCloseTo(top!.y, 5);
+
+        // Sized from the card face plus the named margin on every side.
+        expect(glow!.width).toBeCloseTo(
+          RISING_CARD_W + 2 * RISING_SLOT_TARGET_GLOW_MARGIN,
+          5,
+        );
+        expect(glow!.height).toBeCloseTo(
+          RISING_CARD_H + 2 * RISING_SLOT_TARGET_GLOW_MARGIN,
+          5,
+        );
+
+        // Rounded with the shipped slot radius and stroked/filled from the new
+        // `RISING_SLOT_TARGET_GLOW_*` styling.
+        expect(glow!.isRounded).toBe(true);
+        expect(glow!.radius).toBe(RISING_SLOT_RADIUS);
+        expect(glow!.strokeColor).toBe(RISING_SLOT_TARGET_GLOW_STROKE_COLOR);
+        expect(glow!.lineWidth).toBe(RISING_SLOT_TARGET_GLOW_STROKE_WIDTH);
+        expect(glow!.fillColor).toBe(RISING_SLOT_TARGET_GLOW_FILL_COLOR);
+        expect(glow!.fillAlpha).toBeCloseTo(RISING_SLOT_TARGET_GLOW_FILL_ALPHA, 5);
+      }
+
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(targetGlows(scene)).toEqual([]);
+    }
+  });
+
+  it('AC2 — the glow sits above the placeholder and the helper tuck, below the card face', async () => {
+    const scene = await bootScene();
+    const targetCase = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length > 1);
+    expect(targetCase, 'a both-sides fixture exists').toBeDefined();
+    setState(scene, targetCase!.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+    const glows = targetGlows(scene);
+    expect(glows.length).toBeGreaterThan(0);
+    for (const glow of glows) {
+      const slot = glow.getData('slotIndex') as number;
+      const side = glow.getData('targetSide') as 'player' | 'adversary';
+      const placeholder = scene.boardRenderer.getBoardSlotRects()[slot]!;
+      const card = scene.boardRenderer.findBoardCard(side, slot)!;
+
+      expect(glow.depth).toBe(RISING_SLOT_TARGET_GLOW_DEPTH);
+      // The ordering the constants promise, asserted on the created objects.
+      expect(glow.depth).toBeGreaterThan(RISING_SLOT_DEPTH);
+      expect(glow.depth).toBeGreaterThan(RISING_HELPER_TUCK_DEPTH);
+      expect(glow.depth).toBeCloseTo(card.depth - 0.4, 5);
+      expect(glow.depth).toBeLessThan(card.depth);
+      // And the render order the player sees: placeholder → glow → card face.
+      expect(placeholder.depth).toBeLessThan(glow.depth);
+    }
+  });
+
+  it('AC3 — the glow is never interactive and carries no pointer handler', async () => {
+    const scene = await bootScene();
+    const targetCase = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length > 0)!;
+    setState(scene, targetCase.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+    const glows = targetGlows(scene);
+    expect(glows.length).toBeGreaterThan(0);
+    const interactive = interactiveObjects(scene);
+    for (const glow of glows) {
+      // Absent from Phaser's interactive list, so it can never own a hit test…
+      expect(interactive).not.toContain(glow);
+      expect((glow as unknown as { input?: unknown }).input ?? null).toBeNull();
+      // …and no pointer handler is attached to it either.
+      expect(pointerHandlerCount(glow)).toBe(0);
+    }
+  });
+
+  it('AC4 — getBoardTargetIndicators returns the live glow objects with their data flags', async () => {
+    const scene = await bootScene();
+    const targetCase = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length > 1)!;
+    setState(scene, targetCase.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+    const glows = targetGlows(scene);
+    expect(glows).toHaveLength(targetCase.glows.length);
+    for (const glow of glows) {
+      const slot = glow.getData('slotIndex') as number;
+      const side = glow.getData('targetSide') as 'player' | 'adversary';
+      expect(glow.getData('legalTarget')).toBe(true);
+      expect(glow.name).toBe(glowName(slot, side));
+      // The exposed objects are the painted ones, not a parallel bookkeeping list.
+      expect(scene.children.list).toContain(glow);
+    }
+    // One entry per (slot, side): no duplicate names in the accessor.
+    expect(new Set(glows.map((glow) => glow.name)).size).toBe(glows.length);
+
+    // The accessor hands out a copy: emptying it never detaches the renderer.
+    (targetGlows(scene) as Phaser.GameObjects.Rectangle[]).length = 0;
+    expect(targetGlows(scene)).toHaveLength(targetCase.glows.length);
+  });
+
+  it('AC5 — setBoardSlotHighlights alone creates, restyles and destroys the glows', async () => {
+    const scene = await bootScene();
+    const single = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length === 1)!;
+    const faceOff = TARGET_GLOW_CASES.find(
+      (candidate) => candidate.glows.length === 1 && candidate.glows[0]!.side === 'adversary',
+    )!;
+    setState(scene, single.state);
+    expect(targetGlows(scene)).toEqual([]);
+
+    scene.boardRenderer.setBoardSlotHighlights(single.legal);
+    const once = targetGlows(scene).map((glow) => glow.name);
+    expect(once).toEqual(single.glows.map(({ slot, side }) => glowName(slot, side)));
+
+    // Repeated calls replace in place: no duplicate object, no leak.
+    scene.boardRenderer.setBoardSlotHighlights(single.legal);
+    scene.boardRenderer.setBoardSlotHighlights(single.legal);
+    expect(targetGlows(scene).map((glow) => glow.name)).toEqual(once);
+
+    // A different set replaces the previous one exactly.
+    setState(scene, faceOff.state);
+    scene.boardRenderer.setBoardSlotHighlights(faceOff.legal);
+    expect(glowKeys(scene)).toEqual(
+      faceOff.glows.map(({ slot, side }) => `${slot}:${side}`).sort(),
+    );
+
+    // An empty list leaves exactly zero glow objects…
+    scene.boardRenderer.setBoardSlotHighlights([]);
+    expect(targetGlows(scene)).toEqual([]);
     expect(targetIndicatorNames(scene)).toEqual([]);
+
+    // …and so does the delegating clear, twice over.
+    scene.boardRenderer.setBoardSlotHighlights(faceOff.legal);
+    expect(targetGlows(scene).length).toBeGreaterThan(0);
+    scene.boardRenderer.clearBoardSlotHighlights();
+    expect(targetGlows(scene)).toEqual([]);
+    expect(targetIndicatorNames(scene)).toEqual([]);
+    scene.boardRenderer.clearBoardSlotHighlights();
+    expect(targetGlows(scene)).toEqual([]);
+    expect(targetIndicatorNames(scene)).toEqual([]);
+  });
+
+  it('AC6 — the glow (slot, side) set equals the legal-and-occupied set exactly', async () => {
+    const scene = await bootScene();
+    const covered = new Set<string>();
+
+    for (const targetCase of TARGET_GLOW_CASES) {
+      setState(scene, targetCase.state);
+      const data = fixtureDragData();
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+      // The declared legality still holds, so the glow expectation is judged
+      // against a legal set the rules really advertise.
+      expect(highlightedSlots(scene)).toEqual(targetCase.legal);
+
+      const declared = targetCase.glows.map(({ slot, side }) => `${slot}:${side}`).sort();
+      expect(glowKeys(scene)).toEqual(declared);
+      // …and the renderer agrees with the legal-and-occupied set derived from
+      // the controller and `findBoardCard`.
+      expect(glowKeys(scene)).toEqual(legalAndOccupiedPairs(scene, data));
+      expect(targetIndicatorSlots(scene)).toEqual(
+        [...new Set(targetCase.glows.map(({ slot }) => slot))].sort((a, b) => a - b),
+      );
+
+      // No glow on an illegal slot, and none on a legal but empty slot.
+      const occupied = new Set(occupiedSlots(scene));
+      for (const slot of targetCase.legal) {
+        if (occupied.has(slot)) continue;
+        expect(targetIndicatorSlots(scene)).not.toContain(slot);
+      }
+      const illegalOccupied = occupiedSlots(scene).filter(
+        (slot) => !targetCase.legal.includes(slot),
+      );
+      for (const slot of illegalOccupied) {
+        expect(targetIndicatorSlots(scene)).not.toContain(slot);
+      }
+      if (occupied.size > 0) {
+        expect(targetGlows(scene).every(
+          (glow) => targetCase.legal.includes(glow.getData('slotIndex') as number),
+        )).toBe(true);
+      }
+
+      // Record the shapes this matrix genuinely exercises.
+      for (const slot of targetCase.legal) {
+        const player = targetCase.state.board[slot]?.player.length ?? 0;
+        const adversary = targetCase.state.board[slot]?.adversary.length ?? 0;
+        if (player === 1 && adversary === 0) covered.add('single-card');
+        if (player >= 3) covered.add('deep-stack');
+        if (adversary > 0 && player === 0) covered.add('face-off');
+        if (player > 0 && adversary > 0) covered.add('both-sides');
+        if (player === 0 && adversary === 0) covered.add('legal-empty');
+      }
+      if (illegalOccupied.length > 0) covered.add('illegal-occupied');
+
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    }
+
+    expect([...covered].sort()).toEqual([
+      'both-sides',
+      'deep-stack',
+      'face-off',
+      'illegal-occupied',
+      'legal-empty',
+      'single-card',
+    ]);
   });
 });

@@ -102,6 +102,47 @@ export const RISING_SLOT_HIGHLIGHT_FILL_COLOR = 0x8fd9a5;
 /** Fill alpha of a highlighted slot placeholder. */
 export const RISING_SLOT_HIGHLIGHT_FILL_ALPHA = 0.2;
 
+// ── Legal-target glow on an occupied slot (RISE-0MVWNYZBI002LA5P) ──────
+//
+// A card-sized placeholder that already holds a card shows only the half of
+// the cell highlight the card does not cover, so a legal **occupied** slot used
+// to advertise the move less clearly than an empty one. The renderer therefore
+// marks the top card of every side present with an outline glow drawn **behind**
+// the card face (the ring around the card stays visible, the card face is never
+// tinted). Presentation only: the marker is driven by the same `getValidDropSlots`
+// set the cell highlight uses, and it is never interactive.
+
+/**
+ * Margin, in pixels, the glow adds around the top card on every side.
+ *
+ * The glow is a ring, not a wash over the face: it is drawn one small margin
+ * larger than the card so the outline reads as an outline and never covers the
+ * portrait, the name band or the strength badge.
+ */
+export const RISING_SLOT_TARGET_GLOW_MARGIN = 6;
+
+/** Stroke width of the legal-target glow, in pixels. */
+export const RISING_SLOT_TARGET_GLOW_STROKE_WIDTH = 3;
+
+/**
+ * Stroke colour of the legal-target glow.
+ *
+ * The same green as the cell highlight ({@link RISING_SLOT_HIGHLIGHT_STROKE_COLOR}),
+ * so an empty legal slot and an occupied one read as the same affordance.
+ */
+export const RISING_SLOT_TARGET_GLOW_STROKE_COLOR = RISING_SLOT_HIGHLIGHT_STROKE_COLOR;
+
+/** Fill colour of the legal-target glow (the same green as its stroke). */
+export const RISING_SLOT_TARGET_GLOW_FILL_COLOR = RISING_SLOT_HIGHLIGHT_FILL_COLOR;
+
+/**
+ * Fill alpha of the legal-target glow.
+ *
+ * A faint halo in the margin ring; the card face itself covers the middle of
+ * the rectangle, so the wash never tints the card.
+ */
+export const RISING_SLOT_TARGET_GLOW_FILL_ALPHA = 0.15;
+
 /**
  * Vertical tolerance, in pixels, added above and below each board slot's drop
  * zone.
@@ -125,6 +166,18 @@ export const RISING_SLOT_DROP_PADDING = 16;
  * it and the tuck reads as "stepping in behind".
  */
 export const RISING_HELPER_TUCK_DEPTH = RISING_SLOT_DEPTH + 0.5;
+
+/**
+ * Depth of the legal-target glow drawn around an occupied slot's top card
+ * (RISE-0MVWNYZBI002LA5P).
+ *
+ * Between the tucked helper ({@link RISING_HELPER_TUCK_DEPTH}) and the board
+ * card face: board cards render at the default depth (`0`) and the glow uses the
+ * same `sprite.depth - 0.4` convention the grouped hand selection already uses
+ * (`setHandSelection`), so the ring peeks out from behind the card while the
+ * card face stays fully readable and never gets tinted.
+ */
+export const RISING_SLOT_TARGET_GLOW_DEPTH = RISING_HELPER_TUCK_DEPTH + 0.1;
 
 /**
  * Depth of the tucked helper's base-strength badge.

@@ -121,6 +121,12 @@ import {
   RISING_SLOT_RADIUS,
   RISING_SLOT_STROKE_COLOR,
   RISING_SLOT_STROKE_WIDTH,
+  RISING_SLOT_TARGET_GLOW_DEPTH,
+  RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
+  RISING_SLOT_TARGET_GLOW_FILL_COLOR,
+  RISING_SLOT_TARGET_GLOW_MARGIN,
+  RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
+  RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
 } from './TheRisingConstants';
 
 /**
@@ -542,6 +548,15 @@ export class TheRisingRenderer {
    * two cards of each slot to advertise the placement targets.
    */
   private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * The legal-target glows currently painted around occupied slots' top cards
+   * (RISE-0MVWNYZBI002LA5P). Owned and replaced only by
+   * {@link setBoardSlotHighlights}; never interactive, so a glow can never
+   * intercept input aimed at a card, a drop zone or the tooltip.
+   */
+  private boardTargetGlows: Phaser.GameObjects.Rectangle[] = [];
+
   /**
    * On-screen centres of the shared board slots, derived once from the layout.
    *
@@ -1834,14 +1849,39 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The legal-target indications currently painted above the slots, in slot
+   * order and, within a slot, player before adversary.
+   *
+   * Exposed for tests and for the turn controller's presentation checks so the
+   * mark can be asserted by presence, geometry and depth without reading
+   * pixels. Returns a copy: emptying it never detaches the renderer's list.
+   */
+  getBoardTargetIndicators(): readonly Phaser.GameObjects.Rectangle[] {
+    return [...this.boardTargetGlows];
+  }
+
+  /**
    * Highlight the board slots that can legally accept the card being dragged
    * and clear every other highlight.
+   *
+   * Two treatments share this one entry point, so the legality source stays
+   * single (the caller's `getValidDropSlots` set):
+   *
+   * - a legal **empty** slot keeps the shipped full-cell placeholder highlight
+   *   ({@link applySlotHighlight});
+   * - a legal slot that already holds cards gains an outline glow around the
+   *   **top card of each side present** ({@link paintSlotTargetGlow}), drawn
+   *   above the placeholder and below the card face, because a card covers most
+   *   of its own cell highlight.
+   *
+   * Passing an empty list withdraws both treatments.
    */
   setBoardSlotHighlights(validSlots: readonly number[]): void {
     const valid = new Set(validSlots);
     this.boardSlotRects.forEach((rect, index) => {
       this.applySlotHighlight(rect, valid.has(index));
     });
+    this.paintBoardTargetGlows(valid);
   }
 
   /** Clear every board-slot highlight. */
@@ -2376,10 +2416,79 @@ export class TheRisingRenderer {
   }
 
   private clearBoardSlotRects(): void {
+    this.clearBoardTargetGlows();
     for (const rect of this.boardSlotRects) {
       rect.destroy();
     }
     this.boardSlotRects = [];
+  }
+
+  /**
+   * Destroy every legal-target glow.
+   *
+   * Called at the start of each {@link setBoardSlotHighlights} pass (so a
+   * restyle never stacks a second glow on the same card) and from
+   * {@link clearBoardSlotRects} (so a board rebuild can never leave a glow
+   * behind for a slot that no longer exists).
+   */
+  private clearBoardTargetGlows(): void {
+    for (const glow of this.boardTargetGlows) {
+      glow.destroy();
+    }
+    this.boardTargetGlows = [];
+  }
+
+  /**
+   * Paint one glow per side present in every legal slot that already holds a
+   * card — the above-card half of the legal-target guidance
+   * (RISE-0MVWNYZBI002LA5P).
+   */
+  private paintBoardTargetGlows(valid: ReadonlySet<number>): void {
+    this.clearBoardTargetGlows();
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (!valid.has(slot)) continue;
+      for (const side of ['player', 'adversary'] as const) {
+        this.paintSlotTargetGlow(slot, side);
+      }
+    }
+  }
+
+  /**
+   * Paint the outline glow around the **top** card of one side at a slot.
+   *
+   * A no-op when that side holds no card there, so a legal **empty** slot keeps
+   * only its cell highlight. The glow is centred on the top card (the last
+   * member of a fan), carries its own named `RISING_SLOT_TARGET_GLOW_*` styling,
+   * and sits between the placeholder and the card face
+   * ({@link RISING_SLOT_TARGET_GLOW_DEPTH}) — it is never made interactive.
+   */
+  private paintSlotTargetGlow(slot: number, side: BoardSide): void {
+    const top = this.findBoardCard(side, slot);
+    if (!top) return;
+
+    const glow = this.scene.add.rectangle(
+      top.x,
+      top.y,
+      RISING_CARD_W + 2 * RISING_SLOT_TARGET_GLOW_MARGIN,
+      RISING_CARD_H + 2 * RISING_SLOT_TARGET_GLOW_MARGIN,
+      RISING_SLOT_TARGET_GLOW_FILL_COLOR,
+      RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
+    );
+    glow.setStrokeStyle(
+      RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
+      RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
+      1,
+    );
+    const rounded = glow as unknown as { setRounded?: (radius: number) => void };
+    if (typeof rounded.setRounded === 'function') {
+      rounded.setRounded(RISING_SLOT_RADIUS);
+    }
+    glow.setName(`board-slot-target-glow-${slot}-${side}`);
+    glow.setData('legalTarget', true);
+    glow.setData('slotIndex', slot);
+    glow.setData('targetSide', side);
+    glow.setDepth(RISING_SLOT_TARGET_GLOW_DEPTH);
+    this.boardTargetGlows.push(glow);
   }
 
   /** Apply (or remove) the valid-drop styling and data flag on one slot. */
