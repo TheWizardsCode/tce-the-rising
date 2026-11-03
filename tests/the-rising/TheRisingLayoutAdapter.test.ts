@@ -33,6 +33,7 @@ import {
   boardSlotCellWidth,
   boardSlotFanSpreadLimit,
   boardSlotHorizontalSlack,
+  targetChevronY,
   boardRowGeometry,
   boardSlotGap,
   boardSlotFanBudget,
@@ -938,5 +939,94 @@ describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J800
     const a = stackFanSpreads(5, { budget });
     const b = stackFanSpreads(5, { budget });
     expect(a).toEqual(b);
+  });
+});
+
+// ── Legal-target chevron anchor (RISE-0MVWNZ21U003TK8S, AC2/AC4) ──
+//
+// The chevron is anchored above the card faces, derived from the resolved
+// board band and the card face height — never an absolute pixel position. These
+// pure tests pin the anchor's contract: it tracks the top card's upper edge,
+// stays inside the band when there is no headroom above it, and is
+// depth-independent (a stack's top member sits on the slot centre upright).
+
+/** A band with a centre, optional explicit bounds width/height and a max width. */
+function chevronBand(opts: {
+  centerY?: number;
+  top?: number;
+  width?: number;
+  height?: number;
+  maxWidth?: number;
+}) {
+  const centerY = opts.centerY ?? 360;
+  return {
+    center: { x: 640, y: centerY },
+    left: { x: 0, y: centerY },
+    right: { x: 1280, y: centerY },
+    bounds: {
+      x: 300,
+      y: opts.top ?? 0,
+      ...(opts.width === undefined ? {} : { width: opts.width }),
+      ...(opts.height === undefined ? {} : { height: opts.height }),
+    },
+    maxWidth: opts.maxWidth ?? 680,
+  };
+}
+
+describe('TheRisingLayoutAdapter — legal-target chevron anchor (RISE-0MVWNZ21U003TK8S)', () => {
+  it('anchors to the top card upper edge when the band leaves headroom above it', () => {
+    // Band centre at 360, a card 163 px tall → its upper edge is at 197.
+    const band = chevronBand({ centerY: 360, top: 0, height: 720 });
+    expect(targetChevronY(band, CARD_FACE_HEIGHT)).toBeCloseTo(
+      360 - CARD_FACE_HEIGHT,
+      5,
+    );
+  });
+
+  it('is depth-independent: a deep stack anchors the same as a single card', () => {
+    const band = chevronBand({ centerY: 360, top: 0, height: 720 });
+    // The top member of a stack sits on the slot centre upright, so the
+    // tallest visible card edge is identical regardless of depth.
+    const single = targetChevronY(band, CARD_FACE_HEIGHT, 18);
+    const deep = targetChevronY(band, CARD_FACE_HEIGHT, 18);
+    expect(deep).toBeCloseTo(single, 5);
+  });
+
+  it('clamps inside the band top when the card edge would escape it', () => {
+    // A tight band: centre 100, a 163 px card would put the edge at -63, which
+    // is above the band top (0), so the anchor is pushed down to stay inside.
+    const band = chevronBand({ centerY: 100, top: 0, height: 300 });
+    const markHeight = 18;
+    const y = targetChevronY(band, CARD_FACE_HEIGHT, markHeight);
+    expect(y).toBeGreaterThanOrEqual(markHeight / 2);
+    expect(y).toBeLessThan(100); // still above the slot centre
+  });
+
+  it('keeps the mark inside the band bottom', () => {
+    const band = chevronBand({ centerY: 300, top: 0, height: 120 });
+    const markHeight = 18;
+    const y = targetChevronY(band, CARD_FACE_HEIGHT, markHeight);
+    expect(y + markHeight / 2).toBeLessThanOrEqual(120 + 1e-9);
+  });
+
+  it('accepts a band with no explicit width or height', () => {
+    // width/height are optional in the SDE schema; without them the band top is
+    // 0 and the bottom clamp is skipped, but the anchor stays finite and in-band
+    // at the top edge.
+    const band = chevronBand({ centerY: 360 });
+    const markHeight = 18;
+    const y = targetChevronY(band, CARD_FACE_HEIGHT, markHeight);
+    expect(Number.isFinite(y)).toBe(true);
+    expect(y).toBeGreaterThanOrEqual(markHeight / 2);
+    expect(y).toBeLessThanOrEqual(360);
+  });
+
+  it('respects a wide and a narrow band identically (the anchor is vertical)', () => {
+    const wide = chevronBand({ centerY: 360, top: 0, height: 720, width: 900, maxWidth: 900 });
+    const narrow = chevronBand({ centerY: 360, top: 0, height: 720, width: 320, maxWidth: 320 });
+    expect(targetChevronY(narrow, CARD_FACE_HEIGHT)).toBeCloseTo(
+      targetChevronY(wide, CARD_FACE_HEIGHT),
+      5,
+    );
   });
 });

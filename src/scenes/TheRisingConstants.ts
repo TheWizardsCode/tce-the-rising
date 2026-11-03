@@ -179,6 +179,57 @@ export const RISING_HELPER_TUCK_DEPTH = RISING_SLOT_DEPTH + 0.5;
  */
 export const RISING_SLOT_TARGET_GLOW_DEPTH = RISING_HELPER_TUCK_DEPTH + 0.1;
 
+// ── Legal-target chevron over an occupied slot (RISE-0MVWNZ21U003TK8S) ──────
+//
+// The glow marks **which card** in a legal occupied slot the incoming card will
+// face off against; the chevron marks **which cell** accepts the move. One
+// downward chevron is painted over every legal occupied slot, above the card
+// faces (so a card never hides it) and below the face-off panel (so a duel panel
+// always wins). Its position is derived from the resolved board band and the
+// card face (`targetChevronY`, `boardSlotCellWidth`); the constants below are
+// the mark's own size and styling and all fit inside the slot cell.
+
+/** Width of the legal-target chevron, in pixels (≈ a quarter of a slot cell). */
+export const RISING_SLOT_TARGET_CHEVRON_WIDTH = 56;
+
+/** Height of the legal-target chevron, in pixels. */
+export const RISING_SLOT_TARGET_CHEVRON_HEIGHT = 18;
+
+/**
+ * Margin, in pixels, kept between the chevron and its slot cell's side edges.
+ *
+ * The painted width is clamped to `boardSlotCellWidth - 2 × this`, so a
+ * narrowed (or re-themed) board shrinks the mark instead of letting it spill
+ * into a neighbouring cell.
+ */
+export const RISING_SLOT_TARGET_CHEVRON_MARGIN = 8;
+
+/** Stroke width of the legal-target chevron, in pixels. */
+export const RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH = 3;
+
+/**
+ * Stroke colour of the legal-target chevron.
+ *
+ * The same green the cell highlight and the glow use, so empty and occupied
+ * legal slots read as one affordance.
+ */
+export const RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR = RISING_SLOT_HIGHLIGHT_STROKE_COLOR;
+
+/** Fill colour of the legal-target chevron (the shared highlight green). */
+export const RISING_SLOT_TARGET_CHEVRON_FILL_COLOR = RISING_SLOT_HIGHLIGHT_FILL_COLOR;
+
+/** Fill alpha of the legal-target chevron — solid enough to read over a portrait. */
+export const RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA = 0.85;
+
+/**
+ * Depth of the legal-target chevron.
+ *
+ * Above the board cards (default depth `0`) and strictly below the face-off
+ * panel ({@link RISING_FACE_OFF_DEPTH}), so a duel panel always wins and the
+ * mark is never hidden by the card it points at.
+ */
+export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
+
 /**
  * Depth of the tucked helper's base-strength badge.
  *

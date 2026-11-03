@@ -67,6 +67,14 @@ import {
   RISING_SLOT_TARGET_GLOW_MARGIN,
   RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
   RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
+  RISING_SLOT_TARGET_CHEVRON_DEPTH,
+  RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA,
+  RISING_SLOT_TARGET_CHEVRON_FILL_COLOR,
+  RISING_SLOT_TARGET_CHEVRON_HEIGHT,
+  RISING_SLOT_TARGET_CHEVRON_MARGIN,
+  RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR,
+  RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
+  RISING_SLOT_TARGET_CHEVRON_WIDTH,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
 import type { RisingDragData } from '../../src/scenes/TheRisingTurnController';
@@ -96,8 +104,10 @@ import {
   RISING_STACK_FAN_MIN_OFFSET_PX,
   RISING_STACK_BADGE_STEP_PX,
   RISING_STACK_TILT_MAX_DEGREES,
+  boardSlotCellWidth,
   boardSlotFanBudget,
   boardRowGeometry,
+  targetChevronY,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { dismissIllegalMoveToast } from '@ui';
 
@@ -5192,9 +5202,30 @@ const TARGET_GLOW_CASES: readonly TargetGlowCase[] = [
   },
 ];
 
-/** The glow indicators the renderer currently exposes (AC4). */
+/**
+ * The **glow** indicators the renderer currently exposes (slice 2 AC4).
+ *
+ * `getBoardTargetIndicators()` returns both treatment kinds since slice 3 added
+ * the chevron, so this helper narrows to the glow-named rectangles and keeps
+ * the glow assertions about the glow layer only.
+ */
 function targetGlows(scene: TheRisingScene): readonly Phaser.GameObjects.Rectangle[] {
-  return scene.boardRenderer.getBoardTargetIndicators();
+  return scene.boardRenderer
+    .getBoardTargetIndicators()
+    .filter(
+      (indicator): indicator is Phaser.GameObjects.Rectangle =>
+        indicator.name.startsWith('board-slot-target-glow-'),
+    );
+}
+
+/** The chevron indicators the renderer currently exposes (slice 3 AC1/AC5). */
+function targetChevrons(scene: TheRisingScene): readonly Phaser.GameObjects.Polygon[] {
+  return scene.boardRenderer
+    .getBoardTargetIndicators()
+    .filter(
+      (indicator): indicator is Phaser.GameObjects.Polygon =>
+        indicator.name.startsWith('board-slot-target-chevron-'),
+    );
 }
 
 /** The `slot:side` pairs the glow layer currently paints, in a stable order. */
@@ -5519,5 +5550,284 @@ describe('TheRisingScene occupied-slot target glow (RISE-0MVWNYZBI002LA5P)', () 
       'legal-empty',
       'single-card',
     ]);
+  });
+});
+
+// ── Cell chevron over occupied legal slots (RISE-0MVWNZ21U003TK8S) ──
+//
+// Slice 3 of RISE-0MVTPB2XZ0081Y0Q completes the above-card treatment: while a
+// hand card is selected or held, every slot that is both legal and occupied
+// gains exactly one target chevron over its cell, drawn above the card faces.
+// Empty legal slots keep the shipped full-cell highlight (slice 1); illegal
+// slots keep the idle styling and gain no mark. Every assertion reads the
+// public renderer/controller surface — `getBoardTargetIndicators`,
+// `boardSlots`, `getLayout`, `findBoardCard`, `getValidDropSlots` — never
+// pixels and never private fields.
+
+/** The stable name the renderer must give one cell's chevron (AC5). */
+function chevronName(slot: number): string {
+  return `board-slot-target-chevron-${slot}`;
+}
+
+/** Slot indices carrying a chevron, sorted (`AC1`). */
+function chevronSlots(scene: TheRisingScene): number[] {
+  return targetChevrons(scene)
+    .map((chevron) => chevron.getData('slotIndex') as number)
+    .sort((a, b) => a - b);
+}
+
+/** The unique slots in a glow fixture that are legal **and** occupied. */
+function expectedChevronSlots(targetCase: TargetGlowCase): number[] {
+  return [...new Set(targetCase.glows.map(({ slot }) => slot))].sort((a, b) => a - b);
+}
+
+/** The world-space bounds of a chevron. */
+function chevronBounds(chevron: Phaser.GameObjects.Polygon): Phaser.Geom.Rectangle {
+  return chevron.getBounds();
+}
+
+describe('TheRisingScene occupied-slot target chevron (RISE-0MVWNZ21U003TK8S)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    dismissIllegalMoveToast(scene);
+    scene.turnController.refresh();
+  }
+
+  it('AC1 — one chevron per legal occupied slot, and the exact combined indicator set', async () => {
+    const scene = await bootScene();
+
+    for (const targetCase of TARGET_GLOW_CASES) {
+      setState(scene, targetCase.state);
+      const data: RisingDragData = {
+        kind: 'hand',
+        handIndex: FIXTURE_HAND_INDEX,
+        spiritId: FIXTURE_SPIRIT_ID,
+      };
+      expect(targetChevrons(scene)).toEqual([]);
+
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(highlightedSlots(scene)).toEqual(targetCase.legal);
+
+      const legalAndOccupied = targetCase.legal.filter(
+        (slot) => targetCase.glows.some((glow) => glow.slot === slot),
+      );
+      // Exactly one chevron per legal occupied slot, regardless of depth/sides.
+      expect(chevronSlots(scene)).toEqual(expectedChevronSlots(targetCase));
+      expect(chevronSlots(scene)).toEqual([...legalAndOccupied].sort((a, b) => a - b));
+
+      // The **combined** above-card indicator set equals legal-and-occupied
+      // exactly — the whole-set assertion parent AC1 names.
+      const occupied = new Set(occupiedSlots(scene));
+      const legalOccupiedSlots = scene.turnController
+        .getValidDropSlots(data)
+        .filter((slot) => occupied.has(slot));
+      expect(targetIndicatorSlots(scene)).toEqual([...legalOccupiedSlots].sort((a, b) => a - b));
+
+      // No chevron on a legal empty slot or on an illegal slot.
+      for (const slot of targetCase.legal) {
+        if (occupied.has(slot)) continue;
+        expect(chevronSlots(scene)).not.toContain(slot);
+      }
+      for (const slot of occupiedSlots(scene).filter((s) => !targetCase.legal.includes(s))) {
+        expect(chevronSlots(scene)).not.toContain(slot);
+      }
+
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+      expect(chevronSlots(scene)).toEqual([]);
+    }
+  });
+
+  it('AC2 — geometry is derived: x from boardSlots, y from targetChevronY, size from the cell', async () => {
+    const scene = await bootScene();
+    const targetCase = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length > 0)!;
+    setState(scene, targetCase.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+    const layout = scene.boardRenderer.getLayout();
+    const slots = scene.boardRenderer.boardSlots();
+    const cellWidth = boardSlotCellWidth(layout.board, slots.length);
+    const expectedWidth = Math.min(
+      RISING_SLOT_TARGET_CHEVRON_WIDTH,
+      cellWidth - 2 * RISING_SLOT_TARGET_CHEVRON_MARGIN,
+    );
+    expect(targetChevrons(scene).length).toBeGreaterThan(0);
+
+    for (const chevron of targetChevrons(scene)) {
+      const slot = chevron.getData('slotIndex') as number;
+      // x is the slot's own centre (per cell, not per side)…
+      expect(chevron.x).toBeCloseTo(slots[slot]!.x, 5);
+      // …and y is the derived card-edge anchor, sized from the card face.
+      expect(chevron.y).toBeCloseTo(
+        targetChevronY(layout.board, RISING_CARD_H, RISING_SLOT_TARGET_CHEVRON_HEIGHT),
+        5,
+      );
+      // Width clamped to the slot cell, height from the named constant.
+      expect(chevron.width).toBeCloseTo(expectedWidth, 5);
+      expect(chevron.width).toBeLessThanOrEqual(cellWidth - 2 * RISING_SLOT_TARGET_CHEVRON_MARGIN + 1e-6);
+      expect(chevron.height).toBeCloseTo(RISING_SLOT_TARGET_CHEVRON_HEIGHT, 5);
+    }
+  });
+
+  it('AC3 — depth sits above the cards and strictly below the face-off panel', async () => {
+    const scene = await bootScene();
+    const targetCase = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length > 0)!;
+    setState(scene, targetCase.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+    // The constant ordering the guidance promises.
+    expect(RISING_SLOT_TARGET_CHEVRON_DEPTH).toBeGreaterThan(0);
+    expect(RISING_SLOT_TARGET_CHEVRON_DEPTH).toBeLessThan(RISING_FACE_OFF_DEPTH);
+
+    const chevrons = targetChevrons(scene);
+    expect(chevrons.length).toBeGreaterThan(0);
+    const faceOffPanel = scene.add.rectangle(0, 0, 10, 10, 0x000000, 0.5);
+    faceOffPanel.setDepth(RISING_FACE_OFF_DEPTH);
+    for (const chevron of chevrons) {
+      expect(chevron.depth).toBe(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+      // The mark is above every board card it points at…
+      const slot = chevron.getData('slotIndex') as number;
+      for (const side of ['player', 'adversary'] as const) {
+        const card = scene.boardRenderer.findBoardCard(side, slot);
+        if (card) expect(chevron.depth).toBeGreaterThan(card.depth);
+      }
+      // …and a face-off panel still wins over it.
+      expect(faceOffPanel.depth).toBeGreaterThan(chevron.depth);
+    }
+    faceOffPanel.destroy();
+  });
+
+  it('AC4 — legible at the base viewport: inside the band, above the top card, inside its cell', async () => {
+    const scene = await bootScene();
+    // A matrix that exercises an empty slot, a single card, a deep stack and a
+    // face-off target, at the 1280×720 base viewport every test boots.
+    for (const targetCase of TARGET_GLOW_CASES) {
+      setState(scene, targetCase.state);
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+
+      const layout = scene.boardRenderer.getLayout();
+      const band = layout.board.bounds;
+      const bandTop = band.y ?? 0;
+      const bandBottom = bandTop + (band.height ?? 0);
+      const slots = scene.boardRenderer.boardSlots();
+      const cellWidth = boardSlotCellWidth(layout.board, slots.length);
+
+      for (const chevron of targetChevrons(scene)) {
+        const slot = chevron.getData('slotIndex') as number;
+        const bounds = chevronBounds(chevron);
+
+        // Inside the board band top→bottom (never into the adversary hand band).
+        expect(bounds.top).toBeGreaterThanOrEqual(bandTop - 1e-6);
+        expect(bounds.bottom).toBeLessThanOrEqual(bandBottom + 1e-6);
+
+        // Horizontally inside its own slot cell (no spill into a neighbour).
+        const cellLeft = slots[slot]!.x - cellWidth / 2;
+        const cellRight = slots[slot]!.x + cellWidth / 2;
+        expect(bounds.left).toBeGreaterThanOrEqual(cellLeft - 1e-6);
+        expect(bounds.right).toBeLessThanOrEqual(cellRight + 1e-6);
+
+        // Anchored on the top card's upper edge: the mark's top is at or above
+        // the card's top and its centre never drops onto the card face.
+        const topCard =
+          scene.boardRenderer.findBoardCard('adversary', slot)
+          ?? scene.boardRenderer.findBoardCard('player', slot);
+        expect(topCard, `slot ${slot} holds a card`).toBeTruthy();
+        const cardBounds = topCard!.getBounds();
+        expect(bounds.top).toBeLessThanOrEqual(cardBounds.top + 1e-6);
+
+        // The glow (if any side present) fully encloses the top card's bounds.
+        const glows = targetGlows(scene).filter(
+          (glow) => (glow.getData('slotIndex') as number) === slot,
+        );
+        for (const glow of glows) {
+          const side = glow.getData('targetSide') as 'player' | 'adversary';
+          const sideCard = scene.boardRenderer.findBoardCard(side, slot)!;
+          const sideBounds = sideCard.getBounds();
+          const glowBounds = glow.getBounds();
+          expect(glowBounds.left).toBeLessThanOrEqual(sideBounds.left + 1e-6);
+          expect(glowBounds.right).toBeGreaterThanOrEqual(sideBounds.right - 1e-6);
+          expect(glowBounds.top).toBeLessThanOrEqual(sideBounds.top + 1e-6);
+          expect(glowBounds.bottom).toBeGreaterThanOrEqual(sideBounds.bottom - 1e-6);
+        }
+      }
+
+      scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    }
+  });
+
+  it('AC5 — non-interactive, exposed, and created/destroyed only through setBoardSlotHighlights', async () => {
+    const scene = await bootScene();
+    const targetCase = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length > 0)!;
+    setState(scene, targetCase.state);
+    expect(targetChevrons(scene)).toEqual([]);
+
+    scene.boardRenderer.setBoardSlotHighlights(targetCase.legal);
+    const once = targetChevrons(scene).map((chevron) => chevron.name);
+    expect(once).toEqual(expectedChevronSlots(targetCase).map(chevronName));
+
+    for (const chevron of targetChevrons(scene)) {
+      const slot = chevron.getData('slotIndex') as number;
+      expect(chevron.getData('legalTarget')).toBe(true);
+      expect(chevron.name).toBe(chevronName(slot));
+      // The exposed objects are the painted ones.
+      expect(scene.children.list).toContain(chevron);
+      // Never interactive, no pointer handler (it must not steal input).
+      expect(interactiveObjects(scene)).not.toContain(chevron);
+      expect((chevron as unknown as { input?: unknown }).input ?? null).toBeNull();
+      expect(pointerHandlerCount(chevron)).toBe(0);
+    }
+
+    // Repeated calls replace in place: no duplicate chevron, no leak.
+    scene.boardRenderer.setBoardSlotHighlights(targetCase.legal);
+    scene.boardRenderer.setBoardSlotHighlights(targetCase.legal);
+    expect(targetChevrons(scene).map((chevron) => chevron.name)).toEqual(once);
+
+    // An empty list leaves exactly zero indicators of either kind…
+    scene.boardRenderer.setBoardSlotHighlights([]);
+    expect(targetChevrons(scene)).toEqual([]);
+    expect(targetIndicatorNames(scene)).toEqual([]);
+
+    // …and so does the delegating clear, twice over.
+    scene.boardRenderer.setBoardSlotHighlights(targetCase.legal);
+    expect(targetChevrons(scene).length).toBeGreaterThan(0);
+    scene.boardRenderer.clearBoardSlotHighlights();
+    expect(targetChevrons(scene)).toEqual([]);
+    expect(targetIndicatorNames(scene)).toEqual([]);
+    scene.boardRenderer.clearBoardSlotHighlights();
+    expect(targetChevrons(scene)).toEqual([]);
   });
 });

@@ -47,7 +47,7 @@ import {
   type ScreenLayoutDocument,
 } from '@ui/screen-layout-schema';
 import risingLayoutJson from '../layouts/rising.layout.json';
-import { BADGE_CENTRE, BADGE_RADIUS, CARD_FACE_WIDTH } from './TheRisingCardFace';
+import { BADGE_CENTRE, BADGE_RADIUS, CARD_FACE_HEIGHT, CARD_FACE_WIDTH } from './TheRisingCardFace';
 import { BOARD_SLOT_COUNT } from '../TheRisingState';
 
 /** The canonical The Rising viewport used to resolve SLL anchors. */
@@ -522,6 +522,57 @@ export function boardSlotHorizontalSlack(
   cardWidth: number = CARD_FACE_WIDTH,
 ): number {
   return Math.max(0, cellWidth - cardWidth);
+}
+
+// ── Legal-target chevron anchor (RISE-0MVWNZ21U003TK8S) ─────
+//
+// A legal slot that already holds a card marks its cell with a target chevron
+// drawn **above** the card faces. Board cards are painted half a card face
+// either side of the slot centre (`CARD_BOARD_STACK_OFFSET_RATIO`), so the
+// highest card the row can show — an adversary face — has its upper edge a full
+// card height above the band's centre line. The shipped board band leaves only
+// ~5 px between that edge and the band's own top edge, so the mark cannot float
+// clear of the row: it is anchored to that edge and overlaps the card at a
+// depth above it (parent constraint *Headroom*). The anchor is derived from the
+// resolved band, so a re-sized or re-themed board recalculates it instead of
+// inheriting a pixel position.
+
+/** Gap, in pixels, kept between the chevron's top and the board band's top edge. */
+const TARGET_CHEVRON_BAND_INSET = 1;
+
+/**
+ * The vertical centre a legal-target chevron is painted at for a board slot.
+ *
+ * Derived in the style of {@link boardSlotCellWidth}: from the resolved board
+ * band and the card face, never from an absolute pixel position. The anchor is
+ * the **upper edge of the tallest card the slot can hold** — the band's centre
+ * line less one full card height — pushed down only as far as needed to keep
+ * the mark inside the band when there is no headroom above it.
+ *
+ * The anchor is depth-independent: a stack's top member sits on the slot centre
+ * upright, however deep the stack, so the tallest card face is the same one for
+ * a single card and for a deep stack.
+ *
+ * @param band       The resolved board band.
+ * @param cardHeight The rendered card face height (defaults to the shipped 163 px).
+ * @param markHeight The chevron's height, so the mark is kept inside the band
+ *                   (defaults to `0` — the bare card edge).
+ * @returns The y the chevron is centred on, inside the band.
+ */
+export function targetChevronY(
+  band: RisingBandLayout,
+  cardHeight: number = CARD_FACE_HEIGHT,
+  markHeight: number = 0,
+): number {
+  const bandTop = Math.max(0, band.bounds.y ?? 0);
+  const bandHeight = Math.max(0, band.bounds.height ?? 0);
+  const halfMark = Math.max(0, markHeight) / 2;
+  const highestCardEdge = band.center.y - Math.max(0, cardHeight);
+  let y = Math.max(highestCardEdge, bandTop + halfMark + TARGET_CHEVRON_BAND_INSET);
+  if (bandHeight > 2 * halfMark) {
+    y = Math.min(y, bandTop + bandHeight - halfMark);
+  }
+  return y;
 }
 
 /**

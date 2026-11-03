@@ -62,11 +62,13 @@ import {
 import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
 import { evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
+  boardSlotCellWidth,
   boardSlotFanBudget,
   boardSlotCentres,
   boardRowGeometry,
   type RisingRowGeometry,
   stackFanSpreads,
+  targetChevronY,
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
@@ -127,6 +129,14 @@ import {
   RISING_SLOT_TARGET_GLOW_MARGIN,
   RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
   RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
+  RISING_SLOT_TARGET_CHEVRON_DEPTH,
+  RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA,
+  RISING_SLOT_TARGET_CHEVRON_FILL_COLOR,
+  RISING_SLOT_TARGET_CHEVRON_HEIGHT,
+  RISING_SLOT_TARGET_CHEVRON_MARGIN,
+  RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR,
+  RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
+  RISING_SLOT_TARGET_CHEVRON_WIDTH,
 } from './TheRisingConstants';
 
 /**
@@ -205,6 +215,36 @@ export function risingCardFaceRect(): Phaser.Geom.Rectangle {
     RISING_CARD_W,
     RISING_CARD_H,
   );
+}
+
+/**
+ * The polygon points of a downward-pointing legal-target chevron, in the
+ * `0…width × 0…height` space Phaser's `Polygon` expects.
+ *
+ * A filled **V** band rather than a solid triangle, so it reads as a chevron
+ * pointing at the cell below it. The two arms share the bottom tip; `inset` is
+ * the horizontal arm thickness and `arm` the vertical one, both proportional to
+ * the mark's own size so a clamped (narrower) chevron keeps its shape.
+ *
+ * Points use a top-left origin because a Phaser `Polygon` renders its points
+ * offset by `origin × size` (default origin 0.5): points in `0…width` therefore
+ * centre the mark on the object's position, and its `width`/`height` and
+ * `getBounds()` are exactly the `width × height` box the tests assert against.
+ */
+export function targetChevronPoints(width: number, height: number): number[] {
+  const w = Math.max(0, width);
+  const h = Math.max(0, height);
+  const halfW = w / 2;
+  const inset = halfW * 0.36;
+  const arm = h * 0.5;
+  return [
+    0, 0,
+    halfW, h,
+    w, 0,
+    w - inset, 0,
+    halfW, h - arm,
+    inset, 0,
+  ];
 }
 
 /** Label painted on a slot-0 both-card VP indication
@@ -556,6 +596,14 @@ export class TheRisingRenderer {
    * intercept input aimed at a card, a drop zone or the tooltip.
    */
   private boardTargetGlows: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * The legal-target chevrons currently painted over legal occupied slots
+   * (RISE-0MVWNZ21U003TK8S). Owned and replaced only by
+   * {@link setBoardSlotHighlights}; static and never interactive, so a chevron
+   * can never intercept input aimed at a card, a drop zone or the tooltip.
+   */
+  private boardTargetChevrons: Phaser.GameObjects.Polygon[] = [];
 
   /**
    * On-screen centres of the shared board slots, derived once from the layout.
@@ -1849,15 +1897,19 @@ export class TheRisingRenderer {
   }
 
   /**
-   * The legal-target indications currently painted above the slots, in slot
-   * order and, within a slot, player before adversary.
+   * The legal-target indications currently painted above the slots: the
+   * per-side top-card glows (RISE-0MVWNYZBI002LA5P), then one chevron per
+   * legal occupied slot (RISE-0MVWNZ21U003TK8S), in slot order.
    *
    * Exposed for tests and for the turn controller's presentation checks so the
-   * mark can be asserted by presence, geometry and depth without reading
-   * pixels. Returns a copy: emptying it never detaches the renderer's list.
+   * marks can be asserted by presence, geometry and depth without reading
+   * pixels. Returns a copy: emptying it never detaches the renderer's lists.
    */
-  getBoardTargetIndicators(): readonly Phaser.GameObjects.Rectangle[] {
-    return [...this.boardTargetGlows];
+  getBoardTargetIndicators(): readonly (
+    | Phaser.GameObjects.Rectangle
+    | Phaser.GameObjects.Polygon
+  )[] {
+    return [...this.boardTargetGlows, ...this.boardTargetChevrons];
   }
 
   /**
@@ -1872,9 +1924,10 @@ export class TheRisingRenderer {
    * - a legal slot that already holds cards gains an outline glow around the
    *   **top card of each side present** ({@link paintSlotTargetGlow}), drawn
    *   above the placeholder and below the card face, because a card covers most
-   *   of its own cell highlight.
+   *   of its own cell highlight, plus one target chevron over the cell
+   *   ({@link paintSlotTargetChevron}) drawn above the card faces.
    *
-   * Passing an empty list withdraws both treatments.
+   * Passing an empty list withdraws every treatment.
    */
   setBoardSlotHighlights(validSlots: readonly number[]): void {
     const valid = new Set(validSlots);
@@ -1882,6 +1935,7 @@ export class TheRisingRenderer {
       this.applySlotHighlight(rect, valid.has(index));
     });
     this.paintBoardTargetGlows(valid);
+    this.paintBoardTargetChevrons(valid);
   }
 
   /** Clear every board-slot highlight. */
@@ -2417,6 +2471,7 @@ export class TheRisingRenderer {
 
   private clearBoardSlotRects(): void {
     this.clearBoardTargetGlows();
+    this.clearBoardTargetChevrons();
     for (const rect of this.boardSlotRects) {
       rect.destroy();
     }
@@ -2489,6 +2544,89 @@ export class TheRisingRenderer {
     glow.setData('targetSide', side);
     glow.setDepth(RISING_SLOT_TARGET_GLOW_DEPTH);
     this.boardTargetGlows.push(glow);
+  }
+
+  /**
+   * Destroy every legal-target chevron.
+   *
+   * Called at the start of each {@link setBoardSlotHighlights} pass (so a
+   * restyle never stacks a second chevron on the same slot) and from
+   * {@link clearBoardSlotRects} (so a board rebuild can never leave a chevron
+   * behind for a slot that no longer exists).
+   */
+  private clearBoardTargetChevrons(): void {
+    for (const chevron of this.boardTargetChevrons) {
+      chevron.destroy();
+    }
+    this.boardTargetChevrons = [];
+  }
+
+  /**
+   * Paint one chevron over every legal slot that already holds a card — the
+   * cell-level half of the legal-target guidance (RISE-0MVWNZ21U003TK8S).
+   *
+   * A legal **empty** slot gains no chevron: its full-cell highlight already
+   * advertises it, so the two treatments complement rather than compete.
+   */
+  private paintBoardTargetChevrons(valid: ReadonlySet<number>): void {
+    this.clearBoardTargetChevrons();
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (!valid.has(slot)) continue;
+      const occupied =
+        this.findBoardCard('player', slot) !== undefined ||
+        this.findBoardCard('adversary', slot) !== undefined;
+      if (!occupied) continue;
+      this.paintSlotTargetChevron(slot);
+    }
+  }
+
+  /**
+   * The painted width of a legal-target chevron: the named width, clamped to
+   * the slot cell's slack so the mark can never spill into a neighbouring
+   * cell. Derived from the resolved board band (RISE-0MVWNZ21U003TK8S AC2).
+   */
+  private targetChevronWidth(): number {
+    const cellWidth = boardSlotCellWidth(this.layout.board, BOARD_SLOT_COUNT);
+    return Math.max(
+      0,
+      Math.min(
+        RISING_SLOT_TARGET_CHEVRON_WIDTH,
+        cellWidth - 2 * RISING_SLOT_TARGET_CHEVRON_MARGIN,
+      ),
+    );
+  }
+
+  /**
+   * Paint the target chevron over one legal occupied slot.
+   *
+   * Centred on the slot's own {@link boardSlotPosition} `x` so it points at the
+   * cell, and anchored vertically by {@link targetChevronY} so it marks the top
+   * card's upper edge from above while staying inside the board band. The mark
+   * is static (no tween, so reduced motion needs no separate state) and sits
+   * above the cards but below the face-off panel
+   * ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}); it is never made interactive.
+   */
+  private paintSlotTargetChevron(slot: number): void {
+    const centre = this.boardSlotPosition(slot);
+    const width = this.targetChevronWidth();
+    const height = RISING_SLOT_TARGET_CHEVRON_HEIGHT;
+    const chevron = this.scene.add.polygon(
+      centre.x,
+      targetChevronY(this.layout.board, RISING_CARD_H, height),
+      targetChevronPoints(width, height),
+      RISING_SLOT_TARGET_CHEVRON_FILL_COLOR,
+      RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA,
+    );
+    chevron.setStrokeStyle(
+      RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
+      RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR,
+      1,
+    );
+    chevron.setName(`board-slot-target-chevron-${slot}`);
+    chevron.setData('legalTarget', true);
+    chevron.setData('slotIndex', slot);
+    chevron.setDepth(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+    this.boardTargetChevrons.push(chevron);
   }
 
   /** Apply (or remove) the valid-drop styling and data flag on one slot. */
