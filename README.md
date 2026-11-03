@@ -581,9 +581,14 @@ of its owner's draw deck, so a winning card can be drawn and replayed later
 legal placement) and adds a **strategic-sacrifice** objective: the adversary
 will knowingly give up a card when the enemy card it removes is worth more
 (the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
-through `AdversaryTurnOptions`). Any other value — including one an old build
-script still passes — is not a selectable mechanic: the resolver falls back to
-the default and reports one diagnostic (see below).
+through `AdversaryTurnOptions`). Both mechanics' adversary win-first ladder
+also values a **slot-0** contest or claim and a placement into the **last**
+slot (the shared `SLOT_ZERO_CONTEST_WEIGHT` / `LAST_SLOT_PUSH_WEIGHT` in
+`src/TheRisingAdversary.ts`), because the slot-0 own-strength award and the
+shared end condition are mechanic-independent (RISE-0MVYA85LY0090EBA). Any
+other value — including one an old build script still passes — is not a
+selectable mechanic: the resolver falls back to the default and reports one
+diagnostic (see below).
 
 Set the variable in the environment or in a `.env`/`.env.local` file before
 building or serving:

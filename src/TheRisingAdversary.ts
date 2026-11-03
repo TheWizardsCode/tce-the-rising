@@ -113,16 +113,19 @@
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
  * tooling and tests can retune the trade-off without touching policy code.
  *
- * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O).** The build-time flag
+ * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O,
+ * RISE-0MVYA85LY0090EBA).** The build-time flag
  * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
  * policy: the policy surface above stays shared and deterministic. The block
- * objective is the per-slot face-off denial on both surviving mechanics; the
- * `progressiveFaceOff` set adds **slot-0 contention**
+ * objective is the per-slot face-off denial on both surviving mechanics, and
+ * both **immediate** mechanics ({@link isImmediateFaceOffMechanic}) share two
+ * further objectives: **slot-0 contention**
  * ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or claiming the front earns it,
  * losing the front that hands the player the both-card bonus costs it) and the
  * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
- * one half of the `progressiveFaceOff` end condition). Both new weights are
- * exported, documented and overridable through {@link AdversaryTurnOptions}.
+ * one half of the shared end condition, which `instantFaceOff` reuses). Both
+ * weights are exported, documented and overridable through
+ * {@link AdversaryTurnOptions}.
  *
  * **Neutral ties (RISE-0MVRMIF0T008A72W, decision D4).** A duel that ends in an
  * exact-strength draw is a mutual destruction in the shared resolver — both
@@ -241,6 +244,7 @@ import {
 import { enumerateHandPlays } from './TheRisingPlays';
 import {
   getProgressionMechanic,
+  isImmediateFaceOffMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
 import { getFaceOffAttrition } from './TheRisingAttrition';
@@ -257,16 +261,17 @@ export interface AdversaryTurnOptions {
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
   readonly blockFaceoffWeight?: number;
   /**
-   * Value of a **slot-0** contest or claim under `progressiveFaceOff`
-   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}): `+W` for an attack win or an
-   * uncontested claim, `−W` for a loss and `0` for a neutral tie. Ignored on the
-   * other objective sets.
+   * Value of a **slot-0** contest or claim under both immediate mechanics
+   * (`progressiveFaceOff` and `instantFaceOff`; defaults to
+   * {@link SLOT_ZERO_CONTEST_WEIGHT}): `+W` for an attack win or an
+   * uncontested claim, `−W` for a loss and `0` for a neutral tie. Ignored on
+   * the other objective sets.
    */
   readonly slotZeroContestWeight?: number;
   /**
-   * Value of a placement into the **last** slot under `progressiveFaceOff`
-   * (defaults to {@link LAST_SLOT_PUSH_WEIGHT}). Ignored on the other
-   * objective sets.
+   * Value of a placement into the **last** slot under both immediate mechanics
+   * (`progressiveFaceOff` and `instantFaceOff`; defaults to
+   * {@link LAST_SLOT_PUSH_WEIGHT}). Ignored on the other objective sets.
    */
   readonly lastSlotPushWeight?: number;
   /** Value per point of enemy strength a strategic sacrifice removes under
@@ -315,12 +320,14 @@ export const DATE_FIT_WEIGHT = 1;
 export const ORDER_VIOLATION_PENALTY = 2;
 
 /**
- * Default value of contesting or claiming **slot 0** under `progressiveFaceOff`
- * (RISE-0MVM8CT8O005U24O).
+ * Default value of contesting or claiming **slot 0** under both immediate
+ * mechanics (`progressiveFaceOff` and `instantFaceOff`, RISE-0MVM8CT8O005U24O,
+ * RISE-0MVYA85LY0090EBA).
  *
  * Slot 0 is the front of the conveyor: a won contest there scores the winner
- * **both** cards (the `progressiveFaceOff` both-card rule), clears both cards
- * and shifts the timeline one step, and a shift can cascade further contests.
+ * **both** cards (the both-card rule both immediate mechanics share), clears
+ * both cards and shifts the timeline one step, and a shift can cascade further
+ * contests.
  * The adversary therefore weighs the front in both directions:
  *
  * - **Attacking** — a placement into a player-held slot 0 that the adversary
@@ -356,14 +363,16 @@ export const ORDER_VIOLATION_PENALTY = 2;
 export const SLOT_ZERO_CONTEST_WEIGHT = 3;
 
 /**
- * Default value of a placement into the **last (rightmost) slot** under
- * `progressiveFaceOff` (RISE-0MVM8CT8O005U24O).
+ * Default value of a placement into the **last (rightmost) slot** under both
+ * immediate mechanics (`progressiveFaceOff` and `instantFaceOff`,
+ * RISE-0MVM8CT8O005U24O, RISE-0MVYA85LY0090EBA).
  *
- * Occupying the last slot is one half of the `progressiveFaceOff` end
- * condition (the opponent's hand at {@link HAND_CAP} with no legal placement
- * is the other), so the adversary pushes towards it: a placement there scores
- * +{@link LAST_SLOT_PUSH_WEIGHT}. Reaching the last slot also denies the player
- * the condition, so the value is symmetric and deterministic.
+ * Occupying the last slot is one half of the shared end condition (which
+ * `instantFaceOff` reuses; the opponent's hand at {@link HAND_CAP} with no
+ * legal placement is the other), so the adversary pushes towards it: a
+ * placement there scores +{@link LAST_SLOT_PUSH_WEIGHT}. Reaching the last slot
+ * also denies the player the condition, so the value is symmetric and
+ * deterministic.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -408,7 +417,7 @@ export const SACRIFICE_FRONT_SLOT_WEIGHT = 2;
  * Occupying the last slot is one half of the shared end condition, so a
  * sacrifice that removes the player's last-slot card **denies the opponent's
  * end condition** — the same lever as {@link LAST_SLOT_PUSH_WEIGHT} on the
- * `progressiveFaceOff` path.
+ * win-first ladder.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -553,9 +562,9 @@ export interface TimelinePlacementScore {
   readonly blockValue: number;
   /** The mechanic the score was computed under (from the build-time flag). */
   readonly mechanic: ProgressionMechanic;
-  /** The weighted slot-0 contest/claim value — zero outside `progressiveFaceOff`. */
+  /** The weighted slot-0 contest/claim value — zero outside both immediate mechanics. */
   readonly slotZeroValue: number;
-  /** The weighted last-slot push value — zero outside `progressiveFaceOff`. */
+  /** The weighted last-slot push value — zero outside both immediate mechanics. */
   readonly lastSlotValue: number;
   /** The effective strength the adversary's resulting stack would lose to the
    * won contest's attrition damage — zero when the attrition flag is off or the
@@ -659,15 +668,17 @@ export function scoreTimelinePlacement(
  * DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order violations`,
  * with every weight overridable through {@link AdversaryTurnOptions}. The
  * objective set is selected by the build-time progression mechanic
- * ({@link getProgressionMechanic}):
+ * ({@link getProgressionMechanic}): both **immediate** mechanics
+ * ({@link isImmediateFaceOffMechanic}) share the slot-0 and last-slot terms.
  *
- * - **`progressiveFaceOff`** — the conveyor objectives: a slot-0 placement
- *   scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the winning/losing/tying/claiming
- *   rule (`+W` for a win or an uncontested claim, `−W` for a loss and `0` for a
- *   neutral tie — decision D4), and a placement into the last slot scores
- *   {@link LAST_SLOT_PUSH_WEIGHT} (RISE-0MVM8CT8O005U24O).
- * - **`instantFaceOff`** — the immediate resolution, with no conveyor terms:
- *   the score is the block value, the date fit and the own-order penalty.
+ * - **`progressiveFaceOff`** and **`instantFaceOff`** — the immediate
+ *   objectives: a slot-0 placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by
+ *   the winning/losing/tying/claiming rule (`+W` for a win or an uncontested
+ *   claim, `−W` for a loss and `0` for a neutral tie — decision D4), and a
+ *   placement into the last slot scores {@link LAST_SLOT_PUSH_WEIGHT}
+ *   (RISE-0MVM8CT8O005U24O, widened to both mechanics by
+ *   RISE-0MVYA85LY0090EBA: the slot-0 own-strength award and the shared end
+ *   condition are mechanic-independent).
  *
  * The block component is the same on every mechanic: a winning placement that
  * denies an **earlier-dated** player card in the contested slot earns
@@ -715,7 +726,7 @@ export function scoreTimelinePlay(
   const candidateDeathYear = evaluation.representativeDeathYear;
 
   const mechanic: ProgressionMechanic = getProgressionMechanic();
-  const progressive = mechanic === 'progressiveFaceOff';
+  const immediate = isImmediateFaceOffMechanic(mechanic);
   // The mechanics no longer carry a moving clock, so the timeline bands are
   // anchored at the fixed start year (behaviourally identical to the live loop,
   // which never advanced the clock).
@@ -732,14 +743,15 @@ export function scoreTimelinePlay(
     ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT)
     : 0;
 
-  // Slot-0 contention and the last-slot end-condition push (`progressiveFaceOff`
-  // only). A slot-0 placement wins the front (both-card bonus + cascade), loses
+  // Slot-0 contention and the last-slot end-condition push (both immediate
+  // mechanics: `progressiveFaceOff` and `instantFaceOff`). A slot-0 placement
+  // wins the front (both-card bonus + cascade), loses
   // it (the player takes the both-card bonus), **ties** it (both cards trade and
   // nobody scores — neutral, decision D4) or claims it uncontested; the last
   // slot is the end-condition trigger the adversary pushes towards.
   let slotZeroValue = 0;
   let lastSlotValue = 0;
-  if (progressive) {
+  if (immediate) {
     if (slotIndex === 0) {
       const slotZeroWeight = weightOption(
         options.slotZeroContestWeight,
