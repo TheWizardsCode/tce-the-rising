@@ -5831,3 +5831,240 @@ describe('TheRisingScene occupied-slot target chevron (RISE-0MVWNZ21U003TK8S)', 
     expect(targetChevrons(scene)).toEqual([]);
   });
 });
+
+// ── Indicator lifecycle and no-regression matrix (RISE-0MVWNZ5UK005K20M) ──
+//
+// Slice 4 of RISE-0MVTPB2XZ0081Y0Q proves the single-entry-point contract once
+// both marks exist: nothing leaves a stale glow or chevron behind, a repaint
+// re-creates them from the same legality set, and no other code path changes
+// the set. Every assertion reads the public surface only.
+
+/** The set of slot indices carrying an above-card indicator (either kind). */
+function lifecycleIndicatorSlots(scene: TheRisingScene): number[] {
+  return targetIndicatorSlots(scene);
+}
+
+/** Every above-card indicator object (glows and chevrons) currently exposed. */
+function lifecycleIndicators(
+  scene: TheRisingScene,
+): readonly (Phaser.GameObjects.Rectangle | Phaser.GameObjects.Polygon)[] {
+  return scene.boardRenderer.getBoardTargetIndicators();
+}
+
+describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    dismissIllegalMoveToast(scene);
+    scene.turnController.refresh();
+  }
+
+  /** The face-off fixture: legal [0,1,2], with slot 2 occupied by an adversary. */
+  function faceOffFixture(): TargetGlowCase {
+    const fixture = TARGET_GLOW_CASES.find(
+      (candidate) => candidate.glows.some(({ side }) => side === 'adversary')
+        && candidate.legal.length > candidate.glows.length,
+    );
+    expect(fixture, 'a face-off fixture with empty legal slots exists').toBeDefined();
+    return fixture!;
+  }
+
+  function fixtureDragData(): RisingDragData {
+    return { kind: 'hand', handIndex: FIXTURE_HAND_INDEX, spiritId: FIXTURE_SPIRIT_ID };
+  }
+
+  type PointerStep = { type: 'mousedown' | 'mousemove' | 'mouseup'; x: number; y: number };
+
+  async function dispatchPointer(
+    scene: TheRisingScene,
+    steps: readonly PointerStep[],
+  ): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    for (const step of steps) {
+      canvas.dispatchEvent(new MouseEvent(step.type, {
+        clientX: rect.left + (step.x / scene.scale.width) * rect.width,
+        clientY: rect.top + (step.y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  /** Select the fixture hand card and assert the indicators are up. */
+  function selectWithIndicators(scene: TheRisingScene, fixture: TargetGlowCase): void {
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    expect(highlightedSlots(scene)).toEqual(fixture.legal);
+    expect(lifecycleIndicatorSlots(scene).length).toBeGreaterThan(0);
+  }
+
+  it('AC1 — the indicator set is empty after deselect, Escape, play, undo/redo and a drag end', async () => {
+    const fixture = faceOffFixture();
+    const scene = await bootScene();
+
+    // A drag raises the marks and the release withdraws them. Prime the
+    // interactivity with a click-select/deselect cycle first (the same sequence
+    // the slice-1 drag test uses), then drag from an unselected hand.
+    setState(scene, fixture.state);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+    const source = scene.boardRenderer.handView.getBasePosition(FIXTURE_HAND_INDEX)!;
+    const handRow = scene.boardRenderer.getLayout().hand;
+    await dispatchPointer(scene, [
+      { type: 'mousedown', x: source.x, y: source.y },
+      { type: 'mousemove', x: source.x + 6, y: source.y },
+      { type: 'mousemove', x: handRow.center.x, y: handRow.center.y },
+    ]);
+    expect(lifecycleIndicatorSlots(scene).length).toBeGreaterThan(0);
+    await dispatchPointer(scene, [
+      { type: 'mouseup', x: handRow.center.x, y: handRow.center.y },
+    ]);
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+
+    // Deselect: clicking the selected card again.
+    setState(scene, fixture.state);
+    selectWithIndicators(scene, fixture);
+    scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+
+    // Escape cancels the pending play.
+    setState(scene, fixture.state);
+    selectWithIndicators(scene, fixture);
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+
+    // Playing the card (select → click a legal empty slot) clears them.
+    setState(scene, fixture.state);
+    selectWithIndicators(scene, fixture);
+    const emptyLegal = fixture.legal.find((slot) => !fixture.glows.some((g) => g.slot === slot))!;
+    const played = scene.turnController.handleBoardSlotClick(emptyLegal);
+    expect(played.legal).toBe(true);
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+
+    // Undo and redo never resurrect a stale indicator.
+    expect(scene.turnController.undo()).toBe(true);
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+    expect(scene.turnController.redo()).toBe(true);
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+
+    // Drawing a card (a fresh idle turn, nothing selected) leaves them empty.
+    setState(scene, fixture.state);
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+    scene.turnController.handleDrawCard();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+  });
+
+  it('AC2 — a repaint re-applies the marks from the legality set, never duplicating them', async () => {
+    const fixture = faceOffFixture();
+    const scene = await bootScene();
+    setState(scene, fixture.state);
+    selectWithIndicators(scene, fixture);
+
+    const expected = lifecycleIndicatorSlots(scene);
+    const data = fixtureDragData();
+    const occupied = new Set(occupiedSlots(scene));
+    const legalOccupied = scene.turnController
+      .getValidDropSlots(data)
+      .filter((slot) => occupied.has(slot));
+    expect(expected).toEqual([...legalOccupied].sort((a, b) => a - b));
+
+    // Two consecutive repaints: recreated each time, same set, no duplicates.
+    for (let pass = 0; pass < 2; pass += 1) {
+      scene.turnController.refresh();
+      expect(highlightedSlots(scene)).toEqual(fixture.legal);
+      expect(lifecycleIndicatorSlots(scene)).toEqual(expected);
+      const names = lifecycleIndicators(scene).map((indicator) => indicator.name);
+      expect(new Set(names).size).toBe(names.length);
+    }
+
+    // A raw placeholder rebuild followed by the normal repaint is also restored.
+    scene.boardRenderer.rebuildBoardSlotRects();
+    scene.turnController.refresh();
+    expect(lifecycleIndicatorSlots(scene)).toEqual(expected);
+    const names = lifecycleIndicators(scene).map((indicator) => indicator.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('AC3 — setBoardSlotHighlights is the single entry point: set B replaces A, double clear leaves zero', async () => {
+    const scene = await bootScene();
+    const faceOff = faceOffFixture();
+    const single = TARGET_GLOW_CASES.find(
+      (candidate) => candidate.glows.length === 1 && candidate.glows[0]!.side === 'player',
+    )!;
+    setState(scene, faceOff.state);
+
+    scene.boardRenderer.setBoardSlotHighlights(faceOff.legal);
+    expect(lifecycleIndicatorSlots(scene).length).toBeGreaterThan(0);
+
+    // Setting B replaces A exactly (no residue from the previous set).
+    setState(scene, single.state);
+    scene.boardRenderer.setBoardSlotHighlights(single.legal);
+    expect(lifecycleIndicatorSlots(scene)).toEqual(
+      single.glows.map(({ slot }) => slot).sort((a, b) => a - b),
+    );
+
+    // Clearing twice leaves exactly zero objects of either kind.
+    scene.boardRenderer.clearBoardSlotHighlights();
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+    expect(targetIndicatorNames(scene)).toEqual([]);
+    scene.boardRenderer.clearBoardSlotHighlights();
+    expect(lifecycleIndicatorSlots(scene)).toEqual([]);
+    expect(targetIndicatorNames(scene)).toEqual([]);
+  });
+
+  it('AC4 — every indicator is non-interactive and carries no pointer handler', async () => {
+    const fixture = faceOffFixture();
+    const scene = await bootScene();
+    setState(scene, fixture.state);
+    selectWithIndicators(scene, fixture);
+
+    const indicators = lifecycleIndicators(scene);
+    expect(indicators.length).toBeGreaterThan(0);
+    const interactive = interactiveObjects(scene);
+    for (const indicator of indicators) {
+      expect(interactive).not.toContain(indicator);
+      expect((indicator as unknown as { input?: unknown }).input ?? null).toBeNull();
+      expect(pointerHandlerCount(indicator)).toBe(0);
+    }
+  });
+});
