@@ -1945,12 +1945,17 @@ export class TheRisingTurnController {
    */
   private rebuildBoardSlotZones(): void {
     this.clearBoardSlotZones();
-    // One shared geometry helper supplies both the centres and the pitch, so
-    // the hit cells tile the row the placeholders and cards are drawn on
-    // (RISE-0MVWVW3J8003QBCX AC1).
-    const row = this.renderer.boardRow();
-    const centres = row.centres;
-    const zoneWidth = Math.max(RISING_CARD_W, row.pitch);
+    // The centres come from the renderer's established `boardSlots()` contract,
+    // which every renderer (and every test double) provides. The pitch is read
+    // from the one shared row-geometry helper when the renderer exposes it
+    // (RISE-0MVWVW3J8003QBCX AC1); a lightweight renderer double that only
+    // implements `boardSlots()` falls back to deriving the pitch from two
+    // adjacent centres, which is the same evenly spaced value.
+    const centres = this.renderer.boardSlots();
+    const row = typeof this.renderer.boardRow === 'function' ? this.renderer.boardRow() : undefined;
+    const pitch =
+      row?.pitch ?? (centres.length > 1 ? centres[1].x - centres[0].x : RISING_CARD_W);
+    const zoneWidth = Math.max(RISING_CARD_W, pitch);
     const zoneHeight = RISING_CARD_H + RISING_SLOT_DROP_PADDING * 2;
     for (let slot = 0; slot < centres.length; slot += 1) {
       const position = centres[slot];
