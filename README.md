@@ -527,6 +527,21 @@ npm run preview
 The `./core` submodule is pinned to a specific engine commit; update it with
 `git submodule update --remote core` only as part of a deliberate engine bump.
 
+### Git hooks
+
+This repository ships its hooks in `.githooks/`, including the dev-push
+pre-push hook that runs the full test suite for a push to `dev` or `main` and
+refuses a red tree. Point git at them once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+See [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md) for the full
+contract — which refs gate, runner resolution, bypasses, and how the gate's
+cache entry becomes readable evidence for the post-push verification and the
+audit.
+
 ### Balance tooling
 
 The 66-spirit roster and 66-adversary deck must stay balanced: equal strength
