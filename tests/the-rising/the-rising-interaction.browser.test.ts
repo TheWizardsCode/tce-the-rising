@@ -88,6 +88,7 @@ import {
   RISING_STACK_BADGE_STEP_PX,
   RISING_STACK_TILT_MAX_DEGREES,
   boardSlotFanBudget,
+  boardRowGeometry,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { dismissIllegalMoveToast } from '@ui';
 
@@ -3210,6 +3211,55 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
   function toastTexts(scene: TheRisingScene): string[] {
     return toastsIn(scene).map((toast) => toast.text);
   }
+
+  it('aligns every slot placeholder with its drop-zone cell and tiles the spread row (RISE-0MVWVW3J8003QBCX)', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [LATEST] }));
+    const renderer = scene.boardRenderer;
+    const geometry = boardRowGeometry(renderer.getLayout().board, BOARD_SLOT_COUNT);
+
+    const placeholders = renderer.getBoardSlotRects();
+    expect(placeholders).toHaveLength(BOARD_SLOT_COUNT);
+
+    // The interactive drop cells are the `board-slot-<n>` zones.
+    const zones = scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Zone =>
+          child instanceof Phaser.GameObjects.Zone
+          && (child.name ?? '').startsWith('board-slot-'),
+      )
+      .sort(
+        (a, b) =>
+          Number(a.name.split('-').pop()) - Number(b.name.split('-').pop()),
+      );
+    expect(zones).toHaveLength(BOARD_SLOT_COUNT);
+
+    const cellWidth = Math.max(RISING_CARD_W, geometry.pitch);
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const placeholder = placeholders[slot]!;
+      const zone = zones[slot]!;
+      // Each placeholder is card-sized and sits on its slot centre; its drop
+      // cell is centred on the same point, so the visible row is fully hittable.
+      expect(placeholder.x).toBeCloseTo(geometry.centres[slot]!.x, 5);
+      expect(placeholder.y).toBeCloseTo(geometry.centres[slot]!.y, 5);
+      expect(zone.x).toBeCloseTo(placeholder.x, 5);
+      expect(zone.y).toBeCloseTo(placeholder.y, 5);
+      expect(placeholder.width).toBeCloseTo(RISING_CARD_W, 5);
+      expect(zone.width).toBeCloseTo(cellWidth, 5);
+    }
+
+    // The cells tile the row envelope edge to edge — no drawn-but-unhittable
+    // strip at either end, and no gap between adjacent cells.
+    expect(zones[0]!.x - zones[0]!.width / 2).toBeCloseTo(geometry.envelopeLeft, 5);
+    expect(
+      zones[BOARD_SLOT_COUNT - 1]!.x + zones[BOARD_SLOT_COUNT - 1]!.width / 2,
+    ).toBeCloseTo(geometry.envelopeRight, 5);
+    for (let slot = 1; slot < BOARD_SLOT_COUNT; slot += 1) {
+      const previousRight = zones[slot - 1]!.x + zones[slot - 1]!.width / 2;
+      const thisLeft = zones[slot]!.x - zones[slot]!.width / 2;
+      expect(thisLeft).toBeCloseTo(previousRight, 5);
+    }
+  });
 
   /**
    * A board where the player has hugh-de-lacy (d. 1243) at slot 1 and the hand

@@ -225,14 +225,19 @@ removed member by member.
 
 **How the surfaces read.** Your hand is a **straight, non-overlapping row** of
 full card faces — no fan, no tilt, no card covering another — so every hand
-card's name, dates and strength badge are readable at rest. A board slot's
-**stack** is what fans: the top (most recently played) member sits on the slot
-centre and each member below it is offset left, so the stack reads as
-overlapping cards while **no member is ever completely hidden** — every one
-keeps a visible sliver. The top card carries the stack's **summed strength**
-badge and an **`×N` count pill** stating how many cards make that total, so a
-summed value is never mistaken for a single card's strength. Presentation only:
-the straight hand and the fanned stack never change the rules, the hand cap, the
+card's name, dates and strength badge are readable at rest. The **timeline
+row** spreads the five slots across the board band with a reserved margin at
+each end, so the row fills the space the band already owns and an end slot's
+stack still stays clear of the band edge. A board slot's **stack** is what
+fans: the top (most recently played) member sits upright on the slot centre and
+each member below it is offset left **and tilted slightly** (≤ 4°), so the
+stack reads as a fanned pile. The fan is sized to the gap between slots and
+floored at the strength badge's width, so every covered member's **top-left**
+badge stays readable (two- and three-deep stacks at the shipped layout); deeper
+stacks compress and the **`×N` count pill** carries the depth. The top card
+carries the stack's **summed strength** badge and that pill, so a summed value
+is never mistaken for a single card's strength. Presentation only: the
+straight hand and the fanned stack never change the rules, the hand cap, the
 deck column or the board.
 
 ### Progression mechanics
@@ -685,7 +690,7 @@ returns at its authored strength.
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/TheRisingAttrition.ts` | The build-time face-off attrition resolver: reads `VITE_RISING_FACE_OFF_ATTRITION` once and exposes `getFaceOffAttrition()` as the single source of truth, plus the seeded `createAttritionRng` tie-break helper (see "Build-time gameplay configuration"). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
@@ -837,9 +842,11 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   than hard-coded pixels, so a future card resize keeps the whole face live.
   Adversary card **backs** stay silent by design — they hide information, and a
   tooltip would give it away. Strength is shown as a circular badge in
-  the top-right corner containing only the numeral: **1** on green, **2** on
+  the top-left corner containing only the numeral: **1** on green, **2** on
   amber and **3** on crimson, with a numeral/background contrast of at least
   4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
+  The top-left corner is the one an overlapping stack neighbour never covers,
+  so a covered member's strength stays readable in a fan.
 
   The full per-era palette (all twelve non-anchor shades were chosen during
   implementation; the producer may adjust any shade after a screenshot):

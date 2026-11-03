@@ -245,16 +245,26 @@ carry it are part of the shipped look and are pinned by tests
   drafts of this item fanned and tilted the hand; the producer rejected that and
   the hand is deliberately straight.) The hand carries **no** count/strength
   read-out; the per-card badges are the strength surface.
-- **A board stack fans.** A slot's side renders as a **fan**: the top (last
-  played) member sits on the slot centre and each member below it is offset left
-  so the stack reads as overlapping cards and stays inside its slot cell at any
-  depth (`stackFanOffsets`, `TheRisingLayoutAdapter`). The top card carries the
-  stack's **summed strength** badge and the **`×N` count pill**; a covered
-  member paints no badge of its own, so a total is never read as one card's
-  value. Deep stacks compress to the minimum offset (never below
-  `RISING_STACK_FAN_MIN_OFFSET_PX`), so **no member is ever completely hidden** —
-  a regression guard in the interaction suite pins that the painted stack keeps
-  its sliver, its `×N` pill and its summed badge.
+- **A board stack fans and tilts.** A slot's side renders as a **fan**: the top
+  (last played) member sits upright on the slot centre and each member below it
+  is offset left **and tilted slightly** (≤ 4°, proportional to its offset) so
+  the stack reads as a fanned pile (`stackFanSpreads`,
+  `TheRisingLayoutAdapter`). The fan budget is derived from the **inter-card
+  gap** the spread timeline row opens up (not half the slot cell's slack), and
+  the step is floored at the top-left strength badge's width, so every covered
+  member's badge stays readable for two- and three-deep stacks at the shipped
+  geometry. The top card carries the stack's **summed strength** badge and the
+  **`×N` count pill**; a covered member paints no badge of its own, so a total
+  is never read as one card's value. Deeper stacks compress the step to the
+  remaining budget (never below `RISING_STACK_FAN_MIN_OFFSET_PX`) and the pill
+  carries the depth, so **no member is ever completely hidden** — a regression
+  guard in the interaction suite pins that the painted, tilted stack keeps its
+  sliver, its `×N` pill and its summed badge.
+- **The strength badge sits top-left.** Every card face (player hand, board,
+  adversary hand and adversary board) paints the circular strength badge in the
+  **top-left** corner — the one an overlapping stack neighbour never covers —
+  with the `×N` count pill directly below it, left-aligned, so a covered
+  member's strength is never lost behind the next card.
 
 All of this is presentation only: the stack arithmetic, the play order and the
 `×N` totals stay exactly as the rules above describe.
