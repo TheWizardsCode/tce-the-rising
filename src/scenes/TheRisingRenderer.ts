@@ -64,6 +64,8 @@ import { evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   boardSlotCellWidth,
   boardSlotCentres,
+  boardRowGeometry,
+  type RisingRowGeometry,
   boardSlotFanSpreadLimit,
   stackFanOffsets,
   type TheRisingLayout,
@@ -885,6 +887,17 @@ export class TheRisingRenderer {
    */
   boardSlots(): readonly { x: number; y: number }[] {
     return this.boardSlotPositions;
+  }
+
+  /**
+   * The shared timeline-row geometry (envelope, pitch, margins and centres).
+   *
+   * The turn controller consumes this instead of re-deriving the pitch from two
+   * adjacent centres, so the placeholders, the painted cards and the drop cells
+   * all follow one geometry helper (RISE-0MVWVW3J8003QBCX AC1).
+   */
+  boardRow(): RisingRowGeometry {
+    return boardRowGeometry(this.layout.board, BOARD_SLOT_COUNT);
   }
 
   /**

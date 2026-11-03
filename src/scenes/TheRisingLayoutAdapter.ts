@@ -103,9 +103,9 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.7734375, y: 0.1861 },
   },
   board: {
-    left: { x: 0.2265625, y: 0.533 },
-    center: { x: 0.5, y: 0.533 },
-    right: { x: 0.7734375, y: 0.533 },
+    left: { x: 0.1875, y: 0.533 },
+    center: { x: 0.575, y: 0.533 },
+    right: { x: 0.9625, y: 0.533 },
   },
   drawDeck: {
     left: { x: 0.02, y: 0.88 },

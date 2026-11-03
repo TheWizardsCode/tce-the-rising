@@ -205,15 +205,20 @@ describe('TheRisingLayoutAdapter', () => {
     }
   });
 
-  it('seats five enlarged slots with an even gap inside the board band', () => {
+  it('spreads five enlarged slots across the board band with a reserved end margin', () => {
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
     const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+    const geometry = boardRowGeometry(layout.board, SLOT_COUNT);
+
+    // The row is inset from each band edge by the reserved end margin (≈48 px),
+    // so an end-slot fan has room to spread (RISE-0MVWVW3J8003QBCX).
+    expect(geometry.marginLeft).toBeCloseTo(48, 5);
+    expect(geometry.marginRight).toBeCloseTo(48, 5);
 
     for (let slot = 1; slot < slots.length; slot += 1) {
       expect(slots[slot].x).toBeGreaterThan(slots[slot - 1].x);
-      const edgeGap = slots[slot].x - slots[slot - 1].x - CARD_WIDTH;
-      expect(edgeGap).toBeGreaterThanOrEqual(CARD_GAP - 2);
-      expect(edgeGap).toBeLessThanOrEqual(CARD_GAP + 4);
+      // Even pitch across the spread row.
+      expect(slots[slot].x - slots[slot - 1].x).toBeCloseTo(geometry.pitch, 5);
       // No overlap between adjacent slot rectangles.
       expect(slots[slot].x - CARD_WIDTH / 2).toBeGreaterThan(slots[slot - 1].x + CARD_WIDTH / 2);
     }
@@ -224,8 +229,9 @@ describe('TheRisingLayoutAdapter', () => {
     expect(rowRight).toBeLessThanOrEqual(rectRight(layout.board.bounds));
 
     // The row really uses the wide board band: five enlarged slots span more
-    // than the retired 540 px envelope (AC4).
+    // than the retired 540 px envelope (AC4) and now fill most of the band.
     expect(rowRight - rowLeft).toBeGreaterThanOrEqual(600);
+    expect(rowRight - rowLeft).toBeGreaterThanOrEqual(0.85 * (layout.board.bounds.width ?? 0));
     // ... and starts clear of the player's draw-deck pile.
     expect(rowLeft).toBeGreaterThanOrEqual(layout.drawDeck.center.x + CARD_WIDTH / 2 + 8);
   });
