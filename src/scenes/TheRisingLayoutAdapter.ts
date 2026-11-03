@@ -47,7 +47,7 @@ import {
   type ScreenLayoutDocument,
 } from '@ui/screen-layout-schema';
 import risingLayoutJson from '../layouts/rising.layout.json';
-import { BADGE_RADIUS, CARD_FACE_SCALE_X, CARD_FACE_WIDTH } from './TheRisingCardFace';
+import { BADGE_CENTRE, BADGE_RADIUS, CARD_FACE_WIDTH } from './TheRisingCardFace';
 import { BOARD_SLOT_COUNT } from '../TheRisingState';
 
 /** The canonical The Rising viewport used to resolve SLL anchors. */
@@ -608,13 +608,14 @@ const DEGREES_TO_RADIANS = Math.PI / 180;
  * The horizontal extent of the top-left strength badge from the card's left
  * edge, in logical pixels.
  *
- * The badge centre sits `12` units (base) in from the left edge and its radius
- * is `9` units (base), so on the shipped 132×163 face the badge reaches
- * `12 × 1.375 + 9 × 1.375 = 28.875 px`. A fan step at least this wide leaves a
- * covered member's top-left badge fully exposed — the floor the fan step is
- * held to while the gap budget allows (RISE-0MVWVW3J8003QBCX AC3).
+ * Derived from the badge's own geometry ({@link BADGE_CENTRE} + its
+ * {@link BADGE_RADIUS}), so relocating the badge automatically re-derives the
+ * fan's step floor. On the shipped 132×163 face it is
+ * `16.5 + 12.375 = 28.875 px`. A fan step at least this wide leaves a covered
+ * member's top-left badge fully exposed — the floor the fan step is held to
+ * while the gap budget allows (RISE-0MVWVW3J8003QBCX AC3).
  */
-export const RISING_STACK_BADGE_STEP_PX = 12 * CARD_FACE_SCALE_X + BADGE_RADIUS;
+export const RISING_STACK_BADGE_STEP_PX = BADGE_CENTRE.x + BADGE_RADIUS;
 
 /**
  * The inter-card gap of a spread row: the clear space between two adjacent

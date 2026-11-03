@@ -121,7 +121,7 @@ function scaleRegion(
 /**
  * The era accent band across the top of the face (at 96×130: `{5, 4, 86, 10}`).
  *
- * Sits below the card's border inset and leaves room for the top-right
+ * Sits below the card's border inset and leaves room for the top-left
  * strength badge to overlap it without clipping.
  */
 export const CARD_ACCENT_REGION: CardFaceRegion = scaleRegion({

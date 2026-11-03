@@ -43,6 +43,8 @@ import {
   stackFanOffsets,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import {
+  BADGE_CENTRE,
+  BADGE_RADIUS,
   CARD_BOARD_STACK_OFFSET_RATIO,
   CARD_FACE_HEIGHT,
   CARD_FACE_WIDTH,
@@ -885,6 +887,9 @@ describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J800
     // The step floor is the top-left badge's horizontal extent from the card's
     // left edge (≈28.9 px on the shipped face).
     expect(RISING_STACK_BADGE_STEP_PX).toBeCloseTo(28.875, 5);
+    // It is derived from the badge's own geometry, so relocating the badge
+    // (RISE-0MVWVW3J8003QBCX F2) keeps the fan's floor in sync.
+    expect(RISING_STACK_BADGE_STEP_PX).toBeCloseTo(BADGE_CENTRE.x + BADGE_RADIUS, 9);
 
     for (const depth of [2, 3]) {
       const spreads = stackFanSpreads(depth, { budget });
