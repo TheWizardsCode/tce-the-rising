@@ -761,9 +761,12 @@ export class TheRisingRenderer {
    * `undefined` when the slot is empty on that side.
    *
    * Under stacking a slot holds a fan of same-side cards, so "the card at the
-   * slot" is the **top** of the stack — its last member, which is also the card
-   * that carries the stack's total strength and `×N` count. Use
-   * {@link findBoardStack} when every member matters.
+   * slot" is the **top** of the stack — its last member, painted last so it
+   * covers the members below it. Every member paints its **own** strength
+   * badge and no face paints the stack's total strength or an `×N` count
+   * (`RISE-0MW122SOF006HFB7`); the summed strength and depth stay discoverable
+   * through the card tooltip's stack summary. Use {@link findBoardStack} when
+   * every member matters.
    */
   findBoardCard(
     side: BoardSide,

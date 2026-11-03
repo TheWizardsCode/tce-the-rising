@@ -3513,9 +3513,11 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
 // ── Stacked-slot presentation (RISE-0MVSRUEZ0009O4QG) ───────
 //
 // A slot's side is a stack, and a stack must read as a stack at card size: a
-// fan of overlapping cards that never leaves the slot cell, a `×N` count and
-// the stack's **total** strength on the top card, per-side totals with member
-// counts in the contested-slot panel, and a stack summary in the card tooltip.
+// fan of overlapping cards that never leaves the slot cell, per-side totals
+// with member counts in the contested-slot panel, and a stack summary in the
+// card tooltip. The card **face** carries no `×N` count and no stack total —
+// every member paints its own strength badge instead (RISE-0MW122SOF006HFB7
+// reversed that part of RISE-0MVSRUEZ0009O4QG for the face only).
 // The screenshot sweep at the end pins the layout for one, two and deep stacks.
 
 describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () => {

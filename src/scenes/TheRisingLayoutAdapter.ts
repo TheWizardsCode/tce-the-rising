@@ -464,8 +464,10 @@ export const RISING_STACK_FAN_PREFERRED_OFFSET_PX = 14;
  * The minimum horizontal offset a fan compresses to, in logical pixels.
  *
  * Below this the slivers would no longer read as separate cards, so the fan
- * stops spreading: deeper members collapse onto the outermost offset and the
- * `×N` badge states the depth.
+ * stops spreading: deeper members collapse onto the outermost offset, where
+ * each still paints its own strength badge in the uncovered top-left corner
+ * and the card tooltip's stack summary states the depth — no card face paints
+ * an `×N` count (`RISE-0MW122SOF006HFB7`).
  */
 export const RISING_STACK_FAN_MIN_OFFSET_PX = 5;
 
@@ -601,8 +603,11 @@ export function boardSlotFanSpreadLimit(
  * The step between adjacent members shrinks as the stack deepens (`maxSpread /
  * (depth - 1)`), never exceeding the preferred offset and never dropping below
  * the minimum offset. Once the fan is fully compressed the remaining members
- * collapse onto the outermost offset — the geometry stops growing and the `×N`
- * badge carries the depth, so an unlimited stack never overruns the cell.
+ * collapse onto the outermost offset — the geometry stops growing, every
+ * collapsed member keeps its own strength badge visible, and the card
+ * tooltip's stack summary carries the depth (no card face paints an `×N`
+ * count, `RISE-0MW122SOF006HFB7`), so an unlimited stack never overruns the
+ * cell.
  *
  * Pure and renderer-free (consumed by the renderer and the animator).
  *
