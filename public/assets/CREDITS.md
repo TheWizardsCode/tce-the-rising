@@ -41,7 +41,10 @@ the table below and the in-game credit cannot drift: re-sourcing a portrait
 updates both.
 
 - **Sourced portraits** end the block with `Portrait URL:` — the archive record
-  the likeness was taken from, rendered in full (wrapped, never truncated).
+  the likeness was taken from, percent-decoded for human-readable display
+  (`%27` reads as `'`, `%C3%A9` as `é`) and rendered in full (wrapped, never
+  truncated). The manifest value stays canonical; only the displayed text is
+  decoded.
 - **In-house emblems** have no external source, so they end the block with
   `Origin: Original in-house artwork created for this project (no external
   source)` instead. The manifest's `sourceUrl` for an emblem is the canonical

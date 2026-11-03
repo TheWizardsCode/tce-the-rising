@@ -65,7 +65,7 @@ import {
   toCardRelative,
 } from '../../src/scenes/TheRisingCardFace';
 import { PORTRAIT_MANIFEST } from '../../src/TheRisingPortraits';
-import { EMBLEM_ORIGIN_STATEMENT } from '../../src/TheRisingAttribution';
+import { EMBLEM_ORIGIN_STATEMENT, displayUrl } from '../../src/TheRisingAttribution';
 import {
   RISING_BOARD_CARD_OFFSET,
   RISING_BOTH_CARD_VP_LABEL,
@@ -2478,15 +2478,23 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
 
     // A sourced portrait: every credit value matches its manifest entry, and
     // the complete sourceUrl reaches the player (rendered as text, never
-    // dropped — the DOM overlay is non-interactive).
+    // dropped — the DOM overlay is non-interactive) with percent-encoding
+    // decoded for display (RISE-0MVWXYWWR0090DEZ).
     const portraitEntry = PORTRAIT_MANIFEST.entries.find(
-      (entry) => entry.kind === 'portrait' && entry.side === 'spirit',
+      (entry) =>
+        entry.kind === 'portrait' && entry.side === 'spirit' && entry.sourceUrl.includes('%'),
     )!;
+    // Sanity: the chosen entry really was percent-encoded, so this assertion
+    // exercises the decode path rather than passing trivially.
+    expect(portraitEntry.sourceUrl).toContain('%');
     const portraitText = await tooltipTextForCard(portraitEntry.cardId);
     expect(portraitText).toContain(`Source: ${flatten(portraitEntry.source)}`);
     expect(portraitText).toContain(`Author: ${flatten(portraitEntry.author)}`);
     expect(portraitText).toContain(`Licence: ${flatten(portraitEntry.licence)}`);
-    expect(portraitText.replace(/\s+/g, '')).toContain(portraitEntry.sourceUrl);
+    const renderedUrl = portraitText.replace(/\s+/g, '');
+    expect(renderedUrl).toContain(displayUrl(portraitEntry.sourceUrl));
+    // No percent-encoded sequence survives into the rendered URL text.
+    expect(renderedUrl.slice(renderedUrl.indexOf('PortraitURL:'))).not.toMatch(/%[0-9A-Fa-f]{2}/);
   });
 
   it('AC3 — the Settings "Tooltips" toggle suppresses the card tooltip', async () => {

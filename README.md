@@ -778,7 +778,8 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   game**: every card tooltip ends with that card's `Source:`, `Author:`,
   `Licence:` lines and then the artwork's original source, derived at runtime
   from the manifest by `src/TheRisingAttribution.ts`. A sourced portrait ends
-  the block with its archive record (`Portrait URL:`, wrapped in full); an
+  the block with its archive record (`Portrait URL:`, percent-decoded for
+  display so `%27` reads as `'` and `%C3%A9` as `é`, then wrapped in full); an
   in-house emblem has no external source and ends the block with
   `Origin: Original in-house artwork created for this project (no external
   source)` — never a repository link passed off as a source. The shared card back
