@@ -538,6 +538,40 @@ Run the game locally in watch mode:
 npm run dev       # Vite dev server on http://localhost:3000
 ```
 
+### The `./core` engine checkout
+
+`npm run dev` composes the **latest engine `dev` tip** before Vite starts.
+`dev` is `npm run engine:sync && vite --host`, and `engine:sync` runs the
+engine-owned sync script (`node ./core/scripts/engine-sync.mjs sync`) — this
+repository wires it up but keeps no copy of the policy. The sync advances the
+`./core` submodule to the tip of the branch `.gitmodules` declares
+(`branch = dev`), so a forgotten git step can no longer leave you debugging
+against a stale engine.
+
+- **Local engine edits are never clobbered.** If `./core` has uncommitted
+  changes the sync refuses (`refusing to sync (never clobber)`), exits
+  non-zero, and the `&&` chain stops `npm run dev` before Vite starts. Commit,
+  stash or discard the engine work first.
+- **Offline development still works.** When the engine remote is unreachable
+  the sync warns (`WARNING remote unreachable`) and keeps the current
+  checkout, exiting 0, so the dev server starts against the engine you already
+  have.
+- **The engine bump stays deliberate.** The sync never commits. An advanced
+  `./core` gitlink is left in your working tree (`git diff --submodule=log
+  core` reviews it) for you to commit as a deliberate engine bump; `git
+  checkout -- core` restores the previous engine meanwhile. This repository
+  carries no `configs/engine-pin.json`, so the sync leaves it unpinned and
+  moves only the gitlink — a repository that does carry a pin has the pin and
+  the gitlink rewritten and staged together.
+- **Opting out.** To start the dev server against exactly the checkout you
+  have, bypass the sync: `npx vite --host`.
+
+`git submodule update --init --recursive` still initialises the submodule, and
+`git submodule update --remote core` remains available for a manual bump. The
+submodule tracks the engine's `dev` branch explicitly (`branch = dev` in
+`.gitmodules`), so `--remote` resolves `dev` rather than whatever the remote's
+default `HEAD` happens to be.
+
 Serve the production bundle locally:
 
 ```bash
@@ -545,8 +579,9 @@ npm run build
 npm run preview
 ```
 
-The `./core` submodule is pinned to a specific engine commit; update it with
-`git submodule update --remote core` only as part of a deliberate engine bump.
+`build` and `build:electron` are unchanged by the dev-time sync: release
+builds stay pinned, and only the dev entry point follows the engine's `dev`
+tip.
 
 ### Git hooks
 
