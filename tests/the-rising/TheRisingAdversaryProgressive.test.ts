@@ -96,6 +96,11 @@ const zeroWeights = {
   blockFaceoffWeight: 0,
   slotZeroContestWeight: 0,
   lastSlotPushWeight: 0,
+  // The timeline-coverage term (RISE-0MW2AYWRP009NR9X) is isolated out here:
+  // this suite pins the slot-0/last-slot objectives under the default (on)
+  // timeline-victory flag, and every placement into an own-empty slot would
+  // otherwise carry the coverage weight.
+  timelineCoverageWeight: 0,
 } as const;
 
 // ── Mechanic selection ──────────────────────────────────────

@@ -31,6 +31,7 @@ import {
 } from '../../src/TheRisingState';
 import {
   ATTRITION_LOSS_WEIGHT,
+  TIMELINE_COVERAGE_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
   adversaryDecision,
@@ -40,6 +41,7 @@ import {
   hasLegalOrderedAdversaryPlacement,
   playAdversaryRound,
   scoreTimelinePlacement,
+  scoreTimelinePlay,
   classifyUnplayableAdversaryCards,
   isAdversaryCardUnplayable,
   type AdversaryPlacementEvaluation,
@@ -48,12 +50,17 @@ import {
   SUPPORT_BONUS_PER_SLOT_CAP,
   canPlaceInOrder,
   evaluateSupportBonus,
+  evaluateTimelineControl,
   mayContestFigures,
   resolveBoardFaceOffs,
   stateBoardToLoopBoard,
   type LoopBoard,
   type SlotFaceOff,
 } from '../../src/TheRisingRules';
+import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
 import { runHeadlessMatch } from './risingMatchHarness';
 import {
   resetProgressionMechanicOverride,
@@ -2787,5 +2794,289 @@ describe('The Rising — adversary policy parity under attrition (AC7)', () => {
     const cloned = adversaryChoosePlacement(structuredClone(state), fixtureOptions);
     expect(second).toEqual(first);
     expect(cloned).toEqual(first);
+  });
+});
+
+/**
+ * The adversary's **timeline-coverage** weight (RISE-0MW2AYWRP009NR9X, parent
+ * AC5).
+ *
+ * While the timeline-victory ruleset is on, the adversary values progress
+ * towards whole-timeline control: a play into a slot it does not yet cover
+ * (an **own-empty** slot) earns `TIMELINE_COVERAGE_WEIGHT`, and the play that
+ * completes coverage earns a whole-timeline bonus on top. Stacking onto an
+ * own-occupied slot covers no new ground, so it earns neither term.
+ *
+ * Every assertion goes through the public scoring surface
+ * (`scoreTimelinePlacement` / `scoreTimelinePlay`) and the shared control
+ * predicate (`evaluateTimelineControl`); the flag is injected with the
+ * resolver's override so the flag-off baseline can be compared directly.
+ */
+describe('The Rising — the adversary values timeline coverage (RISE-0MW2AYWRP009NR9X)', () => {
+  afterEach(() => {
+    resetTimelineVictoryOverride();
+  });
+
+  /** Every weight except the coverage term at zero, so only coverage scores. */
+  const coverageOnlyWeights = {
+    dateFitWeight: 0,
+    orderViolationPenalty: 0,
+    blockFaceoffWeight: 0,
+    slotZeroContestWeight: 0,
+    lastSlotPushWeight: 0,
+    attritionLossWeight: 0,
+  } as const;
+
+  /** The whole-timeline bonus the arithmetic documents. */
+  const COMPLETION_BONUS = TIMELINE_COVERAGE_WEIGHT * BOARD_SLOT_COUNT;
+
+  it('prices a play into an own-empty slot with the named default weight', () => {
+    const state = policyState({ hand: ['gerard-lake'] });
+
+    const score = scoreTimelinePlacement(state, 1, 'gerard-lake', coverageOnlyWeights);
+
+    expect(TIMELINE_COVERAGE_WEIGHT).toBeTypeOf('number');
+    expect(score?.timelineCoverage).toBe(1);
+    expect(score?.timelineCompletesControl).toBe(false);
+    expect(score?.timelineCoverageValue).toBe(TIMELINE_COVERAGE_WEIGHT);
+    expect(score?.score).toBe(TIMELINE_COVERAGE_WEIGHT);
+  });
+
+  it('applies the timelineCoverageWeight override instead of the default', () => {
+    const state = policyState({ hand: ['gerard-lake'] });
+    const doubled = TIMELINE_COVERAGE_WEIGHT * 2;
+
+    const score = scoreTimelinePlacement(state, 1, 'gerard-lake', {
+      ...coverageOnlyWeights,
+      timelineCoverageWeight: doubled,
+    });
+
+    expect(score?.timelineCoverage).toBe(1);
+    expect(score?.timelineCoverageValue).toBe(doubled);
+    expect(score?.score).toBe(doubled);
+  });
+
+  it('earns no coverage for stacking onto an own-occupied slot', () => {
+    const state = policyState({
+      board: boardWith([[2, { adversary: 'gerard-lake' }]]),
+      hand: ['henry-ii'],
+    });
+
+    // Gerard Lake already covers slot 2, so extending that stack adds no
+    // breadth — the play covers no new ground.
+    const score = scoreTimelinePlacement(state, 2, 'henry-ii', coverageOnlyWeights);
+
+    expect(score?.timelineCoverage).toBe(0);
+    expect(score?.timelineCompletesControl).toBe(false);
+    expect(score?.timelineCoverageValue).toBe(0);
+    expect(score?.score).toBe(0);
+  });
+
+  it('pays the whole-timeline bonus when the play completes control', () => {
+    const state = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [1, { adversary: 'henry-ii' }],
+        [2, { adversary: 'james-ussher' }],
+        [3, { adversary: 'william-marshal' }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    // The board covers four of five slots; filling the last one completes
+    // whole-timeline control as the shared predicate defines it.
+    expect(evaluateTimelineControl(state).adversaryCoverage).toBe(BOARD_SLOT_COUNT - 1);
+    const score = scoreTimelinePlacement(state, 4, 'king-john', coverageOnlyWeights);
+
+    expect(score?.timelineCoverage).toBe(1);
+    expect(score?.timelineCompletesControl).toBe(true);
+    expect(score?.timelineCoverageValue).toBe(TIMELINE_COVERAGE_WEIGHT + COMPLETION_BONUS);
+    expect(score?.score).toBe(TIMELINE_COVERAGE_WEIGHT + COMPLETION_BONUS);
+    // The completion is the predicate's verdict: the prospective board covers
+    // every slot after the play.
+    expect(
+      evaluateTimelineControl({
+        ...state,
+        board: state.board.map((slot, index) =>
+          index === 4
+            ? {
+                ...slot,
+                adversary: [{ adversaryId: 'king-john', eraId: 'test-era' }],
+              }
+            : slot,
+        ),
+      }).adversaryCoverage,
+    ).toBe(BOARD_SLOT_COUNT);
+  });
+
+  it('completes control even when the last empty slot is contested (Q1=A own occupancy)', () => {
+    const state = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [1, { adversary: 'henry-ii' }],
+        [2, { adversary: 'james-ussher' }],
+        [3, { adversary: 'william-marshal' }],
+        [4, { player: 'aoife-mac-murrough' }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    // King John and Aoife coexisted (the timeline suite's fixture), so the
+    // placement is scoreable; an opposing character never breaks own coverage.
+    const evaluation = evaluateAdversaryPlacement(state, 4, 'king-john');
+    expect(evaluation?.coexisting).toBe(true);
+    const score = scoreTimelinePlacement(state, 4, 'king-john', coverageOnlyWeights);
+
+    expect(score?.timelineCoverage).toBe(1);
+    expect(score?.timelineCompletesControl).toBe(true);
+    expect(score?.timelineCoverageValue).toBe(TIMELINE_COVERAGE_WEIGHT + COMPLETION_BONUS);
+  });
+
+  it('never pays the completion bonus a second time on an already-full board', () => {
+    const state = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [1, { adversary: 'henry-ii' }],
+        [2, { adversary: 'james-ussher' }],
+        [3, { adversary: 'william-marshal' }],
+        [4, { adversary: 'strongbow' }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    // The board already covers every slot, so stacking into slot 4 completes
+    // nothing — the bonus is for the transition, not for standing on it.
+    const score = scoreTimelinePlacement(state, 4, 'king-john', coverageOnlyWeights);
+
+    expect(score?.timelineCoverage).toBe(0);
+    expect(score?.timelineCompletesControl).toBe(false);
+    expect(score?.timelineCoverageValue).toBe(0);
+    expect(score?.score).toBe(0);
+  });
+
+  it('counts coverage per slot, not per card, for a multi-card play', () => {
+    const state = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [1, { adversary: 'james-ussher' }],
+        [2, { adversary: 'william-marshal' }],
+        [3, { adversary: 'strongbow' }],
+      ]),
+      hand: ['king-john', 'henry-ii'],
+    });
+
+    const score = scoreTimelinePlay(state, 4, ['king-john', 'henry-ii'], coverageOnlyWeights);
+
+    expect(score?.timelineCoverage).toBe(1);
+    expect(score?.timelineCompletesControl).toBe(true);
+    expect(score?.timelineCoverageValue).toBe(TIMELINE_COVERAGE_WEIGHT + COMPLETION_BONUS);
+  });
+
+  it('flag off: the coverage term is zero and the score matches the flag-off baseline', () => {
+    const state = policyState({ hand: ['gerard-lake'] });
+
+    setTimelineVictoryOverride(false);
+    const off = scoreTimelinePlacement(state, 1, 'gerard-lake', coverageOnlyWeights);
+    setTimelineVictoryOverride(true);
+    const on = scoreTimelinePlacement(state, 1, 'gerard-lake', coverageOnlyWeights);
+
+    expect(off?.timelineCoverage).toBe(0);
+    expect(off?.timelineCompletesControl).toBe(false);
+    expect(off?.timelineCoverageValue).toBe(0);
+    // The baseline arithmetic with every other weight zeroed is exactly zero.
+    expect(off?.score).toBe(0);
+    expect(on!.score - off!.score).toBe(TIMELINE_COVERAGE_WEIGHT);
+  });
+
+  it('flag off: a completing play scores exactly today’s baseline (no bonus)', () => {
+    const state = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [1, { adversary: 'henry-ii' }],
+        [2, { adversary: 'james-ussher' }],
+        [3, { adversary: 'william-marshal' }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    setTimelineVictoryOverride(false);
+    const off = scoreTimelinePlacement(state, 4, 'king-john', coverageOnlyWeights);
+    setTimelineVictoryOverride(true);
+    const on = scoreTimelinePlacement(state, 4, 'king-john', coverageOnlyWeights);
+
+    expect(off?.timelineCoverageValue).toBe(0);
+    expect(off?.timelineCompletesControl).toBe(false);
+    expect(off?.score).toBe(0);
+    expect(on!.score - off!.score).toBe(TIMELINE_COVERAGE_WEIGHT + COMPLETION_BONUS);
+  });
+
+  it('flag on with a zero coverage weight reproduces the flag-off score exactly', () => {
+    const state = policyState({ hand: ['gerard-lake'] });
+    const zeroed = { ...coverageOnlyWeights, timelineCoverageWeight: 0 };
+
+    setTimelineVictoryOverride(true);
+    const onZero = scoreTimelinePlacement(state, 1, 'gerard-lake', zeroed);
+    setTimelineVictoryOverride(false);
+    const off = scoreTimelinePlacement(state, 1, 'gerard-lake', coverageOnlyWeights);
+
+    expect(onZero?.score).toBe(off?.score);
+    expect(onZero?.timelineCoverageValue).toBe(0);
+  });
+
+  it('ranks covering an own-empty slot above stacking onto an own stack', () => {
+    const state = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [1, { adversary: 'henry-ii' }],
+        [2, { adversary: 'james-ussher' }],
+        [3, { adversary: 'william-marshal' }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    setTimelineVictoryOverride(true);
+    const completing = scoreTimelinePlacement(state, 4, 'king-john', coverageOnlyWeights);
+    const stacking = scoreTimelinePlacement(state, 3, 'king-john', coverageOnlyWeights);
+    expect(completing!.score).toBeGreaterThan(stacking!.score);
+
+    // Same comparison with the ruleset off: the two plays are indistinguishable
+    // on the timeline objectives, so nothing else in the arithmetic moved.
+    setTimelineVictoryOverride(false);
+    const offCompleting = scoreTimelinePlacement(state, 4, 'king-john', coverageOnlyWeights);
+    const offStacking = scoreTimelinePlacement(state, 3, 'king-john', coverageOnlyWeights);
+    expect(offCompleting!.score).toBe(offStacking!.score);
+  });
+
+  it('applies the coverage term identically under both immediate mechanics', () => {
+    const state = policyState({ hand: ['gerard-lake'] });
+
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const progressive = scoreTimelinePlacement(state, 1, 'gerard-lake', coverageOnlyWeights);
+    setProgressionMechanicOverride('instantFaceOff');
+    const instant = scoreTimelinePlacement(state, 1, 'gerard-lake', coverageOnlyWeights);
+
+    expect(instant?.timelineCoverageValue).toBe(progressive?.timelineCoverageValue);
+    expect(instant?.score).toBe(progressive?.score);
+  });
+
+  it('is deterministic from the state and seed (no new RNG)', () => {
+    const state = policyState({
+      board: boardWith([
+        [0, { adversary: 'gerard-lake' }],
+        [1, { adversary: 'henry-ii' }],
+        [2, { adversary: 'james-ussher' }],
+        [3, { adversary: 'william-marshal' }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    // The same state scores identically on every call...
+    expect(scoreTimelinePlacement(state, 4, 'king-john')).toEqual(
+      scoreTimelinePlacement(state, 4, 'king-john'),
+    );
+    // ...and a full seeded match under the flag reproduces exactly.
+    expect(runHeadlessMatch('timeline-coverage-determinism')).toEqual(
+      runHeadlessMatch('timeline-coverage-determinism'),
+    );
   });
 });

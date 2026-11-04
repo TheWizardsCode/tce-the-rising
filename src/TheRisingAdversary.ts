@@ -113,6 +113,15 @@
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
  * tooling and tests can retune the trade-off without touching policy code.
  *
+ * **Timeline coverage (RISE-0MW2AYWRP009NR9X, parent AC5).** While the
+ * timeline-victory ruleset is on ({@link getTimelineVictory}), the policy also
+ * values progress towards whole-timeline control: a play that covers an
+ * **own-empty** slot earns {@link TIMELINE_COVERAGE_WEIGHT}, and the play whose
+ * prospective board completes own coverage earns a whole-timeline bonus on top
+ * (decided by the shared {@link evaluateTimelineControl} predicate). Stacking
+ * onto an own-occupied slot covers no new ground, so it earns neither term.
+ * Flag off: the term is exactly zero and every score is byte-identical.
+ *
  * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O,
  * RISE-0MVYA85LY0090EBA).** The build-time flag
  * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
@@ -233,6 +242,7 @@ import {
   evaluatePlacementGate,
   evaluateSupportBonus,
   applyAttritionDamage,
+  evaluateTimelineControl,
   figureToBoardCard,
   loopBoardToStateBoard,
   resolveImmediateFaceOffs,
@@ -242,6 +252,7 @@ import {
   type LoopBoard,
 } from './TheRisingRules';
 import { enumerateHandPlays } from './TheRisingPlays';
+import { getTimelineVictory } from './TheRisingTimelineVictory';
 import {
   getProgressionMechanic,
   isImmediateFaceOffMechanic,
@@ -300,6 +311,12 @@ export interface AdversaryTurnOptions {
    * {@link ATTRITION_LOSS_WEIGHT}). Ignored while
    * {@link getFaceOffAttrition} is off. */
   readonly attritionLossWeight?: number;
+  /**
+   * Value per **own-empty slot** a play covers, plus the whole-timeline bonus
+   * for completing control (defaults to {@link TIMELINE_COVERAGE_WEIGHT}).
+   * Ignored while {@link getTimelineVictory} is off.
+   */
+  readonly timelineCoverageWeight?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -467,6 +484,35 @@ export const BLOCK_FACEOFF_WEIGHT = 2;
  */
 export const ATTRITION_LOSS_WEIGHT = 1;
 
+/**
+ * Default value of **timeline coverage** — one own-empty slot a play fills —
+ * while the timeline-victory ruleset is on (parent AC5,
+ * RISE-0MW2AYWRP009NR9X).
+ *
+ * The timeline-victory ruleset wins a match for the side that holds at least
+ * one of its own characters in **every** slot ({@link evaluateTimelineControl}),
+ * so breadth of own coverage is progress towards a decisive win. The policy
+ * therefore adds `TIMELINE_COVERAGE_WEIGHT × 1` for a play into a slot the
+ * adversary does not yet cover, and a whole-timeline bonus of
+ * `TIMELINE_COVERAGE_WEIGHT × BOARD_SLOT_COUNT` when the resulting board gives
+ * the adversary full coverage. Stacking onto an own-occupied slot covers no new
+ * ground, so it earns neither term.
+ *
+ * The default `1` prices one coverage step like one band of date fit
+ * ({@link DATE_FIT_WEIGHT}): covering ground is worth pursuing, but a single
+ * step does not outbid a won front ({@link SLOT_ZERO_CONTEST_WEIGHT}) or the
+ * last-slot push ({@link LAST_SLOT_PUSH_WEIGHT}). Completing control is worth a
+ * whole timeline of steps (5), which reflects that it wins the match outright.
+ * The value is one named, overridable lever, so a balance review can retune it
+ * without touching the arithmetic.
+ *
+ * Ignored entirely while {@link getTimelineVictory} is off: the term is then
+ * exactly `0`, so every flag-off score is byte-identical to today's.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const TIMELINE_COVERAGE_WEIGHT = 1;
+
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
   /** The band (and slot) index, 0 = earliest. */
@@ -574,6 +620,19 @@ export interface TimelinePlacementScore {
    * (damage at least its whole strength — a tie-equivalent mutual destruction,
    * never a real win). Always `false` while the attrition flag is off. */
   readonly attritionWipe: boolean;
+  /** How many own-empty slots this play covers (`1` when the target slot held
+   * no adversary card, `0` when it extends an existing own stack). Always `0`
+   * while the timeline-victory flag is off. */
+  readonly timelineCoverage: number;
+  /** Whether this play **completes** whole-timeline control — the board does
+   * not already cover every slot and the resulting board does (a play into an
+   * already-full board never completes it a second time). Always `false` while
+   * the timeline-victory flag is off. */
+  readonly timelineCompletesControl: boolean;
+  /** The weighted timeline-coverage value added to the score: the coverage
+   * steps plus a whole-timeline bonus when the play completes control. Zero
+   * while the timeline-victory flag is off. */
+  readonly timelineCoverageValue: number;
   /** The combined weighted score; higher is better. */
   readonly score: number;
 }
@@ -664,9 +723,11 @@ export function scoreTimelinePlacement(
  * Score one hypothetical **play** — one card or several laid into one slot —
  * on the adversary's timeline objectives.
  *
- * `score = block value + slot-0 value + last-slot value −
- * DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order violations`,
- * with every weight overridable through {@link AdversaryTurnOptions}. The
+ * `score = block value + slot-0 value + last-slot value + timeline-coverage
+ * value − DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order
+ * violations`, with every weight overridable through
+ * {@link AdversaryTurnOptions}. The timeline-coverage value is zero while the
+ * timeline-victory ruleset is off, so a flag-off score is byte-identical. The
  * objective set is selected by the build-time progression mechanic
  * ({@link getProgressionMechanic}): both **immediate** mechanics
  * ({@link isImmediateFaceOffMechanic}) share the slot-0 and last-slot terms.
@@ -698,6 +759,16 @@ export function scoreTimelinePlacement(
  * reads. A wipe loses the whole stack, so its penalty is the full own strength
  * — the floor below any survivable outcome. Flag off: nothing is subtracted
  * and every score is unchanged.
+ *
+ * **Timeline coverage (parent AC5, RISE-0MW2AYWRP009NR9X).** While
+ * {@link getTimelineVictory} is on, a play that covers an **own-empty** slot
+ * adds `TIMELINE_COVERAGE_WEIGHT`, and a play whose resulting board gives the
+ * adversary full own coverage adds a whole-timeline bonus of
+ * `TIMELINE_COVERAGE_WEIGHT × BOARD_SLOT_COUNT` — progress towards, and
+ * completion of, the timeline-control win condition. Completion is decided by
+ * the shared {@link evaluateTimelineControl} predicate on the prospective
+ * board, so the policy cannot disagree with the rule that settles the match.
+ * Flag off: the term is exactly `0` and every score is byte-identical.
  *
  * Returns `null` for an illegal placement (unknown card, or a contested slot
  * whose two stacks could never have been alive at the same time): a
@@ -790,10 +861,50 @@ export function scoreTimelinePlay(
       ? weightOption(options.attritionLossWeight, ATTRITION_LOSS_WEIGHT) * attritionLoss
       : 0;
 
+  // Timeline coverage (parent AC5, RISE-0MW2AYWRP009NR9X): while the
+  // timeline-victory ruleset is on, covering an own-empty slot is progress
+  // towards whole-timeline control, and the play that completes the coverage
+  // earns a whole-timeline bonus. The completion test runs the shared
+  // `evaluateTimelineControl` predicate on the prospective board (the play
+  // appended to the target slot), so the policy and the match rule cannot
+  // disagree. Flag off: every term stays at its zero default and the score is
+  // byte-identical to today's.
+  let timelineCoverage = 0;
+  let timelineCompletesControl = false;
+  let timelineCoverageValue = 0;
+  if (getTimelineVictory()) {
+    const coverageWeight = weightOption(
+      options.timelineCoverageWeight,
+      TIMELINE_COVERAGE_WEIGHT,
+    );
+    timelineCoverage = stackDepth(state.board, slotIndex, 'adversary') === 0 ? 1 : 0;
+    const playMembers = evaluation.adversaryIds.map((id) => ({
+      adversaryId: id,
+      eraId: deck.find((candidate) => candidate.id === id)?.eraId ?? '',
+    }));
+    const prospectiveBoard = state.board.map((slot, index) =>
+      index === slotIndex
+        ? { ...slot, adversary: [...slot.adversary, ...playMembers] }
+        : slot,
+    );
+    // The bonus is for *completing* control: a board that already covers every
+    // slot is not completed again by a further play (a stack or a contest in an
+    // already-covered slot), so only the transition from partial to full pays.
+    const controlBefore = evaluateTimelineControl(state).adversaryCoverage;
+    const controlAfter = evaluateTimelineControl(state, { board: prospectiveBoard })
+      .adversaryCoverage;
+    timelineCompletesControl =
+      controlBefore < BOARD_SLOT_COUNT && controlAfter >= BOARD_SLOT_COUNT;
+    timelineCoverageValue =
+      coverageWeight *
+      (timelineCoverage + (timelineCompletesControl ? BOARD_SLOT_COUNT : 0));
+  }
+
   const score =
     blockValue +
     slotZeroValue +
-    lastSlotValue -
+    lastSlotValue +
+    timelineCoverageValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
     weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations -
     attritionPenalty;
@@ -808,6 +919,9 @@ export function scoreTimelinePlay(
     lastSlotValue,
     attritionLoss,
     attritionWipe,
+    timelineCoverage,
+    timelineCompletesControl,
+    timelineCoverageValue,
     score,
   };
 }
