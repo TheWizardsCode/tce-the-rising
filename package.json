@@ -5,7 +5,8 @@
   "description": "Single-game Tableau Card Engine launcher for \"the-rising\". Composes the engine checkout at ./core and builds web + Electron renderer bundles.",
   "type": "module",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "npm run engine:sync && vite --host",
+    "engine:sync": "node ./core/scripts/engine-sync.mjs sync",
     "build": "tsc --noEmit && vite build",
     "build:electron": "tsc --noEmit && vite build --mode electron",
     "build:game-artifact": "tsx scripts/build-game-artifact.mjs",
