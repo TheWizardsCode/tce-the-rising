@@ -37,7 +37,8 @@ no legal placement — and a level victory-point standing at that point is a
 ### The adversary
 
 `src/data/adversaries.json` ships **66 adversaries** — one per spirit, grouped
-across the same seven era chapters in chronological order — each with a
+across the same seven era chapters in chronological order (see
+[`docs/era-chapters.md`](docs/era-chapters.md)) — each with a
 **strength** of 1–3 and a documented date range
 inside 1169–1916. Every adversary cites a resolvable source, and a pure
 `validateAdversaries` enforces the 1:1 bijection between adversaries and
@@ -433,7 +434,9 @@ committed 1,000-seed sweep
 ([`rising-sweep-1000-progressiveFaceOff-tie-neutral.md`](docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md)).
 
 The shared board's card faces span seven era chapters, from the Norman landing
-(1169) to the Road to the Rising (1913–1916), and the roster deliberately mixes
+(1169) to the Road to the Rising (1913–1916) — the canonical chapter ids,
+titles and spans are listed in [`docs/era-chapters.md`](docs/era-chapters.md) —
+and the roster deliberately mixes
 Gaelic, Old English and Anglo-Irish figures across communities.
 
 ### End-of-match dialog

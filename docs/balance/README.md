@@ -1,6 +1,8 @@
 # Balance evidence
 
-Measurement reports for **1916: The Rising**. Every document here is
+Measurement reports for **1916: The Rising**. The seven era chapters these
+reports are grouped by are documented in
+[`../era-chapters.md`](../era-chapters.md). Every document here is
 *evidence*: it records seeded, reproducible figures from the headless match
 harness (`tests/the-rising/risingMatchHarness.ts`) via
 `scripts/rising-cadence-report.ts`. No document here changes a rule — a retune
