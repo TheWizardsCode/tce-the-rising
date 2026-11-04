@@ -57,6 +57,7 @@ import {
   evaluateAdversaryPlay,
   playAdversaryRound,
   scoreSacrificePlacement,
+  scoreTimelinePlay,
   type AdversaryTurnOptions,
 } from '../../src/TheRisingAdversary';
 import {
@@ -86,7 +87,9 @@ import {
 } from '../../src/TheRisingProgression';
 import {
   evaluateConfirmedMatchOutcome,
+  evaluateMatchOutcome,
   type ConfirmedMatchOutcome,
+  type MatchOutcome,
 } from '../../src/TheRisingRules';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Adversary, Seed, Spirit } from '../../src/TheRisingContent';
@@ -547,6 +550,18 @@ export interface AdversaryPlacementRecord {
    */
   readonly ordered: boolean;
   /**
+   * The policy's own timeline score for this play ({@link scoreTimelinePlay}),
+   * read on the state the play was chosen from — the number the adversary
+   * ranked its candidates by, never a re-derived figure.
+   *
+   * Exposed so a flag-off baseline can pin the **adversary placement scores**
+   * of a whole match: with the timeline-victory ruleset off
+   * `timelineCoverageValue` is exactly `0`, so every recorded score is
+   * byte-identical to the pre-feature arithmetic. `null` when the play has no
+   * coexisting evaluation (an unknown card the policy could not score).
+   */
+  readonly score: number | null;
+  /**
    * Whether this placement was a **deliberate strategic sacrifice**
    * (RISE-0MVPXOELJ0039KAL, parent AC7): a losing, coexisting contest whose
    * sacrifice net exceeded the documented threshold under `instantFaceOff`
@@ -727,11 +742,32 @@ export interface HeadlessMatchSummary {
   readonly timelineShifts: number;
   /**
    * The confirmed match outcome (most VP wins; a **level VP standing** is a
-   * player win — decision D2). This is the match-level rule, deliberately
-   * unchanged by the face-off tie rule: a drawn *duel* destroys both cards and
-   * scores nothing, a drawn *match standing* is still a player win.
+   * player win — decision D2). This is the match-level victory-point rule,
+   * deliberately unchanged by the face-off tie rule: a drawn *duel* destroys
+   * both cards and scores nothing, a drawn *match standing* is still a player
+   * win.
+   *
+   * This is the **victory-point standing alone**, the metric every committed
+   * cadence and balance report was measured with, so those recorded figures
+   * keep their meaning. The rule the game actually grades a finished match by —
+   * which also awards a whole-timeline control win — is
+   * {@link HeadlessMatchSummary.matchOutcome}.
    */
   readonly outcome: ConfirmedMatchOutcome;
+  /**
+   * The **composed match outcome** the game itself settles
+   * ({@link evaluateMatchOutcome}), derived from the final board and the two VP
+   * totals exactly as every consumer surface reads it: a side that controls the
+   * whole timeline wins when the timeline-victory ruleset is on, otherwise the
+   * confirmed victory-point rule decides.
+   *
+   * Because it is a {@link MatchOutcome}, the four VP-rule fields keep their
+   * meaning (`tie` stays factual even when a timeline-control win overrode a
+   * level standing) and the deciding rule is reported in `decidedBy`. It is what
+   * an integration test asserts against, so the harness reports the same rule
+   * the game plays instead of a harness-local re-derivation.
+   */
+  readonly matchOutcome: MatchOutcome;
   /** Every illegal transition encountered (empty on a clean match). */
   readonly illegalTransitions: readonly string[];
   /**
@@ -1421,6 +1457,13 @@ function runProgressiveMatch(
             adversaryId,
             options.adversaryOptions,
           )?.worthIt ?? false),
+        score:
+          scoreTimelinePlay(
+            adversaryTurnState,
+            slotIndex,
+            adversaryIds,
+            options.adversaryOptions,
+          )?.score ?? null,
       });
       const cascaded = applyCascade(state, 'adversary', slotIndex);
       if (cascaded === null) {
@@ -1466,6 +1509,7 @@ function runProgressiveMatch(
     adversaryVp: state.adversaryVp,
     cardsRemoved,
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
+    matchOutcome: evaluateMatchOutcome(state),
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
@@ -1653,7 +1697,11 @@ export interface HeadlessSweepSummary {
   /**
    * Victory-point cadence and match outcomes (`ties` counts level **VP
    * standings**, which stay player wins — decision D2; face-off ties are a
-   * different rule).
+   * different rule). `playerWins` counts the {@link HeadlessMatchSummary.outcome}
+   * winner, i.e. the victory-point standing — the metric the committed cadence
+   * and balance reports were measured with, so those recorded figures keep
+   * their meaning; the composed grade is
+   * {@link HeadlessMatchSummary.matchOutcome}.
    */
   readonly victoryPoints: Readonly<{
     readonly playerAverage: number;
