@@ -57,6 +57,7 @@ import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
+  evaluateMatchOutcome,
   evaluateProgressiveEndCondition,
   orderSpiritPlay,
   resolveImmediateFaceOffs,
@@ -1612,11 +1613,17 @@ export class TheRisingTurnController {
    * Reuses the existing game-over/transcript surface: the `game-end` event and
    * the finalized result are recorded (synchronously, so the transcript can
    * never lose the ending), the win/loss sting plays and `onGameEnd` raises the
-   * modal (whose copy comes from {@link risingEndStateCopy}). The match-level
-   * outcome rule is unchanged for `instantFaceOff` and for
-   * `progressiveFaceOff`: most victory points wins, and a **level VP standing**
-   * is a player win — the match rule, distinct from a **drawn duel**, which
-   * destroys both tied cards and scores nobody (RISE-0MVRMID1B0098HAY).
+   * modal (whose copy comes from {@link risingEndStateCopy}). The sting reads
+   * the **composed match outcome** ({@link evaluateMatchOutcome}), the same
+   * outcome the game-over dialog, the `game-end` event and the transcript
+   * read, so every surface grades the match identically. That outcome is the
+   * unchanged VP rule for `instantFaceOff` and for `progressiveFaceOff` (most
+   * victory points wins, and a **level VP standing** is a player win — the
+   * match rule, distinct from a **drawn duel**, which destroys both tied cards
+   * and scores nobody, RISE-0MVRMID1B0098HAY), composed with the timeline
+   * victory: under the build-time flag a side holding every slot wins
+   * regardless of the VP balance and is graded decisively, never as a tie
+   * (RISE-0MW2AYWD3002KEV6).
    */
   private finishProgressiveGame(state: RisingState): void {
     // Record and emit through the shared helper: the progressive path reaches
@@ -1624,7 +1631,8 @@ export class TheRisingTurnController {
     // `game-end` emission point.
     this.eventLog.gameEnd(state);
     this.transcript?.finalize(this.transcript.buildResult(state));
-    this.animator.playGameResult(state.playerVp >= state.adversaryVp ? 'won' : 'lost');
+    const outcome = evaluateMatchOutcome(state);
+    this.animator.playGameResult(outcome.winner === 'player' ? 'won' : 'lost');
     this.onGameEnd?.(state);
   }
 

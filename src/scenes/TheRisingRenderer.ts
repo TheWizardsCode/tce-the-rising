@@ -67,7 +67,7 @@ import {
   type SpiritPlacement,
 } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
-import { evaluateProgressiveEndCondition } from '../TheRisingRules';
+import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   boardSlotCellWidth,
   boardSlotFanBudget,
@@ -2689,6 +2689,25 @@ export class TheRisingRenderer {
 }
 
 /**
+ * The game-over dialog title for a settled match (RISE-0MW2AYWD3002KEV6).
+ *
+ * Reads the **composed match outcome** ({@link evaluateMatchOutcome}), the same
+ * outcome the win/loss sting, the `game-end` event and the transcript read, so
+ * the title can never disagree with them. A timeline-control win is a
+ * `Victory` even when the VP totals are level (it is a decisive win, not a VP
+ * tie), and a flag-off build keeps the unchanged victory-point grade —
+ * `Victory` for a player win or a level VP standing, `Defeat` otherwise.
+ *
+ * Presentation only and pure: it recomputes no rule and reads no display
+ * state, so the scene can mount it directly.
+ *
+ * @param state - the settled (game-over) state.
+ */
+export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
+  return evaluateMatchOutcome(state).winner === 'player' ? 'Victory' : 'Defeat';
+}
+
+/**
  * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
  *
  * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` — end the
@@ -2696,13 +2715,27 @@ export class TheRisingRenderer {
  * (rightmost) slot and the opponent can neither draw nor play, so the copy
  * names the last-slot end for every mechanic. The retired death-date clock
  * wording ("The Rising reaches <year>.") was deleted with the clock
- * (RISE-0MVRZKAKN002SFWM), so no mechanic words a clock year. The copy is a
- * pure function of the settled state — presentation only, it reads the pure
- * end-condition evaluation rather than recomputing any rule.
+ * (RISE-0MVRZKAKN002SFWM), so no mechanic words a clock year.
+ *
+ * When the composed match outcome ({@link evaluateMatchOutcome}) reports that
+ * the **timeline-control** rule decided the match, the copy instead names the
+ * side holding every slot of the timeline (RISE-0MW2AYWD3002KEV6): a
+ * timeline-control win is a decisive win, so the dialog never words it as a
+ * last-slot or VP race. The flag-off path is unchanged — with the ruleset off
+ * the outcome is always `victory-points`, so the last-slot wording below is
+ * exactly today's copy. The copy is a pure function of the settled state —
+ * presentation only, it reads the pure outcome and end-condition evaluations
+ * rather than recomputing any rule.
  *
  * @param state - the settled (game-over) state.
  */
 export function risingEndStateCopy(state: RisingState): string {
+  const outcome = evaluateMatchOutcome(state);
+  if (outcome.decidedBy === 'timeline-control') {
+    return outcome.winner === 'player'
+      ? 'You hold every slot of the timeline — the match is yours.'
+      : 'The adversary holds every slot of the timeline — the match is theirs.';
+  }
   const evaluation = evaluateProgressiveEndCondition(state);
   if (evaluation.occupyingSide === 'player') {
     return 'Your timeline holds the last slot — the adversary could neither draw nor play.';

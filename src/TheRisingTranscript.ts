@@ -59,10 +59,11 @@ import type {
 } from './TheRisingState';
 import { BOARD_SLOT_COUNT, stackDepth } from './TheRisingState';
 import {
-  evaluateConfirmedMatchOutcome,
+  evaluateMatchOutcome,
   type CardDisposal,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
+  type MatchDecisionReason,
   type SupportBonus,
 } from './TheRisingRules';
 
@@ -134,8 +135,18 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * attrition ruleset reports the damage its victor paid, and a wipe is recorded
  * as its own distinguishable entry. A flag-off match, or one played before the
  * ruleset existed, simply contains neither.
+ *
+ * Bumped from `5` to `6` when the timeline-victory ruleset (RISE-0MW2AYWD3002KEV6)
+ * gave the match a **second decision reason**: `game-end` and the result gained
+ * the optional `decidedBy` field naming the rule that settled the match
+ * (`timeline-control` or `victory-points`). The bump records the meaning
+ * change — an outcome is no longer always a victory-point grade — while the
+ * field stays optional so a transcript written before it existed still parses
+ * and simply reports no decision reason. The field is only written when the
+ * timeline-control rule decided, so a flag-off transcript keeps the pre-feature
+ * event shape (the attrition precedent).
  */
-export const THERISING_TRANSCRIPT_VERSION = 5;
+export const THERISING_TRANSCRIPT_VERSION = 6;
 
 /** The board snapshot captured before any action (the transcript's initial state). */
 export interface RisingTranscriptSnapshot {
@@ -595,13 +606,26 @@ export interface RisingGameEndEvent {
    * A **level victory-point standing** at the end of the match is a player win
    * (the match rule, RISE-0MVPAGZP0003EKZU D2) — a different rule from a drawn
    * **duel**, which destroys both tied cards and scores nobody
-   * (RISE-0MVRMID1B0098HAY).
+   * (RISE-0MVRMID1B0098HAY). A timeline-control win with level VP totals is
+   * graded decisively (`won`/`lost`), never as `tie`: the composed outcome
+   * ({@link evaluateMatchOutcome}) decides the grade, and `tie` only survives
+   * when the victory-point rule settled a level standing.
    */
   readonly outcome: RisingRaceOutcome;
   /** The player's final victory-point total. */
   readonly playerVp: number;
   /** The adversary's final victory-point total. */
   readonly adversaryVp: number;
+  /**
+   * The rule that settled the match, when it was not the victory-point race.
+   *
+   * Optional for backward compatibility (a transcript recorded before the
+   * timeline-victory ruleset parses unchanged) and absent for a
+   * `victory-points` decision, so a flag-off recording keeps the pre-feature
+   * event shape. Present as `timeline-control` when a side held every slot of
+   * the timeline.
+   */
+  readonly decidedBy?: MatchDecisionReason;
 }
 
 /** Every event The Rising records. */
@@ -633,6 +657,14 @@ export interface RisingTranscriptResult {
   readonly adversaryVp: number;
   /** Adversary cards on the shared board at the end. */
   readonly adversariesPlayed: number;
+  /**
+   * The rule that settled the match, when it was not the victory-point race.
+   *
+   * Optional and only written for a `timeline-control` decision (see
+   * {@link RisingGameEndEvent.decidedBy}), so a flag-off result keeps the
+   * pre-feature shape and an older result parses unchanged.
+   */
+  readonly decidedBy?: MatchDecisionReason;
 }
 
 /** The Rising's concrete transcript shape. */
@@ -666,11 +698,12 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
  * with {@link attachAutoSave} to persist the transcript on every key event — a
  * discard and the finalized game end.
  *
- * The game end is resolved through the canonical match rule
- * ({@link evaluateConfirmedMatchOutcome}): {@link recordGameEnd} and
- * {@link buildResult} derive the match `outcome` from the finalized state's
- * victory-point totals and terminal flag, so the transcript can never disagree
- * with the live state.
+ * The game end is resolved through the composed match rule
+ * ({@link evaluateMatchOutcome}): {@link recordGameEnd} and
+ * {@link buildResult} derive the match `outcome` and its `decidedBy` reason
+ * from the finalized state's board, victory-point totals and terminal flag, so
+ * the transcript can never disagree with the live state or the other consumer
+ * surfaces.
  */
 export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisingTranscript> {
   /** Event types that trigger an auto-save (the significant milestones). */
@@ -877,12 +910,16 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
 
   /** Record the session's end. */
   recordGameEnd(state: RisingState): RisingGameEndEvent {
+    const outcome = evaluateMatchOutcome(state);
     return this.recordEvent({
       type: 'game-end',
       turn: state.turn,
       outcome: this.matchOutcome(state),
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
+      ...(state.gameOver && outcome.decidedBy === 'timeline-control'
+        ? { decidedBy: outcome.decidedBy }
+        : {}),
     }) as RisingGameEndEvent;
   }
 
@@ -1169,6 +1206,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       ).length;
     const playerCards = occupied('player');
     const adversaryCards = occupied('adversary');
+    const outcome = evaluateMatchOutcome(state);
     return {
       outcome: this.matchOutcome(state),
       turn: state.turn,
@@ -1176,6 +1214,9 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
       adversariesPlayed: adversaryCards,
+      ...(state.gameOver && outcome.decidedBy === 'timeline-control'
+        ? { decidedBy: outcome.decidedBy }
+        : {}),
     };
   }
 
@@ -1183,22 +1224,26 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
    * Resolve the state's match outcome.
    *
    * A match ends when the last-slot end condition holds (`state.gameOver`).
-   * While it is still running the outcome is `in-progress`; once over, the side
-   * with the most victory points wins, and a **level victory-point standing**
-   * is a player win — derived from the canonical
-   * {@link evaluateConfirmedMatchOutcome} rule so the transcript can never
-   * disagree with the live state. This is the match-level rule only: a drawn
-   * **duel** is no one's win and scores nothing (RISE-0MVRMID1B0098HAY).
+   * While it is still running the outcome is `in-progress`; once over, the
+   * **composed match outcome** ({@link evaluateMatchOutcome}) decides the
+   * grade, so the transcript can never disagree with the sting, the dialog
+   * title or the `game-end` event. A `timeline-control` win is graded
+   * decisively even when the VP totals are level (it is not a VP tie); a
+   * `victory-points` decision keeps the canonical rule — most victory points
+   * wins, and a **level victory-point standing** is a player win — so `tie`
+   * survives only for a level VP standing. This is the match-level rule only:
+   * a drawn **duel** is no one's win and scores nothing
+   * (RISE-0MVRMID1B0098HAY).
    */
   private matchOutcome(state: RisingState): RisingRaceOutcome {
     if (!state.gameOver) {
       return 'in-progress';
     }
-    const confirmed = evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp);
-    if (confirmed.tie) {
+    const outcome = evaluateMatchOutcome(state);
+    if (outcome.decidedBy === 'victory-points' && outcome.tie) {
       return 'tie';
     }
-    return confirmed.winner === 'player' ? 'won' : 'lost';
+    return outcome.winner === 'player' ? 'won' : 'lost';
   }
 
   private persistIfEnabled(): void {

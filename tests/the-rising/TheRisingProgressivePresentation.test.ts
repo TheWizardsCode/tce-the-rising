@@ -53,6 +53,7 @@ import {
   RISING_BOTH_CARD_VP_LABEL,
   RISING_TIMELINE_SHIFT_LABEL,
   risingEndStateCopy,
+  risingEndStateTitle,
 } from '../../src/scenes/TheRisingRenderer';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import {
@@ -66,6 +67,10 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
 
 /** A board card literal for the pure immediate-resolution resolver. */
 function card(
@@ -304,21 +309,49 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
 // ── AC1: end-state copy and indication labels ──────────────
 
 // The copy is a pure function of the settled state: every shipped mechanic
-// words the same last-slot end. The table below is driven by the single-sourced
+// words the same last-slot end when the victory-point rule decided, and names
+// the controlling side when the timeline-control rule decided
+// (RISE-0MW2AYWD3002KEV6). The table below is driven by the single-sourced
 // mechanic list (`PROGRESSION_MECHANICS`), so a mechanic added to the union
 // without widening the copy fails the suite (RISE-0MVS912270025UM5 AC2).
 describe.each([...PROGRESSION_MECHANICS])('$mechanic end-state copy (AC1)', (mechanic) => {
   afterEach(() => {
     resetProgressionMechanicOverride();
+    resetTimelineVictoryOverride();
   });
 
-  it('words the last-slot end from the occupancy', () => {
+  it('words the last-slot end from the occupancy when the VP rule decided', () => {
     setProgressionMechanicOverride(mechanic);
-    const state = endStateWith('player');
-    expect(risingEndStateCopy(state)).toBe(
+    // Only the last slot is occupied, so neither side controls the whole
+    // timeline: the composed outcome is a victory-points decision and the
+    // copy keeps the last-slot wording.
+    expect(risingEndStateCopy(lastSlotOnly('player'))).toBe(
       'Your timeline holds the last slot — the adversary could neither draw nor play.',
     );
-    expect(risingEndStateCopy(endStateWith('adversary'))).toBe(
+    expect(risingEndStateCopy(lastSlotOnly('adversary'))).toBe(
+      'The adversary holds the last slot — you could neither draw nor play.',
+    );
+  });
+
+  it('names the side that holds every slot when timeline control decided', () => {
+    setProgressionMechanicOverride(mechanic);
+    expect(risingEndStateCopy(fullTimeline('player'))).toBe(
+      'You hold every slot of the timeline — the match is yours.',
+    );
+    expect(risingEndStateCopy(fullTimeline('adversary'))).toBe(
+      'The adversary holds every slot of the timeline — the match is theirs.',
+    );
+  });
+
+  it('keeps the last-slot copy for a controlled timeline when the flag is off', () => {
+    setProgressionMechanicOverride(mechanic);
+    setTimelineVictoryOverride(false);
+    // Flag off: the board is ignored, so the victory-point rule decides and the
+    // copy is exactly today's last-slot wording.
+    expect(risingEndStateCopy(fullTimeline('player'))).toBe(
+      'Your timeline holds the last slot — the adversary could neither draw nor play.',
+    );
+    expect(risingEndStateCopy(fullTimeline('adversary'))).toBe(
       'The adversary holds the last slot — you could neither draw nor play.',
     );
   });
@@ -332,6 +365,37 @@ describe.each([...PROGRESSION_MECHANICS])('$mechanic end-state copy (AC1)', (mec
   });
 });
 
+// The dialog title reads the same composed outcome as the copy, so a
+// timeline-control result is titled from the board rather than the VP race
+// (RISE-0MW2AYWD3002KEV6 AC1).
+describe('end-state dialog title (RISE-0MW2AYWD3002KEV6)', () => {
+  afterEach(() => {
+    resetTimelineVictoryOverride();
+  });
+
+  it('titles a timeline-control win a victory even when the VP totals are behind', () => {
+    const state: RisingState = { ...fullTimeline('player'), playerVp: 1, adversaryVp: 5 };
+    expect(risingEndStateTitle(state)).toBe('Victory');
+  });
+
+  it('titles a timeline-control loss a defeat even when the level VP standing would be a player win', () => {
+    // At 0–0 the victory-point rule makes the player the winner; the adversary
+    // controlling every slot overrides that and the dialog reads `Defeat`.
+    const state: RisingState = { ...fullTimeline('adversary'), playerVp: 0, adversaryVp: 0 };
+    expect(risingEndStateTitle(state)).toBe('Defeat');
+  });
+
+  it('keeps the victory-point title when the flag is off (flag-off regression)', () => {
+    setTimelineVictoryOverride(false);
+    expect(
+      risingEndStateTitle({ ...fullTimeline('player'), playerVp: 1, adversaryVp: 5 }),
+    ).toBe('Defeat');
+    expect(
+      risingEndStateTitle({ ...fullTimeline('adversary'), playerVp: 0, adversaryVp: 0 }),
+    ).toBe('Victory');
+  });
+});
+
 describe('end-state copy labels (AC1)', () => {
   it('names the both-card award and the shift distinctly from a normal face-off', () => {
     expect(RISING_BOTH_CARD_VP_LABEL).toBe('BOTH CARDS');
@@ -340,44 +404,65 @@ describe('end-state copy labels (AC1)', () => {
 });
 
 /**
- * A settled immediate-face-off end state (any shipped mechanic): `occupant`
- * holds the last slot and the other side's hand is at the cap with its own
- * row full (so it has no legal placement). The state shape, not the mechanic,
- * drives the evaluation, so the same fixture services every `PROGRESSION_MECHANICS`
- * row (RISE-0MVS912270025UM5).
+ * A state whose board is empty except for `occupant` in the last slot.
+ *
+ * Neither side covers the whole timeline, so the composed outcome is a
+ * victory-points decision and the copy keeps the last-slot wording; the last
+ * slot's occupant alone decides which side the copy names.
  */
-function endStateWith(occupant: 'player' | 'adversary'): RisingState {
+function lastSlotOnly(occupant: 'player' | 'adversary'): RisingState {
   const base = createInitialState({
-    seed: `copy-${occupant}`,
+    seed: `copy-last-slot-${occupant}`,
     startingHand: [],
     drawDeck: [],
     adversaryHand: [],
     adversaryDeck: [],
   });
-  const player = (index: number): BoardSlot['player'] => [
-    {
-      spiritId: ROSTER.spirits[index]?.id ?? 'unknown',
-      eraId: 'era',
-      year: 1100,
-    },
-  ];
-  const adversary = (index: number): BoardSlot['adversary'] => [
-    {
-      adversaryId: ADVERSARIES[index]?.id ?? 'unknown',
-      eraId: 'era',
-    },
-  ];
-  // Every slot is contested except that only the occupant holds the last one
-  // (player-first precedence otherwise makes the player the occupant).
-  const board = base.board.map((_slot, index) => ({
-    player: index === BOARD_SLOT_COUNT - 1 && occupant === 'adversary' ? [] : player(index),
-    adversary: adversary(index),
-  }));
   return {
     ...base,
-    board,
-    hand: ROSTER.spirits.slice(0, HAND_CAP).map((spirit) => spirit.id),
-    adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversaryCard) => adversaryCard.id),
+    board: base.board.map((_slot, index) =>
+      index === BOARD_SLOT_COUNT - 1
+        ? {
+            player:
+              occupant === 'player'
+                ? [{ spiritId: ROSTER.spirits[0]?.id ?? 'player-card', eraId: 'era', year: 1100 }]
+                : [],
+            adversary:
+              occupant === 'adversary'
+                ? [{ adversaryId: ADVERSARIES[0]?.id ?? 'adversary-card', eraId: 'era' }]
+                : [],
+          }
+        : { player: [], adversary: [] },
+    ),
+    gameOver: true,
+    phase: 'game-over',
+  };
+}
+
+/**
+ * A state whose board is fully controlled by `side` (one own card in every
+ * slot, nothing for the opponent), so the timeline-control rule decides.
+ */
+function fullTimeline(side: 'player' | 'adversary'): RisingState {
+  const base = createInitialState({
+    seed: `copy-full-timeline-${side}`,
+    startingHand: [],
+    drawDeck: [],
+    adversaryHand: [],
+    adversaryDeck: [],
+  });
+  return {
+    ...base,
+    board: base.board.map((_slot, index) => ({
+      player:
+        side === 'player'
+          ? [{ spiritId: ROSTER.spirits[index]?.id ?? 'player-card', eraId: 'era', year: 1100 }]
+          : [],
+      adversary:
+        side === 'adversary'
+          ? [{ adversaryId: ADVERSARIES[index]?.id ?? 'adversary-card', eraId: 'era' }]
+          : [],
+    })),
     gameOver: true,
     phase: 'game-over',
   };
@@ -1492,5 +1577,118 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
+  });
+});
+
+// ── Composed match outcome on the controller surface (RISE-0MW2AYWD3002KEV6) ──
+//
+// `finishProgressiveGame` is the controller's game-end commit point: it emits
+// the `game-end` event, finalizes the transcript and plays the win/loss sting.
+// All three read the same composed outcome, so a timeline-control win is graded
+// decisively even when the VP totals are level, and a flag-off build keeps the
+// unchanged victory-point grade.
+
+describe('composed outcome routes the win/loss sting (RISE-0MW2AYWD3002KEV6)', () => {
+  afterEach(() => {
+    resetTimelineVictoryOverride();
+  });
+
+  /** A settled state whose board is fully controlled by `side`. */
+  function controlledTimelineState(
+    side: 'player' | 'adversary',
+    playerVp: number,
+    adversaryVp: number,
+  ): RisingState {
+    const base = createInitialState({
+      seed: `controller-timeline-${side}`,
+      startingHand: [],
+      drawDeck: [],
+      adversaryHand: [],
+      adversaryDeck: [],
+    });
+    return {
+      ...base,
+      board: base.board.map((_slot, index) => ({
+        player:
+          side === 'player'
+            ? [{ spiritId: ROSTER.spirits[index]?.id ?? 'player-card', eraId: 'era', year: 1100 }]
+            : [],
+        adversary:
+          side === 'adversary'
+            ? [{ adversaryId: ADVERSARIES[index]?.id ?? 'adversary-card', eraId: 'era' }]
+            : [],
+      })),
+      playerVp,
+      adversaryVp,
+      gameOver: true,
+      phase: 'game-over',
+    };
+  }
+
+  /** Drive the controller's game-end commit point for a settled state. */
+  function finishGame(state: RisingState) {
+    const harness = makeProgressiveHarness(state);
+    (harness.controller as unknown as {
+      finishProgressiveGame(next: RisingState): void;
+    }).finishProgressiveGame(state);
+    return harness;
+  }
+
+  it('plays the win sting and records a decisive win for a level-VP timeline-control win', () => {
+    const harness = finishGame(controlledTimelineState('player', 4, 4));
+
+    expect(harness.animator.playGameResult).toHaveBeenCalledWith('won');
+    expect(harness.transcript.getTranscript().results).toMatchObject({
+      outcome: 'won',
+      decidedBy: 'timeline-control',
+      playerVp: 4,
+      adversaryVp: 4,
+    });
+    expect(harness.onGameEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays the loss sting when the adversary controls the whole timeline', () => {
+    const harness = finishGame(controlledTimelineState('adversary', 6, 1));
+
+    expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
+    expect(harness.transcript.getTranscript().results).toMatchObject({
+      outcome: 'lost',
+      decidedBy: 'timeline-control',
+    });
+  });
+
+  it('keeps the victory-point grade and no decision reason when neither side controls the timeline', () => {
+    const base = createInitialState({
+      seed: 'controller-vp-decision',
+      startingHand: [],
+      drawDeck: [],
+      adversaryHand: [],
+      adversaryDeck: [],
+    });
+    const state: RisingState = {
+      ...base,
+      playerVp: 2,
+      adversaryVp: 2,
+      gameOver: true,
+      phase: 'game-over',
+    };
+    const harness = finishGame(state);
+
+    // A level VP standing decided by the VP rule is a player win — a `tie`
+    // outcome, played as the win sting — and no decision reason is recorded.
+    expect(harness.animator.playGameResult).toHaveBeenCalledWith('won');
+    expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'tie' });
+    expect(harness.transcript.getTranscript().results).not.toHaveProperty('decidedBy');
+  });
+
+  it('ignores timeline control when the build-time flag is off (flag-off regression)', () => {
+    setTimelineVictoryOverride(false);
+    const harness = finishGame(controlledTimelineState('player', 1, 5));
+
+    // The board is ignored: the unchanged VP rule decides the sting and the
+    // transcript, with the pre-feature record shape.
+    expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
+    expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
+    expect(harness.transcript.getTranscript().results).not.toHaveProperty('decidedBy');
   });
 });

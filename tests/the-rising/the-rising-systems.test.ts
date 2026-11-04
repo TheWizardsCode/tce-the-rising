@@ -754,12 +754,12 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
 // ── Transcript vocabulary ───────────────────────────────────
 
 describe('The Rising — transcript vocabulary', () => {
-  it('bumps the transcript version and captures the v5 snapshot', () => {
+  it('bumps the transcript version and captures the v6 snapshot', () => {
     const state = sessionState();
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    expect(THERISING_TRANSCRIPT_VERSION).toBe(5);
-    expect(recorder.getTranscript().version).toBe(5);
+    expect(THERISING_TRANSCRIPT_VERSION).toBe(6);
+    expect(recorder.getTranscript().version).toBe(6);
     expect(recorder.getTranscript().initialState).toMatchObject({
       drawDeck: [...TARGETS],
       playerHand: [],

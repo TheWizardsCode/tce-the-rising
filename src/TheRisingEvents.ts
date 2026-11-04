@@ -86,7 +86,7 @@ import type { GamePhase } from '@core-engine/GameState';
 import type { TheRisingTranscriptRecorder } from './TheRisingTranscript';
 import type { FaceOffDirection } from './TheRisingState';
 import {
-  evaluateConfirmedMatchOutcome,
+  evaluateMatchOutcome,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
 } from './TheRisingRules';
@@ -811,19 +811,33 @@ export class TheRisingEventLog {
     );
   }
 
-  /** Record and emit the end of the session (outcome + both VP totals). */
+  /**
+   * Record and emit the end of the session (outcome + both VP totals).
+   *
+   * The grade reads the **composed match outcome**
+   * ({@link evaluateMatchOutcome}), so a timeline-control win is reported as
+   * `won`/`lost` even when the VP totals are level — it is not a VP tie. The
+   * event only carries `decidedBy` when the timeline-control rule decided;
+   * a victory-point decision keeps the pre-feature payload shape (the
+   * attrition precedent: a flag-off match gains no new field).
+   */
   gameEnd(state: RisingState): void {
     this.recorder?.recordGameEnd(state);
-    const { winner, tie } = evaluateConfirmedMatchOutcome(
-      state.playerVp,
-      state.adversaryVp,
-    );
-    const outcome = tie ? 'tie' : winner === 'player' ? 'won' : 'lost';
+    const outcome = evaluateMatchOutcome(state);
+    const grade =
+      outcome.decidedBy === 'victory-points' && outcome.tie
+        ? 'tie'
+        : outcome.winner === 'player'
+          ? 'won'
+          : 'lost';
     this.emitter?.emit('game-end', {
       turn: state.turn,
-      outcome,
+      outcome: grade,
       playerVp: state.playerVp,
       adversaryVp: state.adversaryVp,
+      ...(outcome.decidedBy === 'timeline-control'
+        ? { decidedBy: outcome.decidedBy }
+        : {}),
     });
   }
 }

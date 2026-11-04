@@ -36,7 +36,7 @@ vi.mock('@ui', () => ({
 
 import { GameEventEmitter } from '@core-engine/GameEventEmitter';
 import { createInitialState, type RisingState } from '../../src/TheRisingState';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { TheRisingTranscriptRecorder } from '../../src/TheRisingTranscript';
 import {
   THERISING_EVENT_CATALOGUE,
@@ -45,6 +45,10 @@ import {
 } from '../../src/TheRisingEvents';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import { GlobalEventBuffer } from '../../core/src/ui/debug/GlobalEventBuffer';
+import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -484,6 +488,45 @@ function playableState(): RisingState {
   });
 }
 
+/**
+ * A settled state whose board is fully controlled by `side`.
+ *
+ * The controlling side holds one of its own characters in every slot; the
+ * other side holds none, so exactly one side controls the whole timeline. The
+ * VP totals are supplied by the caller so a test can pin that the composed
+ * outcome overrides them.
+ */
+function controlledTimelineState(
+  side: 'player' | 'adversary',
+  playerVp: number,
+  adversaryVp: number,
+): RisingState {
+  const base = createInitialState({
+    seed: `controlled-timeline-${side}`,
+    startingHand: [],
+    drawDeck: [],
+    adversaryHand: [],
+    adversaryDeck: [],
+  });
+  return {
+    ...base,
+    board: base.board.map((_slot, index) => ({
+      player:
+        side === 'player'
+          ? [{ spiritId: ROSTER.spirits[index]?.id ?? 'player-card', eraId: 'era', year: 1100 }]
+          : [],
+      adversary:
+        side === 'adversary'
+          ? [{ adversaryId: ADVERSARIES[index]?.id ?? 'adversary-card', eraId: 'era' }]
+          : [],
+    })),
+    playerVp,
+    adversaryVp,
+    gameOver: true,
+    phase: 'game-over',
+  };
+}
+
 describe('player action emission (AC1/AC2/AC3)', () => {
   afterEach(() => {
     resetProgressionMechanicOverride();
@@ -742,6 +785,7 @@ describe('one placement event per play (parent AC4)', () => {
 describe('adversary and resolution emission', () => {
   afterEach(() => {
     resetProgressionMechanicOverride();
+    resetTimelineVictoryOverride();
   });
 
   it('emits the game-only adversary draw without touching the transcript', () => {
@@ -805,6 +849,83 @@ describe('adversary and resolution emission', () => {
     expect(transcriptSequence(recorder).map((event) => event.type)).toEqual([
       'game-end',
     ]);
+  });
+
+  it('emits the composed decision reason for a timeline-control win with level VP', () => {
+    const state = controlledTimelineState('player', 4, 4);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    // A timeline-control win is decisive even when the VP totals are level —
+    // it is not a VP tie — and the payload names the rule that decided it.
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'won',
+      playerVp: 4,
+      adversaryVp: 4,
+      decidedBy: 'timeline-control',
+    });
+  });
+
+  it('grades an adversary timeline-control win as a loss regardless of the VP balance', () => {
+    const state = controlledTimelineState('adversary', 6, 1);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'lost',
+      playerVp: 6,
+      adversaryVp: 1,
+      decidedBy: 'timeline-control',
+    });
+  });
+
+  it('keeps the pre-feature payload shape when the victory-point rule decided', () => {
+    const base = createInitialState({ seed: 'game-end-vp' });
+    const state = { ...base, playerVp: 3, adversaryVp: 3, gameOver: true };
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    // Neither side controls the timeline, so the VP rule decides: a level
+    // standing is a player win — reported as a tie — and no `decidedBy` field
+    // is added (a flag-off match gains no new field).
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'tie',
+      playerVp: 3,
+      adversaryVp: 3,
+    });
+    expect(capture.ofName('game-end')[0]).not.toHaveProperty('decidedBy');
+  });
+
+  it('ignores timeline control when the build-time flag is off', () => {
+    setTimelineVictoryOverride(false);
+    const state = controlledTimelineState('player', 1, 5);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    // Flag off: the board is ignored and the unchanged VP rule decides, with
+    // the pre-feature payload shape.
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'lost',
+      playerVp: 1,
+      adversaryVp: 5,
+    });
+    expect(capture.ofName('game-end')[0]).not.toHaveProperty('decidedBy');
   });
 
   it('emits adversary-round events on the controller path and never duplicates them', () => {
@@ -1122,7 +1243,7 @@ describe('emission/transcript parity (parent AC4)', () => {
           'turn', 'slotIndex', 'side', 'winnerCardId', 'loserCardId', 'cascadeStep',
         ],
         'timeline-shift': ['turn', 'cascadeStep', 'clearedCardIds', 'cascaded'],
-        'game-end': ['turn', 'outcome', 'playerVp', 'adversaryVp'],
+        'game-end': ['turn', 'outcome', 'playerVp', 'adversaryVp', 'decidedBy'],
       };
       const pick = (value: Record<string, unknown>, keys: readonly string[]) =>
         Object.fromEntries(keys.map((key) => [key, value[key]]));
