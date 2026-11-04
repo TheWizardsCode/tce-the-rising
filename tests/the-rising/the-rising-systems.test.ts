@@ -475,6 +475,7 @@ describe('The Rising — help content (AC6)', () => {
       'Features',
       'Controls',
       'Win / Loss Conditions',
+      'Timeline Victory',
       'Usage Example',
       'Test Plan',
     ]);

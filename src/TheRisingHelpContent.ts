@@ -81,6 +81,20 @@
  * toggle and never claims the victor is always untouched. Every rule it states
  * is the arithmetic {@link ./TheRisingRules.resolveBoardFaceOffs} applies.
  *
+ * The **Timeline Victory** section (parent RISE-0MW12YSRB007979Y, docs slice
+ * RISE-0MW2AYXJZ005NT97) documents the second win condition: the build-time
+ * `VITE_RISING_TIMELINE_VICTORY` flag (on by default), a side holding at least
+ * one of its **own** characters in every slot winning regardless of the
+ * victory-point balance, and the interaction with the established last-slot end
+ * trigger — control never ends a match early. It names whether this build plays
+ * the ruleset (`{{timelineVictory}}`, interpolated from
+ * {@link getTimelineVictory}), states the both/neither fallback to the
+ * canonical victory-point rule (a level standing is a player win, decision D2)
+ * and the decisive timeline-control win, and says the end-of-match dialog names
+ * the side holding every slot. Every rule it states is the outcome
+ * {@link ./TheRisingRules.evaluateMatchOutcome} composes at the end trigger, so
+ * the copy never invents a new end condition or a Settings toggle.
+ *
  * The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is
  * documented with its **disposal** and **zone** invariants: a contested slot resolves with
  * the same arithmetic as `progressiveFaceOff`, but every resolved card then
@@ -106,6 +120,7 @@ import { ADULT_AGE_MIN } from './TheRisingContent';
 import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import { getFaceOffAttrition } from './TheRisingAttrition';
+import { getTimelineVictory } from './TheRisingTimelineVictory';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -140,6 +155,14 @@ export interface RisingHelpValues {
    * (parent RISE-0MVWWBT8Y009FMZ6, docs slice RISE-0MVXY8LN2001657F).
    */
   readonly faceOffAttrition: 'enabled' | 'disabled';
+  /**
+   * Whether this build plays the timeline-victory win condition.
+   *
+   * Resolved from {@link getTimelineVictory} so the copy names the ruleset the
+   * build actually plays, exactly as the attrition copy names its ruleset
+   * (parent RISE-0MW12YSRB007979Y, docs slice RISE-0MW2AYXJZ005NT97).
+   */
+  readonly timelineVictory: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -166,6 +189,7 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     handCap: HAND_CAP,
     progressionMechanic: getProgressionMechanic(),
     faceOffAttrition: getFaceOffAttrition() ? 'enabled' : 'disabled',
+    timelineVictory: getTimelineVictory() ? 'enabled' : 'disabled',
   };
 }
 

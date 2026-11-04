@@ -37,6 +37,10 @@ import {
   FACE_OFF_ATTRITION_ENV_VAR,
 } from '../../src/TheRisingAttrition';
 import {
+  DEFAULT_TIMELINE_VICTORY,
+  TIMELINE_VICTORY_ENV_VAR,
+} from '../../src/TheRisingTimelineVictory';
+import {
   describeOrderingViolations,
   figureToBoardCard,
   findOrderingViolations,
@@ -1762,8 +1766,14 @@ describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HD
  * delivered resolver rather than to an invented example.
  */
 describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
-  /** Collapse the prose wrapping, drop emphasis markers and lowercase. */
-  const plain = (text: string): string => collapse(text).replace(/[*`]/g, '');
+  /**
+   * Collapse the prose wrapping, drop JSDoc/emphasis markers and lowercase.
+   *
+   * Markers are stripped before the final whitespace collapse because a JSDoc
+   * line prefix (` * `) would otherwise leave a double space behind.
+   */
+  const plain = (text: string): string =>
+    collapse(text.replace(/[*`]/g, ''));
 
   /** The README's build-time configuration section, as plain prose. */
   const buildConfig = (): string => plain(section('Build-time gameplay configuration'));
@@ -1973,5 +1983,169 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     // explicitly labelled history rather than a description of today's build.
     expect(readme).toMatch(/rising-sweep-1000-progressivefaceoff-tie-neutral/);
     expect(readme).toMatch(/not the parity target/);
+  });
+});
+
+/**
+ * The timeline-victory documentation pass (parent RISE-0MW12YSRB007979Y, docs
+ * slice RISE-0MW2AYXJZ005NT97 — AC1 and AC2).
+ *
+ * The second win condition ships **on** by default behind
+ * `VITE_RISING_TIMELINE_VICTORY`, so every documentation surface must describe
+ * it consistently: the README's build-time configuration table and prose, the
+ * `env.d.ts` declaration, the module docblocks and the end-of-match dialog
+ * record. The copy is the deliverable, so these assertions read the committed
+ * documents by section and pin the flag's default to the resolver rather than
+ * to an invented example.
+ */
+describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
+  /**
+   * Collapse the prose wrapping, drop JSDoc/emphasis markers and lowercase.
+   *
+   * Markers are stripped before the final whitespace collapse because a JSDoc
+   * line prefix (` * `) would otherwise leave a double space behind.
+   */
+  const plain = (text: string): string =>
+    collapse(text.replace(/[*`]/g, ''));
+
+  /** The README's build-time configuration section, as plain prose. */
+  const buildConfig = (): string => plain(section('Build-time gameplay configuration'));
+
+  /** The README's victory section, as plain prose. */
+  const victoryAndDefeat = (): string => plain(section('Victory and defeat'));
+
+  /** The README's end-of-match dialog section, as plain prose. */
+  const endOfMatchDialogSection = (): string => plain(section('End-of-match dialog'));
+
+  /** The end-of-match dialog design record, as plain prose. */
+  const dialogDoc = (): string =>
+    plain(
+      readFileSync(
+        fileURLToPath(new URL('../../docs/end-of-match-dialog.md', import.meta.url)),
+        'utf-8',
+      ),
+    );
+
+  /** The committed env declaration, as plain prose. */
+  const envDeclaration = (): string =>
+    plain(readFileSync(fileURLToPath(new URL('../../env.d.ts', import.meta.url)), 'utf-8'));
+
+  it('names the flag, its on default, its values and its fallback in the README', () => {
+    const config = buildConfig();
+
+    expect(config).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    // The resolver's default is on, and the copy must not word it as opt-in.
+    expect(DEFAULT_TIMELINE_VICTORY).toBe(true);
+    expect(config).toMatch(/on by default/);
+    // Accepted values and the fallback diagnostic, exactly as the parser
+    // behaves (trimmed, case-insensitive; anything else resolves to on with one
+    // diagnostic and never throws).
+    expect(config).toMatch(/accepted values are true and false/);
+    expect(config).toMatch(/trimmed, case-insensitive/);
+    expect(config).toMatch(/unset, blank\s+and anything else resolve to on/);
+    expect(config).toMatch(/one diagnostic/);
+    expect(config).toMatch(/never throw/);
+    expect(config).toContain('src/therisingtimelinevictory.ts');
+    // A Settings/UI toggle is out of scope for the ruleset; the copy says so.
+    expect(config).toMatch(/no settings panel\s+entry/);
+    expect(config).not.toMatch(/settings toggle|toggle in settings/);
+  });
+
+  it('describes the second win condition and that it never ends a match early', () => {
+    const config = buildConfig();
+
+    expect(config).toMatch(/at least one of its own characters in every slot/);
+    expect(config).toMatch(/regardless of the victory-point balance/);
+    // Control is decided at the established last-slot trigger, never early.
+    expect(config).toMatch(/never ends a match early/);
+    expect(config).toMatch(/last-slot end trigger/);
+    // An opposing character in a slot does not break control.
+    expect(config).toMatch(/opposing character in a slot does not break control/);
+  });
+
+  it('states the both/neither fallback, the level-VP rule and the decision reason', () => {
+    const config = buildConfig();
+
+    expect(config).toMatch(/both sides control the timeline, or neither does/);
+    expect(config).toMatch(/canonical victory-point rule decides/);
+    expect(config).toMatch(/level standing is a player win/);
+    // The reason every consumer surface reads is named.
+    expect(config).toContain('timeline-control');
+    expect(config).toContain('decidedby');
+    // A flag-off build is unchanged, pinned by regression tests.
+    expect(config).toMatch(/byte-identical to today's game/);
+  });
+
+  it('states the second win condition in the README victory section', () => {
+    const victory = victoryAndDefeat();
+
+    expect(victory).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    expect(victory).toMatch(/at least one of its own characters in every slot/);
+    expect(victory).toMatch(/never ends a match early/);
+    expect(victory).toMatch(/level victory-point standing[^.]*player win/);
+  });
+
+  it('records the timeline-control copy in the end-of-match dialog docs', () => {
+    const dialog = dialogDoc();
+    const readmeDialog = endOfMatchDialogSection();
+
+    // Both records must agree that the copy names the deciding rule.
+    expect(readmeDialog).toContain('timeline-control');
+    expect(readmeDialog).toMatch(/names the side holding every slot/);
+    expect(dialog).toContain('timeline-control');
+    expect(dialog).toMatch(/names the side holding every slot/);
+    // The last-slot wording survives for a victory-point decision.
+    expect(dialog).toMatch(/last-slot/);
+    // The interaction is stated as the last-slot trigger, never a new one.
+    expect(dialog).toMatch(/never end\(s\)? (a )?match early|no new end trigger/);
+    expect(dialog).toMatch(/risingendstatecopy/);
+  });
+
+  it('declares the flag, its on default and its single read point in env.d.ts', () => {
+    const env = envDeclaration();
+
+    expect(env).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    // The declaration states the default the resolver applies.
+    expect(env).toMatch(/unset, blank or\s+unrecognised value — enables/);
+    expect(env).toContain('src/therisingtimelinevictory.ts');
+    expect(env).toMatch(/never\s+parse this variable anywhere else/);
+  });
+
+  it('documents the second win condition in the help copy too', () => {
+    const body = helpSection('Timeline Victory');
+
+    // The rendered status is authored behind the camelCase placeholder.
+    expect(renderedHelpSection('Timeline Victory')).toContain('{{timelineVictory}}');
+    expect(body).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    expect(body).toMatch(/at least one of its own characters in every slot/);
+    expect(body).toMatch(/never earlier/);
+  });
+
+  it('states the condition in the module docblocks it claims', () => {
+    const timelineModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingTimelineVictory.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const rulesModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingRules.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const adversaryModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingAdversary.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+
+    expect(timelineModule).toMatch(/at least one of its\s+own\s+characters in every slot/);
+    expect(timelineModule).toMatch(/never ends a match\s+early/);
+    expect(rulesModule).toMatch(/at least one of its own\s+characters in every slot/);
+    expect(rulesModule).toMatch(/never ends a match early/);
+    expect(adversaryModule).toMatch(/timeline-victory ruleset/);
+    expect(adversaryModule).toContain('timeline_coverage_weight');
   });
 });

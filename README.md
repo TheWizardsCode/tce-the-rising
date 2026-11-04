@@ -413,6 +413,18 @@ the pure `evaluateConfirmedMatchOutcome`; the retired timeline-completion and
 Insight-target solitaire helpers, the Memory/Insight economy and the
 conversation mechanic have all been removed.
 
+A build can also play the **timeline-victory** ruleset
+(`VITE_RISING_TIMELINE_VICTORY`, on by default — see
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). A
+side that holds **at least one of its own characters in every slot** then wins
+the match **regardless of the victory-point balance**. It adds **no new end
+trigger**: the condition is read at the same last-slot end described above and
+**never ends a match early**, so holding the whole timeline is a way to win the
+endgame, not a way to bypass it. When both sides control the timeline, or
+neither does, the victory-point rule above decides — including the level
+standing as a player win — while a timeline-control win is decisive even with
+level totals.
+
 The **expected balance effect** of the drawn-duel rule is recorded in
 [`docs/balance/tie-neutral-disposal-decision.md`](docs/balance/tie-neutral-disposal-decision.md):
 mutual destruction **thins the board** faster and **removes the player-favoured
@@ -453,7 +465,11 @@ shared overlay button, and they can be reached without reloading the page.
 
 The dialog is **presentation-only**: the outcome is already decided by
 `evaluateConfirmedMatchOutcome`, and its copy and totals are read from the
-settled state, so no rules or scoring run twice. It is mounted under the HUD's
+settled state, so no rules or scoring run twice. When the composed outcome
+reports that the **timeline-control** rule decided the match, the copy names the
+side holding every slot of the timeline instead of the last-slot wording (see
+[Victory and defeat](#victory-and-defeat)); a timeline-control win is a decisive
+win, so the dialog never words it as a VP tie. It is mounted under the HUD's
 container, so it renders above the board and the HUD controls, and it adds no
 animation variants of its own — the shared overlay is static, so reduced-motion
 play is unaffected.
@@ -608,6 +624,7 @@ changing one requires a new build:
 |----------|--------|---------|
 | `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
 | `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `false` (off) |
+| `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 
 `progressiveFaceOff` (the default) resolves contested slots immediately and
 moves the timeline left (see
@@ -705,6 +722,44 @@ owner's draw deck at the end of the resolution, so the reduction is not carried
 into a replay — it is a board fact, not a roster fact, and a redrawn card
 returns at its authored strength.
 
+**Timeline victory (`VITE_RISING_TIMELINE_VICTORY`).** A third, independent
+boolean build-time flag — **on by default** — adds a **second win condition**: a
+side that holds **at least one of its own characters in every slot** of the
+timeline wins the match **regardless of the victory-point balance**. An opposing
+character in a slot does not break control; only the side's own coverage counts.
+
+It adds **no new end trigger**. The match still ends only on the established
+last-slot end trigger (one side holds the last slot while the opponent is at its
+hand cap with no legal placement), and a side that controls the whole timeline
+never ends a match early — control is read at that moment. When **both** sides
+control the timeline, or **neither** does, the canonical victory-point rule
+decides (most VP wins; a level standing is a player win, decision D2), while a
+timeline-control win is reported as **decisive** even when the VP totals are
+level — it is not a VP tie.
+
+Every consumer surface reads the one composed outcome (`evaluateMatchOutcome`):
+the end-of-match dialog names the side holding every slot, and the `game-end`
+event and transcript carry the reason that settled it (`decidedBy:
+'timeline-control'`), so the flag-off shape is unchanged. With the flag on the
+adversary also values covering its own empty slots (the exported
+`TIMELINE_COVERAGE_WEIGHT` in `src/TheRisingAdversary.ts`, overridable through
+`AdversaryTurnOptions`).
+
+Accepted values are `true` and `false` (trimmed, case-insensitive); unset, blank
+and anything else resolve to **on** with one diagnostic and never throw, so a
+build that says nothing gains the second win condition. There is no Settings
+Panel entry and no saved preference — changing it requires a new build. It is
+parsed by `src/TheRisingTimelineVictory.ts` only (`getTimelineVictory()` is the
+single read point, with `parseTimelineVictory` for the pure parse), and a
+flag-off build is byte-identical to today's game (pinned by regression tests).
+
+```bash
+VITE_RISING_TIMELINE_VICTORY=false npm run build
+# it composes with either mechanic and with attrition, e.g.:
+VITE_RISING_TIMELINE_VICTORY=false \
+  VITE_RISING_FACE_OFF_ATTRITION=true npm run build
+```
+
 ## Project layout
 
 | Path | Purpose |
@@ -715,6 +770,7 @@ returns at its authored strength.
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/TheRisingAttrition.ts` | The build-time face-off attrition resolver: reads `VITE_RISING_FACE_OFF_ATTRITION` once and exposes `getFaceOffAttrition()` as the single source of truth, plus the seeded `createAttritionRng` tie-break helper (see "Build-time gameplay configuration"). |
+| `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (decided at the established last-slot end trigger; see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
