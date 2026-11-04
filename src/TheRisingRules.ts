@@ -46,7 +46,12 @@
  * 3. **Outcome** — at the end of the match the side with the most VP wins
  *    ({@link evaluateConfirmedMatchOutcome}; a level VP **standing** is still a
  *    player win — that match-level rule is distinct from a drawn duel's
- *    mutual destruction, RISE-0MVPAGZP0003EKZU D2).
+ *    mutual destruction, RISE-0MVPAGZP0003EKZU D2). Under the build-time
+ *    timeline-victory flag a side that holds **at least one of its own
+ *    characters in every slot** wins regardless of the VP balance
+ *    ({@link evaluateMatchOutcome}, RISE-0MW2AYVZJ0065D2U); the condition is
+ *    decided only once the established last-slot end trigger has fired — full
+ *    timeline control never ends a match early.
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.
@@ -87,6 +92,7 @@ import {
   type ProgressionMechanic,
 } from './TheRisingProgression';
 import { createAttritionRng, getFaceOffAttrition } from './TheRisingAttrition';
+import { getTimelineVictory } from './TheRisingTimelineVictory';
 
 /**
  * Insight awarded for any correct placement.
@@ -2468,6 +2474,169 @@ export function evaluateConfirmedMatchOutcome(
     tie,
     playerVp,
     adversaryVp,
+  };
+}
+
+// ── Timeline control and the composed match outcome ─────────
+//
+// Parent RISE-0MW12YSRB007979Y AC2–AC3. The timeline-victory ruleset adds a
+// second way to win behind a build-time flag (default on): a side holding **at
+// least one of its own characters in each of the five slots** controls the
+// whole timeline and wins regardless of the VP balance. The producer's three
+// decisions are fixed: control is *own* occupancy, so an opposing character may
+// share a slot (Q1=A); the condition is decided only at the established
+// last-slot end trigger and never ends a match early (Q2=B); and a simultaneous
+// double control falls back to the unchanged VP rule (Q3=A).
+
+/**
+ * Per-side coverage of the timeline, and who — if anyone — controls all of it.
+ *
+ * **Coverage** is the number of slots holding at least one of a side's **own**
+ * characters; it is deliberately blind to the opposing side (Q1=A), so a
+ * contested slot counts towards both sides' coverage. The predicate is pure,
+ * total and deterministic: the same board always yields the same evaluation,
+ * and an empty or partial board simply reports no controlling side.
+ */
+export interface TimelineControlEvaluation {
+  /**
+   * The side holding at least one of its own characters in **every** slot, or
+   * `null` when neither side does — or when **both** do: a simultaneous double
+   * control is decided by the victory-point rule (Q3=A), so no single side owns
+   * the timeline.
+   */
+  readonly controllingSide: BoardSide | null;
+  /** How many slots hold at least one of the player's own characters. */
+  readonly playerCoverage: number;
+  /** How many slots hold at least one of the adversary's own characters. */
+  readonly adversaryCoverage: number;
+}
+
+/** Options for {@link evaluateTimelineControl}. */
+export interface TimelineControlOptions {
+  /**
+   * Evaluate this board instead of {@link RisingState.board}.
+   *
+   * Lets a caller score a **prospective** board — the adversary policy asking
+   * whether one more placement would complete its coverage, or a test stating a
+   * board directly — without building a whole state around it.
+   */
+  readonly board?: readonly BoardSlot[];
+}
+
+/** How many slots hold at least one of `side`'s own characters. */
+function sideCoverage(board: readonly BoardSlot[], side: BoardSide): number {
+  let coverage = 0;
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    if (stackDepth(board, slot, side) > 0) {
+      coverage += 1;
+    }
+  }
+  return coverage;
+}
+
+/**
+ * Which side (if any) controls the **entire timeline**, plus each side's
+ * coverage (parent AC2).
+ *
+ * A side controls the timeline when it holds at least one of its **own**
+ * characters in **each** of the {@link BOARD_SLOT_COUNT} slots. An opposing
+ * character in a slot does not break that control (Q1=A), and a stack of any
+ * depth counts once per slot. When neither side controls the timeline, or both
+ * do, {@link TimelineControlEvaluation.controllingSide} is `null` and the
+ * outcome falls back to the victory-point rule (Q3=A).
+ *
+ * Pure and total: the predicate reads only own occupancy, so it needs no roster
+ * and can never disagree with the board it is given.
+ */
+export function evaluateTimelineControl(
+  state: RisingState,
+  options: TimelineControlOptions = {},
+): TimelineControlEvaluation {
+  const board = options.board ?? state.board;
+  const playerCoverage = sideCoverage(board, 'player');
+  const adversaryCoverage = sideCoverage(board, 'adversary');
+  const playerControls = playerCoverage >= BOARD_SLOT_COUNT;
+  const adversaryControls = adversaryCoverage >= BOARD_SLOT_COUNT;
+  const controllingSide =
+    playerControls === adversaryControls
+      ? null
+      : playerControls
+        ? 'player'
+        : 'adversary';
+  return { controllingSide, playerCoverage, adversaryCoverage };
+}
+
+/** The rule that settled a match. */
+export type MatchDecisionReason = 'timeline-control' | 'victory-points';
+
+/**
+ * A settled match's outcome, including **why** it was decided.
+ *
+ * Extends {@link ConfirmedMatchOutcome}, so every existing field keeps its
+ * meaning: `tie` stays **factual** (the VP totals are exactly equal) even when a
+ * timeline-control win overrode a level standing. Every consumer keys its
+ * grade off {@link decidedBy} and {@link ConfirmedMatchOutcome.winner}, never off
+ * `tie` alone.
+ */
+export interface MatchOutcome extends ConfirmedMatchOutcome {
+  /** The rule that decided the winner. */
+  readonly decidedBy: MatchDecisionReason;
+  /**
+   * The single side that controlled the whole timeline, or `null` when neither
+   * side did or both did. Reported even when the flag is off — only the
+   * **decision** depends on the flag, never the observable board fact.
+   */
+  readonly controllingSide: BoardSide | null;
+}
+
+/** Options for {@link evaluateMatchOutcome}. */
+export interface MatchOutcomeOptions extends TimelineControlOptions {
+  /**
+   * Whether the timeline-victory ruleset applies. Defaults to the build-time
+   * flag ({@link getTimelineVictory}), so a build configured without it plays —
+   * and reports — exactly the victory-point-only match.
+   */
+  readonly timelineVictory?: boolean;
+}
+
+/**
+ * Settle a finished match's outcome: timeline control first (when the flag is
+ * on), then the unchanged victory-point rule (parent AC2).
+ *
+ * With the timeline-victory ruleset on, a side that controls the entire
+ * timeline ({@link evaluateTimelineControl}) **is the winner regardless of the
+ * VP balance**. When both sides control it, or neither does, the canonical
+ * rule decides ({@link evaluateConfirmedMatchOutcome}: most VP wins, and a
+ * level standing is a player win — decision D2); the result then reports
+ * `decidedBy: 'victory-points'`.
+ *
+ * This function decides **who won**, never **whether the match is over**: the
+ * established last-slot end condition ({@link evaluateProgressiveEndCondition})
+ * remains the only end trigger, so full timeline control never ends a match
+ * early (Q2=B).
+ *
+ * Pure and total: it reads the board and the two VP totals, and no new RNG or
+ * persisted state is involved.
+ */
+export function evaluateMatchOutcome(
+  state: RisingState,
+  options: MatchOutcomeOptions = {},
+): MatchOutcome {
+  const vpOutcome = evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp);
+  const control = evaluateTimelineControl(state, options);
+  const timelineVictory = options.timelineVictory ?? getTimelineVictory();
+  if (timelineVictory && control.controllingSide !== null) {
+    return {
+      ...vpOutcome,
+      winner: control.controllingSide,
+      decidedBy: 'timeline-control',
+      controllingSide: control.controllingSide,
+    };
+  }
+  return {
+    ...vpOutcome,
+    decidedBy: 'victory-points',
+    controllingSide: control.controllingSide,
   };
 }
 
