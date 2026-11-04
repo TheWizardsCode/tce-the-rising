@@ -81,6 +81,7 @@ import {
 import {
   BADGE_CENTRE,
   BADGE_COLOURS,
+  BADGE_DAMAGED_STROKE_COLOUR,
   BADGE_NUMERAL_COLOURS,
   BADGE_NUMERAL_FONT_SIZE,
   BADGE_RADIUS,
@@ -103,6 +104,7 @@ import {
 } from './TheRisingCardFace';
 import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
 import { portraitAttribution } from '../TheRisingAttribution';
+import { formatAttritionReadout } from '../TheRisingAttrition';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
@@ -273,6 +275,18 @@ export const RISING_BOTH_CARD_VP_COLOUR = 0x7ad7f0;
  * "winner" that does not exist.
  */
 export const RISING_TIE_LABEL = 'DRAWN';
+
+/**
+ * Label painted on an **attrition-wiped** face-off indication (parent
+ * RISE-0MVWWBT8Y009FMZ6 AC5).
+ *
+ * A wipe is resolved exactly like an exact-strength tie — both stacks leave and
+ * neither side scores — but it is not a level contest: the higher total won the
+ * battle and the damage the victor paid destroyed it too. The panel says
+ * `WIPED` instead of `DRAWN` so a player can tell the two apart, which is the
+ * same distinction the resolution record draws (`wipedSlots` vs `tiedSlots`).
+ */
+export const RISING_WIPE_LABEL = 'WIPED';
 
 /**
  * Label painted on the timeline-shift banner when slot 0 resolves and the
@@ -487,6 +501,15 @@ export interface FaceOffIndicationView {
   readonly winnerHighlight: Phaser.GameObjects.Rectangle;
   /** The `+N VP` badge on the winning side (`face-off-vp-badge-<slot>`). */
   readonly vpBadge: Phaser.GameObjects.Text;
+  /**
+   * The damage the victor paid (`face-off-attrition-<slot>`), painted on the
+   * winning side's row.
+   *
+   * Present only when the contest carried an attrition aftermath that took at
+   * least one point, so an attrition-off (or damage-free) panel is unchanged
+   * (parent RISE-0MVWWBT8Y009FMZ6).
+   */
+  readonly attritionText?: Phaser.GameObjects.Text;
 }
 
 /**
@@ -1593,7 +1616,17 @@ export class TheRisingRenderer {
     const centre = toCardRelative(BADGE_CENTRE);
 
     const badge = this.scene.add.circle(centre.x, centre.y, BADGE_RADIUS, colour);
-    badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    // A card that has absorbed attrition damage keeps its reduced numeral **and**
+    // gains a distinctly coloured stroke, so a player who does not know the
+    // card's authored strength can still tell a damaged card from a naturally
+    // weak one (parent RISE-0MVWWBT8Y009FMZ6). Undamaged cards keep the shipped
+    // cream stroke, so the flag-off face paints exactly as it always did.
+    const damaged = (surfacing.strengthReduction ?? 0) > 0;
+    if (damaged) {
+      badge.setStrokeStyle(2, BADGE_DAMAGED_STROKE_COLOUR, 1);
+    } else {
+      badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    }
     badge.setName(`strength-badge-${cardId}`);
 
     const numeral = this.scene.add
@@ -2090,6 +2123,23 @@ export class TheRisingRenderer {
     const winner: BoardSide | null = tie ? null : battle.outcome;
     const gainedVp = winner === 'adversary' ? battle.adversaryVp : winner === 'player' ? battle.playerVp : 0;
     const slot = battle.slotIndex;
+    // Attrition aftermath (parent RISE-0MVWWBT8Y009FMZ6): the victor paid the
+    // losing stack's summed base strength as damage. The panel states that
+    // damage on the winning side's row — both read-outs come straight from the
+    // resolver's record, so the renderer derives nothing — because a surviving
+    // victor is the only card on screen that shows the cost, and under
+    // `instantFaceOff` the victor leaves the board before its reduced badge can
+    // be read at all.
+    const attritionReadout = formatAttritionReadout(battle.attrition);
+    const wiped = battle.attrition?.wiped === true;
+    // A wipe is a mutual destruction: no side *scores*, but the contest had a
+    // winner and the panel names it — with the `WIPED` label — so the draw it
+    // resolves as is never mistaken for a level contest (AC5).
+    const highlightSide: BoardSide | null = tie
+      ? wiped
+        ? (battle.attrition?.winner ?? null)
+        : null
+      : winner;
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
@@ -2097,6 +2147,7 @@ export class TheRisingRenderer {
     container.setData('faceOff', {
       won: !tie,
       tie,
+      wiped,
       gainedVp,
       slotIndex: slot,
     });
@@ -2189,37 +2240,66 @@ export class TheRisingRenderer {
     // Highlight behind the winning side's strength (AC1 winner highlight).
     // A **drawn** battle has no winning side, so the highlight is painted out
     // of the way and hidden rather than being pinned on one of the two tied
-    // sides (RISE-0MVRMID1B0098HAY).
-    const highlightY = winner === 'player' ? 26 : winner === 'adversary' ? -26 : 0;
+    // sides (RISE-0MVRMID1B0098HAY) — except an attrition **wipe**, where the
+    // record still names the side that won the contest (AC5).
+    const highlightY =
+      highlightSide === 'player' ? 26 : highlightSide === 'adversary' ? -26 : 0;
     const winnerHighlight = this.scene.add.rectangle(
       0,
       highlightY,
       56,
       24,
       RISING_FACE_OFF_WINNER_COLOR,
-      tie ? 0 : 0.35,
+      highlightSide === null ? 0 : 0.35,
     );
     winnerHighlight.setName(`face-off-winner-highlight-${slot}`);
-    if (tie) winnerHighlight.setVisible(false);
+    if (highlightSide === null) winnerHighlight.setVisible(false);
     container.add(winnerHighlight);
 
     // The award badge: the winning side's `+N VP`, or `DRAWN` — with no points
-    // — when neither side scored.
+    // — when neither side scored. An attrition wipe says `WIPED` instead: it
+    // scores nothing either, but it is not a level contest (AC5).
+    const badgeY = highlightSide === 'player' ? 56 : highlightSide === 'adversary' ? -56 : 0;
     const vpBadge = this.scene.add
       .text(
         0,
-        winner === 'player' ? 56 : winner === 'adversary' ? -56 : 0,
-        tie ? RISING_TIE_LABEL : `+${gainedVp} VP`,
+        badgeY,
+        tie ? (wiped ? RISING_WIPE_LABEL : RISING_TIE_LABEL) : `+${gainedVp} VP`,
         {
           fontSize: '13px',
           fontStyle: 'bold',
-          color: tie ? '#c9b9a0' : '#f5c542',
+          color: tie ? (wiped ? '#ff9d5c' : '#c9b9a0') : '#f5c542',
           fontFamily: FONT_FAMILY,
         },
       )
       .setOrigin(0.5);
     vpBadge.setName(`face-off-vp-badge-${slot}`);
     container.add(vpBadge);
+
+    // The damage the victor paid, on the victor's own row — mirroring the member
+    // count on the other side of that row's total. Painted only when the contest
+    // took points, so a flag-off panel gains no object and stays
+    // byte-identical.
+    const attritionText =
+      attritionReadout === ''
+        ? undefined
+        : this.scene.add
+            .text(
+              -40,
+              highlightSide === 'adversary' ? -26 : 26,
+              attritionReadout,
+              {
+                fontSize: '11px',
+                fontStyle: 'bold',
+                color: '#ff9d5c',
+                fontFamily: FONT_FAMILY,
+              },
+            )
+            .setOrigin(0.5);
+    if (attritionText) {
+      attritionText.setName(`face-off-attrition-${slot}`);
+      container.add(attritionText);
+    }
 
     const view: FaceOffIndicationView = {
       slotIndex: slot,
@@ -2233,6 +2313,7 @@ export class TheRisingRenderer {
       divider,
       winnerHighlight,
       vpBadge,
+      ...(attritionText ? { attritionText } : {}),
     };
     this.faceOffIndications.set(slot, view);
     return view;

@@ -44,6 +44,7 @@
  */
 
 import { createSeededRng } from '@core-engine/SeededRng';
+import type { SlotAttrition } from './TheRisingRules';
 
 /**
  * The Vite environment variable holding the build-time attrition flag.
@@ -314,6 +315,33 @@ export function deriveAttritionSeed(
   const slot = mix32(toSeedInteger(slotIndex) + 0x9e3779b9);
   const stride = mix32(toSeedInteger(step) + 0x85ebca6b);
   return mix32(mix32(base ^ slot) ^ stride);
+}
+
+/**
+ * The damage a won face-off's panel states for its victor, or `''` when the
+ * contest cost the winner nothing.
+ *
+ * The face-off panel is the **only** surface that can report attrition damage
+ * at the moment it happens under both progression mechanics: under
+ * `progressiveFaceOff` a surviving victor stays on the board and shows its
+ * reduced strength badge, but under `instantFaceOff` every resolved card
+ * leaves the board (the victor to the bottom of its deck) before the player can
+ * read a badge, so without this read-out the ruleset would silently change the
+ * score with nothing on screen to explain it (RISE-0MVWWBT8Y009FMZ6).
+ *
+ * The value is the record's own `damage` — the losing stack's summed base
+ * strength — so the panel re-derives nothing. An absent aftermath, or one that
+ * took no points, yields the empty string so a flag-off (or damage-free)
+ * panel paints no extra object and stays byte-identical to the shipped one.
+ *
+ * @param attrition The won contest's attrition aftermath, if it had one.
+ * @returns `-N STR` for a damage-taking victor, otherwise `''`.
+ */
+export function formatAttritionReadout(attrition: SlotAttrition | undefined): string {
+  if (!attrition || !Number.isFinite(attrition.damage) || attrition.damage <= 0) {
+    return '';
+  }
+  return `-${Math.trunc(attrition.damage)} STR`;
 }
 
 /**

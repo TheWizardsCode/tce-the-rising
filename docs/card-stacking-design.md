@@ -207,6 +207,23 @@ Worked examples (the same two the item specifies):
 | adversary `3 + 2` vs spirit `3` | `3` | The adversary wins; the strength-2 member is removed and the strength-3 member becomes **2**. |
 | strength `1` winner (support lifted its total) vs loser `2` | `2` | `2 ≥ 1` → the winner is **wiped out**: both stacks leave and nobody scores. |
 
+**How the damage is shown.** The aftermath is presented on the face-off beat
+itself, not left for the player to infer (parent RISE-0MVWWBT8Y009FMZ6 AC3/AC5):
+
+- the face-off panel adds a `-N STR` read-out on the winning side's row
+  (`face-off-attrition-<slot>`), read straight from the resolution's `damage`;
+- a surviving victor's board badge paints its **reduced** strength and carries a
+  damage-coloured stroke (`BADGE_DAMAGED_STROKE_COLOUR`), so a damaged card is
+  tellable from a naturally weak one, and its tooltip states `reduced from N`;
+- a wiped victor's panel badge reads `WIPED` rather than `DRAWN`, because the
+  contest had a winner even though neither side scored.
+
+The panel read-out is the **only** on-screen report under `instantFaceOff`: that
+mechanic disposes of every resolved card on the same beat, so a winning card's
+reduced badge is never visible on the board. With the flag off no read-out, no
+damage stroke and no `WIPED` label is painted — the shipped panel, badge and
+tooltip are unchanged.
+
 ## Balance considerations
 
 - **Summed VP inflation (high).** With the five-card hand cap and a 1–3

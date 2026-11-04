@@ -245,6 +245,22 @@ export const BADGE_NUMERAL_COLOURS: Readonly<Record<StrengthValue, string>> = {
   3: '#ffffff',
 };
 
+/**
+ * Stroke colour of a strength badge whose card has **absorbed attrition
+ * damage** (parent RISE-0MVWWBT8Y009FMZ6).
+ *
+ * The numeral alone already shows the reduced value, but a player who does not
+ * know the card's authored strength cannot tell a naturally weak card from a
+ * damaged one. The stroke marks the difference at a glance — deliberately a
+ * vivid orange, distinct from every {@link BADGE_COLOURS} fill and from the
+ * neutral cream stroke of an undamaged badge — and it costs no layout: the
+ * stroke is drawn inside the badge's existing radius, so a damaged badge sits
+ * in exactly the same place and covers exactly the same pixels as before.
+ * Undamaged cards keep their shipped stroke, so the flag-off face is
+ * byte-identical.
+ */
+export const BADGE_DAMAGED_STROKE_COLOUR = 0xff7a3d;
+
 /** Font size (px) of the figure name on the face (9 px at the base size). */
 export const CARD_NAME_FONT_SIZE = Math.round(9 * CARD_FACE_SCALE_X);
 

@@ -80,6 +80,7 @@ import {
 import type { RisingDragData } from '../../src/scenes/TheRisingTurnController';
 import {
   BADGE_CENTRE,
+  BADGE_DAMAGED_STROKE_COLOUR,
   BADGE_RADIUS,
   CARD_ACCENT_REGION,
   CARD_ART_REGION,
@@ -97,6 +98,7 @@ import {
   RISING_BOTH_CARD_VP_LABEL,
   RISING_FACE_OFF_DEPTH,
   RISING_TIMELINE_SHIFT_LABEL,
+  RISING_WIPE_LABEL,
   risingEndStateCopy,
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
@@ -116,6 +118,10 @@ import {
 import { dismissIllegalMoveToast } from '@ui';
 
 import {
+  resetFaceOffAttritionOverride,
+  setFaceOffAttritionOverride,
+} from '../../src/TheRisingAttrition';
+import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
@@ -125,6 +131,7 @@ import {
 // shipped mechanic select it explicitly and this hook clears the override.
 afterEach(() => {
   resetProgressionMechanicOverride();
+  resetFaceOffAttritionOverride();
 });
 
 const EARLIEST = 'diarmait-mac-murchada';
@@ -2279,6 +2286,151 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(renderer.getBothCardVpIndications().size).toBe(0);
     expect(renderer.getTimelineShiftIndication()).toBeNull();
     expect(shiftSpy).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A board one non-slot-0 contest away from a player win, with the adversary
+   * unable to answer: slot 2 holds `strongbow` (strength 2), the hand holds
+   * {@link CONTEMPORARY_WINNER} (strength 3) and the adversary hand is empty,
+   * so the auto round that follows the presentation leaves the board alone.
+   */
+  function attritionBoard(): BoardSlot[] {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return [
+      empty,
+      empty,
+      { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+      empty,
+      empty,
+    ];
+  }
+
+  function attritionState(): RisingState {
+    return sessionState({
+      hand: [CONTEMPORARY_WINNER],
+      drawDeck: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: attritionBoard(),
+    });
+  }
+
+  it('AC2/AC3/AC5 — under the attrition flag a won face-off damages the victor, and the board, the tooltip and the panel all show it', async () => {
+    // The producer rejected this item because "the strength badge and tooltip do
+    // not indicate a loss of strength". This spec pins that they do — and that
+    // the face-off panel names the damage — in the **real** scene rather than
+    // only through the pure helpers.
+    setFaceOffAttritionOverride(true);
+    try {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      setState(scene, attritionState());
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+      // The rules: the strength-3 winner beat the strength-2 adversary and paid
+      // that 2 as damage, so it survives at strength 1 (the item's first worked
+      // example, played end to end through the scene's own handlers).
+      const [step] = scene.turnController.lastImmediateResolution?.steps ?? [];
+      expect(step).toMatchObject({ slotIndex: 2, winner: 'player', loser: 'adversary' });
+      expect(step.attrition).toMatchObject({ damage: 2, winner: 'player', wiped: false });
+
+      // …the damage is a **persisted board fact**…
+      expect(topOfStack(scene.risingState.board, 2, 'player')).toMatchObject({
+        spiritId: CONTEMPORARY_WINNER,
+        strengthReduction: 2,
+      });
+
+      // The face-off panel reports the damage it took, on the winner's row, so
+      // the cost of the battle is on screen at the moment it is paid.
+      expect(
+        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
+      ).toBe(true);
+      const panel = renderer.getFaceOffIndications().get(2) as
+        | { attritionText?: Phaser.GameObjects.Text; vpBadge?: Phaser.GameObjects.Text }
+        | undefined;
+      expect(panel?.attritionText?.text).toBe('-2 STR');
+      expect(panel?.vpBadge?.text).toBe('+2 VP');
+
+      // …and the settled board shows the reduced strength: the badge numeral is
+      // the damped value and the badge carries the damage stroke.
+      const face = renderer.findBoardCard('player', 2) as Phaser.GameObjects.Container;
+      const badgeGroup = face.getByName(
+        `strength-badge-group-${CONTEMPORARY_WINNER}`,
+      ) as Phaser.GameObjects.Container;
+      const numeral = badgeGroup.getByName(
+        `strength-badge-numeral-${CONTEMPORARY_WINNER}`,
+      ) as Phaser.GameObjects.Text;
+      expect(numeral.text).toBe('1');
+      const badge = badgeGroup.getByName(
+        `strength-badge-${CONTEMPORARY_WINNER}`,
+      ) as Phaser.GameObjects.Arc;
+      expect(badge.strokeColor).toBe(BADGE_DAMAGED_STROKE_COLOUR);
+
+      // The card tooltip states the reduction next to the value it now holds.
+      await settlePointer();
+      const point = cardFacePoint(face, toCardRelative(regionCentre(CARD_NAME_REGION)));
+      await movePointerTo(scene, point.x, point.y);
+      const node = tooltipNode();
+      expect(node, 'no tooltip overlay in the document').toBeTruthy();
+      expect(node!.style.display).toBe('block');
+      expect(flatten(node!.textContent)).toContain('Strength: 1 (reduced from 3)');
+    } finally {
+      resetFaceOffAttritionOverride();
+    }
+  });
+
+  it('AC5 — an attrition wipe is presented as a wipe, not as a drawn contest', async () => {
+    // A support bonus can win a contest the stack itself cannot survive: a
+    // strength-2 stack whose helpers lift it to 3 beats a strength-2 adversary
+    // and then absorbs 2 — its whole strength — so both stacks leave and
+    // nobody scores. A wipe resolves exactly like an exact-strength tie, so the
+    // panel's `DRAWN` wording would misdescribe it; it says `WIPED` and still
+    // names the side that won the contest.
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const wiped: SlotFaceOff = {
+      slotIndex: 2,
+      playerId: CONTEMPORARY_WINNER,
+      adversaryId: 'strongbow',
+      playerStrength: 3,
+      adversaryStrength: 3,
+      playerMembers: [],
+      adversaryMembers: [],
+      playerBaseStrength: 3,
+      adversaryBaseStrength: 3,
+      playerSupport: { bonus: 0, helpers: [] },
+      adversarySupport: { bonus: 0, helpers: [] },
+      playerTotal: 3,
+      adversaryTotal: 3,
+      tie: true,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserCardId: null,
+      removedCardIds: [],
+      playerVp: 0,
+      adversaryVp: 0,
+      attrition: {
+        damage: 3,
+        winner: 'player',
+        wiped: true,
+        absorbed: [],
+      },
+    };
+
+    const view = renderer.showFaceOffIndication(wiped);
+    expect(view).toBeDefined();
+    expect(view!.vpBadge.text).toBe(RISING_WIPE_LABEL);
+    expect(view!.attritionText?.text).toBe('-3 STR');
+    // The contest had a winner even though neither side scored, so the panel
+    // highlights that side rather than hiding the highlight as a plain draw
+    // does.
+    expect(view!.winnerHighlight.visible).toBe(true);
+    expect(view!.winnerHighlight.y).toBeGreaterThan(0);
+    expect(view!.container.getData('faceOff')).toMatchObject({ tie: true, wiped: true, won: false });
   });
 
 });
