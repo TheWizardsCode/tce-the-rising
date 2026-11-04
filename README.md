@@ -71,12 +71,14 @@ builds add a session-only "Reveal AI Cards" entry to the
 Settings panel's Debug Tools section so the hand can be inspected while
 debugging; production builds omit it. It keeps the win-first rule (it never
 passes over a winning placement, draws only while no placement can win and a
-draw is legal, and **discards** its lowest-strength hand card only when no hand
-card has a legal placement and no draw is legal), and inside that rule
+draw is legal, and **discards** when no hand card has a legal placement and no
+draw is legal, or while it cannot draw and the best legal placement would lose
+its face-off — giving up a card it can never field first, with the
+lowest-strength card as the tie-break), and inside that rule
 it reads the five slots as a timeline running
 towards 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
-(so its +1 chronological bonus is not thrown away), and it treats blocking as a
+(support-readable adjacency — the retired +1 chronological bonus is gone), and it treats blocking as a
 weighted objective — a winning card whose death date would sweep your placed
 cards away outranks a win that merely denies one of them, which in turn
 outranks an unblocking placement. The four weights are exported, documented
@@ -103,8 +105,8 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    below the cap of five (a hand at five must play or discard before it can
    draw again).
 2. **Play** — select a hand card and click (or drag it onto) a **highlighted
-   slot on your side of the shared board**. What the slot accepts depends on
-   what is already there:
+   slot** on the shared board — an empty slot or one that already holds a card.
+   What the slot accepts depends on what is already there:
    - **Empty slot (free on both sides)** — you are opening it, so the **shared
      timeline** still binds: the card's death year must keep the **whole board**
      in **non-decreasing order left → right** — later than (or equal to) every
@@ -125,12 +127,14 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    - **Stacking and combined plays** — a slot you already hold is not closed to
      you: you may lay one card onto your own stack, or lay **several hand cards
      together** into the same slot as the turn's **single action**, whenever
-     every card joining the stack overlaps every member already there (and
-     every other card in the play) and the resulting stack keeps the shared
-     timeline in order (see
-     [Stacking and combined plays](#stacking-and-combined-plays)). A multi-card
-     play must land in **one** slot; cards spread across different slots cost
-     one action each.
+     every card joining the stack overlaps every member already there — and, in
+     an uncontested slot, every other card in the play — and the resulting stack
+     keeps the shared timeline in order (see
+     [Stacking and combined plays](#stacking-and-combined-plays)). A **contested**
+     slot relaxes only that play-internal pair: each card must still overlap the
+     opposing figure and your own stack there, but the cards of the play need
+     not overlap each other. A multi-card play must land in **one** slot; cards
+     spread across different slots cost one action each.
 
    Existing cards are never re-sorted.
    Clicking the selected card again **deselects** it (a legal no-op) and returns
@@ -138,8 +142,13 @@ Each turn is a single decision — **draw**, **play** or **discard**:
 
    **Guidance, for click and drag alike.** While a card is selected for a click
    or held for a drag, every slot that accepts it is highlighted and every slot
-   that does not stays dark; the two input paths share one legality source
-   (`getValidDropSlots` → `applyPlay`), so they can never disagree. A card that
+   that does not stays dark. The mark matches what the slot already holds: an
+   **empty** legal slot keeps the **full-cell highlight**, while an occupied
+   legal slot is marked **above the cards** — an outline glow around the top
+   card and a chevron over the cell — whether it holds **your own spirit** (a
+   stack target) or an **adversary figure** (a face-off target), so the guidance
+   reads the same at any stack depth. The two input paths share one legality
+   source (`getValidDropSlots` → `applyPlay`), so they can never disagree. A card that
    **no** slot can take — common under ordered placement — is explained as soon
    as it is picked up, so an empty highlight set is never mistaken for a broken
    control. Releasing a dragged card back over your hand cards cancels the move
@@ -154,21 +163,21 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    placed.
 4. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same
-   contested-vs-empty placement gate; it discards only when no hand card has a
-   legal placement and no draw is legal.
+   contested-vs-empty placement gate; it discards when no hand card has a legal
+   placement and no draw is legal, or while it cannot draw and the best legal
+   placement would lose its face-off.
 5. **Immediate resolution** — a contested slot resolves **the moment it is
    formed**, inside the same action and with no grace turn and no end-of-round
    beat: each side's **stack** compares **total strength** — the **summed base
-   strength** of its members plus the **+1 chronological bonus** when a stack
-   sits in date order beside its same-side neighbours, plus the **support
+   strength** of its members plus the **support
    bonus** from adjacent same-side stacks (see
    [Supporting actors](#supporting-actors) and
    [Stacking and combined plays](#stacking-and-combined-plays)) — the higher
    total wins, the winner's side **scores the losing stack's summed base
    strength** in victory points (the support bonus never scores VP), and the
    **whole losing stack** leaves the board. An **exact tie** is a **mutual
-   destruction**: **both stacks leave the board**, **neither side scores** and no
-   winning death year reaches the clock. When **slot 0**
+   destruction**: **both stacks leave the board** and **neither side scores**.
+   When **slot 0**
    resolves the winner additionally scores **its own stack's summed base
    strength** (victory points for both stacks), both slot-0 stacks leave the
    board, and every remaining card **shifts one slot towards the present**
@@ -184,10 +193,17 @@ A slot may hold a **stack** of one side's cards — several of your spirits, or
 several of the adversary's — rather than a single card. Two or more same-side
 cards share a slot when every pair of them could have been alive at the same
 time: each candidate must share an adult year with every card already in the
-stack and with every other card in the play (the same `birth + 18` →
-`min(birth + 70, death)` windows as the
-[contemporary rule](#who-may-contest-a-slot)). There is **no depth cap** —
-only the hand, the deck and the five-slot board limit a stack.
+stack and — in an **uncontested** slot — with every other card in the play (the
+same `birth + 20` → `death` windows as the
+[contemporary rule](#who-may-contest-a-slot)). A **contested** slot (one the
+other side already holds) is a face-off, and there only the **play-internal
+pair** is relaxed: every card of the play must still share an adult year with
+the **opposing figure** and with **every member of your own stack** in that
+slot, but the cards laid together need not share one with each other. The rule
+is **symmetric** — the adversary plays by the same gate — and an uncontested
+stack still reads as figures who could all have been alive at the same time.
+There is **no depth cap** — only the hand, the deck and the five-slot board
+limit a stack.
 
 **One action, one slot.** Select two or more hand cards and click the target
 slot, or drag any one of the selected cards onto it, to lay them **all at
@@ -200,9 +216,9 @@ then card id — so the stack, its undo step and the adversary's own stack are
 reproducible.
 
 **One body, one bonus.** A stack fights as one: its **base strength is the
-sum of its members' strengths**, it earns the **+1 chronological bonus once per
-stack** (not once per card), and a neighbouring stack lends
-[support](#supporting-actors) once with its summed base strength. The winner's
+sum of its members' strengths**, and a neighbouring stack lends
+[support](#supporting-actors) once with its summed base strength (the retired
++1 chronological bonus is gone, RISE-0MVTU0HG7002DZWM). The winner's
 side scores the **losing stack's summed base strength** in victory points.
 
 **Whole-stack sweep.** The **entire losing stack leaves the board** — never
@@ -211,6 +227,28 @@ occupant** of its slot for the end condition. Its timeline year is its **latest
 member death year** (`max` over the members), so an early-dying card riding a
 later-dying stack-mate stays in play past its own death year; a stack is never
 removed member by member.
+
+**How the surfaces read.** Your hand is a **straight, non-overlapping row** of
+full card faces — no fan, no tilt, no card covering another — so every hand
+card's name, dates and strength badge are readable at rest. The **timeline
+row** spreads the five slots across the board band with a reserved margin at
+each end, so the row fills the space the band already owns and an end slot's
+stack still stays clear of the band edge. A board slot's **stack** is what
+fans: the top (most recently played) member sits upright on the slot centre and
+ each member below it is offset left **and tilted** (up to 19° — the shipped 4°
+cap plus the producer's "another 15 degrees"), so the stack reads as a fanned
+pile. The step aims at **twice** the strength badge's width (the producer's
+"double their spacing") and is clamped by the inter-slot gap and the band's end
+margin, so a two-deep stack spreads as far as the row allows and deeper stacks
+close up. **Every card in a stack — the top card included — shows its own
+strength** in its top-left badge, and no card face carries a count pill, so each
+card reads as its own contributor instead of part of a summed blob. The stack's
+**summed strength** and its depth stay discoverable in the card **tooltip**
+(hover any member: every member's strength, the total and the representative
+year) and in the **face-off panel**, which states each side's total and its
+`×N` member count — so dropping the face total loses no face-off information.
+Presentation only: the straight hand and the fanned stack never change the
+rules, the hand cap, the deck column or the board.
 
 ### Progression mechanics
 
@@ -241,18 +279,25 @@ and a winner can be drawn and replayed later. Under `instantFaceOff` the
 adversary may also deliberately lose a face-off when removing your card is worth
 more than the card it gives up (its strategic-sacrifice objective).
 
+Both mechanics can also play the optional **attrition aftermath**: an independent
+build-time flag under which a **won** face-off damages the winning stack instead
+of leaving it at full strength (see
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). With
+the flag off — the default — the descriptions above are the whole rule.
+
 The in-game **Help → Progression Mechanics** page states the same rules with the
-live constants of the build.
+live constants of the build, and **Help → Face-off Attrition** describes the
+attrition ruleset.
 
 ### Who may contest a slot
 
 A slot may only be **contested** by two figures who could have been alive at
 the same time. Each figure's **adult lifetime** is the inclusive window from
-`birth + 18` to `min(birth + 70, death)` — eighteen to seventy years old, cut
-short at death — and two lifetimes count as overlapping when they share even a
-single year, the `birth + 18` and `min(birth + 70, death)` boundary years
-included. A figure who died before turning eighteen has an empty window and can
-never contest a slot.
+`birth + 20` to `death` — from the year the figure turns twenty until its death
+year, with no upper age cap (RISE-0MVXW2HRT000GO5E) — and two lifetimes count as
+overlapping when they share even a single year, the `birth + 20` and `death`
+boundary years included. A figure who died before turning twenty has an empty
+window and can never contest a slot.
 
 **Contested placements answer to this rule alone** (RISE-0MVPAAGM3008OJAB): a
 face-off is legal whenever the two lifetimes overlap, whatever the death years
@@ -275,12 +320,14 @@ nothing better is legal a slot it would lose against a contemporary.
 
 **Stacks and coexistence.** A stack accepts a new card only when the
 coexistence gate passes **member against member**: the candidate must overlap
-the adult lifetime of **every** card already in the stack it joins, every other
-card of the same play, and — when the slot is contested — the opposing stack,
-so a single impossible pair makes the whole play illegal. The **void-slot**
-guard is widened the same way: a contested slot whose two stacks contain any
-impossible pair resolves **void**, with no battle, no victory points to either
-side and neither stack removed.
+the adult lifetime of **every** card already in the stack it joins and, in an
+uncontested slot, every other card of the same play. In a **contested**
+slot the play's cards instead each have to overlap the opposing stack and your
+own stack there — the cards of the play need not overlap each other — so a
+single impossible required pair makes the whole play illegal either way. The
+**void-slot** guard is widened the same way: a contested slot whose two stacks
+contain any impossible pair resolves **void**, with no battle, no victory points
+to either side and neither stack removed.
 
 **Birth-year semantics.** A card's `dateRange.from` is its birth year — the
 figure's documented year of birth, or a flagged estimate — and `dateRange.to`
@@ -304,13 +351,13 @@ fixture) cannot be proven impossible, so it is treated as contestable.
 A champion facing off can call on its neighbours: each **immediately adjacent**
 card on the **same side** — one slot left or right, so at most two helpers for
 a middle slot and one for an end slot — whose adult lifetime overlaps the
-champion's own adult lifetime (the same `birth + 18` to `min(birth + 70, death)`
+champion's own adult lifetime (the same `birth + 20` to `death`
 windows as the [contemporary rule](#who-may-contest-a-slot)) lends its **base
 strength** to the champion. The **support bonus** is `ceil(sum of the helpers'
 base strengths / 2)`, capped at the maximum of **+2 per side per slot**: two
 strength-1 helpers give +1, one strength-3 helper gives +2, and two strength-3
-helpers also give +2 rather than +3. It **stacks with the +1 chronological
-bonus** and never replaces it, it
+helpers also give +2 rather than +3. It is the **only face-off modifier** — the
++1 chronological bonus is retired (RISE-0MVTU0HG7002DZWM) — and it
 applies to the adversary's champions exactly as it applies to the player's,
 and the adversary policy evaluates the same bonus when it judges a slot — the
 AI's winning and losing judgements never disagree with the resolver.
@@ -333,6 +380,15 @@ spread of **0.68** — inside the agreed envelope of **50% ± 10%** (0.40–0.60
 and `|spread| ≤ 1` — with the decision, its evidence links and the fallback
 ladder recorded in
 [`docs/balance/support-bonus-retune-decision.md`](docs/balance/support-bonus-retune-decision.md).
+
+**Current game (superseding note).** The **0.40–0.60 / ≤ 1** envelope above is
+the support-tune era's record. Producer ruling A (RISE-0MVZEOVQG0075XSU)
+re-baselined the accepted envelope for the current game to a player win-rate
+floor **0.38** and an average VP-spread ceiling **1.9**. On the current final
+tree the shipped default, `progressiveFaceOff`, measures **0.348** (below the
+floor) and `instantFaceOff` measures **0.580**; the split is not the cause. See
+[`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md)
+for the final-tree evidence, the attribution and the retune extension path.
 
 ### Victory and defeat
 
@@ -476,6 +532,21 @@ npm run preview
 The `./core` submodule is pinned to a specific engine commit; update it with
 `git submodule update --remote core` only as part of a deliberate engine bump.
 
+### Git hooks
+
+This repository ships its hooks in `.githooks/`, including the dev-push
+pre-push hook that runs the full test suite for a push to `dev` or `main` and
+refuses a red tree. Point git at them once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+See [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md) for the full
+contract — which refs gate, runner resolution, bypasses, and how the gate's
+cache entry becomes readable evidence for the post-push verification and the
+audit.
+
 ### Balance tooling
 
 The 66-spirit roster and 66-adversary deck must stay balanced: equal strength
@@ -536,6 +607,7 @@ changing one requires a new build:
 | Variable | Values | Default |
 |----------|--------|---------|
 | `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
+| `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `false` (off) |
 
 `progressiveFaceOff` (the default) resolves contested slots immediately and
 moves the timeline left (see
@@ -548,9 +620,14 @@ of its owner's draw deck, so a winning card can be drawn and replayed later
 legal placement) and adds a **strategic-sacrifice** objective: the adversary
 will knowingly give up a card when the enemy card it removes is worth more
 (the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
-through `AdversaryTurnOptions`). Any other value — including one an old build
-script still passes — is not a selectable mechanic: the resolver falls back to
-the default and reports one diagnostic (see below).
+through `AdversaryTurnOptions`). Both mechanics' adversary win-first ladder
+also values a **slot-0** contest or claim and a placement into the **last**
+slot (the shared `SLOT_ZERO_CONTEST_WEIGHT` / `LAST_SLOT_PUSH_WEIGHT` in
+`src/TheRisingAdversary.ts`), because the slot-0 own-strength award and the
+shared end condition are mechanic-independent (RISE-0MVYA85LY0090EBA). Any
+other value — including one an old build script still passes — is not a
+selectable mechanic: the resolver falls back to the default and reports one
+diagnostic (see below).
 
 Set the variable in the environment or in a `.env`/`.env.local` file before
 building or serving:
@@ -565,6 +642,69 @@ or unrecognised value falls back to `progressiveFaceOff` and reports one
 diagnostic; parsing never throws, so a mis-typed build still runs the default
 mechanic.
 
+**Face-off attrition (`VITE_RISING_FACE_OFF_ATTRITION`).** A second, independent
+boolean flag selects an alternative **aftermath** for a *won* face-off: the
+winning stack absorbs damage equal to the **losing stack's summed base
+strength** — the same quantity the victory-point award uses, so the support
+bonus never adds to the damage. It is a standalone build-time flag, orthogonal
+to `VITE_RISING_PROGRESSION_MECHANIC`, so attrition composes with **both**
+`progressiveFaceOff` and `instantFaceOff`: comparison, the support bonus, the
+victory-point award, the whole-losing-stack sweep, the slot-0 both-card/shift
+rule and the `instantFaceOff` disposal rule are all unchanged, and only the
+winner's aftermath differs. With it off — the default — every face-off
+resolution, VP award and board state is exactly the shipped game (pinned by a
+regression suite).
+
+Accepted values are `true` and `false` (trimmed, case-insensitive); unset, blank
+and anything else resolve to **off** with one diagnostic and never throw, so a
+mis-typed build still plays the established ruleset. There is no Settings Panel
+entry and no saved preference — changing it requires a new build. It is parsed
+by `src/TheRisingAttrition.ts` only (`getFaceOffAttrition()` is the single read
+point, with `parseFaceOffAttrition` for the pure parse).
+
+```bash
+VITE_RISING_FACE_OFF_ATTRITION=true npm run build
+# it composes with either mechanic, e.g.:
+VITE_RISING_FACE_OFF_ATTRITION=true \
+  VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+```
+
+Under the flag the aftermath follows three rules, implemented once in the shared
+resolver (`resolveBoardFaceOffs`, via `applyAttritionDamage`) so the immediate
+per-slot path, the slot-0 both-card/shift cascade and any legacy full-board
+caller cannot drift:
+
+1. **Weakest first, removed at zero.** Damage eats the winning stack from its
+   weakest member upward: a member whose strength is fully absorbed is removed
+   from play, the next weakest absorbs the remainder, and the survivor's reduced
+   strength is what every later face-off, the board and the tooltip read. The
+   reduction persists on the board placement (additive optional
+   `strengthReduction`) and through save/load, and it is never written to the
+   authored roster data.
+2. **Equal strengths are a seeded tie-break.** When two damaged members share a
+   strength, which one absorbs first is random but deterministic from the
+   session seed: the stream is derived from `(seed, slot, step)`
+   (`createAttritionRng`) and injected as `options.rng`, so the same seeds
+   replay the same tie-break and nothing reads `Math.random()`.
+3. **A wiped winner is a mutual destruction.** When the damage is at least the
+   winning stack's whole strength, **both** stacks leave the board and **neither
+   side scores** — exactly like an exact-strength tie, including the slot-0
+   shift and the `instantFaceOff` disposal rule, but recorded as a wipe
+   (`wipedSlots`) so it is never mistaken for a level contest.
+
+Worked examples (the two the ruleset reproduces exactly):
+
+| Contest | Damage | Aftermath |
+|---------|--------|-----------|
+| spirit `3` vs adversary `2` | `2` | The spirit wins and is reduced from `3` to **`1`**. |
+| adversary `3 + 2` vs spirit `3` | `3` | The adversary wins; its strength-`2` member is removed and its strength-`3` member becomes **`2`**. |
+
+Both mechanics apply the same aftermath arithmetic; under `instantFaceOff` the
+surviving (possibly damaged) winner still leaves the board for the bottom of its
+owner's draw deck at the end of the resolution, so the reduction is not carried
+into a replay — it is a board fact, not a roster fact, and a redrawn card
+returns at its authored strength.
+
 ## Project layout
 
 | Path | Purpose |
@@ -572,9 +712,10 @@ mechanic.
 | `main.ts` | Launcher entry point (Phaser boot + Game Selector). |
 | `index.html` | HTML shell for the web build. |
 | `src/` | Game code: content, rules, economy, adversary turn, scene, renderer, animator and turn controller. |
-| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and stuck-only discard). |
+| `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row centred between the rows, a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
+| `src/TheRisingAttrition.ts` | The build-time face-off attrition resolver: reads `VITE_RISING_FACE_OFF_ATTRITION` once and exposes `getFaceOffAttrition()` as the single source of truth, plus the seeded `createAttritionRng` tie-break helper (see "Build-time gameplay configuration"). |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
@@ -587,7 +728,7 @@ mechanic.
 
 The scene's animator (`src/scenes/TheRisingAnimator.ts`) drives every
 player-facing card action with the shared engine movement helpers
-(`dealCard`, `placeCard`) so movement is both visible and audible. Two
+(`dealCard`, `placeCard`) so movement is both visible and audible. Four
 game-specific notes:
 
 - **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
@@ -610,12 +751,18 @@ game-specific notes:
   dev-only *Reveal AI Cards* toggle on, the flight stays face-up and adds no
   flip — a revealed hand is never forced back to a card back
   (RISE-0MVN2IDVL002NA9C).
-- **Presentation only, never a gate** — every flight is fire-and-forget: the
-  rules state settles first and the round continues (or the cascade plays)
-  without waiting for the card to land, so a missing sprite simply means
-  nothing flies. A placement that resolves a
-  cascade is not flown at all — the cascade owns the motion, exactly as for the
-  player's own placement.
+- **Presentation only, never a gate** — the rules state settles first; every
+  flight is safety-net fire-and-forget with a **contested** exception: an
+  adversary placement that resolves a cascade is **flown** from the hand to
+  the contested slot — the attack is an event, not a repaint — and the pair
+  stays on the slot for the face-off hold (`RISING_CASCADE_HOLD` from
+  `src/scenes/TheRisingAnimator.ts`) before the settled outcome repaints and
+  the face-off beats play. Under reduced motion the attack snaps to the slot
+  with no travel and the hold collapses — the settled outcome and the
+  face-off beats land on the same tick, with no added delay. The player's own
+  cascade-resolving placement still leaves the motion to the cascade
+  (RISE-0MVXBSR4I008N0PF,
+  RISE-0MVXBSRH4005HTCD).
 - **Reduced motion** — the draw, the reveal and the placement settle instantly
   (the card lands painted correctly with no overlay, no travel and no added
   delay) while the deal/reveal/place SFX still play in order; the animator
@@ -675,7 +822,8 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   game**: every card tooltip ends with that card's `Source:`, `Author:`,
   `Licence:` lines and then the artwork's original source, derived at runtime
   from the manifest by `src/TheRisingAttribution.ts`. A sourced portrait ends
-  the block with its archive record (`Portrait URL:`, wrapped in full); an
+  the block with its archive record (`Portrait URL:`, percent-decoded for
+  display so `%27` reads as `'` and `%C3%A9` as `é`, then wrapped in full); an
   in-house emblem has no external source and ends the block with
   `Origin: Original in-house artwork created for this project (no external
   source)` — never a repository link passed off as a source. The shared card back
@@ -699,9 +847,25 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   and still fits the three stacked card rows), top to bottom: an era
   accent band, the portrait region, the name and the dates. Every
   inner region and font scales proportionally with the card (see
-  `src/scenes/TheRisingCardFace.ts`). The character description no longer
-  paints on the face: hovering (or pressing and holding, on touch) **anywhere
-  on the card face** — the portrait art, the accent band, the name, the dates,
+  `src/scenes/TheRisingCardFace.ts`). **Era timeline strip**: the band across
+  the top of every face is one consistent slate track — the same on spirit and
+  adversary faces — divided into **seven positions, one per era chapter**, in
+  the order the eras are authored in `ERAS` (oldest first). The card's **own
+  era position is shaded with an era block**, so an era reads from *where* the
+  block sits rather than from a hue: a spirit and an adversary of the same era
+  shade the same position, and a face-off reads at a glance as same-era vs
+  same-era. The block's **colour carries the side** — the Irish tricolour
+  green (`#169B62`) on spirit faces and the Irish tricolour orange (`#FF883E`)
+  on adversary faces, the same anchors the emblems use — so ownership reads
+  from the highlight and era from its position. The track and the divider
+  ticks are identical on both sides and for every era. The strip starts to the
+  right of the strength badge so all seven positions stay visible, and a card
+  with an unknown era id still paints the plain track
+  (`src/TheRisingEraPalette.ts` is the single model the renderer reads). The in-house emblems keep a per-era **side tint** — a spirit emblem
+  green, an adversary emblem orange — so a portrait still reads as "ours" or
+  "theirs". The character description no longer paints on the face: hovering
+  (or pressing and holding, on touch) **anywhere on the card face** — the
+  portrait art, the accent band, the name, the dates,
   the strength badge or the border — shows a tooltip with all the information
   about that card: name, dates, era, strength and description, via the engine's
   shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
@@ -712,9 +876,26 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   than hard-coded pixels, so a future card resize keeps the whole face live.
   Adversary card **backs** stay silent by design — they hide information, and a
   tooltip would give it away. Strength is shown as a circular badge in
-  the top-right corner containing only the numeral: **1** on green, **2** on
+  the top-left corner containing only the numeral: **1** on green, **2** on
   amber and **3** on crimson, with a numeral/background contrast of at least
   4.5:1 on both faces (see [`docs/spirit-strength-design.md`](docs/spirit-strength-design.md)).
+  The top-left corner is the one an overlapping stack neighbour never covers,
+  so a covered member's strength stays readable in a fan.
+
+  The seven era positions, oldest (leftmost on the strip) first. The block
+  position is the same on both sides; the block colour is the side's anchor
+  (spirit `#169B62`, adversary `#FF883E`). The per-era tints below are the
+  **emblems'** representative side tint, not the strip:
+
+  | # | Era | Spirit emblem | Adversary emblem |
+  |---|-----|---------------|------------------|
+  | 1 | Norman Lordship | `#1A3D2A` | `#6B3418` |
+  | 2 | Gaelic Resurgence | `#1C4A33` | `#7E3E1D` |
+  | 3 | Plantation & Cromwell | `#1F593D` | `#924A23` |
+  | 4 | Penal Law & United Irishmen | `#226947` | `#A65729` |
+  | 5 | Union, Emancipation & Famine | `#267B52` | `#BB6530` |
+  | 6 | Fenians, Land War & Home Rule | `#2A8E5D` | `#CF7337` |
+  | 7 | Road to the Rising | `#169B62` (Pantone 347) | `#FF883E` (Pantone 151) |
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
   `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
   SFX are copies of the shared default set; the four face-off SFX
@@ -775,7 +956,7 @@ enough that each stage can be followed:
   1,220 ms) so their base strength reads before the withdrawal.
 - **Indication reveal** — the slot's face-off panel scales in over
   `RISING_END_ROUND_REVEAL_DURATION` (600 ms) to show the contest: both sides'
-  total strength (base + the +1 chronological bonus), a divider, the winning
+  total strength (base + support), a divider, the winning
   side highlighted and a `+N VP` badge on the winner. Each pair's beat ends
   exactly as its panel reveals, so the panel backdrop never covers the hit, and
   the beat stays inside the per-slot interval

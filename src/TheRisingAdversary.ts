@@ -6,14 +6,26 @@
  * hand (start three, cap five), draws for free from its own seeded deck, and
  * each turn takes **one** action chosen by a fully deterministic policy
  * ({@link adversaryDecision}): **place a winning placement immediately when
- * one exists** (its face-off, with the +1 chronological bonus applied on both
- * sides, would be won), otherwise **draw** while a draw is legal, otherwise
+ * one exists** (its face-off, with the shared face-off arithmetic applied on
+ * both sides, would be won), otherwise **draw** while a draw is legal, otherwise
  * **place** into the least-bad free slot — a losing slot only when every free
  * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
- * When no hand card has a **legal ordered placement** and no draw is legal,
- * the policy **discards** the deterministic lowest-strength hand card instead
- * ({@link adversaryChooseDiscard} / {@link adversaryDiscardCard},
- * RISE-0MVLJDY46000S9I7 AC5) so the game never stalls.
+ * **Discarding a dead card is the escape hatch, in two shapes**
+ * (RISE-0MVWIE5FA000Q3VX AC3, Q1 = b): when no hand card has a **legal ordered
+ * placement** *and* no draw is legal, the policy **discards** the deterministic
+ * unplayable-or-lowest-strength hand card ({@link adversaryChooseDiscard} /
+ * {@link adversaryDiscardCard}, RISE-0MVLJDY46000S9I7 AC5, unplayable
+ * preference RISE-0MVWIE46B005C8ME AC2) so the game never stalls; and while a
+ * draw is illegal it also discards when the hand holds an **unplayable** card
+ * and the best legal play would **lose its face-off**, conceding the lost
+ * stack's base strength as VP. The comparison is the chooser's own ranking —
+ * place when the best play is winning or uncontested (or a neutral tie),
+ * discard only when it loses — so no new face-off arithmetic is introduced and
+ * the win-first, `instantFaceOff` sacrifice and draw-while-legal rungs are
+ * unchanged. The superseded **lowest-strength-only** rule survives as the
+ * deterministic **tie-break** among equally unplayable (or equally playable)
+ * cards, with hand order as the final tie-break
+ * (RISE-0MVWIE46B005C8ME AC2).
  * The confirmed model has no per-side adversary timeline and no canonical
  * slot.
  *
@@ -23,8 +35,8 @@
  * costs the turn's single action. The policy enumerates that space from the
  * single source of truth {@link ./TheRisingPlays.enumerateHandPlays} (≤ 31
  * subsets per slot, ≤ 155 per action at the five-card hand cap) and scores each
- * play with the resolver's own arithmetic (summed base strength, one
- * chronological bonus per stack, one support read-out per stack), so its
+ * play with the resolver's own arithmetic (summed base strength, one support
+ * read-out per stack), so its
  * judgement of a stacked slot can never disagree with the face-off that
  * resolves it. **No-op stacks are suppressed:** a play is ranked only when it
  * changes the slot's outcome or advances the blocking objective, so the AI
@@ -44,7 +56,7 @@
  * **Contemporary-only contests (RISE-0MVLFQGU7002K8KY,
  * RISE-0MVLKAMKJ0014Y8R).** A slot may only be contested by two figures who
  * could have been alive at the same time — their adult lifetimes
- * `[birth + 18, min(birth + 70, death)]` overlapping, boundary years
+ * `[birth + 20, death]` overlapping, boundary years
  * inclusive. The policy never ranks a non-coexisting contest: it never plays
  * into a slot whose occupant it could never have met, even when its strength
  * would win the face-off, and the fallback ladder prefers a slot it would win
@@ -66,15 +78,15 @@
  *
  * **Support-arithmetic parity (RISE-0MVPWP18U007YOSU).** Face-off totals are
  * computed with the **same** shared helpers the resolver uses
- * ({@link ./TheRisingRules.evaluateChronologicalBonus} and
- * {@link ./TheRisingRules.evaluateSupportBonus}), so the policy's judgement of
+ * ({@link ./TheRisingRules.evaluateSupportBonus}), so the policy's judgement of
  * a winning/losing slot can never drift from the resolution's. Supporting
  * actors therefore influence the adversary's placement choice exactly as they
  * influence the face-off itself.
  *
  * **Timeline-aware placement (RISE-0MVEWCLVV006WN8L).** Slot index is a
- * timeline axis: the +1 chronological bonus already rewards an adversary row
- * whose death years do not decrease from slot 0 to slot 4. The policy therefore
+ * timeline axis: the ordering rule rewards an adversary row whose death years
+ * do not decrease from slot 0 to slot 4 (the retired +1 chronological bonus is
+ * gone). The policy therefore
  * maps the **timeline** ({@link RISING_START_YEAR} → {@link RISING_FINAL_YEAR})
  * onto the five slots as five equal, half-open bands
  * ({@link timelineBandIndex} / {@link slotTimelineBand}) and combines three
@@ -86,7 +98,7 @@
  * 2. **Order fit** — each adjacent pair of the adversary's own cards that would
  *    decrease in death year after the insertion costs
  *    {@link ORDER_VIOLATION_PENALTY}, so a date-consistent alternative is
- *    preferred and a reachable +1 chronological bonus is not thrown away.
+ *    preferred.
  * 3. **Block value** — a winning placement that beats an earlier-dated player
  *    card in the contested slot earns {@link BLOCK_FACEOFF_WEIGHT}. The block
  *    objective is the per-slot face-off denial on every mechanic: the retired
@@ -101,16 +113,19 @@
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
  * tooling and tests can retune the trade-off without touching policy code.
  *
- * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O).** The build-time flag
+ * **Progression-mechanic parity (RISE-0MVM8CT8O005U24O,
+ * RISE-0MVYA85LY0090EBA).** The build-time flag
  * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
  * policy: the policy surface above stays shared and deterministic. The block
- * objective is the per-slot face-off denial on both surviving mechanics; the
- * `progressiveFaceOff` set adds **slot-0 contention**
+ * objective is the per-slot face-off denial on both surviving mechanics, and
+ * both **immediate** mechanics ({@link isImmediateFaceOffMechanic}) share two
+ * further objectives: **slot-0 contention**
  * ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or claiming the front earns it,
  * losing the front that hands the player the both-card bonus costs it) and the
  * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
- * one half of the `progressiveFaceOff` end condition). Both new weights are
- * exported, documented and overridable through {@link AdversaryTurnOptions}.
+ * one half of the shared end condition, which `instantFaceOff` reuses). Both
+ * weights are exported, documented and overridable through
+ * {@link AdversaryTurnOptions}.
  *
  * **Neutral ties (RISE-0MVRMIF0T008A72W, decision D4).** A duel that ends in an
  * exact-strength draw is a mutual destruction in the shared resolver — both
@@ -140,6 +155,41 @@
  * shipped mechanics keep their documented ladder byte-identical
  * ({@link scoreSacrificePlacement} / {@link adversaryChooseSacrifice}).
  *
+ * **Unplayable classification (RISE-0MVWIDZ70009USUN).**
+ * {@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards}
+ * answer the per-card question the discard policy consumes: a hand card is
+ * **unplayable** when it has no gate-legal play in the supplied state and no
+ * single gate-legal own placement would make it playable on the next adversary
+ * turn. Both halves read the same placement gate and hand enumeration as the
+ * rules and the policy, so the classification can never disagree with the
+ * placement rules; the bounded one-step lookahead resolves the placement's
+ * immediate contest through the rules' own `resolveImmediateFaceOffs` and
+ * rebuilds the board with `loopBoardToStateBoard`.
+ *
+ * The finished policy reads that classification twice: the discard **chooser**
+ * gives up an unplayable card first
+ * ({@link adversaryChooseDiscard}), and the decision's **advantage comparison**
+ * discards it in the wider branch when the best legal play would lose its
+ * face-off ({@link discardBeatsBestPlay}, reached from {@link adversaryDecision}).
+ *
+ * **Limits of the classification** (documented, not silent): deadness is
+ * **state-dependent**, so a card unplayable now may become playable later —
+ * only **one** own placement (plus its immediate resolution) is modelled, never
+ * a chain, so a card needing two placements is classified unplayable; a hand
+ * card outside the supplied deck keeps the legacy "treated as placeable"
+ * treatment and is never unplayable; and the classifier runs only on the
+ * discard path, so a placement the comparison keeps never pays for it.
+ *
+ * **Measured cadence and the recorded re-baseline (RISE-0MVWIE76A007SC4K).**
+ * The committed 250-seed `progressiveFaceOff` sweep moves on the finished
+ * policy: `last-slot` ends 98.8% → 87.2%, deck-exhaustion ends 1.2% → 12.8%,
+ * discards 1.58 / 2.67 → 9.36 / 8.56 per side per match, average player turns
+ * 38.69 → 68.35, and the lookahead costs ~1.5× per action. The re-baselined
+ * bands are pinned in `tests/the-rising/the-rising-match.test.ts` and the
+ * figures, the movement and the **win-rate envelope breach** (0.380 against an
+ * accepted 0.40 floor, carried to the producer as RISE-0MVZEOVQG0075XSU) are
+ * recorded in `docs/balance/unplayable-discard-cadence-decision.md`.
+ *
  * The module is deliberately renderer-free and pure. It sits on top of:
  * - {@link ./TheRisingState} — the shared-board `adversary-play`/draw helpers;
  * - {@link ./TheRisingRules.resolveBoardFaceOffs} — the shared face-off
@@ -167,21 +217,25 @@ import {
   RISING_START_YEAR,
   canDraw,
   drawCard,
+  effectiveStrength,
   isValidSlotIndex,
   stackDepth,
   stackMembers,
   topOfStack,
   transition,
+  type BoardSlot,
   type RisingState,
 } from './TheRisingState';
 import {
   boardCardAt,
   boardCardsAt,
   boardCardsCoexist,
-  evaluateChronologicalBonus,
   evaluatePlacementGate,
   evaluateSupportBonus,
+  applyAttritionDamage,
   figureToBoardCard,
+  loopBoardToStateBoard,
+  resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type FaceOffResolution,
   type BoardCard,
@@ -190,8 +244,10 @@ import {
 import { enumerateHandPlays } from './TheRisingPlays';
 import {
   getProgressionMechanic,
+  isImmediateFaceOffMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
+import { getFaceOffAttrition } from './TheRisingAttrition';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -205,16 +261,17 @@ export interface AdversaryTurnOptions {
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
   readonly blockFaceoffWeight?: number;
   /**
-   * Value of a **slot-0** contest or claim under `progressiveFaceOff`
-   * (defaults to {@link SLOT_ZERO_CONTEST_WEIGHT}): `+W` for an attack win or an
-   * uncontested claim, `−W` for a loss and `0` for a neutral tie. Ignored on the
-   * other objective sets.
+   * Value of a **slot-0** contest or claim under both immediate mechanics
+   * (`progressiveFaceOff` and `instantFaceOff`; defaults to
+   * {@link SLOT_ZERO_CONTEST_WEIGHT}): `+W` for an attack win or an
+   * uncontested claim, `−W` for a loss and `0` for a neutral tie. Ignored on
+   * the other objective sets.
    */
   readonly slotZeroContestWeight?: number;
   /**
-   * Value of a placement into the **last** slot under `progressiveFaceOff`
-   * (defaults to {@link LAST_SLOT_PUSH_WEIGHT}). Ignored on the other
-   * objective sets.
+   * Value of a placement into the **last** slot under both immediate mechanics
+   * (`progressiveFaceOff` and `instantFaceOff`; defaults to
+   * {@link LAST_SLOT_PUSH_WEIGHT}). Ignored on the other objective sets.
    */
   readonly lastSlotPushWeight?: number;
   /** Value per point of enemy strength a strategic sacrifice removes under
@@ -238,6 +295,11 @@ export interface AdversaryTurnOptions {
    * taken under `instantFaceOff` (defaults to {@link SACRIFICE_THRESHOLD}).
    * Ignored under the shipped mechanics. */
   readonly sacrificeThreshold?: number;
+  /** Value per point of effective strength the adversary's own stack would
+   * lose to a won contest under the attrition ruleset (defaults to
+   * {@link ATTRITION_LOSS_WEIGHT}). Ignored while
+   * {@link getFaceOffAttrition} is off. */
+  readonly attritionLossWeight?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -258,12 +320,14 @@ export const DATE_FIT_WEIGHT = 1;
 export const ORDER_VIOLATION_PENALTY = 2;
 
 /**
- * Default value of contesting or claiming **slot 0** under `progressiveFaceOff`
- * (RISE-0MVM8CT8O005U24O).
+ * Default value of contesting or claiming **slot 0** under both immediate
+ * mechanics (`progressiveFaceOff` and `instantFaceOff`, RISE-0MVM8CT8O005U24O,
+ * RISE-0MVYA85LY0090EBA).
  *
  * Slot 0 is the front of the conveyor: a won contest there scores the winner
- * **both** cards (the `progressiveFaceOff` both-card rule), clears both cards
- * and shifts the timeline one step, and a shift can cascade further contests.
+ * **both** cards (the both-card rule both immediate mechanics share), clears
+ * both cards and shifts the timeline one step, and a shift can cascade further
+ * contests.
  * The adversary therefore weighs the front in both directions:
  *
  * - **Attacking** — a placement into a player-held slot 0 that the adversary
@@ -299,14 +363,16 @@ export const ORDER_VIOLATION_PENALTY = 2;
 export const SLOT_ZERO_CONTEST_WEIGHT = 3;
 
 /**
- * Default value of a placement into the **last (rightmost) slot** under
- * `progressiveFaceOff` (RISE-0MVM8CT8O005U24O).
+ * Default value of a placement into the **last (rightmost) slot** under both
+ * immediate mechanics (`progressiveFaceOff` and `instantFaceOff`,
+ * RISE-0MVM8CT8O005U24O, RISE-0MVYA85LY0090EBA).
  *
- * Occupying the last slot is one half of the `progressiveFaceOff` end
- * condition (the opponent's hand at {@link HAND_CAP} with no legal placement
- * is the other), so the adversary pushes towards it: a placement there scores
- * +{@link LAST_SLOT_PUSH_WEIGHT}. Reaching the last slot also denies the player
- * the condition, so the value is symmetric and deterministic.
+ * Occupying the last slot is one half of the shared end condition (which
+ * `instantFaceOff` reuses; the opponent's hand at {@link HAND_CAP} with no
+ * legal placement is the other), so the adversary pushes towards it: a
+ * placement there scores +{@link LAST_SLOT_PUSH_WEIGHT}. Reaching the last slot
+ * also denies the player the condition, so the value is symmetric and
+ * deterministic.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -351,7 +417,7 @@ export const SACRIFICE_FRONT_SLOT_WEIGHT = 2;
  * Occupying the last slot is one half of the shared end condition, so a
  * sacrifice that removes the player's last-slot card **denies the opponent's
  * end condition** — the same lever as {@link LAST_SLOT_PUSH_WEIGHT} on the
- * `progressiveFaceOff` path.
+ * win-first ladder.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -379,6 +445,27 @@ export const SACRIFICE_THRESHOLD = 0;
 
 /** Default value of a winning placement that denies an earlier-dated player card (see {@link DATE_FIT_WEIGHT}). */
 export const BLOCK_FACEOFF_WEIGHT = 2;
+
+/**
+ * Default cost per point of effective strength the adversary's own stack would
+ * lose to a won contest under the attrition ruleset (parent AC7,
+ * RISE-0MVXY8KRE0021XKE).
+ *
+ * Under attrition a winner absorbs damage equal to the losing stack's summed
+ * base strength (parent decision D1), so a contest the adversary *wins* can
+ * still cripple — or wipe — the very stack it won with. The policy prices that
+ * cost by subtracting `ATTRITION_LOSS_WEIGHT × lostStrength` from the play's
+ * timeline score, where `lostStrength` comes from the shared absorption helper
+ * (`applyAttritionDamage`), never from re-implemented arithmetic. A wipe —
+ * damage at least the winning stack's whole strength — loses the **whole**
+ * stack, so its penalty is the full own strength: the floor below any survivable
+ * outcome. The policy additionally treats a would-be wipe as tie-equivalent
+ * (both stacks leave, nobody scores), so it can never outrank a safe
+ * non-contest placement.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const ATTRITION_LOSS_WEIGHT = 1;
 
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
@@ -475,10 +562,18 @@ export interface TimelinePlacementScore {
   readonly blockValue: number;
   /** The mechanic the score was computed under (from the build-time flag). */
   readonly mechanic: ProgressionMechanic;
-  /** The weighted slot-0 contest/claim value — zero outside `progressiveFaceOff`. */
+  /** The weighted slot-0 contest/claim value — zero outside both immediate mechanics. */
   readonly slotZeroValue: number;
-  /** The weighted last-slot push value — zero outside `progressiveFaceOff`. */
+  /** The weighted last-slot push value — zero outside both immediate mechanics. */
   readonly lastSlotValue: number;
+  /** The effective strength the adversary's resulting stack would lose to the
+   * won contest's attrition damage — zero when the attrition flag is off or the
+   * placement does not win. A wipe reports the whole own stack strength. */
+  readonly attritionLoss: number;
+  /** Whether the winning placement would wipe the adversary's own stack
+   * (damage at least its whole strength — a tie-equivalent mutual destruction,
+   * never a real win). Always `false` while the attrition flag is off. */
+  readonly attritionWipe: boolean;
   /** The combined weighted score; higher is better. */
   readonly score: number;
 }
@@ -499,6 +594,52 @@ function ownOrderViolations(board: LoopBoard): number {
     }
   }
   return violations;
+}
+
+/** The attrition aftermath of the adversary's stack at one slot of a board. */
+interface AttritionOutcome {
+  /** Effective strength the stack would lose to the contest's damage. */
+  readonly loss: number;
+  /** Whether the damage would destroy the whole stack (a wipe). */
+  readonly wiped: boolean;
+}
+
+/**
+ * The attrition aftermath of the adversary's stack at `slotIndex` on `board` —
+ * the shared damage helper applied exactly as the resolver applies it.
+ *
+ * The damage is the **player** stack's summed base strength (the losing stack
+ * under a win — parent decision D1, bonuses never add) and the absorption runs
+ * through `applyAttritionDamage`, so the policy cannot drift from the resolver
+ * (parent AC6, this item's single-source-of-truth AC). The wipe test is the
+ * resolver's: damage at least the winning stack's own summed (effective)
+ * strength destroys it, because a support bonus can win a contest but can never
+ * absorb damage. Pure and total; an empty or zero-strength stack reports no
+ * loss.
+ */
+function attritionOutcomeFor(board: LoopBoard, slotIndex: number): AttritionOutcome {
+  const members = boardCardsAt(board, 'adversary', slotIndex).map((card) => ({
+    cardId: card.cardId,
+    side: 'adversary' as const,
+    strength: card.strength,
+    stackIndex: card.stackIndex,
+  }));
+  if (members.length === 0) {
+    return { loss: 0, wiped: false };
+  }
+  const ownStrength = members.reduce((total, member) => total + member.strength, 0);
+  const damage = boardCardsAt(board, 'player', slotIndex).reduce(
+    (total, card) => total + card.strength,
+    0,
+  );
+  const absorbed = applyAttritionDamage(members, damage);
+  const loss = absorbed.reduce(
+    (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
+    0,
+  );
+  // A wipe loses the whole stack — the floor below every survivable outcome
+  // (a survivor always keeps at least one point of strength).
+  return { loss, wiped: damage >= ownStrength };
 }
 
 /**
@@ -527,15 +668,17 @@ export function scoreTimelinePlacement(
  * DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order violations`,
  * with every weight overridable through {@link AdversaryTurnOptions}. The
  * objective set is selected by the build-time progression mechanic
- * ({@link getProgressionMechanic}):
+ * ({@link getProgressionMechanic}): both **immediate** mechanics
+ * ({@link isImmediateFaceOffMechanic}) share the slot-0 and last-slot terms.
  *
- * - **`progressiveFaceOff`** — the conveyor objectives: a slot-0 placement
- *   scores {@link SLOT_ZERO_CONTEST_WEIGHT} by the winning/losing/tying/claiming
- *   rule (`+W` for a win or an uncontested claim, `−W` for a loss and `0` for a
- *   neutral tie — decision D4), and a placement into the last slot scores
- *   {@link LAST_SLOT_PUSH_WEIGHT} (RISE-0MVM8CT8O005U24O).
- * - **`instantFaceOff`** — the immediate resolution, with no conveyor terms:
- *   the score is the block value, the date fit and the own-order penalty.
+ * - **`progressiveFaceOff`** and **`instantFaceOff`** — the immediate
+ *   objectives: a slot-0 placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by
+ *   the winning/losing/tying/claiming rule (`+W` for a win or an uncontested
+ *   claim, `−W` for a loss and `0` for a neutral tie — decision D4), and a
+ *   placement into the last slot scores {@link LAST_SLOT_PUSH_WEIGHT}
+ *   (RISE-0MVM8CT8O005U24O, widened to both mechanics by
+ *   RISE-0MVYA85LY0090EBA: the slot-0 own-strength award and the shared end
+ *   condition are mechanic-independent).
  *
  * The block component is the same on every mechanic: a winning placement that
  * denies an **earlier-dated** player card in the contested slot earns
@@ -546,6 +689,15 @@ export function scoreTimelinePlacement(
  * representative year** (`max(deathYear)` over the existing members and the
  * play — parent AC2, RISE-0MVSRUDWZ001OST1), so the policy's arithmetic matches
  * the resolver's for a stacked board as well as a single card.
+ *
+ * **Attrition (parent AC7, RISE-0MVXY8KRE0021XKE).** While
+ * {@link getFaceOffAttrition} is on, a **winning** placement also pays the
+ * effective strength its own resulting stack would lose to the contest's
+ * damage: `ATTRITION_LOSS_WEIGHT × lostStrength`, computed with the shared
+ * absorption helper (`applyAttritionDamage`) over the same board the resolver
+ * reads. A wipe loses the whole stack, so its penalty is the full own strength
+ * — the floor below any survivable outcome. Flag off: nothing is subtracted
+ * and every score is unchanged.
  *
  * Returns `null` for an illegal placement (unknown card, or a contested slot
  * whose two stacks could never have been alive at the same time): a
@@ -574,7 +726,7 @@ export function scoreTimelinePlay(
   const candidateDeathYear = evaluation.representativeDeathYear;
 
   const mechanic: ProgressionMechanic = getProgressionMechanic();
-  const progressive = mechanic === 'progressiveFaceOff';
+  const immediate = isImmediateFaceOffMechanic(mechanic);
   // The mechanics no longer carry a moving clock, so the timeline bands are
   // anchored at the fixed start year (behaviourally identical to the live loop,
   // which never advanced the clock).
@@ -591,14 +743,15 @@ export function scoreTimelinePlay(
     ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT)
     : 0;
 
-  // Slot-0 contention and the last-slot end-condition push (`progressiveFaceOff`
-  // only). A slot-0 placement wins the front (both-card bonus + cascade), loses
+  // Slot-0 contention and the last-slot end-condition push (both immediate
+  // mechanics: `progressiveFaceOff` and `instantFaceOff`). A slot-0 placement
+  // wins the front (both-card bonus + cascade), loses
   // it (the player takes the both-card bonus), **ties** it (both cards trade and
   // nobody scores — neutral, decision D4) or claims it uncontested; the last
   // slot is the end-condition trigger the adversary pushes towards.
   let slotZeroValue = 0;
   let lastSlotValue = 0;
-  if (progressive) {
+  if (immediate) {
     if (slotIndex === 0) {
       const slotZeroWeight = weightOption(
         options.slotZeroContestWeight,
@@ -621,12 +774,29 @@ export function scoreTimelinePlay(
     }
   }
 
+  // Attrition (parent AC7): a *won* contest damages the victor's stack by the
+  // losing stack's summed base strength. Price that loss only when the flag is
+  // on and the placement actually wins — losses and ties already lose the whole
+  // stack through their ladder rungs, and an uncontested slot pays nothing.
+  let attritionLoss = 0;
+  let attritionWipe = false;
+  if (getFaceOffAttrition() && evaluation.winning) {
+    const attrition = attritionOutcomeFor(board, slotIndex);
+    attritionLoss = attrition.loss;
+    attritionWipe = attrition.wiped;
+  }
+  const attritionPenalty =
+    attritionLoss > 0
+      ? weightOption(options.attritionLossWeight, ATTRITION_LOSS_WEIGHT) * attritionLoss
+      : 0;
+
   const score =
     blockValue +
     slotZeroValue +
     lastSlotValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
-    weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations;
+    weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations -
+    attritionPenalty;
 
   return {
     dateFit,
@@ -636,6 +806,8 @@ export function scoreTimelinePlay(
     mechanic,
     slotZeroValue,
     lastSlotValue,
+    attritionLoss,
+    attritionWipe,
     score,
   };
 }
@@ -899,8 +1071,8 @@ export function adversarySlot(
  * The deterministic action the adversary takes on its turn (F8, RISE-0MVBEJ3S8006YFHK).
  *
  * The policy is win-aware: whenever a placement in a free slot would win its
- * face-off (the adversary's resolved total, with the confirmed +1
- * chronological bonus applied on both sides, is strictly greater than the
+ * face-off (the adversary's resolved total, with the shared face-off
+ * arithmetic applied on both sides, is strictly greater than the
  * player's), the adversary **places** — it never draws past a winning play.
  * Under `instantFaceOff` only, a **deliberate sacrifice** rung follows the
  * winning set: when a losing placement's sacrifice net (the enemy card's
@@ -925,12 +1097,12 @@ export interface AdversaryPlacementEvaluation {
   readonly slotIndex: number;
   /** The adversary card hypothetically placed. */
   readonly adversaryId: string;
-  /** The player's resolved total (`strength + chronological bonus + support
+  /** The player's resolved total (`summed base strength + support
    * bonus`, exactly as {@link ./TheRisingRules.resolveBoardFaceOffs} computes
    * it; `null` when no player card sits there yet — no face-off exists to win
    * or lose). */
   readonly playerTotal: number | null;
-  /** The adversary's resolved total (`strength + chronological bonus + support
+  /** The adversary's resolved total (`summed base strength + support
    * bonus`, the same arithmetic as {@link ./TheRisingRules.resolveBoardFaceOffs}). */
   readonly adversaryTotal: number;
   /**
@@ -1002,10 +1174,9 @@ export interface AdversaryPlayEvaluation extends AdversaryPlacementEvaluation {
 /**
  * Evaluate a hypothetical **play** — one card or several laid into one slot —
  * exactly as the resolution would: each side's total is
- * `Σ member base strengths + chronological bonus (once per stack) + support
- * bonus`, using the **same** shared helpers the resolver uses
- * ({@link ./TheRisingRules.evaluateChronologicalBonus} and
- * {@link ./TheRisingRules.evaluateSupportBonus}), and an exact-strength draw is
+ * `Σ member base strengths + support bonus`, using the **same** shared helper
+ * the resolver uses
+ * ({@link ./TheRisingRules.evaluateSupportBonus}), and an exact-strength draw is
  * a **neutral** three-way outcome — neither a win nor a loss (decision D4).
  *
  * The play is validated as a stack: the whole resulting stack (the adversary's
@@ -1080,11 +1251,9 @@ function evaluateSlotWithPlay(
     playerCards.length === 0
       ? null
       : playerCards.reduce((total, card) => total + card.strength, 0) +
-        evaluateChronologicalBonus(board, 'player', slotIndex) +
         evaluateSupportBonus(board, 'player', slotIndex).bonus;
   const adversaryTotal =
     adversaryCards.reduce((total, card) => total + card.strength, 0) +
-    evaluateChronologicalBonus(board, 'adversary', slotIndex) +
     evaluateSupportBonus(board, 'adversary', slotIndex).bonus;
   // Two stacks fight as one body: one impossible pair makes the whole contest
   // impossible (the resolver's widened void guard, RISE-0MVSRUDWZ001OST1).
@@ -1164,6 +1333,12 @@ export function evaluateAdversaryPlacement(
  * `cardIds` must already be in {@link orderAdversaryPlay} order — the caller
  * (`evaluateAdversaryPlay`) orders before calling, so the `stackIndex` sequence
  * is the deterministic stack shape the transition will create.
+ *
+ * An existing board member carries its **persisted attrition reduction** into
+ * the projected card (`effectiveStrength`, the same read the rules layer's
+ * `stateBoardToLoopBoard` applies), so the policy's totals, support bonus and
+ * attrition damage match the resolver's for a damaged board. A freshly played
+ * card is authored strength — it has no reduction yet.
  */
 function loopBoardWithPlay(
   state: RisingState,
@@ -1173,6 +1348,10 @@ function loopBoardWithPlay(
   roster: Roster,
 ): LoopBoard {
   const cards: BoardCard[] = [];
+  const withReduction = (card: BoardCard, strengthReduction: number | undefined): BoardCard =>
+    strengthReduction === undefined || strengthReduction <= 0
+      ? card
+      : { ...card, strength: effectiveStrength(card.strength, strengthReduction) };
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     if (slot === slotIndex) {
       continue; // the target slot is rebuilt below, existing stack plus play
@@ -1180,27 +1359,47 @@ function loopBoardWithPlay(
     stackMembers(state.board, slot, 'player').forEach((member, stackIndex) => {
       const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
       if (spirit) {
-        cards.push(figureToBoardCard(spirit, 'player', slot, stackIndex));
+        cards.push(
+          withReduction(
+            figureToBoardCard(spirit, 'player', slot, stackIndex),
+            member.strengthReduction,
+          ),
+        );
       }
     });
     stackMembers(state.board, slot, 'adversary').forEach((member, stackIndex) => {
       const adversary = deck.find((candidate) => candidate.id === member.adversaryId);
       if (adversary) {
-        cards.push(figureToBoardCard(adversary, 'adversary', slot, stackIndex));
+        cards.push(
+          withReduction(
+            figureToBoardCard(adversary, 'adversary', slot, stackIndex),
+            member.strengthReduction,
+          ),
+        );
       }
     });
   }
   stackMembers(state.board, slotIndex, 'player').forEach((member, stackIndex) => {
     const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
     if (spirit) {
-      cards.push(figureToBoardCard(spirit, 'player', slotIndex, stackIndex));
+      cards.push(
+        withReduction(
+          figureToBoardCard(spirit, 'player', slotIndex, stackIndex),
+          member.strengthReduction,
+        ),
+      );
     }
   });
   const existing = stackMembers(state.board, slotIndex, 'adversary');
   existing.forEach((member, stackIndex) => {
     const adversary = deck.find((candidate) => candidate.id === member.adversaryId);
     if (adversary) {
-      cards.push(figureToBoardCard(adversary, 'adversary', slotIndex, stackIndex));
+      cards.push(
+        withReduction(
+          figureToBoardCard(adversary, 'adversary', slotIndex, stackIndex),
+          member.strengthReduction,
+        ),
+      );
     }
   });
   cardIds.forEach((id, index) => {
@@ -1222,7 +1421,11 @@ function loopBoardWithPlay(
  *
  * - **Place** when a **play** — one card, or several laid into one slot
  *   (stacking, RISE-0MVOHRK1Z008MEN2) — in a free or own slot would win its
- *   face-off (AC2): a winning play is never passed over for a draw.
+ *   face-off (AC2): a winning play is never passed over for a draw. Under the
+ *   attrition flag a win that would **wipe** the adversary's own stack is
+ *   tie-equivalent (both stacks leave for no VP — parent AC7, delivered by
+ *   RISE-0MVXY8KRE0021XKE), so it does not count as a win here; it is placed
+ *   only on the fallback ladder, below every safe non-contest placement.
  * - **Place** a deliberate sacrifice (RISE-0MVPXOELJ0039KAL, parent AC7) when
  *   the mechanic is `instantFaceOff` and a losing placement's net exceeds the
  *   documented sacrifice threshold — decided, not accidental. The rung is
@@ -1230,14 +1433,31 @@ function loopBoardWithPlay(
  * - **Draw** when no play can win and a draw is legal (AC3) — a draw
  *   only ever happens while there is no winning play and no likely winning
  *   play, hunting for a card that can.
- * - **Place** when it cannot draw (deck empty or hand at the cap): the
- *   fallback below still avoids Losing slots whenever a non-losing one
- *   exists (AC4).
- * - **Discard** when no hand card has a **gate-legal play** at any slot
- *   (RISE-0MVLJDY46000S9I7 AC5): the adversary's escape hatch — it discards
- *   the lowest-strength hand card so a draw is possible again. Stacking widens
- *   the legal set (a stacked slot is one legal target), so the discard only
- *   fires when a play is genuinely impossible everywhere.
+ * - **Place** when it cannot draw (deck empty or hand at the cap) *unless*
+ *   discarding a dead card is more advantageous
+ *   (RISE-0MVWIE5FA000Q3VX AC3): the fallback below still avoids losing slots
+ *   whenever a non-losing one exists (AC4).
+ * - **Discard** the dead card in two shapes (RISE-0MVWIE5FA000Q3VX AC3,
+ *   Q1 = b): when no hand card has a **gate-legal play** at any slot
+ *   (RISE-0MVLJDY46000S9I7 AC5) — the adversary's original escape hatch — and,
+ *   while a **draw is illegal**, when the hand holds an **unplayable** card and
+ *   the chooser's best legal play is a **losing contest**, which is the one
+ *   play that concedes VP. The advantage comparison reuses the chooser's own
+ *   ranking, so it never introduces new face-off arithmetic
+ *   ({@link discardBeatsBestPlay}). The discarded card is an unplayable one
+ *   (lowest strength, then hand order, as the tie-break;
+ *   RISE-0MVWIE46B005C8ME AC2) so a draw is possible again. Stacking widens
+ *   the legal set (a stacked slot is one legal target), so a discard is only
+ *   ever considered when a play is genuinely impossible everywhere, or when
+ *   every play that does exist would lose.
+ *
+ * **Cost and limit.** The classifier — the only expensive part — runs only
+ * after the best legal play is known to lose, so a winning, uncontested or tied
+ * best play never pays for its lookahead. That lookahead models **one** own
+ * placement and its immediate resolution, so a card that would need two
+ * placements is classified unplayable and can be discarded. The cadence this
+ * branch produces (and the re-baselined targets it moves) is recorded in
+ * `docs/balance/unplayable-discard-cadence-decision.md`.
  */
 export function adversaryDecision(
   state: RisingState,
@@ -1260,11 +1480,45 @@ export function adversaryDecision(
   // No win, no draw: when no hand card has a gate-legal play at any slot, the
   // side's only progression is to discard (RISE-0MVLJDY46000S9I7 AC5) — the
   // escape hatch that makes a draw legal again. Otherwise the least-bad
-  // placement stands.
+  // placement stands unless the advantage comparison below prefers the discard.
   if (!hasLegalOrderedAdversaryPlacement(state, options)) {
     return 'discard';
   }
+  if (discardBeatsBestPlay(state, options)) {
+    return 'discard';
+  }
   return 'place';
+}
+
+/**
+ * Whether discarding the hand's dead card is **more advantageous** than the
+ * best legal play — the Q1 = b comparison (RISE-0MVWIE5FA000Q3VX AC3).
+ *
+ * The operationalisation, reused rather than re-derived: the best legal play is
+ * the play {@link adversaryChoosePlacement} would make (shared through
+ * {@link keptCandidates} and {@link bestFallbackPlay}, so the decision and the
+ * chooser can never disagree), and the discard wins only when that play is a
+ * **losing contest** — the single play that concedes VP, the lost stack's base
+ * strength. An **uncontested** slot concedes nothing and a **tied** contest
+ * trades for no VP, so both keep the placement; a **winning** play never
+ * reaches this comparison because the win-first rung takes it first. Reached
+ * only when a draw is illegal (deck empty or hand at the cap).
+ *
+ * Bounded cost: the candidate ranking is the chooser's own, and the classifier —
+ * the only expensive part, with its one-step lookahead — runs only after the
+ * best legal play has been found to lose, so a state whose best play is
+ * winning, uncontested or tied never pays for it. A hand holding no unplayable
+ * card never discards.
+ */
+function discardBeatsBestPlay(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): boolean {
+  const best = bestLegalPlay(state, options);
+  if (best === null || !best.evaluation.losing) {
+    return false;
+  }
+  return classifyUnplayableAdversaryCards(state, options).length > 0;
 }
 
 /** The slots the adversary could still play into (no adversary card yet). */
@@ -1292,9 +1546,17 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  * the player's `canPlaceFromHand` agree by construction:
  *
  * - a slot the player already holds is a **face-off**, gated by coexistence
- *   alone — every card of the play must overlap the opposing figure (and the
- *   play's own members), and a legal contest may leave the combined shared
- *   timeline non-monotonic (the accepted trade-off);
+ *   alone — every card of the play must overlap the opposing figure and every
+ *   existing member of the adversary's own stack, while the play's cards need
+ *   not overlap each other (RISE-0MVXY2465002GQP8). A legal contest may leave
+ *   the combined shared timeline non-monotonic (the accepted trade-off).
+ *   The contested-slot exception is **symmetric**: the same relaxed pair rule
+ *   applies when the player faces off, because the player's `canPlaceFromHand`
+ *   and this gate are one helper. Parity is pinned by RISE-0MVXY24AU000C2IT
+ *   (parent RISE-0MVWXDQ16003427T), which also pins that it is a **gate**
+ *   property — the AI's own batch-eligibility policy
+ *   ({@link mayPlayBatchInto}, RISE-0MVUWCAMF006KGWH) still declines to stack
+ *   into a contest, and that policy is deliberately unaffected;
  * - an **empty** slot keeps the combined projection
  *   ({@link stateBoardToLoopBoard}) in non-decreasing death-year order, checked
  *   **once** on the final stack shape
@@ -1374,6 +1636,14 @@ function isPlayGateLegal(
  *
  * Single-card contests are unaffected: the AI still fights, and still wins,
  * whenever one card wins.
+ *
+ * This is a **policy** setting, not a rule. The relaxed contested-stack rule
+ * (RISE-0MVXY2465002GQP8) is a property of the shared placement gate and is
+ * symmetric for both sides (RISE-0MVXY24AU000C2IT, parent
+ * RISE-0MVWXDQ16003427T): the `adversary-play` transition accepts a
+ * non-contemporary pair into a player-held slot even though this filter never
+ * offers one, so the two must not be conflated — removing the restriction below
+ * would change the AI's balance, not the rules.
  */
 function mayPlayBatchInto(
   state: RisingState,
@@ -1395,6 +1665,10 @@ function mayPlayBatchInto(
  * reports a winning slot the transition would reject. The enumeration is
  * `enumerateHandPlays`' (a one-slot-at-a-time source of truth), so a winning
  * single card is found before any subset of it.
+ *
+ * **Attrition (parent AC7).** A play that wins on totals but would wipe the
+ * adversary's own stack is a tie-equivalent mutual destruction, not a win, so
+ * it never satisfies the win-first rung.
  */
 function hasWinningPlay(
   state: RisingState,
@@ -1412,7 +1686,12 @@ function hasWinningPlay(
     }
     const evaluation = evaluateAdversaryPlay(state, play.slotIndex, play.cardIds, options);
     if (evaluation?.winning) {
-      return true;
+      // Under attrition a win that would wipe the own stack destroys both
+      // stacks for no VP (parent AC7): it is not a win the policy may take.
+      const timeline = scoreTimelinePlay(state, play.slotIndex, play.cardIds, options);
+      if (!timeline?.attritionWipe) {
+        return true;
+      }
     }
   }
   return false;
@@ -1458,6 +1737,211 @@ export function hasLegalOrderedAdversaryPlacement(
     suppressNoOps(state, options, playCandidates(state, options)).length > 0 ||
     legacyPlacementChoice(state, options) !== null
   );
+}
+
+/**
+ * Whether `adversaryId` — a card in the adversary's hand — has **any
+ * gate-legal play** in `state`: a single-card placement, or a batch play into
+ * a slot the player does not hold ({@link mayPlayBatchInto}), accepted by the
+ * single placement gate ({@link isPlayGateLegal} →
+ * `evaluatePlacementGate`).
+ *
+ * Derived from the very enumeration the policy ranks
+ * ({@link enumerateHandPlays}) and the same gate the rules use, so this is
+ * never a second, hand-rolled legality check. A card outside the supplied deck
+ * has no known dates, so the gate treats it as placeable and this helper
+ * reports it playable — the legacy unknown-card escape, preserved.
+ */
+function hasGateLegalPlayForCard(
+  state: RisingState,
+  adversaryId: string,
+  options: AdversaryTurnOptions,
+): boolean {
+  if (!state.adversaryHand.includes(adversaryId)) {
+    return false;
+  }
+  if (isAdversaryCardOnBoard(state, adversaryId)) {
+    return false;
+  }
+  for (const play of enumerateHandPlays(state.adversaryHand)) {
+    if (!play.cardIds.includes(adversaryId)) {
+      continue;
+    }
+    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds.length)) {
+      continue;
+    }
+    if (play.cardIds.some((id) => isAdversaryCardOnBoard(state, id))) {
+      continue;
+    }
+    if (isPlayGateLegal(state, play.slotIndex, play.cardIds, options)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The per-slot board after `orderedIds` is laid into `slotIndex` — the exact
+ * shape the `adversary-play` transition builds (the play's members appended to
+ * the adversary's existing stack, in {@link orderAdversaryPlay} order). Used by
+ * the lookahead only; pure, never mutating `state`.
+ */
+function boardAfterAdversaryPlay(
+  state: RisingState,
+  slotIndex: number,
+  orderedIds: readonly string[],
+  deck: AdversaryDeck,
+): readonly BoardSlot[] {
+  const placements = orderedIds.map((adversaryId) => ({
+    adversaryId,
+    eraId: deck.find((card) => card.id === adversaryId)?.eraId ?? '',
+  }));
+  return state.board.map((slot, index) =>
+    index === slotIndex
+      ? {
+          ...slot,
+          adversary: [
+            ...stackMembers(state.board, index, 'adversary'),
+            ...placements,
+          ],
+        }
+      : slot,
+  );
+}
+
+/**
+ * Whether **one** already-enumerated candidate play would make `adversaryId`
+ * playable on the following adversary turn.
+ *
+ * The lookahead models the unblocking mechanism the placement triggers: the
+ * immediate face-off resolution ({@link resolveImmediateFaceOffs} with the
+ * build-resolved mechanic). A placement alone can never unblock a card — every
+ * extra own card only tightens the coexistence and timeline constraints — but
+ * the resolution can clear stacks and, at slot 0, shift the row left and empty
+ * the last slot. The next board is rebuilt with
+ * {@link loopBoardToStateBoard}, so the re-test reads exactly the rules' own
+ * per-slot shape rather than a parallel projection.
+ *
+ * Bounded: it walks the candidates in the enumeration's deterministic order and
+ * returns on the **first** unblocking play; candidates that resolve nothing (an
+ * uncontested placement has no immediate contest) are skipped without a
+ * re-test.
+ */
+function lookaheadMakesCardPlayable(
+  state: RisingState,
+  adversaryId: string,
+  options: AdversaryTurnOptions,
+  candidates: readonly RankedPlacement[],
+): boolean {
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const mechanic = getProgressionMechanic();
+  for (const candidate of candidates) {
+    const slotIndex = candidate.evaluation.slotIndex;
+    const placedState: RisingState = {
+      ...state,
+      board: boardAfterAdversaryPlay(
+        state,
+        slotIndex,
+        candidate.evaluation.adversaryIds,
+        deck,
+      ),
+    };
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(placedState, roster, deck),
+      { side: 'adversary', slotIndex },
+      { mechanic },
+    );
+    if (resolution.steps.length === 0) {
+      continue;
+    }
+    const lookaheadState: RisingState = {
+      ...placedState,
+      board: loopBoardToStateBoard(resolution.board, placedState.board),
+    };
+    if (hasGateLegalPlayForCard(lookaheadState, adversaryId, options)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a hand card is **unplayable**: it has no gate-legal play in `state`
+ * **and** no single gate-legal own placement in that state would make it
+ * playable on the next adversary turn.
+ *
+ * Both halves read the shared placement gate
+ * ({@link hasGateLegalPlayForCard} → `evaluatePlacementGate`); the lookahead
+ * applies one already-enumerated candidate play, resolves its immediate
+ * contest with the rules' own `resolveImmediateFaceOffs`, rebuilds the board
+ * with `loopBoardToStateBoard` and re-tests the card. Because that resolution
+ * can clear a stack and — at slot 0 — shift the row left and empty the last
+ * slot, a card can be unplayable now yet become playable after a legal own
+ * placement; such a card is **not** unplayable.
+ *
+ * Limits: exactly one step is modelled (never a chain), and a card outside the
+ * supplied deck keeps the legacy "treated as placeable" treatment, so it is
+ * never classified unplayable. A card that is not in the hand is not a hand
+ * card and returns `false`. Pure and deterministic: the same state always
+ * yields the same answer, with no RNG, clock or I/O, and neither the state nor
+ * `options` is mutated.
+ *
+ * @param state       The state to read (never mutated).
+ * @param adversaryId The hand card to classify.
+ * @param options     Turn options (deck, roster and the ranking weights).
+ */
+export function isAdversaryCardUnplayable(
+  state: RisingState,
+  adversaryId: string,
+  options: AdversaryTurnOptions = {},
+): boolean {
+  if (!state.adversaryHand.includes(adversaryId)) {
+    return false;
+  }
+  if (hasGateLegalPlayForCard(state, adversaryId, options)) {
+    return false;
+  }
+  return !lookaheadMakesCardPlayable(
+    state,
+    adversaryId,
+    options,
+    playCandidates(state, options),
+  );
+}
+
+/**
+ * The hand-level form of {@link isAdversaryCardUnplayable}: every unplayable
+ * card in `state.adversaryHand`, in **hand order** (the deterministic order the
+ * discard chooser consumes).
+ *
+ * Bounded: the candidate space is enumerated lazily, and only once a card in
+ * the supplied state has been found unplayable — a state whose hand is fully
+ * playable performs no lookahead at all. Each candidate play is examined once
+ * per card and the lookahead short-circuits on the first unblocking play.
+ *
+ * Pure and deterministic, with the same criterion, one-step lookahead,
+ * unknown-deck exemption and limits as {@link isAdversaryCardUnplayable}.
+ */
+export function classifyUnplayableAdversaryCards(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): readonly string[] {
+  let candidates: readonly RankedPlacement[] | null = null;
+  const unplayable: string[] = [];
+  for (const adversaryId of state.adversaryHand) {
+    if (isAdversaryCardOnBoard(state, adversaryId)) {
+      continue;
+    }
+    if (hasGateLegalPlayForCard(state, adversaryId, options)) {
+      continue;
+    }
+    candidates ??= playCandidates(state, options);
+    if (!lookaheadMakesCardPlayable(state, adversaryId, options, candidates)) {
+      unplayable.push(adversaryId);
+    }
+  }
+  return unplayable;
 }
 
 /** The outcome of the adversary drawing a card (F8 AC1). */
@@ -1520,25 +2004,51 @@ export interface AdversaryChoice {
 }
 
 /**
- * The deterministic adversary discard choice (RISE-0MVLJDY46000S9I7 AC5).
+ * The deterministic adversary discard choice (RISE-0MVLJDY46000S9I7 AC5,
+ * unplayable preference RISE-0MVWIE46B005C8ME AC2).
  *
- * Picks the **lowest-strength** hand card, breaking ties by **hand order**
- * (the earliest hand card wins) — deterministic for a given state. A card
- * outside the supplied deck scores strength `0` (matching the legacy
- * placement escape's unknown-card treatment). Returns `null` when the hand is
- * empty.
+ * Gives up an **unplayable** hand card — one the shared classifier
+ * ({@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards})
+ * reports as having no gate-legal play now and none after a single legal own
+ * placement — whenever the hand holds one, so the hand sheds the dead weight it
+ * can never field rather than merely its weakest card. The lookahead is exactly
+ * **one step deep** (a chain is never explored), so a card that would need two
+ * placements is still given up first. The superseded
+ * lowest-strength-only rule becomes the deterministic **tie-break**: among
+ * equally unplayable (or equally playable) cards the **lowest strength** wins,
+ * and equal strengths fall back to **hand order** (the earliest card wins).
+ *
+ * A card outside the supplied deck scores strength `0` (matching the legacy
+ * placement escape's unknown-card treatment) and is never classified
+ * unplayable, so an unknown-card hand keeps the original
+ * lowest-strength/hand-order behaviour. Returns `null` when the hand is empty.
+ *
+ * Pure and deterministic: the same state always yields the same card, and
+ * neither `state` nor `options` is mutated.
  */
 export function adversaryChooseDiscard(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): string | null {
   const deck = options.deck ?? ADVERSARIES;
+  // The shared classifier's hand-level form: hand order, bounded lookahead,
+  // and the legacy unknown-deck exemption (such a card is never unplayable).
+  const unplayable = new Set(classifyUnplayableAdversaryCards(state, options));
+  // One pass over a ranked key — unplayable first, then lowest strength, then
+  // hand order (the strict comparisons keep the earliest card on a tie).
   let best: string | null = null;
+  let bestIsUnplayable = false;
   let bestStrength = Number.POSITIVE_INFINITY;
   for (const adversaryId of state.adversaryHand) {
+    const isUnplayable = unplayable.has(adversaryId);
     const strength = deck.find((adversary) => adversary.id === adversaryId)?.strength ?? 0;
-    if (strength < bestStrength) {
+    const better =
+      best === null ||
+      (isUnplayable && !bestIsUnplayable) ||
+      (isUnplayable === bestIsUnplayable && strength < bestStrength);
+    if (better) {
       best = adversaryId;
+      bestIsUnplayable = isUnplayable;
       bestStrength = strength;
     }
   }
@@ -1555,7 +2065,7 @@ export function adversaryChooseDiscard(
  * stack or opening a new one) — from the single source of truth
  * {@link ./TheRisingPlays.enumerateHandPlays} (≤ 31 per slot, ≤ 155 per
  * action at the five-card hand cap). Each play is scored with the resolver's
- * arithmetic (summed strength + one chronological bonus + support bonus via
+ * arithmetic (summed strength + support bonus via
  * the shared helpers) and gated by the shared placement gate, so the policy
  * can never propose a play the `adversary-play` transition would reject.
  *
@@ -1576,9 +2086,17 @@ export function adversaryChooseDiscard(
  * 3. a gate-legal play into an **uncontested** slot (nothing to lose there);
  * 4. a gate-legal **coexisting tied** play (the cards trade for no VP, so it is
  *    worse than keeping the card in an empty slot but better than a loss —
- *    decision D4, RISE-0MVRMIF0T008A72W);
+ *    decision D4, RISE-0MVRMIF0T008A72W); under the attrition flag a winning
+ *    placement that would **wipe** the own stack joins this rung, because a
+ *    wipe is a tie-equivalent mutual destruction (parent AC7, delivered by
+ *    RISE-0MVXY8KRE0021XKE) — so it never outranks rung 3 and always ranks
+ *    below a survivable win;
  * 5. a gate-legal **coexisting losing** play (a possible fight it would lose —
  *    the last legal rung).
+ *
+ * Under attrition the winning rung (1) excludes a would-be wipe, and every won
+ * play additionally pays `ATTRITION_LOSS_WEIGHT × lostStrength` in its timeline
+ * score ({@link scoreTimelinePlay}).
  *
  * A non-coexisting contested slot is never a rung: such a contest is
  * historically impossible, so the policy does not rank it at all. Inside each
@@ -1616,19 +2134,16 @@ export function adversaryChoosePlacement(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryChoice | null {
-  const all = playCandidates(state, options);
-  // No-op suppression drops plays that change no outcome. When **every** legal
-  // play is a no-op (e.g. only extensions of an already-winning own stack are
-  // gate-legal), keep the least-bad play so the turn can still act — the
-  // `adversaryDecision` uses the same suppressed view, so it draws or discards
-  // instead when nothing useful exists.
-  const kept = suppressNoOps(state, options, all);
-  const candidates = kept.length > 0 ? kept : all;
+  // The chooser's candidate set: gate-legal plays with no-op stacks suppressed
+  // ({@link keptCandidates}). `adversaryDecision`'s advantage comparison reads
+  // the same view, so the two can never disagree.
+  const candidates = keptCandidates(state, options);
 
   // AC2: a play wins somewhere — rank the winning set by the timeline
-  // score first, then the resolved margin.
+  // score first, then the resolved margin. Under attrition a would-be wipe is
+  // tie-equivalent, not a win (parent AC7), so it never enters this rung.
   const bestWin = bestOf(
-    candidates.filter((candidate) => candidate.evaluation.winning),
+    candidates.filter((candidate) => candidate.evaluation.winning && !isAttritionWipedWin(candidate)),
     'winning',
   );
   if (bestWin !== null) {
@@ -1646,19 +2161,8 @@ export function adversaryChoosePlacement(
     return { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex };
   }
 
-  // AC2 fallback ladder, in rung order: no winning play, so an
-  // **uncontested** slot (nothing to lose there) outranks a **coexisting tied**
-  // slot (the cards trade for no VP — decision D4, RISE-0MVRMIF0T008A72W), and a
-  // tied slot outranks a **coexisting losing** slot (which hands the player the
-  // slot and its strength: the last legal rung). A rung is exhausted before the
-  // next one is consulted, so a higher-scoring losing slot can never outrank an
-  // uncontested slot; inside a rung the existing timeline score, strength, slot,
-  // member-set and hand tie-breaks decide.
-  const contested = candidates.filter((candidate) => !candidate.evaluation.uncontested);
-  const bestFallback =
-    bestOf(candidates.filter((candidate) => candidate.evaluation.uncontested), 'fallback') ??
-    bestOf(contested.filter((candidate) => candidate.evaluation.tie), 'fallback') ??
-    bestOf(contested.filter((candidate) => candidate.evaluation.losing), 'fallback');
+  // AC2 fallback ladder ({@link bestFallbackPlay}).
+  const bestFallback = bestFallbackPlay(candidates);
   if (bestFallback !== null) {
     return choiceOf(bestFallback);
   }
@@ -1792,12 +2296,17 @@ function playCandidates(
  * The comparison is on the outcome tier (winning > uncontested > tie > losing) and
  * the resulting stack's representative death year, which is exactly the input
  * the resolver's block objective reads (`denial` is monotone in it).
+ *
+ * Under attrition a **wipe** is its own severity: a play that turns a
+ * tie-equivalent wipe into a survivable win (or the reverse) changes the cost
+ * even though both win on totals, so it is never a no-op.
  */
 function suppressNoOps(
   state: RisingState,
   options: AdversaryTurnOptions,
   candidates: readonly RankedPlacement[],
 ): RankedPlacement[] {
+  const attritionOn = getFaceOffAttrition();
   // The slot's existing stack (no new cards) is the baseline an extension must
   // improve on; `null` for a slot with no adversary stack (an ordinary play).
   const baselines = new Map<number, AdversaryPlayEvaluation>();
@@ -1807,9 +2316,32 @@ function suppressNoOps(
       baselines.set(slot, baseline);
     }
   }
+  // The baseline wipe state reads the board **as it stands** — the same
+  // projection `stateBoardToLoopBoard` gives the resolver.
+  const baselineBoard = attritionOn
+    ? stateBoardToLoopBoard(state, options.roster ?? ROSTER, options.deck ?? ADVERSARIES)
+    : null;
+  const baselineWipes = new Map<number, boolean>();
+  if (baselineBoard) {
+    for (const [slot, baseline] of baselines) {
+      baselineWipes.set(
+        slot,
+        baseline.winning && attritionOutcomeFor(baselineBoard, slot).wiped,
+      );
+    }
+  }
   return candidates.filter((candidate) => {
-    const baseline = baselines.get(candidate.evaluation.slotIndex);
-    if (baseline && isNoOpAgainst(candidate.evaluation, baseline)) {
+    const slotIndex = candidate.evaluation.slotIndex;
+    const baseline = baselines.get(slotIndex);
+    if (
+      baseline &&
+      isNoOpAgainst(
+        candidate.evaluation,
+        baseline,
+        candidate.timeline.attritionWipe,
+        baselineWipes.get(slotIndex) ?? false,
+      )
+    ) {
       return false;
     }
     if (candidate.memberCount === 1) {
@@ -1818,10 +2350,15 @@ function suppressNoOps(
     return !candidates.some(
       (other) =>
         other !== candidate &&
-        other.evaluation.slotIndex === candidate.evaluation.slotIndex &&
+        other.evaluation.slotIndex === slotIndex &&
         other.memberCount < candidate.memberCount &&
         other.handIndexes.every((handIndex) => candidate.handIndexes.includes(handIndex)) &&
-        isNoOpAgainst(candidate.evaluation, other.evaluation),
+        isNoOpAgainst(
+          candidate.evaluation,
+          other.evaluation,
+          candidate.timeline.attritionWipe,
+          other.timeline.attritionWipe,
+        ),
     );
   });
 }
@@ -1829,12 +2366,18 @@ function suppressNoOps(
 /**
  * Whether `play` changes nothing relative to `baseline`: the same outcome tier
  * and (in a winning slot) no later representative year, so the block objective
- * cannot improve.
+ * cannot improve. A wipe and a survivable win are different outcomes even
+ * though both win on totals, so a severity change is never a no-op.
  */
 function isNoOpAgainst(
   play: AdversaryPlayEvaluation,
   baseline: AdversaryPlayEvaluation,
+  playWipe = false,
+  baselineWipe = false,
 ): boolean {
+  if (playWipe !== baselineWipe) {
+    return false;
+  }
   const playTier = tierOfEvaluation(play);
   if (playTier !== tierOfEvaluation(baseline)) {
     return false;
@@ -1866,6 +2409,98 @@ function tierOfEvaluation(evaluation: {
     return 'winning';
   }
   return evaluation.tie ? 'tie' : 'losing';
+}
+
+/**
+ * The chooser's candidate set: every gate-legal play, with **no-op stacks**
+ * suppressed.
+ *
+ * No-op suppression drops plays that change no outcome. When **every** legal
+ * play is a no-op (e.g. only extensions of an already-winning own stack are
+ * gate-legal), the full set is kept so the turn can still act —
+ * `adversaryDecision` reads the same view, so it draws or discards instead when
+ * nothing useful exists. Shared by {@link adversaryChoosePlacement} and the
+ * discard trigger's advantage comparison, so the decision and the chooser can
+ * never disagree about which plays exist.
+ */
+function keptCandidates(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): readonly RankedPlacement[] {
+  const all = playCandidates(state, options);
+  const kept = suppressNoOps(state, options, all);
+  return kept.length > 0 ? kept : all;
+}
+
+/**
+ * Whether a ranked play wins on totals but would be wiped by the won contest's
+ * attrition damage.
+ *
+ * A wipe is a **mutual destruction** in the resolver (both stacks leave, no VP
+ * either side — parent decision D2), so the policy treats it as
+ * tie-equivalent rather than as a win: it must never outrank a safe
+ * non-contest placement, and it ranks below every crippling-but-surviving win
+ * (parent AC7, RISE-0MVXY8KRE0021XKE). Always `false` while the attrition flag
+ * is off, so the shipped ladder is byte-identical.
+ */
+function isAttritionWipedWin(candidate: RankedPlacement): boolean {
+  return candidate.evaluation.winning && candidate.timeline.attritionWipe;
+}
+
+/**
+ * The best play of the chooser's **no-win fallback ladder**, in rung order: an
+ * **uncontested** slot (nothing to lose there) outranks a **coexisting tied**
+ * slot (the cards trade for no VP — decision D4, RISE-0MVRMIF0T008A72W), and a
+ * tied slot outranks a **coexisting losing** slot (which hands the player the
+ * slot and its strength: the last legal rung). A rung is exhausted before the
+ * next one is consulted, so a higher-scoring losing slot can never outrank an
+ * uncontested slot; inside a rung the existing timeline score, strength, slot,
+ * member-set and hand tie-breaks decide ({@link isMoreValuable}).
+ *
+ * Under attrition a would-be wipe joins the **tie** rung (both stacks leave, no
+ * VP — parent AC7), so it can never outrank the uncontested rung and still beats
+ * a plain loss. Its full-stack attrition penalty keeps it below a real tie
+ * within that rung.
+ */
+function bestFallbackPlay(
+  candidates: readonly RankedPlacement[],
+): RankedPlacement | null {
+  const contested = candidates.filter((candidate) => !candidate.evaluation.uncontested);
+  return (
+    bestOf(candidates.filter((candidate) => candidate.evaluation.uncontested), 'fallback') ??
+    bestOf(
+      contested.filter(
+        (candidate) => candidate.evaluation.tie || isAttritionWipedWin(candidate),
+      ),
+      'fallback',
+    ) ??
+    bestOf(contested.filter((candidate) => candidate.evaluation.losing), 'fallback')
+  );
+}
+
+/**
+ * The **best legal play** the policy would take from the position: the winning
+ * play when one exists, otherwise the no-win fallback ladder's best
+ * ({@link bestFallbackPlay}). `null` only when no scored candidate exists (the
+ * legacy unknown-card escape and the discard branch handle that).
+ *
+ * This is the chooser's own answer, shared with the discard trigger's advantage
+ * comparison ({@link discardBeatsBestPlay}), so "the best legal play" means
+ * exactly the play {@link adversaryChoosePlacement} would make.
+ */
+function bestLegalPlay(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): RankedPlacement | null {
+  const candidates = keptCandidates(state, options);
+  return (
+    bestOf(
+      candidates.filter(
+        (candidate) => candidate.evaluation.winning && !isAttritionWipedWin(candidate),
+      ),
+      'winning',
+    ) ?? bestFallbackPlay(candidates)
+  );
 }
 
 /** The deterministic choice of one ranked play. */
@@ -2037,8 +2672,8 @@ export interface AdversaryDiscardResult {
 }
 
 /**
- * Discard the adversary's deterministic lowest-strength hand card to its
- * face-up discard pile.
+ * Discard the adversary's deterministic unplayable-or-lowest-strength hand card
+ * to its face-up discard pile ({@link adversaryChooseDiscard}).
  *
  * The discard consumes the turn (the state enters the `discard` phase until
  * `end-turn` settles it). Pure: a rejected discard (empty hand, wrong phase)
@@ -2072,8 +2707,10 @@ export function adversaryDiscardCard(
  * from the adversary's own seeded deck into its hand (free, capped),
  * **places** the strongest hand card at the lowest free board slot (a
  * contested slot resolves through the caller's immediate face-off, which this
- * helper does not run), or — when no hand card has a legal ordered placement
- * and no draw is legal — **discards** the lowest-strength hand card.
+ * helper does not run), or **discards** a hand card when no legal play exists
+ * and no draw is legal, or when the best legal play would lose a face-off and
+ * an unplayable card is in hand (an unplayable one first; see
+ * {@link adversaryChooseDiscard} and {@link adversaryDecision}).
  */
 export interface AdversaryRoundResult {
   /** The state after the turn (the original state when it could not start). */
@@ -2107,16 +2744,23 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * Run one whole headless adversary turn with the win-aware draw-or-play
  * policy (RISE-0MVBEJ3S8006YFHK).
  *
- * When {@link adversaryDecision} says **draw**, the turn draws the front card
+ * The action is the one {@link adversaryDecision} picks: **draw**, **place** or
+ * **discard** (the two discard shapes — no legal play at all, or a lose-only
+ * legal play while a draw is illegal — are documented there).
+ *
+ * When it says **draw**, the turn draws the front card
  * of the adversary's seeded deck into its hand. When it says **place**, the
  * adversary commits its winning (or least-bad) placement via
  * {@link beginAdversaryTurn} (the turn only places: a contested slot's face-off
  * and victory points are resolved by the caller's cascade). When it says
  * **discard** (RISE-0MVLJDY46000S9I7 AC5 — no hand card has a legal ordered
- * placement and no draw is legal), the turn discards the deterministic
- * lowest-strength hand card to the adversary's face-up pile. A contested
- * placement resolves immediately in the caller's cascade; this helper only
- * places.
+ * placement and no draw is legal — or the widened trigger of
+ * RISE-0MVWIE5FA000Q3VX AC3: a draw is illegal, an unplayable card is in hand
+ * and the best legal play would lose its face-off), the turn discards the
+ * deterministic unplayable-or-lowest-strength hand card to the adversary's
+ * face-up pile. A
+ * contested placement resolves immediately in the caller's cascade; this helper
+ * only places.
  */
 export function playAdversaryRound(
   state: RisingState,

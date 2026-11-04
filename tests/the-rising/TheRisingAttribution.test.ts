@@ -15,15 +15,21 @@
  *     in-house work;
  *   - AC4: a sourced portrait's full `sourceUrl` reaches the player (the DOM
  *     tooltip is not interactive, so it is rendered — and wrapped — as text
- *     rather than dropped), while an emblem never presents a repository URL
+ *     rather than dropped), **percent-decoded for display** so `%27` reads as
+ *     `'` and `%C3%A9` as `é` while the canonical `sourceUrl` field stays raw
+ *     (RISE-0MVWXYWWR0090DEZ), while an emblem never presents a repository URL
  *     as the artwork's source (producer review, 2026-10-27);
- *   - AC5: the longest real values (source 58, author 52, URL 115 characters)
- *     render without clipping or overflow at the tooltip's width budget.
+ *   - AC3: malformed percent-encoding renders the original string unchanged,
+ *     never throws and never blanks the URL line;
+ *   - AC5: the longest real values (source 58, author 53, raw URL 177
+ *     characters) render without clipping or overflow at the tooltip's width
+ *     budget.
  */
 import { describe, expect, it } from 'vitest';
 import {
   ATTRIBUTION_LABELS,
   EMBLEM_ORIGIN_STATEMENT,
+  displayUrl,
   portraitAttribution,
   type PortraitAttribution,
 } from '../../src/TheRisingAttribution';
@@ -119,7 +125,9 @@ describe('portraitAttribution — manifest-derived credit (AC1/AC3)', () => {
         `${ATTRIBUTION_LABELS.licence} ${entry.licence}`,
       ];
       if (entry.kind === 'portrait') {
-        lines.push(`${ATTRIBUTION_LABELS.sourceUrl} ${entry.sourceUrl}`);
+        // The rendered URL line is decoded for human-readable display; the
+        // `sourceUrl` field (asserted above) stays the raw manifest value.
+        lines.push(`${ATTRIBUTION_LABELS.sourceUrl} ${displayUrl(entry.sourceUrl)}`);
       } else {
         lines.push(`${ATTRIBUTION_LABELS.origin} ${EMBLEM_ORIGIN_STATEMENT}`);
       }
@@ -242,10 +250,54 @@ describe('portraitAttribution — original source, not a repository (AC4)', () =
     for (const entry of ENTRIES.filter((candidate) => candidate.kind === 'portrait')) {
       const content = cardTooltip(entry);
       // The DOM overlay is not interactive (pointer-events: none), so the URL
-      // is rendered as text — but never dropped, truncated or shortened.
+      // is rendered as text — but never dropped, truncated or shortened. It is
+      // percent-decoded for display (RISE-0MVWXYWWR0090DEZ).
       expect(unspace(content), `${entry.side} ${entry.cardId} url`).toContain(
-        unspace(entry.sourceUrl),
+        unspace(displayUrl(entry.sourceUrl)),
       );
+    }
+  });
+
+  it('displays every encoded manifest URL percent-decoded, with no %xx surviving', () => {
+    const encoded = ENTRIES.filter((entry) => entry.kind === 'portrait' && entry.sourceUrl.includes('%'));
+    // Fifteen of the 132 records carry percent-encoding today; assert the set
+    // is non-empty so this test cannot silently pass on a decoder that does
+    // nothing when a future manifest drops the escapes.
+    expect(encoded.length).toBeGreaterThan(0);
+    for (const entry of encoded) {
+      const rendered = attributionOf(entry).lines.find((line) =>
+        line.startsWith(ATTRIBUTION_LABELS.sourceUrl),
+      );
+      expect(rendered, `${entry.side} ${entry.cardId} url line`).toBeDefined();
+      // No percent-encoded sequence survives into the rendered line.
+      expect(rendered, `${entry.side} ${entry.cardId} still encoded`).not.toMatch(
+        /%[0-9A-Fa-f]{2}/,
+      );
+      expect(rendered).toContain(displayUrl(entry.sourceUrl));
+      expect(displayUrl(entry.sourceUrl)).not.toBe(entry.sourceUrl);
+    }
+    // Spot-check the real decode pairs named in the brief.
+    expect(displayUrl('https://example.org/File:Hugh_O%27Neill,_1608.jpg')).toBe(
+      "https://example.org/File:Hugh_O'Neill,_1608.jpg",
+    );
+    expect(displayUrl('%C3%A1')).toBe('á');
+    expect(displayUrl('%C3%A9')).toBe('é');
+    expect(displayUrl('%E2%80%99')).toBe('’');
+    expect(displayUrl('%E2%80%93')).toBe('–');
+  });
+
+  it('keeps the canonical raw sourceUrl while the rendered line is decoded', () => {
+    for (const entry of ENTRIES.filter((candidate) => candidate.kind === 'portrait')) {
+      const attribution = attributionOf(entry);
+      // The canonical field is the manifest value, untouched by decoding.
+      expect(attribution.sourceUrl, `${entry.side} ${entry.cardId}`).toBe(entry.sourceUrl);
+    }
+  });
+
+  it('never throws and never blanks the URL line for malformed input (AC3)', () => {
+    for (const malformed of ['%', '100%_done', '%E0%A4%A', 'http://example.org/a%']) {
+      expect(() => displayUrl(malformed), `displayUrl(${malformed})`).not.toThrow();
+      expect(displayUrl(malformed), `displayUrl(${malformed})`).toBe(malformed);
     }
   });
 
@@ -262,34 +314,35 @@ describe('portraitAttribution — original source, not a repository (AC4)', () =
     }
   });
 
-  it('rejoins a wrapped URL into exactly the manifest value', () => {
+  it('rejoins a wrapped URL into exactly the decoded display value', () => {
     const longest = ENTRIES.reduce((longest, entry) =>
       entry.sourceUrl.length > longest.sourceUrl.length ? entry : longest,
     );
     expect(longest.sourceUrl.length).toBe(177);
-    const wrapped = wrapTooltipText(
-      `${ATTRIBUTION_LABELS.sourceUrl} ${longest.sourceUrl}`,
-    );
+    // The wrapped text is the decoded display value, not the raw manifest URL.
+    const decoded = displayUrl(longest.sourceUrl);
+    const wrapped = wrapTooltipText(`${ATTRIBUTION_LABELS.sourceUrl} ${decoded}`);
     expect(wrapped.length).toBeGreaterThan(1);
     expect(unspace(wrapped.join(''))).toBe(
-      unspace(`${ATTRIBUTION_LABELS.sourceUrl} ${longest.sourceUrl}`),
+      unspace(`${ATTRIBUTION_LABELS.sourceUrl} ${decoded}`),
     );
     // The label is never stranded on a line of its own: the first line carries
     // the start of the URL.
-    expect(wrapped[0]).toContain(longest.sourceUrl.slice(0, 20));
+    expect(wrapped[0]).toContain(decoded.slice(0, 20));
   });
 
   it('breaks a bare URL only at separators, never mid path segment', () => {
     const longest = ENTRIES.reduce((longest, entry) =>
       entry.sourceUrl.length > longest.sourceUrl.length ? entry : longest,
     );
-    const wrapped = wrapTooltipText(longest.sourceUrl);
+    const decoded = displayUrl(longest.sourceUrl);
+    const wrapped = wrapTooltipText(decoded);
     expect(wrapped.length).toBeGreaterThan(2);
     // Every non-final line ends where a browser would break a URL.
     for (const line of wrapped.slice(0, -1)) {
       expect(['/', '?', '_', '&', '-', '.']).toContain(line[line.length - 1]);
     }
-    expect(unspace(wrapped.join(''))).toBe(longest.sourceUrl);
+    expect(unspace(wrapped.join(''))).toBe(decoded);
     expectLinesFitBudget(wrapped.join('\n'));
   });
 });
@@ -298,7 +351,9 @@ describe('portraitAttribution — longest real values (AC5)', () => {
   it('wraps the longest source, author and URL inside the tooltip budget', () => {
     const longestSource = ENTRIES.reduce((a, b) => (b.source.length > a.source.length ? b : a));
     const longestAuthor = ENTRIES.reduce((a, b) => (b.author.length > a.author.length ? b : a));
-    const longestUrl = ENTRIES.reduce((a, b) => (b.sourceUrl.length > a.sourceUrl.length ? b : a));
+    const longestUrl = ENTRIES.reduce((a, b) =>
+      displayUrl(b.sourceUrl).length > displayUrl(a.sourceUrl).length ? b : a,
+    );
 
     expect(longestSource.source.length).toBe(58);
     expect(longestAuthor.author.length).toBe(53);
@@ -316,8 +371,10 @@ describe('portraitAttribution — longest real values (AC5)', () => {
   });
 
   it('derives the wrapping from the width budget, so a wider tooltip wraps less', () => {
-    const widest = ENTRIES.reduce((a, b) => (b.sourceUrl.length > a.sourceUrl.length ? b : a));
-    const line = `${ATTRIBUTION_LABELS.sourceUrl} ${widest.sourceUrl}`;
+    const widest = ENTRIES.reduce((a, b) =>
+      displayUrl(b.sourceUrl).length > displayUrl(a.sourceUrl).length ? b : a,
+    );
+    const line = `${ATTRIBUTION_LABELS.sourceUrl} ${displayUrl(widest.sourceUrl)}`;
     const narrow = wrapTooltipText(line).length;
     const wideBudget: TooltipWidthBudget = {
       maxWidthPx: CARD_TOOLTIP_MAX_WIDTH_PX * 3,
@@ -334,7 +391,9 @@ describe('portraitAttribution — longest real values (AC5)', () => {
     // smallest viewport *does* constrain is height: the block adds at most the
     // four labelled lines plus wrapping, which must stay a small fraction of a
     // 700 px-tall window.
-    const worst = ENTRIES.reduce((a, b) => (b.sourceUrl.length > a.sourceUrl.length ? b : a));
+    const worst = ENTRIES.reduce((a, b) =>
+      displayUrl(b.sourceUrl).length > displayUrl(a.sourceUrl).length ? b : a,
+    );
     const content = cardTooltip(worst);
     const lines = content.split('\n');
     const lineHeightPx = 16;

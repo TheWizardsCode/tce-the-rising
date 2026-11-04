@@ -34,7 +34,7 @@ import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
 import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION } from './TheRisingConstants';
 import type { BoardSide } from '../TheRisingOrdering';
-import { getProgressionMechanic } from '../TheRisingProgression';
+import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
 
 /** Duration (ms) of the deal/place animations. */
 export const RISING_ANIM_DURATION = 380;
@@ -246,17 +246,20 @@ export function pairBeatFits(
   return total <= budget;
 }
 
-// ── progressiveFaceOff cascade (RISE-0MVM8CS9S004ADDS, AC2) ──
+// ── Immediate face-off cascade (RISE-0MVM8CS9S004ADDS, AC2) ──
 //
-// Under `progressiveFaceOff` every contested slot resolves the moment it
-// forms, and a slot-0 resolution clears both cards and shifts the timeline —
-// possibly cascading. Each cascade step is sequenced through the shared
-// per-slot cadence (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a multi-step
-// cascade plays out beat by beat instead of as a single jump-cut, and the
-// sequence total is a derived constant browser and unit tests can await. A
-// **tied** step has no winner to lunge, so it is presented as a mutual
-// destruction instead ({@link TheRisingAnimator.playTieRemoval}). Under
-// a mechanic that does not use the cascade,
+// Under every immediate face-off mechanic (`progressiveFaceOff` and
+// `instantFaceOff`, resolved through the shared
+// {@link isImmediateFaceOffMechanic} predicate) each contested slot resolves
+// the moment it forms, and a slot-0 resolution clears both cards and shifts
+// the timeline — possibly cascading. Each cascade step is sequenced through
+// the shared per-slot cadence (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a
+// multi-step cascade plays out beat by beat instead of as a single jump-cut,
+// and the sequence total is a derived constant browser and unit tests can
+// await. A **tied** step has no winner to lunge, so it is presented as a
+// mutual destruction instead ({@link TheRisingAnimator.playTieRemoval}).
+// Under a mechanic that is not an immediate face-off (a future non-immediate
+// build — none ships today),
 // {@link TheRisingAnimator.playCascadeStep},
 // {@link TheRisingAnimator.playTieRemoval} and
 // {@link TheRisingAnimator.shiftTimelineCards} are no-ops (they still invoke
@@ -280,7 +283,13 @@ export function cascadeStepOffset(stepIndex: number): number {
   return Math.max(0, stepIndex) * RISING_CASCADE_STEP_INTERVAL;
 }
 
-/** Offset (ms) from the cascade commit to the timeline shift slide. */
+/**
+ * Offset (ms) the gate-release calculation counts for the timeline shift.
+ *
+ * The shift slide is scheduled on the cascade commit tick (the controller
+ * calls `shiftTimelineCards` before the step beats), so this offset exists
+ * only to size {@link cascadeReleaseOffset}, not to delay the slide itself.
+ */
 export function cascadeShiftOffset(stepCount: number): number {
   return cascadeStepOffset(Math.max(1, stepCount));
 }
@@ -432,8 +441,9 @@ export interface AttackCardOptions {
  *
  * A step is the winning card's attack beat plus, on a slot-0 both-card
  * resolution, the winner's own-card VP pop. The timeline shift itself is
- * presented by {@link TheRisingAnimator.shiftTimelineCards} after the last
- * step so the whole timeline lurches left once, as a unit (not per step).
+ * presented by {@link TheRisingAnimator.shiftTimelineCards} on the commit
+ * tick — before the per-step beats the controller schedules — so the whole
+ * timeline lurches left once, as a unit (not per step).
  *
  * There is **no winner** on a tied step, so a tie is never presented through
  * this shape: it takes {@link TheRisingAnimator.playTieRemoval} with its own
@@ -1043,7 +1053,7 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Present one step of a `progressiveFaceOff` cascade (AC2).
+   * Present one step of an immediate face-off cascade (AC2).
    *
    * Reuses the existing fight beat ({@link TheRisingAnimator.attackCard}) so a
    * cascade step reads exactly like an end-of-round pair and — on a slot-0
@@ -1051,15 +1061,18 @@ export class TheRisingAnimator {
    * controller schedules one call per step at {@link cascadeStepOffset}, so a
    * multi-step cascade plays out beat by beat instead of as a jump-cut.
    *
-   * The cascade is owned by `progressiveFaceOff`: the mechanic is read from
-   * the single resolver and the other shipped mechanic plays no cascade beat,
-   * so nothing is tweened for it (AC2). Its completion callback is still
-   * invoked so a caller never stalls its own sequencing. Under reduced
-   * motion the beat snaps and the impact SFX still plays (the outcome is
-   * audible, only travel is skipped — the existing reduced-motion contract).
+   * The cascade is owned by every **immediate** face-off mechanic
+   * (`progressiveFaceOff` and `instantFaceOff`, resolved through the shared
+   * {@link isImmediateFaceOffMechanic} predicate so a fourth mechanic can
+   * never silently skip the beat); only a non-immediate mechanic plays no
+   * cascade beat, so nothing is tweened for it (AC2). Its completion callback
+   * is still invoked so a caller never stalls its own sequencing. Under
+   * reduced motion the beat snaps and the impact SFX still plays (the outcome
+   * is audible, only travel is skipped — the existing reduced-motion
+   * contract).
    */
   playCascadeStep(options: CascadeStepOptions): void {
-    if (getProgressionMechanic() === 'progressiveFaceOff') {
+    if (isImmediateFaceOffMechanic(getProgressionMechanic())) {
       this.presentCascadeStep(options);
       return;
     }
@@ -1099,14 +1112,15 @@ export class TheRisingAnimator {
    * flourish — no attack lunge, no `+N VP` pop and no attack sound — so the
    * presentation can never read a tie as a win for either side.
    *
-   * Owned by `progressiveFaceOff` like the rest of the cascade: another
-   * mechanic plays no cascade beat and the callback still fires so a caller
-   * never stalls. Under reduced motion there is no travel and the panels carry
-   * the same information on the commit tick (the existing reduced-motion
-   * contract).
+   * Owned by every **immediate** face-off mechanic (`progressiveFaceOff` and
+   * `instantFaceOff`, via the shared {@link isImmediateFaceOffMechanic}
+   * predicate) like the rest of the cascade: a non-immediate mechanic plays
+   * no cascade beat and the callback still fires so a caller never stalls.
+   * Under reduced motion there is no travel and the panels carry the same
+   * information on the commit tick (the existing reduced-motion contract).
    */
   playTieRemoval(options: TieRemovalOptions): void {
-    if (getProgressionMechanic() === 'progressiveFaceOff') {
+    if (isImmediateFaceOffMechanic(getProgressionMechanic())) {
       this.presentTieRemoval(options);
       return;
     }
@@ -1287,15 +1301,17 @@ export class TheRisingAnimator {
    * presentation only: the card is placed back at {@link TimelineShiftCardMove.from}
    * and tweened to {@link TimelineShiftCardMove.to} over the existing placement
    * duration. Under reduced motion every card snaps to its destination with no
-   * travel. Only `progressiveFaceOff` shifts the timeline; the other shipped
-   * mechanic moves no surviving card and completes at once. The completion
-   * callback fires on every path.
+   * travel. Every **immediate** face-off mechanic (`progressiveFaceOff` and
+   * `instantFaceOff`, via the shared {@link isImmediateFaceOffMechanic}
+   * predicate) shifts the timeline; a non-immediate mechanic moves no
+   * surviving card and completes at once. The completion callback fires on
+   * every path.
    */
   shiftTimelineCards(
     moves: readonly TimelineShiftCardMove[],
     onComplete?: () => void,
   ): void {
-    if (getProgressionMechanic() === 'progressiveFaceOff' && moves.length > 0) {
+    if (isImmediateFaceOffMechanic(getProgressionMechanic()) && moves.length > 0) {
       this.slideTimelineCards(moves, onComplete);
       return;
     }

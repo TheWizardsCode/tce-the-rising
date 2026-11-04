@@ -32,12 +32,12 @@ import {
   type PortraitManifestEntry,
 } from '../../src/TheRisingPortraits';
 import {
-  EMBLEM_ERA_COLOURS,
   EMBLEM_HEIGHT,
   EMBLEM_WIDTH,
   emblemInitials,
   generateEmblemSvg,
 } from '../../src/TheRisingEmblem';
+import { eraCardColours } from '../../src/TheRisingEraPalette';
 
 /** Repository-relative file for a manifest asset path (relative to `public/`). */
 function publicFile(assetPath: string): string {
@@ -229,7 +229,12 @@ describe('Portrait assets — existence and dimensions (AC2, AC3, AC5)', () => {
 
 describe('Emblem generator — determinism and fallback artwork (AC3, AC6)', () => {
   it('produces a byte-identical SVG for identical inputs', () => {
-    const spec = { cardId: 'strongbow', name: 'Strongbow', eraId: 'norman-lordship' };
+    const spec = {
+      cardId: 'strongbow',
+      name: 'Strongbow',
+      eraId: 'norman-lordship',
+      side: 'adversary',
+    } as const;
     expect(generateEmblemSvg(spec)).toBe(generateEmblemSvg(spec));
   });
 
@@ -238,11 +243,13 @@ describe('Emblem generator — determinism and fallback artwork (AC3, AC6)', () 
       cardId: 'strongbow',
       name: 'Strongbow',
       eraId: 'norman-lordship',
+      side: 'adversary',
     });
     const b = generateEmblemSvg({
       cardId: 'william-marshal',
       name: 'William Marshal',
       eraId: 'norman-lordship',
+      side: 'adversary',
     });
     expect(a).not.toBe(b);
   });
@@ -252,18 +259,32 @@ describe('Emblem generator — determinism and fallback artwork (AC3, AC6)', () 
       cardId: 'art-macmurrough-kavanagh',
       name: 'Art Mac Murrough Kavanagh',
       eraId: 'gaelic-resurgence',
+      side: 'spirit',
     });
     expect(svgSize(svg)).toEqual({ width: EMBLEM_WIDTH, height: EMBLEM_HEIGHT });
   });
 
-  it('colours the emblem with its era palette', () => {
-    const svg = generateEmblemSvg({
+  it('colours the emblem with its side palette, tinting per side', () => {
+    // Same era, different side → a spirit emblem uses the era's green and an
+    // adversary emblem the era's orange (AC4/AC6 of RISE-0MVPX79RN004Y01L).
+    const eraId = 'gaelic-resurgence';
+    const spirit = generateEmblemSvg({
       cardId: 'art-macmurrough-kavanagh',
       name: 'Art Mac Murrough Kavanagh',
-      eraId: 'gaelic-resurgence',
+      eraId,
+      side: 'spirit',
     });
-    expect(svg).toContain(EMBLEM_ERA_COLOURS['gaelic-resurgence'].light);
-    expect(svg).toContain(EMBLEM_ERA_COLOURS['gaelic-resurgence'].dark);
+    const adversary = generateEmblemSvg({
+      cardId: 'william-marshal',
+      name: 'William Marshal',
+      eraId,
+      side: 'adversary',
+    });
+    expect(spirit).toContain(eraCardColours(eraId, 'spirit').light);
+    expect(spirit).toContain(eraCardColours(eraId, 'spirit').dark);
+    expect(adversary).toContain(eraCardColours(eraId, 'adversary').light);
+    expect(adversary).toContain(eraCardColours(eraId, 'adversary').dark);
+    expect(spirit).not.toContain(eraCardColours(eraId, 'adversary').light);
   });
 
   it('embosses a deterministic figure monogram, skipping name particles and ordinals', () => {
@@ -278,7 +299,7 @@ describe('Emblem generator — determinism and fallback artwork (AC3, AC6)', () 
     const emblems = ENTRIES.filter((entry) => entry.kind === 'emblem');
     for (const entry of emblems) {
       const { name, eraId } = cardMeta(entry.cardId, entry.side);
-      const generated = generateEmblemSvg({ cardId: entry.cardId, name, eraId });
+      const generated = generateEmblemSvg({ cardId: entry.cardId, name, eraId, side: entry.side });
       const committed = fs.readFileSync(publicFile(entry.asset), 'utf-8');
       expect(committed, `committed emblem ${entry.asset} is stale`).toBe(generated);
     }

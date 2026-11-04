@@ -20,7 +20,7 @@
  *     and is recorded in the transcript; an illegal discard (wrong phase) is
  *     rejected with the rules reason and no state change.
  *   - **Immediate face-off** — a placement that contests a slot resolves it
- *     at once (strength + chronological bonus; an exact tie is a mutual
+ *     at once (strength + support; an exact tie is a mutual
  *     destruction — both cards leave and nobody scores), the losing card
  *     leaves and the winner's side scores the loser's strength in
  *     VP. A slot-0 resolution scores the winner its own card too, clears both
@@ -33,7 +33,12 @@
  *     and a placement flies from the adversary hand onto its slot (revealing
  *     its face on landing when the hand is face-down) — both *after* the new
  *     state is applied, so the flight always targets the freshly painted
- *     sprite and never gates the round (RISE-0MVN2IDVL002NA9C).
+ *     sprite and never gates the rules (RISE-0MVN2IDVL002NA9C). A contested
+ *     placement is then **held** for the face-off — fly → hold → duel: the
+ *     attacker stays beside its defender on the slot through the face-off
+ *     hold ({@link RISING_CASCADE_HOLD}), and the settled outcome repaints
+ *     only after that beat, when the face-off beats play
+ *     (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD).
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -82,6 +87,7 @@ import {
 } from './TheRisingRenderer';
 import { RISING_HELPER_TUCK_INSET_FRACTION, RISING_SLOT_DROP_PADDING } from './TheRisingConstants';
 import {
+  RISING_CASCADE_HOLD,
   cascadeReleaseOffset,
   cascadeStepOffset,
   dragFanOffsets,
@@ -629,10 +635,13 @@ export class TheRisingTurnController {
    * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC3).
    *
    * Runs **after** `applyState`, so it animates the freshly painted board
-   * sprite (never a stale one) and is fire-and-forget: nothing here gates
-   * `onRoundCompleted` or the progressive cascade cadence. A missing sprite —
-   * the common case when the placement itself resolved a cascade and the card
-   * left the board — is a no-op, mirroring the player's `animatePlacement`.
+   * sprite (never a stale one) and is fire-and-forget for an empty-slot
+   * placement: nothing there gates `onRoundCompleted` or the progressive
+   * cascade cadence. A contested placement instead passes a landing hook that
+   * the caller sequences the settled repaint and the face-off beats from — the
+   * flight's completion (`placeAdversaryOnBoard`'s `onComplete`, which the
+   * animator already threads through `placeOnBoard`/`flipCard`) is the landing
+   * beat (RISE-0MVXBSR4I008N0PF AC1/AC2).
    *
    * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
    * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
@@ -640,25 +649,29 @@ export class TheRisingTurnController {
    *
    * @param adversaryId the adversary card that was played.
    * @param slotIndex the slot the rules recorded for that play.
-   * @param resolutionSteps how many cascade steps resolved this placement;
-   *        a resolved cascade owns the motion — the placed card may itself be
-   *        removed or shifted — exactly as for the player's placement.
    * @param source the card's captured hand position (always available: the
    *        hand-row anchors are the fallback), so the flight never starts at
    *        the destination and teleport the card.
+   * @param onLanding the hook run when the flight lands (`onComplete`); a
+   *        contested caller begins the face-off hold from it — the settled
+   *        state and the cascade beats follow at the hold's beat
+   *        (RISE-0MVXBSRH4005HTCD). Omitted for the empty-slot fire-and-forget
+   *        flight.
+   * @returns whether a flight was started; `false` when the played card's
+   *          sprite is unavailable, so the caller degrades to the settled
+   *          repaint instead of waiting on a flight that never happens.
    */
   private animateAdversaryPlacement(
     adversaryId: string,
     slotIndex: number,
-    resolutionSteps: number,
     source: { x: number; y: number },
-  ): void {
-    if (resolutionSteps > 0) return;
+    onLanding?: () => void,
+  ): boolean {
     // Locate by card id first: an immediate cascade can shift the timeline
     // between the decision and the presentation, so the slot is a fallback.
     const located = this.renderer.findBoardCardAtSlot('adversary', adversaryId)?.sprite
       ?? this.renderer.findBoardCard('adversary', slotIndex);
-    if (!located) return;
+    if (!located) return false;
     const destination = { x: located.x, y: located.y };
     located.x = source.x;
     located.y = source.y;
@@ -672,7 +685,9 @@ export class TheRisingTurnController {
       destination,
       reveal,
       onReveal: () => this.renderer.showSpiritFace(card, adversaryId),
+      onComplete: onLanding,
     });
+    return true;
   }
 
   // ── Draw interaction (free draw, AC2) ────────────────────
@@ -1261,9 +1276,14 @@ export class TheRisingTurnController {
     placement: ImmediatePlacement,
     direction: 'player-play' | 'adversary-play',
   ): ProgressiveCascade {
+    // The session seed, so an attrition equal-strength tie-break (and every step
+    // of a slot-0 cascade) replays identically for the same match seed
+    // (RISE-0MVXY8J160004XZC). Harmless with the attrition ruleset off: the
+    // stream is never consulted.
     const resolution = resolveImmediateFaceOffs(
       stateBoardToLoopBoard(placedState),
       placement,
+      { seed: placedState.seed },
     );
     let next = placedState;
     for (const step of resolution.steps) {
@@ -1363,12 +1383,13 @@ export class TheRisingTurnController {
    * snaps (AC5); the gate releases on the derived final beat.
    *
    * The **disposal** (`instantFaceOff`) adds no beat of its own: both resolved
-   * cards leave the board in the settled repaint, so the per-step beat is the
-   * last time they are on stage and the owner's discard pile / draw-deck count
-   * present the new zone immediately afterwards, on the renderer's existing
-   * state-driven surfaces (no new SFX, no new animation). The
-   * `card-disposal` transcript events are the assertable record of where each
-   * card went.
+   * cards have already left the board in the settled repaint (the state is
+   * applied before any presentation beat), so the per-step beat runs with no
+   * surviving attacker sprite and presents the indication and slot-0 VP pop
+   * only; the owner's discard pile / draw-deck count present the new zones on
+   * that same repaint, on the renderer's existing state-driven surfaces (no
+   * new SFX, no new animation). The `card-disposal` transcript events are the
+   * assertable record of where each card went.
    */
   private presentProgressiveCascade(
     beforeCascade: RisingState,
@@ -1433,8 +1454,6 @@ export class TheRisingTurnController {
       adversaryMembers: step.adversaryMembers,
       playerBaseStrength: step.playerBaseStrength,
       adversaryBaseStrength: step.adversaryBaseStrength,
-      playerBonus: step.playerBonus,
-      adversaryBonus: step.adversaryBonus,
       playerSupport: step.playerSupport,
       adversarySupport: step.adversarySupport,
       playerTotal: step.playerTotal,
@@ -1450,6 +1469,13 @@ export class TheRisingTurnController {
       removedCardIds: step.removedCardIds,
       playerVp: step.playerVp,
       adversaryVp: step.adversaryVp,
+      // The attrition aftermath rides along to the presentation layer
+      // (RISE-0MVXY8JUX004RBAK): the damage the victor paid, the members it
+      // touched and the wipe marker. The animator/renderer can animate the
+      // collapse from this record alone — the controller re-derives nothing.
+      // The state fold receives the same step record, where the **persistable**
+      // half is `strengthReductions` (the surviving members' reduced strength).
+      ...(step.attrition ? { attrition: step.attrition } : {}),
     };
     const indication = this.renderer.showFaceOffIndication(battle);
     if (indication) {
@@ -1635,22 +1661,82 @@ export class TheRisingTurnController {
         { side: 'adversary', slotIndex },
         'adversary-play',
       );
-      this.applyState(cascade.next);
-      this.animateAdversaryPlacement(
-        adversaryId,
-        slotIndex,
-        cascade.resolution.steps.length,
-        source,
-      );
-      this.recordAdversaryRound(result);
-      this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
-      this.presentProgressiveCascade(result.state, cascade, () => {
+      this.lastImmediateResolution = cascade.resolution;
+      const continueCascade = (): void => {
         if (cascade.over) {
           this.finishProgressiveGame(cascade.next);
           return;
         }
         this.onRoundCompleted?.(cascade.next);
-      });
+      };
+      if (cascade.resolution.steps.length > 0) {
+        // Contested placement (RISE-0MVXBSR4I008N0PF): paint the
+        // pre-resolution pairing — the attacker beside its defender on the
+        // contested slot — then fly the attacker from its captured hand
+        // position. The flight's landing opens the **hold**
+        // (RISE-0MVXBSRH4005HTCD): the pairing stays on the slot for the
+        // face-off presentation, and the settled `cascade.next` (winner stays,
+        // loser leaves / both leave on a tie) is applied **only after that
+        // beat** — the settled repaint and the cascade beats are scheduled at
+        // the landing plus the existing `RISING_CASCADE_HOLD`, never a
+        // new hardcoded millisecond window (AC1/AC2). The resolution gate
+        // opens at the commit (not the landing) so player input stays blocked
+        // throughout the flight and hold, exactly as it is through the cascade
+        // today.
+        this.resolutionSequenceActive = true;
+        // The placed board is interim, so it is painted without a round
+        // boundary: the turn completes exactly once — when the settled state
+        // lands — with the same boundary the flow emitted before the flight
+        // existed (byte-for-byte).
+        const roundStart = this.getState();
+        this.setState(result.state);
+        this.refresh();
+        this.onStateSettled?.(result.state.turn, result.state.phase);
+        const settleAndPresent = (): void => {
+          this.setState(cascade.next);
+          this.refresh();
+          this.emitRoundBoundary(roundStart, cascade.next);
+          this.onStateSettled?.(cascade.next.turn, cascade.next.phase);
+          this.presentProgressiveCascade(result.state, cascade, continueCascade);
+        };
+        // The landing beat begins the hold. The settled repaint never paints
+        // over a live hold, so the held losing attacker's sprite is cleaned up
+        // by the repaint when it lands, with no orphaned sprite (AC6).
+        const onLanding = (): void => {
+          this.scheduleResolutionBeat(RISING_CASCADE_HOLD, settleAndPresent);
+        };
+        if (this.animator.reducedMotion) {
+          // The snap has no travel and no added hold delay: the settled state
+          // and the beats land on the same tick, never awaiting a flight that
+          // cannot fly (AC4).
+          this.animateAdversaryPlacement(adversaryId, slotIndex, source);
+          settleAndPresent();
+        } else {
+          const flew = this.animateAdversaryPlacement(
+            adversaryId,
+            slotIndex,
+            source,
+            onLanding,
+          );
+          if (!flew) {
+            // A missing/removed attacker sprite degrades to the settled-repaint
+            // presentation so the round still lands without an orphaned flight
+            // (AC5).
+            settleAndPresent();
+          }
+        }
+        this.recordAdversaryRound(result, cascade.next);
+      } else {
+        // Empty-slot placement: the settled board is the board the player just
+        // saw the card arrive on, so paint it first, then fly the card
+        // fire-and-forget and hand the round on immediately (unchanged,
+        // RISE-0MVN2IDVL002NA9C).
+        this.applyState(cascade.next);
+        this.animateAdversaryPlacement(adversaryId, slotIndex, source);
+        this.recordAdversaryRound(result);
+        this.presentProgressiveCascade(result.state, cascade, continueCascade);
+      }
+      this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
       return { ...result, state: cascade.next };
     }
     const checked = this.applyProgressiveEndCheck(result.state);
@@ -1859,9 +1945,16 @@ export class TheRisingTurnController {
    */
   private rebuildBoardSlotZones(): void {
     this.clearBoardSlotZones();
+    // The centres come from the renderer's established `boardSlots()` contract,
+    // which every renderer (and every test double) provides. The pitch is read
+    // from the one shared row-geometry helper when the renderer exposes it
+    // (RISE-0MVWVW3J8003QBCX AC1); a lightweight renderer double that only
+    // implements `boardSlots()` falls back to deriving the pitch from two
+    // adjacent centres, which is the same evenly spaced value.
     const centres = this.renderer.boardSlots();
+    const row = typeof this.renderer.boardRow === 'function' ? this.renderer.boardRow() : undefined;
     const pitch =
-      centres.length > 1 ? centres[1].x - centres[0].x : RISING_CARD_W;
+      row?.pitch ?? (centres.length > 1 ? centres[1].x - centres[0].x : RISING_CARD_W);
     const zoneWidth = Math.max(RISING_CARD_W, pitch);
     const zoneHeight = RISING_CARD_H + RISING_SLOT_DROP_PADDING * 2;
     for (let slot = 0; slot < centres.length; slot += 1) {

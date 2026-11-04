@@ -63,6 +63,9 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+// Namespace import so AC4 can pin the animator's no-op branch by injecting a
+// non-immediate mechanic at the single read point the gate actually consumes.
+import * as progressionModule from '../../src/TheRisingProgression';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
   RISING_HELPER_TUCK_BADGE_DEPTH,
@@ -898,6 +901,89 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(onReveal).toHaveBeenCalledTimes(1);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
+
+  // ── Contested placement hold anchors (RISE-0MVXBSQS9006OLMS) ──────────
+  //
+  // The test-first slice of "Show attacking AI cards" (RISE-0MVWW0T34008WTTQ)
+  // reuses this entry point for a contested attack, so the later slices need
+  // a pinned answer to "when can the settled repaint land?". The placement
+  // completion (`onComplete`) is the hold anchor the controller sequences
+  // from: a face-down attack lands **and** flips before it settles
+  // (`RISING_PLACE_REVEAL_MS`), a revealed attack settles at the shared flight
+  // duration (`RISING_ANIM_DURATION`), and neither invents a timing of its own.
+  // These are green today: they pin the machinery the contested flight reuses,
+  // so the implementation cannot diverge from the player's placement pace.
+
+  it('anchors a face-down contested landing on RISING_PLACE_REVEAL_MS and a revealed one on RISING_ANIM_DURATION (AC4/AC6)', () => {
+    // Face-down: the face must be on show before the placement settles, so the
+    // anchor is the flight plus the flip — never the flight alone.
+    const hiddenScene = makeScene();
+    const hiddenAnimator = new TheRisingAnimator(hiddenScene as never, null);
+    const hiddenSettled = vi.fn();
+    hiddenAnimator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+      onComplete: hiddenSettled,
+    });
+    expect(hiddenScene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+    expect(hiddenSettled).not.toHaveBeenCalled();
+    // The flight lands: the flip starts, and the settle must not fire while the
+    // face is still turning over.
+    (hiddenScene.time.delayedCall.mock.calls[0][1] as () => void)();
+    const close = hiddenScene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    close.onComplete?.();
+    expect(hiddenSettled).not.toHaveBeenCalled();
+    const open = hiddenScene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    open.onComplete?.();
+    expect(hiddenSettled).toHaveBeenCalledTimes(1);
+    // Both beats are the project's own totals — a contested hold adds no
+    // hardcoded millisecond window of its own.
+    expect(RISING_PLACE_REVEAL_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+
+    // Revealed: the same anchor is the flight itself; there is no flip beat.
+    const openScene = makeScene();
+    const openAnimator = new TheRisingAnimator(openScene as never, null);
+    const openSettled = vi.fn();
+    openAnimator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: false,
+      onComplete: openSettled,
+    });
+    expect(openScene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+    expect(openScene.tweens.add).not.toHaveBeenCalled();
+    (openScene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(openSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps a face-down contested landing reveal-then-settle on the same tick, with no added hold delay (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const sequence: string[] = [];
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+      onReveal: () => sequence.push('reveal'),
+      onComplete: () => sequence.push('settle'),
+    });
+
+    // No travel, no flip and no delayed beat: a reduced-motion attack adds no
+    // hold delay to the round hand-off.
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The face is swapped before the settled board lands, on the same tick.
+    expect(sequence).toEqual(['reveal', 'settle']);
+  });
 });
 
 
@@ -1038,8 +1124,10 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(cascadeStepOffset(1)).toBe(RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeStepOffset(3)).toBe(3 * RISING_CASCADE_STEP_INTERVAL);
 
-    // The shift slide starts after the last step's beat, and the gate releases
-    // after the slide has landed plus the read hold.
+    // The shift slide itself is scheduled on the commit tick (the controller
+    // calls `shiftTimelineCards` when it settles the cascade, before the step
+    // beats), so `cascadeShiftOffset` only sizes the gate release: it lands
+    // after the last step's beat plus the slide duration and the read hold.
     expect(cascadeShiftOffset(1)).toBe(RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeShiftOffset(2)).toBe(2 * RISING_CASCADE_STEP_INTERVAL);
     expect(cascadeReleaseOffset(2)).toBe(
@@ -1102,23 +1190,57 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op for a mechanic without the cascade but still completes the beat', () => {
+  it('presents the same beat under instantFaceOff as under progressiveFaceOff (AC2 parity)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    const attacker = { x: 200, y: 360 };
+
+    animator.playCascadeStep({
+      stepIndex: 0,
+      attacker: attacker as never,
+      target: { x: 200, y: 230 },
+      winnerSide: 'player',
+      bothCardVp: 3,
+      vpAt: { x: 40, y: 500 },
+      onComplete,
+    });
+
+    // Identical presentation to `progressiveFaceOff` for identical inputs: the
+    // attack lunge tween toward the target, the both-card slot-0 VP pop and
+    // (once the lunge settles) the completion callback all play.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const lunge = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
+    expect(lunge).toMatchObject({ duration: RISING_ATTACK_LUNGE_DURATION });
+    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
+    const pop = mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>;
+    expect(pop.label).toBe('Player +3 VP');
+    expect(pop.x).toBe(40);
+    expect(pop.y).toBe(500);
+  });
+
+  it('presents only the both-card award for a disposed instantFaceOff winner (AC2)', () => {
     setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const onComplete = vi.fn();
 
+    // `instantFaceOff` disposes every resolved card in the settled repaint, so
+    // in the real flow the controller finds no surviving attacker sprite: the
+    // beat must still present the award and complete, never silently no-op.
     animator.playCascadeStep({
-      stepIndex: 0,
-      attacker: { x: 0, y: 0 } as never,
-      target: { x: 1, y: 1 },
-      winnerSide: 'player',
-      bothCardVp: 4,
+      stepIndex: 1,
+      winnerSide: 'adversary',
+      bothCardVp: 2,
+      vpAt: { x: 40, y: 500 },
       onComplete,
     });
 
     expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
+    expect((mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>).label)
+      .toBe('Adversary +2 VP');
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -1172,20 +1294,136 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op for a mechanic without the cascade for the shift too', () => {
+  it('slides every surviving card under instantFaceOff as under progressiveFaceOff (AC3 parity)', () => {
     setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const onComplete = vi.fn();
-    const card = { x: 5, y: 5 };
+    const first = { x: 100, y: 300 };
+    const second = { x: 200, y: 300 };
 
     animator.shiftTimelineCards(
-      [{ target: card as never, from: { x: 0, y: 0 }, to: { x: 10, y: 10 } }],
+      [
+        { target: first as never, from: { x: 0, y: 300 }, to: { x: 100, y: 300 } },
+        { target: second as never, from: { x: 100, y: 300 }, to: { x: 200, y: 300 } },
+      ],
+      onComplete,
+    );
+
+    // Each card is placed at its pre-shift resting spot and tweened to its
+    // post-shift spot over the shift beat — the identical slide the shipped
+    // mechanic gets.
+    expect(first).toMatchObject({ x: 0, y: 300 });
+    expect(second).toMatchObject({ x: 100, y: 300 });
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const move = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(move).toMatchObject({ x: 100, y: 300, duration: RISING_TIMELINE_SHIFT_DURATION });
+    // The completion fires once every card has landed.
+    [...scene.tweens.add.mock.calls].forEach(([options]) => {
+      (options as { onComplete?: () => void }).onComplete?.();
+    });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps the shift under reduced motion under instantFaceOff with no travel (AC3)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const card = { x: 0, y: 0 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 10, y: 20 }, to: { x: 30, y: 40 } }],
       onComplete,
     );
 
     expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(card).toMatchObject({ x: 5, y: 5 });
+    expect(card).toMatchObject({ x: 30, y: 40 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes immediately for an empty move list under instantFaceOff (AC3)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+
+    animator.shiftTimelineCards([], onComplete);
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Non-immediate mechanic gates (RISE-0MVS96P6U005WXSM AC4) ──
+//
+// The clock mechanic is retired (RISE-0MVPY83CA00335W3), so no shipped value
+// can reach the animator's no-op branch through the build resolver — the
+// predicate unit tests pin that membership structurally. AC4 additionally
+// pins the animator-level contract for a future or legacy non-immediate
+// value: both cascade methods must stay no-ops, receive no new behaviour, and
+// never stall a caller's sequencing. The stand-in is injected at
+// `getProgressionMechanic` (the single read point the gate consumes), with
+// the same generic name the predicate tests use so no literal of the retired
+// mechanic appears.
+
+describe('non-immediate mechanic gates stay no-ops (RISE-0MVS96P6U005WXSM AC4)', () => {
+  const legacyMechanic = 'legacyMechanic';
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetProgressionMechanicOverride();
+  });
+
+  it('playCascadeStep is a no-op under a non-immediate mechanic and still completes synchronously', () => {
+    vi.spyOn(progressionModule, 'getProgressionMechanic').mockReturnValue(
+      legacyMechanic as never,
+    );
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+
+    animator.playCascadeStep({
+      stepIndex: 0,
+      attacker: { x: 200, y: 360 } as never,
+      target: { x: 200, y: 230 },
+      winnerSide: 'player',
+      bothCardVp: 3,
+      vpAt: { x: 40, y: 500 },
+      onComplete,
+    });
+
+    // No cascade beat: neither the attack lunge tween nor the both-card VP pop
+    // may present for a non-immediate mechanic...
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    // ...and the completion callback fires synchronously — before any awaited
+    // tween could ever settle — so the caller's sequencing never stalls.
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('shiftTimelineCards is a no-op under a non-immediate mechanic and still completes synchronously', () => {
+    vi.spyOn(progressionModule, 'getProgressionMechanic').mockReturnValue(
+      legacyMechanic as never,
+    );
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const card = { x: 100, y: 300 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 0, y: 300 }, to: { x: 200, y: 300 } }],
+      onComplete,
+    );
+
+    // No slide: the card is neither placed back at its pre-shift spot nor
+    // tweened to its post-shift spot — the board is untouched...
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(card).toMatchObject({ x: 100, y: 300 });
+    // ...and the completion fires synchronously.
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
@@ -1293,20 +1531,38 @@ describe('tied cascade step presentation (RISE-0MVRMID1B0098HAY)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op for a mechanic without the cascade but still completes the beat', () => {
+  it('presents the same tie removal under instantFaceOff as under progressiveFaceOff (parity)', () => {
     setProgressionMechanicOverride('instantFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const onComplete = vi.fn();
+    const playerCard = { x: 100, y: 360, alpha: 1 };
+    const adversaryCard = { x: 100, y: 230, alpha: 1 };
+    const strikes = [{ x: 100, y: 360 }, { x: 100, y: 230 }];
 
     animator.playTieRemoval({
       stepIndex: 0,
-      strikes: [{ x: 10, y: 20 }],
+      strikes,
+      removed: [playerCard as never, adversaryCard as never],
       onComplete,
     });
 
-    expect(scene.add.graphics).not.toHaveBeenCalled();
-    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // One stroke per tied card, painted where that card stood, and both cards
+    // fade where they stand — the identical no-winner flourish both mechanics
+    // get.
+    expect(scene.add.graphics).toHaveBeenCalledTimes(2);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
+    expect(mocks.safePlaySound).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The beat completes once every stroke and card has settled.
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    for (const options of tweened) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

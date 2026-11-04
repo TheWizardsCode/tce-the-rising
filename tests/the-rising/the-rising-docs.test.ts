@@ -16,8 +16,9 @@
  * discipline to the in-game help (`src/help-content.json`), the README's
  * Supporting actors section and the balance docs
  * (`docs/spirit-strength-design.md`, `docs/balance/README.md`): the copy must
- * state the eligibility, the `ceil(sum / 2)` rounding, the stacking with the
- * +1 chronological bonus and the worked example — and the worked-example
+ * state the eligibility, the `ceil(sum / 2)` rounding, the stacking over summed
+ * base strength (the retired +1 chronological bonus is gone) and the worked
+ * example — and the worked-example
  * figures must agree with the delivered support arithmetic
  * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
  * copy cannot silently drift from the implementation.
@@ -32,6 +33,10 @@ import {
   PROGRESSION_MECHANICS,
 } from '../../src/TheRisingProgression';
 import {
+  DEFAULT_FACE_OFF_ATTRITION,
+  FACE_OFF_ATTRITION_ENV_VAR,
+} from '../../src/TheRisingAttrition';
+import {
   describeOrderingViolations,
   figureToBoardCard,
   findOrderingViolations,
@@ -45,6 +50,7 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildStackedBoard } from './risingMatchHarness';
+import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { TWO_CARD_STACK } from './stackFixtures';
 
 const README = readFileSync(
@@ -219,6 +225,22 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/rejected with a reason/);
   });
 
+  it('describes the two legal-target treatments (empty cell vs above-card marks)', () => {
+    const coreLoop = section('Core loop');
+
+    // An empty legal slot keeps the full-cell highlight…
+    expect(coreLoop).toMatch(/full-cell highlight/);
+    // …while an occupied legal slot is marked above the cards.
+    expect(coreLoop).toMatch(/above the cards/);
+    expect(coreLoop).toMatch(/outline glow around the top\s+card/);
+    expect(coreLoop).toMatch(/chevron over the cell/);
+    // The mark names both occupied shapes: your own spirit and the adversary's.
+    expect(coreLoop).toMatch(/your own spirit/);
+    expect(coreLoop).toMatch(/stack target/);
+    expect(coreLoop).toMatch(/adversary\s+figure/);
+    expect(coreLoop).toMatch(/face-off target/);
+  });
+
   it('records the accepted non-monotonic contested timeline', () => {
     const contest = section('Who may contest a slot');
 
@@ -244,12 +266,20 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/next turn can draw/);
   });
 
-  it('states the adversary obeys the same placement gate and discards only when stuck', () => {
+  it('states the adversary obeys the same placement gate and discards on the finished policy', () => {
     const adversary = section('The adversary');
 
     expect(adversary).toMatch(/contested-vs-empty/);
     expect(adversary).toMatch(/discards/);
     expect(adversary).toMatch(/no hand card has a legal placement/);
+    // The widened trigger the finished policy ships (RISE-0MVWIE5FA000Q3VX): a
+    // dead card is also discarded while a draw is illegal and the best legal
+    // placement would lose its face-off — the superseded "stuck-only" copy
+    // must not come back.
+    expect(adversary).toMatch(/cannot draw/);
+    expect(adversary).toMatch(/would lose its face-off/);
+    expect(adversary).toMatch(/lowest-strength card as the tie-break/);
+    expect(adversary).not.toMatch(/stuck-only/);
   });
 
   it('contains no free-placement claim anywhere', () => {
@@ -260,12 +290,69 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
 });
 
 /**
+ * The contested adversary-placement presentation copy in the README
+ * (RISE-0MVXBSRT7009XKKI).
+ *
+ * The "Card animations" section must tell the truth about a contested
+ * adversary placement: the attacking card **flies** from the hand to the
+ * contested slot, stays beside its defender for the face-off hold, and the
+ * settled outcome repaints only after that beat — the attack is an event,
+ * not a repaint (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD). The stale
+ * wording ("a cascade-resolving placement is not flown at all — the cascade
+ * owns the motion, exactly as for the player's own placement") is pinned
+ * absent, and the reduced-motion snap and the player-side cascade ownership
+ * are stated, so the copy cannot silently drift back to the pre-slice claim
+ * (AC2/AC3).
+ */
+describe('README card-animations copy for contested placements (RISE-0MVXBSRT7009XKKI)', () => {
+  // Strip emphasis/backticks (like `plainSection` in the tie-rule block) so
+  // an assertion can match words that are bolded in the source copy.
+  const animations = sectionOf(README, 'Card animations', 2).replace(/[*`]/g, '');
+
+  it('describes a contested adversary placement as fly → hold → duel', () => {
+    // Fly: the colliding attack is flown from the hand to the contested slot.
+    expect(animations).toMatch(/adversary placement that resolves a cascade is flown/);
+    expect(animations).toMatch(/from the hand to the contested slot/);
+    expect(animations).toMatch(/the attack is an event, not a repaint/);
+    // Hold: the pair stays on the slot through the face-off hold.
+    expect(animations).toMatch(/pair stays on the slot for the face-off hold/);
+    expect(animations).toMatch(/rising_cascade_hold/);
+    // Duel: the settled outcome repaints and the face-off beats play only
+    // after the hold — the attack is presented, never gated away.
+    expect(animations).toMatch(/settled outcome repaints and the face-off beats play/);
+  });
+
+  it('keeps the presentation-only framing for the empty-slot case', () => {
+    expect(animations).toMatch(/presentation only, never a gate/);
+    expect(animations).toMatch(/fire-and-forget/);
+  });
+
+  it('states the reduced-motion snap with no travel and no added hold delay', () => {
+    expect(animations).toMatch(/reduced motion/);
+    expect(animations).toMatch(/snaps? to the slot with no travel/);
+    expect(animations).toMatch(/no added delay/);
+  });
+
+  it("keeps the cascade motion with the player's placement, not the adversary's", () => {
+    expect(animations).toMatch(/player's own cascade-resolving placement/);
+    expect(animations).toMatch(/leaves the motion to the cascade/);
+  });
+
+  it('pins the stale "not flown" claim absent from the README', () => {
+    expect(README).not.toMatch(/not flown at all/i);
+    expect(README).not.toMatch(/cascade owns the motion/i);
+    expect(animations).not.toMatch(/not flown/);
+  });
+});
+
+/**
  * The contemporary-only contest rule (RISE-0MVLKANYR001KJF8 AC3).
  *
  * The README is the maintained rules reference outside the game, so it must
  * state the rule the code enforces: birth-year semantics (the `dateRange.from`
  * birth year, circa-marked when estimated), the **symmetric** coexistence gate
- * with the inclusive `birth + 18` → `min(birth + 70, death)` adult windows, and
+ * with the inclusive `birth + 20` → `death` adult windows (no upper age cap,
+ * RISE-0MVXW2HRT000GO5E), and
  * the **void-slot legacy guard** that resolves an impossible pair without a
  * battle, VP or removal.
  */
@@ -274,11 +361,14 @@ describe('README contemporary-contest copy (RISE-0MVLKANYR001KJF8)', () => {
     const contest = section('Who may contest a slot');
 
     expect(contest).toMatch(/adult lifetime/);
-    expect(contest).toMatch(/birth \+ 18/);
-    expect(contest).toMatch(/min\(birth \+ 70, death\)/);
+    expect(contest).toMatch(/birth \+ 20/);
+    expect(contest).toMatch(/to `death`/);
+    // No upper age cap: the retired 70-year clamp must not reappear.
+    expect(contest).not.toMatch(/min\(birth \+ 70, death\)/);
+    expect(contest).not.toMatch(/eighteen|seventy/);
     expect(contest).toMatch(/inclusive/);
     expect(contest).toMatch(/boundary year/);
-    expect(contest).toMatch(/died before turning eighteen/);
+    expect(contest).toMatch(/died before turning twenty/);
   });
 
   it('states the symmetric legality gate for both sides', () => {
@@ -368,7 +458,8 @@ function boardCard(
  * The in-game help (`src/help-content.json`) and the README must state the
  * same rule the code enforces: immediately adjacent same-side helpers whose
  * adult windows overlap the champion's, the `ceil(sum / 2)` rounding, the
- * stacking with the +1 chronological bonus, and the worked example — and the
+ * stacking over summed base strength (the retired +1 chronological bonus is
+ * gone), and the worked example — and the
  * committed figures must agree with the delivered arithmetic
  * ({@link evaluateSupportBonus}, the `SlotFaceOff` support fields), so the
  * copy cannot silently drift.
@@ -399,8 +490,10 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
   it('states the rounding, the stacking and the per-slot cap', () => {
     const sectionBody = helpSection('Supporting Actors');
     expect(sectionBody).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
-    expect(sectionBody).toMatch(/stacks with the \+1 chronological bonus/);
-    expect(sectionBody).toMatch(/never replaces/);
+    // The support bonus is the only face-off modifier (the +1 chronological
+    // bonus is retired, RISE-0MVTU0HG7002DZWM).
+    expect(sectionBody).toMatch(/only modifier/);
+    expect(sectionBody).toMatch(/retired \+1 chronological bonus is gone/);
     // The delivered ceiling is the per-slot cap (RISE-0MVRN69VD006HXYF), not
     // the retired uncapped maximum.
     expect(sectionBody).toContain(SUPPORT_CAP_PHRASE);
@@ -435,8 +528,10 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(actors).toMatch(/at most two helpers/);
     expect(actors).toMatch(/adult lifetime/);
     expect(actors).toMatch(/ceil\(sum of the helpers' base strengths \/ 2\)/);
-    expect(actors).toMatch(/stacks with the \+1 chronological bonus/);
-    expect(actors).toMatch(/never replaces/);
+    // The support bonus is the only face-off modifier (the +1 chronological
+    // bonus is retired, RISE-0MVTU0HG7002DZWM).
+    expect(actors).toMatch(/only face-off modifier/);
+    expect(actors).toMatch(/\+1 chronological bonus is retired/);
     expect(actors).toContain(SUPPORT_CAP_PHRASE);
     expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
   });
@@ -570,7 +665,7 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     // The capped magnitude (RISE-0MVRN69VD006HXYF) replaces the retired ceiling.
     expect(actors).toContain(SUPPORT_CAP_PHRASE);
     expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
-    expect(actors).toMatch(/stacks with/);
+    expect(actors).toMatch(/only face-off modifier/);
     expect(actors).toMatch(/never scores/);
     expect(actors).toMatch(/never removed/);
     // The effect on the committed baselines is recorded as a note, split into
@@ -610,8 +705,8 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     // The third mechanic's cadence evidence lands with the validation sweep
     // (RISE-0MVPXOHUW0084KDL): the README must link the committed report and
     // quote the like-for-like figures a pacing decision needs — turns,
-    // immediate face-offs, timeline shifts, the +1 chronological-bonus
-    // frequency, the end-condition mix and the victory-point split.
+    // immediate face-offs, timeline shifts, the end-condition mix and the
+    // victory-point split.
     expect(BALANCE_README).toMatch(/rising-sweep-250-instantFaceOff/);
     expect(BALANCE_README).toMatch(/RISE-0MVPXOHUW0084KDL/);
     const instantSweep = sectionOf(
@@ -623,15 +718,133 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     expect(instantSweep).toMatch(/60\.43/);
     expect(instantSweep).toMatch(/11\.84/);
     expect(instantSweep).toMatch(/2\.28/);
-    // The chronological-bonus frequency and the exercised sacrifice are
-    // recorded rather than guessed.
-    expect(instantSweep).toMatch(/41\.1%/);
+    // The exercised sacrifice is recorded rather than guessed, and the retired
+    // +1 chronological bonus is stated as retired — never quoted as a live
+    // metric (RISE-0MVTU0HG7002DZWM).
     expect(instantSweep).toMatch(/1127/);
+    expect(instantSweep).toMatch(/retirement of the `\+1` chronological placement bonus/);
+    expect(instantSweep).not.toMatch(/41\.1%/);
     // The end-condition mix and the victory-point split are stated, so the
     // three-way comparison is quoted in the docs, not only generated.
     expect(instantSweep).toMatch(/last-slot/);
     expect(instantSweep).toMatch(/deck exhaustion/);
     expect(instantSweep).toMatch(/12\.31 \/ 8\.48/);
+  });
+});
+
+/**
+ * The contested-slot gate cadence decision is indexed and its final-tree
+ * figures are quoted where the docs quote cadence (RISE-0MVRN4V5H0015D7M AC7).
+ *
+ * The decision's own content is pinned by
+ * `contested-slot-gate-decision-docs.test.ts`; this block pins the **evidence
+ * index** and the player-facing quoted figures, so the balance README, the
+ * root README and the strength design doc cannot drift from the committed
+ * decision and the committed final-tree sweeps.
+ */
+describe('contested-slot gate cadence decision is indexed and quoted (RISE-0MVRN4V5H0015D7M)', () => {
+  it('links the decision record and both final-tree sweeps from the balance evidence index', () => {
+    expect(BALANCE_README).toMatch(/contested-slot-gate-cadence-decision/);
+    expect(BALANCE_README).toMatch(/rising-sweep-250-progressiveFaceOff-final-tree/);
+    expect(BALANCE_README).toMatch(/rising-sweep-250-instantFaceOff-final-tree/);
+    expect(BALANCE_README).toMatch(/RISE-0MVRN4V5H0015D7M/);
+  });
+
+  it('records the final-tree verdicts and the current accepted envelope in the index', () => {
+    // The shipped default is below the ruling-A floor; the disposal mechanic is
+    // inside. The index must state both, not just the convenient one.
+    expect(BALANCE_README).toMatch(/0\.348/);
+    expect(BALANCE_README).toMatch(/0\.580/);
+    expect(BALANCE_README).toMatch(/0\.38/);
+    expect(BALANCE_README).toMatch(/RISE-0MVZEOVQG0075XSU/);
+  });
+
+  it('quotes the final-tree figures and the current envelope where the README and design doc quote cadence', () => {
+    for (const doc of [README, DESIGN_DOC]) {
+      expect(collapse(doc)).toMatch(/contested-slot-gate-cadence-decision/);
+      expect(doc).toMatch(/0\.348/);
+      expect(doc).toMatch(/0\.580/);
+      expect(doc).toMatch(/0\.38/);
+      expect(doc).toMatch(/RISE-0MVZEOVQG0075XSU/);
+    }
+  });
+});
+
+/**
+ * The retired `+1` chronological bonus leaves the committed balance evidence
+ * (RISE-0MVTU0HG7002DZWM AC5, RISE-0MVZ9KEGI0088QEN).
+ *
+ * The bonus left the arithmetic, so no committed sweep report may still quote
+ * it as a measured metric — neither the generated Markdown report nor its JSON
+ * twin, which are the evidence the balance decisions are read from. The
+ * reports are not re-measured here: the assertions check that the retired rows
+ * and blocks are gone while the figures around them are intact, so a table was
+ * pruned rather than gutted.
+ */
+describe('the retired +1 chronological bonus is gone from the committed sweep evidence', () => {
+  /** Committed sweep reports that carried the bonus rows and blocks. */
+  const SWEEP_REPORTS = [
+    'rising-sweep-250-strength-pass/confirmed-clock-cadence',
+    'rising-sweep-250-instantFaceOff/confirmed-clock-cadence',
+    'rising-sweep-250-progressiveFaceOff-batch-fix/confirmed-clock-cadence',
+    'rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence',
+    'rising-sweep-1000-post-coexistence/confirmed-clock-cadence',
+    'rising-sweep-1000-progressiveFaceOff-tie-neutral',
+  ];
+
+  function readEvidence(relative: string): string {
+    return readFileSync(
+      fileURLToPath(new URL(`../../docs/balance/${relative}`, import.meta.url)),
+      'utf-8',
+    );
+  }
+
+  it.each(SWEEP_REPORTS)('%s quotes no chronological-bonus metric', (report) => {
+    const markdown = collapse(readEvidence(`${report}.md`));
+    expect(markdown).not.toContain('face-offs firing the +1 chronological bonus');
+    expect(markdown).not.toContain('average chronological bonuses per face-off');
+    expect(markdown).not.toContain('chronological-bonus face-off share');
+    // The surrounding cadence rows survive, so the tables are pruned, not blanked.
+    expect(markdown).toContain('average immediate face-offs per match');
+    expect(markdown).toContain('average timeline shifts per match');
+  });
+
+  it.each(SWEEP_REPORTS)('%s twin carries no chronologicalBonus block', (report) => {
+    const twin = JSON.parse(readEvidence(`${report}.json`)) as {
+      chronologicalBonus?: unknown;
+      cadence: { chronologicalBonus?: unknown; averageImmediateFaceOffs: number };
+    };
+    // Neither the top-level block nor the per-sweep cadence block may survive.
+    expect(twin.chronologicalBonus).toBeUndefined();
+    expect(twin.cadence.chronologicalBonus).toBeUndefined();
+    // ...and the twin still carries the cadence the decisions read.
+    expect(twin.cadence.averageImmediateFaceOffs).toBeGreaterThan(0);
+  });
+
+  it('drops the block from the pre-balance baseline twin beside the strength pass', () => {
+    const baseline = JSON.parse(
+      readEvidence('rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json'),
+    ) as { chronologicalBonus?: unknown; cadence: { chronologicalBonus?: unknown } };
+    expect(baseline.chronologicalBonus).toBeUndefined();
+    expect(baseline.cadence.chronologicalBonus).toBeUndefined();
+  });
+
+  it('removes the rows and the pre-removal framing from the decision records', () => {
+    // The three decision records no longer mention the bonus at all: the rows
+    // that quoted it and the notes that framed the figures as pre-removal are
+    // both gone (the producer chose deletion over annotation).
+    for (const record of [
+      'coexistence-discard-cadence-decision',
+      'support-bonus-retune-decision',
+      'tie-neutral-disposal-decision',
+    ]) {
+      expect(collapse(readEvidence(`${record}.md`))).not.toContain('chronological');
+    }
+    // The evidence index keeps only a retirement note — never a measured figure.
+    expect(BALANCE_README).not.toMatch(/41\.1%/);
+    expect(BALANCE_README).not.toMatch(/chronological-bonus face-off share/i);
+    expect(BALANCE_README).not.toMatch(/chronological bonuses per face-off/i);
+    expect(BALANCE_README).toMatch(/retirement of the `\+1` chronological placement bonus/);
   });
 });
 
@@ -790,7 +1003,9 @@ describe('README stacking copy (RISE-0MVSRUGLB001KNO4)', () => {
     expect(stacking).toMatch(/single action/);
     expect(stacking).toMatch(/atomic/);
     expect(stacking).toMatch(/base strength is the sum of its members' strengths/);
-    expect(stacking).toMatch(/once per stack/);
+    // The neighbouring stack lends support once with its summed base strength
+    // (the +1 chronological bonus is retired, RISE-0MVTU0HG7002DZWM).
+    expect(stacking).toMatch(/once with its summed base strength/);
     expect(stacking).toMatch(/strength descending/);
     expect(stacking).toMatch(/later-dying card on top/);
     expect(stacking).toMatch(/entire losing stack leaves the board/);
@@ -827,8 +1042,8 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
 
   it('records the rule, eligibility, one-action play and member ordering', () => {
     expect(doc).toMatch(/adult lifetime/);
-    expect(doc).toMatch(/birth \+ 18/);
-    expect(doc).toMatch(/min\(birth \+ 70, death\)/);
+    expect(doc).toMatch(/birth \+ 20/);
+    expect(doc).toMatch(/death year, with no upper\s+age cap/);
     expect(doc).toMatch(/single action/);
     expect(doc).toMatch(/atomic/);
     expect(doc).toMatch(/strength descending/);
@@ -839,8 +1054,9 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
     expect(doc).toMatch(/\[2,3\]/);
     expect(doc).toMatch(/2 \+ 3 = 5/);
     expect(doc).toMatch(/\[2,2\]/);
-    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
-    expect(doc).toMatch(/3 \+ 1 = 4/);
+    // The `+1` chronological bonus is retired: the second example is now
+    // `[2,2]` vs `[3]` over summed base alone (RISE-0MVTU0HG7002DZWM).
+    expect(doc).toMatch(/2 \+ 2 = 4/);
     expect(doc).toMatch(/unopposed/);
     expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
     expect(doc).toMatch(/\[1,1,1\]/);
@@ -860,6 +1076,173 @@ describe('card-stacking design doc (RISE-0MVSRUGLB001KNO4)', () => {
     expect(doc).toMatch(/ai stacking appetite/);
     expect(doc).toMatch(/15/);
     expect(doc).toMatch(/no-op suppression/);
+  });
+});
+
+/**
+ * Presentation copy for the spread timeline row, the relocated strength badge
+ * and the tilted stack fan (RISE-0MVWVW3J8003QBCX AC3, AC4, AC5).
+ *
+ * The badge moved from the top-right corner — the edge a fanning neighbour
+ * covers — to the top-left, and every card in a stack paints its own badge. Both
+ * facts are player-facing promises, so the README, the in-game help and the two
+ * design notes must state them, and the stale "covered member paints no badge"
+ * wording must not creep back (a producer decision on 2026-11-03 resolved the
+ * conflict with RISE-0MVSRUEZ0009O4QG in favour of showing each member's own
+ * badge).
+ */
+describe('badge and stack-fan presentation copy (RISE-0MVWVW3J8003QBCX)', () => {
+  it('describes the strength badge in the top-left corner, never the top-right', () => {
+    const design = collapse(DESIGN_DOC);
+    expect(design).toMatch(/circular badge in the top-left corner/);
+    expect(design).not.toMatch(/top-right/);
+  });
+
+  it('states that every card in a stack keeps its own badge', () => {
+    const stacking = collapse(STACKING_DESIGN_DOC);
+    expect(stacking).toMatch(/every member of a board stack — the \*\*top card included\*\*/);
+    expect(stacking).toMatch(/paints \*\*its own\*\* strength badge/);
+    expect(stacking).not.toMatch(/covered member paints no badge/);
+
+    expect(collapse(README)).toMatch(
+      /every card in a stack — the top card included — shows its own strength/,
+    );
+    expect(collapse(helpSection('Stacking'))).toMatch(
+      /every card in the stack — the top card included — shows its own strength/,
+    );
+  });
+});
+
+/**
+ * The own-strength badge reversal (RISE-0MW122SOF006HFB7 AC2, AC4, AC8).
+ *
+ * The producer decided each card face states **that card's own** strength: no
+ * face paints a summed stack total and the card-face `×N` count pill is gone.
+ * The summed total stays a rules value, surfaced by the card tooltip and the
+ * face-off panel — so every player-facing surface must stop promising a summed
+ * badge and a count pill on a face, and must name where the total now lives.
+ * These assertions pin the copy on all four surfaces so the old reading cannot
+ * creep back.
+ */
+describe('own-strength card-face copy (RISE-0MW122SOF006HFB7)', () => {
+  it('stops promising a summed badge and a count pill on the card face', () => {
+    const surfaces = [
+      ['README', collapse(README)],
+      ['help', collapse(helpSection('Stacking'))],
+      ['card-stacking design', collapse(STACKING_DESIGN_DOC)],
+      ['spirit-strength design', collapse(DESIGN_DOC)],
+    ] as const;
+    for (const [surface, text] of surfaces) {
+      // The exact promises the reversed presentation made about a card face.
+      expect(text, `${surface} still promises a summed top-card badge`).not.toMatch(
+        /top card (carries|shows) the stack's/,
+      );
+      expect(text, `${surface} still promises a pill below the badge`).not.toMatch(
+        /pill sits directly below/,
+      );
+      expect(text, `${surface} still lets the pill carry the depth`).not.toMatch(
+        /pill carries the depth/,
+      );
+      expect(text, `${surface} still names a stack-count pill`).not.toMatch(
+        /stack-count pill/,
+      );
+      // …and each surface states the new reading: every card, top included.
+      expect(text, `${surface} does not state that every card badges its own strength`).toMatch(
+        /its own/i,
+      );
+    }
+  });
+
+  it('names the tooltip and the face-off panel as where the stack total lives', () => {
+    // A removed surface is only safe when the player is told where the
+    // information went (AC4).
+    expect(collapse(README)).toMatch(/tooltip/);
+    expect(collapse(README)).toMatch(/face-off panel/);
+    expect(collapse(helpSection('Stacking'))).toMatch(/tooltip/);
+    expect(collapse(helpSection('Stacking'))).toMatch(/face-off panel/);
+    expect(collapse(STACKING_DESIGN_DOC)).toMatch(/stack total stays discoverable off the face/);
+    expect(collapse(DESIGN_DOC)).toMatch(/card tooltip's stack summary and the face-off panel/);
+  });
+});
+
+/**
+ * The contested-stack exception (RISE-0MVXY28NQ007JTYV, documentation slice of
+ * the contested-stack epic RISE-0MVWXDQ16003427T).
+ *
+ * A play into a **contested** slot need not form one contemporary stack with
+ * itself: each card of the play must coexist with the opposing figure and the
+ * placing side's own stack members, while the play's cards need not coexist
+ * with each other. The exception is scoped to contested slots, symmetric across
+ * the two sides, and it deliberately relaxes the "figures who could all have
+ * been alive at the same time" invariant for a same-side stack. Every surface
+ * that states the stacking rule must therefore state the exception and its
+ * rationale, or the deliberate break reads as a bug — these assertions pin the
+ * help, README and design-note copy so it cannot drift back (parent AC8).
+ */
+describe('the contested-stack exception is documented (RISE-0MVXY28NQ007JTYV)', () => {
+  it('states the exception and its scope in the in-game help', () => {
+    const stacking = helpSection('Stacking');
+    // The exception is named and scoped to a contested (face-off) slot.
+    expect(stacking).toMatch(/contested slot is the one exception/);
+    expect(stacking).toMatch(/face-off/);
+    // Each card still has to meet the occupant and the placing side's own stack.
+    expect(stacking).toMatch(/opposing card/);
+    expect(stacking).toMatch(/own stack/);
+    // ... while the cards laid together need not meet each other.
+    expect(stacking).toMatch(/need \*\*not\*\* overlap each other/);
+    // The uncontested invariant survives and the rule is symmetric.
+    expect(stacking).toMatch(/could all have been alive at the same time/);
+    expect(stacking).toMatch(/applies to the adversary/);
+    // Only the one eligible-age placeholder remains for the renderer.
+    const placeholders = [
+      ...renderedHelpSection('Stacking').matchAll(/\{\{(\w+)\}\}/g),
+    ].map((match) => match[1]);
+    expect(new Set(placeholders)).toEqual(new Set(['adultAgeMin']));
+  });
+
+  it('states the exception in the README core-loop stacking bullet', () => {
+    const coreLoop = section('Core loop');
+    expect(coreLoop).toMatch(/contested/);
+    expect(coreLoop).toMatch(/opposing figure/);
+    expect(coreLoop).toMatch(/need not overlap each other/);
+  });
+
+  it('states the exception, its scope and its symmetry in the README stacking section', () => {
+    const stacking = section('Stacking and combined plays');
+    expect(stacking).toMatch(/contested/);
+    expect(stacking).toMatch(/face-off/);
+    expect(stacking).toMatch(/play-internal pair/);
+    expect(stacking).toMatch(/opposing figure/);
+    expect(stacking).toMatch(/need not share one with each other/);
+    expect(stacking).toMatch(/uncontested/);
+    expect(stacking).toMatch(/symmetric/);
+  });
+
+  it('scopes the member-against-member gate in who may contest a slot', () => {
+    const contest = section('Who may contest a slot');
+    // The play-internal requirement is scoped to uncontested slots ...
+    expect(contest).toMatch(/uncontested slot, every other card of the same play/);
+    // ... and the contested case is stated rather than left implied.
+    expect(contest).toMatch(/need not overlap each other/);
+  });
+
+  it('records the exception, its rationale and the surviving invariant in the design note', () => {
+    const doc = collapse(STACKING_DESIGN_DOC);
+    // The exception is named as a scope of the eligibility rule.
+    expect(doc).toMatch(/contested-slot exception/);
+    expect(doc).toMatch(/play-internal pair rule is relaxed/);
+    expect(doc).toMatch(/need not share an adult year with each other/);
+    expect(doc).toMatch(/every existing member of the placing side's own stack/);
+    // The rationale explains why the invariant is deliberately broken here.
+    expect(doc).toMatch(/why this exception exists/);
+    expect(doc).toMatch(/face-off is already a contest between individuals/);
+    // Uncontested stacks keep the invariant, and the rule is symmetric.
+    expect(doc).toMatch(/uncontested/);
+    expect(doc).toMatch(/could all have been alive at the same time/);
+    expect(doc).toMatch(/symmetric/);
+    // The worked case from the parent item is cited, so the copy stays concrete.
+    expect(doc).toMatch(/thomas meagher/);
+    expect(doc).toMatch(/anna parnell/);
   });
 });
 
@@ -889,7 +1272,7 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
     expect(doc).toMatch(/player wins \*\*3 vp\*\*/);
   });
 
-  it('[2,2] + bonus vs [3] + bonus → 5 vs 4, player wins 3 VP', () => {
+  it('[2,2] vs [3] → 4 vs 3, player wins 3 VP (no support, no +1)', () => {
     const board: LoopBoard = {
       cards: [
         boardCard('p-left', 'player', 0, 1, 1433, 1380, 0),
@@ -906,15 +1289,12 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
     )!;
     expect(battle.playerBaseStrength).toBe(4);
     expect(battle.adversaryBaseStrength).toBe(3);
-    expect(battle.playerBonus).toBe(1);
-    expect(battle.adversaryBonus).toBe(1);
     expect(battle.playerSupport.bonus).toBe(0);
     expect(battle.adversarySupport.bonus).toBe(0);
-    expect(battle.playerTotal).toBe(5);
-    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.playerTotal).toBe(4);
+    expect(battle.adversaryTotal).toBe(3);
     expect(battle.playerVp).toBe(3);
-    expect(doc).toMatch(/2 \+ 2 \+ 1 = 5/);
-    expect(doc).toMatch(/3 \+ 1 = 4/);
+    expect(doc).toMatch(/2 \+ 2 = 4/);
   });
 
   it('[2,2] unopposed → no battle and no VP, the stack stays whole', () => {
@@ -926,13 +1306,13 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
     expect(doc).toMatch(/no battle and \*\*no vp\*\*/);
   });
 
-  it('[1,1,1] vs [3] + bonus → 3 vs 4, adversary scores 3 VP and removes all three', () => {
+  it('[1,1,1] vs [4] → 3 vs 4, adversary scores 3 VP and removes all three', () => {
     const board: LoopBoard = {
       cards: [
         boardCard('deep-a', 'player', 2, 1, 1452, 1400, 0),
         boardCard('deep-b', 'player', 2, 1, 1470, 1410, 1),
         boardCard('deep-c', 'player', 2, 1, 1480, 1420, 2),
-        boardCard('a-centre', 'adversary', 2, 3, 1470, 1420, 0),
+        boardCard('a-centre', 'adversary', 2, 4, 1470, 1420, 0),
         boardCard('a-left', 'adversary', 1, 1, 1430, 1380, 0),
         boardCard('a-right', 'adversary', 3, 1, 1500, 1460, 0),
       ],
@@ -942,8 +1322,7 @@ describe('card-stacking design-doc examples match the delivered arithmetic (RISE
       (candidate) => candidate.slotIndex === 2,
     )!;
     expect(battle.playerBaseStrength).toBe(3);
-    expect(battle.adversaryBaseStrength).toBe(3);
-    expect(battle.adversaryBonus).toBe(1);
+    expect(battle.adversaryBaseStrength).toBe(4);
     expect(battle.playerTotal).toBe(3);
     expect(battle.adversaryTotal).toBe(4);
     expect(battle.winner).toBe('adversary');
@@ -1158,9 +1537,7 @@ describe('the coexistence discard re-baseline is documented and measured (RISE-0
     expect(POST_COEXISTENCE_SWEEP.deadEnds.discards.adversary).toBeGreaterThan(0);
   });
 
-  it('records the accepted re-baseline: last-slot ends, no clock end, a small exhaustion tail', () => {
-    // The 1916 clock end cannot appear: the mechanic that produced it is gone.
-    expect(POST_COEXISTENCE_SWEEP.cadence.endReasons['clock-1916']).toBe(0);
+  it('records the accepted re-baseline: last-slot ends with a small exhaustion tail', () => {
     // The re-baselined cadence is last-slot-first with a small tail — the
     // inverse of the observation this item recorded (211/250 deck-exhausted).
     expect(
@@ -1245,8 +1622,8 @@ describe('the coexistence discard re-baseline is documented and measured (RISE-0
  * (RISE-0MVRMIGXS0073HDX, the docs slice of RISE-0MVPAGZP0003EKZU).
  *
  * An exact-strength face-off is a **mutual destruction** — both cards leave the
- * board, neither side scores and no winning death year reaches the clock — while
- * a level **match-level** victory-point standing is still a player win
+ * board and neither side scores — while a level **match-level** victory-point
+ * standing is still a player win
  * (decision D2). The README, the in-game help, the balance note and the
  * changelog must all say the same thing, so a reader can never mistake the
  * drawn duel for the match-level tie, and the balance note must quote the
@@ -1369,5 +1746,232 @@ describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HD
     // The slot-0 weight it re-derives is quoted, not assumed.
     expect(note).toContain(`w = ${TIE_SWEEP.slotZeroContest.weight}`);
     expect(TIE_SWEEP.mechanic).toBe('progressiveFaceOff');
+  });
+});
+
+/**
+ * The attrition documentation pass (parent RISE-0MVWWBT8Y009FMZ6, docs slice
+ * RISE-0MVXY8LN2001657F — parent AC9).
+ *
+ * The attrition ruleset ships **off**, so the docs must split the flag-off
+ * aftermath (the shipped game: the whole losing stack leaves and the winner is
+ * untouched) from the flag-on one (the winner absorbs the loser's summed base
+ * strength, weakest first) and must never state the unconditional claim that
+ * the victor is always untouched. The copy is the deliverable, so these
+ * assertions read the committed documents by section and pin the figures to the
+ * delivered resolver rather than to an invented example.
+ */
+describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
+  /** Collapse the prose wrapping, drop emphasis markers and lowercase. */
+  const plain = (text: string): string => collapse(text).replace(/[*`]/g, '');
+
+  /** The README's build-time configuration section, as plain prose. */
+  const buildConfig = (): string => plain(section('Build-time gameplay configuration'));
+
+  /** The card-stacking design note, as plain prose. */
+  const stackingDoc = (): string => plain(STACKING_DESIGN_DOC);
+
+  /** The spirit-strength design note, as plain prose. */
+  const strengthDoc = (): string => plain(DESIGN_DOC);
+
+  /** The balance README, as plain prose. */
+  const balanceReadme = (): string => plain(BALANCE_README);
+
+  /** The two worked-example boards, declared exactly as the docs state them. */
+  const EXAMPLE_ONE: readonly AttritionStack[] = [
+    {
+      side: 'player',
+      slotIndex: 2,
+      members: [
+        { cardId: 'strength-3-spirit', strength: 3, birthYear: 1400, deathYear: 1450 },
+      ],
+    },
+    {
+      side: 'adversary',
+      slotIndex: 2,
+      members: [
+        { cardId: 'strength-2-adversary', strength: 2, birthYear: 1420, deathYear: 1470 },
+      ],
+    },
+  ];
+
+  const EXAMPLE_TWO: readonly AttritionStack[] = [
+    {
+      side: 'player',
+      slotIndex: 2,
+      members: [
+        { cardId: 'strength-3-spirit', strength: 3, birthYear: 1400, deathYear: 1450 },
+      ],
+    },
+    {
+      side: 'adversary',
+      slotIndex: 2,
+      members: [
+        { cardId: 'adversary-three', strength: 3, birthYear: 1400, deathYear: 1450 },
+        { cardId: 'adversary-two', strength: 2, birthYear: 1420, deathYear: 1470 },
+      ],
+    },
+  ];
+
+  /** The single won face-off of a one-slot board, resolved under the flag. */
+  function wonFaceOff(stacks: readonly AttritionStack[]) {
+    const resolution = resolveBoardFaceOffs(buildAttritionBoard(stacks), {
+      attrition: true,
+    });
+    expect(resolution.faceOffs).toHaveLength(1);
+    return { resolution, faceOff: resolution.faceOffs[0]! };
+  }
+
+  it('names the flag, its default, its values and its fallback in the README', () => {
+    const config = buildConfig();
+
+    expect(config).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
+    // The resolver's default is off, and the copy must not claim otherwise.
+    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(false);
+    expect(config).toMatch(/off.{0,40}the default|default\).{0,20}every face-off/);
+    // Accepted values and the fallback diagnostic, exactly as the parser
+    // behaves (trimmed, case-insensitive; anything else is off with one
+    // diagnostic and never throws).
+    expect(config).toMatch(/accepted values are true and false/);
+    expect(config).toMatch(/trimmed, case-insensitive/);
+    expect(config).toMatch(/unset, blank\s+and anything else resolve to off/);
+    expect(config).toMatch(/one diagnostic/);
+    expect(config).toMatch(/never throw/);
+    expect(config).toContain('src/therisingattrition.ts');
+  });
+
+  it('states that the flag is orthogonal to the mechanic and composes with both', () => {
+    const config = buildConfig();
+
+    expect(config).toContain(PROGRESSION_MECHANIC_ENV_VAR.toLowerCase());
+    expect(config).toMatch(/orthogonal/);
+    expect(config).toMatch(/composes with both/);
+    for (const mechanic of PROGRESSION_MECHANICS) {
+      expect(config).toContain(mechanic.toLowerCase());
+    }
+    // The unchanged parts are named, so the copy scopes the flag to the
+    // aftermath rather than implying a different comparison or scoring rule.
+    expect(config).toMatch(/only the\s+winner's aftermath differs/);
+    // A Settings/UI toggle is out of scope for the ruleset; the copy says so.
+    expect(config).toMatch(/no settings panel\s+entry/);
+    expect(config).not.toMatch(/settings toggle|toggle in settings/);
+  });
+
+  it('states the three aftermath rules and the seeded tie-break', () => {
+    const config = buildConfig();
+
+    expect(config).toMatch(/weakest first, removed at zero/);
+    expect(config).toMatch(/weakest member upward/);
+    expect(config).toMatch(/equal strengths are a seeded tie-break/);
+    expect(config).toMatch(/same seeds\s+replay the same tie-break/);
+    expect(config).toMatch(/nothing reads\s+math\.random/);
+    expect(config).toMatch(/a wiped winner is a mutual destruction/);
+    expect(config).toMatch(/both\s+stacks leave the board and neither\s+side scores/);
+    expect(config).toMatch(/wipedslots/);
+  });
+
+  it('quotes worked examples that match the delivered resolver', () => {
+    const first = wonFaceOff(EXAMPLE_ONE);
+    expect(first.faceOff.outcome).toBe('player');
+    expect(first.faceOff.attrition).toMatchObject({
+      damage: 2,
+      winner: 'player',
+      wiped: false,
+      absorbed: [{ cardId: 'strength-3-spirit', strengthBefore: 3, strengthAfter: 1 }],
+    });
+
+    const second = wonFaceOff(EXAMPLE_TWO);
+    expect(second.faceOff.outcome).toBe('adversary');
+    expect(second.faceOff.attrition?.damage).toBe(3);
+    expect(second.faceOff.attrition?.wiped).toBe(false);
+    expect(second.faceOff.attrition?.absorbed).toMatchObject([
+      { cardId: 'adversary-two', strengthBefore: 2, strengthAfter: 0, removed: true },
+      { cardId: 'adversary-three', strengthBefore: 3, strengthAfter: 2, removed: false },
+    ]);
+
+    // The README's table states those two outcomes verbatim.
+    const config = buildConfig();
+    expect(config).toMatch(/spirit 3 vs adversary 2/);
+    expect(config).toMatch(/reduced from 3 to 1/);
+    expect(config).toMatch(/adversary 3 \+ 2 vs spirit 3/);
+    expect(config).toMatch(/strength-2 member is removed/);
+    expect(config).toMatch(/strength-3 member becomes 2/);
+  });
+
+  it('splits the card-stacking arithmetic into flag-off and flag-on aftermaths', () => {
+    const doc = stackingDoc();
+
+    expect(doc).toMatch(/attrition aftermath \(build-time flag\)/);
+    expect(doc).toMatch(/flag off \(the shipped default\)/);
+    expect(doc).toMatch(/winning stack stays in play at full strength/);
+    expect(doc).toMatch(/flag on/);
+    expect(doc).toMatch(/absorbs damage equal to the losing stack's summed base strength/);
+    // The unchanged comparison and sweep rules survive the flag-on sentence.
+    expect(doc).toMatch(/whole losing stack leaves the board/);
+    expect(doc).toMatch(/exact-strength tie/);
+    // The doc's own worked examples match the resolver's absorption order.
+    expect(doc).toMatch(/the spirit wins and is reduced from 3 to 1/);
+    expect(doc).toMatch(/the strength-2 member is removed and the strength-3 member becomes 2/);
+  });
+
+  it('no longer claims the victor is always untouched', () => {
+    // The stale conditional claim the item targets: the winner is never
+    // damaged. It must be gone from every documentation surface.
+    for (const [name, text] of [
+      ['README', plain(README)],
+      ['card-stacking design', stackingDoc()],
+      ['spirit-strength design', strengthDoc()],
+      ['balance README', balanceReadme()],
+    ] as const) {
+      expect(text, name).not.toMatch(/winner is (always )?untouched/);
+      expect(text, name).not.toMatch(/victor is (always )?unaffected/);
+      expect(text, name).not.toMatch(/winning stack (is|stays) untouched/);
+    }
+  });
+
+  it('notes the attrition ruleset effect on the 1–3 scale without re-tuning it', () => {
+    const doc = strengthDoc();
+
+    expect(doc).toMatch(/attrition and the 1–3 scale \(build-time ruleset\)/);
+    expect(doc).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
+    expect(doc).toMatch(/ability to absorb a win/);
+    expect(doc).toMatch(/strength-1 or strength-2 member is usually consumed outright/);
+    expect(doc).toMatch(/authored strengths.{0,80}unchanged/);
+    expect(doc).toMatch(/out of scope/);
+    expect(doc).toMatch(/flag-off build plays exactly the\n?\s*scale/);
+    expect(doc).toMatch(/separate, measured/);
+  });
+
+  it('explains the sweep ruleset selection and pins the flag-off baseline', () => {
+    const doc = balanceReadme();
+
+    expect(doc).toMatch(/ruleset selection \(attrition build flag\)/);
+    expect(doc).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
+    // Selection is the build variable, never a per-run flag.
+    expect(doc).toMatch(/there is no --ruleset\n?\s*flag/);
+    expect(doc).toMatch(/flag-off output is the existing baseline/);
+    expect(doc).toMatch(/every committed sweep in this\n?\s*directory was measured with the flag off/);
+    expect(doc).toMatch(/none of their figures change/);
+    // The flag-on procedure and its composability are stated.
+    expect(doc).toMatch(/vite_rising_face_off_attrition=true/);
+    expect(doc).toMatch(/--write docs\/balance\/rising-sweep-250-attrition/);
+    expect(doc).toMatch(/compose/);
+    expect(doc).toContain(PROGRESSION_MECHANIC_ENV_VAR.toLowerCase());
+    // The metadata gap is stated honestly rather than claimed away.
+    expect(doc).toMatch(/does not yet echo the attrition flag/);
+  });
+
+  it('records the committed flag-on sweep and the flag-off parity pin', () => {
+    // RISE-0MVXY8MJB002LFJ8: the verification child commits the comparable
+    // flag-on sweep and names the baseline its parity test re-measures, so a
+    // reader can check both figures and the guarantee against the tree.
+    const readme = collapse(BALANCE_README);
+    expect(readme).toMatch(/rising-sweep-250-attrition/);
+    expect(readme).toMatch(/rising-sweep-250-progressivefaceoff-unplayable-discard/);
+    expect(readme).toMatch(/field for field/);
+    // The parity target is the current-tree baseline, and the older twin is
+    // explicitly labelled history rather than a description of today's build.
+    expect(readme).toMatch(/rising-sweep-1000-progressivefaceoff-tie-neutral/);
+    expect(readme).toMatch(/not the parity target/);
   });
 });

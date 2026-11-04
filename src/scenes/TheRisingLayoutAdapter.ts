@@ -47,7 +47,7 @@ import {
   type ScreenLayoutDocument,
 } from '@ui/screen-layout-schema';
 import risingLayoutJson from '../layouts/rising.layout.json';
-import { CARD_FACE_WIDTH } from './TheRisingCardFace';
+import { BADGE_CENTRE, BADGE_RADIUS, CARD_FACE_HEIGHT, CARD_FACE_WIDTH } from './TheRisingCardFace';
 import { BOARD_SLOT_COUNT } from '../TheRisingState';
 
 /** The canonical The Rising viewport used to resolve SLL anchors. */
@@ -103,9 +103,9 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.7734375, y: 0.1861 },
   },
   board: {
-    left: { x: 0.2265625, y: 0.533 },
-    center: { x: 0.5, y: 0.533 },
-    right: { x: 0.7734375, y: 0.533 },
+    left: { x: 0.1875, y: 0.533 },
+    center: { x: 0.575, y: 0.533 },
+    right: { x: 0.9625, y: 0.533 },
   },
   drawDeck: {
     left: { x: 0.02, y: 0.88 },
@@ -306,13 +306,77 @@ function buildBand(
 }
 
 /**
- * Compute the on-screen centres of an evenly spaced card row inside a band.
+ * The resolved geometry of an evenly spaced card row inside a band
+ * (RISE-0MVWVW3J8003QBCX).
+ *
+ * This is the **one** shared row-geometry contract (parent AC1): the timeline
+ * row's envelope, pitch, slot centres and the reserved end margins all derive
+ * from the resolved board band here, so the placeholders, the interactive drop
+ * cells and the painted cards can never drift apart. The renderer and the turn
+ * controller consume these values rather than re-deriving pitch from adjacent
+ * centres.
+ */
+export interface RisingRowGeometry {
+  /** One centre per slot, left → right, on the band's centre line. */
+  readonly centres: readonly PixelPoint[];
+  /** Distance between adjacent slot centres (the row pitch). */
+  readonly pitch: number;
+  /** Left edge of the row envelope (the band's `left` anchor). */
+  readonly envelopeLeft: number;
+  /** Right edge of the row envelope (the band's `right` anchor). */
+  readonly envelopeRight: number;
+  /** Space reserved between the band's left edge and the envelope. */
+  readonly marginLeft: number;
+  /** Space reserved between the envelope and the band's right edge. */
+  readonly marginRight: number;
+}
+
+/**
+ * Compute the on-screen geometry of an evenly spaced card row inside a band.
  *
  * A band's `left`/`right` anchors mark the row envelope: `slotCount` slots
  * share the span equally, so slot 0 sits half a cell in from `left` and the
- * last slot sits half a cell in from `right`. This is the single geometry
- * contract for the shared board slots, reused by the renderer and exercised
- * directly by tests.
+ * last slot sits half a cell in from `right`. The reserved margin at each end
+ * is whatever the SLL leaves between the band's own rect and its anchors, so a
+ * full-depth fanned/tilted stack on an end slot has room to spread without
+ * running off the band (RISE-0MVWVW3J8003QBCX).
+ *
+ * This is the single geometry contract for the shared board slots, reused by
+ * the renderer and the turn controller and exercised directly by tests.
+ *
+ * @param band      A resolved band anchor row (e.g. `board`).
+ * @param slotCount Number of evenly spaced slots (clamped to at least one).
+ */
+export function boardRowGeometry(
+  band: RisingBandLayout,
+  slotCount: number,
+): RisingRowGeometry {
+  const count = Math.max(1, Math.floor(slotCount));
+  const envelopeLeft = band.left.x;
+  const envelopeRight = band.right.x;
+  const span = Math.max(0, envelopeRight - envelopeLeft);
+  const pitch = span / count;
+  const centres: PixelPoint[] = [];
+  for (let slot = 0; slot < count; slot += 1) {
+    centres.push({ x: envelopeLeft + pitch * (slot + 0.5), y: band.center.y });
+  }
+  const boundsLeft = band.bounds.x ?? 0;
+  const boundsRight = boundsLeft + (band.bounds.width ?? 0);
+  return {
+    centres,
+    pitch,
+    envelopeLeft,
+    envelopeRight,
+    marginLeft: envelopeLeft - boundsLeft,
+    marginRight: boundsRight - envelopeRight,
+  };
+}
+
+/**
+ * Compute the on-screen centres of an evenly spaced card row inside a band.
+ *
+ * Thin wrapper over {@link boardRowGeometry}: the centres are the single
+ * geometry contract the renderer, the turn controller and the tests share.
  *
  * @param band      A resolved band anchor row (e.g. `board`).
  * @param slotCount Number of evenly spaced slots (clamped to at least one).
@@ -321,14 +385,7 @@ export function boardSlotCentres(
   band: RisingBandLayout,
   slotCount: number,
 ): PixelPoint[] {
-  const count = Math.max(1, Math.floor(slotCount));
-  const span = Math.max(1, band.right.x - band.left.x);
-  const centres: PixelPoint[] = [];
-  for (let slot = 0; slot < count; slot += 1) {
-    const position = count === 1 ? 0.5 : (slot + 0.5) / count;
-    centres.push({ x: band.left.x + span * position, y: band.center.y });
-  }
-  return centres;
+  return boardRowGeometry(band, slotCount).centres.slice();
 }
 
 /**
@@ -382,8 +439,9 @@ export function createTheRisingLayout(
 // across the five slots (217.6 px at the shipped 1280×720 layout), so a 132 px
 // card face leaves ≈85 px of horizontal slack. The fan may spend half of that
 // either side of the card centre — less a small margin — and no more: beyond
-// that, deeper stacks **compress to the minimum offset** and the `×N` badge
-// carries the truth, so a stack of any depth never spills into a neighbour.
+// that, deeper stacks **compress to the minimum offset** (the top card's
+// tooltip summary states the true depth), so a stack of any depth never spills
+// into a neighbour.
 
 /** The shipped board slot cell width in logical pixels (≈217.6 px). */
 export const BOARD_SLOT_CELL_WIDTH_PX =
@@ -406,8 +464,10 @@ export const RISING_STACK_FAN_PREFERRED_OFFSET_PX = 14;
  * The minimum horizontal offset a fan compresses to, in logical pixels.
  *
  * Below this the slivers would no longer read as separate cards, so the fan
- * stops spreading: deeper members collapse onto the outermost offset and the
- * `×N` badge states the depth.
+ * stops spreading: deeper members collapse onto the outermost offset, where
+ * each still paints its own strength badge in the uncovered top-left corner
+ * and the card tooltip's stack summary states the depth — no card face paints
+ * an `×N` count (`RISE-0MW122SOF006HFB7`).
  */
 export const RISING_STACK_FAN_MIN_OFFSET_PX = 5;
 
@@ -467,6 +527,57 @@ export function boardSlotHorizontalSlack(
   return Math.max(0, cellWidth - cardWidth);
 }
 
+// ── Legal-target chevron anchor (RISE-0MVWNZ21U003TK8S) ─────
+//
+// A legal slot that already holds a card marks its cell with a target chevron
+// drawn **above** the card faces. Board cards are painted half a card face
+// either side of the slot centre (`CARD_BOARD_STACK_OFFSET_RATIO`), so the
+// highest card the row can show — an adversary face — has its upper edge a full
+// card height above the band's centre line. The shipped board band leaves only
+// ~5 px between that edge and the band's own top edge, so the mark cannot float
+// clear of the row: it is anchored to that edge and overlaps the card at a
+// depth above it (parent constraint *Headroom*). The anchor is derived from the
+// resolved band, so a re-sized or re-themed board recalculates it instead of
+// inheriting a pixel position.
+
+/** Gap, in pixels, kept between the chevron's top and the board band's top edge. */
+const TARGET_CHEVRON_BAND_INSET = 1;
+
+/**
+ * The vertical centre a legal-target chevron is painted at for a board slot.
+ *
+ * Derived in the style of {@link boardSlotCellWidth}: from the resolved board
+ * band and the card face, never from an absolute pixel position. The anchor is
+ * the **upper edge of the tallest card the slot can hold** — the band's centre
+ * line less one full card height — pushed down only as far as needed to keep
+ * the mark inside the band when there is no headroom above it.
+ *
+ * The anchor is depth-independent: a stack's top member sits on the slot centre
+ * upright, however deep the stack, so the tallest card face is the same one for
+ * a single card and for a deep stack.
+ *
+ * @param band       The resolved board band.
+ * @param cardHeight The rendered card face height (defaults to the shipped 163 px).
+ * @param markHeight The chevron's height, so the mark is kept inside the band
+ *                   (defaults to `0` — the bare card edge).
+ * @returns The y the chevron is centred on, inside the band.
+ */
+export function targetChevronY(
+  band: RisingBandLayout,
+  cardHeight: number = CARD_FACE_HEIGHT,
+  markHeight: number = 0,
+): number {
+  const bandTop = Math.max(0, band.bounds.y ?? 0);
+  const bandHeight = Math.max(0, band.bounds.height ?? 0);
+  const halfMark = Math.max(0, markHeight) / 2;
+  const highestCardEdge = band.center.y - Math.max(0, cardHeight);
+  let y = Math.max(highestCardEdge, bandTop + halfMark + TARGET_CHEVRON_BAND_INSET);
+  if (bandHeight > 2 * halfMark) {
+    y = Math.min(y, bandTop + bandHeight - halfMark);
+  }
+  return y;
+}
+
 /**
  * How far either side of its centre a fanned card may travel inside its cell.
  *
@@ -492,8 +603,11 @@ export function boardSlotFanSpreadLimit(
  * The step between adjacent members shrinks as the stack deepens (`maxSpread /
  * (depth - 1)`), never exceeding the preferred offset and never dropping below
  * the minimum offset. Once the fan is fully compressed the remaining members
- * collapse onto the outermost offset — the geometry stops growing and the `×N`
- * badge carries the depth, so an unlimited stack never overruns the cell.
+ * collapse onto the outermost offset — the geometry stops growing, every
+ * collapsed member keeps its own strength badge visible, and the card
+ * tooltip's stack summary carries the depth (no card face paints an `×N`
+ * count, `RISE-0MW122SOF006HFB7`), so an unlimited stack never overruns the
+ * cell.
  *
  * Pure and renderer-free (consumed by the renderer and the animator).
  *
@@ -523,4 +637,240 @@ export function stackFanOffsets(depth: number, options: StackFanOptions = {}): r
     offsets.push(spread === 0 ? 0 : -spread);
   }
   return offsets;
+}
+
+// ── Tilted, gap-sized stack fan (RISE-0MVWVW3J8003QBCX) ─────
+//
+// The original fan spent half the slot cell's slack and never tilted, so a
+// covered member's strength badge (now in the top-left corner) was hidden
+// behind its neighbour. The row is spread (RISE-0MVWVW3J8003QBCX F1) and the
+// fan is re-sized to the **inter-card gap** the wider row opens up, with the
+// step floored at the badge's horizontal extent so a covered member's badge
+// stays readable, and a per-member tilt so the pile reads as a fanned stack.
+//
+// The producer's audit of RISE-0MVTTFYF900241LO (2026-11-03) then asked for
+// "another 15 degrees" of rotation and "double" the spacing — so the tilt cap
+// is the shipped 4° plus 15° (19°) and the step **target** is twice the badge
+// floor. The row's inter-card gap and the board band's reserved end margin
+// bound how much of that target a fan can actually spend (see
+// {@link boardSlotFanBudget}); a two-deep stack spends the whole budget and
+// deeper stacks compress onto the remaining budget.
+
+/**
+ * The gap kept between a fanned stack's outermost edge (including a tilted
+ * card's corner overhang) and the neighbouring slot's card/fan, in logical
+ * pixels. The fan budget is the inter-card gap minus this separation.
+ *
+ * At the widened tilt cap the rotated corner spends most of this separation, so
+ * a fully spread fan may **graze** a neighbouring card's edge — but never by
+ * more than this value, and never anywhere near the neighbour's readable
+ * top-left strength badge.
+ */
+export const RISING_STACK_FAN_SEPARATION_PX = 6;
+
+/**
+ * The maximum tilt of a fanned board card, in degrees.
+ *
+ * The shipped cap was 4° (RISE-0MVWVW3J8003QBCX AC3); the producer's audit of
+ * RISE-0MVTTFYF900241LO asked for "another 15 degrees", so the cap is 19°.
+ */
+export const RISING_STACK_TILT_MAX_DEGREES = 19;
+
+/**
+ * Multiplier applied to {@link RISING_STACK_BADGE_STEP_PX} to form a fan's
+ * **preferred** step.
+ *
+ * The producer's audit of RISE-0MVTTFYF900241LO asked the stacked cards to
+ * "double their spacing", so the preferred step is twice the badge floor. The
+ * resolved fan budget clamps it for the shipped row — the step is a target, not
+ * a promise (see {@link boardSlotFanBudget}).
+ */
+export const RISING_STACK_FAN_STEP_SCALE = 2;
+
+/**
+ * The clear space kept between a fully spread, fully tilted end-slot fan and
+ * the board band's edge, in logical pixels.
+ *
+ * An end slot (0 or the last) has the band edge rather than a neighbouring slot
+ * on its open side, so this margin — not the inter-card gap — bounds its fan at
+ * the widened tilt cap. It is the ≥ 10 px guarantee RISE-0MVWVW3J8003QBCX AC1
+ * asks for.
+ */
+export const RISING_STACK_FAN_BAND_MARGIN_PX = 10;
+
+/** Radians per degree, for converting the tilt limit. */
+const DEGREES_TO_RADIANS = Math.PI / 180;
+
+/**
+ * The horizontal half-extent of a card rotated by `angle` radians.
+ *
+ * A rotated rectangle's axis-aligned footprint grows with the tilt, which is
+ * what a fan's outer members have to spend of the inter-slot room. Pure, so the
+ * fan budget and the tests derive the same overhang the renderer paints.
+ *
+ * @param angle     Rotation in radians (the sign does not matter).
+ * @param cardWidth  Rendered card width (defaults to the shipped 132 px).
+ * @param cardHeight Rendered card height (defaults to the shipped 163 px).
+ */
+export function tiltedCardHalfWidth(
+  angle: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+  cardHeight: number = CARD_FACE_HEIGHT,
+): number {
+  return (
+    (cardWidth / 2) * Math.abs(Math.cos(angle)) +
+    (cardHeight / 2) * Math.abs(Math.sin(angle))
+  );
+}
+
+/** The fan budget at the tilt cap: the widest a fully tilted fan member reaches. */
+const TILTED_FAN_HALF_WIDTH_PX = tiltedCardHalfWidth(
+  RISING_STACK_TILT_MAX_DEGREES * DEGREES_TO_RADIANS,
+);
+
+/**
+ * The horizontal extent of the top-left strength badge from the card's left
+ * edge, in logical pixels.
+ *
+ * Derived from the badge's own geometry ({@link BADGE_CENTRE} + its
+ * {@link BADGE_RADIUS}), so relocating the badge automatically re-derives the
+ * fan's step floor. On the shipped 132×163 face it is
+ * `16.5 + 12.375 = 28.875 px`. A fan step at least this wide leaves a covered
+ * member's top-left badge fully exposed — the floor the fan step is held to
+ * while the gap budget allows (RISE-0MVWVW3J8003QBCX AC3).
+ */
+export const RISING_STACK_BADGE_STEP_PX = BADGE_CENTRE.x + BADGE_RADIUS;
+
+/**
+ * The inter-card gap of a spread row: the clear space between two adjacent
+ * slots' card faces.
+ *
+ * Derived from the resolved band's pitch ({@link boardRowGeometry}) rather than
+ * the slot cell, so a re-themed or re-spread board recalculates the gap.
+ *
+ * @param band      The resolved board band.
+ * @param slotCount The number of slots the row holds.
+ * @param cardWidth The rendered card face width (defaults to the shipped 132 px).
+ */
+export function boardSlotGap(
+  band: RisingBandLayout,
+  slotCount: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+): number {
+  const { pitch } = boardRowGeometry(band, slotCount);
+  return Math.max(0, pitch - cardWidth);
+}
+
+/**
+ * The horizontal budget a board stack's fan may spend.
+ *
+ * Two bounds apply, and the smaller wins:
+ *
+ * - the **inter-card gap** less the inter-slot separation (≈60.4 px at the
+ *   shipped pitch of ≈198.4 px), the room between a slot's fan and its
+ *   neighbour's card; and
+ * - the **board band's end margin**: the tilted outer corner of a fully spread
+ *   fan must stop {@link RISING_STACK_FAN_BAND_MARGIN_PX} short of the band edge
+ *   on a slot with no neighbour (≈48 px at the shipped row).
+ *
+ * The end-margin bound is what decides the shipped budget once the tilt cap
+ * rises to 19°: the rotated corner spends ≈23 px of horizontal room, so a wider
+ * fan would push an end slot's pile through the band edge. Consumers treat the
+ * value as a **maximum** offset — {@link stackFanSpreads} still aims at the
+ * doubled step target and only compresses to this budget when it must.
+ *
+ * @param band      The resolved board band.
+ * @param slotCount The number of slots the row holds.
+ * @param cardWidth The rendered card face width (defaults to the shipped 132 px).
+ */
+export function boardSlotFanBudget(
+  band: RisingBandLayout,
+  slotCount: number,
+  cardWidth: number = CARD_FACE_WIDTH,
+): number {
+  const gapBudget = Math.max(
+    0,
+    boardSlotGap(band, slotCount, cardWidth) - RISING_STACK_FAN_SEPARATION_PX,
+  );
+  const { centres } = boardRowGeometry(band, slotCount);
+  const boundsLeft = band.bounds.x;
+  if (centres.length === 0 || boundsLeft === undefined) return gapBudget;
+  // The end slot's fan opens towards the band edge, so its tilted outer corner
+  // must stop the reserved margin short of `bounds.x`.
+  const endMarginBudget = Math.max(
+    0,
+    centres[0].x - boundsLeft - RISING_STACK_FAN_BAND_MARGIN_PX - TILTED_FAN_HALF_WIDTH_PX,
+  );
+  return Math.min(gapBudget, endMarginBudget);
+}
+
+/** One member of a tilted stack fan: its horizontal offset and its tilt. */
+export interface StackFanSpread {
+  /** Horizontal offset from the slot centre (≤ 0: the fan opens leftward). */
+  readonly offset: number;
+  /** Tilt in radians (≤ 0; the top member is exactly `0`). */
+  readonly angle: number;
+}
+
+/** Overrides for {@link stackFanSpreads}; every value has a shipped default. */
+export interface StackFanSpreadOptions {
+  /** The gap-derived fan budget (see {@link boardSlotFanBudget}). */
+  readonly budget?: number;
+  /** The base of the step target: the badge's horizontal extent, doubled by
+   * {@link RISING_STACK_FAN_STEP_SCALE}. */
+  readonly badgeStep?: number;
+  /** The absolute offset the fan compresses to and never goes below. */
+  readonly minOffset?: number;
+  /** The maximum per-member tilt, in degrees. */
+  readonly maxAngleDegrees?: number;
+}
+
+/**
+ * The per-member offsets **and tilts** of a board stack's fan, bottom → top.
+ *
+ * Index `0` is the bottom-most member and index `depth - 1` the **top**, which
+ * sits exactly on the slot centre (`offset 0`, `angle 0`) and is painted last
+ * so it covers the members below. The members below fan to the **left** (the
+ * exposed sliver is the top-left badge corner) and tilt, each angle
+ * proportional to its horizontal offset and clamped to the tilt limit.
+ *
+ * The step aims at **twice** the badge's horizontal extent
+ * ({@link RISING_STACK_FAN_STEP_SCALE}, the producer's "double their spacing")
+ * and compresses to the remaining budget (`budget / steps`) when the row cannot
+ * afford the target: a two-deep stack takes the whole budget, so its spacing is
+ * as close to double the shipped step as the inter-card gap and the band's end
+ * margin allow, and deeper stacks close up onto the remaining budget (the
+ * top card's tooltip summary states the true depth). Offsets never exceed the budget; at the widened tilt cap the outermost
+ * rotated corner may graze a neighbouring card's edge by at most
+ * {@link RISING_STACK_FAN_SEPARATION_PX}, well clear of its readable corner.
+ *
+ * Pure and renderer-free (consumed by the renderer and the animator).
+ *
+ * @param depth   The stack's depth; `0` yields no members, `1` one centred.
+ * @param options Optional overrides; each defaults to the shipped geometry.
+ */
+export function stackFanSpreads(
+  depth: number,
+  options: StackFanSpreadOptions = {},
+): readonly StackFanSpread[] {
+  const count = Math.max(0, Math.floor(depth));
+  if (count === 0) return [];
+  if (count === 1) return [{ offset: 0, angle: 0 }];
+  const budget = Math.max(0, options.budget ?? RISING_STACK_FAN_MAX_SPREAD_PX);
+  const badgeStep = Math.max(1, options.badgeStep ?? RISING_STACK_BADGE_STEP_PX);
+  const stepTarget = badgeStep * RISING_STACK_FAN_STEP_SCALE;
+  const minimum = Math.max(1, options.minOffset ?? RISING_STACK_FAN_MIN_OFFSET_PX);
+  const maxAngle =
+    Math.max(0, options.maxAngleDegrees ?? RISING_STACK_TILT_MAX_DEGREES) *
+    DEGREES_TO_RADIANS;
+  const steps = count - 1;
+  const step = Math.max(minimum, Math.min(stepTarget, budget / steps));
+  const spreads: StackFanSpread[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const spread = Math.min((steps - index) * step, budget);
+    const offset = spread === 0 ? 0 : -spread;
+    const angle = budget === 0 ? 0 : (offset / budget) * maxAngle;
+    spreads.push({ offset, angle: angle === 0 ? 0 : angle });
+  }
+  return spreads;
 }

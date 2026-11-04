@@ -3,8 +3,8 @@
  aria-label="William de Burgh emblem">
 <defs>
 <linearGradient id="emblem-bg-william-de-burgh" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#6d8fb0" />
-<stop offset="1" stop-color="#2c4257" />
+<stop offset="0" stop-color="#6B3418" />
+<stop offset="1" stop-color="#36190B" />
 </linearGradient>
 </defs>
 <rect width="140" height="190" fill="url(#emblem-bg-william-de-burgh)" />
@@ -12,7 +12,7 @@
 <rect x="5" y="5" width="130" height="180" rx="7"
  fill="none" stroke="#d9c07a" stroke-width="2" />
 <path d="M70 40 L104 56 L104 108 Q104 138 70 152 Q36 138 36 108 L36 56 Z"
- fill="#2c4257" stroke="#d9c07a" stroke-width="2" />
+ fill="#36190B" stroke="#d9c07a" stroke-width="2" />
 <text x="70" y="118" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif"
  font-size="34" font-weight="bold" fill="#f2ecd9">WB</text>
 <path d="M44 158 L70 150 L96 158" fill="none" stroke="#d9c07a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />

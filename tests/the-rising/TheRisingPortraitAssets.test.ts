@@ -22,6 +22,8 @@ import {
   portraitTextureUrl,
   preloadPortraitAssets,
 } from '../../src/scenes/TheRisingPortraitAssets';
+import { eraCardColours } from '../../src/TheRisingEraPalette';
+import { ADVERSARIES, SPIRITS } from '../../src/TheRisingContent';
 
 /** A `load.svg` / `load.image` call recorded by the fake loader. */
 interface LoadCall {
@@ -48,15 +50,35 @@ function fakeLoaderScene(): { scene: unknown; calls: LoadCall[] } {
 }
 
 /** A no-op 2D context (only the methods the placeholder generator calls). */
-function fakeContext(): Record<string, unknown> {
-  return {
+function fakeContext(fills: Map<string, string> = new Map(), key = ''): Record<string, unknown> {
+  const state: Record<string, unknown> = {
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 0,
     font: '',
     textAlign: '',
     textBaseline: '',
-    fillRect: () => undefined,
+  };
+  return {
+    get fillStyle() {
+      return state.fillStyle;
+    },
+    set fillStyle(value: unknown) {
+      state.fillStyle = value;
+    },
+    get strokeStyle() {
+      return state.strokeStyle;
+    },
+    set strokeStyle(value: unknown) {
+      state.strokeStyle = value;
+    },
+    lineWidth: 0,
+    font: '',
+    textAlign: '',
+    textBaseline: '',
+    fillRect: () => {
+      fills.set(key, String(state.fillStyle ?? ''));
+    },
     strokeRect: () => undefined,
     fillText: () => undefined,
   };
@@ -70,20 +92,22 @@ function fakeTextureScene(present: readonly string[] = []): {
   scene: unknown;
   existing: Set<string>;
   created: string[];
+  fills: Map<string, string>;
 } {
   const existing = new Set(present);
   const created: string[] = [];
+  const fills = new Map<string, string>();
   const scene = {
     textures: {
       exists: (key: string) => existing.has(key),
       createCanvas: (key: string) => {
         existing.add(key);
         created.push(key);
-        return { getContext: () => fakeContext(), refresh: () => undefined };
+        return { getContext: () => fakeContext(fills, key), refresh: () => undefined };
       },
     },
   };
-  return { scene, existing, created };
+  return { scene, existing, created, fills };
 }
 
 const ENTRIES: readonly PortraitManifestEntry[] = PORTRAIT_MANIFEST.entries;
@@ -190,5 +214,36 @@ describe('Asset-less fallback guard (AC3, AC4)', () => {
       expect(existing.has(key)).toBe(true);
       expect(key).not.toBe('__MISSING');
     }
+  });
+
+  it('tints emblem placeholders by era and side (AC4)', () => {
+    // Same era, different side → a failed emblem load still paints the side's
+    // era palette: green for a spirit, orange for an adversary
+    // (RISE-0MVPX79RN004Y01L). Find one spirit emblem and one adversary
+    // emblem in the same era via the roster and assert the recorded fills.
+    const { scene, fills } = fakeTextureScene();
+    ensurePortraitTextureFallbacks(scene as never);
+    const eraOf = (cardId: string, side: 'spirit' | 'adversary'): string =>
+      (side === 'spirit' ? SPIRITS : ADVERSARIES).find((card) => card.id === cardId)!.eraId;
+
+    const spiritEntry = ENTRIES.find((entry) => entry.kind === 'emblem' && entry.side === 'spirit');
+    const adversaryEntry = ENTRIES.find(
+      (entry) => entry.kind === 'emblem' && entry.side === 'adversary',
+    );
+    expect(spiritEntry).toBeDefined();
+    expect(adversaryEntry).toBeDefined();
+
+    const spiritKey = portraitTextureKey(spiritEntry!.cardId, 'spirit');
+    const adversaryKey = portraitTextureKey(adversaryEntry!.cardId, 'adversary');
+
+    // Prefer a same-era pair; otherwise any spirit/adversary emblem pair still
+    // proves the side tint (different palettes at minimum).
+    const spiritEra = eraOf(spiritEntry!.cardId, 'spirit');
+    const adversaryEra = eraOf(adversaryEntry!.cardId, 'adversary');
+    expect(fills.get(spiritKey)).toBe(eraCardColours(spiritEra, 'spirit').dark);
+    expect(fills.get(adversaryKey)).toBe(eraCardColours(adversaryEra, 'adversary').dark);
+    expect(fills.get(spiritKey), 'spirit and adversary placeholder tints differ').not.toBe(
+      fills.get(adversaryKey),
+    );
   });
 });

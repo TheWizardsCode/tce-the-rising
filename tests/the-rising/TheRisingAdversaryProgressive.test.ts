@@ -9,8 +9,10 @@
  *
  * The existing policy suites (`TheRisingAdversaryPolicy.test.ts`,
  * `TheRisingAdversaryTimeline.test.ts`, `TheRisingAdversary.test.ts`) pin their
- * own mechanic in their own files; this suite covers the `progressiveFaceOff`
- * objective set and the toggles between the two shipped mechanics.
+ * own mechanic in their own files; this suite covers the objective set shared
+ * by both immediate mechanics (`progressiveFaceOff` and `instantFaceOff`),
+ * including the slot-0 and last-slot parity between them
+ * (RISE-0MVYA85LY0090EBA).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -296,6 +298,174 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
   });
 });
 
+// ── Slot-0 / last-slot parity across both immediate mechanics ──────────────
+// (RISE-0MVYA85LY0090EBA). The slot-0 own-strength award, the shift/cascade and
+// the last-slot end condition are mechanic-independent at the rules level, so
+// the adversary's win-first ladder must value slot 0 and the last slot
+// identically under `progressiveFaceOff` and `instantFaceOff`. Before this fix
+// the ladder gated both terms to `progressiveFaceOff`, pricing the same play as
+// valuable under one mechanic and worthless under the other.
+
+describe('The Rising — slot-0 and last-slot scoring is identical under both immediate mechanics (RISE-0MVYA85LY0090EBA)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  const mechanics = ['progressiveFaceOff', 'instantFaceOff'] as const;
+
+  /** Score a single-card placement under `mechanic`, with only the given weights live. */
+  function scoreUnder(
+    mechanic: (typeof mechanics)[number],
+    state: RisingState,
+    slotIndex: number,
+    adversaryId: string,
+    weights: { slotZeroContestWeight?: number; lastSlotPushWeight?: number },
+  ) {
+    setProgressionMechanicOverride(mechanic);
+    return scoreTimelinePlacement(state, slotIndex, adversaryId, {
+      ...zeroWeights,
+      ...weights,
+    });
+  }
+
+  it('a contested slot-0 win scores +SLOT_ZERO_CONTEST_WEIGHT under both mechanics (AC2)', () => {
+    const state = policyState({
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['king-john'],
+    });
+    const [pf, instant] = mechanics.map((mechanic) =>
+      scoreUnder(mechanic, state, 0, 'king-john', {
+        slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+      }),
+    );
+    expect(pf?.mechanic).toBe('progressiveFaceOff');
+    expect(instant?.mechanic).toBe('instantFaceOff');
+    expect(pf?.slotZeroValue).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+    expect(instant?.slotZeroValue).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+    expect(instant?.score).toBe(pf?.score);
+    expect(instant?.score).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+  });
+
+  it('a contested slot-0 loss scores −SLOT_ZERO_CONTEST_WEIGHT under both mechanics (AC2)', () => {
+    const state = policyState({
+      board: boardWith([[0, { player: 'hugh-oneill' }]]),
+      hand: ['james-ussher'],
+    });
+    for (const mechanic of mechanics) {
+      const score = scoreUnder(mechanic, state, 0, 'james-ussher', {
+        slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+      });
+      expect(score?.slotZeroValue).toBe(-SLOT_ZERO_CONTEST_WEIGHT);
+      expect(score?.score).toBe(-SLOT_ZERO_CONTEST_WEIGHT);
+    }
+  });
+
+  it('a contested slot-0 tie scores 0 under both mechanics (AC2)', () => {
+    const state = policyState({
+      board: boardWith([[0, { player: 'ruaidri-ua-conchobair' }]]),
+      hand: ['henry-ii'],
+    });
+    for (const mechanic of mechanics) {
+      const score = scoreUnder(mechanic, state, 0, 'henry-ii', {
+        slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+      });
+      expect(score?.slotZeroValue).toBe(0);
+      expect(score?.score).toBe(0);
+    }
+  });
+
+  it('an uncontested slot-0 claim scores +SLOT_ZERO_CONTEST_WEIGHT under both mechanics (AC2)', () => {
+    const state = policyState({ board: [], hand: ['gerard-lake'] });
+    for (const mechanic of mechanics) {
+      const score = scoreUnder(mechanic, state, 0, 'gerard-lake', {
+        slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+      });
+      expect(score?.slotZeroValue).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+      expect(score?.score).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+    }
+  });
+
+  it('a placement into the last slot scores +LAST_SLOT_PUSH_WEIGHT under both mechanics (AC3)', () => {
+    const state = policyState({ board: [], hand: ['gerard-lake'] });
+    const [pf, instant] = mechanics.map((mechanic) =>
+      scoreUnder(mechanic, state, BOARD_SLOT_COUNT - 1, 'gerard-lake', {
+        lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
+      }),
+    );
+    expect(pf?.lastSlotValue).toBe(LAST_SLOT_PUSH_WEIGHT);
+    expect(instant?.lastSlotValue).toBe(LAST_SLOT_PUSH_WEIGHT);
+    expect(instant?.score).toBe(pf?.score);
+    expect(instant?.score).toBe(LAST_SLOT_PUSH_WEIGHT);
+  });
+});
+
+// ── Objective-set coherence: the sacrifice lane and the win-first ladder ────
+// (RISE-0MVYA85LY0090EBA AC4). Widening the win-first slot-0/last-slot terms to
+// `instantFaceOff` must not double-count with the `instantFaceOff`-only
+// strategic-sacrifice lane: the win-first ladder prices winning/claiming/tied
+// plays (the new AC2/AC3 terms), the sacrifice lane prices deliberate losing
+// plays with its own positional weights, and the two price tags never enter one
+// another's arithmetic.
+
+describe('The Rising — the win-first slot-0 term and the sacrifice lane never double-count (AC4)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('keeps the sacrifice gate null under progressiveFaceOff (mechanic gate unchanged)', () => {
+    const state = policyState({
+      board: boardWith([[0, { player: 'hugh-oneill' }]]),
+      hand: ['james-ussher'],
+    });
+    setProgressionMechanicOverride('progressiveFaceOff');
+    expect(scoreSacrificePlacement(state, 0, 'james-ussher')).toBeNull();
+  });
+
+  it('prices a winning slot-0 contest on the win-first ladder, never as a sacrifice', () => {
+    const state = policyState({
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['king-john'],
+    });
+    setProgressionMechanicOverride('instantFaceOff');
+    const timeline = scoreTimelinePlacement(state, 0, 'king-john', {
+      ...zeroWeights,
+      slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+    });
+    expect(timeline?.slotZeroValue).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+    expect(scoreSacrificePlacement(state, 0, 'king-john')).toBeNull();
+  });
+
+  it('prices an uncontested slot-0 claim on the win-first ladder, never as a sacrifice', () => {
+    const state = policyState({ board: [], hand: ['gerard-lake'] });
+    setProgressionMechanicOverride('instantFaceOff');
+    const timeline = scoreTimelinePlacement(state, 0, 'gerard-lake', {
+      ...zeroWeights,
+      slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+    });
+    expect(timeline?.slotZeroValue).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+    expect(scoreSacrificePlacement(state, 0, 'gerard-lake')).toBeNull();
+  });
+
+  it('prices a deliberate losing slot-0 play on the sacrifice lane with its own positional weight', () => {
+    const state = policyState({
+      board: boardWith([[0, { player: 'hugh-oneill' }]]),
+      hand: ['james-ussher'],
+    });
+    setProgressionMechanicOverride('instantFaceOff');
+    const sacrifice = scoreSacrificePlacement(state, 0, 'james-ussher');
+    expect(sacrifice).not.toBeNull();
+    // The freed front is priced with SACRIFICE_FRONT_SLOT_WEIGHT, not the
+    // win-first SLOT_ZERO_CONTEST_WEIGHT — the two slot-0 price tags never
+    // enter one another's arithmetic.
+    expect(sacrifice?.frontSlotValue).toBe(SACRIFICE_FRONT_SLOT_WEIGHT);
+    expect(sacrifice?.net).toBe(
+      SACRIFICE_ENEMY_STRENGTH_WEIGHT * 3
+        + SACRIFICE_FRONT_SLOT_WEIGHT
+        - SACRIFICE_COST_WEIGHT * 1,
+    );
+  });
+});
+
 // ── The block objective is the per-slot denial on every mechanic ──
 
 describe('The Rising — the block objective is the per-slot face-off denial', () => {
@@ -378,6 +548,25 @@ describe('The Rising — the adversary decision is deterministic under progressi
     // deterministic fallback without throwing — the same contract as the
     // legacy suite pins in its own fixtures.
     expect(() => adversaryDecision(state)).not.toThrow();
+  });
+
+  it('plays the same winning slot-0 contest under instantFaceOff (decision-level parity, RISE-0MVYA85LY0090EBA)', () => {
+    // The win-first rung is checked before the sacrifice rung and now reads the
+    // same slot-0/last-slot terms on both mechanics, so the decision is
+    // identical: the widening changes the valuation, never the determinism.
+    const state = policyState({
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['king-john'],
+    });
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const pf = adversaryChoosePlacement(state);
+    setProgressionMechanicOverride('instantFaceOff');
+    const instant = adversaryChoosePlacement(state);
+    expect(pf).toEqual({ adversaryId: 'king-john', slotIndex: 0 });
+    expect(instant).toEqual(pf);
+    expect(adversaryDecision(state)).toBe('place');
+    // Deterministic: the same state yields the same decision under the mechanic.
+    expect(adversaryChoosePlacement(state)).toEqual(instant);
   });
 });
 

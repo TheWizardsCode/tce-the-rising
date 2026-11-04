@@ -35,11 +35,15 @@ import {
   type BoardCard,
   type LoopBoard,
 } from '../../src/TheRisingRules';
-import { ADULT_AGE_MAX, ADULT_AGE_MIN } from '../../src/TheRisingContent';
+import { ADULT_AGE_MIN } from '../../src/TheRisingContent';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  resetFaceOffAttritionOverride,
+  setFaceOffAttritionOverride,
+} from '../../src/TheRisingAttrition';
 import helpContentJson from '../../src/help-content.json';
 
 /**
@@ -73,11 +77,11 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     resetProgressionMechanicOverride();
   });
 
-  it('documents a Progression Mechanics section between Stacking and Saving', () => {
+  it('documents a Progression Mechanics section between Stacking and Attrition', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Progression Mechanics');
     const index = THERISING_HELP_HEADINGS.indexOf('Progression Mechanics');
     expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Stacking');
-    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Face-off Attrition');
   });
 
   it('describes both surviving mechanics by name', () => {
@@ -232,7 +236,9 @@ describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
   it('states the summed strength and summed VP of a stack', () => {
     const text = allHelpText();
     expect(text).toMatch(/base strength is the sum of its members' strengths/);
-    expect(text).toMatch(/once per stack/);
+    // A neighbouring stack lends support once, with its summed base strength
+    // (the retired +1 chronological bonus is no longer described).
+    expect(text).toMatch(/neighbouring stack lends support once/);
     expect(text).toMatch(/losing stack's summed base strength/);
   });
 
@@ -251,14 +257,32 @@ describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
     expect(text).toMatch(/then card id/);
   });
 
-  it('interpolates the live eligibility ages and leaves no unknown placeholder', () => {
+  it('states the contested-slot exception and its scope', () => {
+    // A contested slot is a face-off: the play's cards need only coexist with
+    // the opposing card and the placing side's own stack members
+    // (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T).
+    const text = allHelpText();
+    expect(text).toMatch(/contested slot is the one exception/);
+    expect(text).toMatch(/opposing card/);
+    expect(text).toMatch(/own stack/);
+    expect(text).toMatch(/need \*\*not\*\* overlap each other/);
+    // The uncontested invariant survives, and the rule is symmetric.
+    expect(text).toMatch(/could all have been alive at the same time/);
+    expect(text).toMatch(/applies to the adversary/);
+  });
+
+  it('interpolates the live eligibility age and leaves no unknown placeholder', () => {
     const text = allHelpText();
     expect(text).toContain(`birth + ${ADULT_AGE_MIN}`);
-    expect(text).toContain(`min(birth + ${ADULT_AGE_MAX}, death)`);
+    // The window now runs until death: no upper age cap in the copy.
+    expect(text).toContain('to death');
+    expect(text).not.toMatch(/min\(birth \+ \d+, death\)/);
     expect(text).not.toMatch(/\{\{\w+\}\}/);
-    // The raw copy stays placeholder-driven, never a hard-coded age.
-    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMin}}');
-    expect(JSON.stringify(helpContentJson)).toContain('{{adultAgeMax}}');
+    // The raw copy stays placeholder-driven, never a hard-coded age, and the
+    // retired upper-bound placeholder is gone (RISE-0MVXW2HRT000GO5E).
+    const rawCopy = JSON.stringify(helpContentJson);
+    expect(rawCopy).toContain('{{adultAgeMin}}');
+    expect(rawCopy).not.toContain('{{adultAgeMax}}');
   });
 });
 
@@ -341,6 +365,116 @@ describe('The Rising — capped support-bonus help copy (RISE-0MVRN6GR3007HYK4)'
 });
 
 /**
+ * The attrition help copy (parent RISE-0MVWWBT8Y009FMZ6, docs slice
+ * RISE-0MVXY8LN2001657F).
+ *
+ * A build can opt into the attrition aftermath at build time, so the in-game
+ * help must describe the rule (winner absorbs the loser's summed base strength,
+ * weakest first, removed at zero, seeded tie-break, mutual wipe), name the
+ * ruleset this build plays, and never imply a Settings toggle. The copy is the
+ * deliverable here, so these assertions read the authored section and the
+ * rendered text rather than grepping an arbitrary phrase.
+ */
+describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
+  afterEach(() => {
+    resetFaceOffAttritionOverride();
+  });
+
+  it('places a Face-off Attrition section between Progression Mechanics and Saving', () => {
+    expect(THERISING_HELP_HEADINGS).toContain('Face-off Attrition');
+    const index = THERISING_HELP_HEADINGS.indexOf('Face-off Attrition');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Progression Mechanics');
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
+  });
+
+  it('states the build-time flag and that there is no in-game switch', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toContain('VITE_RISING_FACE_OFF_ATTRITION');
+    expect(body).toMatch(/no in-game switch/);
+    expect(body).toMatch(/no saved preference/);
+    // A Settings entry is out of scope for the ruleset, so the copy never
+    // invents one.
+    expect(body).not.toMatch(/settings/i);
+  });
+
+  it('states the damage basis and that the losing stack still leaves', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/damage equal to the losing stack's summed base strength/);
+    expect(body).toMatch(/never the support bonus/);
+    expect(body).toMatch(/losing stack leaves the board/);
+  });
+
+  it('states weakest-first absorption, removal at zero and the persisted reduction', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/weakest member upward/);
+    expect(body).toMatch(/fully absorbed is removed from play/);
+    expect(body).toMatch(/reduced strength is what later face-offs/);
+    expect(body).toMatch(/card tooltip/);
+  });
+
+  it('states the seeded equal-strength tie-break determinism', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/share a strength/);
+    expect(body).toMatch(/random but deterministic from the session seed/);
+    expect(body).toMatch(/same seed reproduces the same tie-break/);
+    // The copy never claims unseeded randomness.
+    expect(body).not.toMatch(/math\.random/i);
+  });
+
+  it('states the mutual wipe and its tie-equivalent behaviour', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/wiped winner is a mutual destruction/);
+    expect(body).toMatch(/both stacks leave the board/);
+    expect(body).toMatch(/neither side scores/);
+    expect(body).toMatch(/slot-0 shift/);
+    expect(body).toMatch(/instantFaceOff/);
+    expect(body).toMatch(/wipe rather than a tie/);
+  });
+
+  it('states the two worked examples', () => {
+    const body = helpSectionBody('Face-off Attrition');
+    expect(body).toMatch(/spirit of strength 3 beats an adversary of strength 2/);
+    expect(body).toMatch(/reduced from 3 to 1/);
+    expect(body).toMatch(/adversary stack of strengths 3 and 2/);
+    expect(body).toMatch(/strength-2 member is removed/);
+    expect(body).toMatch(/strength-3 member becomes 2/);
+  });
+
+  it('names the ruleset this build plays, and follows the flag', () => {
+    // The shipped default is off, so the copy names the disabled ruleset.
+    expect(defaultRisingHelpValues().faceOffAttrition).toBe('disabled');
+    expect(allHelpText()).toContain(
+      'For this build the attrition ruleset is disabled.',
+    );
+
+    setFaceOffAttritionOverride(true);
+    const enabled = allHelpText();
+    expect(enabled).toContain(
+      'For this build the attrition ruleset is enabled.',
+    );
+    expect(enabled).not.toContain(
+      'For this build the attrition ruleset is disabled.',
+    );
+
+    setFaceOffAttritionOverride(false);
+    expect(allHelpText()).toContain(
+      'For this build the attrition ruleset is disabled.',
+    );
+  });
+
+  it('authors the resolved status behind a placeholder in the JSON copy', () => {
+    const raw = JSON.stringify(helpContentJson);
+    expect(raw).toContain('{{faceOffAttrition}}');
+    expect(raw).not.toContain('attrition ruleset is enabled');
+    expect(raw).not.toContain('attrition ruleset is disabled');
+    // No placeholder survives rendering at either flag value.
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+    setFaceOffAttritionOverride(true);
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+  });
+});
+
+/**
  * The drawn-duel tie rule in the in-game help (RISE-0MVRMIGXS0073HDX).
  *
  * The resolver's tie rule changed (RISE-0MVRMI7GR006QH44): an exact-strength
@@ -381,5 +515,25 @@ describe('The Rising — drawn-duel tie rule help copy (RISE-0MVRMIGXS0073HDX)',
     expect(text).not.toContain('tie is a player win');
     // The stale in-place claim is gone from the face-off steps too.
     expect(text).not.toMatch(/higher total wins \(a tie is/);
+  });
+});
+
+describe('The Rising — legal-target guidance help copy (RISE-0MVTPB2XZ0081Y0Q)', () => {
+  it('names the two treatments: a full-cell highlight on empty, above-card marks on occupied', () => {
+    const controls = helpSectionBody('Controls');
+
+    // An empty legal slot keeps the shipped full-cell highlight…
+    expect(controls).toMatch(/full-cell highlight/);
+    // …while an occupied legal slot is marked above the cards, so a card never
+    // hides the guidance.
+    expect(controls).toMatch(/above the cards/);
+    expect(controls).toMatch(/outline around the top card/);
+    expect(controls).toMatch(/chevron over the cell/);
+    // Both occupied shapes are named: your own spirit (a stack) and the
+    // adversary's (a face-off).
+    expect(controls).toMatch(/your own spirit/);
+    expect(controls).toMatch(/stack target/);
+    expect(controls).toMatch(/adversary figure/);
+    expect(controls).toMatch(/face-off target/);
   });
 });

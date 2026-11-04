@@ -30,7 +30,7 @@
  * **Additive by design.** The enumeration adds a candidate space beside the
  * shipped rules; it changes no existing gate, resolution or test. The shipped
  * contested-vs-empty gate split, void guard, support `ceil(sum / 2)`,
- * chronological `+1`, the drawn-duel tie rule (both cards removed, nothing
+ * the drawn-duel tie rule (both cards removed, nothing
  * scored) and "VP = loser base strength"
  * suites keep passing unchanged — that unchanged suite is the safety net for
  * the later board-shape change. Consumers (the placement gate, the adversary

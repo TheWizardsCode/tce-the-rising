@@ -47,7 +47,7 @@ export interface StackFixtureMember {
   readonly cardId: string;
   /** Base strength in a face-off. */
   readonly strength: number;
-  /** Birth year — the lower bound of the adult window (`birth + 18`). */
+  /** Birth year — the lower bound of the adult window (`birth + 20`). */
   readonly birthYear: number;
   /** Death year — the upper bound of the adult window and the ordering key. */
   readonly deathYear: number;
@@ -81,7 +81,7 @@ export interface StackFixture {
 /**
  * The ordinary one-card placement: a one-member stack.
  *
- * Adult window: `[1418, 1452]`.
+ * Adult window: `[1420, 1452]`.
  */
 export const ONE_CARD_STACK: StackFixture = {
   name: 'one-card stack',
@@ -98,8 +98,8 @@ export const ONE_CARD_STACK: StackFixture = {
 /**
  * The parent epic's `[2, 2]` example: two contemporary members adding to 4.
  *
- * Adult windows: `[1418, 1452]` and `[1434, 1470]` — they overlap across
- * `1434`–`1452`, so the pair is a legal stack.
+ * Adult windows: `[1420, 1452]` and `[1436, 1470]` — they overlap across
+ * `1436`–`1452`, so the pair is a legal stack.
  */
 export const TWO_CARD_STACK: StackFixture = {
   name: 'two-card stack (2 + 2)',
@@ -117,8 +117,8 @@ export const TWO_CARD_STACK: StackFixture = {
 /**
  * The parent epic's three-member `[1, 1, 1]` example: a deep stack, no cap.
  *
- * Adult windows: `[1418, 1452]`, `[1428, 1470]` and `[1438, 1480]` — all three
- * share `1438`–`1452`, so the stack is legal and its representative year is
+ * Adult windows: `[1420, 1452]`, `[1430, 1470]` and `[1440, 1480]` — all three
+ * share `1440`–`1452`, so the stack is legal and its representative year is
  * `1480`, not any member's own year by accident.
  */
 export const DEEP_STACK: StackFixture = {
@@ -139,9 +139,11 @@ export const DEEP_STACK: StackFixture = {
  * The inclusivity edge: two members whose adult windows meet in **exactly one**
  * year.
  *
- * Adult windows: `[1418, 1452]` and `[1452, 1504]` — `1452` is both the first
- * member's last adult year and the second member's first, so the pair counts
- * as overlapping (boundary years inclusive) and forms a legal stack.
+ * Adult windows: `[1420, 1452]` and `[1452, 1500]` — `1452` is both the first
+ * member's last adult year and the second member's first (`1432 + 20`), so the
+ * pair counts as overlapping (boundary years inclusive) and forms a legal
+ * stack. The second member's birth year is derived from the window start, so
+ * the fixture keeps pinning the boundary rule at `birth + 20`.
  */
 export const BOUNDARY_OVERLAP_STACK: StackFixture = {
   name: 'boundary-year overlap stack',
@@ -149,7 +151,7 @@ export const BOUNDARY_OVERLAP_STACK: StackFixture = {
   slotIndex: 3,
   members: [
     { cardId: 'fixture-boundary-a', strength: 2, birthYear: 1400, deathYear: 1452 },
-    { cardId: 'fixture-boundary-b', strength: 3, birthYear: 1434, deathYear: 1500 },
+    { cardId: 'fixture-boundary-b', strength: 3, birthYear: 1432, deathYear: 1500 },
   ],
   expectedStrength: 5,
   expectedRepresentativeDeathYear: 1500,
@@ -159,7 +161,7 @@ export const BOUNDARY_OVERLAP_STACK: StackFixture = {
 /**
  * The rejection fixture: two members whose adult windows never meet.
  *
- * Adult windows: `[1418, 1440]` and `[1478, 1500]` — `1440 < 1478`, so there
+ * Adult windows: `[1420, 1440]` and `[1480, 1500]` — `1440 < 1480`, so there
  * is no year in which both were adults and the pair can never be one stack.
  */
 export const DISJOINT_PAIR: StackFixture = {

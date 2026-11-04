@@ -64,36 +64,49 @@ const CLEAN_END_REASONS = ['last-slot', 'deck-exhausted'] as const;
 /**
  * The **accepted** coexistence/discard cadence targets
  * (RISE-0MVMX5GFK000AFFQ, recorded in
- * `docs/balance/coexistence-discard-cadence-decision.md`).
+ * `docs/balance/coexistence-discard-cadence-decision.md`; re-baselined by the
+ * unplayable-discard policy, RISE-0MVTTTS5L0089FBM and its trigger slice
+ * RISE-0MVWIE5FA000Q3VX).
  *
- * The observation this item recorded was a discard grind: under the symmetric
- * coexistence gate the committed 250-seed batch ended **211/250** by deck
- * exhaustion, averaging ~52 discards per side per match. It was a property of
- * the retired clock loop — the conveyor mechanics that ship end the same batch
- * on the `last-slot` rule — and the clock mechanic itself is gone
- * (RISE-0MVRZKAKN002SFWM), so the `1916` end no longer exists. The support cap
- * and the adversary stacking fix are the balance half of the chain; the fresh
- * 1,000-seed sweep (`docs/balance/rising-sweep-1000-post-coexistence/`)
- * re-baselines the shipped cadence to: matches end on the `last-slot` rule with
- * a small deck-exhaustion tail, the discard stays a normal legal action (a few
- * per match) instead of a grind, and the `1916` clock end no longer exists at
- * all.
+ * The observation RISE-0MVMX5GFK000AFFQ recorded was a discard grind: under the
+ * symmetric coexistence gate the committed 250-seed batch ended **211/250** by
+ * deck exhaustion, averaging ~52 discards per side per match. It was a property
+ * of the retired clock loop — the conveyor mechanics that ship end the same
+ * batch on the `last-slot` rule — and the clock mechanic itself is gone
+ * (RISE-0MVRZKAKN002SFWM), so the `1916` end no longer exists.
  *
  * These are the targets the suite pins so the grind cannot come back silently.
- * The bands are deliberately looser than the measured figures (97.2% last-slot,
- * 3.8 / 3.6 discards per side, 42.09 turns on the committed batch) so ordinary
+ * The bands are deliberately looser than the measured figures so ordinary
  * seed/content drift does not churn the suite, while an order-of-magnitude
- * regression fails it.
+ * regression fails it. The figures are the committed 250-seed
+ * `progressiveFaceOff` batch measured at the change that last moved them, so
+ * the headroom and the measurement are always stated together:
+ *
+ * - pre-discard-policy (RISE-0MVMX5GFK000AFFQ era): 97.2% last-slot, 3.8 / 3.6
+ *   discards per side, 42.09 turns;
+ * - with the unplayable-discard policy (RISE-0MVWIE5FA000Q3VX, 2026-11-02):
+ *   **87.2%** last-slot (218/250), **1.58 / 2.67** discards per side per match,
+ *   **38.69** turns before the widened trigger and **9.36 / 8.56** discards,
+ *   **68.35** turns after it.
+ *
+ * The movement is the end-condition coupling the policy's own docs warn about:
+ * a discard makes a draw legal again, so an AI that discards a dead card
+ * instead of conceding a losing face-off defers the `last-slot` end.
+ * Re-baselining it is the producer's Q3 = b answer ("re-measure and re-baseline
+ * with the decision recorded"); the recorded decision is the sibling item
+ * RISE-0MVWIE76A007SC4K's `docs/balance/unplayable-discard-cadence-decision.md`.
+ * The ceiling still sits far below the grind this item was filed for (~52
+ * discards per side, 172.84 turns), so a return to it fails the suite.
  */
 const ACCEPTED_CADENCE_TARGETS = {
-  /** Share of the batch that must end on the `last-slot` rule (measured 0.972). */
-  minLastSlotShare: 0.9,
-  /** Share that may still end by deck exhaustion — the accepted tail (measured 0.028). */
-  maxDeckExhaustedShare: 0.1,
-  /** Disposal ceiling per side per match (measured 3.76 / 3.62; the grind was ~52). */
-  maxDiscardsPerSidePerMatch: 8,
-  /** Pacing ceiling in average player turns per match (measured 42.09). */
-  maxAverageTurns: 60,
+  /** Share of the batch that must end on the `last-slot` rule (measured 0.872). */
+  minLastSlotShare: 0.85,
+  /** Share that may still end by deck exhaustion — the accepted tail (measured 0.128). */
+  maxDeckExhaustedShare: 0.15,
+  /** Disposal ceiling per side per match (measured 9.36 / 8.56; the grind was ~52). */
+  maxDiscardsPerSidePerMatch: 14,
+  /** Pacing ceiling in average player turns per match (measured 68.35; the grind was 172.84). */
+  maxAverageTurns: 85,
 } as const;
 
 function runSweep(): HeadlessMatchSummary[] {
@@ -192,9 +205,8 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     const sweep = runHeadlessSweep(SWEEP_SEEDS, SWEEP_OPTIONS);
     const matches = SWEEP_SEEDS.length;
 
-    // AC1 — the clock end no longer exists, so the only accepted ends are the
-    // two rule-driven ones, and the accepted mix is last-slot-first.
-    expect(sweep.cadence.endReasons['clock-1916'], 'retired clock ends').toBe(0);
+    // AC1 — the only accepted ends are the two rule-driven ones, and the
+    // accepted mix is last-slot-first.
     expect(
       sweep.cadence.lastSlotMatches + sweep.cadence.deckExhaustedMatches,
       'rule-driven ends',
@@ -253,7 +265,6 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     expect(sweep.maskedStallBySide).toEqual({ player: 0, adversary: 0 });
     expect(sweep.discardSeeds).toEqual([]);
     expect(sweep.discards).toEqual({ player: 0, adversary: 0 });
-    expect(sweep.endClock).toEqual({ min: 0, median: 0, max: 0, average: 0 });
     expect(sweep.victoryPoints).toEqual({
       playerAverage: 0,
       adversaryAverage: 0,
@@ -405,7 +416,7 @@ describe('The Rising — every swept placement obeys the split gate (RISE-0MVO0U
  *   headless match's transcript carries helper card ids, helper base
  *   strengths and the support bonus for every contested slot (parent AC5);
  * - every recorded battle obeys the totals / VP / tie / removal agreement
- *   (parent AC9): total = base + chronological + support, VP = loser base
+ *   (parent AC9): total = base + support, VP = loser base
  *   strength, ties are player wins with no VP, and the helpers that
  *   supported a champion are never removed by that battle.
  *
@@ -418,10 +429,10 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
   /** Assert the AC1 total agreement for one recorded battle. */
   function expectTotalsAgree(battle: HarnessFaceOffRecord, label: string): void {
     expect(battle.playerTotal, `${label}: player total`).toBe(
-      battle.playerStrength + battle.playerBonus + battle.playerSupport.bonus,
+      battle.playerStrength + battle.playerSupport.bonus,
     );
     expect(battle.adversaryTotal, `${label}: adversary total`).toBe(
-      battle.adversaryStrength + battle.adversaryBonus + battle.adversarySupport.bonus,
+      battle.adversaryStrength + battle.adversarySupport.bonus,
     );
   }
 
@@ -446,9 +457,8 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
     expect(recorder).not.toBeNull();
     if (!match || !recorder) return;
 
-    // The headless run completes without error and reached a rule-driven end.
-    // (`clock-1916` is not in this set: the clock mechanic was retired by
-    // RISE-0MVRZKAKN002SFWM, so no shipped match can end on it.)
+    // The headless run completes without error and reached a rule-driven end
+    // (the last-slot condition or deck exhaustion).
     expect(match.illegalTransitions).toEqual([]);
     expect(match.maskedStalls).toEqual([]);
     expect(CLEAN_END_REASONS).toContain(match.endReason);
@@ -477,16 +487,14 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
         expect(helper.strength, `${label}: adversary helper ${helper.cardId} base strength`).toBeGreaterThan(0);
         expect(event.adversarySupport.helperIds, `${label}: adversary helper id membership`).toContain(helper.cardId);
       }
-      // The recorded total is exactly base + chronological + support. The
-      // event records the player's chronological bonus explicitly; the
-      // adversary's is the 0/+1 residual (slice 3 kept the event additive and
-      // did not add a second bonus field).
+      // The recorded total is exactly base + support (the retired +1
+      // chronological bonus is gone, RISE-0MVTU0HG7002DZWM).
       expect(event.playerTotal, `${label}: player total`).toBe(
-        event.spiritStrength + event.placementBonus + event.playerSupport.bonus,
+        event.spiritStrength + event.playerSupport.bonus,
       );
-      const adversaryResidual =
-        event.adversaryTotal - event.adversaryStrength - event.adversarySupport.bonus;
-      expect([0, 1], `${label}: adversary chronological residual`).toContain(adversaryResidual);
+      expect(event.adversaryTotal, `${label}: adversary total`).toBe(
+        event.adversaryStrength + event.adversarySupport.bonus,
+      );
       // Each event agrees field-for-field with the harness's per-slot record
       // for the same battle — the transcript and the match record cannot
       // disagree end to end.
@@ -496,8 +504,6 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
       expect(record.adversaryId, label).toBe(event.adversaryId);
       expect(record.playerStrength, label).toBe(event.spiritStrength);
       expect(record.adversaryStrength, label).toBe(event.adversaryStrength);
-      expect(record.playerBonus, label).toBe(event.placementBonus);
-      expect(record.adversaryBonus, label).toBe(adversaryResidual);
       expect(record.playerSupport, label).toEqual(event.playerSupport);
       expect(record.adversarySupport, label).toEqual(event.adversarySupport);
       expect(record.playerTotal, label).toBe(event.playerTotal);
@@ -534,7 +540,7 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
 
     for (const battle of battles) {
       const label = `slot ${battle.slotIndex}: ${battle.playerId} vs ${battle.adversaryId}`;
-      // AC1 arithmetic carried end to end: total = base + chronological + support.
+      // AC1 arithmetic carried end to end: total = base + support.
       expectTotalsAgree(battle, label);
       // The read-out is self-consistent: helperIds mirror the helper list.
       expect(battle.playerSupport.helperIds, `${label}: player helper ids`).toEqual(
@@ -914,5 +920,43 @@ describe('TheRisingMatch — a stacked play is one action through the harness (R
     const round = playAdversaryRound(settled.state);
     expect(round.result.legal).toBe(true);
     expect(round.state).not.toBe(settled.state);
+  });
+});
+
+/**
+ * The retired clock surface (RISE-0MVV1I6MF006TP5J).
+ *
+ * The death-date clock cannot advance under any shipped rules path, so the
+ * harness no longer models it: the end-reason taxonomy holds only the end
+ * conditions the harness can actually reach, the match/sweep summaries carry no
+ * `clock`/`endClock`/clock-step fields and the cadence aggregates expose no
+ * clock-derived metric. These specs pin the **absence** behaviourally — the
+ * summary objects a sweep returns simply have no clock fields and the
+ * aggregated end-reason set has no 1916 member.
+ */
+describe('The Rising — the retired clock surface is gone from the harness (RISE-0MVV1I6MF006TP5J)', () => {
+  it('reports no clock fields and no 1916 end on a real progressiveFaceOff sweep', () => {
+    const sweep = runHeadlessSweep(sweepSeeds(20), { mechanic: 'progressiveFaceOff' });
+    // The summary a sweep reports carries no clock surface at all.
+    for (const summary of sweep.summaries) {
+      expect(Object.keys(summary)).not.toContain('clock');
+      expect(Object.keys(summary)).not.toContain('clockSteps');
+      expect(Object.keys(summary)).not.toContain('latestWinningDeathYear');
+    }
+    expect(Object.keys(sweep)).not.toContain('endClock');
+    // The cadence aggregate exposes no clock-derived metric.
+    const cadenceKeys = Object.keys(sweep.cadence);
+    expect(cadenceKeys).not.toContain('clockCapMatches');
+    expect(cadenceKeys).not.toContain('overshootMatches');
+    expect(cadenceKeys).not.toContain('rawOvershootMatches');
+    expect(cadenceKeys).not.toContain('averageClockStep');
+    expect(cadenceKeys).not.toContain('maxClockStep');
+    expect(cadenceKeys).not.toContain('p95ClockStep');
+    // The end-reason taxonomy has no 1916 member, while the two reachable
+    // rule-driven ends are still reported.
+    const endReasonKeys = Object.keys(sweep.cadence.endReasons);
+    expect(endReasonKeys).not.toContain('clock-1916');
+    expect(endReasonKeys).toContain('last-slot');
+    expect(endReasonKeys).toContain('deck-exhausted');
   });
 });
