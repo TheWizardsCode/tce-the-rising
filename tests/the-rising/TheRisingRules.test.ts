@@ -22,8 +22,8 @@ import {
   type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
+import { adultWindowFromYears } from '../../src/TheRisingContent';
 import {
-  CHRONOLOGICAL_BONUS,
   FACE_OFF_VP_PER_STRENGTH,
   MAX_PLAY_CANDIDATES,
   MAX_PLAYS_PER_SLOT,
@@ -31,10 +31,10 @@ import {
   applyFaceOffOutcome,
   applyPlay,
   boardCardAt,
+  boardCardsCoexist,
   canPlaceFromHand,
   canPlaceInOrder,
   enumerateHandPlays,
-  evaluateChronologicalBonus,
   evaluateProgressiveEndCondition,
   evaluateSupportBonus,
   findOrderingViolations,
@@ -219,17 +219,6 @@ describe('TheRisingRules — death-year board cards (AC2)', () => {
       deathYear: ADV_A.dateRange.to,
       birthYear: ADV_A.dateRange.from,
     });
-  });
-
-  it('feeds the chronological +1 bonus from the content death years', () => {
-    // A.to = 1140, B.to = 1240: non-decreasing left → right, so the end slot
-    // earns the +1 bonus. The bonus is derived from the board card deathYear,
-    // which the helper reads from `dateRange.to`.
-    const state: LoopBoard = {
-      cards: [figureToBoardCard(A, 'player', 0), figureToBoardCard(B, 'player', 1)],
-    };
-    expect(evaluateChronologicalBonus(state, 'player', 0)).toBe(CHRONOLOGICAL_BONUS);
-    expect(boardCardAt(state, 'player', 0)?.deathYear).toBe(A.dateRange.to);
   });
 });
 
@@ -871,11 +860,10 @@ describe('TheRisingRules — face-off directions (F6 AC3)', () => {
   });
 });
 
-// ── Confirmed core loop: chronological +1 bonus and end-of-board face-offs ──
+// ── Confirmed core loop: end-of-board face-offs ────────────
 //
 // Producer-confirmed redesign (RISE-0MV75X0CS0059QL1, 2026-10-15): shared
-// 5-slot board; +1 chronological bonus (end slot: single neighbour; middle:
-// both neighbours; death dates non-decreasing); end-of-board face-offs (higher
+// 5-slot board; end-of-board face-offs (higher
 // total strength wins, VP = loser's strength, loser removed; an exact tie is a
 // mutual destruction — both cards removed, no VP — RISE-0MVRMI9F0007HXBW).
 // The confirmed loop's face-off/game-end API is the immediate-resolution path
@@ -897,10 +885,9 @@ function board(cards: BoardCard[]): LoopBoard {
 }
 
 /**
- * A full, resolved board with **no** chronological bonus on either side (death
- * years strictly decrease left → right). Face-off totals are therefore base
- * strength + the supporting-actors bonus only — every card has a same-side
- * neighbour, so support is nonzero in the middle slots.
+ * A full, resolved board whose death years strictly decrease left → right.
+ * Face-off totals are base strength + the supporting-actors bonus only — every
+ * card has a same-side neighbour, so support is nonzero in the middle slots.
  */
 function bonuslessFullBoard(): LoopBoard {
   // Player: strengths 2 at every slot; adversary: strength 3 at every slot.
@@ -916,99 +903,11 @@ function bonuslessFullBoard(): LoopBoard {
   return board(cards);
 }
 
-// ── AC2: +1 chronological bonus tiers ──────────────────────
-
-describe('TheRisingRules — confirmed chronological bonus (AC2)', () => {
-  it('awards +1 to an end slot whose single existing neighbour is occupied and in order', () => {
-    // Slot 0 (end): only neighbour 1 exists, both player cards, deaths 1100 → 1200 (in order).
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1100),
-      boardCard('p1', 'player', 1, 2, 1200),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'player', 0)).toBe(CHRONOLOGICAL_BONUS);
-  });
-
-  it('denies +1 to an end slot whose single neighbour is empty', () => {
-    const state = board([boardCard('p0', 'player', 0, 2, 1100)]);
-    expect(evaluateChronologicalBonus(state, 'player', 0)).toBe(0);
-  });
-
-  it('denies +1 to an end slot out of chronological order', () => {
-    // Neighbour (1) died earlier than the centre (0): 1200 > 1100 is not
-    // non-decreasing across the sequence left → centre.
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1200),
-      boardCard('p1', 'player', 1, 2, 1100),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'player', 0)).toBe(0);
-  });
-
-  it('awards +1 to a middle slot with both neighbours occupied and non-decreasing deaths', () => {
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1100),
-      boardCard('p1', 'player', 1, 2, 1200),
-      boardCard('p2', 'player', 2, 2, 1300),
-      boardCard('p3', 'player', 3, 2, 1400),
-      boardCard('p4', 'player', 4, 2, 1500),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'player', 2)).toBe(CHRONOLOGICAL_BONUS);
-  });
-
-  it('denies +1 to a middle slot missing one neighbour', () => {
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1100),
-      boardCard('p2', 'player', 2, 2, 1300),
-      boardCard('p3', 'player', 3, 2, 1400),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'player', 2)).toBe(0);
-  });
-
-  it('denies +1 to a middle slot whose deaths are decreasing', () => {
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1300),
-      boardCard('p1', 'player', 1, 2, 1200),
-      boardCard('p2', 'player', 2, 2, 1100),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'player', 1)).toBe(0);
-  });
-
-  it('treats equal death dates as ordered (non-decreasing includes ties)', () => {
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1200),
-      boardCard('p1', 'player', 1, 2, 1200),
-      boardCard('p2', 'player', 2, 2, 1200),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'player', 1)).toBe(CHRONOLOGICAL_BONUS);
-  });
-
-  it('is symmetric: the adversary earns the bonus against its own side', () => {
-    const state = board([
-      boardCard('a0', 'adversary', 0, 2, 1100),
-      boardCard('a1', 'adversary', 1, 2, 1200),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'adversary', 0)).toBe(CHRONOLOGICAL_BONUS);
-    // A player card sitting in the neighbour slot does NOT qualify the adversary.
-    const mixed = board([
-      boardCard('p1', 'player', 1, 2, 1200),
-      boardCard('a0', 'adversary', 0, 2, 1100),
-    ]);
-    expect(evaluateChronologicalBonus(mixed, 'adversary', 0)).toBe(0);
-  });
-
-  it('denies +1 to an empty slot (centre missing)', () => {
-    const state = board([
-      boardCard('p0', 'player', 0, 2, 1100),
-      boardCard('p1', 'player', 1, 2, 1200),
-    ]);
-    expect(evaluateChronologicalBonus(state, 'player', 1)).toBe(0); // no centre card
-    expect(evaluateChronologicalBonus(state, 'player', 4)).toBe(0); // nothing at all
-  });
-});
-
 // ── AC1/AC2: support bonus arithmetic and eligibility ──────
 //
 // `evaluateSupportBonus` is the single pure source of the supporting-actors
-// arithmetic: immediate same-side neighbours whose 18–70 adult window overlaps
+// arithmetic: immediate same-side neighbours whose adult window (birth + 20 →
+// death) overlaps
 // their own champion's window contribute `ceil(sum of their base strengths / 2)`
 // (parent AC1/AC2, RISE-0MVPWOYCN002TC0M).
 
@@ -1077,17 +976,15 @@ describe('TheRisingRules — support bonus arithmetic (AC1)', () => {
     expect(evaluateSupportBonus(state, 'player', 2).bonus).toBe(2); // ceil(3 / 2)
   });
 
-  it('never replaces the +1 chronological bonus — support is additive', () => {
-    // Slot 2 has both bonuses: the death years run 1100 → 1200 → 1300 (a
-    // chronological +1) while the neighbours also supply support.
+  it('reports the support bonus on its own — it is the only face-off modifier', () => {
+    // The support value is reported independently of any other modifier (the
+    // retired +1 chronological bonus is gone), so it is never reduced by or
+    // merged with another term.
     const state = board([
       boardCard('p1', 'player', 1, 1, 1100),
       boardCard('p2', 'player', 2, 2, 1200),
       boardCard('p3', 'player', 3, 1, 1300),
     ]);
-    expect(evaluateChronologicalBonus(state, 'player', 2)).toBe(CHRONOLOGICAL_BONUS);
-    // The support value is reported on its own and is not reduced by, or merged
-    // with, the chronological bonus.
     expect(evaluateSupportBonus(state, 'player', 2).bonus).toBe(1);
   });
 });
@@ -1174,7 +1071,7 @@ describe('TheRisingRules — support eligibility (AC2)', () => {
   });
 
   it('rejects a neighbour whose adult window is disjoint from its champion', () => {
-    // Champion's adult window is 1318–1340; the neighbour's is 1118–1140.
+    // Champion's adult window is 1320–1340; the neighbour's is 1120–1140.
     const state = board([
       boardCard('p1', 'player', 1, 3, 1140, 1100),
       boardCard('p2', 'player', 2, 2, 1340, 1300),
@@ -1187,10 +1084,10 @@ describe('TheRisingRules — support eligibility (AC2)', () => {
   });
 
   it('counts a neighbour whose window overlaps only on a shared boundary year', () => {
-    // Neighbour window 1266–1318 (birth 1248, death 1318); champion window
-    // 1318–1340 (birth 1300, death 1340): 1318 is the shared boundary.
+    // Neighbour window 1268–1320 (birth 1248, death 1320); champion window
+    // 1320–1340 (birth 1300, death 1340): 1320 is the shared boundary.
     const state = board([
-      boardCard('p3', 'player', 3, 2, 1318, 1248),
+      boardCard('p3', 'player', 3, 2, 1320, 1248),
       boardCard('p4', 'player', 4, 2, 1340, 1300),
     ]);
     expect(evaluateSupportBonus(state, 'player', 4).helperIds).toEqual(['p3']);
@@ -1220,8 +1117,8 @@ describe('TheRisingRules — support eligibility (AC2)', () => {
 //
 // The magnitude retune (parent RISE-0MVR5OPTK006V05H, producer answer Q3=A)
 // clamps the supporting-actors bonus to `min(SUPPORT_BONUS_PER_SLOT_CAP,
-// ceil(totalStrength / 2))`. Eligibility, the summed-strength read-out, the +1
-// chronological bonus, the VP basis and the removal rule are untouched — only
+// ceil(totalStrength / 2))`. Eligibility, the summed-strength read-out, the
+// VP basis and the removal rule are untouched — only
 // the ceiling moves from +3 to +2.
 
 describe('TheRisingRules — per-slot support cap (RISE-0MVRN69VD006HXYF)', () => {
@@ -1310,8 +1207,7 @@ describe('TheRisingRules — per-slot support cap (RISE-0MVRN69VD006HXYF)', () =
 
 describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/AC9)', () => {
   /** The parent AC1 worked example: a contested slot 2 whose champion pair
-   * ties once the support bonuses are added (no chronological bonus on either
-   * side). */
+   * ties once the support bonuses are added. */
   const workedExampleBoard = (): LoopBoard => board([
     boardCard('p1', 'player', 1, 3, 1200),
     boardCard('p2', 'player', 2, 2, 1300),
@@ -1358,8 +1254,6 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
 
   it('rounds the sum up once, never per helper (A4/AC9)', () => {
     // Two strength-1 helpers sum to 2 → +1 (per-helper ceil would give +2).
-    // Deaths decrease across the player side so the +1 chronological bonus
-    // does not stack in.
     const resolution = resolveBoardFaceOffs(board([
       boardCard('p1', 'player', 1, 1, 1300),
       boardCard('p2', 'player', 2, 3, 1250),
@@ -1369,12 +1263,11 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
     const faceOff = resolution.faceOffs.find((candidate) => candidate.slotIndex === 2)!;
     expect(faceOff.playerSupport.totalStrength).toBe(2);
     expect(faceOff.playerSupport.bonus).toBe(1);
-    expect(faceOff.playerBonus).toBe(0);
     expect(faceOff.playerTotal).toBe(3 + 1);
     expect(faceOff.winner).toBe('player');
   });
 
-  it('stacks with the +1 chronological bonus — support is additive (A2/AC9)', () => {
+  it('stacks: the summed base strength plus support is the face-off total (A2/AC9)', () => {
     const resolution = resolveBoardFaceOffs(board([
       boardCard('p0', 'player', 0, 2, 1100),
       boardCard('p1', 'player', 1, 3, 1200),
@@ -1383,20 +1276,19 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
     ]));
     const faceOff = resolution.faceOffs[0];
     expect(faceOff.slotIndex).toBe(1);
-    // 3 (base) + 1 (chronological) + ceil((2+2)/2) (support) = 6.
-    expect(faceOff.playerBonus).toBe(1);
+    // 3 (base) + ceil((2+2)/2) (support) = 5. The retired +1 chronological
+    // bonus no longer stacks in.
     expect(faceOff.playerSupport.bonus).toBe(2);
-    expect(faceOff.playerTotal).toBe(6);
-    // The adversary has no neighbours: no support, no bonus.
-    expect(faceOff.adversaryBonus).toBe(0);
+    expect(faceOff.playerTotal).toBe(5);
+    // The adversary has no neighbours: no support.
     expect(faceOff.adversarySupport.bonus).toBe(0);
     expect(faceOff.adversaryTotal).toBe(2);
     expect(faceOff.winner).toBe('player');
   });
 
   it('applies the same arithmetic symmetrically to the adversary (AC9)', () => {
-    // Mirror of the stacking case: the adversary champion carries the bonuses
-    // and wins, scoring the player's base strength.
+    // Mirror of the stacking case: the adversary champion carries the support
+    // bonus and wins, scoring the player's base strength.
     const resolution = resolveBoardFaceOffs(board([
       boardCard('a0', 'adversary', 0, 2, 1100),
       boardCard('a1', 'adversary', 1, 3, 1200),
@@ -1405,7 +1297,7 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
     ]));
     const faceOff = resolution.faceOffs[0];
     expect(faceOff.winner).toBe('adversary');
-    expect(faceOff.adversaryTotal).toBe(6);
+    expect(faceOff.adversaryTotal).toBe(5);
     expect(faceOff.playerTotal).toBe(2);
     expect(faceOff.playerVp).toBe(0);
     expect(faceOff.adversaryVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
@@ -1587,14 +1479,12 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
     expect(tiedResolution.swept.cards.map((card) => card.cardId)).not.toContain('a0');
   });
 
-  it('the chronological +1 bonus contributes to face-off totals', () => {
-    // Player cards placed chronologically at 5–3–1 → the middle card (1) is
-    // in order with both neighbours and scores +1; adversary placed
-    // non-chronologically gets no bonus. Both sides' middle champions also
-    // draw support from those two neighbours, each summed helper strength 6 →
-    // `min(2, ceil(6 / 2)) = +2` under the per-slot cap. Slot 1: player
-    // 3 + 1 + 2 = 6 vs adversary 3 + 0 + 2 = 5 — support stays additive to the
-    // chronological bonus.
+  it('face-off totals are base + support — the retired +1 bonus contributes nothing', () => {
+    // The player's middle champion (3) sits between two strength-5/1 same-side
+    // neighbours (summed helper strength 6 → `min(2, ceil(6/2)) = +2` under
+    // the per-slot cap), as does the adversary's (3 + 2). Slot 1 therefore
+    // ties at 5 = 5 with no chronological bonus in the arithmetic
+    // (RISE-0MVTU0HG7002DZWM): a mutual destruction.
     const state = board([
       boardCard('p0', 'player', 0, 5, 1100),
       boardCard('p1', 'player', 1, 3, 1200),
@@ -1603,13 +1493,12 @@ describe('TheRisingRules — confirmed end-of-board face-offs (AC3)', () => {
       boardCard('a1', 'adversary', 1, 3, 1300),
       boardCard('a2', 'adversary', 2, 1, 1100),
     ]);
-    expect(evaluateChronologicalBonus(state, 'player', 1)).toBe(1);
-    expect(evaluateChronologicalBonus(state, 'adversary', 1)).toBe(0);
     const resolution = resolveBoardFaceOffs(state);
     const middle = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 1);
-    expect(middle?.playerTotal).toBe(6); // 3 + 1 (chronological) + 2 (support)
-    expect(middle?.adversaryTotal).toBe(5); // 3 + 0 + 2 (support)
-    expect(middle?.winner).toBe('player');
+    expect(middle?.playerTotal).toBe(5); // 3 (base) + 2 (support)
+    expect(middle?.adversaryTotal).toBe(5); // 3 + 2 (support)
+    expect(middle?.tie).toBe(true);
+    expect(middle?.outcome).toBe('tie');
   });
 });
 
@@ -1658,11 +1547,11 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     expect(resolution.board.cards.map((card) => card.cardId)).toEqual([]);
   });
 
-  it('applies the +1 chronological bonus and the support bonus to the slot totals', () => {
-    // Player at slot 0 has an in-order player neighbour at slot 1, so the
-    // +1 chronological bonus applies; the same neighbour is also an eligible
-    // supporter (+1 support). The adversary has no neighbour and no bonus.
-    // The bonuses turn the raw 2-vs-2 into a decisive 4-vs-2 player win.
+  it('applies the support bonus to the slot totals', () => {
+    // Player at slot 0 has an eligible same-side neighbour at slot 1 (+1
+    // support). The adversary has no neighbour and no support. The support
+    // turns the raw 2-vs-2 into a decisive 3-vs-2 player win (the retired +1
+    // chronological bonus is gone).
     const fixture = board([
       boardCard('p0', 'player', 0, 2, 1100),
       boardCard('p1', 'player', 1, 2, 1200),
@@ -1670,7 +1559,7 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     ]);
     const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
     const step = resolution.steps[0]!;
-    expect(step.playerTotal).toBe(4); // 2 + 1 (chronological) + 1 (support)
+    expect(step.playerTotal).toBe(3); // 2 (base) + 1 (support)
     expect(step.adversaryTotal).toBe(2);
     expect(step.tie).toBe(false);
     expect(step.winner).toBe('player');
@@ -1885,13 +1774,12 @@ describe('TheRisingRules — slot-0 cascade (AC4)', () => {
     // RISE-0MVRMI9F0007HXBW AC3: slot 0 ties, so both cards leave and nobody
     // scores; the shift brings a clear player win onto slot 0, which resolves
     // independently under the normal arithmetic. The aggregate is the winning
-    // step's alone. The player's slot-1 neighbour dies **earlier** than the
-    // slot-0 champion (no chronological bonus) but lends support +2, while the
-    // adversary's neighbour is in order (+1 bonus) and lends +1: 2 + 0 + 2 = 4
-    // against 2 + 1 + 1 = 4 — an exact tie.
+    // step's alone. The player's slot-1 neighbour lends support +2, while the
+    // adversary's lends +1: 2 + 2 = 4 against 3 + 1 = 4 — an exact tie under
+    // `base + support` (the retired +1 chronological bonus is gone).
     const fixture = board([
       boardCard('p0', 'player', 0, 2, 1100),
-      boardCard('a0', 'adversary', 0, 2, 1200),
+      boardCard('a0', 'adversary', 0, 3, 1200),
       boardCard('p1', 'player', 1, 3, 1000),
       boardCard('a1', 'adversary', 1, 1, 1400),
     ]);
@@ -2145,7 +2033,7 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
 
     // The id alone is ambiguous: the spirit wins the search.
     expect(adultWindow('james-butler-ormond', SHIPPED_ROSTER, collidingDeck)).toEqual({
-      from: 1377,
+      from: 1379,
       to: 1405,
     });
     // The figures are not: the Duke's dates overlap Ó Bruadair, the Earl's do not.
@@ -2167,9 +2055,9 @@ describe('TheRisingRules — symmetric coexistence legality (AC1)', () => {
 // the split. The empty-slot and coexistence-precedence pins were green before
 // and after — they keep the unchanged half honest.
 
-/** Anna Parnell (1852–1911, adult window 1870–1911). */
+/** Anna Parnell (1852–1911, adult window 1872–1911). */
 const ANNA = 'anna-parnell';
-/** Edward Carson (1854–1916, adult window 1872–1916), adversary. */
+/** Edward Carson (1854–1916, adult window 1874–1916), adversary. */
 const CARSON = 'edward-carson';
 /** Michael Davitt (1846–1906, adult window 1864–1906). */
 const DAVITT = 'michael-davitt';
@@ -2682,10 +2570,10 @@ describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)'
     const serialised = serializeRisingState(state);
     // The board shape is still exactly `{ player, adversary }` (BoardSlot
     // unchanged), so the coexistence rule needed no break of its own. The
-    // version is 5 because the death-date clock left the state
-    // (RISE-0MVRZKAKN002SFWM).
-    expect(RISING_STATE_VERSION).toBe(5);
-    expect(JSON.parse(serialised).version).toBe(5);
+    // version is 6 because the retired +1 chronological bonus left the
+    // persisted face-off record (RISE-0MVTU0HG7002DZWM).
+    expect(RISING_STATE_VERSION).toBe(6);
+    expect(JSON.parse(serialised).version).toBe(6);
     for (const slot of state.board) {
       expect(Object.keys(slot).sort()).toEqual(['adversary', 'player']);
     }
@@ -2717,8 +2605,8 @@ describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)'
 // Parent RISE-0MVN2V6YO002AHL4 AC2 and AC6, specified ahead of the disposal
 // implementation (RISE-0MVPXOACP002W94Z). The third mechanic must not fork the
 // arithmetic: it resolves a contested slot with **exactly** the
-// `progressiveFaceOff` maths (base strength + chronological and support
-// bonuses, higher total wins, an exact tie as a mutual destruction (neither
+// `progressiveFaceOff` maths (base strength + support
+// bonus, higher total wins, an exact tie as a mutual destruction (neither
 // side scores), loser-strength VP, slot-0
 // own-strength VP with a left shift, and a bounded cascade), and it reuses
 // `evaluateProgressiveEndCondition` unchanged — the deck need not be empty.
@@ -2742,8 +2630,6 @@ describe('TheRisingRules — instantFaceOff reuses the immediate rules (AC2/AC6)
       adversaryId: counted.adversaryId,
       playerStrength: counted.playerStrength,
       adversaryStrength: counted.adversaryStrength,
-      playerBonus: counted.playerBonus,
-      adversaryBonus: counted.adversaryBonus,
       playerSupport: counted.playerSupport,
       adversarySupport: counted.adversarySupport,
       playerTotal: counted.playerTotal,
@@ -3070,43 +2956,18 @@ describe('TheRisingRules — stacks read the representative death year (RISE-0MV
     expect(findOrderingViolations(board, 2, 1470)).toEqual([]);
   });
 
-  it('evaluateChronologicalBonus reads the representative year of the centre stack', () => {
-    // Centre stack members [1400, 1500] (rep 1500) at slot 1; left 1300, right
-    // 1470. The rep sequence 1300 → 1500 → 1470 is not non-decreasing, so no
-    // bonus — reading the arbitrary member 1400 would have granted +1.
-    const board: LoopBoard = {
-      cards: [
-        { cardId: 'left', side: 'player', slotIndex: 0, strength: 1, deathYear: 1300, stackIndex: 0 },
-        { cardId: 'centre-a', side: 'player', slotIndex: 1, strength: 1, deathYear: 1400, stackIndex: 0 },
-        { cardId: 'centre-b', side: 'player', slotIndex: 1, strength: 1, deathYear: 1500, stackIndex: 1 },
-        { cardId: 'right', side: 'player', slotIndex: 2, strength: 1, deathYear: 1470, stackIndex: 0 },
-      ],
-    };
-    expect(evaluateChronologicalBonus(board, 'player', 1)).toBe(0);
-
-    // Without the later-dying member the sequence is non-decreasing → +1.
-    const single: LoopBoard = {
-      cards: [
-        { cardId: 'left', side: 'player', slotIndex: 0, strength: 1, deathYear: 1300, stackIndex: 0 },
-        { cardId: 'centre', side: 'player', slotIndex: 1, strength: 1, deathYear: 1400, stackIndex: 0 },
-        { cardId: 'right', side: 'player', slotIndex: 2, strength: 1, deathYear: 1470, stackIndex: 0 },
-      ],
-    };
-    expect(evaluateChronologicalBonus(single, 'player', 1)).toBe(CHRONOLOGICAL_BONUS);
-  });
-
 });
 
 // ── Summed stack arithmetic (RISE-0MVSRUDWZ001OST1) ─────────────────────────
 //
 // A slot holds a **stack** per side. Every resolution path sums the members'
-// base strengths, adds **one** chronological `+1` per stack, scores the losing
+// base strengths, scores the losing
 // stack's summed base strength and removes the losing stack **whole**. The
 // worked examples below are the parent epic's fixtures
-// (RISE-0MVOHRK1Z008MEN2, AC3); the neighbours that grant a `+1` are synthetic
+// (RISE-0MVOHRK1Z008MEN2, AC3); the neighbours are synthetic
 // cards whose adult windows deliberately do not overlap the champion's, so the
-// support bonus is 0 and the example totals are exactly the base sum plus the
-// chronological bonus.
+// support bonus is 0 and the example totals are exactly the base sum (the
+// retired +1 chronological bonus no longer applies).
 
 /** One synthetic board card at an explicit stack position (`stackIndex`). */
 function stackMemberCard(
@@ -3138,8 +2999,6 @@ describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', (
       playerBaseStrength: 5,
       playerStrength: 5,
       adversaryBaseStrength: 3,
-      playerBonus: 0,
-      adversaryBonus: 0,
       playerTotal: 5,
       adversaryTotal: 3,
       winner: 'player',
@@ -3191,12 +3050,10 @@ describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', (
     const battle = resolution.faceOffs.find((candidate) => candidate.slotIndex === 1)!;
     expect(battle.playerBaseStrength).toBe(4);
     expect(battle.adversaryBaseStrength).toBe(3);
-    expect(battle.playerBonus).toBe(1); // one +1 for the whole stack
-    expect(battle.adversaryBonus).toBe(1);
     expect(battle.playerSupport.bonus).toBe(0);
     expect(battle.adversarySupport.bonus).toBe(0);
-    expect(battle.playerTotal).toBe(5);
-    expect(battle.adversaryTotal).toBe(4);
+    expect(battle.playerTotal).toBe(4);
+    expect(battle.adversaryTotal).toBe(3);
     expect(battle.winner).toBe('player');
     // The winner scores the **losing stack's summed base strength**.
     expect(battle.playerVp).toBe(3);
@@ -3292,15 +3149,16 @@ describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', (
     ]);
   });
 
-  it('the losing stack\'s summed base strength is the award: [1,1,1] vs [3] + bonus scores 3 VP', () => {
-    // The deep player stack (1 + 1 + 1) loses to a strength-3 adversary who
-    // earns its single +1 from an in-order, non-overlapping neighbour, so the
-    // totals are exactly 3 vs 4 and the adversary scores the summed 3 VP.
+  it('the losing stack\'s summed base strength is the award: [1,1,1] vs [4] scores 3 VP', () => {
+    // The deep player stack (1 + 1 + 1) loses to a strength-4 adversary whose
+    // non-overlapping neighbours lend no support: with the +1 chronological
+    // bonus retired the totals are exactly 3 vs 4 and the adversary scores the
+    // summed 3 VP (RISE-0MVTU0HG7002DZWM).
     const resolution = resolveBoardFaceOffs(board([
       stackMemberCard('deep-a', 'player', 2, 0, 1, 1452, 1400),
       stackMemberCard('deep-b', 'player', 2, 1, 1, 1470, 1410),
       stackMemberCard('deep-c', 'player', 2, 2, 1, 1480, 1420),
-      stackMemberCard('a-centre', 'adversary', 2, 0, 3, 1470, 1420),
+      stackMemberCard('a-centre', 'adversary', 2, 0, 4, 1470, 1420),
       // The adversary's in-order but non-overlapping neighbours give the +1.
       stackMemberCard('a-left', 'adversary', 1, 0, 1, 1430, 1380),
       stackMemberCard('a-right', 'adversary', 3, 0, 1, 1500, 1460),
@@ -3311,8 +3169,7 @@ describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', (
       slotIndex: 2,
       playerBaseStrength: 3,
       playerTotal: 3,
-      adversaryBaseStrength: 3,
-      adversaryBonus: 1,
+      adversaryBaseStrength: 4,
       adversaryTotal: 4,
       winner: 'adversary',
       adversaryVp: 3,
@@ -3445,20 +3302,20 @@ function playFigure(id: string, birth: number, death: number): Spirit {
   };
 }
 
-// Adult windows are `[birth + 18, min(birth + 70, death)]`.
-const S1 = playFigure('s1', 1400, 1440); // window 1418–1440, death 1440
-const S2 = playFigure('s2', 1410, 1470); // window 1428–1470, death 1470
-const S3 = playFigure('s3', 1420, 1500); // window 1438–1490, death 1500
-const S4 = playFigure('s4', 1415, 1480); // window 1433–1480, death 1480
-const EDGE = playFigure('edge', 1390, 1430); // window 1408–1430 — overlaps S1 only
-const BOUNDARY = playFigure('boundary', 1422, 1462); // window 1440–1462 — touches S1 at 1440
-const PAST_BOUNDARY = playFigure('past-boundary', 1423, 1463); // window 1441–1463 — one year too late
-const FAR = playFigure('far', 1600, 1640); // window 1618–1640 — overlaps none
-const LATE_NEIGHBOUR = playFigure('late-neighbour', 1450, 1490); // window 1468–1490, death 1490
-const STACK_BREAKER = playFigure('stack-breaker', 1420, 1550); // window 1438–1490, death 1550
-const EARLIER = playFigure('earlier', 1400, 1435); // window 1418–1435, death 1435
-const FURTHER = playFigure('further', 1425, 1520); // window 1443–1495, death 1520
-const MID = playFigure('mid', 1440, 1510); // window 1458–1510, death 1510
+// Adult windows are `[birth + 20, death]` (RISE-0MVXW2HRT000GO5E).
+const S1 = playFigure('s1', 1400, 1440); // window 1420–1440, death 1440
+const S2 = playFigure('s2', 1410, 1470); // window 1430–1470, death 1470
+const S3 = playFigure('s3', 1420, 1500); // window 1440–1500, death 1500
+const S4 = playFigure('s4', 1415, 1480); // window 1435–1480, death 1480
+const EDGE = playFigure('edge', 1390, 1430); // window 1410–1430 — overlaps S1 only
+const BOUNDARY = playFigure('boundary', 1420, 1462); // window 1440–1462 — touches S1 at 1440
+const PAST_BOUNDARY = playFigure('past-boundary', 1421, 1463); // window 1441–1463 — one year too late
+const FAR = playFigure('far', 1600, 1640); // window 1620–1640 — overlaps none
+const LATE_NEIGHBOUR = playFigure('late-neighbour', 1450, 1490); // window 1470–1490, death 1490
+const STACK_BREAKER = playFigure('stack-breaker', 1420, 1550); // window 1440–1550, death 1550
+const EARLIER = playFigure('earlier', 1400, 1435); // window 1420–1435, death 1435
+const FURTHER = playFigure('further', 1425, 1520); // window 1445–1520, death 1520
+const MID = playFigure('mid', 1440, 1510); // window 1460–1510, death 1510
 
 const PLAY_ROSTER: Roster = {
   eras: [ERA_1],
@@ -3631,8 +3488,8 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
 
   it('requires every card of a play to coexist with every member of an existing own stack', () => {
     const state = stackedPlayState({ 2: [S1, S3] }, [S2.id, EDGE.id]);
-    // S2 overlaps both members, EDGE overlaps S1 (1418–1430) but not S3
-    // (1438–1490), so the whole play is refused and the copy names EDGE.
+    // S2 overlaps both members, EDGE overlaps S1 (1420–1430) but not S3
+    // (1440–1500), so the whole play is refused and the copy names EDGE.
     const result = canPlaceFromHand(state, [S2, EDGE], 2, PLAY_ROSTER);
     expect(result.legal).toBe(false);
     const reason = rejectionReason(result);
@@ -3718,8 +3575,8 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
     expect(canPlaceFromHand(state, [DAVITT, 'maud-gonne'], 1).legal).toBe(true);
     expect(canPlaceFromHand(state, [DAVITT], 1).legal).toBe(true);
 
-    // Davitt (1864–1906) and Meagher (1841–1867) overlap each other, but
-    // Meagher died before Carson (1872–1916) was an adult, so the play cannot
+    // Meagher (adult 1843–1867) died before Carson (adult 1874–1916) was an
+    // adult, so the play cannot
     // contest the slot — the shipped contest copy names the offending card.
     const disjoint = shippedPlayState([DAVITT, 'thomas-francis-meagher'], {
       0: { player: ANNA },
@@ -3737,13 +3594,13 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
   });
 
   it('requires a play into a contested own stack to coexist with the members and the opponent', () => {
-    // Both sides hold slot 1: Anna (window 1870–1911) and Carson (1872–1916).
+    // Both sides hold slot 1: Anna (window 1872–1911) and Carson (1874–1916).
     const state = shippedPlayState([DAVITT, 'james-butler-ormond'], {
       1: { player: ANNA, adversary: CARSON },
     });
     // Davitt (1864–1906) coexists with both, so extending the stack is legal.
     expect(canPlaceFromHand(state, [DAVITT], 1).legal).toBe(true);
-    // The 3rd Earl of Ormond (1377–1405) fails against the own member first.
+    // The 3rd Earl of Ormond (1379–1405) fails against the own member first.
     const result = canPlaceFromHand(state, ['james-butler-ormond'], 1);
     expect(result.legal).toBe(false);
     const reason = rejectionReason(result);
@@ -3777,6 +3634,104 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
     const result = canPlaceFromHand(state, [S2, EDGE], 2, PLAY_ROSTER);
     expect(result.legal).toBe(false);
     expect(state).toEqual(before);
+  });
+});
+
+// ── Contested-slot stacking (RISE-0MVXY2465002GQP8) ──
+//
+// Deliberate rule change (parent producer decision "Option A"): in a
+// **contested** slot the cards of one play no longer need to coexist with each
+// other — each must coexist with the opposing card and the placing side's own
+// stack members. The play-internal rule survives, unchanged, for **uncontested**
+// plays, so the pinned refusals above stay green.
+describe('TheRisingRules — contested-slot stacking (RISE-0MVXY2465002GQP8)', () => {
+  const MEAGHER = 'thomas-francis-meagher';
+  // Occupants whose adult window spans both Meagher's (1843–1867) and Anna's
+  // (1872–1911): Monsell (1832–1894) and Sir George Grey (1819–1882).
+  const MONSELL = 'william-monsell-emly';
+  const GREY = 'sir-george-grey';
+
+  for (const occupant of [MONSELL, GREY]) {
+    it(`lays Meagher + Anna into a slot held by ${occupant} (AC1)`, () => {
+      const state = shippedPlayState([MEAGHER, ANNA], { 2: { adversary: occupant } });
+      const gate = canPlaceFromHand(state, [MEAGHER, ANNA], 2);
+      expect(gate.legal).toBe(true);
+      // Each card alone is legal as well, so the batch is exactly the two
+      // one-card verdicts combined.
+      expect(canPlaceFromHand(state, [MEAGHER], 2).legal).toBe(true);
+      expect(canPlaceFromHand(state, [ANNA], 2).legal).toBe(true);
+      // One atomic action, deterministic play order, hand emptied.
+      const played = applyPlay(state, [MEAGHER, ANNA], 2);
+      expect(played.result.legal).toBe(true);
+      expect(played.state.hand).toEqual([]);
+      expect(
+        stackMembers(played.state.board, 2, 'player').map((member) => member.spiritId),
+      ).toEqual(orderSpiritPlay([MEAGHER, ANNA]));
+    });
+  }
+
+  it('keeps the play-internal rule for an uncontested slot (AC2)', () => {
+    // The same non-contemporary pair is legal in a face-off and refused in an
+    // empty slot: the exception is scoped to contested slots, so the shipped
+    // "cannot share a stack" copy and every pinned refusal above stay as they
+    // are.
+    const contested = shippedPlayState([MEAGHER, ANNA], { 2: { adversary: MONSELL } });
+    expect(canPlaceFromHand(contested, [MEAGHER, ANNA], 2).legal).toBe(true);
+    const empty = shippedPlayState([MEAGHER, ANNA], {});
+    const refused = canPlaceFromHand(empty, [MEAGHER, ANNA], 0);
+    expect(refused.legal).toBe(false);
+    const reason = rejectionReason(refused);
+    expect(reason).toContain('Thomas Francis Meagher');
+    expect(reason).toContain('Anna Parnell');
+    expect(reason).toContain('cannot share a stack');
+  });
+
+  it('still refuses a contested play whose card cannot join the opponent or an own member (AC6)', () => {
+    // Meagher cannot meet Carson, so the whole play is refused with the
+    // shipped contest copy — never the same-side copy.
+    const contest = shippedPlayState([MEAGHER, ANNA], { 1: { adversary: CARSON } });
+    const refusedContest = canPlaceFromHand(contest, [MEAGHER, ANNA], 1);
+    expect(refusedContest.legal).toBe(false);
+    const contestReason = rejectionReason(refusedContest);
+    expect(contestReason).toContain('Thomas Francis Meagher');
+    expect(contestReason).toContain('Edward Carson, Baron Carson');
+    expect(contestReason).toContain('could not have been alive at the same time');
+    expect(contestReason).toContain('cannot be contested');
+    expect(contestReason).not.toContain('cannot share a stack');
+
+    // The own-stack member rule binds in a face-off too: the 3rd Earl of
+    // Ormond cannot join Anna, who already holds the player's side.
+    const stack = shippedPlayState([DAVITT, 'james-butler-ormond'], {
+      1: { player: ANNA, adversary: CARSON },
+    });
+    const refusedStack = canPlaceFromHand(stack, [DAVITT, 'james-butler-ormond'], 1);
+    expect(refusedStack.legal).toBe(false);
+    const stackReason = rejectionReason(refusedStack);
+    expect(stackReason).toContain('James Butler, 3rd Earl of Ormond');
+    expect(stackReason).toContain('Anna Parnell');
+    expect(stackReason).toContain('cannot share a stack');
+  });
+
+  it('refuses atomically and never consults neighbours’ dates in a face-off (AC5)', () => {
+    // A refused contested play places nothing and leaves the state untouched.
+    const state = shippedPlayState([MEAGHER, ANNA], { 1: { adversary: CARSON } });
+    const before = structuredClone(state);
+    const applied = applyPlay(state, [MEAGHER, ANNA], 1);
+    expect(applied.result.legal).toBe(false);
+    expect(applied.state).toBe(state);
+    expect(applied.state).toEqual(before);
+
+    // A legal contested play is gated by coexistence alone: Meagher (d. 1867)
+    // and Anna (d. 1911) share no adult year, yet both overlap Monsell. The
+    // left neighbour (Carson, d. 1916) and the right neighbour (Davitt,
+    // d. 1906) would both break the timeline, and are never consulted for the
+    // face-off.
+    const pinned = shippedPlayState([MEAGHER, ANNA], {
+      0: { adversary: CARSON },
+      1: { adversary: MONSELL },
+      2: { player: DAVITT },
+    });
+    expect(canPlaceFromHand(pinned, [MEAGHER, ANNA], 1).legal).toBe(true);
   });
 });
 
@@ -3858,11 +3813,12 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       const tied = readTieSlotRecord(resolution, 0);
 
       // The tied pair, read from the fixture itself (not a rule re-derivation):
-      // roger-casement (2, d. 1916) has drawn level with general-john-maxwell
-      // (3, d. 1916) through its chronological and support bonuses.
+      // diarmait-mac-murchada (2, c. 1110–1171) has drawn level with
+      // raymond-fitzgerald (3, c. 1140–1185) through support alone (the
+      // retired +1 chronological bonus is gone).
       expect([tied.playerId, tied.adversaryId]).toEqual([
-        'roger-casement',
-        'general-john-maxwell',
+        'diarmait-mac-murchada',
+        'raymond-fitzgerald',
       ]);
 
       // Both tied cards are removed; neither survives into `swept`. This is the
@@ -3881,8 +3837,9 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       // No winning death year for the slot: neither tied card's death year may
       // reach the clock. Both years are unique to the tied pair on this board.
       expect(tied.winningDeathYears).toHaveLength(BOARD_SLOT_COUNT - 1);
-      // Both tied cards die in 1916 — neither death year may be scored.
-      expect(tied.winningDeathYears).not.toContain(1916);
+      // Both tied cards die in 1171/1185 — neither death year may be scored.
+      expect(tied.winningDeathYears).not.toContain(1171);
+      expect(tied.winningDeathYears).not.toContain(1185);
 
       // The record names the result rather than awarding it to the player.
       expect(tied.tie).toBe(true);
@@ -3899,11 +3856,11 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       const resolution = resolveBoardFaceOffs(tiedSlotBoard('stronger-player'));
       const tied = readTieSlotRecord(resolution, 0);
 
-      // The mirror: daniel-oconnell (2, d. 1847) meets henry-charles-sirr
-      // (2, d. 1176), whose own chronological and support bonuses draw it level.
+      // The mirror: richard-de-clare-strongbow (3, c. 1130–1176) meets henry-ii
+      // (1, 1133–1189), whose support from william-de-burgh draws it level.
       expect([tied.playerId, tied.adversaryId]).toEqual([
-        'daniel-oconnell',
-        'henry-charles-sirr',
+        'richard-de-clare-strongbow',
+        'henry-ii',
       ]);
 
       expect(tied.removedCardIds).toEqual(
@@ -3916,8 +3873,8 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       expect(tied.adversaryVp).toBe(0);
 
       expect(tied.winningDeathYears).toHaveLength(BOARD_SLOT_COUNT - 1);
-      expect(tied.winningDeathYears).not.toContain(1847); // daniel-oconnell
-      expect(tied.winningDeathYears).not.toContain(1841); // henry-charles-sirr
+      expect(tied.winningDeathYears).not.toContain(1176); // richard-de-clare-strongbow
+      expect(tied.winningDeathYears).not.toContain(1189); // henry-ii
 
       expect(tied.tie).toBe(true);
       expect(tied.outcome).toBe('tie');
@@ -3968,5 +3925,69 @@ describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002E
       expect(resolution.tiedSlots, direction).toEqual([0]);
       expect(resolution.voidedSlots, direction).toEqual([]);
     }
+  });
+});
+
+// ── The widened adult window (RISE-0MVXW2HRT000GO5E) ──
+//
+// The coexistence window is now `[birth + ADULT_AGE_MIN, death]` with
+// `ADULT_AGE_MIN = 20`: from the year the figure turns twenty until its death
+// year, with **no upper age cap**. Every consumer still reads the one
+// `adultWindowsOverlap` helper, so the contested-slot gate, the same-side
+// stacking gate and the support gate widen together and cannot drift apart.
+describe('TheRisingRules — the widened adult window (RISE-0MVXW2HRT000GO5E)', () => {
+  const YEATS = 'wb-yeats';
+  const MONSELL = 'william-monsell-emly';
+
+  it('AC1: Yeats may contest a slot held by Monsell, which the retired 70-year cap rejected', () => {
+    // Yeats (b. 1865, d. 1939) → window [1885, 1939]; Monsell (b. 1812,
+    // d. 1894) → window [1832, 1894]. They share 1885–1894. The retired window
+    // (`birth + 18` … `min(birth + 70, death)`) ended Monsell's at 1882 and
+    // started Yeats's at 1883 — the one-year gap this rule removes.
+    expect(adultWindowFromYears(1812, 1894)).toEqual({ from: 1832, to: 1894 });
+    expect(adultWindowFromYears(1865, 1939)).toEqual({ from: 1885, to: 1939 });
+
+    const state = shippedPlayState([YEATS], { 2: { adversary: MONSELL } });
+    const gate = canPlaceFromHand(state, [YEATS], 2);
+    expect(gate.legal).toBe(true);
+
+    // The board accepts the play: the gate and the committed play agree.
+    const played = applyPlay(state, [YEATS], 2);
+    expect(played.result.legal).toBe(true);
+    expect(played.state.board[2].player.map((member) => member.spiritId)).toEqual([YEATS]);
+  });
+
+  it('AC2: still rejects a pair that shares no adult year, with the existing reason copy', () => {
+    // Cromwell (window 1505–1540) and Yeats (window 1885–1939) share no year.
+    const state = shippedPlayState([YEATS], { 2: { adversary: 'thomas-cromwell' } });
+    const gate = canPlaceFromHand(state, [YEATS], 2);
+    expect(gate.legal).toBe(false);
+    const reason = gate.legal ? '' : gate.reason;
+    expect(reason).toContain('could not have been alive at the same time');
+    expect(reason).toContain('cannot be contested');
+  });
+
+  it('AC3: the contest, stacking and support gates all read the widened window', () => {
+    // One pair, three consumers. The contest predicate and the stacked-board
+    // predicate are the same helper at two adapters...
+    const yeats = shippedSpirit(YEATS);
+    const monsell = shippedAdversary(MONSELL);
+    expect(mayContestFigures(yeats, monsell)).toBe(true);
+    expect(
+      boardCardsCoexist(
+        figureToBoardCard(yeats, 'player', 1),
+        figureToBoardCard(monsell, 'adversary', 1),
+      ),
+    ).toBe(true);
+
+    // ...and the support gate sees the same overlap, so a helper whose window
+    // only reaches the champion's because the 70-year clamp is gone now lends
+    // strength (under the retired window Monsell's window ended at 1882 and
+    // Yeats's began at 1883, so this neighbour would have lent nothing).
+    const state = board([
+      boardCard('yeats', 'player', 1, 2, 1939, 1865),
+      boardCard('monsell', 'player', 2, 3, 1894, 1812),
+    ]);
+    expect(evaluateSupportBonus(state, 'player', 1).helperIds).toEqual(['monsell']);
   });
 });

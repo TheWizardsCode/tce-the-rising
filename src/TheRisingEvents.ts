@@ -29,6 +29,8 @@
  * | `face-off`            | {@link TheRisingFaceOffPayload}                    | One slot of a face-off resolution resolves                           | Dev overlay, replay |
  * | `vp-awarded`          | {@link TheRisingVpAwardedPayload}                  | Victory points are awarded to one side                               | Dev overlay, replay |
  * | `immediate-face-off`  | {@link TheRisingImmediateFaceOffPayload}           | One `progressiveFaceOff` cascade step resolves on placement          | Dev overlay, replay |
+ * | `attrition`           | {@link TheRisingAttritionPayload}                  | A won face-off's victor survives the damage it paid                  | Dev overlay, replay |
+ * | `attrition-wipe`      | {@link TheRisingAttritionWipePayload}              | A won face-off's victor is wiped out by the damage it paid           | Dev overlay, replay |
  * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | A slot-0 resolution scores the winner for **both** cards             | Dev overlay, replay |
  * | `timeline-shift`      | {@link TheRisingTimelineShiftPayload}              | A slot-0 resolution clears both cards and slides the timeline left   | Dev overlay, replay |
  * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (the last-slot end condition holds)                 | Dev overlay, replay |
@@ -83,10 +85,16 @@ import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
 import type { GamePhase } from '@core-engine/GameState';
 import type { TheRisingTranscriptRecorder } from './TheRisingTranscript';
 import type { FaceOffDirection } from './TheRisingState';
-import { evaluateConfirmedMatchOutcome, type ImmediateFaceOffResolution } from './TheRisingRules';
+import {
+  evaluateConfirmedMatchOutcome,
+  type ImmediateFaceOffResolution,
+  type ImmediateFaceOffStep,
+} from './TheRisingRules';
 import { BOARD_SLOT_COUNT, type RisingState } from './TheRisingState';
 import type {
   RisingAdversaryPlayedEvent,
+  RisingAttritionEvent,
+  RisingAttritionWipeEvent,
   RisingBothCardVpEvent,
   RisingDiscardEvent,
   RisingFaceOffEvent,
@@ -190,6 +198,14 @@ export interface TheRisingVpAwardedPayload
 export interface TheRisingImmediateFaceOffPayload
   extends Omit<RisingImmediateFaceOffEvent, 'type'> {}
 
+/** A won face-off's attrition damage, paid by a surviving victor. */
+export interface TheRisingAttritionPayload
+  extends Omit<RisingAttritionEvent, 'type'> {}
+
+/** A won face-off whose victor the damage wiped out (a mutual destruction). */
+export interface TheRisingAttritionWipePayload
+  extends Omit<RisingAttritionWipeEvent, 'type'> {}
+
 /** A slot-0 resolution scored the winner for both cards. */
 export interface TheRisingBothCardVpPayload
   extends Omit<RisingBothCardVpEvent, 'type'> {}
@@ -220,6 +236,8 @@ export interface TheRisingEventMap {
   'face-off': TheRisingFaceOffPayload;
   'vp-awarded': TheRisingVpAwardedPayload;
   'immediate-face-off': TheRisingImmediateFaceOffPayload;
+  attrition: TheRisingAttritionPayload;
+  'attrition-wipe': TheRisingAttritionWipePayload;
   'both-card-vp': TheRisingBothCardVpPayload;
   'timeline-shift': TheRisingTimelineShiftPayload;
   'game-end': TheRisingGameEndPayload;
@@ -308,6 +326,18 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
     payload: 'slot, both card ids, both strengths/supports/totals, winner, loser, both VP totals, cascadeStep',
     whenEmitted: 'One progressiveFaceOff cascade step resolves on placement.',
     consumer: 'Dev "Game Events" overlay, replay',
+  },
+  {
+    name: 'attrition',
+    payload: 'turn, slotIndex, cascadeStep, side, damage, absorbed[], removedCardIds[]',
+    whenEmitted: 'A won face-off under the attrition ruleset leaves its victor damaged but alive.',
+    consumer: 'Dev "Game Events" overlay, replay, balance analysis',
+  },
+  {
+    name: 'attrition-wipe',
+    payload: 'turn, slotIndex, cascadeStep, side, damage, absorbed[], removedCardIds[], wiped',
+    whenEmitted: 'A won face-off under the attrition ruleset destroys its victor too (a mutual destruction).',
+    consumer: 'Dev "Game Events" overlay, replay, balance analysis',
   },
   {
     name: 'both-card-vp',
@@ -643,7 +673,6 @@ export class TheRisingEventLog {
         adversaryId: step.adversaryId,
         spiritStrength: step.playerStrength,
         adversaryStrength: step.adversaryStrength,
-        placementBonus: step.playerBonus,
         playerSupport: step.playerSupport,
         adversarySupport: step.adversarySupport,
         playerTotal: step.playerTotal,
@@ -667,6 +696,12 @@ export class TheRisingEventLog {
         cascadeStep,
         direction: options.direction,
       });
+
+      // The step's attrition aftermath (RISE-0MVXY8JUX004RBAK): the damage the
+      // victor paid, or the distinguishable wipe entry. Emitted straight after
+      // the battle it belongs to, from the same step record the transcript
+      // writes, so the feed and the transcript cannot disagree.
+      this.attritionSettled(turn, step, cascadeStep);
 
       const amount = step.outcome === 'player' ? step.playerVp : step.adversaryVp;
       if (amount > 0 && !isTie) {
@@ -704,6 +739,57 @@ export class TheRisingEventLog {
         });
       }
     });
+  }
+
+  /**
+   * Emit one cascade step's attrition aftermath (RISE-0MVXY8JUX004RBAK).
+   *
+   * The damage a **won** face-off cost its victor, with every member it touched:
+   * who paid, how much, the strength each absorbed member fought at and kept, and
+   * which members left play. A victor the damage destroyed is emitted as the
+   * distinguishable `attrition-wipe` name, so a wipe can never be read as an
+   * ordinary damaged win.
+   *
+   * **Emission only.** The transcript peer is written by
+   * {@link TheRisingTranscriptRecorder.recordImmediateResolution} inside
+   * {@link progressiveResolution} — exactly as the per-step `vp-awarded` and
+   * `both-card-vp` emissions rely on that one recording pass — so the two
+   * channels cannot double-record or reorder.
+   *
+   * A step with no attrition record (the ruleset is off, the slot was a tie, or
+   * a survivor lost no strength) emits nothing, so a flag-off feed is identical
+   * to the pre-attrition one.
+   *
+   * @param turn        - The turn the contest resolved on.
+   * @param step        - The resolved step whose `attrition` record to report.
+   * @param cascadeStep - The 0-based index of the step inside the cascade.
+   */
+  attritionSettled(turn: number, step: ImmediateFaceOffStep, cascadeStep: number): void {
+    const attrition = step.attrition;
+    if (!attrition) return;
+    const record = {
+      turn,
+      slotIndex: step.slotIndex,
+      cascadeStep,
+      side: attrition.winner,
+      damage: attrition.damage,
+      absorbed: attrition.absorbed.map((entry) => ({
+        cardId: entry.cardId,
+        side: entry.side,
+        stackIndex: entry.stackIndex,
+        strengthBefore: entry.strengthBefore,
+        strengthAfter: entry.strengthAfter,
+        removed: entry.removed,
+      })),
+      removedCardIds: attrition.absorbed
+        .filter((entry) => entry.removed)
+        .map((entry) => entry.cardId),
+    };
+    if (attrition.wiped) {
+      this.emitter?.emit('attrition-wipe', { ...record, wiped: true });
+      return;
+    }
+    this.emitter?.emit('attrition', record);
   }
 
   /**

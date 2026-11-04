@@ -19,15 +19,25 @@
  *
  *   accent band → portrait art region → name → dates
  *
- * with the strength badge overlaid in the top-right corner. The description
- * (`summary`) no longer paints on the face — it lives in the card tooltip —
- * and the freed band is spent on a larger, single-line dates band.
+ * with the strength badge overlaid in the top-left corner and the accent band
+ * starting to its right, so the band's era positions are never covered. The
+ * description (`summary`) no longer paints on the face — it lives in the card
+ * tooltip — and the freed band is spent on a larger, single-line dates band.
  *
- * **Stack surfacing (RISE-0MVSRUEZ0009O4QG).** A stacked board card carries the
- * stack's **total** strength in that badge instead of a single-card value, plus
- * a compact `×N` count pill in {@link CARD_STACK_COUNT_REGION} directly below it
- * (`formatStackCountLabel` / `formatStackTotalLabel`), so a stack can never be
- * mistaken for one card.
+ * **Top-left badge (RISE-0MVWVW3J8003QBCX).** The badge sits in the top-left
+ * corner, the one edge an overlapping stack neighbour does not cover, so a
+ * covered member's strength stays readable in a fan.
+ *
+ * **Every card paints its own strength (RISE-0MW122SOF006HFB7).** Each card
+ * face in a board stack — the top card included — badges **its own** effective
+ * strength ({@link cardBadgeStrength}); no face paints a summed stack total and
+ * no `×N` count pill is drawn on a card face (`RISE-0MW122SOF006HFB7`
+ * supersedes the summed-badge and count-pill card-face presentation of
+ * `RISE-0MVSRUEZ0009O4QG`). The stack's summed total stays a rules value,
+ * surfaced by the card tooltip's stack summary and by the face-off panel's
+ * per-side counts and totals (`formatStackCountLabel`). The space the pill
+ * vacated below the badge is deliberately left empty, so the badge, art and
+ * text-band geometry are unchanged.
  *
  * **Enlarged card size (RISE-0MVHAIMRX009TANS).** The face is rendered at
  * **132×163** logical pixels — the wider portrait format chosen by the
@@ -55,6 +65,8 @@
  *
  * @module src/scenes/TheRisingCardFace
  */
+
+import { effectiveStrength } from '../TheRisingState';
 
 /** Width of a rendered card face, in logical pixels (132 = 96 × 1.375). */
 export const CARD_FACE_WIDTH = 132;
@@ -112,15 +124,19 @@ function scaleRegion(
 }
 
 /**
- * The era accent band across the top of the face (at 96×130: `{5, 4, 86, 10}`).
+ * The era timeline strip across the top of the face (at 96×130: `{23, 4, 68, 10}`).
  *
- * Sits below the card's border inset and leaves room for the top-right
- * strength badge to overlap it without clipping.
+ * It starts **clear of the top-left strength badge** (base `{12, 10}` centre,
+ * radius 9), because the badge is a corner stamp drawn over the face and would
+ * otherwise cover the strip's leftmost era position completely — including the
+ * oldest era's block (RISE-0MVPX79RN004Y01L). It keeps the same 4 px top inset
+ * and 5 px right inset the full-width band had, so the face's outer margins are
+ * unchanged.
  */
 export const CARD_ACCENT_REGION: CardFaceRegion = scaleRegion({
-  x: 5,
+  x: 23,
   y: 4,
-  width: 86,
+  width: 68,
   height: 10,
 });
 
@@ -174,14 +190,17 @@ export const CARD_DATES_REGION: CardFaceRegion = scaleRegion({
 export const BADGE_RADIUS = 9 * CARD_FACE_SCALE_X;
 
 /**
- * Centre of the strength badge in card-local coordinates: the top-right corner
- * (base: `{84, 10}`).
+ * Centre of the strength badge in card-local coordinates: the top-left corner
+ * (base: `{12, 10}`).
  *
- * The badge clears the art region while overlapping the accent band, so it
- * reads as a corner stamp.
+ * The badge is the mirror of the original top-right corner (base `{84, 10}`,
+ * mirrored to `96 − 84 = 12`): it clears the portrait art region, so it reads
+ * as a corner stamp, and it sits in the corner an overlapping stack neighbour
+ * never covers (RISE-0MVWVW3J8003QBCX). The era strip starts to its right
+ * ({@link CARD_ACCENT_REGION}), so the badge never hides an era position.
  */
 export const BADGE_CENTRE = {
-  x: 84 * CARD_FACE_SCALE_X,
+  x: 12 * CARD_FACE_SCALE_X,
   y: 10 * CARD_FACE_SCALE_Y,
 } as const;
 
@@ -245,37 +264,15 @@ export const CARD_DATES_FONT_SIZE = Math.round(14 * CARD_FACE_SCALE_X);
 /** Maximum rendered lines for the dates (a single dated range). */
 export const CARD_DATES_MAX_LINES = 1;
 
-/** Font size (px) of the badge numeral (11 px at the base size). */
-export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);
-
 /**
- * The `×N` stack-count pill, immediately below the strength badge.
+ * Font size (px) of the badge numeral (11 px at the base size).
  *
- * A stacked board card must read as a **stack** at a glance
- * (RISE-0MVSRUEZ0009O4QG, parent AC5), so the top card carries both the
- * stack's total strength badge and this compact count pill. At the 96×130 base
- * the pill is `{70, 20, 24, 11}`; scaled it is `{96.25, 25.08, 33, 13.79}` —
- * fully inside the 132×163 face, clear of the strength badge above it, of the
- * portrait art region to its left and of the dates band below it.
+ * One size fits every painted numeral: a card face badges its own single-card
+ * strength (`0`–`3`), which is always a single digit inside the badge rim, so
+ * the multi-digit shrink the stack total needed is gone
+ * (`RISE-0MW122SOF006HFB7`).
  */
-export const CARD_STACK_COUNT_REGION: CardFaceRegion = scaleRegion({
-  x: 70,
-  y: 20,
-  width: 24,
-  height: 11,
-});
-
-/** Font size (px) of the `×N` stack-count label (8 px at the base size). */
-export const CARD_STACK_COUNT_FONT_SIZE = Math.round(8 * CARD_FACE_SCALE_X);
-
-/** Background colour of the `×N` stack-count pill (the board's deep navy). */
-export const CARD_STACK_COUNT_BACKGROUND = 0x0e1320;
-
-/** Text colour of the `×N` stack-count label (the face-off award gold). */
-export const CARD_STACK_COUNT_COLOUR = '#f5c542';
-
-/** Numeric stroke colour of the `×N` pill rim — the same gold, for Phaser shapes. */
-export const CARD_STACK_COUNT_STROKE = 0xf5c542;
+export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);
 
 /**
  * The `×N` label for a stack's depth.
@@ -283,7 +280,9 @@ export const CARD_STACK_COUNT_STROKE = 0xf5c542;
  * The multiplication sign (U+00D7) is the conventional "how many" marker and
  * reads unambiguously at card size. A non-positive depth still renders a
  * well-formed `×0` rather than `×NaN`, so a defensive caller never paints
- * garbage on a face.
+ * garbage. It is **not** painted on a card face (the card-face count pill was
+ * removed, `RISE-0MW122SOF006HFB7`): the face-off panel uses it for each
+ * side's member count, which is where a stack's depth now reads.
  *
  * @param depth The number of cards in the stack.
  */
@@ -292,48 +291,74 @@ export function formatStackCountLabel(depth: number): string {
 }
 
 /**
- * The numeral painted in the strength badge.
+ * The numeral painted in a card face's strength badge.
  *
- * For a one-card side this is the card's own strength; for a stacked side it is
- * the stack's **total** strength, so the badge never shows a misleading
- * single-card value (parent AC5).
+ * Every card face badges **its own** effective strength, so the displayed value
+ * is a single card's strength (`0`–`3`) rather than a stack total
+ * (`RISE-0MW122SOF006HFB7`). A non-positive value still renders a well-formed
+ * `0` rather than `NaN`.
  *
- * @param total The (summed) strength to display.
+ * @param strength The strength to display on the badge.
  */
-export function formatStackTotalLabel(total: number): string {
-  return String(Math.max(0, Math.round(total)));
+export function formatStrengthLabel(strength: number): string {
+  return String(Math.max(0, Math.round(strength)));
+}
+
+/**
+ * The strength a card face's badge paints for **one** card
+ * (RISE-0MVXY8JUX004RBAK).
+ *
+ * A card that has absorbed attrition damage must never show its authored
+ * strength: the badge renders the **effective** value (`authored − reduction`,
+ * floored at `0`) through the one shared helper the rules and state layers use,
+ * so the face, the tooltip and the face-off panel can never disagree about a
+ * damaged card. An undamaged card (absent or non-positive reduction) reads its
+ * authored strength unchanged, so the flag-off build is byte-identical.
+ *
+ * The result feeds {@link formatStrengthLabel} and {@link badgeStrengthValue}
+ * exactly as an undamaged single-card value does.
+ *
+ * @param authoredStrength The card's authored (roster) strength.
+ * @param strengthReduction The attrition damage the card has absorbed, if any.
+ */
+export function cardBadgeStrength(
+  authoredStrength: number,
+  strengthReduction?: number,
+): number {
+  return effectiveStrength(authoredStrength, strengthReduction);
+}
+
+/**
+ * The numeral a card face's badge paints for one card.
+ *
+ * The reduced value for a damaged card, the authored value otherwise, rendered
+ * through the shared badge formatter so a reduced card shows (for example)
+ * `1` rather than the `3` it was authored at (RISE-0MVXY8JUX004RBAK).
+ *
+ * @param authoredStrength The card's authored (roster) strength.
+ * @param strengthReduction The attrition damage the card has absorbed, if any.
+ */
+export function cardBadgeLabel(
+  authoredStrength: number,
+  strengthReduction?: number,
+): string {
+  return formatStrengthLabel(cardBadgeStrength(authoredStrength, strengthReduction));
 }
 
 /**
  * The badge colour key for a strength value.
  *
- * The badge palette is defined for the 1–3 single-card scale, while a stack's
- * total can exceed it. Values outside the scale **clamp**: a stack total of 3
- * or more reads as the maximum-threat crimson, and a non-positive value as the
- * lowest green, so a sum never indexes a missing colour.
+ * The badge palette is defined for the 1–3 single-card scale, and every face
+ * now displays one card's own effective strength, so the value is always in
+ * scale. Values outside it still **clamp** defensively — a non-positive value
+ * reads as the lowest green — so a malformed value never indexes a missing
+ * colour.
  *
- * @param strength The (possibly summed) strength to colour.
+ * @param strength The strength to colour.
  */
 export function badgeStrengthValue(strength: number): StrengthValue {
   const clamped = Math.min(3, Math.max(1, Math.round(strength)));
   return clamped as StrengthValue;
-}
-
-/**
- * The badge numeral font size for a (possibly summed) strength value.
- *
- * The badge circle is sized for a single digit, so the numeral shrinks as the
- * displayed value gains digits — a two-digit stack total still fits inside the
- * 9-unit radius, and a three-digit one shrinks further rather than spilling
- * over the badge rim.
- *
- * @param total The strength value painted in the badge.
- */
-export function badgeNumeralFontSize(total: number): number {
-  const digits = formatStackTotalLabel(total).length;
-  if (digits <= 2) return BADGE_NUMERAL_FONT_SIZE;
-  if (digits === 3) return Math.round(BADGE_NUMERAL_FONT_SIZE * 0.75);
-  return Math.round(BADGE_NUMERAL_FONT_SIZE * 0.6);
 }
 
 /**

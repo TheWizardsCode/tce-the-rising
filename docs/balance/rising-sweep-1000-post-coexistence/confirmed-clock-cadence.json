@@ -116,12 +116,6 @@
     "deckExhaustedMatches": 25,
     "averageImmediateFaceOffs": 8.607,
     "averageTimelineShifts": 0.962,
-    "chronologicalBonus": {
-      "faceOffs": 8607,
-      "bonusFaceOffs": 4419,
-      "bonusRate": 0.5134,
-      "averageBonuses": 0.51
-    },
     "overshootMatches": 0,
     "overshootRate": 0,
     "rawOvershootMatches": 0,
@@ -192,12 +186,6 @@
     "averagePlayerVp": 7.83,
     "averageAdversaryVp": 7.48
   },
-  "chronologicalBonus": {
-    "faceOffs": 8607,
-    "bonusFaceOffs": 4419,
-    "bonusRate": 0.5134,
-    "averageBonuses": 0.51
-  },
   "disposal": {
     "replayedWinners": 0,
     "replayedWinnerSeeds": 0,
@@ -218,7 +206,6 @@
       "winRate": 0.498,
       "averagePlayerVp": 7.83,
       "averageAdversaryVp": 7.48,
-      "bonusRate": 0.5134,
       "replayedWinners": 0,
       "sacrifices": 0
     },
@@ -235,7 +222,6 @@
       "winRate": 0.693,
       "averagePlayerVp": 13.83,
       "averageAdversaryVp": 9.46,
-      "bonusRate": 0.3949,
       "replayedWinners": 36,
       "sacrifices": 5028
     }

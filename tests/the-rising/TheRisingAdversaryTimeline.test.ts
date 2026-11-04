@@ -5,8 +5,8 @@
  * The adversary lays its cards out as a plausible timeline: it maps the fixed
  * Rising timeline (1916: The Rising has no moving clock) onto the five board
  * slots as five equal bands, prefers a slot whose band matches a card's death
- * year, keeps its own adjacent death years non-decreasing (so it does not
- * forfeit the +1 chronological bonus), and treats blocking — the per-slot
+ * year, keeps its own adjacent death years non-decreasing (the ordering rule;
+ * the retired +1 chronological bonus is gone), and treats blocking — the per-slot
  * face-off denial — as a weighted objective. The win-first policy of
  * RISE-0MVBEJ3S8006YFHK is unchanged: timeline scoring only ranks *within* the
  * winning set and *within* the no-win fallback set.
@@ -42,7 +42,6 @@ import {
 } from '../../src/TheRisingAdversary';
 import {
   canPlaceInOrder,
-  evaluateChronologicalBonus,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
 import { runHeadlessMatch } from './risingMatchHarness';
@@ -283,12 +282,13 @@ describe('The Rising — the adversary keeps its own timeline non-decreasing (AC
     expect(adversaryChoosePlacement(state)?.slotIndex).toBe(4);
   });
 
-  it('does not sacrifice a reachable +1 chronological bonus for a zero-block gain', () => {
+  it('prefers the timeline-consistent slot over one that reverses the order', () => {
     // Placing Gerard Lake (d. 1808) at slot 3 between William III (d. 1702) and
-    // General Maxwell (d. 1916) completes a non-decreasing adversary row: the
-    // card earns the +1 chronological bonus at face-off. The alternative
-    // (slot 1, beside William III alone) both reverses the order and forfeits
-    // the bonus, so the timeline-consistent slot is chosen.
+    // General Maxwell (d. 1916) keeps the adversary row non-decreasing. The
+    // alternative (slot 1, beside William III alone) reverses the order, so the
+    // order-fit objective chooses the timeline-consistent slot. (The retired
+    // +1 chronological bonus is gone, RISE-0MVTU0HG7002DZWM; the order itself
+    // is still the objective.)
     const state = timelineState({
       board: boardWith([
         [2, { adversary: 'william-iii' }],
@@ -299,7 +299,7 @@ describe('The Rising — the adversary keeps its own timeline non-decreasing (AC
     const choice = adversaryChoosePlacement(state);
     expect(choice).toEqual({ adversaryId: 'gerard-lake', slotIndex: 3 });
 
-    // The chosen placement really does earn the bonus on the resulting board.
+    // The chosen placement really does keep the row non-decreasing.
     const board = stateBoardToLoopBoard({
       ...state,
       board: boardWith([
@@ -308,7 +308,7 @@ describe('The Rising — the adversary keeps its own timeline non-decreasing (AC
         [4, { adversary: 'general-john-maxwell' }],
       ]),
     });
-    expect(evaluateChronologicalBonus(board, 'adversary', 3)).toBe(1);
+    expect(canPlaceInOrder(board, 3, 1808)).toBe(true);
   });
 });
 

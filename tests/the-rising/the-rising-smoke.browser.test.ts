@@ -433,7 +433,7 @@ describe('TheRisingScene smoke', () => {
    * RISE-0MVFWZ2E60074QJ6 — the shared card face carries a portrait region and
    * a named strength badge, and no `Strength N` text line remains.
    */
-  it('renders the portrait region and the top-right strength badge on a spirit face — no Strength text line', async () => {
+  it('renders the portrait region and the top-left strength badge on a spirit face — no Strength text line', async () => {
     const scene = await bootScene();
 
     const spiritId = scene.risingState.hand[0];

@@ -46,6 +46,14 @@ import {
   deckBackKey,
 } from './TheRisingDeckAssets';
 import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
+import {
+  ERA_BAND_DIVIDER_WIDTH,
+  ERA_BAND_SEGMENT_COUNT,
+  RISING_ERA_BAND,
+  eraBandMarker,
+  eraBandPosition,
+  type EraCardSide,
+} from '../TheRisingEraPalette';
 import type { RisingState } from '../TheRisingState';
 import {
   BOARD_SLOT_COUNT,
@@ -62,15 +70,19 @@ import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
 import { evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   boardSlotCellWidth,
+  boardSlotFanBudget,
   boardSlotCentres,
-  boardSlotFanSpreadLimit,
-  stackFanOffsets,
+  boardRowGeometry,
+  type RisingRowGeometry,
+  stackFanSpreads,
+  targetChevronY,
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
   BADGE_CENTRE,
   BADGE_COLOURS,
   BADGE_NUMERAL_COLOURS,
+  BADGE_NUMERAL_FONT_SIZE,
   BADGE_RADIUS,
   CARD_ACCENT_REGION,
   CARD_ART_REGION,
@@ -81,16 +93,11 @@ import {
   CARD_NAME_FONT_SIZE,
   CARD_NAME_MAX_LINES,
   CARD_NAME_REGION,
-  CARD_STACK_COUNT_BACKGROUND,
-  CARD_STACK_COUNT_COLOUR,
-  CARD_STACK_COUNT_FONT_SIZE,
-  CARD_STACK_COUNT_REGION,
-  CARD_STACK_COUNT_STROKE,
   artFitScale,
-  badgeNumeralFontSize,
   badgeStrengthValue,
+  cardBadgeStrength,
   formatStackCountLabel,
-  formatStackTotalLabel,
+  formatStrengthLabel,
   regionCentre,
   toCardRelative,
 } from './TheRisingCardFace';
@@ -118,6 +125,20 @@ import {
   RISING_SLOT_RADIUS,
   RISING_SLOT_STROKE_COLOR,
   RISING_SLOT_STROKE_WIDTH,
+  RISING_SLOT_TARGET_GLOW_DEPTH,
+  RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
+  RISING_SLOT_TARGET_GLOW_FILL_COLOR,
+  RISING_SLOT_TARGET_GLOW_MARGIN,
+  RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
+  RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
+  RISING_SLOT_TARGET_CHEVRON_DEPTH,
+  RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA,
+  RISING_SLOT_TARGET_CHEVRON_FILL_COLOR,
+  RISING_SLOT_TARGET_CHEVRON_HEIGHT,
+  RISING_SLOT_TARGET_CHEVRON_MARGIN,
+  RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR,
+  RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
+  RISING_SLOT_TARGET_CHEVRON_WIDTH,
 } from './TheRisingConstants';
 
 /**
@@ -198,24 +219,37 @@ export function risingCardFaceRect(): Phaser.Geom.Rectangle {
   );
 }
 
-/** Era accent colours, keyed by era id (falls back to a neutral slate). */
-export const RISING_ERA_COLORS: Readonly<Record<string, number>> = {
-  'norman-lordship': 0x6d8fb0,
-  'gaelic-resurgence': 0x4f9d6b,
-  'plantation-cromwell': 0xb07b52,
-  'penal-united-irishmen': 0x8f6db0,
-  'union-emancipation-famine': 0xb05a5a,
-  'fenians-land-war-home-rule': 0xb0984f,
-  'road-to-the-rising': 0x4fa8b0,
-};
-
-const FALLBACK_ERA_COLOR = 0x8899aa;
-
-/** Accent colour of an adversary card's era/accent band (a hostile crimson). */
-export const RISING_ADVERSARY_ACCENT = 0x8f3b3b;
-
 /**
- * Label painted on a slot-0 both-card VP indication
+ * The polygon points of a downward-pointing legal-target chevron, in the
+ * `0…width × 0…height` space Phaser's `Polygon` expects.
+ *
+ * A filled **V** band rather than a solid triangle, so it reads as a chevron
+ * pointing at the cell below it. The two arms share the bottom tip; `inset` is
+ * the horizontal arm thickness and `arm` the vertical one, both proportional to
+ * the mark's own size so a clamped (narrower) chevron keeps its shape.
+ *
+ * Points use a top-left origin because a Phaser `Polygon` renders its points
+ * offset by `origin × size` (default origin 0.5): points in `0…width` therefore
+ * centre the mark on the object's position, and its `width`/`height` and
+ * `getBounds()` are exactly the `width × height` box the tests assert against.
+ */
+export function targetChevronPoints(width: number, height: number): number[] {
+  const w = Math.max(0, width);
+  const h = Math.max(0, height);
+  const halfW = w / 2;
+  const inset = halfW * 0.36;
+  const arm = h * 0.5;
+  return [
+    0, 0,
+    halfW, h,
+    w, 0,
+    w - inset, 0,
+    halfW, h - arm,
+    inset, 0,
+  ];
+}
+
+/** Label painted on a slot-0 both-card VP indication
  * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC1).
  *
  * Under the conveyor mechanic the slot-0 winner scores **both** cards — its
@@ -269,33 +303,38 @@ export interface BoardFaceOffMarker {
 }
 
 /**
- * The stack surfacing a board face paints when it **tops** a multi-card stack
- * (RISE-0MVSRUEZ0009O4QG, parent AC5).
- *
- * The values come straight from the state's stack accessors
- * (`stackStrength` / `stackDepth`) — the renderer never re-derives a total —
- * so the badge, the tooltip and the face-off panel always agree.
- */
-export interface StackFaceSurfacing {
-  /** The stack's depth (`×N` on the count pill). */
-  readonly depth: number;
-  /** The stack's summed base strength (the badge numeral). */
-  readonly totalStrength: number;
-}
-
-/**
  * What a board face paints beyond the card's own facts.
  *
  * Only board faces are affected: hand cards always show their own single-card
- * strength badge and no stack summary.
+ * strength badge and no stack summary. Every face — stacked or not — badges
+ * **its own** strength (`RISE-0MW122SOF006HFB7`): no face carries a stack total
+ * or an `×N` count pill, and the summed total and depth read from the tooltip's
+ * stack summary and the face-off panel.
  */
 interface FaceSurfacingOptions {
-  /** Present on the top card of a multi-card stack: `×N` plus the stack total. */
-  readonly stack?: StackFaceSurfacing;
   /**
-   * Suppress this card's own strength badge. Set on a stack's covered members:
-   * only the top card of a stack may show a strength, and it shows the stack's
-   * total, so no face ever advertises a misleading single-card value.
+   * This card's own **effective** strength for the badge, when attrition has
+   * damaged it (RISE-0MVXY8JUX004RBAK).
+   *
+   * The value is resolved by the caller through the shared
+   * `effectiveStrength` helper (`cardBadgeStrength` in
+   * {@link ./TheRisingCardFace}), so a damaged card's badge never advertises the
+   * authored strength it no longer holds. Absent for an undamaged card and for a
+   * hand card, which keeps the authored badge byte-identical.
+   */
+  readonly strength?: number;
+  /**
+   * The attrition damage this card has absorbed (`0`/absent when undamaged),
+   * carried so the tooltip can state the reduction next to the effective value.
+   */
+  readonly strengthReduction?: number;
+  /**
+   * Suppress this card's own strength badge entirely.
+   *
+   * Nothing passes this any more — every stack member, the top card included,
+   * shows its own strength (`RISE-0MVTTFYF900241LO` AC5 and
+   * `RISE-0MW122SOF006HFB7` AC1). It stays for callers that must mute a face
+   * deliberately.
    */
   readonly hideStrength?: boolean;
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
@@ -540,6 +579,23 @@ export class TheRisingRenderer {
    * two cards of each slot to advertise the placement targets.
    */
   private boardSlotRects: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * The legal-target glows currently painted around occupied slots' top cards
+   * (RISE-0MVWNYZBI002LA5P). Owned and replaced only by
+   * {@link setBoardSlotHighlights}; never interactive, so a glow can never
+   * intercept input aimed at a card, a drop zone or the tooltip.
+   */
+  private boardTargetGlows: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * The legal-target chevrons currently painted over legal occupied slots
+   * (RISE-0MVWNZ21U003TK8S). Owned and replaced only by
+   * {@link setBoardSlotHighlights}; static and never interactive, so a chevron
+   * can never intercept input aimed at a card, a drop zone or the tooltip.
+   */
+  private boardTargetChevrons: Phaser.GameObjects.Polygon[] = [];
+
   /**
    * On-screen centres of the shared board slots, derived once from the layout.
    *
@@ -705,9 +761,12 @@ export class TheRisingRenderer {
    * `undefined` when the slot is empty on that side.
    *
    * Under stacking a slot holds a fan of same-side cards, so "the card at the
-   * slot" is the **top** of the stack — its last member, which is also the card
-   * that carries the stack's total strength and `×N` count. Use
-   * {@link findBoardStack} when every member matters.
+   * slot" is the **top** of the stack — its last member, painted last so it
+   * covers the members below it. Every member paints its **own** strength
+   * badge and no face paints the stack's total strength or an `×N` count
+   * (`RISE-0MW122SOF006HFB7`); the summed strength and depth stay discoverable
+   * through the card tooltip's stack summary. Use {@link findBoardStack} when
+   * every member matters.
    */
   findBoardCard(
     side: BoardSide,
@@ -887,6 +946,17 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The shared timeline-row geometry (envelope, pitch, margins and centres).
+   *
+   * The turn controller consumes this instead of re-deriving the pitch from two
+   * adjacent centres, so the placeholders, the painted cards and the drop cells
+   * all follow one geometry helper (RISE-0MVWVW3J8003QBCX AC1).
+   */
+  boardRow(): RisingRowGeometry {
+    return boardRowGeometry(this.layout.board, BOARD_SLOT_COUNT);
+  }
+
+  /**
    * Build a disposable **copy** of a board card for the winning-card VP flight
    * (RISE-0MVNPPH0L006M86F AC1/AC2).
    *
@@ -986,7 +1056,7 @@ export class TheRisingRenderer {
    * Paint a spirit card face as a self-contained container.
    *
    * The face is built from the shared {@link CARD_*_REGION} metrics, in order:
-   * the era accent band, the dedicated portrait art region, the name and the
+   * the era timeline strip, the dedicated portrait art region, the name and the
    * (enlarged) dates. The description (`summary`) moved to the card tooltip
    * (RISE-0MVN2CN56000P3BO), and `Strength N` is gone — strength now lives in
    * the badge. The container is positioned by `HandView` (hand) or by the board
@@ -1018,12 +1088,7 @@ export class TheRisingRenderer {
     bg.setName(`card-face-bg-${spirit.id}`);
     container.add(bg);
 
-    container.add(
-      this.createAccentBand(
-        spirit.id,
-        RISING_ERA_COLORS[spirit.eraId] ?? FALLBACK_ERA_COLOR,
-      ),
-    );
+    container.add(this.createEraBand(spirit.id, spirit.eraId, 'spirit'));
     container.add(this.createPortrait(spirit.id, 'spirit'));
     container.add(
       this.createFaceText(
@@ -1049,7 +1114,9 @@ export class TheRisingRenderer {
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
 
-    this.attachCardTooltip(container, () => this.cardTooltipText(spirit, surfacing.stackSummary));
+    this.attachCardTooltip(container, () =>
+      this.cardTooltipText(spirit, surfacing.stackSummary, surfacing.strengthReduction),
+    );
 
     return container;
   }
@@ -1116,7 +1183,7 @@ export class TheRisingRenderer {
     bg.setName(`card-face-bg-${adversary.id}`);
     container.add(bg);
 
-    container.add(this.createAccentBand(adversary.id, RISING_ADVERSARY_ACCENT));
+    container.add(this.createEraBand(adversary.id, adversary.eraId, 'adversary'));
     container.add(this.createPortrait(adversary.id, 'adversary'));
     container.add(
       this.createFaceText(
@@ -1143,29 +1210,82 @@ export class TheRisingRenderer {
     container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
 
     this.attachCardTooltip(container, () =>
-      this.cardTooltipText(adversary, surfacing.stackSummary),
+      this.cardTooltipText(adversary, surfacing.stackSummary, surfacing.strengthReduction),
     );
 
     return container;
   }
 
   /**
-   * Paint the era/accent band from the shared accent region.
+   * Paint the era timeline strip from the shared accent region.
    *
-   * Named `card-accent-<id>` so tests can locate it, and positioned from
-   * {@link CARD_ACCENT_REGION} so every face shares the band geometry.
+   * The strip is one consistent track and divider set on every face of both
+   * sides ({@link RISING_ERA_BAND}), divided into one position per era
+   * ({@link ERA_BAND_SEGMENT_COUNT}) with this card's own era position shaded
+   * by the era block — resolved from the card's own `eraId`, so a spirit and
+   * an adversary of the same era shade the same place and a face-off reads as
+   * same-era vs same-era at a glance. The block's colour is the side's Irish
+   * tricolour anchor ({@link eraBandMarker}): green for spirits, orange for
+   * adversaries, so a card's ownership also reads from the highlight. An
+   * unknown or absent era id paints the track and dividers only (never an
+   * unpainted band).
+   *
+   * The container is named `card-accent-<id>` (its parts
+   * `card-era-track-<id>`, `card-era-divider-<id>-<n>` and
+   * `card-era-marker-<id>`) so tests can locate them, and it is positioned
+   * from {@link CARD_ACCENT_REGION}, which starts clear of the top-left
+   * strength badge so all seven positions stay visible
+   * (RISE-0MVPX79RN004Y01L).
    */
-  private createAccentBand(cardId: string, colour: number): Phaser.GameObjects.Rectangle {
+  private createEraBand(
+    cardId: string,
+    eraId: string | undefined,
+    side: EraCardSide,
+  ): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(`card-accent-${cardId}`);
+
     const centre = toCardRelative(regionCentre(CARD_ACCENT_REGION));
-    const band = this.scene.add.rectangle(
+    const { width, height } = CARD_ACCENT_REGION;
+    const left = centre.x - width / 2;
+
+    const track = this.scene.add.rectangle(
       centre.x,
       centre.y,
-      CARD_ACCENT_REGION.width,
-      CARD_ACCENT_REGION.height,
-      colour,
+      width,
+      height,
+      RISING_ERA_BAND.track,
     );
-    band.setName(`card-accent-${cardId}`);
-    return band;
+    track.setName(`card-era-track-${cardId}`);
+    container.add(track);
+
+    for (let index = 1; index < ERA_BAND_SEGMENT_COUNT; index += 1) {
+      const divider = this.scene.add.rectangle(
+        left + (width * index) / ERA_BAND_SEGMENT_COUNT,
+        centre.y,
+        ERA_BAND_DIVIDER_WIDTH,
+        height,
+        RISING_ERA_BAND.divider,
+      );
+      divider.setName(`card-era-divider-${cardId}-${index}`);
+      container.add(divider);
+    }
+
+    const position = eraBandPosition(eraId);
+    if (position) {
+      const blockWidth = width * position.width;
+      const marker = this.scene.add.rectangle(
+        left + width * position.left + blockWidth / 2,
+        centre.y,
+        blockWidth,
+        height,
+        eraBandMarker(side),
+      );
+      marker.setName(`card-era-marker-${cardId}`);
+      container.add(marker);
+    }
+
+    return container;
   }
 
   /**
@@ -1256,14 +1376,18 @@ export class TheRisingRenderer {
    * (RISE-0MVSRUEZ0009O4QG, parent AC5). The total is the one the rules/state
    * accessors supplied — never re-derived here.
    */
-  private cardTooltipText(card: Spirit | Adversary, stackSummary?: CardStackSummary): string {
+  private cardTooltipText(
+    card: Spirit | Adversary,
+    stackSummary?: CardStackSummary,
+    strengthReduction?: number,
+  ): string {
     const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
     const side: PortraitSide = 'testimonies' in card ? 'spirit' : 'adversary';
     const attribution = portraitAttribution(card.id, side);
     return cardTooltipContent(
       'testimonies' in card
-        ? spiritTooltipSource(card, eraTitle)
-        : adversaryTooltipSource(card, eraTitle),
+        ? spiritTooltipSource(card, eraTitle, strengthReduction)
+        : adversaryTooltipSource(card, eraTitle, strengthReduction),
       attribution?.lines ?? [],
       stackSummaryLines(stackSummary),
     );
@@ -1440,20 +1564,19 @@ export class TheRisingRenderer {
   /**
    * Paint the circular strength badge from the shared badge metrics.
    *
-   * The badge shows the **summed** strength of the side that owns the card:
-   * the card's own value on an ordinary placement, or the **stack total** when
-   * the card tops a stack (`surfacing.stack`) — never a single-card value that
-   * would understate a stack (RISE-0MVSRUEZ0009O4QG, parent AC5). A covered
-   * stack member (`surfacing.hideStrength`) paints no badge at all: only the
-   * top card carries the stack's strength.
+   * The badge shows **this card's own** strength: the authored value on an
+   * ordinary card, or the attrition-reduced value when the card has absorbed
+   * damage (`surfacing.strength`, `RISE-0MVXY8JUX004RBAK`). Every member of a
+   * board stack paints its own badge — never a summed stack total
+   * (`RISE-0MW122SOF006HFB7` AC1).
    *
    * The badge circle's colour is keyed by the displayed value clamped to the
-   * 1–3 palette ({@link badgeStrengthValue}), and its numeral shrinks as the
-   * value gains digits ({@link badgeNumeralFontSize}) so a summed total stays
-   * inside the rim. The circle and its numeral are named
-   * (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit and browser
-   * tests can locate them; a stack's top card additionally gets the `×N` count
-   * pill (`stack-count-<id>`) from {@link createStackCountBadge}.
+   * 1–3 palette ({@link badgeStrengthValue}), and its numeral is a single digit
+   * at the shared {@link BADGE_NUMERAL_FONT_SIZE}. The circle and its numeral
+   * are named (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit
+   * and browser tests can locate them. No `×N` count pill is painted on a card
+   * face (the `CARD_STACK_COUNT_*` geometry and `createStackCountBadge` were
+   * removed): a stack's depth reads in the face-off panel and the tooltip.
    */
   private createStrengthBadge(
     strength: number,
@@ -1462,9 +1585,9 @@ export class TheRisingRenderer {
   ): Phaser.GameObjects.Container {
     const group = this.scene.add.container(0, 0, []);
     group.setName(`strength-badge-group-${cardId}`);
-    if (surfacing.hideStrength && !surfacing.stack) return group;
+    if (surfacing.hideStrength) return group;
 
-    const displayed = surfacing.stack ? surfacing.stack.totalStrength : strength;
+    const displayed = surfacing.strength ?? strength;
     const colour = BADGE_COLOURS[badgeStrengthValue(displayed)];
     const numeralColour = BADGE_NUMERAL_COLOURS[badgeStrengthValue(displayed)];
     const centre = toCardRelative(BADGE_CENTRE);
@@ -1474,8 +1597,8 @@ export class TheRisingRenderer {
     badge.setName(`strength-badge-${cardId}`);
 
     const numeral = this.scene.add
-      .text(centre.x, centre.y, formatStackTotalLabel(displayed), {
-        fontSize: `${badgeNumeralFontSize(displayed)}px`,
+      .text(centre.x, centre.y, formatStrengthLabel(displayed), {
+        fontSize: `${BADGE_NUMERAL_FONT_SIZE}px`,
         fontStyle: 'bold',
         color: numeralColour,
         fontFamily: FONT_FAMILY,
@@ -1484,51 +1607,6 @@ export class TheRisingRenderer {
     numeral.setName(`strength-badge-numeral-${cardId}`);
 
     group.add([badge, numeral]);
-    if (surfacing.stack && surfacing.stack.depth > 1) {
-      group.add(this.createStackCountBadge(surfacing.stack.depth, cardId));
-    }
-    return group;
-  }
-
-  /**
-   * Paint the compact `×N` stack-count pill below the strength badge.
-   *
-   * The pill exists so a deep stack's depth stays legible even when the fan has
-   * compressed to its minimum offset — the geometry stops growing, the count
-   * carries the truth (parent AC5). It sits in the shared
-   * {@link CARD_STACK_COUNT_REGION} and is named `stack-count-badge-<id>` /
-   * `stack-count-<id>`.
-   */
-  private createStackCountBadge(depth: number, cardId: string): Phaser.GameObjects.Container {
-    const centre = toCardRelative(regionCentre(CARD_STACK_COUNT_REGION));
-
-    const pill = this.scene.add.rectangle(
-      centre.x,
-      centre.y,
-      CARD_STACK_COUNT_REGION.width,
-      CARD_STACK_COUNT_REGION.height,
-      CARD_STACK_COUNT_BACKGROUND,
-      0.92,
-    );
-    pill.setStrokeStyle(1, CARD_STACK_COUNT_STROKE, 0.85);
-    const rounded = pill as unknown as { setRounded?: (radius: number) => void };
-    if (typeof rounded.setRounded === 'function') {
-      rounded.setRounded(CARD_STACK_COUNT_REGION.height / 2);
-    }
-    pill.setName(`stack-count-badge-${cardId}`);
-
-    const label = this.scene.add
-      .text(centre.x, centre.y, formatStackCountLabel(depth), {
-        fontSize: `${CARD_STACK_COUNT_FONT_SIZE}px`,
-        fontStyle: 'bold',
-        color: CARD_STACK_COUNT_COLOUR,
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5);
-    label.setName(`stack-count-${cardId}`);
-
-    const group = this.scene.add.container(0, 0, [pill, label]);
-    group.setName(`stack-count-group-${cardId}`);
     return group;
   }
 
@@ -1623,12 +1701,14 @@ export class TheRisingRenderer {
    * **stacks**, from `state.board` per-slot occupancy.
    *
    * A side's stack is painted as a **fan** (RISE-0MVSRUEZ0009O4QG): every member
-   * is drawn, bottom → top, each below the top offset horizontally by
-   * {@link stackFanOffsets} so the stack reads as overlapping cards and stays
-   * inside its slot cell at any depth. The **top of the stack** — its last
-   * member in the play order the rules apply — sits at the slot centre, carries
-   * the stack's total strength and the `×N` count pill, and is the card the
-   * resolution/undo lookups resolve to.
+   * is drawn, bottom → top, each below the top offset horizontally and tilted by
+   * {@link stackFanSpreads} so the stack reads as overlapping cards and every
+   * covered member's top-left strength badge stays readable. The **top of the
+   * stack** — its last member in the play order the rules apply — sits at the
+   * slot centre and is the card the resolution/undo lookups resolve to. Every
+   * member, the top card included, badges its own strength; the stack's summed
+   * total and depth read from the tooltip's stack summary and the face-off
+   * panel (`RISE-0MW122SOF006HFB7`).
    */
   private rebuildBoard(): void {
     this.clearBoard();
@@ -1644,9 +1724,10 @@ export class TheRisingRenderer {
   /**
    * Paint one side's stack at a slot as a fan of card faces.
    *
-   * Everything the faces surface — the depth, the summed strength and the
+   * The stack's **tooltip summary** — the depth, the summed strength and the
    * representative year — is read through the state's stack accessors, so the
-   * renderer never re-derives a total (parent AC5, epic AC3).
+   * renderer never re-derives a total (epic AC3). No badge on the face paints
+   * that total and no `×N` count pill is drawn (`RISE-0MW122SOF006HFB7`).
    */
   private paintBoardStack(
     slot: number,
@@ -1656,7 +1737,7 @@ export class TheRisingRenderer {
     const depth = stackDepth(this.state.board, slot, side);
     if (depth === 0) return;
 
-    const offsets = stackFanOffsets(depth, { maxSpread: this.stackFanSpreadLimit() });
+    const spreads = stackFanSpreads(depth, { budget: this.stackFanBudget() });
     const totalStrength = stackStrength(this.state.board, slot, side);
     const y = centre.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const stackSummary =
@@ -1675,14 +1756,20 @@ export class TheRisingRenderer {
         side === 'player'
           ? (member as SpiritPlacement).spiritId
           : (member as AdversaryPlacement).adversaryId;
-      const isTop = index === depth - 1;
+      // The card's own strength as the board holds it: attrition damage is read
+      // through the shared helper, so a damaged card's badge shows the reduced
+      // value (RISE-0MVXY8JUX004RBAK).
+      const authored = side === 'player'
+        ? this.rosterById.get(cardId)?.strength
+        : this.adversaryById.get(cardId)?.strength;
+      const strengthReduction = member.strengthReduction;
+      const effective = cardBadgeStrength(authored ?? 0, strengthReduction);
       const surfacing: FaceSurfacingOptions = {
-        ...(isTop && depth > 1
-          ? { stack: { depth, totalStrength } satisfies StackFaceSurfacing }
-          : {}),
-        // Only a stack's top card shows a strength, and it shows the total, so
-        // a covered member never advertises its own single-card value.
-        ...(depth > 1 && !isTop ? { hideStrength: true } : {}),
+        ...(authored === undefined ? {} : { strength: effective }),
+        ...(strengthReduction === undefined ? {} : { strengthReduction }),
+        // Every member — the top card included — shows its **own** strength
+        // (RISE-0MW122SOF006HFB7 AC1); only the tooltip carries the stack
+        // summary, so the summed total stays discoverable (AC4).
         ...(stackSummary ? { stackSummary } : {}),
       };
 
@@ -1696,7 +1783,11 @@ export class TheRisingRenderer {
       }
       if (!sprite) return;
 
-      sprite.setPosition(centre.x + (offsets[index] ?? 0), y);
+      const spread = spreads[index] ?? { offset: 0, angle: 0 };
+      sprite.setPosition(centre.x + spread.offset, y);
+      // Tilt each member (the top card is upright on the slot centre) so the
+      // pile reads as a fanned stack (RISE-0MVWVW3J8003QBCX AC3).
+      sprite.setRotation(spread.angle);
       sprite.setData('boardSide', side);
       sprite.setData('boardSlot', slot);
       sprite.setData('cardId', cardId);
@@ -1709,8 +1800,11 @@ export class TheRisingRenderer {
 
   /**
    * The stack read-out a board card's tooltip carries: every member's name and
-   * own base strength, plus the summed total and representative year the stack
-   * accessors supplied.
+   * own effective strength, plus the summed total and representative year the
+   * stack accessors supplied.
+   *
+   * This is where a stack's summed strength stays discoverable now that no card
+   * **face** paints it (`RISE-0MW122SOF006HFB7` AC4).
    */
   private boardStackSummary(
     slot: number,
@@ -1722,12 +1816,26 @@ export class TheRisingRenderer {
     if (side === 'player') {
       for (const member of stackMembers(this.state.board, slot, 'player')) {
         const spirit = this.rosterById.get(member.spiritId);
-        if (spirit) summaryMembers.push({ name: spirit.name, strength: spirit.strength });
+        if (spirit) {
+          const damage = member.strengthReduction;
+          summaryMembers.push({
+            name: spirit.name,
+            strength: cardBadgeStrength(spirit.strength, damage),
+            ...(damage === undefined || damage <= 0 ? {} : { strengthReduction: damage }),
+          });
+        }
       }
     } else {
       for (const member of stackMembers(this.state.board, slot, 'adversary')) {
         const adversary = this.adversaryById.get(member.adversaryId);
-        if (adversary) summaryMembers.push({ name: adversary.name, strength: adversary.strength });
+        if (adversary) {
+          const damage = member.strengthReduction;
+          summaryMembers.push({
+            name: adversary.name,
+            strength: cardBadgeStrength(adversary.strength, damage),
+            ...(damage === undefined || damage <= 0 ? {} : { strengthReduction: damage }),
+          });
+        }
       }
     }
     return {
@@ -1738,12 +1846,13 @@ export class TheRisingRenderer {
   }
 
   /**
-   * How far either side of its centre a fanned card may travel in this layout's
-   * slot cell — derived from the resolved board band, so a re-themed board
-   * recalculates the budget rather than inheriting the shipped one.
+   * The horizontal budget a board stack's fan may spend — derived from the
+   * inter-card gap of the resolved board band, so a re-spread or re-themed
+   * board recalculates the budget rather than inheriting the shipped one
+   * (RISE-0MVWVW3J8003QBCX AC3).
    */
-  private stackFanSpreadLimit(): number {
-    return boardSlotFanSpreadLimit(boardSlotCellWidth(this.layout.board, BOARD_SLOT_COUNT));
+  private stackFanBudget(): number {
+    return boardSlotFanBudget(this.layout.board, BOARD_SLOT_COUNT);
   }
 
   /**
@@ -1751,6 +1860,11 @@ export class TheRisingRenderer {
    *
    * The placeholders sit behind the two cards of each slot and are never made
    * interactive, so they cannot swallow input intended for a card or a drop.
+   *
+   * Rebuilding tears down **both** above-card treatments
+   * ({@link clearBoardSlotRects}); the turn controller re-applies the current
+   * legality set through {@link setBoardSlotHighlights} from `reapplySelection`
+   * after a repaint, so a rebuild never leaves a stale glow or chevron behind.
    */
   rebuildBoardSlotRects(): void {
     this.clearBoardSlotRects();
@@ -1783,17 +1897,53 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The legal-target indications currently painted above the slots: the
+   * per-side top-card glows (RISE-0MVWNYZBI002LA5P), then one chevron per
+   * legal occupied slot (RISE-0MVWNZ21U003TK8S), in slot order.
+   *
+   * Exposed for tests and for the turn controller's presentation checks so the
+   * marks can be asserted by presence, geometry and depth without reading
+   * pixels. Returns a copy: emptying it never detaches the renderer's lists.
+   */
+  getBoardTargetIndicators(): readonly (
+    | Phaser.GameObjects.Rectangle
+    | Phaser.GameObjects.Polygon
+  )[] {
+    return [...this.boardTargetGlows, ...this.boardTargetChevrons];
+  }
+
+  /**
    * Highlight the board slots that can legally accept the card being dragged
    * and clear every other highlight.
+   *
+   * Two treatments share this one entry point, so the legality source stays
+   * single (the caller's `getValidDropSlots` set):
+   *
+   * - a legal **empty** slot keeps the shipped full-cell placeholder highlight
+   *   ({@link applySlotHighlight});
+   * - a legal slot that already holds cards gains an outline glow around the
+   *   **top card of each side present** ({@link paintSlotTargetGlow}), drawn
+   *   above the placeholder and below the card face, because a card covers most
+   *   of its own cell highlight, plus one target chevron over the cell
+   *   ({@link paintSlotTargetChevron}) drawn above the card faces.
+   *
+   * Passing an empty list withdraws every treatment.
    */
   setBoardSlotHighlights(validSlots: readonly number[]): void {
     const valid = new Set(validSlots);
     this.boardSlotRects.forEach((rect, index) => {
       this.applySlotHighlight(rect, valid.has(index));
     });
+    this.paintBoardTargetGlows(valid);
+    this.paintBoardTargetChevrons(valid);
   }
 
-  /** Clear every board-slot highlight. */
+  /**
+   * Withdraw **every** legal-target treatment through the single entry point:
+   * the empty-slot full-cell highlight and the occupied-slot above-card glow
+   * plus chevron. Called from deselect, drag end, a play and every repaint, so no
+   * stale mark survives an event.
+   */
   clearBoardSlotHighlights(): void {
     this.setBoardSlotHighlights([]);
   }
@@ -1908,7 +2058,7 @@ export class TheRisingRenderer {
    * Paint a visible per-slot face-off indication (AC1).
    *
    * For one resolved slot this paints both sides' **total strength** (base +
-   * chronological bonus), a divider marking the contest, a highlight behind
+   * support), a divider marking the contest, a highlight behind
    * the winning side's strength and a `+N VP` badge for the award. A **drawn**
    * battle (an exact-strength tie) has no winning side, so it highlights
    * neither and shows the {@link RISING_TIE_LABEL} instead of a VP badge —
@@ -2325,13 +2475,172 @@ export class TheRisingRenderer {
   }
 
   private clearBoardSlotRects(): void {
+    this.clearBoardTargetGlows();
+    this.clearBoardTargetChevrons();
     for (const rect of this.boardSlotRects) {
       rect.destroy();
     }
     this.boardSlotRects = [];
   }
 
-  /** Apply (or remove) the valid-drop styling and data flag on one slot. */
+  /**
+   * Destroy every legal-target glow.
+   *
+   * Called at the start of each {@link setBoardSlotHighlights} pass (so a
+   * restyle never stacks a second glow on the same card) and from
+   * {@link clearBoardSlotRects} (so a board rebuild can never leave a glow
+   * behind for a slot that no longer exists).
+   */
+  private clearBoardTargetGlows(): void {
+    for (const glow of this.boardTargetGlows) {
+      glow.destroy();
+    }
+    this.boardTargetGlows = [];
+  }
+
+  /**
+   * Paint one glow per side present in every legal slot that already holds a
+   * card — the above-card half of the legal-target guidance
+   * (RISE-0MVWNYZBI002LA5P).
+   */
+  private paintBoardTargetGlows(valid: ReadonlySet<number>): void {
+    this.clearBoardTargetGlows();
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (!valid.has(slot)) continue;
+      for (const side of ['player', 'adversary'] as const) {
+        this.paintSlotTargetGlow(slot, side);
+      }
+    }
+  }
+
+  /**
+   * Paint the outline glow around the **top** card of one side at a slot.
+   *
+   * A no-op when that side holds no card there, so a legal **empty** slot keeps
+   * only its cell highlight. The glow is centred on the top card (the last
+   * member of a fan), carries its own named `RISING_SLOT_TARGET_GLOW_*` styling,
+   * and sits between the placeholder and the card face
+   * ({@link RISING_SLOT_TARGET_GLOW_DEPTH}) — it is never made interactive.
+   */
+  private paintSlotTargetGlow(slot: number, side: BoardSide): void {
+    const top = this.findBoardCard(side, slot);
+    if (!top) return;
+
+    const glow = this.scene.add.rectangle(
+      top.x,
+      top.y,
+      RISING_CARD_W + 2 * RISING_SLOT_TARGET_GLOW_MARGIN,
+      RISING_CARD_H + 2 * RISING_SLOT_TARGET_GLOW_MARGIN,
+      RISING_SLOT_TARGET_GLOW_FILL_COLOR,
+      RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
+    );
+    glow.setStrokeStyle(
+      RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
+      RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
+      1,
+    );
+    const rounded = glow as unknown as { setRounded?: (radius: number) => void };
+    if (typeof rounded.setRounded === 'function') {
+      rounded.setRounded(RISING_SLOT_RADIUS);
+    }
+    glow.setName(`board-slot-target-glow-${slot}-${side}`);
+    glow.setData('legalTarget', true);
+    glow.setData('slotIndex', slot);
+    glow.setData('targetSide', side);
+    glow.setDepth(RISING_SLOT_TARGET_GLOW_DEPTH);
+    this.boardTargetGlows.push(glow);
+  }
+
+  /**
+   * Destroy every legal-target chevron.
+   *
+   * Called at the start of each {@link setBoardSlotHighlights} pass (so a
+   * restyle never stacks a second chevron on the same slot) and from
+   * {@link clearBoardSlotRects} (so a board rebuild can never leave a chevron
+   * behind for a slot that no longer exists).
+   */
+  private clearBoardTargetChevrons(): void {
+    for (const chevron of this.boardTargetChevrons) {
+      chevron.destroy();
+    }
+    this.boardTargetChevrons = [];
+  }
+
+  /**
+   * Paint one chevron over every legal slot that already holds a card — the
+   * cell-level half of the legal-target guidance (RISE-0MVWNZ21U003TK8S).
+   *
+   * A legal **empty** slot gains no chevron: its full-cell highlight already
+   * advertises it, so the two treatments complement rather than compete.
+   */
+  private paintBoardTargetChevrons(valid: ReadonlySet<number>): void {
+    this.clearBoardTargetChevrons();
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (!valid.has(slot)) continue;
+      const occupied =
+        this.findBoardCard('player', slot) !== undefined ||
+        this.findBoardCard('adversary', slot) !== undefined;
+      if (!occupied) continue;
+      this.paintSlotTargetChevron(slot);
+    }
+  }
+
+  /**
+   * The painted width of a legal-target chevron: the named width, clamped to
+   * the slot cell's slack so the mark can never spill into a neighbouring
+   * cell. Derived from the resolved board band (RISE-0MVWNZ21U003TK8S AC2).
+   */
+  private targetChevronWidth(): number {
+    const cellWidth = boardSlotCellWidth(this.layout.board, BOARD_SLOT_COUNT);
+    return Math.max(
+      0,
+      Math.min(
+        RISING_SLOT_TARGET_CHEVRON_WIDTH,
+        cellWidth - 2 * RISING_SLOT_TARGET_CHEVRON_MARGIN,
+      ),
+    );
+  }
+
+  /**
+   * Paint the target chevron over one legal occupied slot.
+   *
+   * Centred on the slot's own {@link boardSlotPosition} `x` so it points at the
+   * cell, and anchored vertically by {@link targetChevronY} so it marks the top
+   * card's upper edge from above while staying inside the board band. The mark
+   * is static (no tween, so reduced motion needs no separate state) and sits
+   * above the cards but below the face-off panel
+   * ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}); it is never made interactive.
+   */
+  private paintSlotTargetChevron(slot: number): void {
+    const centre = this.boardSlotPosition(slot);
+    const width = this.targetChevronWidth();
+    const height = RISING_SLOT_TARGET_CHEVRON_HEIGHT;
+    const chevron = this.scene.add.polygon(
+      centre.x,
+      targetChevronY(this.layout.board, RISING_CARD_H, height),
+      targetChevronPoints(width, height),
+      RISING_SLOT_TARGET_CHEVRON_FILL_COLOR,
+      RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA,
+    );
+    chevron.setStrokeStyle(
+      RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
+      RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR,
+      1,
+    );
+    chevron.setName(`board-slot-target-chevron-${slot}`);
+    chevron.setData('legalTarget', true);
+    chevron.setData('slotIndex', slot);
+    chevron.setDepth(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+    this.boardTargetChevrons.push(chevron);
+  }
+
+  /**
+   * Apply (or remove) the **empty-slot cell** treatment on one placeholder —
+   * the full-cell stroke and tint an empty legal slot shows. An occupied legal
+   * slot is instead marked above the cards by {@link paintBoardTargetGlows}
+   * (an outline glow) and {@link paintSlotTargetChevron} (a cell chevron), so the
+   * two treatments never fight for the same pixels.
+   */
   private applySlotHighlight(
     rect: Phaser.GameObjects.Rectangle,
     highlighted: boolean,
@@ -2382,8 +2691,12 @@ export class TheRisingRenderer {
 /**
  * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
  *
- * The surviving mechanics share one end condition: a side occupies the last
- * (rightmost) slot and the opponent can neither draw nor play. The copy is a
+ * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` — end the
+ * match the same way (RISE-0MVS912270025UM5): a side occupies the last
+ * (rightmost) slot and the opponent can neither draw nor play, so the copy
+ * names the last-slot end for every mechanic. The retired death-date clock
+ * wording ("The Rising reaches <year>.") was deleted with the clock
+ * (RISE-0MVRZKAKN002SFWM), so no mechanic words a clock year. The copy is a
  * pure function of the settled state — presentation only, it reads the pure
  * end-condition evaluation rather than recomputing any rule.
  *

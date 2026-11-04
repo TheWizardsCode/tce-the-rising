@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  ADULT_AGE_MAX,
   ADULT_AGE_MIN,
   ADVERSARIES,
   ERAS,
@@ -787,39 +786,44 @@ function windowFigure(birthYear: number, deathYear: number, id: string): Spirit 
 }
 
 /**
- * Synthetic windows used by the boundary cases:
- * - `fixture-a`: [1200, 1230]
+ * Synthetic windows used by the boundary cases. Under the decided window
+ * (`[birth + 20, death]`, RISE-0MVXW2HRT000GO5E) they are:
+ * - `fixture-a`: [1202, 1230]
  * - `fixture-b`: [1230, 1260] (touches `fixture-a` at exactly 1230)
  * - `fixture-c`: [1231, 1260] (one-year gap after `fixture-a`)
- * - `fixture-d`: [1218, 1217] (empty: died at 17)
+ * - `fixture-d`: [1220, 1217] (empty: died at 17)
  */
 const WINDOW_FIXTURES: readonly Spirit[] = [
   windowFigure(1182, 1230, 'fixture-a'),
-  windowFigure(1212, 1260, 'fixture-b'),
-  windowFigure(1213, 1260, 'fixture-c'),
+  windowFigure(1210, 1260, 'fixture-b'),
+  windowFigure(1211, 1260, 'fixture-c'),
   windowFigure(1200, 1217, 'fixture-d'),
 ];
 
 const WINDOW_ROSTER: Roster = { eras: [], spirits: [...WINDOW_FIXTURES] };
 
 describe('TheRisingContent — adult window (coexistence spec AC1)', () => {
-  it('uses the documented adult ages', () => {
-    expect(ADULT_AGE_MIN).toBe(18);
-    expect(ADULT_AGE_MAX).toBe(70);
+  it('uses the documented adult age and no upper age bound', () => {
+    expect(ADULT_AGE_MIN).toBe(20);
+    // The retired upper bound no longer participates in the window arithmetic:
+    // a long-lived figure's window ends at its death year, not at `birth + 70`.
+    expect(adultWindowFromYears(1400, 1490)).toEqual({ from: 1420, to: 1490 });
   });
 
   it.each([
-    { name: 'documented birth and death years', birth: 1133, death: 1189, from: 1151, to: 1189 },
-    { name: 'a death before the maximum adult age', birth: 1182, death: 1230, from: 1200, to: 1230 },
-    { name: 'a death before adulthood (empty window)', birth: 1200, death: 1217, from: 1218, to: 1217 },
-    { name: 'a death after the maximum adult age', birth: 1792, death: 1855, from: 1810, to: 1855 },
+    { name: 'documented birth and death years', birth: 1133, death: 1189, from: 1153, to: 1189 },
+    { name: 'a death shortly after adulthood', birth: 1182, death: 1230, from: 1202, to: 1230 },
+    { name: 'a death before adulthood (empty window)', birth: 1200, death: 1217, from: 1220, to: 1217 },
+    { name: 'a figure who lived past seventy (no upper clamp)', birth: 1400, death: 1490, from: 1420, to: 1490 },
+    { name: 'a death after the maximum adult age', birth: 1792, death: 1855, from: 1812, to: 1855 },
   ])('computes the window for $name', ({ birth, death, from, to }) => {
     expect(adultWindowFromYears(birth, death)).toEqual({ from, to });
   });
 
   it('resolves a shipped figure id to its adult window', () => {
-    // Henry II (b. 1133, d. 1189): adult from 1151 until his death in 1189.
-    expect(adultWindow('henry-ii')).toEqual({ from: 1151, to: 1189 });
+    // Henry II (b. 1133, d. 1189): adult from his twentieth year (1153) until
+    // his death in 1189.
+    expect(adultWindow('henry-ii')).toEqual({ from: 1153, to: 1189 });
   });
 
   it('returns null for an unknown figure id (documented, never throws)', () => {
@@ -925,7 +929,7 @@ describe('TheRisingContent — lifetimesOverlap (coexistence spec AC1)', () => {
 
   it('is deterministic: the same inputs always give the same result', () => {
     for (let attempt = 0; attempt < 50; attempt += 1) {
-      expect(adultWindow('henry-ii')).toEqual({ from: 1151, to: 1189 });
+      expect(adultWindow('henry-ii')).toEqual({ from: 1153, to: 1189 });
       expect(lifetimesOverlap('henry-ii', 'ruaidri-ua-conchobair')).toBe(true);
       expect(lifetimesOverlap('henry-ii', 'asenath-nicholson')).toBe(false);
     }
@@ -1315,7 +1319,7 @@ describe('TheRisingContent — Finghin Mac Carthaigh estimated birth year (AC4)'
 
     const window = adultWindow('finghin-mac-carthaigh');
     expect(window, 'finghin-mac-carthaigh must resolve an adult window').not.toBeNull();
-    expect(window).toEqual({ from: 1229, to: 1261 });
+    expect(window).toEqual({ from: 1231, to: 1261 });
   });
 });
 
@@ -1442,10 +1446,10 @@ describe('TheRisingContent — validateAdversaries rejects a cross-deck id colli
 
 describe('TheRisingContent — each Ormond id resolves its own figure (AC5)', () => {
   it('resolves the Earl and the Duke to their own adult windows', () => {
-    // Earl: birth 1359 → 1359+18 = 1377 … min(1429, 1405) = 1405.
-    expect(adultWindow(EARL_ORMOND)).toEqual({ from: 1377, to: 1405 });
-    // Duke: birth 1610 → 1628 … min(1680, 1688) = 1680.
-    expect(adultWindow(DUKE_ORMOND)).toEqual({ from: 1628, to: 1680 });
+    // Earl: birth 1359 → 1359+20 = 1379 … death 1405.
+    expect(adultWindow(EARL_ORMOND)).toEqual({ from: 1379, to: 1405 });
+    // Duke: birth 1610 → 1630 … death 1688.
+    expect(adultWindow(DUKE_ORMOND)).toEqual({ from: 1630, to: 1688 });
   });
 
   it('reports the two windows as non-overlapping', () => {

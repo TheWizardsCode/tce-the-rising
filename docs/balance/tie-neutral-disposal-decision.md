@@ -44,10 +44,9 @@ be a separate work item, not this one.
 
 - **Board thinning.** A tie used to cost the board **one** card (the
   adversary's); it now costs it **two**. Slots therefore empty faster and are
-  refought sooner, which raises conflict density and the number of chances for
-  the +1 chronological bonus — the same structural lever the `instantFaceOff`
-  disposal rule shows, at a smaller scale (only the tying fraction of
-  face-offs).
+  refought sooner, which raises conflict density — the same structural lever
+  the `instantFaceOff` disposal rule shows, at a smaller scale (only the tying
+  fraction of face-offs).
 - **No player-favoured stalemate.** Every tie that used to hand the player the
   slot, the player's card and any slot-0 own-strength VP now hands out nothing.
   The rule is symmetric, so the effect is a **removal of a player-favoured

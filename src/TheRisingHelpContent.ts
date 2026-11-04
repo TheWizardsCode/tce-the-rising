@@ -16,14 +16,15 @@
  *
  * The copy also states the **contemporary-only contest** rule
  * (RISE-0MVLFQGU7002K8KY, RISE-0MVLKAMKJ0014Y8R): a slot may only be
- * contested by two figures whose adult lifetimes — `birth + 18` to
- * `min(birth + 70, death)`, overlapping with boundary years inclusive — could
- * have overlapped, and the adversary only contests a slot it can win against a
- * contemporary (it never plays into a slot whose occupant it could never have
- * met, even when it would win). The copy deliberately describes no rule the
- * code does not enforce, so every claim stays in lockstep with the single
- * placement gate ({@link ./TheRisingOrdering.evaluatePlacementGate}) that the
- * rules layer and the state machine's `adversary-play` transition share.
+ * contested by two figures whose adult lifetimes — from the year the figure
+ * turns `birth + 20` until its death year, overlapping with boundary years
+ * inclusive — could have overlapped (RISE-0MVXW2HRT000GO5E), and the adversary
+ * only contests a slot it can win against a contemporary (it never plays into a
+ * slot whose occupant it could never have met, even when it would win). The
+ * copy deliberately describes no rule the code does not enforce, so every claim
+ * stays in lockstep with the single placement gate
+ * ({@link ./TheRisingOrdering.evaluatePlacementGate}) that the rules layer and
+ * the state machine's `adversary-play` transition share.
  *
  * It also states the **supporting-actors** bonus
  * (RISE-0MVLHZW7B003XEHV, RISE-0MVPWP3VZ008FZ2E): a face-off's champion calls
@@ -32,8 +33,9 @@
  * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(sum of the helpers' base strengths / 2))`
  * — capped at **+2 per side per slot**
  * (RISE-0MVRN69VD006HXYF, matching
- * {@link ./TheRisingRules.evaluateSupportBonus}) — it stacks with the
- * +1 chronological bonus, never scores VP and never removes a helper — with
+ * {@link ./TheRisingRules.evaluateSupportBonus}) — it is the only face-off
+ * modifier (the +1 chronological bonus is retired), never scores VP and never
+ * removes a helper — with
  * the worked example the producer confirmed for player-facing copy.
  *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
@@ -41,9 +43,15 @@
  * rule: same-side cards share a slot when every pair's adult lifetime overlaps
  * (the same window the contemporary rule uses), **one action lays several
  * cards** into a **single** slot atomically, a stack fights as one body with
- * its members' strengths summed and one +1 bonus and one support read per
+ * its members' strengths summed plus the support read per
  * stack, the winner scores the losing stack's summed base strength, the
  * **whole losing stack** leaves the board and a stack is one slot occupant.
+ * It also states the **contested-slot exception**
+ * (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T): in a face-off each
+ * card of the play need only coexist with the opposing card and the placing
+ * side's own stack members, so the play's cards need not coexist with each
+ * other, while an uncontested stack keeps the every-pair rule and the
+ * "figures who could all have been alive at the same time" invariant.
  * It also records the member-ordering rule (strength descending, later-dying
  * on top, then card id) and the representative-year consequence: because a
  * stack is never removed member by member, an early-dying card riding a
@@ -61,6 +69,17 @@
  * (`progressiveFaceOff` and `instantFaceOff`) and names the mechanic the
  * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the
  * copy states only behaviour the build can actually play.
+ *
+ * The **Face-off Attrition** section (parent RISE-0MVWWBT8Y009FMZ6, docs slice
+ * RISE-0MVXY8LN2001657F) documents the optional attrition aftermath: the
+ * build-time `VITE_RISING_FACE_OFF_ATTRITION` flag, the winner absorbing the
+ * losing stack's summed base strength, weakest-first absorption with removal at
+ * zero, the seeded equal-strength tie-break, the mutual wipe and the two worked
+ * examples. It names whether this build plays the ruleset
+ * (`{{faceOffAttrition}}`, interpolated from {@link getFaceOffAttrition}) and
+ * states that there is no in-game switch, so the copy never invents a Settings
+ * toggle and never claims the victor is always untouched. Every rule it states
+ * is the arithmetic {@link ./TheRisingRules.resolveBoardFaceOffs} applies.
  *
  * The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is
  * documented with its **disposal** and **zone** invariants: a contested slot resolves with
@@ -83,9 +102,10 @@
 
 import type { HelpSection } from '@ui/HelpPanel';
 import helpContentJson from './help-content.json';
-import { ADULT_AGE_MAX, ADULT_AGE_MIN } from './TheRisingContent';
+import { ADULT_AGE_MIN } from './TheRisingContent';
 import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
+import { getFaceOffAttrition } from './TheRisingAttrition';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -95,24 +115,31 @@ import {
  * The dynamic values interpolated into the help copy.
  *
  * The Memory/Insight economy is retired by the confirmed core loop (AC2), so
- * the live values are the face-off VP constant, the adult-age bounds of the
- * contemporary-only contest rule (RISE-0MVLFQGU7002K8KY), the board slot count
- * and hand cap the progression copy quotes, and the resolved progression
- * mechanic (RISE-0MVM8CU5F00909WK).
+ * the live values are the face-off VP constant, the youngest adult age of the
+ * contemporary-only contest rule (RISE-0MVLFQGU7002K8KY; the rule now runs
+ * from that age until death, RISE-0MVXW2HRT000GO5E), the board slot count and
+ * hand cap the progression copy quotes, and the resolved progression mechanic
+ * (RISE-0MVM8CU5F00909WK).
  */
 export interface RisingHelpValues {
   /** Victory points the winner of a face-off scores per point of the loser's strength. */
   readonly faceOffVpPerStrength: number;
   /** Youngest age at which a figure can contest a slot ({@link ADULT_AGE_MIN}). */
   readonly adultAgeMin: number;
-  /** Oldest age at which a figure can contest a slot ({@link ADULT_AGE_MAX}). */
-  readonly adultAgeMax: number;
   /** Slots on the shared timeline board ({@link BOARD_SLOT_COUNT}). */
   readonly boardSlotCount: number;
   /** Cards a hand may hold ({@link HAND_CAP}). */
   readonly handCap: number;
   /** The progression mechanic this build plays (the resolved build-time flag). */
   readonly progressionMechanic: ProgressionMechanic;
+  /**
+   * Whether this build plays the attrition face-off ruleset.
+   *
+   * Resolved from {@link getFaceOffAttrition} so the copy names the ruleset the
+   * build actually plays, exactly as the progression copy names its mechanic
+   * (parent RISE-0MVWWBT8Y009FMZ6, docs slice RISE-0MVXY8LN2001657F).
+   */
+  readonly faceOffAttrition: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -135,10 +162,10 @@ export function defaultRisingHelpValues(): RisingHelpValues {
   return {
     faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
     adultAgeMin: ADULT_AGE_MIN,
-    adultAgeMax: ADULT_AGE_MAX,
     boardSlotCount: BOARD_SLOT_COUNT,
     handCap: HAND_CAP,
     progressionMechanic: getProgressionMechanic(),
+    faceOffAttrition: getFaceOffAttrition() ? 'enabled' : 'disabled',
   };
 }
 

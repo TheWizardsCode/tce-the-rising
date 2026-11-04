@@ -31,10 +31,9 @@
  * whose `from` is the birth year — the documented year of birth, or an
  * estimate flagged by `birthEstimated` and shown circa-marked in the label —
  * and whose `to` is the death year. {@link adultWindow} and
- * {@link lifetimesOverlap} derive the adult window
- * `birth + 18` → `min(birth + 70, death)` (boundary years inclusive) that the
- * symmetric coexistence gate in the rules and state layers consumes
- * (RISE-0MVLFQGU7002K8KY).
+ * {@link lifetimesOverlap} derive the adult window `birth + 20` → `death`
+ * (boundary years inclusive) that the symmetric coexistence gate in the rules
+ * and state layers consumes (RISE-0MVLFQGU7002K8KY, RISE-0MVXW2HRT000GO5E).
  *
  * @module TheRisingContent
  */
@@ -70,10 +69,7 @@ export const MIN_ADVERSARY_STRENGTH = 1;
 export const MAX_ADVERSARY_STRENGTH = 3;
 
 /** Youngest age at which a figure could contest a timeline slot (inclusive). */
-export const ADULT_AGE_MIN = 18;
-
-/** Oldest age at which a figure could still contest a timeline slot (inclusive). */
-export const ADULT_AGE_MAX = 70;
+export const ADULT_AGE_MIN = 20;
 
 /** Spirit strength in a face-off: 1 (weak) to 3 (strong). */
 export type SpiritStrength = 1 | 2 | 3;
@@ -141,7 +137,7 @@ export interface DateRange {
  *
  * Both {@link Spirit} and {@link Adversary} carry a documented `dateRange`,
  * so this single helper is the source of the death-year value the confirmed
- * chronological +1 placement bonus operates on. The
+ * shared-board ordering rule operates on. The
  * canonical placement layout is retired (RISE-0MV75X0CS0059QL1), so `to` is
  * the death date used by the shared-board rules.
  *
@@ -242,8 +238,9 @@ export type AdversaryDeck = readonly Adversary[];
 
 /**
  * An inclusive window of years in which a figure was old enough to contest a
- * timeline slot: `[birthYear + ADULT_AGE_MIN, min(birthYear + ADULT_AGE_MAX,
-deathYear)]`.
+ * timeline slot: `[birthYear + ADULT_AGE_MIN, deathYear]` — from the year the
+ * figure turns {@link ADULT_AGE_MIN} until its death year, with no upper age
+ * cap (RISE-0MVXW2HRT000GO5E).
  *
  * `from > to` denotes an empty window — a figure who died before reaching
  * {@link ADULT_AGE_MIN} could never contest a slot.
@@ -251,14 +248,17 @@ deathYear)]`.
 export interface AdultWindow {
   /** First year the figure was old enough to contest a slot (inclusive). */
   readonly from: number;
-  /** Last year the figure was alive and young enough (inclusive). */
+  /** Last year the figure was alive (inclusive) — its death year. */
   readonly to: number;
 }
 
 /**
  * Compute a figure's adult window from its birth and death years.
  *
- * Pure and renderer-free. The window is inclusive at both ends, and an empty
+ * Pure and renderer-free. The window runs from the year the figure turns
+ * {@link ADULT_AGE_MIN} until its death year — there is no upper age cap, so a
+ * long-lived figure stays contestable to the end of its life
+ * (RISE-0MVXW2HRT000GO5E). The window is inclusive at both ends, and an empty
  * window (a death before {@link ADULT_AGE_MIN}) is returned as `from > to`
  * rather than being hidden, so callers can reason about it explicitly.
  *
@@ -269,7 +269,7 @@ export interface AdultWindow {
 export function adultWindowFromYears(birthYear: number, deathYear: number): AdultWindow {
   return {
     from: birthYear + ADULT_AGE_MIN,
-    to: Math.min(birthYear + ADULT_AGE_MAX, deathYear),
+    to: deathYear,
   };
 }
 

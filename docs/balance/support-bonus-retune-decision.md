@@ -32,7 +32,8 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
   pair therefore scores `+2`, not the retired `+3`. `SupportBonus.totalStrength` stays unclamped, so
   the read-out keeps reporting the real summed strength.
 - Unchanged by this decision: helper eligibility (immediately adjacent, same side, overlapping
-  18–70 adult window), the `+1` chronological bonus (additive, never replaced), the VP basis (the
+  adult window — `birth + 18` to `min(birth + 70, death)` when this decision was taken, `birth + 20`
+  to `death` since RISE-0MVXW2HRT000GO5E), the VP basis (the
   loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule, "helpers
   are never removed" and "support never gates a placement". The rule stays symmetric: the adversary
   policy reads the same `evaluateSupportBonus` (`src/TheRisingAdversary.ts`), so no arithmetic is
@@ -44,14 +45,14 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
 | --- | --- | --- |
 | **Q1 — balance envelope** | **A** | Player win rate (ties counting as player wins) within **50% ± 10%** (i.e. 0.40–0.60) **and** an absolute average VP spread (player − adversary) of at most **1**. |
 | **Q2 — measurement scope** | **C** | Measure `progressiveFaceOff` always; measure `latestDeath` **only if** the `latestDeath` deletion (RISE-0MVPY83CA00335W3) has not yet landed — decision today, sweep conditioned on that check. |
-| **Q3 — tuning direction** | **A** | Magnitude only. Eligibility, the adjacency window, the chronological bonus and the VP basis do not move. |
+| **Q3 — tuning direction** | **A** | Magnitude only. Eligibility, the adjacency window and the VP basis do not move. |
 
 ### Rejected alternatives
 
 | Alternative | Why it lost |
 | --- | --- |
 | **No tuning** (accept the uncapped `ceil(sum / 2)`) | Rejected at intake: the uncapped bonus reached `+3` per side per slot and rigged face-off totals; under the historical `latestDeath` mechanic the post-support sweep put the player win rate at 0.684 with a 2.01 VP spread — outside the agreed envelope before any other tuning was considered. |
-| **Narrow the eligibility window** (tighten the 18–70 overlap or require opponent adjacency) | Excluded by **Q2/A** (magnitude-only) and it changes placement pressure — the coexistence/ordered-placement gates and the dead-end-elimination conclusions are built on the current eligibility rule. |
+| **Narrow the eligibility window** (tighten the adult-lifetime overlap or require opponent adjacency) | Excluded by **Q2/A** (magnitude-only) and it changes placement pressure — the coexistence/ordered-placement gates and the dead-end-elimination conclusions are built on the current eligibility rule. |
 | **Halve the divisor** (`ceil(total / 4)` or similar) | A larger, harder-to-explain swing than the minimal `+3 → +2` ceiling change, and it changes the shape of the bonus curve (every total moves) instead of clamping only the top of it. |
 | **Cap at `+1`** | Materially weakens the mechanic (support would barely register on a 6-strength helper pair). Per this item's acceptance criteria this escalation requires **producer review** rather than a silent change, so it was not applied. |
 | **Cap 2 with `floor`** (the designated first fallback) | **Measured, not adopted** — see "Fallback ladder" below. It does not move the envelope verdict, so adopting it would weaken the mechanic for no balance gain. |
@@ -122,7 +123,6 @@ stacking regression was fixed (RISE-0MVUWCAMF006KGWH); its committed twin names 
 | Average player turns per match | 35.86 (p50 29, p90 59, max 224) | 41.27 (p50 31, p90 62, max 223) | 42.09 (p50 31, p90 63, max 223) | — | — |
 | Average immediate face-offs per match | 8.236 | 9.028 | 9.332 | — | — |
 | Average timeline shifts per match | 1.032 | 1.264 | 1.072 | — | — |
-| Face-offs firing the +1 chronological bonus | not recorded | 1,069 of 2,257 (47.4%) | 1,240 of 2,333 (53.1%) | — | — |
 | Ends on the `last-slot` rule / deck exhaustion | 249 / 1 | 243 / 7 | 243 / 7 | — | — |
 | Masked stalls / illegal transitions / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | — | — |
 | Discards: player / adversary | 578 / 693 | 668 / 1,120 | 939 / 905 | — | — |
@@ -170,9 +170,9 @@ for producer review** by this item's acceptance criteria, so no self-authored es
 
 **The cap is balance-neutral on this tree.** Comparing the capped rule against the *uncapped* rule on
 the identical batch: 77 wins / 10 ties and VP 5.56–12.52 (cap 2) vs 77 wins / 10 ties and VP
-5.57–12.52 (uncapped), with 1,069 vs 1,071 of 2,257 face-offs firing the chronological bonus and
-9.028 vs 9.024 immediate face-offs per match. In other words the clamp changes at most a couple of
-face-offs in the whole batch — it cannot be the reason a 0.500 baseline became 0.308.
+5.57–12.52 (uncapped), with 9.028 vs 9.024 immediate face-offs per match. In other words the clamp
+changes at most a couple of face-offs in the whole batch — it cannot be the reason a 0.500 baseline
+became 0.308.
 
 **Rules landed after the pre-tune evidence moved the balance.** The pre-tune post-support twin was
 generated at `54c1625` (2026-10-27). Several rule slices landed between that commit and `dev` today;

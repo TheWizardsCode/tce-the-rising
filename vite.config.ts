@@ -95,7 +95,15 @@ export default defineConfig(({ mode }) => ({
           env: { GAMES_CONFIG: 'game' },
           include: ['tests/**/*.test.ts'],
           exclude: ['tests/**/*.browser.test.ts'],
-          testTimeout: 15_000,
+          // The seeded sweep suites run a 250-seed headless batch per test. The
+          // unplayable-discard policy (RISE-0MVWIE76A007SC4K) lengthened matches
+          // by 77% and costs ~1.5x per action, so one batch now takes ~10 s on a
+          // quiet host and ~30 s under load — well past the old 15 s default,
+          // which made the sweep tests time out instead of asserting. The cadence
+          // evidence must stay at 250 seeds, so the timeout is raised with
+          // headroom rather than the batch shrunk; the figure is measured in
+          // docs/balance/unplayable-discard-cadence-decision.md.
+          testTimeout: 180_000,
           maxWorkers: 4,
         },
       },

@@ -1,0 +1,211 @@
+# Dev-push pre-push hook: full-suite gate and cache evidence
+
+`implement.py finish` validates **changed scope** so feature work stays fast; the
+**full suite first runs at the dev-push integration gate**, which is this
+repository's tracked `.githooks/pre-push` hook (RISE-0MVSS1KVV002TJUL, realising
+the framework contract SA-0MVECQUGF0064U81). A push that targets `dev` or
+`main` runs the whole suite and is refused unless it is green, and the run
+leaves the full-suite cache entry that post-push verification and the audit
+skill read read-only.
+
+## Installing the hook
+
+The hook only runs when git is told to use the tracked directory:
+
+```bash
+git config core.hooksPath .githooks     # canonical, self-updating per checkout
+```
+
+`core.hooksPath` is a repository config value, not a tracked file, so it is set
+once per clone (and applies to every linked worktree of that clone). The legacy
+alternative is to copy the file into the default hook directory — it works but
+goes stale, and each worktree would need its own copy:
+
+```bash
+cp .githooks/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+```
+
+Verify which hook git will run with `git config --get core.hooksPath` (empty ⇒
+`.git/hooks`). Note that `.git/hooks` contains a historical copy of this hook;
+with `core.hooksPath` set it is never executed.
+
+## Order of gates
+
+`git push` feeds one line per pushed ref on stdin:
+
+```
+<local_ref> <local_sha> <remote_ref> <remote_sha>
+```
+
+The hook runs its gates in this order and **reads stdin exactly once, at the
+very top**, before any exit path (stdin is consumed by the first reader, so a
+later `read` would see EOF and silently skip the gate):
+
+1. **stdin capture** — resolves, in one pass, whether a full-suite run is
+   needed and whether the push carries Worklog data.
+2. **Branch policy** — refuses when the *current branch* is `main`, `master`
+   or `HEAD` (`BRANCH_POLICY_SKIP=1` bypasses; not recommended).
+3. **Context budget** — the startup context surface must stay under
+   `docs/dev/context-budget.thresholds.json` (`CONTEXT_BUDGET_SKIP=1`
+   bypasses; fail-open when the tooling or thresholds file is absent).
+4. **Full-suite gate** — the subject of this document; see below.
+5. **Worklog sync** — unchanged: skipped inside a linked worktree (no local
+   store) and for a `refs/worklog/data`-only push, otherwise `wl sync`
+   (`WORKLOG_SKIP_PRE_PUSH=1` bypasses).
+
+The full-suite gate deliberately sits **before** the worktree and Worklog-sync
+early exits. A dev push usually comes from an implement worktree (which exits
+the hook before the sync), and `WORKLOG_SKIP_PRE_PUSH=1` is a documented
+worktree convenience — neither may skip the suite.
+
+## Which pushes are gated
+
+| Pushed refs | Full suite |
+| --- | --- |
+| any ref → `refs/heads/dev` | **yes** |
+| any ref → `refs/heads/main` | **yes** |
+| multi-ref push containing `dev`/`main` | **yes**, once for the push |
+| feature branch only (`refs/heads/wl-…`) | no |
+| `refs/worklog/data` only | no (the Worklog data branch has no game tree) |
+| a ref **deletion** (all-zero local sha) | no (there is no tree to test) |
+| empty stdin | no |
+
+A feature-branch push is never tested here: its tree was already validated at
+changed scope by `implement.py finish`, and the full suite runs when that work
+reaches `dev`.
+
+## What the gate runs
+
+```sh
+python3 "<runner>" --scope full --strict-git-env --project-root "<pushed tree>" --json
+```
+
+- **`--scope full`** — only a full run is full-suite evidence; a partial run is
+  never accepted as one.
+- **`--strict-git-env`** — release-gate mode: the runner refuses to start when
+  repository-override environment variables are present, so the verdict cannot
+  describe a different repository. A worktree-managed `GIT_DIR` (which git sets
+  for a pre-push hook in a linked worktree) is exempt, so the flag is safe here.
+- **`--project-root`** — pinned to `git rev-parse --show-toplevel` of the
+  pushed tree, so the run (and its cache) describes that checkout rather than
+  wherever the runner happens to be installed.
+- **No timeout and no concurrency mechanism of our own.** `run_tests.py`
+  applies `.pi/test-config.json`'s `timeoutPerCommand` (1800 s in this
+  repository) to each command and takes the shared host `test` semaphore, so a
+  gate run serialises with other agent test runs instead of saturating the
+  host. Do not add a shorter cap to the hook.
+
+### Runner resolution
+
+1. `<pushed tree>/skill/test/scripts/run_tests.py` — a repository that vendors
+   the framework skills.
+2. `$HOME/.pi/agent/skills/test/scripts/run_tests.py` — the global runner
+   installed by the framework's `install_pi.sh`; this repository's layout.
+
+When neither exists the gate **fails closed**: a dev/main push is refused with
+an actionable remedy, because silently skipping the gate is exactly the
+unverified-push failure this hook exists to prevent. Do **not** copy skill
+scripts into this repository — install the framework skills instead.
+
+## Cache evidence: push → cache → `--summary`/audit
+
+The green gate run populates the per-repo test cache
+(`test_cache.py`), keyed by *normalized command + git state* (HEAD plus the
+content of every dirty path) with a 2-hour TTL. Consumers:
+
+```bash
+python3 ~/.pi/agent/skills/test/scripts/run_tests.py --summary --suite all --json
+```
+
+`--summary` reads the cache without executing anything; the audit skill reads
+the same entry read-only (its F3 auto-execution path) instead of re-running the
+suite or downgrading execution-dependent acceptance criteria to `partial`.
+
+### The worktree cache namespace and the bridge
+
+`test_cache.cache_dir()` resolves `<checkout>/.worklog/cache` (else
+`<git-dir>/test-cache`), so a run inside an implement worktree writes into
+**that worktree's** cache, while the post-push verification and the audit read
+the **main checkout's** `<main>/.worklog/cache`. After a successful gate the
+hook therefore **mirrors** cache entries the main checkout lacks:
+
+- the worktree cache is `<worktree>/.worklog/cache` (or `<git-dir>/test-cache`);
+- the main checkout is derived from `git rev-parse --git-common-dir`;
+- each entry is copied only when the main cache does not already have it —
+  an existing entry is **never** overwritten (keys are content-addressed, so an
+  identical key is an identical run);
+- a main-checkout push (same checkout) mirrors nothing;
+- every failure in the mirror is a warning: cache plumbing must never decide a
+  push.
+
+This bridge is a stopgap. The durable fix is the framework item
+SA-0MVEJIRZ60017H4V (unify the cache namespace across worktrees and the main
+checkout); retire the bridge when it lands.
+
+### Evidence limits
+
+- **The main checkout must be at the pushed commit with the same dirty set.**
+  The cache key includes the working-tree content hash, so untracked or
+  modified files in the main checkout make its fingerprint differ from the
+  worktree's and the entry is (correctly) not served. Push-time quiescence of
+  the main checkout is the operator's responsibility; `implement.py finish`
+  fast-forwards the main checkout's local `dev` to the pushed tip afterwards.
+- **The gate tests the checked-out tree.** When the ref being pushed is not the
+  checked-out `HEAD` (e.g. `git push origin other-branch:dev`), the hook warns
+  loudly: the push is still gated, but the verdict — and the cache evidence it
+  mirrors — describe the checked-out tree. Check out the pushed commit to
+  produce evidence for that commit.
+- **Live-repo guard churn.** `run_tests.py` refuses to report a green suite
+  when the guarded checkouts mutate *during* the run. Pre-existing local edits
+  are the baseline and are fine; a concurrent session writing to the main
+  checkout while the gate runs can fail the gate. Retry once the other session
+  is idle.
+- **Push timeout.** `implement.py` sizes the `git push` timeout from the same
+  `timeoutPerCommand` (1800 s). The suite has two commands, so a slow run can
+  outlast the push timeout even though each command is within its own limit. If
+  that is observed repeatedly, raise the push-timeout headroom in a follow-up
+  rather than weakening the gate.
+
+## Bypasses
+
+| Variable | Scope |
+| --- | --- |
+| `TEST_SCOPE_SKIP=1` | Skips **only** the full-suite gate. The only way to skip it; not recommended. |
+| `WORKLOG_SKIP_PRE_PUSH=1` | Skips **only** the Worklog sync. Never skips the suite. |
+| `BRANCH_POLICY_SKIP=1` | Skips the protected-branch check. Not recommended. |
+| `CONTEXT_BUDGET_SKIP=1` | Skips the context-budget gate. Not recommended. |
+
+## Failure output
+
+A red suite fails the push with the reason, the tail of the runner's JSON
+output (so the failing tests are visible without re-running), and the remedy:
+
+```
+ERROR: Full test suite failed — pushes to dev/main require a green suite.
+--- run_tests.py output (tail) ---
+…
+  Run: python3 "$runner" --scope full  (or implement.py finish) and fix the failures.
+  Set TEST_SCOPE_SKIP=1 to bypass (not recommended).
+```
+
+Fix the failures in the worktree, then re-run `implement.py finish` (or push
+again): a repeated run at the same git state is served from the cache, so
+retries are cheap.
+
+## Tests
+
+`tests/the-rising/pre-push-hook.test.ts` executes the real hook inside
+throwaway git repositories (plain and linked-worktree) with a fake
+`skill/test/scripts/run_tests.py`, asserting observable behaviour:
+
+- `dev`, `main` and multi-ref pushes containing `dev` run `--scope full` (once);
+- a failing or erroring runner blocks the push;
+- feature-branch, `refs/worklog/data`-only, ref-deletion and empty-stdin pushes
+  do not invoke the runner;
+- `TEST_SCOPE_SKIP=1` bypasses; `WORKLOG_SKIP_PRE_PUSH=1` does not;
+- the worktree path still gates (ordering) and skips only the Worklog sync;
+- a missing runner fails closed, and the installed global runner is the
+  fallback;
+- `--project-root` is pinned to the pushed tree and no `--timeout` is passed;
+- the gate's cache entry is mirrored into the main checkout, and an existing
+  main-checkout entry is never overwritten.

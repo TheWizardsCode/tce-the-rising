@@ -102,6 +102,47 @@ export const RISING_SLOT_HIGHLIGHT_FILL_COLOR = 0x8fd9a5;
 /** Fill alpha of a highlighted slot placeholder. */
 export const RISING_SLOT_HIGHLIGHT_FILL_ALPHA = 0.2;
 
+// ── Legal-target glow on an occupied slot (RISE-0MVWNYZBI002LA5P) ──────
+//
+// A card-sized placeholder that already holds a card shows only the half of
+// the cell highlight the card does not cover, so a legal **occupied** slot used
+// to advertise the move less clearly than an empty one. The renderer therefore
+// marks the top card of every side present with an outline glow drawn **behind**
+// the card face (the ring around the card stays visible, the card face is never
+// tinted). Presentation only: the marker is driven by the same `getValidDropSlots`
+// set the cell highlight uses, and it is never interactive.
+
+/**
+ * Margin, in pixels, the glow adds around the top card on every side.
+ *
+ * The glow is a ring, not a wash over the face: it is drawn one small margin
+ * larger than the card so the outline reads as an outline and never covers the
+ * portrait, the name band or the strength badge.
+ */
+export const RISING_SLOT_TARGET_GLOW_MARGIN = 6;
+
+/** Stroke width of the legal-target glow, in pixels. */
+export const RISING_SLOT_TARGET_GLOW_STROKE_WIDTH = 3;
+
+/**
+ * Stroke colour of the legal-target glow.
+ *
+ * The same green as the cell highlight ({@link RISING_SLOT_HIGHLIGHT_STROKE_COLOR}),
+ * so an empty legal slot and an occupied one read as the same affordance.
+ */
+export const RISING_SLOT_TARGET_GLOW_STROKE_COLOR = RISING_SLOT_HIGHLIGHT_STROKE_COLOR;
+
+/** Fill colour of the legal-target glow (the same green as its stroke). */
+export const RISING_SLOT_TARGET_GLOW_FILL_COLOR = RISING_SLOT_HIGHLIGHT_FILL_COLOR;
+
+/**
+ * Fill alpha of the legal-target glow.
+ *
+ * A faint halo in the margin ring; the card face itself covers the middle of
+ * the rectangle, so the wash never tints the card.
+ */
+export const RISING_SLOT_TARGET_GLOW_FILL_ALPHA = 0.15;
+
 /**
  * Vertical tolerance, in pixels, added above and below each board slot's drop
  * zone.
@@ -125,6 +166,69 @@ export const RISING_SLOT_DROP_PADDING = 16;
  * it and the tuck reads as "stepping in behind".
  */
 export const RISING_HELPER_TUCK_DEPTH = RISING_SLOT_DEPTH + 0.5;
+
+/**
+ * Depth of the legal-target glow drawn around an occupied slot's top card
+ * (RISE-0MVWNYZBI002LA5P).
+ *
+ * Between the tucked helper ({@link RISING_HELPER_TUCK_DEPTH}) and the board
+ * card face: board cards render at the default depth (`0`) and the glow uses the
+ * same `sprite.depth - 0.4` convention the grouped hand selection already uses
+ * (`setHandSelection`), so the ring peeks out from behind the card while the
+ * card face stays fully readable and never gets tinted.
+ */
+export const RISING_SLOT_TARGET_GLOW_DEPTH = RISING_HELPER_TUCK_DEPTH + 0.1;
+
+// ── Legal-target chevron over an occupied slot (RISE-0MVWNZ21U003TK8S) ──────
+//
+// The glow marks **which card** in a legal occupied slot the incoming card will
+// face off against; the chevron marks **which cell** accepts the move. One
+// downward chevron is painted over every legal occupied slot, above the card
+// faces (so a card never hides it) and below the face-off panel (so a duel panel
+// always wins). Its position is derived from the resolved board band and the
+// card face (`targetChevronY`, `boardSlotCellWidth`); the constants below are
+// the mark's own size and styling and all fit inside the slot cell.
+
+/** Width of the legal-target chevron, in pixels (≈ a quarter of a slot cell). */
+export const RISING_SLOT_TARGET_CHEVRON_WIDTH = 56;
+
+/** Height of the legal-target chevron, in pixels. */
+export const RISING_SLOT_TARGET_CHEVRON_HEIGHT = 18;
+
+/**
+ * Margin, in pixels, kept between the chevron and its slot cell's side edges.
+ *
+ * The painted width is clamped to `boardSlotCellWidth - 2 × this`, so a
+ * narrowed (or re-themed) board shrinks the mark instead of letting it spill
+ * into a neighbouring cell.
+ */
+export const RISING_SLOT_TARGET_CHEVRON_MARGIN = 8;
+
+/** Stroke width of the legal-target chevron, in pixels. */
+export const RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH = 3;
+
+/**
+ * Stroke colour of the legal-target chevron.
+ *
+ * The same green the cell highlight and the glow use, so empty and occupied
+ * legal slots read as one affordance.
+ */
+export const RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR = RISING_SLOT_HIGHLIGHT_STROKE_COLOR;
+
+/** Fill colour of the legal-target chevron (the shared highlight green). */
+export const RISING_SLOT_TARGET_CHEVRON_FILL_COLOR = RISING_SLOT_HIGHLIGHT_FILL_COLOR;
+
+/** Fill alpha of the legal-target chevron — solid enough to read over a portrait. */
+export const RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA = 0.85;
+
+/**
+ * Depth of the legal-target chevron.
+ *
+ * Above the board cards (default depth `0`) and strictly below the face-off
+ * panel ({@link RISING_FACE_OFF_DEPTH}), so a duel panel always wins and the
+ * mark is never hidden by the card it points at.
+ */
+export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
 
 /**
  * Depth of the tucked helper's base-strength badge.

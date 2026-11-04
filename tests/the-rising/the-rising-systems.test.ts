@@ -24,7 +24,7 @@ import {
   transition,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER, ADVERSARIES, ADULT_AGE_MIN, ADULT_AGE_MAX, type Adversary } from '../../src/TheRisingContent';
+import { ROSTER, ADVERSARIES, ADULT_AGE_MIN, type Adversary } from '../../src/TheRisingContent';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { FACE_OFF_VP_PER_STRENGTH, applyPlay } from '../../src/TheRisingRules';
 import {
@@ -131,7 +131,6 @@ describe('The Rising — transcript recording (AC2)', () => {
       spiritId: EARLIEST,
       adversaryId: 'henry-ii',
       spiritStrength: 2,
-      placementBonus: 0,
       playerTotal: 2,
       adversaryTotal: 3,
       outcome: 'player',
@@ -349,8 +348,9 @@ describe('The Rising — versioned save/load (AC3)', () => {
   it('persists a progressiveFaceOff resolution and timeline shift within the current schema', () => {
     // The immediate-resolution events (`resolve-slot` / `shift-timeline`, see
     // RISE-0MVM8CQ6B002KMAZ) add no persisted field of their own, so they ride
-    // on the current schema (v5, for the clock removal).
-    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(5);
+    // on the current schema (v6: the retired +1 chronological bonus left the
+    // record, RISE-0MVTU0HG7002DZWM).
+    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(6);
     const contested: RisingState = {
       ...sessionState({ phase: 'place' }),
       board: sessionState().board.map((slot, index) =>
@@ -370,7 +370,6 @@ describe('The Rising — versioned save/load (AC3)', () => {
         playerId: EARLIEST,
         adversaryId: 'strongbow',
         playerStrength: 2,
-        playerBonus: 0,
         playerSupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
         adversarySupport: { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 },
         playerTotal: 2,
@@ -471,6 +470,7 @@ describe('The Rising — help content (AC6)', () => {
       'Supporting Actors',
       'Stacking',
       'Progression Mechanics',
+      'Face-off Attrition',
       'Saving and Resuming',
       'Features',
       'Controls',
@@ -592,10 +592,9 @@ describe('The Rising — help content (AC6)', () => {
       // Every rules section states the contemporary-only rule...
       expect(lower, `${heading} must state contemporaries`).toMatch(/contemporar/);
       // ...with the live adult-window bounds (interpolated, never hard-coded)...
-      expect(lower, `${heading} adult-window lower bound`).toMatch(/birth \+ 18/);
-      expect(lower, `${heading} adult-window upper bound`).toMatch(
-        /min\(birth \+ 70, death\)|birth year plus 70/,
-      );
+      expect(lower, `${heading} adult-window lower bound`).toMatch(/birth \+ 20/);
+      expect(lower, `${heading} adult-window upper bound`).toMatch(/to death/);
+      expect(lower, `${heading} no upper age cap`).not.toMatch(/seventy|birth year plus 70/);
       // ...and that a shared boundary year counts as an overlap.
       expect(lower, `${heading} boundary years`).toMatch(/boundary year/);
       // ...and that the adversary only contests a winnable contemporary slot.
@@ -605,17 +604,20 @@ describe('The Rising — help content (AC6)', () => {
     }
   });
 
-  it('interpolates the adult-age bounds from the live content constants', () => {
+  it('interpolates the adult age from the live content constant and claims no upper cap', () => {
     const values = defaultRisingHelpValues();
     expect(values.adultAgeMin).toBe(ADULT_AGE_MIN);
-    expect(values.adultAgeMax).toBe(ADULT_AGE_MAX);
-    expect({ min: ADULT_AGE_MIN, max: ADULT_AGE_MAX }).toEqual({ min: 18, max: 70 });
+    expect(ADULT_AGE_MIN).toBe(20);
+    // The retired upper bound is gone from the template values entirely
+    // (RISE-0MVXW2HRT000GO5E).
+    expect(values).not.toHaveProperty('adultAgeMax');
 
     const allText = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n');
-    expect(allText).toContain('birth + 18');
-    expect(allText).toContain('min(birth + 70, death)');
+    expect(allText).toContain('birth + 20');
+    expect(allText).toContain('to death');
+    expect(allText).not.toMatch(/min\(birth \+ 70, death\)/);
     expect(allText).not.toMatch(/\{\{adultAge\w+\}\}/);
   });
 
@@ -752,12 +754,12 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
 // ── Transcript vocabulary ───────────────────────────────────
 
 describe('The Rising — transcript vocabulary', () => {
-  it('bumps the transcript version and captures the v4 snapshot', () => {
+  it('bumps the transcript version and captures the v5 snapshot', () => {
     const state = sessionState();
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    expect(THERISING_TRANSCRIPT_VERSION).toBe(4);
-    expect(recorder.getTranscript().version).toBe(4);
+    expect(THERISING_TRANSCRIPT_VERSION).toBe(5);
+    expect(recorder.getTranscript().version).toBe(5);
     expect(recorder.getTranscript().initialState).toMatchObject({
       drawDeck: [...TARGETS],
       playerHand: [],

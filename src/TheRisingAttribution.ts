@@ -23,6 +23,15 @@
  * repository URL is metadata for maintainers, not an artwork source, and it is
  * never presented to the player as one.
  *
+ * **Display-only unescaping (RISE-0MVWXYWWR0090DEZ).** The stored manifest URL
+ * is canonical and always percent-encoded. When rendered in the tooltip's
+ * `Portrait URL:` line the value is percent-decoded for display, so a player
+ * reads `.../File:Hugh_O'Neill,_1608.jpg` instead of
+ * `.../File:Hugh_O%27Neill,_1608.jpg`. The raw field
+ * ({@link PortraitAttribution.sourceUrl}) and the manifest itself are never
+ * rewritten. Decoding is safe: malformed sequences render the original string
+ * unchanged.
+ *
  * @module TheRisingAttribution
  */
 
@@ -73,10 +82,12 @@ export interface PortraitAttribution {
   /**
    * The artwork's original source record: the verifiable archive URL for a
    * sourced portrait, or the project repository (a generator reference) for
-   * an in-house emblem. Only `portrait` attributions render it as a
-   * `Portrait URL` line — emblem cards show {@link EMBLEM_ORIGIN_STATEMENT}
-   * instead, because a repository is a metadata location, not the original
-   * source of original artwork.
+   * an in-house emblem. This is the **canonical, percent-encoded** value from
+   * the manifest — never decoded. Only `portrait` attributions render it as a
+   * `Portrait URL` line using {@link displayUrl} for human-readable display;
+   * emblem cards show {@link EMBLEM_ORIGIN_STATEMENT} instead, because a
+   * repository is a metadata location, not the original source of original
+   * artwork.
    */
   readonly sourceUrl: string;
   /**
@@ -95,6 +106,28 @@ export interface PortraitAttribution {
    * wrapping rule rather than two.
    */
   readonly lines: readonly string[];
+}
+
+/**
+ * Decode a manifest URL for display in the tooltip.
+ *
+ * The stored manifest value is always percent-encoded (the canonical archive
+ * record), but players find `Hugh O'Neill` easier to read than
+ * `Hugh O%27Neill`. This function decodes percent-encoding for display only —
+ * it never modifies the canonical field.
+ *
+ * On malformed input (e.g. a stray `%` or incomplete sequence) it falls back
+ * to the original string unchanged; it never throws.
+ *
+ * @param url The percent-encoded manifest URL.
+ * @returns The decoded string for display, or the original on decode failure.
+ */
+export function displayUrl(url: string): string {
+  try {
+    return decodeURIComponent(url);
+  } catch {
+    return url;
+  }
 }
 
 /**
@@ -138,7 +171,7 @@ export function portraitAttribution(
       `${ATTRIBUTION_LABELS.source} ${entry.source}`,
       `${ATTRIBUTION_LABELS.author} ${entry.author}`,
       `${ATTRIBUTION_LABELS.licence} ${entry.licence}`,
-      `${ATTRIBUTION_LABELS.sourceUrl} ${entry.sourceUrl}`,
+      `${ATTRIBUTION_LABELS.sourceUrl} ${displayUrl(entry.sourceUrl)}`,
     ],
   };
 }

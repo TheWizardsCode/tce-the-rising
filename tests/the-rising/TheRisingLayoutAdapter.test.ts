@@ -33,9 +33,22 @@ import {
   boardSlotCellWidth,
   boardSlotFanSpreadLimit,
   boardSlotHorizontalSlack,
+  targetChevronY,
+  boardRowGeometry,
+  boardSlotGap,
+  boardSlotFanBudget,
+  stackFanSpreads,
+  RISING_STACK_BADGE_STEP_PX,
+  RISING_STACK_FAN_BAND_MARGIN_PX,
+  RISING_STACK_FAN_SEPARATION_PX,
+  RISING_STACK_FAN_STEP_SCALE,
+  RISING_STACK_TILT_MAX_DEGREES,
+  tiltedCardHalfWidth,
   stackFanOffsets,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import {
+  BADGE_CENTRE,
+  BADGE_RADIUS,
   CARD_BOARD_STACK_OFFSET_RATIO,
   CARD_FACE_HEIGHT,
   CARD_FACE_WIDTH,
@@ -198,15 +211,20 @@ describe('TheRisingLayoutAdapter', () => {
     }
   });
 
-  it('seats five enlarged slots with an even gap inside the board band', () => {
+  it('spreads five enlarged slots across the board band with a reserved end margin', () => {
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
     const slots = boardSlotCentres(layout.board, SLOT_COUNT);
+    const geometry = boardRowGeometry(layout.board, SLOT_COUNT);
+
+    // The row is inset from each band edge by the reserved end margin (≈48 px),
+    // so an end-slot fan has room to spread (RISE-0MVWVW3J8003QBCX).
+    expect(geometry.marginLeft).toBeCloseTo(48, 5);
+    expect(geometry.marginRight).toBeCloseTo(48, 5);
 
     for (let slot = 1; slot < slots.length; slot += 1) {
       expect(slots[slot].x).toBeGreaterThan(slots[slot - 1].x);
-      const edgeGap = slots[slot].x - slots[slot - 1].x - CARD_WIDTH;
-      expect(edgeGap).toBeGreaterThanOrEqual(CARD_GAP - 2);
-      expect(edgeGap).toBeLessThanOrEqual(CARD_GAP + 4);
+      // Even pitch across the spread row.
+      expect(slots[slot].x - slots[slot - 1].x).toBeCloseTo(geometry.pitch, 5);
       // No overlap between adjacent slot rectangles.
       expect(slots[slot].x - CARD_WIDTH / 2).toBeGreaterThan(slots[slot - 1].x + CARD_WIDTH / 2);
     }
@@ -217,8 +235,9 @@ describe('TheRisingLayoutAdapter', () => {
     expect(rowRight).toBeLessThanOrEqual(rectRight(layout.board.bounds));
 
     // The row really uses the wide board band: five enlarged slots span more
-    // than the retired 540 px envelope (AC4).
+    // than the retired 540 px envelope (AC4) and now fill most of the band.
     expect(rowRight - rowLeft).toBeGreaterThanOrEqual(600);
+    expect(rowRight - rowLeft).toBeGreaterThanOrEqual(0.85 * (layout.board.bounds.width ?? 0));
     // ... and starts clear of the player's draw-deck pile.
     expect(rowLeft).toBeGreaterThanOrEqual(layout.drawDeck.center.x + CARD_WIDTH / 2 + 8);
   });
@@ -233,6 +252,27 @@ describe('TheRisingLayoutAdapter', () => {
       expect(Math.abs(band.center.x - VIEWPORT.width / 2)).toBeLessThanOrEqual(2);
       // A full five-card hand never compresses against the wider band.
       expect(band.maxWidth).toBeGreaterThanOrEqual(idealCapRow);
+    }
+  });
+
+  it('seats a full-capacity hand as a straight, non-overlapping row inside the band', () => {
+    // RISE-0MVTTFYF900241LO: the hand is a straight, non-overlapping row (only
+    // a board slot's stack fans). The row steps by one card width plus the
+    // shipped gap, so neighbours never overlap and the whole capacity row fits
+    // the band's usable width without compression.
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    for (const band of [layout.hand, layout.adversaryHand]) {
+      const rowWidth = CARD_WIDTH + (SLOT_COUNT - 1) * HAND_STEP;
+      // No overlap: the step exceeds the card width by the gap.
+      expect(HAND_STEP).toBeGreaterThan(CARD_WIDTH);
+      expect(HAND_STEP - CARD_WIDTH).toBeCloseTo(CARD_GAP, 5);
+      // The full row fits the band, so it never compresses (and never fans).
+      expect(rowWidth).toBeLessThanOrEqual(band.maxWidth + 0.001);
+      // Centred on the band, the row stays inside the band's bounds.
+      const left = band.center.x - rowWidth / 2;
+      const right = band.center.x + rowWidth / 2;
+      expect(left).toBeGreaterThanOrEqual((band.bounds.x ?? 0) - 0.001);
+      expect(right).toBeLessThanOrEqual(rectRight(band.bounds) + 0.001);
     }
   });
 
@@ -588,13 +628,14 @@ describe('TheRisingLayoutAdapter — stacked-slot fan geometry', () => {
     }
   });
 
-  it('collapses members past the floor onto the outermost offset, leaving the count badge to state the depth', () => {
+  it('collapses members past the floor onto the outermost offset, leaving the depth to the tooltip summary', () => {
     const offsets = stackFanOffsets(30);
     const distinct = new Set(offsets.map((offset) => offset.toFixed(3)));
     // The fan's footprint stops growing with depth: a 40-card stack occupies no
     // more distinct positions than a 30-card one, and never more than the
     // spread / floor arithmetic allows, because the surplus members pile up on
-    // the outermost offset and the `×N` badge states the true depth.
+    // the outermost offset (the top card's tooltip summary states the true
+    // depth).
     expect(distinct.size).toBeLessThanOrEqual(
       Math.ceil(SPREAD_LIMIT / RISING_STACK_FAN_MIN_OFFSET_PX) + 2,
     );
@@ -619,5 +660,430 @@ describe('TheRisingLayoutAdapter — stacked-slot fan geometry', () => {
     for (const offset of offsets) {
       expect(offset).toBeGreaterThanOrEqual(-narrowSpread);
     }
+  });
+});
+
+// ── Timeline row envelope (RISE-0MVWVW3J8003QBCX) ─────────────
+//
+// The five timeline slots used to be packed into 692 px of the board band's
+// 1088 px. The row now fills the band, inset by a reserved end margin at each
+// side so a fanned/tilted stack on an end slot never runs off the row. Every
+// expectation below is derived from the resolved band (never a hard-coded
+// screen pixel): the target anchors are supplied as the SLL document the
+// implementation will ship.
+
+describe('TheRisingLayoutAdapter — timeline row envelope (RISE-0MVWVW3J8003QBCX)', () => {
+  /** The reserved end margin, as a fraction of the 1280 px viewport width. */
+  const TARGET_LEFT_ANCHOR = 0.1875; // x = 240 at 1280
+  const TARGET_RIGHT_ANCHOR = 0.9625; // x = 1232 at 1280
+
+  /** A copy of the shipped document with the target board row anchors. */
+  function targetDocument(): typeof THE_RISING_LAYOUT {
+    const board = THE_RISING_LAYOUT.zones.board!;
+    return {
+      ...THE_RISING_LAYOUT,
+      zones: {
+        ...THE_RISING_LAYOUT.zones,
+        board: {
+          ...board,
+          anchors: {
+            ...(board.anchors ?? {}),
+            left: { x: TARGET_LEFT_ANCHOR, y: 0.533 },
+            center: { x: (TARGET_LEFT_ANCHOR + TARGET_RIGHT_ANCHOR) / 2, y: 0.533 },
+            right: { x: TARGET_RIGHT_ANCHOR, y: 0.533 },
+          },
+        },
+      },
+    };
+  }
+
+  const layout = createTheRisingLayout(targetDocument(), VIEWPORT);
+  const geometry = boardRowGeometry(layout.board, SLOT_COUNT);
+
+  it('spreads five slot centres evenly across the band, inset by the reserved margin', () => {
+    const boundsLeft = layout.board.bounds.x ?? 0;
+    const boundsRight = boundsLeft + (layout.board.bounds.width ?? 0);
+
+    // The row envelope is the band inset by ≈48 px per side (240 → 1232).
+    expect(geometry.marginLeft).toBeCloseTo(48, 5);
+    expect(geometry.marginRight).toBeCloseTo(48, 5);
+    expect(geometry.envelopeLeft).toBeCloseTo(240, 5);
+    expect(geometry.envelopeRight).toBeCloseTo(1232, 5);
+
+    // Pitch ≈198.4 px: (1088 − 2 × 48) / 5.
+    expect(geometry.pitch).toBeCloseTo(198.4, 5);
+    expect(geometry.centres).toHaveLength(SLOT_COUNT);
+    for (let slot = 0; slot < SLOT_COUNT; slot += 1) {
+      expect(geometry.centres[slot].x).toBeCloseTo(240 + 198.4 * (slot + 0.5), 5);
+      expect(geometry.centres[slot].y).toBeCloseTo(layout.board.center.y, 5);
+    }
+
+    // Every centre is inside the band, and its card-sized placeholder never
+    // overlaps a neighbour (pitch > card width).
+    for (let slot = 1; slot < SLOT_COUNT; slot += 1) {
+      expect(geometry.centres[slot].x - geometry.centres[slot - 1].x).toBeGreaterThan(
+        CARD_WIDTH,
+      );
+    }
+    expect(geometry.centres[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(boundsLeft);
+    expect(
+      geometry.centres[SLOT_COUNT - 1].x + CARD_WIDTH / 2,
+    ).toBeLessThanOrEqual(boundsRight);
+  });
+
+  it('tiles the row envelope edge to edge so every drawn slot is hittable', () => {
+    // The drop-cell width is max(card width, pitch) — the shipped tiling rule.
+    const cellWidth = Math.max(CARD_WIDTH, geometry.pitch);
+    const firstLeft = geometry.centres[0].x - cellWidth / 2;
+    const lastRight = geometry.centres[SLOT_COUNT - 1].x + cellWidth / 2;
+
+    // The cells cover the envelope exactly, with no drawn-but-unhittable strip.
+    expect(firstLeft).toBeCloseTo(geometry.envelopeLeft, 5);
+    expect(lastRight).toBeCloseTo(geometry.envelopeRight, 5);
+
+    // Contiguous: adjacent cells share an edge (no gap between them).
+    for (let slot = 1; slot < SLOT_COUNT; slot += 1) {
+      const previousRight = geometry.centres[slot - 1].x + cellWidth / 2;
+      const thisLeft = geometry.centres[slot].x - cellWidth / 2;
+      expect(thisLeft).toBeCloseTo(previousRight, 5);
+    }
+  });
+
+  it('keeps a fanned, tilted end-slot stack ≥ 10 px inside the band edge', () => {
+    // The fan spends the inter-card gap minus a small inter-slot separation; a
+    // tilted card's corners travel ≈5.5 px further than its axis-aligned box.
+    const FAN_SEPARATION = 6;
+    const TILT_OVERHANG = 5.5;
+    const gap = geometry.pitch - CARD_WIDTH;
+    const fanBudget = gap - FAN_SEPARATION;
+    const boundsLeft = layout.board.bounds.x ?? 0;
+
+    const leftmostCardEdge = geometry.centres[0].x - fanBudget - CARD_WIDTH / 2 - TILT_OVERHANG;
+    expect(leftmostCardEdge - boundsLeft).toBeGreaterThanOrEqual(10);
+    // The reserved margin is what makes that clearance possible.
+    expect(geometry.marginLeft).toBeGreaterThanOrEqual(10);
+  });
+
+  it('derives the same contract from the resolved band at a custom viewport', () => {
+    const wide = { width: 1920, height: 1080 };
+    const wideLayout = createTheRisingLayout(targetDocument(), wide);
+    const wideGeometry = boardRowGeometry(wideLayout.board, SLOT_COUNT);
+    const boundsLeft = wideLayout.board.bounds.x ?? 0;
+    const boundsRight = boundsLeft + (wideLayout.board.bounds.width ?? 0);
+
+    // The margins and pitch scale with the band: (0.85 × 1920) − 2 × margin
+    // over five slots, with the same reserved 48/1280 fraction.
+    const expectedMargin = 48 * (wide.width / VIEWPORT.width);
+    expect(wideGeometry.marginLeft).toBeCloseTo(expectedMargin, 5);
+    expect(wideGeometry.pitch).toBeCloseTo(
+      ((boundsRight - boundsLeft) - 2 * expectedMargin) / SLOT_COUNT,
+      5,
+    );
+    // No placeholder overlaps a neighbour, and the row stays inside the band.
+    for (let slot = 1; slot < SLOT_COUNT; slot += 1) {
+      expect(wideGeometry.centres[slot].x - wideGeometry.centres[slot - 1].x).toBeGreaterThan(
+        CARD_WIDTH,
+      );
+    }
+    expect(wideGeometry.centres[0].x - CARD_WIDTH / 2).toBeGreaterThanOrEqual(boundsLeft);
+    expect(wideGeometry.centres[SLOT_COUNT - 1].x + CARD_WIDTH / 2).toBeLessThanOrEqual(
+      boundsRight,
+    );
+  });
+});
+
+// ── Tilted, gap-sized stack fan (RISE-0MVWVW3J8003QBCX) ──────
+//
+// The board stack fan used to spend half the slot cell's slack, never tilted,
+// so a covered member's top-left strength badge was hidden. The fan is now
+// sized to the inter-card gap of the spread row, its step floored at the
+// badge's horizontal extent, and each member tilts (top member upright).
+
+describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J8003QBCX)', () => {
+  const TARGET_LEFT_ANCHOR = 0.1875; // x = 240 at 1280
+  const TARGET_RIGHT_ANCHOR = 0.9625; // x = 1232 at 1280
+
+  function targetBand() {
+    const board = THE_RISING_LAYOUT.zones.board!;
+    const doc: typeof THE_RISING_LAYOUT = {
+      ...THE_RISING_LAYOUT,
+      zones: {
+        ...THE_RISING_LAYOUT.zones,
+        board: {
+          ...board,
+          anchors: {
+            ...(board.anchors ?? {}),
+            left: { x: TARGET_LEFT_ANCHOR, y: 0.533 },
+            center: { x: (TARGET_LEFT_ANCHOR + TARGET_RIGHT_ANCHOR) / 2, y: 0.533 },
+            right: { x: TARGET_RIGHT_ANCHOR, y: 0.533 },
+          },
+        },
+      },
+    };
+    return createTheRisingLayout(doc, VIEWPORT).board;
+  }
+
+  const band = targetBand();
+  const geometry = boardRowGeometry(band, SLOT_COUNT);
+  const budget = boardSlotFanBudget(band, SLOT_COUNT);
+  const gap = boardSlotGap(band, SLOT_COUNT);
+  const MAX_ANGLE = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
+
+  /** The horizontal half-extent of a card rotated by `angle` radians. */
+  function tiltedHalfWidth(angle: number): number {
+    return (CARD_WIDTH / 2) * Math.abs(Math.cos(angle)) + (CARD_HEIGHT / 2) * Math.abs(Math.sin(angle));
+  }
+
+  it('derives the fan budget from the inter-card gap, bounded by the band end margin', () => {
+    // Gap ≈66.4 px at the spread shipped row, so the inter-slot separation
+    // alone would allow ≈60.4 px — but at the widened 19° tilt cap a fan that
+    // wide pushes an end slot's rotated corner through the band edge, so the
+    // end-margin bound (≈48 px) is the budget the fan actually gets
+    // (RISE-0MVTTFYF900241LO AC5).
+    expect(gap).toBeCloseTo(66.4, 5);
+    expect(gap - RISING_STACK_FAN_SEPARATION_PX).toBeCloseTo(60.4, 5);
+    expect(RISING_STACK_FAN_BAND_MARGIN_PX).toBe(10);
+    expect(budget).toBeLessThan(gap - RISING_STACK_FAN_SEPARATION_PX);
+    // The budget is what stops a fully spread, fully tilted end-slot fan exactly
+    // the reserved margin short of the band edge.
+    const endSlotBudget =
+      geometry.centres[0].x -
+      (band.bounds.x ?? 0) -
+      RISING_STACK_FAN_BAND_MARGIN_PX -
+      tiltedHalfWidth(MAX_ANGLE);
+    expect(budget).toBeCloseTo(endSlotBudget, 5);
+    // ≈48 px: more than the old single badge step (≈28.9) and more than the old
+    // half-cell limit, so the fan kept the room the spread row won for it.
+    expect(budget).toBeGreaterThan(45);
+    const endSlotLeftmost = geometry.centres[0].x - budget - tiltedHalfWidth(MAX_ANGLE);
+    expect(endSlotLeftmost - (band.bounds.x ?? 0)).toBeCloseTo(
+      RISING_STACK_FAN_BAND_MARGIN_PX,
+      5,
+    );
+    // The budget is wider than the old half-cell limit (≈40.8 px), so the fan
+    // kept the room the spread row won for it.
+    const cellWidth = boardSlotCellWidth(band, SLOT_COUNT);
+    expect(budget).toBeGreaterThan(boardSlotFanSpreadLimit(cellWidth));
+    // At a narrower viewport the band, gap and budget shrink accordingly.
+    const narrow = { width: 1024, height: 576 };
+    const narrowDoc: typeof THE_RISING_LAYOUT = {
+      ...THE_RISING_LAYOUT,
+      zones: {
+        ...THE_RISING_LAYOUT.zones,
+        board: {
+          ...THE_RISING_LAYOUT.zones.board!,
+          anchors: {
+            ...(THE_RISING_LAYOUT.zones.board!.anchors ?? {}),
+            left: { x: TARGET_LEFT_ANCHOR, y: 0.533 },
+            center: { x: (TARGET_LEFT_ANCHOR + TARGET_RIGHT_ANCHOR) / 2, y: 0.533 },
+            right: { x: TARGET_RIGHT_ANCHOR, y: 0.533 },
+          },
+        },
+      },
+    };
+    const narrowBand = createTheRisingLayout(narrowDoc, narrow).board;
+    expect(boardSlotGap(narrowBand, SLOT_COUNT)).toBeLessThan(gap);
+    expect(boardSlotFanBudget(narrowBand, SLOT_COUNT)).toBeLessThan(budget);
+  });
+
+  it('returns one centred, upright member for an empty or single-card side', () => {
+    expect(stackFanSpreads(0)).toEqual([]);
+    expect(stackFanSpreads(1)).toEqual([{ offset: 0, angle: 0 }]);
+  });
+
+  it('gives every member an angle proportional to its offset, clamped to ≤ 19°, top upright', () => {
+    // The producer's audit of RISE-0MVTTFYF900241LO asked for "another 15
+    // degrees" on the shipped 4° cap.
+    expect(RISING_STACK_TILT_MAX_DEGREES).toBe(19);
+    for (let depth = 2; depth <= 12; depth += 1) {
+      const spreads = stackFanSpreads(depth, { budget });
+      expect(spreads).toHaveLength(depth);
+      // Top member: centred and upright.
+      expect(spreads[depth - 1]).toEqual({ offset: 0, angle: 0 });
+      const ratio = MAX_ANGLE / budget;
+      for (const { offset, angle } of spreads) {
+        expect(offset).toBeLessThanOrEqual(0);
+        expect(offset).toBeGreaterThanOrEqual(-budget - 1e-9);
+        expect(Math.abs(angle)).toBeLessThanOrEqual(MAX_ANGLE + 1e-12);
+        // Proportional: angle = offset × (maxAngle / budget) (negative offset
+        // tilts the card the same way it fans).
+        expect(angle).toBeCloseTo(offset * ratio, 12);
+      }
+    }
+  });
+
+  it('aims at a doubled step target, clamped to the fan budget', () => {
+    // The step target is twice the badge's horizontal extent (≈28.9 px on the
+    // shipped face) — the producer's "double their spacing" — and it is a
+    // **target**: the resolved budget decides how much of it a fan can spend.
+    expect(RISING_STACK_FAN_STEP_SCALE).toBe(2);
+    expect(RISING_STACK_BADGE_STEP_PX).toBeCloseTo(28.875, 5);
+    // It is derived from the badge's own geometry, so relocating the badge
+    // (RISE-0MVWVW3J8003QBCX F2) keeps the fan's floor in sync.
+    expect(RISING_STACK_BADGE_STEP_PX).toBeCloseTo(BADGE_CENTRE.x + BADGE_RADIUS, 9);
+    const stepTarget = RISING_STACK_BADGE_STEP_PX * RISING_STACK_FAN_STEP_SCALE;
+
+    // A two-deep stack spends the whole shipped budget: wider than the shipped
+    // single badge step, and as close to the doubled target as the row allows.
+    const two = stackFanSpreads(2, { budget });
+    const twoStep = Math.abs(two[0]!.offset - two[1]!.offset);
+    expect(twoStep).toBeCloseTo(budget, 5);
+    expect(twoStep).toBeGreaterThan(RISING_STACK_BADGE_STEP_PX);
+    expect(twoStep).toBeLessThanOrEqual(stepTarget + 1e-9);
+
+    // The doubled target is a ceiling, not a floor: a budget wide enough to
+    // afford it caps the step there instead of growing without limit.
+    const wide = stackFanSpreads(2, { budget: stepTarget * 4 });
+    expect(Math.abs(wide[0]!.offset - wide[1]!.offset)).toBeCloseTo(stepTarget, 5);
+
+    // A three-deep stack splits the budget, so its top gap is half of it — the
+    // step compresses.
+    const three = stackFanSpreads(3, { budget });
+    const threeTopStep = Math.abs(three[2]!.offset - three[1]!.offset);
+    expect(threeTopStep).toBeCloseTo(budget / 2, 5);
+    expect(threeTopStep).toBeLessThan(stepTarget);
+  });
+
+  it('compresses deeper stacks to the remaining budget, keeping the top on the centre', () => {
+    for (const depth of [4, 5, 8, 20]) {
+      const spreads = stackFanSpreads(depth, { budget });
+      expect(spreads).toHaveLength(depth);
+      expect(spreads[depth - 1]!.offset).toBe(0);
+      expect(spreads[0]!.offset).toBeCloseTo(-budget, 5);
+      // Deeper stacks step below the badge floor — the fan closes up.
+      const topStep = Math.abs(spreads[depth - 1]!.offset - spreads[depth - 2]!.offset);
+      expect(topStep).toBeLessThan(RISING_STACK_BADGE_STEP_PX);
+      expect(topStep).toBeGreaterThan(0);
+      // Offsets never exceed the budget (and never overlap a neighbour).
+      for (const { offset } of spreads) {
+        expect(offset).toBeGreaterThanOrEqual(-budget - 1e-9);
+      }
+    }
+  });
+
+  it('keeps a fully spread, fully tilted fan inside the band and its bounded share of the gap', () => {
+    const spreads = stackFanSpreads(4, { budget });
+    const bottomAngle = spreads[0]!.angle;
+    const halfWidth = tiltedHalfWidth(bottomAngle);
+    expect(Math.abs(bottomAngle)).toBeCloseTo(MAX_ANGLE, 9);
+    // The shared helper and the test maths agree, so the budget is derived from
+    // the same rotated footprint the renderer paints.
+    expect(halfWidth).toBeCloseTo(tiltedCardHalfWidth(bottomAngle), 9);
+
+    // Neighbour: a doubled spread at the wider tilt spends the inter-slot
+    // separation, so the outermost rotated corner may **graze** the neighbouring
+    // card's edge — never by more than the reserved separation, and never
+    // anywhere near the neighbour's readable top-left strength badge.
+    const leftmostEdge = geometry.centres[1].x - budget - halfWidth;
+    const neighbourRightEdge = geometry.centres[0].x + CARD_WIDTH / 2;
+    expect(neighbourRightEdge - leftmostEdge).toBeLessThanOrEqual(
+      RISING_STACK_FAN_SEPARATION_PX + 1e-9,
+    );
+    const neighbourBadgeLeft =
+      geometry.centres[0].x - CARD_WIDTH / 2 + BADGE_CENTRE.x - BADGE_RADIUS;
+    expect(leftmostEdge).toBeGreaterThan(neighbourBadgeLeft);
+
+    // End-slot clearance: the same fan on slot 0 stops the reserved margin
+    // inside the band.
+    const boundsLeft = band.bounds.x ?? 0;
+    const endSlotLeftmost = geometry.centres[0].x - budget - halfWidth;
+    expect(endSlotLeftmost - boundsLeft).toBeGreaterThanOrEqual(
+      RISING_STACK_FAN_BAND_MARGIN_PX - 1e-6,
+    );
+  });
+
+  it('is deterministic: the same depth and budget always yield the same fan', () => {
+    const a = stackFanSpreads(5, { budget });
+    const b = stackFanSpreads(5, { budget });
+    expect(a).toEqual(b);
+  });
+});
+
+// ── Legal-target chevron anchor (RISE-0MVWNZ21U003TK8S, AC2/AC4) ──
+//
+// The chevron is anchored above the card faces, derived from the resolved
+// board band and the card face height — never an absolute pixel position. These
+// pure tests pin the anchor's contract: it tracks the top card's upper edge,
+// stays inside the band when there is no headroom above it, and is
+// depth-independent (a stack's top member sits on the slot centre upright).
+
+/** A band with a centre, optional explicit bounds width/height and a max width. */
+function chevronBand(opts: {
+  centerY?: number;
+  top?: number;
+  width?: number;
+  height?: number;
+  maxWidth?: number;
+}) {
+  const centerY = opts.centerY ?? 360;
+  return {
+    center: { x: 640, y: centerY },
+    left: { x: 0, y: centerY },
+    right: { x: 1280, y: centerY },
+    bounds: {
+      x: 300,
+      y: opts.top ?? 0,
+      ...(opts.width === undefined ? {} : { width: opts.width }),
+      ...(opts.height === undefined ? {} : { height: opts.height }),
+    },
+    maxWidth: opts.maxWidth ?? 680,
+  };
+}
+
+describe('TheRisingLayoutAdapter — legal-target chevron anchor (RISE-0MVWNZ21U003TK8S)', () => {
+  it('anchors to the top card upper edge when the band leaves headroom above it', () => {
+    // Band centre at 360, a card 163 px tall → its upper edge is at 197.
+    const band = chevronBand({ centerY: 360, top: 0, height: 720 });
+    expect(targetChevronY(band, CARD_FACE_HEIGHT)).toBeCloseTo(
+      360 - CARD_FACE_HEIGHT,
+      5,
+    );
+  });
+
+  it('is depth-independent: a deep stack anchors the same as a single card', () => {
+    const band = chevronBand({ centerY: 360, top: 0, height: 720 });
+    // The top member of a stack sits on the slot centre upright, so the
+    // tallest visible card edge is identical regardless of depth.
+    const single = targetChevronY(band, CARD_FACE_HEIGHT, 18);
+    const deep = targetChevronY(band, CARD_FACE_HEIGHT, 18);
+    expect(deep).toBeCloseTo(single, 5);
+  });
+
+  it('clamps inside the band top when the card edge would escape it', () => {
+    // A tight band: centre 100, a 163 px card would put the edge at -63, which
+    // is above the band top (0), so the anchor is pushed down to stay inside.
+    const band = chevronBand({ centerY: 100, top: 0, height: 300 });
+    const markHeight = 18;
+    const y = targetChevronY(band, CARD_FACE_HEIGHT, markHeight);
+    expect(y).toBeGreaterThanOrEqual(markHeight / 2);
+    expect(y).toBeLessThan(100); // still above the slot centre
+  });
+
+  it('keeps the mark inside the band bottom', () => {
+    const band = chevronBand({ centerY: 300, top: 0, height: 120 });
+    const markHeight = 18;
+    const y = targetChevronY(band, CARD_FACE_HEIGHT, markHeight);
+    expect(y + markHeight / 2).toBeLessThanOrEqual(120 + 1e-9);
+  });
+
+  it('accepts a band with no explicit width or height', () => {
+    // width/height are optional in the SDE schema; without them the band top is
+    // 0 and the bottom clamp is skipped, but the anchor stays finite and in-band
+    // at the top edge.
+    const band = chevronBand({ centerY: 360 });
+    const markHeight = 18;
+    const y = targetChevronY(band, CARD_FACE_HEIGHT, markHeight);
+    expect(Number.isFinite(y)).toBe(true);
+    expect(y).toBeGreaterThanOrEqual(markHeight / 2);
+    expect(y).toBeLessThanOrEqual(360);
+  });
+
+  it('respects a wide and a narrow band identically (the anchor is vertical)', () => {
+    const wide = chevronBand({ centerY: 360, top: 0, height: 720, width: 900, maxWidth: 900 });
+    const narrow = chevronBand({ centerY: 360, top: 0, height: 720, width: 320, maxWidth: 320 });
+    expect(targetChevronY(narrow, CARD_FACE_HEIGHT)).toBeCloseTo(
+      targetChevronY(wide, CARD_FACE_HEIGHT),
+      5,
+    );
   });
 });

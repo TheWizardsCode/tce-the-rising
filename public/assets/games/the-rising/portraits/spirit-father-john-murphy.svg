@@ -3,8 +3,8 @@
  aria-label="Father John Murphy emblem">
 <defs>
 <linearGradient id="emblem-bg-father-john-murphy" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#8f6db0" />
-<stop offset="1" stop-color="#453257" />
+<stop offset="0" stop-color="#226947" />
+<stop offset="1" stop-color="#123826" />
 </linearGradient>
 </defs>
 <rect width="140" height="190" fill="url(#emblem-bg-father-john-murphy)" />
@@ -12,7 +12,7 @@
 <rect x="5" y="5" width="130" height="180" rx="7"
  fill="none" stroke="#d9c07a" stroke-width="2" />
 <path d="M70 40 L104 56 L104 108 Q104 138 70 152 Q36 138 36 108 L36 56 Z"
- fill="#453257" stroke="#d9c07a" stroke-width="2" />
+ fill="#123826" stroke="#d9c07a" stroke-width="2" />
 <text x="70" y="118" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif"
  font-size="34" font-weight="bold" fill="#f2ecd9">FJM</text>
 <path d="M44 158 L70 150 L96 158" fill="none" stroke="#d9c07a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M44 167 L70 159 L96 167" fill="none" stroke="#d9c07a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><path d="M44 176 L70 168 L96 176" fill="none" stroke="#d9c07a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />

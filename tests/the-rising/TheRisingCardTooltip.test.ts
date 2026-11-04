@@ -26,6 +26,8 @@ import {
   adversaryTooltipSource,
   cardTooltipContent,
   cardTooltipLines,
+  describeMemberStrength,
+  describeStrength,
   spiritTooltipSource,
   stackSummaryLines,
   type CardStackSummary,
@@ -301,5 +303,85 @@ describe('card tooltip — stack summary', () => {
     // The summary is present in the painted text.
     expect(content).toContain('Stack of 3');
     expect(content).toContain('total strength 9');
+  });
+});
+
+// ── Damaged strength (RISE-0MVXY8JUX004RBAK) ────────────────
+//
+// A card damaged by attrition must never read as its authored strength in the
+// tooltip either: every per-member line states the strength the member actually
+// fights at, the stack headline sums those effective values, and the reduction
+// is named so a player is never left wondering why a strength-3 card reads 1.
+// An undamaged card's tooltip stays byte-identical (regression).
+
+describe('card tooltip — damaged strength (RISE-0MVXY8JUX004RBAK)', () => {
+  /** A shipped strength-3 spirit, the card the damaged cases are built from. */
+  const STRONG: Spirit = SPIRITS.find((spirit) => spirit.strength === 3)!;
+
+  it('renders a whole strength line unchanged and states the reduction when damaged', () => {
+    expect(describeStrength(3)).toBe('3');
+    expect(describeStrength(3, 0)).toBe('3');
+    expect(describeStrength(1, 2)).toBe('1 (reduced from 3)');
+    expect(describeMemberStrength(2)).toBe('2');
+    expect(describeMemberStrength(2, 0)).toBe('2');
+    expect(describeMemberStrength(1, 2)).toBe('1, reduced from 3');
+  });
+
+  it('reports a damaged card’s effective strength and names what it was', () => {
+    const source = spiritTooltipSource(STRONG, eraTitleOf(STRONG.eraId), 2);
+    // The fact itself is the strength the board holds, not the authored value.
+    expect(source.strength).toBe(1);
+    expect(source.strengthReduction).toBe(2);
+    const lines = cardTooltipLines(source);
+    expect(lines).toContain('Strength: 1 (reduced from 3)');
+    expect(lines).not.toContain('Strength: 3');
+  });
+
+  it('leaves an undamaged card’s tooltip lines byte-identical (flag-off regression)', () => {
+    const undamaged = spiritTooltipSource(STRONG, eraTitleOf(STRONG.eraId));
+    expect(undamaged.strength).toBe(STRONG.strength);
+    expect(undamaged).not.toHaveProperty('strengthReduction');
+    expect(cardTooltipLines(undamaged)).toEqual([
+      STRONG.name,
+      `Dates: ${STRONG.dateRange.label}`,
+      `Era: ${eraTitleOf(STRONG.eraId)}`,
+      `Strength: ${STRONG.strength}`,
+      STRONG.summary,
+    ]);
+  });
+
+  it('lists each damaged member at its effective strength and states the reduction', () => {
+    const damagedStack: CardStackSummary = {
+      members: [
+        { name: 'Diarmait Mac Murchada', strength: 1, strengthReduction: 1 },
+        { name: 'Ruaidrí Ua Conchobair', strength: 2, strengthReduction: 1 },
+      ],
+      totalStrength: 3,
+      representativeDeathYear: 1198,
+    };
+
+    const lines = stackSummaryLines(damagedStack);
+    // The headline total is the reduced sum the stack accessors reported.
+    expect(lines[0]).toBe('Stack of 2 — total strength 3, representative year 1198');
+    expect(lines.slice(1)).toEqual([
+      'Diarmait Mac Murchada (strength 1, reduced from 2)',
+      'Ruaidrí Ua Conchobair (strength 2, reduced from 3)',
+    ]);
+  });
+
+  it('keeps an undamaged stack’s summary unchanged when no reduction is carried', () => {
+    const undamaged: CardStackSummary = {
+      members: [
+        { name: 'Diarmait Mac Murchada', strength: 2 },
+        { name: 'Ruaidrí Ua Conchobair', strength: 3 },
+      ],
+      totalStrength: 5,
+      representativeDeathYear: 1198,
+    };
+    expect(stackSummaryLines(undamaged)).toEqual([
+      'Stack of 2 — total strength 5, representative year 1198',
+      'Diarmait Mac Murchada (strength 2)',
+      'Ruaidrí Ua Conchobair (strength 3)',
+    ]);
   });
 });

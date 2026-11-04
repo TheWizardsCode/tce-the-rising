@@ -68,6 +68,8 @@ const DECLARED_NAMES: Record<TheRisingEventName, true> = {
   'face-off': true,
   'vp-awarded': true,
   'immediate-face-off': true,
+  attrition: true,
+  'attrition-wipe': true,
   'both-card-vp': true,
   'timeline-shift': true,
   'game-end': true,
@@ -852,8 +854,6 @@ describe('progressive cascade and history events', () => {
     adversaryId: 'adversary-card',
     playerStrength: 4,
     adversaryStrength: 2,
-    playerBonus: 0 as const,
-    adversaryBonus: 0 as const,
     playerSupport: support,
     adversarySupport: support,
     playerTotal: 4,
@@ -1116,6 +1116,8 @@ describe('emission/transcript parity (parent AC4)', () => {
           'turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerWon',
           'cascadeStep',
         ],
+        attrition: ['turn', 'slotIndex', 'cascadeStep', 'side', 'damage', 'removedCardIds'],
+        'attrition-wipe': ['turn', 'slotIndex', 'cascadeStep', 'side', 'damage', 'wiped'],
         'both-card-vp': [
           'turn', 'slotIndex', 'side', 'winnerCardId', 'loserCardId', 'cascadeStep',
         ],
@@ -1193,7 +1195,7 @@ const PAYLOAD_SAMPLES: Record<
     sample: {
       turn: 0, slotIndex: 0, spiritId: 'a', adversaryId: 'x', playerTotal: 4,
       adversaryTotal: 2, playerWon: true, loserRemoved: 'adversary', playerVp: 2,
-      adversaryVp: 0, direction: 'player-play', spiritStrength: 4, placementBonus: 0,
+      adversaryVp: 0, direction: 'player-play', spiritStrength: 4,
     },
     required: ['turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerTotal', 'adversaryTotal', 'playerWon'],
   },
@@ -1211,6 +1213,22 @@ const PAYLOAD_SAMPLES: Record<
       bothCardVp: false, shifted: false, cascadeStep: 0,
     },
     required: ['turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerWon', 'cascadeStep'],
+  },
+  attrition: {
+    sample: {
+      turn: 0, slotIndex: 0, cascadeStep: 0, side: 'player', damage: 2,
+      absorbed: [{ cardId: 'a', side: 'player', stackIndex: 0, strengthBefore: 3, strengthAfter: 1, removed: false }],
+      removedCardIds: [],
+    },
+    required: ['turn', 'slotIndex', 'cascadeStep', 'side', 'damage', 'absorbed'],
+  },
+  'attrition-wipe': {
+    sample: {
+      turn: 0, slotIndex: 0, cascadeStep: 0, side: 'player', damage: 3,
+      absorbed: [{ cardId: 'a', side: 'player', stackIndex: 0, strengthBefore: 2, strengthAfter: 0, removed: true }],
+      removedCardIds: ['a'], wiped: true,
+    },
+    required: ['turn', 'slotIndex', 'cascadeStep', 'side', 'damage', 'absorbed', 'wiped'],
   },
   'both-card-vp': {
     sample: {
@@ -1285,5 +1303,183 @@ describe('dev feed buffering (AC5)', () => {
     });
 
     buffer.clear();
+  });
+});
+
+// ── Attrition presentation (RISE-0MVXY8JUX004RBAK) ─────────
+//
+// A won face-off under the attrition ruleset must present what it cost: the
+// event log reports the damage its victor paid and every member it touched, and
+// a wipe is reported under its own name so it can never be read as an ordinary
+// damaged win. A flag-off step emits nothing new (byte-identical feed).
+describe('attrition emission (RISE-0MVXY8JUX004RBAK)', () => {
+  const noSupport = { helpers: [], bonus: 0 };
+
+  /**
+   * One resolved cascade step carrying an attrition record, shaped exactly as
+   * `resolveImmediateFaceOffs` produces it. The controller forwards the step's
+   * `attrition` record verbatim, so these specs drive the emission contract
+   * without standing up a whole board.
+   */
+  function damagedStep(overrides: Record<string, unknown> = {}) {
+    return {
+      slotIndex: 2,
+      playerId: 'player-card',
+      adversaryId: 'adversary-card',
+      playerStrength: 3,
+      adversaryStrength: 2,
+      playerMembers: [],
+      adversaryMembers: [],
+      playerBaseStrength: 3,
+      adversaryBaseStrength: 2,
+      playerSupport: noSupport,
+      adversarySupport: noSupport,
+      playerTotal: 3,
+      adversaryTotal: 2,
+      tie: false,
+      outcome: 'player' as const,
+      winner: 'player' as const,
+      loser: 'adversary' as const,
+      loserCardId: 'adversary-card',
+      playerVp: 2,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      shifted: false,
+      removedCardIds: ['adversary-card'],
+      disposals: [],
+      attrition: {
+        damage: 2,
+        winner: 'player' as const,
+        wiped: false,
+        absorbed: [
+          {
+            cardId: 'player-card',
+            side: 'player' as const,
+            stackIndex: 0,
+            strengthBefore: 3,
+            strengthAfter: 1,
+            removed: false,
+          },
+        ],
+      },
+      ...overrides,
+    };
+  }
+
+  /** A one-step resolution carrying the given step. */
+  function resolutionWith(step: ReturnType<typeof damagedStep>) {
+    return {
+      board: { player: [], adversary: [] },
+      playerVpGained: step.playerVp,
+      adversaryVpGained: step.adversaryVp,
+      steps: [step],
+      cascadeSteps: 1,
+      cascadeTerminated: true,
+    } as never;
+  }
+
+  /** Run one cascade through the record-and-emit helper. */
+  function emitCascade(step: ReturnType<typeof damagedStep>) {
+    const recorder = new TheRisingTranscriptRecorder(createInitialState({ seed: 'attrition' }));
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+    log.progressiveResolution(2, resolutionWith(step), {
+      direction: 'player-play',
+      startingPlayerVp: 0,
+      startingAdversaryVp: 0,
+    });
+    return { capture, recorder };
+  }
+
+  it('emits a damaged win’s aftermath right after its battle, carrying the damage and absorbed members', () => {
+    const { capture, recorder } = emitCascade(damagedStep());
+
+    // The attrition entry follows the battle it belongs to, before any VP award
+    // (this step scored no both-card award, so nothing else intervenes).
+    expect(capture.names()).toEqual(['immediate-face-off', 'attrition', 'vp-awarded']);
+    expect(capture.ofName('attrition')[0]).toEqual({
+      turn: 2,
+      slotIndex: 2,
+      cascadeStep: 0,
+      side: 'player',
+      damage: 2,
+      absorbed: [
+        {
+          cardId: 'player-card',
+          side: 'player',
+          stackIndex: 0,
+          strengthBefore: 3,
+          strengthAfter: 1,
+          removed: false,
+        },
+      ],
+      removedCardIds: [],
+    });
+
+    // The feed and the transcript report the same figures: one recording pass.
+    const [recorded] = transcriptSequence(recorder).filter(
+      (event) => event.type === 'attrition',
+    );
+    const { type: _type, ...payload } = capture.ofName('attrition')[0] as Record<string, unknown>;
+    expect(recorded).toEqual({ type: 'attrition', ...payload });
+  });
+
+  it('emits a wipe under its own name, so it can never read as an ordinary damaged win', () => {
+    const wiped = damagedStep({
+      attrition: {
+        damage: 3,
+        winner: 'player' as const,
+        wiped: true,
+        absorbed: [
+          {
+            cardId: 'player-card',
+            side: 'player' as const,
+            stackIndex: 0,
+            strengthBefore: 2,
+            strengthAfter: 0,
+            removed: true,
+          },
+        ],
+      },
+      // A wipe is tie-equivalent at the slot: both stacks leave and nobody scores.
+      tie: true,
+      outcome: 'tie' as const,
+      winner: null,
+      loser: null,
+      loserCardId: null,
+      playerVp: 0,
+      removedCardIds: ['player-card', 'adversary-card'],
+    });
+    const { capture, recorder } = emitCascade(wiped);
+
+    expect(capture.names()).not.toContain('attrition');
+    const [payload] = capture.ofName('attrition-wipe');
+    expect(payload).toMatchObject({
+      turn: 2,
+      slotIndex: 2,
+      cascadeStep: 0,
+      side: 'player',
+      damage: 3,
+      removedCardIds: ['player-card'],
+      wiped: true,
+    });
+    expect(
+      transcriptSequence(recorder).some((event) => event.type === 'attrition-wipe'),
+    ).toBe(true);
+  });
+
+  it('emits nothing for a step with no attrition record (flag-off regression)', () => {
+    const { attrition: _dropped, ...flagOff } = damagedStep();
+    const { capture, recorder } = emitCascade(flagOff as ReturnType<typeof damagedStep>);
+
+    // The flag-off cascade's vocabulary is exactly what it was before attrition.
+    expect(capture.names()).toEqual(['immediate-face-off', 'vp-awarded']);
+    expect(
+      transcriptSequence(recorder).some(
+        (event) => event.type === 'attrition' || event.type === 'attrition-wipe',
+      ),
+    ).toBe(false);
   });
 });

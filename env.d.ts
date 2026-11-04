@@ -27,6 +27,24 @@ interface ImportMetaEnv {
    * parse this variable anywhere else.
    */
   readonly VITE_RISING_PROGRESSION_MECHANIC?: string;
+
+  /**
+   * Whether this build plays the face-off **attrition** ruleset.
+   *
+   * A standalone boolean build-time flag: `true` enables attrition (a won
+   * face-off damages the winning stack, weakest member first, instead of only
+   * removing the losing stack), `false` — and every unset, blank or
+   * unrecognised value — plays the established ruleset. The value is trimmed
+   * and matched case-insensitively; a fallback is reported once as a
+   * diagnostic and parsing never throws.
+   *
+   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`, so it composes
+   * with both shipped mechanics. There is no Settings entry and no runtime
+   * toggle (a build-time decision only). Read through
+   * `src/TheRisingAttrition.ts` (via `getFaceOffAttrition`) — never parse this
+   * variable anywhere else.
+   */
+  readonly VITE_RISING_FACE_OFF_ATTRITION?: string;
 }
 
 /**

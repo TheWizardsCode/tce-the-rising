@@ -11,7 +11,7 @@
  *   - the art region preserves the canonical 140:190 portrait ratio, is the
  *     dominant element, and never overlaps the accent band or text bands
  *     (AC1);
- *   - the strength badge sits in the top-right corner with a shared geometry
+ *   - the strength badge sits in the top-left corner with a shared geometry
  *     and a distinct, legible (≥4.5:1) colour for each of 1/2/3 (AC2);
  *   - the fit-inside scaling helper never distorts or crops a portrait (AC1);
  *   - the text bands are ordered, non-overlapping and — after the description
@@ -38,16 +38,14 @@ import {
   CARD_FACE_WIDTH,
   CARD_NAME_FONT_SIZE,
   CARD_NAME_REGION,
-  CARD_STACK_COUNT_BACKGROUND,
-  CARD_STACK_COUNT_COLOUR,
-  CARD_STACK_COUNT_REGION,
   PORTRAIT_ASPECT_RATIO,
-  badgeNumeralFontSize,
   badgeStrengthValue,
   formatStackCountLabel,
-  formatStackTotalLabel,
+  formatStrengthLabel,
   artDisplaySize,
   artFitScale,
+  cardBadgeLabel,
+  cardBadgeStrength,
   preservesPortraitAspect,
   regionCentre,
   regionWithinCard,
@@ -56,6 +54,7 @@ import {
   type CardFaceRegion,
   type StrengthValue,
 } from '../../src/scenes/TheRisingCardFace';
+import { createInitialState, stackStrength } from '../../src/TheRisingState';
 
 /** The text bands that must never be overlapped by the art region. */
 const TEXT_BANDS: ReadonlyArray<{ name: string; region: CardFaceRegion }> = [
@@ -120,13 +119,17 @@ describe('Card-face metrics — enlarged card geometry (AC1)', () => {
 
 describe('Card-face metrics — proportional inner geometry (AC3)', () => {
   it('keeps the accent and text bands at the width fractions they held at 96×130', () => {
+    // The era strip's base is `{23, 4, 68, 10}`: it starts clear of the
+    // top-left strength badge so all seven era positions stay visible
+    // (RISE-0MVPX79RN004Y01L) — the deliberate change from the original
+    // full-width `{5, 4, 86, 10}` band. The text bands keep their fractions.
     const baseWidths: Readonly<Record<string, number>> = {
-      'accent band': 86 / BASE_CARD_WIDTH,
+      'accent band': 68 / BASE_CARD_WIDTH,
       name: 88 / BASE_CARD_WIDTH,
       dates: 88 / BASE_CARD_WIDTH,
     };
     const baseOffsets: Readonly<Record<string, number>> = {
-      'accent band': 5 / BASE_CARD_WIDTH,
+      'accent band': 23 / BASE_CARD_WIDTH,
       name: 4 / BASE_CARD_WIDTH,
       dates: 4 / BASE_CARD_WIDTH,
     };
@@ -219,12 +222,23 @@ describe('Card-face metrics — proportional inner geometry (AC3)', () => {
 
   it('keeps the strength badge proportional to the enlarged card', () => {
     expect(BADGE_RADIUS / CARD_FACE_WIDTH).toBeCloseTo(9 / BASE_CARD_WIDTH, 9);
-    expect(BADGE_CENTRE.x / CARD_FACE_WIDTH).toBeCloseTo(84 / BASE_CARD_WIDTH, 9);
+    expect(BADGE_CENTRE.x / CARD_FACE_WIDTH).toBeCloseTo(12 / BASE_CARD_WIDTH, 9);
     expect(BADGE_CENTRE.y / CARD_FACE_HEIGHT).toBeCloseTo(10 / BASE_CARD_HEIGHT, 9);
   });
 });
 
 describe('Card-face metrics — card and region geometry (AC1)', () => {
+
+  it('keeps the era band clear of the strength badge so every era position is visible', () => {
+    // The badge is a corner stamp drawn over the face; if the band started
+    // under it, the oldest era's block would be hidden
+    // (RISE-0MVPX79RN004Y01L, revision 2).
+    expect(CARD_ACCENT_REGION.x).toBeGreaterThanOrEqual(BADGE_CENTRE.x + BADGE_RADIUS);
+    expect(
+      CARD_ACCENT_REGION.x + CARD_ACCENT_REGION.width,
+      'the band must stay inside the face',
+    ).toBeLessThanOrEqual(CARD_FACE_WIDTH);
+  });
 
   it('keeps every region fully inside the card bounds', () => {
     for (const { name, region } of TEXT_BANDS) {
@@ -298,10 +312,22 @@ describe('Card-face metrics — card and region geometry (AC1)', () => {
 });
 
 describe('Card-face metrics — strength badge (AC2)', () => {
-  it('places the badge in the top-right corner of the card', () => {
+  it('places the badge in the top-left corner of the card', () => {
     expect(BADGE_RADIUS).toBeGreaterThan(0);
-    expect(BADGE_CENTRE.x).toBeGreaterThan(CARD_FACE_WIDTH / 2);
+    // Top-left: left of and above the face's centre lines
+    // (RISE-0MVWVW3J8003QBCX — the corner an overlapping neighbour never covers).
+    expect(BADGE_CENTRE.x).toBeLessThan(CARD_FACE_WIDTH / 2);
     expect(BADGE_CENTRE.y).toBeLessThan(CARD_FACE_HEIGHT / 2);
+  });
+
+  it('mirrors the original top-right inset into the top-left corner', () => {
+    // The original badge sat 12 units (base) in from the right edge; the
+    // relocated badge sits the same 12 units in from the left edge.
+    const baseInset = 96 - 84;
+    expect(BADGE_CENTRE.x).toBeCloseTo(baseInset * (CARD_FACE_WIDTH / 96), 9);
+    // The badge's left edge is the mirrored inset, and it is fully inside.
+    expect(BADGE_CENTRE.x - BADGE_RADIUS).toBeGreaterThanOrEqual(0);
+    expect(BADGE_CENTRE.y - BADGE_RADIUS).toBeGreaterThanOrEqual(0);
   });
 
   it('keeps the whole badge circle inside the card bounds', () => {
@@ -415,77 +441,150 @@ describe('Card-face metrics — fit-inside portrait scaling (AC1)', () => {
   });
 });
 
-// ── Stack surfacing (RISE-0MVSRUEZ0009O4QG) ────────────────
+// ── Own-strength badges (RISE-0MW122SOF006HFB7) ────────────
 //
-// A stacked board card must read as a stack at card size: the shared badge
-// shows the stack's **total** strength and a `×N` pill states the depth. These
-// assertions pin the metrics the renderer consumes and the readability rules
-// (the pill fits the face, clears the other bands, and its label is legible).
+// Reversal of the summed card-face presentation (RISE-0MVSRUEZ0009O4QG): every
+// card face in a board stack — the top card included — badges its **own**
+// effective strength, and no `×N` count pill is painted on a face. The stack's
+// summed total stays a rules value surfaced by the tooltip summary and the
+// face-off panel, so these assertions pin the badge numeral and its readability
+// and keep the surviving panel label.
 
-describe('TheRisingCardFace — stack surfacing', () => {
-  it('labels the stack count with a multiplication sign and the stack total as a numeral', () => {
-    expect(formatStackCountLabel(3)).toBe('×3');
-    expect(formatStackCountLabel(1)).toBe('×1');
-    // Defensive: a nonsense depth still paints a well-formed label.
-    expect(formatStackCountLabel(-2)).toBe('×0');
-    expect(formatStackTotalLabel(7)).toBe('7');
-    expect(formatStackTotalLabel(0)).toBe('0');
+describe('TheRisingCardFace — own-strength badges (RISE-0MW122SOF006HFB7)', () => {
+  it('formats a badge numeral from one card’s own strength', () => {
+    // Every face displays a single card's strength, so the numeral is always a
+    // single digit; a defensive non-positive value still renders well-formed.
+    for (const strength of [1, 2, 3] as const) {
+      expect(formatStrengthLabel(strength)).toBe(String(strength));
+    }
+    expect(formatStrengthLabel(0)).toBe('0');
+    // …and the shared badge helper renders the same numeral for a face.
+    expect(cardBadgeLabel(2)).toBe('2');
+    expect(cardBadgeLabel(2, 1)).toBe('1');
   });
 
-  it('clamps a summed strength into the shared 1–3 badge palette', () => {
-    // The palette is defined for single-card strengths; a stack total above the
-    // scale reads as the maximum-threat crimson rather than a missing colour.
+  it('keeps every paintable badge numeral inside the badge rim at the shared size', () => {
+    // Nominal glyph advance ≈ 0.62 em: each value a face can paint — 0–3, the
+    // attrition-reduced range included — must fit the 18-unit badge diameter.
+    for (const strength of [0, 1, 2, 3]) {
+      const label = formatStrengthLabel(strength);
+      expect(label).toHaveLength(1);
+      const width = label.length * BADGE_NUMERAL_FONT_SIZE * 0.62;
+      expect(width, `${label} overflows the badge`).toBeLessThanOrEqual(
+        BADGE_RADIUS * 2 - 2,
+      );
+    }
+  });
+
+  it('keys the badge palette off the 1–3 single-card scale', () => {
     expect(badgeStrengthValue(1)).toBe(1);
     expect(badgeStrengthValue(2)).toBe(2);
     expect(badgeStrengthValue(3)).toBe(3);
-    expect(badgeStrengthValue(7)).toBe(3);
+    // A defensive out-of-scale value still resolves to a painted colour.
     expect(badgeStrengthValue(0)).toBe(1);
-    for (const total of [0, 1, 2, 3, 4, 9, 15, 999]) {
-      expect(BADGE_COLOURS[badgeStrengthValue(total)]).toBeDefined();
-      expect(BADGE_NUMERAL_COLOURS[badgeStrengthValue(total)]).toBeDefined();
+    expect(badgeStrengthValue(7)).toBe(3);
+    for (const value of [0, 1, 2, 3]) {
+      expect(BADGE_COLOURS[badgeStrengthValue(value)]).toBeDefined();
+      expect(BADGE_NUMERAL_COLOURS[badgeStrengthValue(value)]).toBeDefined();
     }
   });
 
-  it('shrinks the badge numeral as a summed total gains digits so it stays inside the rim', () => {
-    // A single digit keeps the shipped size; two digits still fit the 18-unit
-    // diameter; longer totals shrink further rather than spilling over.
-    expect(badgeNumeralFontSize(7)).toBe(BADGE_NUMERAL_FONT_SIZE);
-    expect(badgeNumeralFontSize(15)).toBe(BADGE_NUMERAL_FONT_SIZE);
-    expect(badgeNumeralFontSize(100)).toBeLessThan(BADGE_NUMERAL_FONT_SIZE);
-    expect(badgeNumeralFontSize(1000)).toBeLessThan(badgeNumeralFontSize(100));
-    // Nominal glyph advance ≈ 0.62 em: the rendered numeral must fit the badge.
-    for (const total of [3, 9, 15, 99, 155]) {
-      const label = formatStackTotalLabel(total);
-      const width = label.length * badgeNumeralFontSize(total) * 0.62;
-      expect(width, `${label} overflows the badge`).toBeLessThanOrEqual(BADGE_RADIUS * 2 - 2);
-    }
+  it('keeps the ×N count label for the face-off panel’s per-side counts', () => {
+    // The panel still states how many cards make a side's total, so the label
+    // survives the card-face pill's removal; a nonsense depth stays well-formed.
+    expect(formatStackCountLabel(3)).toBe('×3');
+    expect(formatStackCountLabel(1)).toBe('×1');
+    expect(formatStackCountLabel(-2)).toBe('×0');
   });
+});
 
-  it('places the ×N pill inside the face, clear of every other card band', () => {
-    expect(regionWithinCard(CARD_STACK_COUNT_REGION)).toBe(true);
-    for (const band of TEXT_BANDS) {
-      expect(
-        regionsOverlap(CARD_STACK_COUNT_REGION, band.region),
-        `the count pill overlaps the ${band.name}`,
-      ).toBe(false);
-    }
-    expect(regionsOverlap(CARD_STACK_COUNT_REGION, CARD_ART_REGION)).toBe(false);
-    // It sits directly below the strength badge, not under it.
-    const badgeBox: CardFaceRegion = {
-      x: BADGE_CENTRE.x - BADGE_RADIUS,
-      y: BADGE_CENTRE.y - BADGE_RADIUS,
-      width: BADGE_RADIUS * 2,
-      height: BADGE_RADIUS * 2,
-    };
-    expect(regionsOverlap(CARD_STACK_COUNT_REGION, badgeBox)).toBe(false);
-    expect(CARD_STACK_COUNT_REGION.y).toBeGreaterThan(BADGE_CENTRE.y);
-  });
+// ── Damaged-strength presentation (RISE-0MVXY8JUX004RBAK) ───
+//
+// Parent RISE-0MVWWBT8Y009FMZ6 makes a won face-off damage the victor: the
+// winning stack absorbs the loser's summed base strength, weakest member first.
+// A face is presentation only, so the damage must arrive already resolved on
+// the placement — but it must never be *ignored*: a reduced card shows the
+// strength it actually fights at, and a damaged stack's summed total (read by
+// the face-off panel and the tooltip) sums the reduced values.
 
-  it('keeps the ×N label legible on its pill (WCAG ≥ 4.5:1)', () => {
-    const ratio = contrastRatio(
-      CARD_STACK_COUNT_COLOUR,
-      hex(CARD_STACK_COUNT_BACKGROUND),
+describe('Card-face badge — damaged strength (RISE-0MVXY8JUX004RBAK)', () => {
+  it('paints the reduced value for a damaged card, never its authored strength', () => {
+    // A strength-3 card that absorbed two points fights — and reads — as 1.
+    expect(cardBadgeStrength(3, 2)).toBe(1);
+    expect(cardBadgeLabel(3, 2)).toBe('1');
+    // The numeral's colour keys off the displayed value, so the reduced card
+    // reads as the low-threat green rather than the authored crimson.
+    expect(badgeStrengthValue(cardBadgeStrength(3, 2))).toBe(1);
+    expect(BADGE_COLOURS[badgeStrengthValue(cardBadgeStrength(3, 2))]).toBe(
+      BADGE_COLOURS[1],
     );
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('leaves an undamaged card’s badge byte-identical (flag-off regression)', () => {
+    for (const strength of [1, 2, 3] as const) {
+      expect(cardBadgeStrength(strength)).toBe(strength);
+      expect(cardBadgeStrength(strength, 0)).toBe(strength);
+      expect(cardBadgeStrength(strength, -1)).toBe(strength);
+      expect(cardBadgeLabel(strength)).toBe(formatStrengthLabel(strength));
+    }
+  });
+
+  it('floors a reduction at zero instead of painting a negative strength', () => {
+    expect(cardBadgeStrength(1, 5)).toBe(0);
+    expect(cardBadgeLabel(1, 5)).toBe('0');
+    // The palette clamps out-of-range values, so a zero never indexes a
+    // missing colour.
+    expect(badgeStrengthValue(cardBadgeStrength(1, 5))).toBe(1);
+  });
+
+  it('sums a damaged stack’s reduced values, not its authored total', () => {
+    // Strongbow (3) and Diarmait (2) each absorbed one point: the authored sum
+    // of 5 is no longer a strength the board holds, so the stack total the
+    // face-off panel and the tooltip report must read 3 — and each card face
+    // badges its own reduced value (2 and 1) rather than that total
+    // (RISE-0MW122SOF006HFB7 AC1, AC6).
+    const base = createInitialState({
+      startingHand: [],
+      adversaryHand: [],
+      drawDeck: [],
+      adversaryDeck: [],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 0
+        ? {
+            player: [
+              {
+                spiritId: 'richard-de-clare-strongbow',
+                eraId: 'norman-lordship',
+                year: 1116,
+                strengthReduction: 1,
+              },
+              {
+                spiritId: 'diarmait-mac-murchada',
+                eraId: 'norman-lordship',
+                year: 1135,
+                strengthReduction: 1,
+              },
+            ],
+            adversary: [],
+          }
+        : slot,
+    );
+
+    const total = stackStrength(board, 0, 'player');
+    expect(total).toBe(3);
+    // Every member's own face still badges its own reduced strength.
+    expect(cardBadgeLabel(3, 1)).toBe('2');
+    expect(cardBadgeLabel(2, 1)).toBe('1');
+    // An undamaged stack of the same members still sums to its authored value.
+    const undamaged = board.map((slot, index) =>
+      index === 0
+        ? {
+            player: slot.player.map(({ strengthReduction: _dropped, ...member }) => member),
+            adversary: [],
+          }
+        : slot,
+    );
+    expect(stackStrength(undamaged, 0, 'player')).toBe(5);
   });
 });
