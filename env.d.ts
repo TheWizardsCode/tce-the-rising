@@ -45,6 +45,23 @@ interface ImportMetaEnv {
    * variable anywhere else.
    */
   readonly VITE_RISING_FACE_OFF_ATTRITION?: string;
+
+  /**
+   * Whether this build plays the **timeline-victory** win condition.
+   *
+   * A standalone boolean build-time flag: `true` — and every unset, blank or
+   * unrecognised value — enables the second win condition (a side holding at
+   * least one of its own characters in every timeline slot wins the match
+   * regardless of the victory-point balance, decided at the established
+   * last-slot end trigger); `false` plays the established victory-point-only
+   * endgame. The value is trimmed and matched case-insensitively; a fallback
+   * is reported once as a diagnostic and parsing never throws.
+   *
+   * There is no Settings entry and no runtime toggle (a build-time decision
+   * only). Read through `src/TheRisingTimelineVictory.ts` (via
+   * `getTimelineVictory`) — never parse this variable anywhere else.
+   */
+  readonly VITE_RISING_TIMELINE_VICTORY?: string;
 }
 
 /**
