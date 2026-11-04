@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.24 (2026-11-04)
+> **Release focus:** This release focuses on refining The Rising's core gameplay and board clarity, with fixes to face-off resolution, card stacking visibility, and adversary behaviour. It also tightens progression and balance accuracy while improving release tooling and test coverage.
+### Features
+- Watch the AI's attacking card fly in and hold beside your defender before the face-off resolves. (RISE-0MVWW0T34008WTTQ)
+- The game now uses one clear progression mechanic, so matches always play the intended way. (RISE-0MVPY83CA00335W3)
+- The official balance targets now reflect the current game, so future tuning is measured against realistic win rates. (RISE-0MVZEOVQG0075XSU)
+- The adversary now discards cards it can never play, keeping its turns purposeful. (RISE-0MVTTTS5L0089FBM)
+- You can now place cards on more historical figures, making the board feel less restrictive. (RISE-0MVXW2HRT000GO5E)
+- Face-off strength is now simply base strength plus support, with no hidden +1 bonus. (RISE-0MVTU0HG7002DZWM)
+- Your hand now shows every card clearly in a straight row, and stacked cards fan out so no card is ever hidden. (RISE-0MVTTFYF900241LO)
+- You can now play two cards together into an enemy-held slot in one move, even if they weren't alive at the same time. (RISE-0MVWXDQ16003427T)
+- Every card in a stack now shows its own strength, making it clear who contributes what. (RISE-0MW122SOF006HFB7)
+- Pushing to dev or main now runs the full test suite first, so broken builds can't slip through. (RISE-0MVSS1KVV002TJUL)
+- Face-offs you're entitled to take stay legal, and the game's balance is confirmed as intended. (RISE-0MVRN4V5H0015D7M)
+- Legal slots that already hold a card are now clearly marked, so stacking and face-offs are easy to spot. (RISE-0MVTPB2XZ0081Y0Q)
+- Timeline slots now spread across the board, card strength badges moved so they stay visible, and stacked cards fan out so you can read each one. (RISE-0MVWVW3J8003QBCX)
+- Spirit and adversary cards now show their era on a timeline strip, with green or orange highlights to tell sides apart. (RISE-0MVPX79RN004Y01L)
+### Bug Fixes
+- Release notes now show the full changelog and focus again instead of arriving nearly empty. (RISE-0MVXXKJGK004WO6L)
+- Ensures The Rising's pacing stats stay accurate so balance comparisons remain reliable. (RISE-0MW09SZ74007B8MJ)
+- Fixed a crash when re-clicking the selected card in The Rising, so deselecting now works reliably. (RISE-0MW07X007005F9M0)
+- Instant face-off matches now play the full fight and timeline animations instead of jumping ahead. (RISE-0MVS96P6U005WXSM)
+- The end-of-match dialog now correctly explains that a match ended because one side held the last slot, never mentioning a clock. (RISE-0MVS912270025UM5)
+- The adversary now fights for the front slot and the final slot in instant face-offs too. (RISE-0MVYA85LY0090EBA)
+
 ## Unreleased
 
 > The release sections below are generated from completed work items by the
