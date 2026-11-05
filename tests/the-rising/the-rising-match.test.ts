@@ -44,6 +44,7 @@ import {
   type HeadlessMatchSummary,
   type WinnerReentryRecord,
 } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 /**
  * The shipped default mechanic, pinned explicitly.
@@ -420,12 +421,19 @@ describe('The Rising — every swept placement obeys the split gate (RISE-0MVO0U
  *   strength, ties are player wins with no VP, and the helpers that
  *   supported a champion are never removed by that battle.
  *
+ * The block pins the **legacy** ruleset, so the support-sweep flag is off for
+ * every spec (RISE-0MW3FPKKY004YDPM): "a supporting helper is never removed"
+ * is the flag-off rule, and the flag-on sweep is pinned by its own slices.
+ *
  * The transcript's legacy `face-off` event shape predates the support slices
  * and carries no support read-out (slice 3 added it to `immediate-face-off`
  * additively, and only the shipped mechanic's events exercise it); the
  * harness's per-slot record is the read-out this suite asserts.
  */
 describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', () => {
+  // The legacy ruleset: helpers are never removed by the battle they supported.
+  pinLegacySupportSweep();
+
   /** Assert the AC1 total agreement for one recorded battle. */
   function expectTotalsAgree(battle: HarnessFaceOffRecord, label: string): void {
     expect(battle.playerTotal, `${label}: player total`).toBe(
@@ -549,9 +557,10 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
       expect(battle.adversarySupport.helperIds, `${label}: adversary helper ids`).toEqual(
         battle.adversarySupport.helpers.map((helper) => helper.cardId),
       );
-      // Support never removes a helper (AC4): the battle removes only its own
-      // losing champion (and the slot-0 both-card pair on a shift) — never a
-      // card its own record shows supporting either side.
+      // Support never removes a helper in the legacy ruleset (AC4, flag off):
+      // the battle removes only its own losing champion (and the slot-0
+      // both-card pair on a shift) — never a card its own record shows
+      // supporting either side.
       const removed = new Set(battle.removedCardIds);
       for (const helperId of [
         ...battle.playerSupport.helperIds,

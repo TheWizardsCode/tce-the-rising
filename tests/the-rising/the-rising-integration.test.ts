@@ -21,6 +21,7 @@ import {
 } from '../../src/TheRisingRules';
 import { ADVERSARIES } from '../../src/TheRisingContent';
 import { readTieSlotRecord, tiedSlotBoard } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 // The scene-side gating contract (RISE-0MVCRIAP3004RQF8) is asserted at the
 // turn-controller seam in Node: Phaser and the @ui drag-drop factory are
@@ -440,6 +441,12 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
 // so this is the whole-loop assertion rather than a rules-unit restatement.
 
 describe('The Rising — drawn-duel tie end-to-end (RISE-0MVRMIISC009TXYX AC3)', () => {
+  // The legacy ruleset: a tie removes exactly the two champions. The five-slot
+  // fixture draws its slot-0 tie **through support** (a supporting neighbour on
+  // each side), so with the support-sweep flag on those neighbours would leave
+  // with the champions (RISE-0MW3FPKKY004YDPM).
+  pinLegacySupportSweep();
+
   /** Resolve a shipped spirit for the tie fixtures, failing loudly. */
   function shippedSpirit(spiritId: string) {
     const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
@@ -522,10 +529,13 @@ describe('The Rising — drawn-duel tie end-to-end (RISE-0MVRMIISC009TXYX AC3)',
     expect(view.outcome).toBe('tie');
     expect(view.winner).toBeNull();
     expect(view.loser).toBeNull();
-    // Both tied cards leave the board and neither survives into `swept`.
+    // Both tied cards leave the board and neither survives into `swept`; the
+    // supporting neighbour that drew the slot level (Strongbow at slot 1) stays,
+    // which is the legacy rule the sweep flag overrides.
     expect([...view.removedCardIds].sort()).toEqual([view.playerId, view.adversaryId].sort());
     expect(view.sweptCardIds).not.toContain(view.playerId);
     expect(view.sweptCardIds).not.toContain(view.adversaryId);
+    expect(view.sweptCardIds).toContain('richard-de-clare-strongbow');
     // Nobody scores the tied slot.
     expect(view.playerVp).toBe(0);
     expect(view.adversaryVp).toBe(0);

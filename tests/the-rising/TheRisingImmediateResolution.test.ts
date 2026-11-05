@@ -49,6 +49,7 @@ import {
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 import { zoneCensus, zoneViolations } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -166,6 +167,12 @@ const SLOT_ZERO_PLACEMENT: ImmediatePlacement = { side: 'adversary', slotIndex: 
 // ── The fold ────────────────────────────────────────────────
 
 describe('foldImmediateResolution — rules resolution into the state (progressiveFaceOff)', () => {
+  // The cascade fixture places a supporting neighbour beside the slot-0
+  // champion, so the legacy ruleset is pinned explicitly: a win removes only
+  // the losing stack, never the supporter that broke the duel
+  // (RISE-0MW3FPKKY004YDPM).
+  pinLegacySupportSweep();
+
   it('folds a slot-0 both-card resolution: both cards leave, survivors shift left, VP accrues', () => {
     const before = contestedSlotZeroState();
     const resolution = resolveImmediateFaceOffs(
@@ -538,6 +545,10 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
 // regression spec at the bottom stays green before and after.
 
 describe('instantFaceOff disposal — both resolved cards leave the board (AC3)', () => {
+  // The legacy ruleset is pinned: the cascade and slot-0 wipe fixtures below
+  // carry supporting neighbours, which a face-off never removed before the
+  // support sweep (RISE-0MW3FPKKY004YDPM).
+  pinLegacySupportSweep();
   beforeEach(() => {
     setProgressionMechanicOverride('instantFaceOff');
   });
@@ -1030,6 +1041,11 @@ function slotZeroBehaviour(step: ImmediateFaceOffStep): Record<string, unknown> 
 }
 
 describe('immediate resolution reports the shared attrition aftermath (AC6)', () => {
+  // The slot-0 wipe fixture wins **only** through a supporting neighbour, so the
+  // legacy removal record is pinned with the support sweep off
+  // (RISE-0MW3FPKKY004YDPM).
+  pinLegacySupportSweep();
+
   it('copies the shared resolver’s record - damage, winner, wipe and absorption order', () => {
     const loop = stateBoardToLoopBoard(damageableSlotTwoState());
     const shared = resolveBoardFaceOffs(loop, { attrition: true }).faceOffs.find(

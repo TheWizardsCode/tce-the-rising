@@ -36,6 +36,13 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// The support-sweep flag is pinned **off** for the whole file: these specs
+// pin the shipped attrition arithmetic, including the supported wipe whose
+// flanking helpers must survive (a sweep-ruleset removal would otherwise
+// change the survivor sets they assert) — RISE-0MW3FPKKY004YDPM.
+pinLegacySupportSweep();
 
 afterEach(() => {
   resetFaceOffAttritionOverride();

@@ -58,6 +58,14 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// Every spec in this file characterises the **shipped** ruleset, so the legacy
+// face-off removal applies throughout: a face-off removes only the contested
+// slot's cards and a supporting neighbour is never removed, even where a
+// fixture earns its totals from support (RISE-0MW3FPKKY004YDPM). The sweep's
+// flag-on removal is pinned by its own slices.
+pinLegacySupportSweep();
 import { buildStackedBoard, readTieSlotRecord, tiedProgressiveBoard, tiedSlotBoard, type TieDirection } from './risingMatchHarness';
 import { TWO_CARD_STACK } from './stackFixtures';
 
