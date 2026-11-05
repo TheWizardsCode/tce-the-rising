@@ -51,6 +51,10 @@ import {
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
 } from '../../src/scenes/TheRisingAnimator';
+// Namespace import so the Slice-1 discard-flight specs can reach the timing
+// constant Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION`) by name without a
+// compile-time/runtime reference to a missing export.
+import * as risingAnimatorModule from '../../src/scenes/TheRisingAnimator';
 import {
   RISING_CARD_H,
   RISING_CARD_W,
@@ -6871,5 +6875,767 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
     expect(spiritMarker.fillColor).not.toBe(adversaryMarker.fillColor);
     // Oldest era vs newest: the block sits at opposite ends of the strip.
     expect(spiritMarker.x).toBeLessThan(adversaryMarker.x);
+  });
+});
+
+// ── Discard flights (parent RISE-0MW18M9NJ0094BUY AC1–AC9) ──
+//
+// Test slice RISE-0MW3MFGSF004KXK5: the discard-animation epic's Slice 1
+// writes the flight contract **before** the implementation exists. Discarding
+// is currently a pure repaint — `applyState` rebuilds the hand row (destroying
+// the discarded card's sprite) and `PileView.update()` swaps the pile's top
+// texture instantly — so nothing travels and nothing is audible. The contract
+// below pins the future presentation (parent ACs):
+//
+//   - the clicked/dragged discard flies from its captured hand position to the
+//     player pile centre (`layout.discard.center`) and lands face-up on top,
+//     with the card **off the pile** mid-flight (AC1/AC5);
+//   - the adversary's discard flies from its captured hand position to the
+//     adversary pile centre and reveals face-up on landing (AC2/AC6);
+//   - the presentation gates player input and the adversary round until the
+//     flight lands (AC4/AC7);
+//   - under reduced motion the discard settles instantly but stays audible
+//     (AC5);
+//   - under `instantFaceOff`, each `discard`-destination disposal flies from
+//     its board position to its owner's pile, while `deck`-destination
+//     disposals and ties add no flight (AC7).
+//
+// None of the API exists yet — the animator's `discardToPile` entry point, the
+// `RISING_DISCARD_FLIGHT_DURATION` constant and
+// `THERISING_SFX_KEYS.SPIRIT_DISCARD` — so each spec is marked `it.fails` (the
+// repo's test-first convention, RISE-0MV5QQZDD00112QN): green while the
+// feature is missing, red the moment it lands (the implementer flips
+// `it.fails` → `it`). Every failure today is one of the three expected reasons
+// (AC10): a missing animator entry point, a missing SFX key, or missing
+// controller wiring. The one plain `it` (the tied-step no-flight guard) pins
+// current observable behaviour whose absence the future implementation must
+// preserve.
+
+describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF004KXK5)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Poll for an observable outcome, capped by the shared safety ceiling. */
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  /** A deterministic session: one hand card, a card in the draw deck. */
+  function discardableState(overrides: Partial<RisingState> = {}): RisingState {
+    return sessionState({
+      hand: [EARLIEST, MIDDLE],
+      drawDeck: [LATEST],
+      adversaryHand: ['strongbow'],
+      adversaryDeck: ['robert-fitzstephen'],
+      ...overrides,
+    });
+  }
+
+  /**
+   * Slice 2's discard flight duration, guarded until the constant ships.
+   *
+   * Today the module exports no such constant, so the mid-flight windows fall
+   * back to a fixed guess for polling; once the constant exists the real value
+   * drives the waits (no hardcoded millisecond window in the finished suite).
+   */
+  function discardFlightMs(): number {
+    const value = (risingAnimatorModule as unknown as Record<string, unknown>)
+      .RISING_DISCARD_FLIGHT_DURATION;
+    return typeof value === 'number' ? value : 400;
+  }
+
+  /** The animator with Slice 2's `discardToPile` slot materialised. */
+  function animatorWithDiscardToPile(scene: TheRisingScene): { discardToPile: ReturnType<typeof vi.fn> } {
+    const stub = vi.fn(() => ({ stop: vi.fn() }));
+    (scene.animator as unknown as { discardToPile: (opts: unknown) => unknown }).discardToPile = stub;
+    return { discardToPile: stub };
+  }
+
+  it.fails('AC5 — the clicked discard flies from its captured hand position to the player pile centre and lands face-up on top', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState());
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+
+    // Capture the hand card's position before the click — the flight's source.
+    const captured = scene.boardRenderer.findSpiritSprite('hand', EARLIEST);
+    expect(captured).toBeTruthy();
+    const source = { x: captured!.x, y: captured!.y };
+    expect(source.x).not.toBeCloseTo(layout.discard.center.x, 5);
+
+    // Wire the animator entry point Slice 2's controller will call. Today the
+    // controller never calls it — the discard settles by repaint — so the call
+    // assertion fails for the missing-wiring reason.
+    const { discardToPile } = animatorWithDiscardToPile(scene);
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await sleep(120);
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // The controller wired the discard through the animator entry point with
+    // the captured hand source and the layout-resolved pile centre.
+    expect(await waitUntil(() => discardToPile.mock.calls.length === 1)).toBe(true);
+    const options = discardToPile.mock.calls[0][0] as {
+      source: { x: number; y: number };
+      destination: { x: number; y: number };
+    };
+    expect(options.source.x).toBeCloseTo(source.x, 3);
+    expect(options.source.y).toBeCloseTo(source.y, 3);
+    expect(options.destination.x).toBeCloseTo(layout.discard.center.x, 5);
+    expect(options.destination.y).toBeCloseTo(layout.discard.center.y, 5);
+
+    // Once the flight (and any landing beat) settles, the pile repaints the
+    // discarded card face-up as its new top card.
+    expect(await waitUntil(() => renderer.playerDiscardPile.getSprite().texture.key.includes(EARLIEST)))
+      .toBe(true);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-player');
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+  });
+
+  it.fails('AC5 — keeps the discarded card off the pile during the flight, then settles it as the pile top', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState());
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await sleep(120);
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // Mid-flight (the flight duration has not elapsed) the card is off the
+    // pile: an instant repaint would have shown it, which is exactly what the
+    // flight must defer (AC5).
+    const flightMs = discardFlightMs();
+    const midFlightDeadline = Date.now() + Math.max(60, flightMs / 2);
+    let pileShowsCard = renderer.playerDiscardPile.getSprite().texture.key.includes(EARLIEST);
+    while (Date.now() < midFlightDeadline) {
+      pileShowsCard = renderer.playerDiscardPile.getSprite().texture.key.includes(EARLIEST);
+      if (pileShowsCard) break;
+      await sleep(30);
+    }
+    expect(pileShowsCard).toBe(false);
+
+    // After the flight elapses the pile repaints the card face-up as the top.
+    const deadline = Date.now() + flightMs + 8000;
+    while (Date.now() < deadline) {
+      if (renderer.playerDiscardPile.getSprite().texture.key.includes(EARLIEST)) break;
+      await sleep(50);
+    }
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-player');
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+  });
+
+  it.fails('AC7 — refuses a second discard while a discard flight is in progress', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState());
+    const layout = scene.boardRenderer.getLayout();
+    // The stub keeps the first flight "in the air" (its completion never runs),
+    // so the presentation-active guard stays closed for the second attempt.
+    animatorWithDiscardToPile(scene);
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await sleep(120);
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // Select the remaining hand card and try to discard it while the flight is
+    // still in the air: the presentation-active guard refuses it.
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    const second = scene.turnController.handleDiscardZoneClick();
+    expect(second.legal).toBe(false);
+    expect(second.legal ? '' : second.reason).toMatch(/still settling|flight|presentation/i);
+    // The second card stayed in hand — no second discard committed mid-flight.
+    expect(scene.risingState.hand).toContain(MIDDLE);
+  });
+
+  it.fails('AC7 — does not offer the adversary round before the discard flight lands', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState());
+    const layout = scene.boardRenderer.getLayout();
+
+    const turnBefore = scene.risingState.turn;
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await sleep(120);
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // Mid-flight the round is still the player's: the auto adversary turn is
+    // deferred to the flight's landing (parent AC4), so the turn has not
+    // advanced yet.
+    expect(scene.risingState.turn).toBe(turnBefore);
+
+    // Once the flight lands the adversary round is offered and the turn
+    // advances.
+    const flightMs = discardFlightMs();
+    const deadline = Date.now() + flightMs + 8000;
+    while (Date.now() < deadline && scene.risingState.turn === turnBefore) {
+      await sleep(50);
+    }
+    expect(scene.risingState.turn).toBeGreaterThan(turnBefore);
+  });
+});
+
+describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0MW3MFGSF004KXK5)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  function discardFlightMs(): number {
+    const value = (risingAnimatorModule as unknown as Record<string, unknown>)
+      .RISING_DISCARD_FLIGHT_DURATION;
+    return typeof value === 'number' ? value : 400;
+  }
+
+  /**
+   * A wedged board that forces the adversary's only progression to be a
+   * discard (the policy's deterministic fixture, RISE-0MVWIE46B005C8ME AC2):
+   * slots 0 and 4 are adversary-held, the hand is at the cap, and the
+   * lowest-strength card (`robert-walpole`, 1) is discarded.
+   */
+  function adversaryDiscardState(): RisingState {
+    return sessionState({
+      hand: [EARLIEST],
+      drawDeck: [LATEST],
+      adversaryHand: [
+        'king-john',
+        'strongbow',
+        'william-marshal',
+        'robert-walpole',
+        'charles-cornwallis',
+      ],
+      adversaryDeck: ['sir-john-moore'],
+      board: [
+        { player: [], adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'norman-lordship' }] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }] },
+      ],
+    });
+  }
+
+  it.fails('AC6 — the adversary discard flies from its captured hand position to the adversary pile centre and lands face-up', async () => {
+    const scene = await bootScene();
+    setState(scene, adversaryDiscardState());
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      adversaryDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+
+    // Capture the hand card's position before the turn — the flight's source.
+    const captured = scene.boardRenderer.findAdversarySprite('robert-walpole');
+    expect(captured).toBeTruthy();
+    const source = { x: captured!.x, y: captured!.y };
+    expect(source.x).not.toBeCloseTo(layout.adversaryDiscard.center.x, 5);
+
+    // Wire the animator entry point the controller will call (missing today —
+    // the call assertion fails for the missing-wiring reason).
+    const stub = vi.fn(() => ({ stop: vi.fn() }));
+    (scene.animator as unknown as { discardToPile: (opts: unknown) => unknown }).discardToPile = stub;
+
+    const result = scene.turnController.startAdversaryTurn();
+    expect(result.result.legal).toBe(true);
+    expect(result.decision).toBe('discard');
+    expect(result.discard?.discarded).toBe('robert-walpole');
+
+    // The controller wired the adversary discard through the animator entry
+    // point with the captured hand source, the adversary pile centre and the
+    // reveal-on-landing request (the default face-down hand).
+    expect(await waitUntil(() => stub.mock.calls.length === 1)).toBe(true);
+    const options = stub.mock.calls[0][0] as {
+      source: { x: number; y: number };
+      destination: { x: number; y: number };
+      reveal?: boolean;
+    };
+    expect(options.source.x).toBeCloseTo(source.x, 3);
+    expect(options.source.y).toBeCloseTo(source.y, 3);
+    expect(options.destination.x).toBeCloseTo(layout.adversaryDiscard.center.x, 5);
+    expect(options.destination.y).toBeCloseTo(layout.adversaryDiscard.center.y, 5);
+    expect(options.reveal).toBe(true);
+
+    // The flight lands the card face-up on the adversary pile (never the
+    // orange deck back).
+    expect(await waitUntil(() => renderer.adversaryDiscardPile.getSprite().texture.key.includes('robert-walpole')))
+      .toBe(true);
+    expect(renderer.adversaryDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-adversary');
+    expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+
+  it.fails('AC2/AC6 — a dev-revealed adversary hand discards face-up with no forced back or flip', async () => {
+    const scene = await bootScene();
+    setState(scene, adversaryDiscardState());
+    const layout = scene.boardRenderer.getLayout();
+    // The dev-only "Reveal AI Cards" toggle turns the hand face-up.
+    scene.boardRenderer.setAdversaryFacesHidden(false);
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(false);
+
+    const stub = vi.fn(() => ({ stop: vi.fn() }));
+    (scene.animator as unknown as { discardToPile: (opts: unknown) => unknown }).discardToPile = stub;
+
+    const result = scene.turnController.startAdversaryTurn();
+    expect(result.result.legal).toBe(true);
+    expect(result.decision).toBe('discard');
+
+    // A revealed hand is never forced back to a card back: the flight is
+    // requested without a reveal flip.
+    expect(await waitUntil(() => stub.mock.calls.length === 1)).toBe(true);
+    const options = stub.mock.calls[0][0] as { reveal?: boolean };
+    expect(options.reveal).not.toBe(true);
+    expect(options.destination).toBeDefined();
+    expect((options.destination as { x: number }).x).toBeCloseTo(layout.adversaryDiscard.center.x, 5);
+  });
+});
+
+describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGSF004KXK5)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  async function dispatchClick(scene: TheRisingScene, sceneX: number, sceneY: number): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+      bubbles: true, cancelable: true, view: window, button: 0,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  it.fails('AC9 — with reduced motion the discard settles instantly but the discard SFX still plays', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, sessionState({
+      hand: [EARLIEST, MIDDLE],
+      drawDeck: [LATEST],
+      adversaryHand: ['strongbow'],
+      adversaryDeck: ['robert-fitzstephen'],
+    }));
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+    const animator = scene.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+
+    // Spy on the animator's SFX outlet: today the discard triggers no sound at
+    // all (there is no flight to wire a sound onto), so the playSfx assertion
+    // fails for the missing-SFX-key/wiring reason.
+    const playSfx = vi.spyOn(
+      scene.animator as unknown as { playSfx: (key: string) => void },
+      'playSfx',
+    );
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await sleep(120);
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // No flight: the pile settles the discarded card immediately, face-up.
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-player');
+    expect(scene.risingState.playerDiscard).toContain(EARLIEST);
+
+    // The discard is still audible: exactly one discard SFX plays.
+    expect(playSfx.mock.calls.some(([key]) => key === 'sfx-card-discard')).toBe(true);
+  });
+
+  it('AC9 — reduced motion still offers the adversary round without waiting on a flight', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, sessionState({
+      hand: [EARLIEST, MIDDLE],
+      drawDeck: [LATEST],
+      adversaryHand: ['strongbow'],
+      adversaryDeck: ['robert-fitzstephen'],
+    }));
+    const layout = scene.boardRenderer.getLayout();
+
+    const turnBefore = scene.risingState.turn;
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await sleep(120);
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // With reduced motion there is no flight to wait on: the adversary round
+    // is offered immediately. (Today it is offered immediately too — the two
+    // settlements coincide — so this spec is the reduced-motion counterpart of
+    // the AC7 gating spec: it fails to hit the expectation under an animated
+    // scheduler and stays green when the snap is honoured.)
+    expect(scene.risingState.turn).toBeGreaterThan(turnBefore);
+  });
+});
+
+describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE-0MW3MFGSF004KXK5)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    resetProgressionMechanicOverride();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  function wireDiscardStub(scene: TheRisingScene): ReturnType<typeof vi.fn> {
+    const stub = vi.fn(() => ({ stop: vi.fn() }));
+    (scene.animator as unknown as { discardToPile: (opts: unknown) => unknown }).discardToPile = stub;
+    return stub;
+  }
+
+  /** The same board as the shipped instantFaceOff loser spec: strongbow (2) alone at slot 2. */
+  function adversaryLoserState(): RisingState {
+    return sessionState({
+      hand: [CONTEMPORARY_WINNER],
+      drawDeck: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: [
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+      ],
+    });
+  }
+
+  /** A board where the player's play loses: william-de-burgh (3) alone at slot 2.
+   * The player's hugh-de-lacy (2, d. 1243) is adult-contemporary with William
+   * de Burgh (c. 1160–1206), so the contest is legal and 2 < 3 loses. */
+  function playerLoserState(): RisingState {
+    return sessionState({
+      hand: ['hugh-de-lacy'],
+      drawDeck: [LATEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: [
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+      ],
+    });
+  }
+
+  /** A board where the player's play ties exactly: william-de-burgh (3) at slot 2.
+   * john-de-courcy (3, d. 1219) is adult-contemporary with William de Burgh,
+   * so the contest is legal and 3 = 3 ties. */
+  function tiedStepState(): RisingState {
+    return sessionState({
+      hand: ['john-de-courcy'],
+      drawDeck: [LATEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: [
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }] },
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+      ],
+    });
+  }
+
+  it.fails('AC8 — the adversary loser flies from its board position to the adversary discard pile and lands face-up', async () => {
+    const scene = await bootScene();
+    setState(scene, adversaryLoserState());
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      adversaryDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+    const stub = wireDiscardStub(scene);
+
+    // Capture the loser's board position before the play — the flight's source.
+    const loserSprite = scene.boardRenderer.findBoardCard('adversary', 2);
+    expect(loserSprite).toBeTruthy();
+    const source = { x: loserSprite!.x, y: loserSprite!.y };
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // Exactly one disposal flight: the loser (strongbow, discard destination)
+    // flies to the adversary pile centre from its board position; the winner
+    // (CONTEMPORARY_WINNER, deck destination) flies nowhere.
+    expect(await waitUntil(() => stub.mock.calls.length === 1)).toBe(true);
+    const options = stub.mock.calls[0][0] as {
+      source: { x: number; y: number };
+      destination: { x: number; y: number };
+      destroyAfter?: boolean;
+    };
+    expect(options.source.x).toBeCloseTo(source.x, 3);
+    expect(options.source.y).toBeCloseTo(source.y, 3);
+    expect(options.destination.x).toBeCloseTo(layout.adversaryDiscard.center.x, 5);
+    expect(options.destination.y).toBeCloseTo(layout.adversaryDiscard.center.y, 5);
+    // Disposal flights destroy the flying copy on landing (the board card is
+    // gone); direct-discard flights reuse the pile sprite instead.
+    expect(options.destroyAfter).toBe(true);
+
+    // The loser lands face-up on the adversary pile.
+    expect(await waitUntil(() => renderer.adversaryDiscardPile.getSprite().texture.key.includes('strongbow')))
+      .toBe(true);
+    expect(renderer.adversaryDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-adversary');
+    expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+
+  it.fails('AC8 — the player loser flies from its board position to the player discard pile and lands face-up', async () => {
+    const scene = await bootScene();
+    setState(scene, playerLoserState());
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+    const stub = wireDiscardStub(scene);
+
+    const slots = scene.boardRenderer.boardSlots();
+    const slot = slots[2];
+    expect(slot).toBeTruthy();
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    const played = scene.turnController.handleBoardSlotClick(2);
+    expect(played.legal).toBe(true);
+    expect(scene.turnController.lastImmediateResolution?.steps[0]?.winner).toBe('adversary');
+
+    // Exactly one disposal flight: the player's loser (discard destination)
+    // flies to the player pile centre; the adversary winner (deck destination)
+    // flies nowhere.
+    expect(await waitUntil(() => stub.mock.calls.length === 1)).toBe(true);
+    const options = stub.mock.calls[0][0] as {
+      source: { x: number; y: number };
+      destination: { x: number; y: number };
+      destroyAfter?: boolean;
+    };
+    // The source is the card's board position (the played card's slot cell).
+    expect(Math.abs(options.source.x - slot.x)).toBeLessThan(RISING_CARD_W);
+    expect(Math.abs(options.source.y - (slot.y + RISING_BOARD_CARD_OFFSET))).toBeLessThan(RISING_CARD_W);
+    expect(options.destination.x).toBeCloseTo(layout.discard.center.x, 5);
+    expect(options.destination.y).toBeCloseTo(layout.discard.center.y, 5);
+    expect(options.destroyAfter).toBe(true);
+
+    // The loser lands face-up on the player pile.
+    expect(await waitUntil(() => renderer.playerDiscardPile.getSprite().texture.key.includes('hugh-de-lacy')))
+      .toBe(true);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-player');
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+  });
+
+  it('AC8 — a tied step disposes both stacks to their owners but adds no disposal flight', async () => {
+    const scene = await bootScene();
+    setState(scene, tiedStepState());
+    const stub = wireDiscardStub(scene);
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    const played = scene.turnController.handleBoardSlotClick(2);
+    expect(played.legal).toBe(true);
+
+    // An exact-strength tie (John de Courcy 3 vs William de Burgh 3) is a
+    // mutual destruction: both stacks leave the resolved slot.
+    const resolution = scene.turnController.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(1);
+    expect(resolution?.steps[0]?.tie).toBe(true);
+    expect(resolution?.steps[0]?.winner).toBeNull();
+
+    // Both tied cards are disposed of to their owners' discard piles (the
+    // tie's disposal record) and leave the board.
+    expect(scene.risingState.playerDiscard).toContain('john-de-courcy');
+    expect(scene.risingState.adversaryDiscard).toContain('william-de-burgh');
+    expect(scene.risingState.board[2]).toEqual({ player: [], adversary: [] });
+
+    // A tie has no loser, so its existing removal beat presents both cards
+    // leaving — no disposal flight is added (parent AC7).
+    await sleep(50);
+    expect(stub).not.toHaveBeenCalled();
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
   });
 });
