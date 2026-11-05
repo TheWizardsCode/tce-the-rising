@@ -48,6 +48,10 @@ import {
   resetTimelineVictoryOverride,
   setTimelineVictoryOverride,
 } from '../../src/TheRisingTimelineVictory';
+import {
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
 import helpContentJson from '../../src/help-content.json';
 
 /**
@@ -641,6 +645,97 @@ describe('The Rising — timeline-victory help copy (RISE-0MW2AYXJZ005NT97)', ()
     // No placeholder survives rendering at either flag value.
     expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
     setTimelineVictoryOverride(false);
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+  });
+});
+
+/**
+ * The support-sweep help copy (parent RISE-0MW0VQ6NL0017E5T, docs slice
+ * RISE-0MW3FPNK60006WMY).
+ *
+ * A build may sweep a defeated side's supporting characters instead of keeping
+ * them, chosen at build time with `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` (on by
+ * default) — so the in-game help must name the ruleset this build plays and
+ * state both of its behaviours (flag on = the losing/tieing side's contributing
+ * supporters leave with the champion; flag off = the legacy ruleset keeps
+ * them). The copy interpolates `{{faceOffSupportSweep}}` from
+ * {@link getFaceOffSupportSweep}, exactly as the attrition and timeline-victory
+ * copy name their rulesets, so the help never claims the unconditional legacy
+ * invariant a sweeping build does not play.
+ */
+describe('The Rising — support-sweep help copy (RISE-0MW3FPNK60006WMY)', () => {
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  it('states the build-time flag, its on default and that there is no in-game switch', () => {
+    const body = helpSectionBody('Supporting Actors');
+    expect(body).toContain('VITE_RISING_FACE_OFF_SUPPORT_SWEEP');
+    expect(body).toMatch(/no in-game switch/);
+    expect(body).toMatch(/no saved preference/);
+    // The default is on: the copy never words the flag as opt-in and never
+    // invents a Settings toggle.
+    expect(body).toMatch(/with it on \(the default\)/i);
+    expect(body).not.toMatch(/settings/i);
+  });
+
+  it('states both behaviours: swept supporters under the flag, legacy keeps them under the fallback', () => {
+    const body = helpSectionBody('Supporting Actors');
+    // Flag on (the default): a losing or tieing side's contributing supporters
+    // leave with the champion, and the winning side's supporters always stay.
+    expect(body).toMatch(/sweeps supporters/i);
+    expect(body).toMatch(/contributing adjacent-slot supporters that lent it their strength leave with it/);
+    expect(body).toMatch(/winning side's supporters always stay/);
+    // Flag off: the legacy ruleset applies — the old unconditional claim
+    // survives only as the flag-off fallback.
+    expect(body).toMatch(/with it off, the legacy ruleset applies/i);
+    expect(body).toMatch(/only the losing champion leaves the board/);
+  });
+
+  it('states the sweep in the core-loop resolution step and the Test Plan step that asserts helper survival', () => {
+    const howToPlay = helpSectionBody('How to Play');
+    const testPlan = helpSectionBody('Test Plan');
+    // The core-loop resolution step names the sweep alongside the losing card's
+    // removal (RISE-0MW3FPNK60006WMY AC2).
+    expect(howToPlay).toMatch(/sweeps supporters/i);
+    expect(howToPlay).toMatch(/contributing adjacent-slot supporters when this build sweeps supporters/);
+    // The Test Plan step asserts helper survival conditionally, never
+    // unconditionally.
+    expect(testPlan).toMatch(/support sweep: \{\{faceOffSupportSweep\}\}/);
+    expect(testPlan).toMatch(/swept with it|stay under the legacy ruleset/);
+    expect(testPlan).not.toMatch(/the helpers are never removed[^,]/);
+  });
+
+  it('names the ruleset this build plays, and follows the flag', () => {
+    // The shipped default is on, so the copy names the enabled ruleset.
+    expect(defaultRisingHelpValues().faceOffSupportSweep).toBe('enabled');
+    expect(allHelpText()).toContain(
+      'For this build the support sweep is enabled.',
+    );
+
+    setFaceOffSupportSweepOverride(false);
+    const disabled = allHelpText();
+    expect(disabled).toContain(
+      'For this build the support sweep is disabled.',
+    );
+    expect(disabled).not.toContain(
+      'For this build the support sweep is enabled.',
+    );
+
+    setFaceOffSupportSweepOverride(true);
+    expect(allHelpText()).toContain(
+      'For this build the support sweep is enabled.',
+    );
+  });
+
+  it('authors the resolved status behind a placeholder in the JSON copy', () => {
+    const raw = JSON.stringify(helpContentJson);
+    expect(raw).toContain('{{faceOffSupportSweep}}');
+    expect(raw).not.toContain('support sweep is enabled');
+    expect(raw).not.toContain('support sweep is disabled');
+    // No placeholder survives rendering at either flag value.
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+    setFaceOffSupportSweepOverride(false);
     expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
   });
 });

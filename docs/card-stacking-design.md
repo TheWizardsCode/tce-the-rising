@@ -286,7 +286,8 @@ tooltip are unchanged.
   **once per adjacent stack** with that stack's summed base strength, so a
   deep stack cannot multiply support. Support
   remains `ceil(sum / 2)` and caps at `+2 per side per slot`; it never scores
-  VP and never removes a helper.
+  VP, and whether a defeat removes a helper is the flag-gated support sweep's
+  decision (RISE-0MW0VQ6NL0017E5T — see `balance/support-sweep-ruleset-decision.md`).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
   Under `instantFaceOff` every member of both stacks is disposed of per card —

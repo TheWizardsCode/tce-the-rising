@@ -299,8 +299,13 @@ and two strength-3 helpers also +2 rather than +3. It is the **only face-off
 modifier** (the +1 chronological bonus is retired, RISE-0MVTU0HG7002DZWM),
 applies symmetrically to both sides (the adversary policy
 evaluates the same bonus when it judges a slot), and never scores: a winning
-side scores the loser's **base** strength in VP, and helpers are never removed
-with the losing champion.
+side scores the loser's **base** strength in VP. Removal of the helpers is the
+build-time **support sweep** ruleset
+(`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on by default, slice
+RISE-0MW3FPKKY004YDPM): with it on a losing or tieing side's contributing
+adjacent-slot supporters are swept with the champion, and with it off the
+legacy ruleset keeps them so helpers are never removed: only the losing
+champion leaves. The winning side's supporters always survive.
 
 Worked example (from the seed): adversary champion strength 3 with two
 strength-1 helpers → `3 + ceil(2 / 2) = 4`; player champion strength 2 with one

@@ -34,9 +34,17 @@
  * — capped at **+2 per side per slot**
  * (RISE-0MVRN69VD006HXYF, matching
  * {@link ./TheRisingRules.evaluateSupportBonus}) — it is the only face-off
- * modifier (the +1 chronological bonus is retired), never scores VP and never
- * removes a helper — with
- * the worked example the producer confirmed for player-facing copy.
+ * modifier (the +1 chronological bonus is retired) and never scores VP — with
+ * the worked example the producer confirmed for player-facing copy. Removal of
+ * the helpers is the separate **support sweep** ruleset
+ * (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`): the copy names whether this build
+ * sweeps a losing or tieing side's contributing supporters through
+ * `{{faceOffSupportSweep}}` (interpolated from
+ * {@link ./TheRisingSupportSweep.getFaceOffSupportSweep}), exactly as the
+ * attrition and timeline-victory copy name theirs, so it never claims the
+ * unconditional "helpers are never removed" legacy rule a sweeping build does
+ * not play
+ * (RISE-0MW0VQ6NL0017E5T, docs slice RISE-0MW3FPNK60006WMY).
  *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
  * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking
@@ -121,6 +129,7 @@ import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import { getFaceOffAttrition } from './TheRisingAttrition';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
+import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -163,6 +172,17 @@ export interface RisingHelpValues {
    * (parent RISE-0MW12YSRB007979Y, docs slice RISE-0MW2AYXJZ005NT97).
    */
   readonly timelineVictory: 'enabled' | 'disabled';
+  /**
+   * Whether this build sweeps a defeated side's contributing supporters.
+   *
+   * Resolved from {@link getFaceOffSupportSweep} so the copy names the ruleset
+   * the build actually plays, exactly as the attrition and timeline-victory copy
+   * name theirs (parent RISE-0MW0VQ6NL0017E5T, docs slice
+   * RISE-0MW3FPNK60006WMY). With it on (the default) a losing or tieing side's
+   * contributing adjacent-slot supporters leave with the champion; with it off
+   * the legacy ruleset keeps them.
+   */
+  readonly faceOffSupportSweep: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -190,6 +210,7 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     progressionMechanic: getProgressionMechanic(),
     faceOffAttrition: getFaceOffAttrition() ? 'enabled' : 'disabled',
     timelineVictory: getTimelineVictory() ? 'enabled' : 'disabled',
+    faceOffSupportSweep: getFaceOffSupportSweep() ? 'enabled' : 'disabled',
   };
 }
 

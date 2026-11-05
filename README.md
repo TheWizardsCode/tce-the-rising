@@ -182,7 +182,10 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    [Stacking and combined plays](#stacking-and-combined-plays)) — the higher
    total wins, the winner's side **scores the losing stack's summed base
    strength** in victory points (the support bonus never scores VP), and the
-   **whole losing stack** leaves the board. An **exact tie** is a **mutual
+   **whole losing stack** leaves the board. Under the support-sweep ruleset
+   (the build default) the losing side's contributing adjacent-slot supporters
+   leave with it; the legacy ruleset keeps them (see
+   [Supporting actors](#supporting-actors)). An **exact tie** is a **mutual
    destruction**: **both stacks leave the board** and **neither side scores**.
    When **slot 0**
    resolves the winner additionally scores **its own stack's summed base
@@ -369,10 +372,16 @@ applies to the adversary's champions exactly as it applies to the player's,
 and the adversary policy evaluates the same bonus when it judges a slot — the
 AI's winning and losing judgements never disagree with the resolver.
 
-Support changes how a face-off **totals**, never what it **scores** or
-**removes**: the winner's side scores the loser's **base** strength in victory
-points (support never scores VP), and helpers are **never removed** — win or
-lose, only the losing champion leaves the board.
+Support changes how a face-off **totals**, never what it **scores**: the
+winner's side scores the loser's **base** strength in victory points (support
+never scores VP). Whether a defeat also **removes** the supporters is the
+build-time **support sweep** ruleset (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on
+by default — no in-game switch, no saved preference): with it on (the default)
+a losing or tieing side's contributing adjacent-slot supporters are swept with
+the champion, while with it off the legacy ruleset keeps them (helpers are
+**never removed**) so win or lose only the losing champion leaves the board.
+Either way the **winning** side's
+supporters always stay.
 
 Worked example (from the seed): an adversary champion of strength 3 with two
 strength-1 helpers totals `3 + ceil(2 / 2) = 4`, while a player champion of

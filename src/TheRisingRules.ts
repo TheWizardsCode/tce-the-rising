@@ -978,8 +978,9 @@ export interface SupportHelper {
  * outcomes. The bonus is therefore clamped to this cap, so a strength-3 helper
  * pair rewards adjacency without deciding the match on its own. Only the
  * **ceiling** moved — eligibility, the summed-strength read-out, the VP basis
- * (the loser's **base** strength) and the "helpers are never removed" rule are
- * all unchanged.
+ * (the loser's **base** strength) and the removal scope (the flag-gated support
+ * sweep's decision, {@link ResolveBoardFaceOffsOptions.supportSweep}) are all
+ * unchanged.
  *
  * The documented worked table: helper totals 1–2 give `+1`, totals 3–6 give
  * `+2` (the cap), and no combination of two strength-1–3 helpers can exceed it.
@@ -1009,9 +1010,9 @@ export interface SupportBonus {
    *
    * Invariants (parent AC2): the value is **symmetric** (both sides use this
    * identical arithmetic), **never scores VP** (VP is the loser's base
-   * strength), it never removes a helper, and it never gates a placement. The
-   * removal scope is the flag-gated support sweep's decision
-   * ({@link ResolveBoardFaceOffsOptions.supportSweep}), never the bonus's.
+   * strength), it removes no card itself (the removal scope is the flag-gated
+   * support sweep's decision, {@link ResolveBoardFaceOffsOptions.supportSweep}),
+   * and it never gates a placement.
    */
   readonly bonus: number;
 }
@@ -1048,7 +1049,7 @@ export interface SupportBonus {
  *
  * **Invariants (parent AC2).** Symmetric (both sides use this identical
  * arithmetic), never scores VP (the winner scores the loser's **base**
- * strength), never removes a helper (the flag-gated support sweep decides
+ * strength), removes no card itself (the flag-gated support sweep decides
  * removals, not the bonus), and never gates a placement.
  *
  * Pure and deterministic (no time, random or renderer input): the same board

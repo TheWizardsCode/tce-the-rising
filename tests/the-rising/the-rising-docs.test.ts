@@ -513,11 +513,20 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(sectionBody).toMatch(/player of strength 2 with one strength-3 helper totals 4 \(2 \+ 2\)/);
   });
 
-  it('states support never scores VP and helpers are never removed', () => {
+  it('states support never scores VP and names the sweep with both flag states', () => {
     const sectionBody = helpSection('Supporting Actors');
     expect(sectionBody).toMatch(/never scores/);
+    // The removal scope is the flag-gated support sweep, not a constant: the
+    // help names the build-time flag and both of its states (sweep on by
+    // default; legacy keeps the helpers), exactly as attrition and
+    // timeline-victory name their rulesets (RISE-0MW0VQ6NL0017E5T).
+    expect(sectionBody).toMatch(/support sweep/);
+    expect(sectionBody).toMatch(/vite_rising_face_off_support_sweep/);
+    expect(sectionBody).toMatch(/this build sweeps supporters|swept with the champion/);
     expect(sectionBody).toMatch(/never removed/);
     expect(sectionBody).toMatch(/only the losing champion leaves the board/);
+    // The value is interpolated from the live flag, never hard-coded.
+    expect(renderedHelpSection('Supporting Actors')).toContain('{{faceOffSupportSweep}}');
   });
 
   it('has no unknown placeholders in the rendered copy', () => {
@@ -547,15 +556,26 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(actors).toMatch(/2 \+ ceil\(3 \/ 2\) = 4/);
   });
 
-  it('states support never scores VP and helpers are never removed', () => {
+  it('states support never scores VP and names the sweep with both flag states', () => {
     const actors = section('Supporting actors');
     expect(actors).toMatch(/support never scores/);
+    // The removal scope is the flag-gated support sweep: the README names the
+    // build-time flag and both of its states (sweep on by default; legacy
+    // keeps the helpers) rather than the unconditional legacy invariant.
+    expect(actors).toMatch(/support sweep/);
+    expect(actors).toMatch(/vite_rising_face_off_support_sweep/);
+    expect(actors).toMatch(/contributing adjacent-slot supporters are swept/);
     expect(actors).toMatch(/never removed/);
     expect(actors).toMatch(/only the losing champion leaves the board/);
   });
 
   it('names the support bonus in the core-loop resolution step', () => {
     expect(section('Core loop')).toMatch(/support bonus/);
+    // The face-off rules paragraph also names the sweep ruleset (the default)
+    // so the removal scope stated in the supporting-actors section is not
+    // contradicted by the resolution step (RISE-0MW3FPNK60006WMY AC3).
+    expect(section('Core loop')).toMatch(/support-sweep ruleset/);
+    expect(section('Core loop')).toMatch(/losing side's contributing adjacent-slot supporters leave with it/);
   });
 
   it('records the swing in the victory section', () => {
@@ -680,6 +700,10 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
     expect(actors).toMatch(/only face-off modifier/);
     expect(actors).toMatch(/never scores/);
+    // The removal scope is the flag-gated support sweep (on by default), not
+    // an unconditional invariant (RISE-0MW0VQ6NL0017E5T docs slice).
+    expect(actors).toMatch(/support sweep/);
+    expect(actors).toMatch(/swept with the champion/);
     expect(actors).toMatch(/never removed/);
     // The effect on the committed baselines is recorded as a note, split into
     // pre-support reports and the post-support re-measurement.
@@ -1468,6 +1492,31 @@ describe('the accepted support retune is documented and measured (RISE-0MVRN6GR3
     expect(decision).toMatch(/≤ 1/);
     // The accepted verdict is recorded, not just the figures.
     expect(decision).toMatch(/envelope met/);
+  });
+
+  it('records the support-sweep ruleset decision and links it from the copy surfaces', () => {
+    // The removal scope is a build-time ruleset, so the decision note records
+    // the flag, its default and the parent-AC amendment (RISE-0MW0VQ6NL0017E5T).
+    const note = collapse(
+      readFileSync(
+        fileURLToPath(
+          new URL(
+            '../../docs/balance/support-sweep-ruleset-decision.md',
+            import.meta.url,
+          ),
+        ),
+        'utf-8',
+      ),
+    );
+    expect(note).toMatch(/support-sweep ruleset/);
+    expect(note).toContain('vite_rising_face_off_support_sweep');
+    expect(note).toMatch(/default\*\*: on|default: on/);
+    expect(note).toMatch(/rise-0mvlhzw7b003xehv/i);
+    expect(note).toMatch(/ac4/);
+    // Every copy surface that states the rules claims links the note, so the
+    // documentation and the recorded decision cannot drift apart.
+    expect(BALANCE_README).toMatch(/support-sweep-ruleset-decision\.md/);
+    expect(collapse(README)).toMatch(/support sweep/);
   });
 });
 

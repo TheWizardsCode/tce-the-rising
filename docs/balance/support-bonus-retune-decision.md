@@ -34,10 +34,13 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
 - Unchanged by this decision: helper eligibility (immediately adjacent, same side, overlapping
   adult window — `birth + 18` to `min(birth + 70, death)` when this decision was taken, `birth + 20`
   to `death` since RISE-0MVXW2HRT000GO5E), the VP basis (the
-  loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule, "helpers
-  are never removed" and "support never gates a placement". The rule stays symmetric: the adversary
-  policy reads the same `evaluateSupportBonus` (`src/TheRisingAdversary.ts`), so no arithmetic is
-  duplicated.
+  loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule and "support
+  never gates a placement". (The removal scope is **not** unchanged by the later support sweep:
+  `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on by default, makes the "helpers are never removed"
+  invariant conditional on the flag — see
+  [`support-sweep-ruleset-decision.md`](./support-sweep-ruleset-decision.md).) The rule stays
+  symmetric: the adversary policy reads the same `evaluateSupportBonus`
+  (`src/TheRisingAdversary.ts`), so no arithmetic is duplicated.
 
 ### The three intake answers this decision implements
 

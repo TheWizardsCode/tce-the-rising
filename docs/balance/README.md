@@ -474,7 +474,13 @@ bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
 capped at **+2 per side per slot**
 (RISE-0MVRN69VD006HXYF), and it never scores VP (the winner's side scores the
 loser's base strength). It is the **only** face-off modifier — the +1
-chronological bonus was retired (RISE-0MVTU0HG7002DZWM). The accepted retune
+chronological bonus was retired (RISE-0MVTU0HG7002DZWM). Whether a defeat also
+**removes** the supporters is the separate build-time **support sweep** ruleset
+(`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on by default; see
+[`support-sweep-ruleset-decision.md`](./support-sweep-ruleset-decision.md)): with
+it on a losing or tieing side's contributing adjacent-slot supporters are swept
+with the champion, and with it off the legacy ruleset keeps them. The winning
+side's supporters always survive. The accepted retune
 and its evidence are recorded in
 [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md), and the
 tuned sweep is committed in
