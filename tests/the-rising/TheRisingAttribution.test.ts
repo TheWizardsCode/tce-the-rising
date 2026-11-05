@@ -7,7 +7,7 @@
  * and on the text the tooltip actually paints (via
  * {@link cardTooltipContent}):
  *
- *   - AC1/AC3: for all 132 manifest entries — and for every spirit and
+ *   - AC1/AC3: for every manifest entry — and for every spirit and
  *     adversary id in the shipped roster — the tooltip's source/author/licence
  *     match `src/data/portraits.json` field for field, so the two cannot drift;
  *   - AC2: emblem cards show the explicit in-house CC0 attribution, never a
@@ -107,7 +107,7 @@ function attributionOf(entry: PortraitManifestEntry): PortraitAttribution {
 
 describe('portraitAttribution — manifest-derived credit (AC1/AC3)', () => {
   it('derives source, author, licence and sourceUrl for every manifest entry', () => {
-    expect(ENTRIES.length).toBe(132);
+    expect(ENTRIES.length).toBe(ROSTER.spirits.length + ADVERSARIES.length);
     for (const entry of ENTRIES) {
       // The record is the manifest's own: only the rendered lines differ by
       // kind (a sourced portrait cites its archive URL; an emblem states that
@@ -260,7 +260,7 @@ describe('portraitAttribution — original source, not a repository (AC4)', () =
 
   it('displays every encoded manifest URL percent-decoded, with no %xx surviving', () => {
     const encoded = ENTRIES.filter((entry) => entry.kind === 'portrait' && entry.sourceUrl.includes('%'));
-    // Fifteen of the 132 records carry percent-encoding today; assert the set
+    // Some of the shipped records carry percent-encoding today; assert the set
     // is non-empty so this test cannot silently pass on a decoder that does
     // nothing when a future manifest drops the escapes.
     expect(encoded.length).toBeGreaterThan(0);
@@ -364,7 +364,7 @@ describe('portraitAttribution — longest real values (AC5)', () => {
     }
   });
 
-  it('fits the budget for every one of the 132 cards, not just the worst cases', () => {
+  it('fits the budget for every shipped card, not just the worst cases', () => {
     for (const entry of ENTRIES) {
       expectLinesFitBudget(cardTooltip(entry));
     }

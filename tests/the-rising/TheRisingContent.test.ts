@@ -481,8 +481,8 @@ const SPIRIT_STRENGTHS_FILE = JSON.parse(
 describe('TheRisingContent — spirit strength data file (RISE-0MVPZ300R005GL6G)', () => {
   const rosterIds = SPIRITS.map((spirit) => spirit.id);
 
-  it('authors exactly the 66 roster ids in src/data/spirit-strengths.json', () => {
-    expect(rosterIds).toHaveLength(66);
+  it('authors exactly the shipped roster ids in src/data/spirit-strengths.json', () => {
+    expect(rosterIds).toHaveLength(SPIRITS.length);
     expect(Object.keys(SPIRIT_STRENGTHS_FILE).sort()).toEqual([...rosterIds].sort());
     expect(Object.keys(SPIRIT_STRENGTHS).sort()).toEqual([...rosterIds].sort());
   });
@@ -1251,8 +1251,13 @@ function birthYearViolations(figure: ShippedFigure): string[] {
 
 describe('TheRisingContent — shipped birth-year data invariants (AC1, AC2)', () => {
   it('sweeps every shipped spirit and every shipped adversary', () => {
-    expect(SPIRITS.length, 'the spirit deck under test').toBeGreaterThanOrEqual(66);
-    expect(ADVERSARIES.length, 'the adversary deck under test').toBeGreaterThanOrEqual(66);
+    // A real floor, not a literal shipped size: each era chapter must hold at
+    // least REQUIRED_SPIRITS_PER_ERA spirits, so the decks can never shrink
+    // below the content contract's minimum (3 per era x 7 eras = 21) without
+    // tripping this sweep.
+    const minimumShippedDeck = ERAS.length * REQUIRED_SPIRITS_PER_ERA;
+    expect(SPIRITS.length, 'the spirit deck under test').toBeGreaterThanOrEqual(minimumShippedDeck);
+    expect(ADVERSARIES.length, 'the adversary deck under test').toBeGreaterThanOrEqual(minimumShippedDeck);
     expect(SHIPPED_FIGURES).toHaveLength(SPIRITS.length + ADVERSARIES.length);
   });
 

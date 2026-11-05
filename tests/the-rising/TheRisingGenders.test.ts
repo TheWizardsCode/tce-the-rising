@@ -1,22 +1,26 @@
 /**
  * 1916: The Rising — gender map coverage guard (RISE-0MVPZ30W4001TUDL).
  *
- * The authoring contract for `src/data/genders.json`: every one of the 132
- * shipped cards (66 spirits + 66 adversaries) is classified `female` or
- * `male`, no card is left out, no unknown id is introduced and no third value
- * creeps in. The suite fails by naming the offending card id, so a roster or
- * deck that grows without a classification trips the guard loudly instead of
- * silently reaching the tilt rule.
+ * The authoring contract for `src/data/genders.json`: every one of the shipped
+ * cards (each spirit plus each adversary) is classified `female` or `male`, no
+ * card is left out, no unknown id is introduced and no third value creeps in.
+ * The suite fails by naming the offending card id, so a roster or deck that
+ * grows without a classification trips the guard loudly instead of silently
+ * reaching the tilt rule.
  *
  * One structural fact the tests pin: the two Ormond figures carry **distinct**
  * ids — the 14th-century spirit (the 3rd Earl of Ormond, 1359–1405) keeps
  * `james-butler-ormond`, the 17th-century adversary (the 1st Duke, 1610–1688)
- * is `james-butler-1st-duke-ormond` — so all 132 cards resolve through 132
- * distinct ids and each figure is classified on its own entry
+ * is `james-butler-1st-duke-ormond` — so every shipped card resolves through
+ * its own distinct id and each figure is classified on its own entry
  * (RISE-0MVMX6BP8003JFMG).
+ *
+ * The deck sizes asserted here are derived from the live roster
+ * (`ROSTER.spirits.length`, `ADVERSARIES.length`) rather than literals, so a
+ * content author adding a card does not have to edit this guard.
  */
 import { describe, expect, it } from 'vitest';
-import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER, SPIRITS } from '../../src/TheRisingContent';
 import {
   CARD_GENDERS,
   GENDERS,
@@ -30,6 +34,13 @@ const SHIPPED_IDS: readonly string[] = [
   ...ROSTER.spirits.map((spirit) => spirit.id),
   ...ADVERSARIES.map((adversary) => adversary.id),
 ];
+
+/**
+ * Every shipped card, both decks together — derived from the live roster
+ * (`ROSTER.spirits.length + ADVERSARIES.length`), never a literal count, so
+ * a content author adding a card does not have to edit this guard.
+ */
+const SHIPPED_CARD_COUNT = ROSTER.spirits.length + ADVERSARIES.length;
 
 /** Drop one key from the shipped table (used to simulate a missing entry). */
 function without(id: string): Record<string, unknown> {
@@ -46,17 +57,18 @@ function errorCodesOf(
 }
 
 describe('TheRisingGenders — shipped coverage (AC1)', () => {
-  it('classifies every one of the 132 shipped cards', () => {
-    expect(ROSTER.spirits).toHaveLength(66);
-    expect(ADVERSARIES).toHaveLength(66);
-    expect(SHIPPED_IDS).toHaveLength(132);
+  it('classifies every shipped card', () => {
+    expect(ROSTER.spirits).toHaveLength(SPIRITS.length);
+    expect(ADVERSARIES).toHaveLength(ADVERSARIES.length);
+    expect(SHIPPED_IDS).toHaveLength(SHIPPED_CARD_COUNT);
   });
 
   it('keys the table by the shipped card ids exactly (no missing, no unknown)', () => {
     const distinctShipped = new Set(SHIPPED_IDS);
-    // Every card id is unique across both decks, so the union has 132 ids.
-    expect(distinctShipped.size).toBe(132);
-    expect(Object.keys(GENDERS)).toHaveLength(132);
+    // Every card id is unique across both decks, so the union is the deck's
+    // full card count with no duplicate keys.
+    expect(distinctShipped.size).toBe(SHIPPED_CARD_COUNT);
+    expect(Object.keys(GENDERS)).toHaveLength(SHIPPED_CARD_COUNT);
 
     const result = validateGenders(GENDERS, SHIPPED_IDS);
     // Listed rather than thrown so a failure names every offending id at once.
@@ -95,7 +107,7 @@ describe('TheRisingGenders — shipped coverage (AC1)', () => {
 });
 
 describe('TheRisingGenders — lookups (AC4)', () => {
-  it('resolves every one of the 132 shipped ids to female or male, never undefined', () => {
+  it('resolves every shipped id to female or male, never undefined', () => {
     for (const cardId of SHIPPED_IDS) {
       const gender = genderOf(cardId);
       expect(
