@@ -32,8 +32,10 @@ export const THERISING_SFX_KEYS = {
    * animated and the reduced-motion paths: the shared core `discardCard`
    * helper's destination path plays no SFX at all, and its reduced-motion
    * branch returns before any `onStart` (RISE-0MW3MG6H30017F24 AC6/AC10).
-   * Resolves the already-shipped `card-discard.wav` from the shared
-   * `assets/audio/default/` fallback — no new audio asset.
+   *
+   * `card-discard.wav` is the shared default, copied into
+   * `public/assets/audio/the-rising/` like the other baseline SFX — no new
+   * sound design, and no new file in the shared default set.
    */
   SPIRIT_DISCARD: 'sfx-card-discard',
   /** Illegal placement / unaffordable meet feedback. */

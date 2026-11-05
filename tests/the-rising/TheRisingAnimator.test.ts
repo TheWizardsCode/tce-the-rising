@@ -16,6 +16,9 @@
  * (RISE-0MW3MG6H30017F24) when the animator beat and the SFX key shipped.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const mocks = vi.hoisted(() => ({
   dealCard: vi.fn((_opts: Record<string, unknown>) => ({ stop: vi.fn() })),
@@ -2098,6 +2101,25 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
     expect(keys.SPIRIT_DISCARD).toBe('sfx-card-discard');
     expect(files.SPIRIT_DISCARD).toBe('card-discard.wav');
+  });
+
+  it('ships a game audio file for every SFX key, so no scene boot loads a 404 (AC3)', () => {
+    // The scene loads `assets/audio/<game>/<file>` through
+    // `audioPathWithFallback`; Phaser's URL array is per-format, not a runtime
+    // fallback, so a key whose game-dir file is missing surfaces as an
+    // `EncodingError: Unable to decode audio data` on every scene boot (the
+    // dev server answers the 404 with the HTML shell). Every catalogued key
+    // therefore needs its file in the game's audio directory — the baseline
+    // set is a copy of the shared default.
+    const audioDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../public/assets/audio/the-rising',
+    );
+    const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
+    const missing = Object.entries(files)
+      .filter(([, file]) => !existsSync(path.join(audioDir, file)))
+      .map(([key, file]) => `${key} → ${file}`);
+    expect(missing).toEqual([]);
   });
 
   it('exports a discard flight duration and derived total that fit the per-slot beat budget (AC4)', () => {

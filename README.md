@@ -922,10 +922,11 @@ game-specific notes:
   `landing` promise that settles when the beat — flight alone, or flight plus
   landing reveal — has finished, so the controller can defer its end-check and
   turn settle to the landing. The discard is audible through
-  `THERISING_SFX_KEYS.SPIRIT_DISCARD` = `sfx-card-discard`, resolving the
-  already-shipped `public/assets/audio/default/card-discard.wav` (no new asset);
-  the animator plays it exactly once itself on both the animated and the
-  reduced-motion path, because the helper's destination path is silent. The
+  `THERISING_SFX_KEYS.SPIRIT_DISCARD` = `sfx-card-discard`, loading
+  `card-discard.wav` (a copy of the shared default, like the rest of the
+  baseline SFX — no new sound design); the animator plays it exactly once
+  itself on both the animated and the reduced-motion path, because the helper's
+  destination path is silent. The
   player's card lands face-up with no forced flip, the adversary's flies showing
   the face-down back and reveals on landing (a dev-revealed hand is never given
   a back), and reduced motion settles instantly with no travel and no flip.
@@ -1068,8 +1069,9 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   | 6 | Fenians, Land War & Home Rule | `#2A8E5D` | `#CF7337` |
   | 7 | Road to the Rising | `#169B62` (Pantone 347) | `#FF883E` (Pantone 151) |
 - **Audio** — the SFX under `public/assets/audio/the-rising/` follow the shared
-  `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The nine baseline
-  SFX are copies of the shared default set; the four face-off SFX
+  `sfx-` key convention (see `core/docs/SFX_CONVENTION.md`). The ten baseline
+  SFX (including `sfx-card-discard`'s `card-discard.wav`) are copies of the
+  shared default set; the four face-off SFX
   (`sfx-slash-impact`, `sfx-face-off-reveal`, `sfx-float-in-whoosh`,
   `sfx-land-tick`) are ToneForge-generated and committed as WAV assets. The
   immediate-resolution presentation schedules `sfx-slash-impact` (the attack
