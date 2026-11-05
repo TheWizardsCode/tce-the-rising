@@ -178,3 +178,75 @@ describe('boundary cases (synthetic fixtures)', () => {
     expect(result.chapters.map((c) => c.eraId)).toEqual(ERAS.map((e) => e.id));
   });
 });
+
+describe('era-spread guard — committed data plus fixture teeth (RISE-0MW2VEAQG005RXR2)', () => {
+  it('asserts the shipped spirit deck satisfies the ±1 rule (committed data)', () => {
+    const report = computeSpread();
+    expect(report.spirits.pass).toBe(true);
+    // Expectations derive from the live exports — never a literal deck size or count.
+    expect(report.spirits.deckSize).toBe(SPIRITS.length);
+    expect(report.spirits.eraCount).toBe(ERAS.length);
+    expect(report.spirits.mean).toBe(SPIRITS.length / ERAS.length);
+    expect(report.spirits.tolerance).toBe(SPREAD_TOLERANCE);
+  });
+
+  it('asserts the shipped adversary deck satisfies the ±1 rule (committed data)', () => {
+    const report = computeSpread();
+    expect(report.adversaries.pass).toBe(true);
+    expect(report.adversaries.deckSize).toBe(ADVERSARIES.length);
+    expect(report.adversaries.eraCount).toBe(ERAS.length);
+    expect(report.adversaries.mean).toBe(ADVERSARIES.length / ERAS.length);
+    expect(report.adversaries.tolerance).toBe(SPREAD_TOLERANCE);
+  });
+
+  it('asserts the shipped decks jointly pass the combined guard (committed data)', () => {
+    expect(computeSpread().pass).toBe(true);
+  });
+
+  it('rejects a spirit-like deck when one chapter sits more than 1 over the mean', () => {
+    // 6 cards over 3 eras → mean 2; chapter 'a' holds 4 → deviation +2.
+    const eras = [era('a'), era('b'), era('c')];
+    const result = computeDeckSpread(deck([['a', 4], ['b', 1], ['c', 1]]), eras);
+    expect(result.mean).toBe(2);
+    expect(result.chapters[0]).toMatchObject({ eraId: 'a', count: 4, deviation: 2, pass: false });
+    expect(result.pass).toBe(false);
+  });
+
+  it('rejects an adversary-like deck when one chapter sits more than 1 over the mean', () => {
+    // 5 cards over 3 eras → mean 5/3; chapter 'a' holds 3 → deviation +4/3.
+    const eras = [era('a'), era('b'), era('c')];
+    const result = computeDeckSpread(deck([['a', 3], ['b', 1], ['c', 1]]), eras);
+    expect(result.mean).toBeCloseTo(5 / 3, 6);
+    expect(result.chapters[0].pass).toBe(false);
+    expect(result.chapters[1].pass).toBe(true);
+    expect(result.chapters[2].pass).toBe(true);
+    expect(result.pass).toBe(false);
+  });
+
+  it('rejects a spirit-like deck with an empty chapter', () => {
+    // 6 cards over 3 eras → mean 2; chapter 'c' holds none → deviation −2.
+    const eras = [era('a'), era('b'), era('c')];
+    const result = computeDeckSpread(deck([['a', 3], ['b', 3]]), eras);
+    expect(result.chapters[2]).toMatchObject({ eraId: 'c', count: 0, deviation: -2, pass: false });
+    expect(result.pass).toBe(false);
+  });
+
+  it('rejects an adversary-like deck with an empty chapter', () => {
+    // 8 cards over 4 eras → mean 2; chapter 'c' holds none → deviation −2.
+    const eras = [era('a'), era('b'), era('c'), era('d')];
+    const result = computeDeckSpread(deck([['a', 3], ['b', 3], ['d', 2]]), eras);
+    expect(result.mean).toBe(2);
+    expect(result.chapters[2]).toMatchObject({ eraId: 'c', count: 0, deviation: -2, pass: false });
+    expect(result.pass).toBe(false);
+  });
+
+  it('evaluates the two decks independently — a failing deck is caught on its own side', () => {
+    const eras = [era('a'), era('b')];
+    // 6 cards over 2 eras → mean 3; a 3 / b 3 → deviations 0 → passes.
+    const spirits = computeDeckSpread(deck([['a', 3], ['b', 3]]), eras);
+    // 6 cards over 2 eras → mean 3; a 5 / b 1 → deviations ±2 → fails.
+    const adversaries = computeDeckSpread(deck([['a', 5], ['b', 1]]), eras);
+    expect(spirits.pass).toBe(true);
+    expect(adversaries.pass).toBe(false);
+  });
+});
