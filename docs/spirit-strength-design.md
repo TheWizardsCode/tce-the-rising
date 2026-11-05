@@ -208,7 +208,7 @@ Cadence evidence for the pass lives in
 
 The authored strength values above are the ones the badge displays. The roster
 and its seven era chapters may grow between releases (the deck has since
-expanded from 22 to 66 spirits); every card still carries an explicit
+expanded from 22 to 67 spirits); every card still carries an explicit
 `strength` in the validated range 1–3. `validateRoster` emits
 `invalid-spirit-strength` when a value falls outside the range, and — since
 the data refactor — `missing-spirit-strength` when a roster spirit has no

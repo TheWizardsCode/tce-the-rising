@@ -27,7 +27,7 @@ keeps `james-butler-ormond`, while the 17th-century adversary (James Butler,
 (RISE-0MVMX6BP8003JFMG). `validateAdversaries` enforces that rule with the
 `id-collides-with-spirit` code, so an adversary can never re-use a spirit id
 and an id-keyed lookup can never return a namesake. Both Ormond figures are
-men: **132 shipped cards resolve through 132 distinct ids.**
+men: **134 shipped cards resolve through 134 distinct ids.**
 
 ## Coverage guard
 
@@ -56,30 +56,30 @@ men (`F = 13`):
 | norman-lordship | Aoife Mac Murrough | 1 |
 | gaelic-resurgence | Gráinne Ní Mháille (Grace O'Malley) | 3 |
 | plantation-cromwell | Máire Rua O'Brien, Lady Inchiquin | 2 |
-| penal-united-irishmen | Eibhlín Dubh Ní Chonaill | 1 |
-| union-emancipation-famine | Anne Devlin | 1 |
-| union-emancipation-famine | Asenath Nicholson | 1 |
-| union-emancipation-famine | Margaret Aylward | 1 |
+| penal-united-irishmen | Eibhlín Dubh Ní Chonaill | 3 |
+| union-emancipation-famine | Anne Devlin | 3 |
+| union-emancipation-famine | Asenath Nicholson | 3 |
+| union-emancipation-famine | Margaret Aylward | 3 |
 | fenians-land-war-home-rule | Fanny Parnell | 1 |
 | fenians-land-war-home-rule | Anna Parnell | 2 |
 | fenians-land-war-home-rule | Maud Gonne | 2 |
 | road-to-the-rising | Lady Augusta Gregory | 1 |
 | road-to-the-rising | Constance Markievicz | 2 |
-| road-to-the-rising | Eva Gore-Booth | 1 |
+| road-to-the-rising | Eva Gore-Booth | 2 |
 
 Per-era female distribution (women per era / spirits in the era):
-`norman-lordship 1/9`, `gaelic-resurgence 1/11`, `plantation-cromwell 1/9`,
+`norman-lordship 1/9`, `gaelic-resurgence 1/10`, `plantation-cromwell 1/10`,
 `penal-united-irishmen 1/9`, `union-emancipation-famine 3/10`,
-`fenians-land-war-home-rule 3/10`, `road-to-the-rising 3/8`. The later and
+`fenians-land-war-home-rule 3/10`, `road-to-the-rising 3/9`. The later and
 better-documented eras carry most of the women, which is a property of the
 authored roster rather than of this mapping.
 
 **Feasibility of the tilt.** The target is `0 < women's mean − men's mean ≤ 0.5`
-across all 132 cards with each deck totalling 136 points (272 overall, an
-overall mean of `272/132 ≈ 2.061`). Writing `d` for the difference of means,
+across all 134 cards with each deck totalling 138 points (276 overall, an
+overall mean of `276/134 ≈ 2.060`). Writing `d` for the difference of means,
 
 ```
-women's mean = 2.061 + (119/132)·d
+women's mean = 2.060 + (121/134)·d
 ```
 
 so a positive `d` requires women to average **2.06–2.51** — exactly the
@@ -91,6 +91,8 @@ its `F ≈ 4–24` feasible range. In whole points the female cards must total
 solver (RISE-0MVPZ31UJ000BC33) computes the assignment and the apply slice
 (RISE-0MVPZ33MJ002CRJC) writes it back.
 
-The freshly authored strengths do **not** yet satisfy it — women currently
-average 1.46 against men's 2.12 (`d = −0.66`), which is precisely the imbalance
-the solver is asked to correct.
+The solver's committed assignment satisfies the tilt — as shipped, women
+average **2.154** (13 cards) against men's **2.050** (121 cards), `d = +0.104`,
+inside `(0, 0.5]`. The freshly authored pre-pass strengths failed it (women
+1.46 against men's 2.12, `d = −0.66`) — precisely the imbalance the solver was
+asked to correct.
