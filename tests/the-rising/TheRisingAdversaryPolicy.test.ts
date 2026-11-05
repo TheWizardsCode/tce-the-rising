@@ -3060,6 +3060,49 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
     );
     expect(adversaryChoosePlacement(state)).toEqual(adversaryChoosePlacement(state));
   });
+
+  it('still takes a whole-play-priced contest where the play pays for its stack (AC3)', () => {
+    // The front-contest half of the mechanic-split fixture with nothing else in
+    // hand: the two-card front contest is the only **winning** play, so the
+    // mechanic difference must show up purely as a **price** on the same shared
+    // rung — never as a ban on contesting under `instantFaceOff` (the ladder is
+    // the `scoreSacrificePlacement` precedent: one surface, one rung order, a
+    // priced term inside `scoreTimelinePlay`).
+    const state = policyState({
+      board: boardWith([
+        [0, { players: ['diarmait-mac-murchada', 'aoife-mac-murrough'] }],
+      ]),
+      hand: ['strongbow', 'william-marshal'],
+    });
+
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const progressive = scoreTimelinePlay(state, 0, FRONT_PAIR);
+    const progressiveChoice = adversaryChoosePlacement(state);
+
+    setProgressionMechanicOverride('instantFaceOff');
+    const instant = scoreTimelinePlay(state, 0, FRONT_PAIR);
+    const instantChoice = adversaryChoosePlacement(state);
+
+    // The same rung is taken on both mechanics — the winning front contest —
+    // and the play it returns is the ordered play, not a mechanic fork.
+    expect(progressiveChoice?.slotIndex).toBe(0);
+    expect(instantChoice?.slotIndex).toBe(0);
+    expect(progressiveChoice?.adversaryIds).toEqual(orderAdversaryPlay(FRONT_PAIR));
+    expect(instantChoice?.adversaryIds).toEqual(orderAdversaryPlay(FRONT_PAIR));
+    expect(adversaryDecision(state)).toBe('place');
+
+    // …and the mechanic difference is exactly the whole play’s strength charged
+    // as one term: 4 points off under `instantFaceOff`, nothing under
+    // `progressiveFaceOff`. The shared objectives are untouched, which is what
+    // makes this a price rather than a second policy surface.
+    expect(progressive?.contestLoss).toBe(0);
+    expect(instant?.contestLoss).toBe(4);
+    expect(instant?.score).toBe(progressive!.score - 4);
+    expect(instant?.block).toBe(progressive?.block);
+    expect(instant?.blockValue).toBe(progressive?.blockValue);
+    expect(instant?.dateFit).toBe(progressive?.dateFit);
+    expect(instant?.timelineCoverage).toBe(progressive?.timelineCoverage);
+  });
 });
 
 // ── RISE-0MVWIDZ70009USUN — unplayable classifier with one-step lookahead ──

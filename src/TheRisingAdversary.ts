@@ -151,8 +151,9 @@
  * winner absorbs, {@link ATTRITION_LOSS_WEIGHT}). `instantFaceOff` disposes of
  * **every** resolved card — the loser to its discard pile, the winner to the
  * bottom of its own draw deck — so a contest play spends its **whole**
- * resulting own stack ({@link INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT} × Σ own
- * stack strength`, overridable through
+ * resulting own stack
+ * (`INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT` × Σ own stack strength,
+ * {@link INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT}, overridable through
  * {@link AdversaryTurnOptions.instantFaceOffContestLossWeight}). An uncontested
  * placement resolves nothing, so it carries no contest loss on either mechanic;
  * a progressive mechanic's term is exactly `0`, keeping its scores and choices
