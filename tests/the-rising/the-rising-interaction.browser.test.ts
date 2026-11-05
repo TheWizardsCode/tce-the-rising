@@ -34,6 +34,8 @@ import {
   HAND_CAP,
   STARTING_HAND_SIZE,
   createInitialState,
+  stackMembers,
+  stackStrength,
   topOfStack,
   type BoardSlot,
   type RisingState,
@@ -2431,6 +2433,254 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(view!.winnerHighlight.visible).toBe(true);
     expect(view!.winnerHighlight.y).toBeGreaterThan(0);
     expect(view!.container.getData('faceOff')).toMatchObject({ tie: true, wiped: true, won: false });
+  });
+
+  it('AC2/AC3 — an adversary win damages the adversary stack and the board shows it', async () => {
+    // The producer rejected the item with an adversary win: an adversary of
+    // strength 3 beat a spirit of strength 2 and was **not** reduced. The
+    // adversary round is a separate entry point (`startAdversaryTurn`), so this
+    // spec pins the same aftermath through it: the adversary stack absorbs the
+    // spirit's 2 and survives at strength 1, on the board and on its badge.
+    setFaceOffAttritionOverride(true);
+    try {
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const empty: BoardSlot = { player: [], adversary: [] };
+      setState(
+        scene,
+        sessionState({
+          hand: [],
+          drawDeck: [EARLIEST],
+          adversaryHand: ['raymond-fitzgerald'],
+          adversaryDeck: [],
+          board: [
+            empty,
+            empty,
+            {
+              player: [
+                { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1173 },
+              ],
+              adversary: [],
+            },
+            empty,
+            empty,
+          ],
+        }),
+      );
+
+      scene.turnController.startAdversaryTurn();
+
+      // The adversary placed its strength-3 card onto the spirit and won.
+      expect(await waitUntil(() => scene.risingState.board[2]!.player.length === 0)).toBe(true);
+      expect(scene.turnController.lastImmediateResolution?.steps[0]).toMatchObject({
+        slotIndex: 2,
+        winner: 'adversary',
+        loser: 'player',
+      });
+      expect(scene.turnController.lastImmediateResolution?.steps[0]?.attrition).toMatchObject({
+        damage: 2,
+        winner: 'adversary',
+        wiped: false,
+      });
+
+      // The damage is a persisted board fact: 3 − 2 = 1.
+      expect(topOfStack(scene.risingState.board, 2, 'adversary')).toMatchObject({
+        adversaryId: 'raymond-fitzgerald',
+        strengthReduction: 2,
+      });
+
+      // The face-off panel states the victor's strength before and after the
+      // damage, so its row can never be read as "the adversary kept its 3".
+      expect(
+        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
+      ).toBe(true);
+      const panel = renderer.getFaceOffIndications().get(2) as {
+        adversaryStrength: Phaser.GameObjects.Text;
+        attritionText?: Phaser.GameObjects.Text;
+      };
+      expect(panel.adversaryStrength.text).toBe('3 → 1');
+      expect(panel.attritionText?.text).toBe('-2 STR');
+
+      // …and the settled face shows the reduced badge numeral with the damage
+      // stroke, so the producer can read the cost on the card itself.
+      const face = renderer.findBoardCard('adversary', 2) as Phaser.GameObjects.Container;
+      expect(face).toBeTruthy();
+      const badgeGroup = face.getByName(
+        'strength-badge-group-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Container;
+      const numeral = badgeGroup.getByName(
+        'strength-badge-numeral-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Text;
+      expect(numeral.text).toBe('1');
+      const badge = badgeGroup.getByName(
+        'strength-badge-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Arc;
+      expect(badge.strokeColor).toBe(BADGE_DAMAGED_STROKE_COLOUR);
+    } finally {
+      resetFaceOffAttritionOverride();
+    }
+  });
+
+  it('AC2/AC3 — a player placement that loses still damages the adversary winner on screen', async () => {
+    // The producer's reported play read the other way round — the **player's**
+    // strength-2 spirit meets an adversary of strength 3, loses, and the
+    // adversary must fall to 1. The player placement path resolves through the
+    // same shared arithmetic; this pins the aftermath the producer sees on the
+    // panel and on the adversary's badge.
+    setFaceOffAttritionOverride(true);
+    try {
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const empty: BoardSlot = { player: [], adversary: [] };
+      setState(
+        scene,
+        sessionState({
+          hand: ['cathal-crobhdearg'],
+          drawDeck: [EARLIEST],
+          adversaryHand: [],
+          adversaryDeck: ['robert-fitzstephen'],
+          board: [
+            empty,
+            empty,
+            {
+              player: [],
+              adversary: [{ adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship' }],
+            },
+            empty,
+            empty,
+          ],
+        }),
+      );
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+      expect(scene.turnController.lastImmediateResolution?.steps[0]).toMatchObject({
+        slotIndex: 2,
+        winner: 'adversary',
+        loser: 'player',
+      });
+      expect(scene.turnController.lastImmediateResolution?.steps[0]?.attrition).toMatchObject({
+        damage: 2,
+        winner: 'adversary',
+        wiped: false,
+      });
+
+      expect(topOfStack(scene.risingState.board, 2, 'adversary')).toMatchObject({
+        adversaryId: 'raymond-fitzgerald',
+        strengthReduction: 2,
+      });
+
+      // The face-off panel reports the damage on the winning side's row while
+      // the contest is on screen.
+      expect(
+        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
+      ).toBe(true);
+      const panel = renderer.getFaceOffIndications().get(2) as {
+        adversaryStrength: Phaser.GameObjects.Text;
+        attritionText?: Phaser.GameObjects.Text;
+      };
+      expect(panel.adversaryStrength.text).toBe('3 → 1');
+      expect(panel.attritionText?.text).toBe('-2 STR');
+      expect(panel.attritionText?.y).toBeLessThan(0);
+
+      // The settled adversary face shows strength 1 with the damage stroke.
+      const face = renderer.findBoardCard('adversary', 2) as Phaser.GameObjects.Container;
+      const badgeGroup = face.getByName(
+        'strength-badge-group-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Container;
+      const numeral = badgeGroup.getByName(
+        'strength-badge-numeral-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Text;
+      expect(numeral.text).toBe('1');
+      const badge = badgeGroup.getByName(
+        'strength-badge-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Arc;
+      expect(badge.strokeColor).toBe(BADGE_DAMAGED_STROKE_COLOUR);
+    } finally {
+      resetFaceOffAttritionOverride();
+    }
+  });
+
+  it('AC2/AC3 — a stacked adversary winner loses its weakest member and reduces the survivor', async () => {
+    // Item worked example 2 end to end in the real scene: an adversary stack
+    // of strengths 3 + 2 beats a spirit of 3. The damage (3) eats the weakest
+    // member (2) whole and takes one point off the strength-3 member, which is
+    // the strength the board and the badge must then show.
+    setFaceOffAttritionOverride(true);
+    try {
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const empty: BoardSlot = { player: [], adversary: [] };
+      setState(
+        scene,
+        sessionState({
+          hand: ['richard-de-clare-strongbow'],
+          drawDeck: [EARLIEST],
+          adversaryHand: [],
+          adversaryDeck: ['robert-fitzstephen'],
+          board: [
+            empty,
+            empty,
+            {
+              player: [],
+              adversary: [
+                { adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship' },
+                { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+              ],
+            },
+            empty,
+            empty,
+          ],
+        }),
+      );
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+      const step = scene.turnController.lastImmediateResolution?.steps[0];
+      expect(step).toMatchObject({ slotIndex: 2, winner: 'adversary', loser: 'player' });
+      expect(step?.attrition).toMatchObject({ damage: 3, winner: 'adversary', wiped: false });
+      // Weakest first: strongbow (2) is absorbed whole, raymond (3) pays 1.
+      expect(step?.strengthReductions).toEqual([
+        {
+          cardId: 'raymond-fitzgerald',
+          side: 'adversary',
+          stackIndex: 0,
+          strengthBefore: 3,
+          strengthAfter: 2,
+        },
+      ]);
+
+      // The settled board holds one surviving adversary member at 3 − 1 = 2.
+      expect(stackMembers(scene.risingState.board, 2, 'adversary')).toEqual([
+        { adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship', strengthReduction: 1 },
+      ]);
+      expect(stackStrength(scene.risingState.board, 2, 'adversary')).toBe(2);
+      expect(scene.risingState.board[2]!.player).toEqual([]);
+
+      const face = renderer.findBoardCard('adversary', 2) as Phaser.GameObjects.Container;
+      const badgeGroup = face.getByName(
+        'strength-badge-group-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Container;
+      const numeral = badgeGroup.getByName(
+        'strength-badge-numeral-raymond-fitzgerald',
+      ) as Phaser.GameObjects.Text;
+      expect(numeral.text).toBe('2');
+
+      // The panel states the pre-damage stack total (5) and what survived (2).
+      expect(
+        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
+      ).toBe(true);
+      const panel = renderer.getFaceOffIndications().get(2) as {
+        adversaryStrength: Phaser.GameObjects.Text;
+        attritionText?: Phaser.GameObjects.Text;
+      };
+      expect(panel.adversaryStrength.text).toBe('5 → 2');
+      expect(panel.attritionText?.text).toBe('-3 STR');
+    } finally {
+      resetFaceOffAttritionOverride();
+    }
   });
 
 });

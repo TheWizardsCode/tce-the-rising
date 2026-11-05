@@ -1059,15 +1059,16 @@ enough that each stage can be followed:
   sequence never grows to make room for the fight.
 - **Attrition aftermath** — under `VITE_RISING_FACE_OFF_ATTRITION=true` a won
   contest also costs the victor the losing stack's summed base strength, and
-  the beat says so: the panel carries a `-N STR` read-out on the winning side's
-  row (`face-off-attrition-<slot>`), a wiped victor's badge reads `WIPED`
-  instead of `DRAWN` (the contest had a winner even though neither side scored),
-  and the settled board shows a surviving victor's **reduced** strength — the
-  badge paints the lower numeral with a damage-coloured stroke, and the card
-  tooltip states `reduced from N` beside it. The panel read-out is the only
-  on-screen report under `instantFaceOff`, where the victor leaves the board on
-  the same beat; with the flag off none of this paints, so the shipped panel is
-  unchanged.
+  the beat says so: the panel's winning row states the victor's strength
+  **before and after** the damage (`3 → 1`, `face-off-<side>-strength-<slot>`)
+  plus a `-N STR` read-out (`face-off-attrition-<slot>`), a wiped victor's
+  badge reads `WIPED` instead of `DRAWN` (the contest had a winner even though
+  neither side scored), and the settled board shows a surviving victor's
+  **reduced** strength — the badge paints the lower numeral with a
+  damage-coloured stroke, and the card tooltip states `reduced from N` beside
+  it. The panel read-out is the only on-screen report under `instantFaceOff`,
+  where the victor leaves the board on the same beat; with the flag off none
+  of this paints, so the shipped panel is unchanged.
 - **Cascade** — a slot-0 resolution also scores the winner its own card, clears
   both slot-0 cards and shifts every remaining card one slot towards the
   present; a shift that re-contests slot 0 resolves and presents in turn, one

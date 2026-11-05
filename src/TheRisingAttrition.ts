@@ -345,6 +345,45 @@ export function formatAttritionReadout(attrition: SlotAttrition | undefined): st
 }
 
 /**
+ * The victor's strength on the face-off panel: its **contest total** before the
+ * damage, or `"<before> → <after>"` when attrition made it pay.
+ *
+ * The panel's strength rows are the numbers a player reads at the moment the
+ * contest resolves, and they are the **pre-damage** totals that decided it. A
+ * survivor that paid damage therefore states both values — `3 → 1` — so the
+ * panel can never read as "the victor kept its full strength", which is how a
+ * reviewer read the bare `3` and rejected the ruleset as not applied
+ * (RISE-0MVWWBT8Y009FMZ6). A surviving victor's `after` is `before − damage`
+ * (the damage is the losing stack's base strength, so the support bonus it
+ * keeps is already inside `before`); a **wiped** victor is gone, so its row
+ * reads `→ 0`.
+ *
+ * Purely presentational and total: an absent or zero-damage aftermath returns
+ * the bare `before` string, so a flag-off (or damage-free) panel is unchanged.
+ * Non-finite inputs degrade to `0` rather than printing `NaN`/`Infinity`.
+ *
+ * @param totalBefore The side's contest total (summed base strength + support).
+ * @param attrition   The won contest's attrition aftermath, if it had one.
+ * @returns `"N"` when nothing was paid, otherwise `"N → M"`.
+ */
+export function formatAttritionVictoryStrength(
+  totalBefore: number,
+  attrition: SlotAttrition | undefined,
+): string {
+  const before = Number.isFinite(totalBefore) ? Math.trunc(totalBefore) : 0;
+  const paid =
+    attrition !== undefined
+    && Number.isFinite(attrition.damage)
+    && attrition.damage > 0;
+  if (!paid) {
+    return `${before}`;
+  }
+  const damage = Math.trunc(attrition.damage);
+  const after = attrition.wiped ? 0 : Math.max(0, before - damage);
+  return `${before} → ${after}`;
+}
+
+/**
  * Create the seeded RNG an attrition tie-break draws from.
  *
  * The returned `() => number` is the `options.rng` contract: values in

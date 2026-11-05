@@ -104,7 +104,7 @@ import {
 } from './TheRisingCardFace';
 import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
 import { portraitAttribution } from '../TheRisingAttribution';
-import { formatAttritionReadout } from '../TheRisingAttrition';
+import { formatAttritionReadout, formatAttritionVictoryStrength } from '../TheRisingAttrition';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
@@ -2140,6 +2140,20 @@ export class TheRisingRenderer {
         ? (battle.attrition?.winner ?? null)
         : null
       : winner;
+    // The victor's row states what the damage did to it — `3 → 1` — because the
+    // row's bare number is the **pre-damage** contest total that decided the
+    // slot. A reviewer read that `3` as "the victor was not reduced"; the
+    // two-value form makes the aftermath explicit wherever the panel is read
+    // (and it is the only surface left under `instantFaceOff`, where the
+    // victor leaves the board on the same beat). Undamaged winners keep the
+    // bare number, so a flag-off panel is byte-identical.
+    const winnerStrength =
+      highlightSide === null
+        ? null
+        : formatAttritionVictoryStrength(
+            highlightSide === 'adversary' ? battle.adversaryTotal : battle.playerTotal,
+            battle.attrition,
+          );
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
@@ -2164,12 +2178,17 @@ export class TheRisingRenderer {
     container.add(backdrop);
 
     const adversaryStrength = this.scene.add
-      .text(0, -26, `${battle.adversaryTotal}`, {
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: '#ff8888',
-        fontFamily: FONT_FAMILY,
-      })
+      .text(
+        0,
+        -26,
+        `${highlightSide === 'adversary' && winnerStrength !== null ? winnerStrength : battle.adversaryTotal}`,
+        {
+          fontSize: '15px',
+          fontStyle: 'bold',
+          color: '#ff8888',
+          fontFamily: FONT_FAMILY,
+        },
+      )
       .setOrigin(0.5);
     adversaryStrength.setName(`face-off-adversary-strength-${slot}`);
     container.add(adversaryStrength);
@@ -2217,12 +2236,17 @@ export class TheRisingRenderer {
     container.add(playerSupport);
 
     const playerStrength = this.scene.add
-      .text(0, 26, `${battle.playerTotal}`, {
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: '#88ff88',
-        fontFamily: FONT_FAMILY,
-      })
+      .text(
+        0,
+        26,
+        `${highlightSide === 'player' && winnerStrength !== null ? winnerStrength : battle.playerTotal}`,
+        {
+          fontSize: '15px',
+          fontStyle: 'bold',
+          color: '#88ff88',
+          fontFamily: FONT_FAMILY,
+        },
+      )
       .setOrigin(0.5);
     playerStrength.setName(`face-off-player-strength-${slot}`);
     container.add(playerStrength);

@@ -210,8 +210,12 @@ Worked examples (the same two the item specifies):
 **How the damage is shown.** The aftermath is presented on the face-off beat
 itself, not left for the player to infer (parent RISE-0MVWWBT8Y009FMZ6 AC3/AC5):
 
-- the face-off panel adds a `-N STR` read-out on the winning side's row
-  (`face-off-attrition-<slot>`), read straight from the resolution's `damage`;
+- the face-off panel states the victor's strength **before and after** the
+  damage on its own row (`3 → 1`,
+  `face-off-<side>-strength-<slot>`) plus a `-N STR` read-out
+  (`face-off-attrition-<slot>`), both read straight from the resolution's
+  `damage`, so the row can never be read as "the victor kept its full
+  strength";
 - a surviving victor's board badge paints its **reduced** strength and carries a
   damage-coloured stroke (`BADGE_DAMAGED_STROKE_COLOUR`), so a damaged card is
   tellable from a naturally weak one, and its tooltip states `reduced from N`;

@@ -3,6 +3,7 @@ import {
   DEFAULT_FACE_OFF_ATTRITION,
   FACE_OFF_ATTRITION_ENV_VAR,
   formatAttritionReadout,
+  formatAttritionVictoryStrength,
   getFaceOffAttrition,
   parseFaceOffAttrition,
   resetFaceOffAttritionOverride,
@@ -335,5 +336,36 @@ describe('formatAttritionReadout — the panel states what the victor paid (AC3/
     expect(formatAttritionReadout(undefined)).toBe('');
     // …and a zero-damage record must not produce a `-0` read-out either.
     expect(formatAttritionReadout(aftermath(0))).toBe('');
+  });
+});
+
+describe('formatAttritionVictoryStrength — the winner row shows before → after (AC2/AC3)', () => {
+  /** A minimal aftermath record; the formatter reads only `damage` and `wiped`. */
+  const aftermath = (damage: number, wiped = false): SlotAttrition => ({
+    damage,
+    winner: 'player',
+    wiped,
+    absorbed: [],
+  });
+
+  it('states the victor’s pre- and post-damage strength, so a survivor is visibly weakened', () => {
+    // The producer’s rejection read the panel’s bare `3` as “not reduced”: the
+    // two-value form makes the 3 → 1 aftermath explicit at the moment of battle.
+    expect(formatAttritionVictoryStrength(3, aftermath(2))).toBe('3 → 1');
+    // A support-bonus winner keeps the bonus it did not pay, so the row is the
+    // contest total minus the base-strength damage (4 → 2 for a +1 helper).
+    expect(formatAttritionVictoryStrength(4, aftermath(2))).toBe('4 → 2');
+  });
+
+  it('states the wiped victor as gone', () => {
+    expect(formatAttritionVictoryStrength(3, aftermath(3, true))).toBe('3 → 0');
+    expect(formatAttritionVictoryStrength(1, aftermath(2, true))).toBe('1 → 0');
+  });
+
+  it('keeps the bare contest total when the victor paid nothing', () => {
+    expect(formatAttritionVictoryStrength(3, undefined)).toBe('3');
+    expect(formatAttritionVictoryStrength(3, aftermath(0))).toBe('3');
+    // A hand-built non-finite total degrades to 0 rather than painting `NaN`.
+    expect(formatAttritionVictoryStrength(Number.NaN, undefined)).toBe('0');
   });
 });
