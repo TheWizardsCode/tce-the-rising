@@ -999,3 +999,111 @@ describe('TheRisingRules — support invariants the retune may not touch (parent
     expect(adversarySide.adversaryVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
   });
 });
+
+// ── Support sweep: both-paths parity (parent AC5) ───────────
+//
+// RISE-0MW3FPM1C000N7T6. The immediate path applies the **same** sweep rule as
+// the end-of-board resolver (both call `sweptSupporterStacks`), so for the same
+// board the two paths must select the same cards. The whole block runs with the
+// flag pinned **on**; the flag-off pins live in the suite above.
+
+describe('TheRisingRules — the support sweep agrees across both resolution paths (parent AC5)', () => {
+  beforeEach(() => {
+    setFaceOffSupportSweepOverride(true);
+  });
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  /** The cards each path leaves on the board, as a comparable id set. */
+  function survivorIds(cards: readonly BoardCard[]): string[] {
+    return cards.map((card) => card.cardId).sort();
+  }
+
+  it('runs with the support-sweep flag on, so these specs cannot drift on the ambient default', () => {
+    expect(getFaceOffSupportSweep()).toBe(true);
+  });
+
+  it('sweeps the same cards on a win through both paths', () => {
+    const fixture = losingChampionWithBonusBoard();
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    const immediate = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+
+    expect(endOfBoard.faceOffs[0]?.winner).toBe('player');
+    expect(immediate.steps[0]?.outcome).toBe('player');
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(survivorIds(immediate.board.cards)).toEqual(
+      survivorIds(endOfBoard.swept.cards),
+    );
+  });
+
+  it('sweeps the same cards on a tie through both paths', () => {
+    const fixture = tiedChampionsWithSupportersBoard();
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    const immediate = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+
+    expect(endOfBoard.faceOffs[0]?.tie).toBe(true);
+    expect(immediate.steps[0]?.outcome).toBe('tie');
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(immediate.steps[0]?.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-support',
+      'a-support',
+    ]);
+    expect(immediate.board.cards).toEqual([]);
+    expect(endOfBoard.swept.cards).toEqual([]);
+  });
+
+  it('sweeps the same cards when attrition wipes the winner through both paths', () => {
+    // The player wins on support alone and pays more damage than its whole
+    // stack: the slot is tie-equivalent, so both sides' supporters leave.
+    const wipeBoard = board([
+      card('p-helper-left', 'player', 1, 3, 1100),
+      card('p-champion', 'player', 2, 1, 1200),
+      card('p-helper-right', 'player', 3, 3, 1300),
+      card('a-champion', 'adversary', 2, 2, 1250),
+    ]);
+    const endOfBoard = resolveBoardFaceOffs(wipeBoard, { attrition: true });
+    const immediate = resolveImmediateFaceOffs(
+      wipeBoard,
+      { side: 'player', slotIndex: 2 },
+      { attrition: true },
+    );
+
+    expect(endOfBoard.wipedSlots).toEqual([2]);
+    expect(immediate.steps[0]?.attrition).toMatchObject({ winner: 'player', wiped: true });
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(immediate.steps[0]?.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-helper-left',
+      'p-helper-right',
+    ]);
+    expect(immediate.board.cards).toEqual([]);
+    expect(endOfBoard.swept.cards).toEqual([]);
+  });
+
+  it('sweeps nothing on either path when the flag is off (legacy parity)', () => {
+    const fixture = losingChampionWithBonusBoard();
+    const options = { supportSweep: false } as const;
+    const endOfBoard = resolveBoardFaceOffs(fixture, options);
+    const immediate = resolveImmediateFaceOffs(
+      fixture,
+      { side: 'player', slotIndex: 2 },
+      options,
+    );
+
+    expect(endOfBoard.faceOffs[0]?.removedCardIds).toEqual(['a-champion']);
+    expect(immediate.steps[0]?.removedCardIds).toEqual(['a-champion']);
+    expect(survivorIds(immediate.board.cards)).toEqual(
+      survivorIds(endOfBoard.swept.cards),
+    );
+  });
+});

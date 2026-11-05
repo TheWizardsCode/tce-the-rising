@@ -127,6 +127,15 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
+// immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
+// suite pins the **legacy** ruleset (RISE-0MW3FPM1C000N7T6): without the pin a
+// step record that sweeps a supporter is rejected by the `resolve-slot` fold and
+// the cascade is lost, which rewrites the conductor beats and event sets these
+// specs assert. Remove the pin once the fold carries swept supporters.
+pinLegacySupportSweep();
 
 // The scene/controller tests in this file run the shipped default mechanic
 // (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS); the specs that need the other

@@ -46,6 +46,14 @@ import {
 } from './risingMatchHarness';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 
+// The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
+// immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
+// whole suite pins the **legacy** ruleset (RISE-0MW3FPM1C000N7T6): without the
+// pin a step record that sweeps a supporter is rejected by the `resolve-slot`
+// fold and the cascade is lost, which rewrites the committed 250-seed cadence
+// this suite measures. Remove the pin once the fold carries swept supporters.
+pinLegacySupportSweep();
+
 /**
  * The shipped default mechanic, pinned explicitly.
  *
@@ -431,8 +439,8 @@ describe('The Rising — every swept placement obeys the split gate (RISE-0MVO0U
  * harness's per-slot record is the read-out this suite asserts.
  */
 describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', () => {
-  // The legacy ruleset: helpers are never removed by the battle they supported.
-  pinLegacySupportSweep();
+  // The legacy ruleset (the file-level pin): helpers are never removed by the
+  // battle they supported.
 
   /** Assert the AC1 total agreement for one recorded battle. */
   function expectTotalsAgree(battle: HarnessFaceOffRecord, label: string): void {

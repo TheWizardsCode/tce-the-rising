@@ -39,6 +39,11 @@ import {
   type ProgressionMechanic,
 } from '../../src/TheRisingProgression';
 import {
+  getFaceOffSupportSweep,
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
+import {
   buildAttritionBoard,
   buildAttritionState,
   type AttritionMember,
@@ -707,5 +712,137 @@ describe('resolveImmediateFaceOffs — the mechanic comes from the single build-
     } finally {
       resetProgressionMechanicOverride();
     }
+  });
+});
+
+// ── Support sweep with the flag on: both paths agree ───────
+//
+// RISE-0MW3FPM1C000N7T6. The file pins the **legacy** ruleset for its shipped
+// arithmetic baseline, so this block re-establishes the flag **on** per spec and
+// pins the wipe/tie parity the immediate path must keep with the end-of-board
+// resolver: both paths sweep the same champions and the same contributing
+// supporters, and neither leaves a card on the board.
+
+/**
+ * A slot-2 wipe with supporters: the player wins on support alone (base 1 + the
+ * capped bonus 2 = 3 against 2) so the loser's base strength (2) is at least the
+ * winner's whole stack (1) and the victor is wiped out — tie-equivalent, so
+ * **both** sides' supporters leave.
+ */
+const WIPE_WITH_SUPPORTERS: readonly AttritionStack[] = [
+  {
+    side: 'player',
+    slotIndex: 1,
+    members: [{ cardId: 'sweep-wipe-player-helper-left', strength: 3, birthYear: 1400, deathYear: 1470 }],
+  },
+  {
+    side: 'player',
+    slotIndex: 2,
+    members: [{ cardId: 'sweep-wipe-player-champion', strength: 1, birthYear: 1420, deathYear: 1450 }],
+  },
+  {
+    side: 'player',
+    slotIndex: 3,
+    members: [{ cardId: 'sweep-wipe-player-helper-right', strength: 3, birthYear: 1400, deathYear: 1470 }],
+  },
+  {
+    side: 'adversary',
+    slotIndex: 2,
+    members: [{ cardId: 'sweep-wipe-adversary-champion', strength: 2, birthYear: 1410, deathYear: 1470 }],
+  },
+];
+
+/**
+ * A slot-2 tie **through mirrored support**: both champions are strength 3 and
+ * each carries one strength-2 supporter, so the bonuses are identical and the
+ * tie cannot depend on the support magnitude.
+ */
+const TIE_WITH_SUPPORTERS: readonly AttritionStack[] = [
+  {
+    side: 'player',
+    slotIndex: 1,
+    members: [{ cardId: 'sweep-tie-player-helper', strength: 2, birthYear: 1400, deathYear: 1470 }],
+  },
+  {
+    side: 'player',
+    slotIndex: 2,
+    members: [{ cardId: 'sweep-tie-player-champion', strength: 3, birthYear: 1400, deathYear: 1470 }],
+  },
+  {
+    side: 'adversary',
+    slotIndex: 2,
+    members: [{ cardId: 'sweep-tie-adversary-champion', strength: 3, birthYear: 1410, deathYear: 1470 }],
+  },
+  {
+    side: 'adversary',
+    slotIndex: 3,
+    members: [{ cardId: 'sweep-tie-adversary-helper', strength: 2, birthYear: 1410, deathYear: 1470 }],
+  },
+];
+
+describe('the support sweep keeps both resolution paths identical (RISE-0MW3FPM1C000N7T6)', () => {
+  beforeEach(() => {
+    setFaceOffSupportSweepOverride(true);
+  });
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  /** The cards each path leaves on the board, as a comparable id set. */
+  function survivorIds(cardIds: readonly { readonly cardId: string }[]): string[] {
+    return cardIds.map((card) => card.cardId).sort();
+  }
+
+  it('runs with the support-sweep flag on, so these specs cannot drift on the ambient default', () => {
+    expect(getFaceOffSupportSweep()).toBe(true);
+  });
+
+  it('an attrition wipe sweeps both champions and both supporters on both paths', () => {
+    const fixture = buildAttritionBoard(WIPE_WITH_SUPPORTERS);
+    const endOfBoard = resolveBoardFaceOffs(fixture, { attrition: true });
+    const immediate = resolveImmediateFaceOffs(
+      fixture,
+      { side: 'player', slotIndex: 2 },
+      { attrition: true },
+    );
+
+    expect(endOfBoard.wipedSlots).toEqual([2]);
+    expect(immediate.steps[0]?.attrition).toMatchObject({ winner: 'player', wiped: true });
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(immediate.steps[0]?.removedCardIds).toEqual([
+      'sweep-wipe-player-champion',
+      'sweep-wipe-adversary-champion',
+      'sweep-wipe-player-helper-left',
+      'sweep-wipe-player-helper-right',
+    ]);
+    expect(immediate.board.cards).toEqual([]);
+    expect(endOfBoard.swept.cards).toEqual([]);
+  });
+
+  it('a tie sweeps both champions and both supporters on both paths', () => {
+    const fixture = buildAttritionBoard(TIE_WITH_SUPPORTERS);
+    const endOfBoard = resolveBoardFaceOffs(fixture, { attrition: true });
+    const immediate = resolveImmediateFaceOffs(
+      fixture,
+      { side: 'player', slotIndex: 2 },
+      { attrition: true },
+    );
+
+    expect(endOfBoard.faceOffs[0]?.tie).toBe(true);
+    expect(immediate.steps[0]?.outcome).toBe('tie');
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(immediate.steps[0]?.removedCardIds).toEqual([
+      'sweep-tie-player-champion',
+      'sweep-tie-adversary-champion',
+      'sweep-tie-player-helper',
+      'sweep-tie-adversary-helper',
+    ]);
+    expect(immediate.board.cards).toEqual([]);
+    expect(endOfBoard.swept.cards).toEqual([]);
+    expect(survivorIds(immediate.board.cards)).toEqual(survivorIds(endOfBoard.swept.cards));
   });
 });

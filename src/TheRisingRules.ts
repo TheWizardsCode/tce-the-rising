@@ -1096,6 +1096,65 @@ export function evaluateSupportBonus(
   };
 }
 
+// ── Support sweep (RISE-0MW0VQ6NL0017E5T) ────────────────────
+
+/**
+ * One adjacent-slot supporter stack a face-off **defeat** sweeps.
+ *
+ * The slot is the supporter's **own** slot (immediately beside the contest), so
+ * a consumer removes the stack where it stands rather than at the resolving
+ * slot.
+ */
+export interface SweptSupporterStack {
+  /** The side that owns the supporter stack. */
+  readonly side: BoardSide;
+  /** The slot the swept supporter stack occupies. */
+  readonly slotIndex: number;
+}
+
+/**
+ * The contributing adjacent-slot supporter stacks a face-off **defeat** removes
+ * (RISE-0MW3FPLAN003MJ3P, extended to the immediate path by
+ * RISE-0MW3FPM1C000N7T6).
+ *
+ * The rule lives here, once, so the end-of-board resolver
+ * ({@link resolveBoardFaceOffs}) and the immediate one
+ * ({@link resolveImmediateFaceOffs}) can never disagree about **which**
+ * supporters a defeat costs (parent AC5):
+ *
+ * - a **win** sweeps the **losing** side's supporters;
+ * - a **tie** — and, because it is tie-equivalent, an attrition **wipe** —
+ *   sweeps **both** sides' supporters.
+ *
+ * Only the helpers that actually contributed are named
+ * ({@link SupportBonus.helpers}), so an ineligible neighbour, an opponent-side
+ * neighbour and an empty slot contribute nothing and stay; the **winner's**
+ * supporters always survive because the winning side is never swept. The
+ * returned stacks are in support-read-out order (player before adversary on a
+ * tie, helpers left → right within a side); each is swept **whole**, because
+ * the support read-out sums the stack.
+ */
+export function sweptSupporterStacks(
+  tieEquivalent: boolean,
+  loser: BoardSide | null,
+  playerSupport: SupportBonus,
+  adversarySupport: SupportBonus,
+): readonly SweptSupporterStack[] {
+  const sweptSides: readonly BoardSide[] = tieEquivalent
+    ? ['player', 'adversary']
+    : loser === null
+      ? []
+      : [loser];
+  const stacks: SweptSupporterStack[] = [];
+  for (const side of sweptSides) {
+    const support = side === 'player' ? playerSupport : adversarySupport;
+    for (const helper of support.helpers) {
+      stacks.push({ side, slotIndex: helper.slotIndex });
+    }
+  }
+  return stacks;
+}
+
 // ── Attrition aftermath (RISE-0MVXY8HA1006M5P8) ──────────────
 //
 // Parent RISE-0MVWWBT8Y009FMZ6. Under its build-time flag a **won** face-off
@@ -1758,21 +1817,20 @@ export function resolveBoardFaceOffs(
     // de-duplicates, so a helper stack that is also a resolved losing stack is
     // never counted twice.
     if (supportSweepEnabled) {
-      const sweptSides: readonly BoardSide[] = tieEquivalent
-        ? ['player', 'adversary']
-        : [loser!];
-      for (const sweptSide of sweptSides) {
-        const support = sweptSide === 'player' ? playerSupport : adversarySupport;
-        for (const helper of support.helpers) {
-          for (const member of faceOffStackMembers(board, sweptSide, helper.slotIndex)) {
-            recordRemoval(
-              sweptSide,
-              helper.slotIndex,
-              member.cardId,
-              member.stackIndex,
-              slotRemovedCardIds,
-            );
-          }
+      // The rule itself lives in `sweptSupporterStacks`, so the immediate path
+      // applies the identical sweep scope.
+      for (const {
+        side: sweptSide,
+        slotIndex: helperSlot,
+      } of sweptSupporterStacks(tieEquivalent, loser, playerSupport, adversarySupport)) {
+        for (const member of faceOffStackMembers(board, sweptSide, helperSlot)) {
+          recordRemoval(
+            sweptSide,
+            helperSlot,
+            member.cardId,
+            member.stackIndex,
+            slotRemovedCardIds,
+          );
         }
       }
     }
@@ -1963,12 +2021,15 @@ export interface ImmediateFaceOffStep {
   /** Every card id removed from the board this step (every member of both
    * slot-0 stacks on a slot-0 resolution, every member of the losing stack
    * otherwise, plus — under attrition — any winning member the damage took to
-   * zero). */
+   * zero, plus — with the support-sweep ruleset on — every member of the swept
+   * side(s)' contributing adjacent-slot supporter stacks). Exactly once per
+   * card, and the step's `next` board no longer holds any of them. */
   readonly removedCardIds: readonly string[];
   /** The per-card disposal destinations this step records: each member of the
-   * losing stack to its owner's face-up discard pile and, under
-   * `instantFaceOff`, each member of the winning stack to the bottom of its
-   * owner's draw deck. Empty under the shipped mechanics. */
+   * losing stack to its owner's face-up discard pile, each swept supporter stack
+   * to its owner's discard pile as well (a swept card never leaves play without
+   * a zone), and, under `instantFaceOff`, each member of the winning stack to the
+   * bottom of its owner's draw deck. Empty under the shipped mechanics. */
   readonly disposals: readonly CardDisposal[];
   /**
    * The surviving members of the **winning** stack whose strength this step's
@@ -2096,6 +2157,21 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * {@link ImmediateFaceOffStep.attrition} (RISE-0MVXY8J160004XZC), so the
  * transcript, the renderer and the tests read the damage off the resolution
  * record instead of re-deriving it.
+ *
+ * **Support sweep (RISE-0MW3FPM1C000N7T6).** When the support-sweep ruleset
+ * applies (`options.supportSweep`, defaulting to the build-time flag) the same
+ * defeat rule the end-of-board resolver applies widens this step's removal
+ * scope (parent AC5). The contributing adjacent-slot supporters of every
+ * **swept** side leave with their champion — the loser's on a win, **both**
+ * sides' on a tie or an attrition wipe — each helper **stack** whole and from
+ * its **own** slot, recorded in
+ * {@link ImmediateFaceOffStep.removedCardIds} exactly once. The **winner's**
+ * supporters always survive. The sweep runs **before** the slot-0 shift, so a
+ * swept slot-1 supporter is gone before the timeline slides left. Under the
+ * disposing mechanic every swept supporter also carries a `discard`
+ * destination, so no swept card leaves play without a zone. The arithmetic —
+ * the bonus, the totals, the tie rule and the VP basis — is untouched; only the
+ * removal scope widens.
  */
 function resolveImmediateSlot(
   board: LoopBoard,
@@ -2140,6 +2216,22 @@ function resolveImmediateSlot(
     ...faceOff.playerMembers.map((member) => ({ member, side: 'player' as const })),
     ...faceOff.adversaryMembers.map((member) => ({ member, side: 'adversary' as const })),
   ];
+  /**
+   * The supporter stacks this defeat sweeps (RISE-0MW3FPM1C000N7T6).
+   *
+   * The rule itself is shared with the end-of-board resolver
+   * ({@link sweptSupporterStacks}), so the two resolution paths can never
+   * disagree: the loser's contributing helpers leave on a win, **both** sides'
+   * on a tie or an attrition wipe, and the winner's supporters always survive
+   * (parent AC5). Only the helpers that actually contributed are named — an
+   * ineligible, opponent-side or empty neighbour contributes nothing and stays
+   * — and each is swept as a whole **stack**, because the support read-out sums
+   * the stack.
+   */
+  const supportSweepEnabled = options.supportSweep ?? getFaceOffSupportSweep();
+  const sweptSupporters = supportSweepEnabled
+    ? sweptSupporterStacks(isTie, loser, faceOff.playerSupport, faceOff.adversarySupport)
+    : [];
   const disposals: CardDisposal[] = disposeWinner
     ? isTie
       ? bothMembers.map(({ member, side }) => ({
@@ -2162,6 +2254,25 @@ function resolveImmediateSlot(
           ]
         : []
     : [];
+  // A swept supporter leaves play too, so under the disposing mechanic it must
+  // carry a destination or a card would leave the board without a zone
+  // (parent AC6, producer decision D4). It follows its side's **losing**
+  // destination — its owner's face-up discard pile — and is appended after the
+  // stacks' own entries, so the existing winner-deck / loser-discard ordering is
+  // unchanged. A **winning** helper is never swept, so it is never disposed of.
+  if (disposeWinner) {
+    const disposed = new Set(disposals.map((entry) => `${entry.side}:${entry.cardId}`));
+    for (const { side, slotIndex: helperSlot } of sweptSupporters) {
+      for (const member of faceOffStackMembers(board, side, helperSlot)) {
+        const key = `${side}:${member.cardId}`;
+        if (disposed.has(key)) {
+          continue;
+        }
+        disposed.add(key);
+        disposals.push({ cardId: member.cardId, side, destination: 'discard' });
+      }
+    }
+  }
   // A slot-0 shift removes both stacks; a tie removes both stacks at any slot
   // (mutual destruction); a disposing non-zero resolution removes both stacks
   // too, so the resolved non-zero slot is left empty (no shift). Otherwise only
@@ -2171,7 +2282,35 @@ function resolveImmediateSlot(
     ? [...faceOff.playerMembers, ...faceOff.adversaryMembers]
     : loserMembers;
   const removedCardIds = removedMembers.map((member) => member.cardId);
-  const removedIds = new Set(removedCardIds);
+  /**
+   * One removal's identity: `side:slot:cardId:stackIndex`.
+   *
+   * Keying on the side and the **slot** as well as the id is what keeps the
+   * removal side-scoped and slot-scoped (RISE-0MVNABLJG000FLRQ): a card id that
+   * names both a spirit and an adversary (a hand-built board) must never sweep
+   * the other side's copy, and a swept supporter must leave **its own** slot
+   * rather than the resolving one.
+   */
+  const removalKey = (
+    side: BoardSide,
+    slot: number,
+    cardId: string,
+    stackIndex: number,
+  ): string => `${side}:${slot}:${cardId}:${stackIndex}`;
+  /** Every card this step removes, keyed so each is recorded exactly once. */
+  const removedKeys = new Set<string>();
+  if (removeBoth) {
+    for (const member of faceOff.playerMembers) {
+      removedKeys.add(removalKey('player', slotIndex, member.cardId, member.stackIndex));
+    }
+    for (const member of faceOff.adversaryMembers) {
+      removedKeys.add(removalKey('adversary', slotIndex, member.cardId, member.stackIndex));
+    }
+  } else if (loser !== null) {
+    for (const member of loserMembers) {
+      removedKeys.add(removalKey(loser, slotIndex, member.cardId, member.stackIndex));
+    }
+  }
   // Attrition also removes a **winning** member whose strength the damage took
   // to zero, so the immediate board must drop it too even though the losing
   // stack is the only one a plain win removes. When the whole slot is removed
@@ -2179,13 +2318,28 @@ function resolveImmediateSlot(
   // member is already in `removedCardIds`, so the absorbed member must not be
   // listed a second time — a duplicate would double-count the removal for every
   // consumer that totals `removedCardIds`.
-  const absorbedRemovals = new Set<string>();
   for (const entry of faceOff.attrition?.absorbed ?? []) {
-    if (entry.removed) {
-      absorbedRemovals.add(`${entry.side}:${entry.cardId}:${entry.stackIndex}`);
-      if (!removeBoth) {
-        removedCardIds.push(entry.cardId);
+    if (!entry.removed) {
+      continue;
+    }
+    removedKeys.add(removalKey(entry.side, slotIndex, entry.cardId, entry.stackIndex));
+    if (!removeBoth) {
+      removedCardIds.push(entry.cardId);
+    }
+  }
+  // The sweep widens the removal scope beyond the resolving slot: each swept
+  // supporter stack leaves from its **own** slot (so a swept slot-1 supporter is
+  // gone before the slot-0 shift slides the timeline left), every member of the
+  // stack is named, and the keyed de-duplication keeps an id in the record
+  // exactly once even if that stack were also a resolved stack.
+  for (const { side, slotIndex: helperSlot } of sweptSupporters) {
+    for (const member of faceOffStackMembers(board, side, helperSlot)) {
+      const key = removalKey(side, helperSlot, member.cardId, member.stackIndex);
+      if (removedKeys.has(key)) {
+        continue;
       }
+      removedKeys.add(key);
+      removedCardIds.push(member.cardId);
     }
   }
   // The **surviving** damaged members, for the state fold to persist
@@ -2225,26 +2379,18 @@ function resolveImmediateSlot(
     faceOff.adversaryVp + (winner === 'adversary' ? ownStrengthVp : 0);
 
   const survivors = board.cards.filter((card) => {
-    // Side-scoped removal (RISE-0MVNABLJG000FLRQ): a `spiritId` only clears
-    // player-side cards, an `adversaryId` only adversary-side cards. Filtering
-    // on the raw id alone would be a latent hazard — a card id that names both
-    // a spirit and an adversary could wipe the other side's card elsewhere — so
-    // the removal stays side-scoped even though `validateAdversaries` now
-    // rejects a cross-deck id collision (RISE-0MVMX6BP8003JFMG).
+    // Every removal is keyed by side, **slot** and stack position, so a swept
+    // supporter leaves from its own slot and a same-id card elsewhere on the
+    // board (or on the other side) is never touched (RISE-0MVNABLJG000FLRQ).
+    if (removedKeys.has(removalKey(card.side, card.slotIndex, card.cardId, card.stackIndex))) {
+      return false;
+    }
     if (card.slotIndex !== slotIndex) {
       return true;
     }
-    // A winning member attrition reduced to zero leaves play at this slot.
-    if (absorbedRemovals.has(`${card.side}:${card.cardId}:${card.stackIndex}`)) {
-      return false;
-    }
-    const stackIsRemoved = removeBoth
-      ? true
-      : card.side === loser;
-    if (!stackIsRemoved) {
-      return true;
-    }
-    return !removedIds.has(card.cardId);
+    // Anything else still standing at the resolving slot leaves only when the
+    // slot's whole content is removed; its members are already keyed above.
+    return !removeBoth && card.side !== loser;
   });
   const next: LoopBoard = {
     cards: withAttritionDamage(
@@ -2383,6 +2529,16 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  * step's equal-strength tie-break reproducible; with a seed the stream is
  * derived per step from `(seed, slotIndex, stepIndex)`, so the second step of a
  * cascade never inherits the first step's draws.
+ *
+ * **Support sweep (RISE-0MW3FPM1C000N7T6).** With the support-sweep ruleset on
+ * (`options.supportSweep`, defaulting to the build-time flag) a defeat on this
+ * path costs the side its whole involvement exactly as it does at the end of
+ * the board: the champion's stack **and** the contributing adjacent-slot
+ * supporters of every swept side leave the board (parent AC5). The winning
+ * side's supporters stay — and under `instantFaceOff` the winning **stack** is
+ * disposed to the bottom of its owner's deck while its supporters remain, since
+ * the disposal policy never disposes a supporter (parent AC3). With the flag off
+ * the resolution is byte-identical to the legacy one.
  */
 export function resolveImmediateFaceOffs(
   board: LoopBoard,
