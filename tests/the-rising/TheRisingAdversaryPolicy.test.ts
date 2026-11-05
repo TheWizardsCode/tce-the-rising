@@ -21,6 +21,7 @@ import type { Adversary, Roster, Spirit } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
+  RISING_START_YEAR,
   canDraw,
   createInitialState,
   stackMembers,
@@ -32,6 +33,11 @@ import {
 import {
   ATTRITION_LOSS_WEIGHT,
   DEEP_STACK_THRESHOLD,
+  DENIAL_COMMIT_COST_WEIGHT,
+  DENIAL_ENEMY_STACK_WEIGHT,
+  DENIAL_NET_THRESHOLD,
+  DENIAL_SUPPORT_WEIGHT,
+  FOLLOW_UP_HELD_CERTAINTY,
   TIMELINE_COVERAGE_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
@@ -39,16 +45,22 @@ import {
   adversaryDiscardCard,
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
+  evaluateDeckExpectation,
+  evaluateFollowUpPlan,
+  hasFollowUpPlan,
   hasLegalOrderedAdversaryPlacement,
   orderAdversaryPlay,
   playAdversaryRound,
+  scoreDenialAttack,
   scoreTimelinePlacement,
   scoreTimelinePlay,
+  slotTimelineBand,
   classifyUnplayableAdversaryCards,
   isAdversaryCardUnplayable,
   type AdversaryPlacementEvaluation,
 } from '../../src/TheRisingAdversary';
 import {
+  FACE_OFF_VP_PER_STRENGTH,
   SUPPORT_BONUS_PER_SLOT_CAP,
   canPlaceInOrder,
   evaluateSupportBonus,
@@ -59,6 +71,7 @@ import {
   type LoopBoard,
   type SlotFaceOff,
 } from '../../src/TheRisingRules';
+import { DENIAL_TARGET_STACK } from './stackFixtures';
 import {
   resetTimelineVictoryOverride,
   setTimelineVictoryOverride,
@@ -2503,6 +2516,341 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
       deepStackThreshold: 3,
     });
     expect(narrowed?.adversaryIds).toBeUndefined();
+  });
+});
+
+// ── RISE-0MW2RRI6X001NW1Q — denial pricing and the follow-up gate ──
+
+describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N000NHS2)', () => {
+  /**
+   * The two-card attack of every fixture below: Robert Devereux, Earl of Essex
+   * (strength 3, adult `[1585, 1601]`) and Charles Blount, Lord Mountjoy
+   * (strength 3, adult `[1583, 1606]`). Both coexist with **both** members of
+   * the denial target stack, each loses on its own (3 against 4) and the pair
+   * totals 6 — a real attack, not a lucky single card.
+   */
+  const ATTACK: readonly string[] = ['robert-devereux-essex', 'charles-blount-mountjoy'];
+
+  /**
+   * The denial target: the shared {@link DENIAL_TARGET_STACK} placed in slot 3
+   * with its roster twin — Sorley Boy MacDonnell (strength 2, adult
+   * `[1525, 1590]`) under Fiach McHugh O'Byrne (strength 2, adult
+   * `[1554, 1597]`), summing to 4 with `1597` as the representative year. The
+   * hand holds {@link ATTACK}; `deck` is the adversary deck still to draw.
+   *
+   * Slot 3’s timeline band is the one an attack there would be followed up in,
+   * so a deck card is a luck-dependent plan exactly when its death year lands in
+   * that band.
+   */
+  function denialTargetFixture(options: {
+    readonly hand?: readonly string[];
+    readonly deck?: readonly string[];
+    readonly supported?: boolean;
+  } = {}): RisingState {
+    const target: SlotSpec = {
+      players: ['sorley-boy-macdonnell', 'fiach-mchugh-obyrne'],
+    };
+    const board = options.supported
+      ? boardWith([
+          [2, { player: 'shane-oneill' }],
+          [3, target],
+        ])
+      : boardWith([[3, target]]);
+    return policyState({
+      board,
+      hand: options.hand ?? ATTACK,
+      deck: options.deck ?? [],
+    });
+  }
+
+  /**
+   * A held follow-up card: Arthur Chichester (strength 2, adult
+   * `[1583, 1625]`) coexists with both target members and with the played pair,
+   * and its death year (1625) continues the stack’s non-decreasing order — so it
+   * can carry the plan on once the pair has been laid.
+   */
+  const HELD_FOLLOW_UP = 'arthur-chichester';
+
+  /**
+   * A deck whose only slot-3-band card is {@link HELD_FOLLOW_UP} (death year
+   * 1625): William de Burgh (1206) and Thomas Cromwell (1540) fall in earlier
+   * bands, so the luck-dependent expectation is exactly `1 / 3`.
+   */
+  const LUCK_DEPENDENT_DECK: readonly string[] = [
+    HELD_FOLLOW_UP,
+    'william-de-burgh',
+    'thomas-cromwell',
+  ];
+
+  it('prices the denial net of conceded VP, committed cards and attrition damage (AC2)', () => {
+    const state = denialTargetFixture();
+    const score = scoreDenialAttack(state, 3, ATTACK);
+
+    // The attack is real: the pair wins 6 against the stack’s 4, so the fixture
+    // is the “denial is a choice, not a forced loss” case.
+    expect(score?.winning).toBe(true);
+    expect(score?.outcome).toBe('adversary');
+
+    // The priced stack is the shared denial fixture’s: two members summing to 4.
+    expect(score?.enemyCardIds).toEqual([
+      'sorley-boy-macdonnell',
+      'fiach-mchugh-obyrne',
+    ]);
+    expect(score?.enemyBaseStrength).toBe(DENIAL_TARGET_STACK.expectedStrength);
+    expect(score?.enemyBaseStrength).toBe(4);
+
+    // Nothing is conceded in VP by a won attack, and no neighbour is weakened.
+    expect(score?.concededVp).toBe(0);
+    expect(score?.supportLent).toBe(0);
+
+    // …and the price is the denial value minus every concession.
+    expect(score?.denialValue).toBe(DENIAL_ENEMY_STACK_WEIGHT * 4);
+    expect(score?.committedCards).toBe(2);
+    expect(score?.committedCost).toBe(DENIAL_COMMIT_COST_WEIGHT * 2);
+    expect(score?.attritionDamage).toBe(0);
+    expect(score?.net).toBe(
+      (score?.denialValue ?? 0) -
+        (score?.concededVp ?? 0) -
+        (score?.committedCost ?? 0) -
+        (score?.attritionDamage ?? 0),
+    );
+    expect(score?.net).toBe(2);
+    expect(score?.threshold).toBe(DENIAL_NET_THRESHOLD);
+
+    // The price is met, but this fixture has no plan after the attack: the
+    // hand is empty and so is the deck.
+    expect(score?.followUp).toBeNull();
+    expect(score?.admissible).toBe(false);
+  });
+
+  it('prices the support the removed stack was lending its neighbours (AC2)', () => {
+    // Shane O’Neill sits in slot 2, supported by the target stack: its summed
+    // base strength (4) is the helper, so the neighbour’s bonus is +2.
+    const state = denialTargetFixture({ supported: true });
+    const score = scoreDenialAttack(state, 3, ATTACK);
+
+    // Removing the stack costs the neighbour that bonus — the second half of
+    // what the attack denies.
+    expect(score?.supportLent).toBe(2);
+    expect(score?.denialValue).toBe(
+      DENIAL_ENEMY_STACK_WEIGHT * 4 + DENIAL_SUPPORT_WEIGHT * 2,
+    );
+    expect(score?.net).toBe(6 - 0 - DENIAL_COMMIT_COST_WEIGHT * 2 - 0);
+    // The attack still wins: the stack’s support makes its slot 5, and the pair
+    // totals 6.
+    expect(score?.winning).toBe(true);
+  });
+
+  it('subtracts the VP a lost attack concedes, and prices no denial when the stack survives (AC2)', () => {
+    // Henry Sidney (strength 2) loses 2 against the stack’s 4 on the progressive
+    // mechanic: the target keeps the slot, so nothing is denied and the player
+    // scores the play’s base strength in victory points.
+    const state = denialTargetFixture({ hand: ['sir-henry-sidney'] });
+    const score = scoreDenialAttack(state, 3, ['sir-henry-sidney']);
+
+    expect(score?.losing).toBe(true);
+    expect(score?.denialValue).toBe(0);
+    expect(score?.concededVp).toBe(FACE_OFF_VP_PER_STRENGTH * 2);
+    expect(score?.committedCost).toBe(DENIAL_COMMIT_COST_WEIGHT);
+    expect(score?.net).toBe(0 - 2 - 1);
+    expect(score?.admissible).toBe(false);
+  });
+
+  it('prices a mutual-destruction tie as denial — the stack leaves, no VP is conceded (AC2)', () => {
+    // A pair of strength-2 cards totals exactly 4: an exact tie, which removes
+    // **both** stacks for no victory points to either side (decision D4). That is
+    // the “value is denial rather than a clean slot win” case.
+    const tiePair = ['sir-henry-sidney', 'sir-john-perrot'];
+    const state = denialTargetFixture({ hand: tiePair });
+    const score = scoreDenialAttack(state, 3, tiePair);
+
+    expect(score?.tie).toBe(true);
+    expect(score?.denialValue).toBe(DENIAL_ENEMY_STACK_WEIGHT * 4);
+    expect(score?.concededVp).toBe(0);
+    expect(score?.net).toBe(4 - 0 - DENIAL_COMMIT_COST_WEIGHT * 2 - 0);
+  });
+
+  it('subtracts the attrition damage a winning attack absorbs (AC2)', () => {
+    setFaceOffAttritionOverride(true);
+    try {
+      const state = denialTargetFixture();
+      const score = scoreDenialAttack(state, 3, ATTACK);
+
+      // The winner absorbs the losing stack’s summed base strength (2 + 2).
+      expect(score?.winning).toBe(true);
+      expect(score?.attritionDamage).toBe(ATTRITION_LOSS_WEIGHT * (2 + 2));
+      expect(score?.net).toBe(4 - 0 - 2 - 4);
+    } finally {
+      resetFaceOffAttritionOverride();
+    }
+  });
+
+  it('accepts the attack when a held card carries the plan on (AC3)', () => {
+    const state = denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] });
+    const score = scoreDenialAttack(state, 3, ATTACK);
+
+    expect(score?.followUp).toMatchObject({
+      kind: 'held',
+      slotIndex: 3,
+      heldCardIds: [HELD_FOLLOW_UP],
+      value: FOLLOW_UP_HELD_CERTAINTY,
+    });
+    // Nothing has to be drawn: certainty needs no luck.
+    expect(score?.followUp?.deckExpectation).toBe(0);
+    expect(evaluateFollowUpPlan(state, 3, {}, ATTACK)?.kind).toBe('held');
+    expect(score?.admissible).toBe(true);
+  });
+
+  it('accepts the attack when only the deck offers a follow-up in the slot’s band (AC4)', () => {
+    const state = denialTargetFixture({ deck: LUCK_DEPENDENT_DECK });
+    const band = slotTimelineBand(RISING_START_YEAR, 3);
+    const expectation = evaluateDeckExpectation(state, 3);
+
+    // The expectation is the band-matched live cards over the remaining deck.
+    expect(expectation).toMatchObject({
+      slotIndex: 3,
+      bandStartYear: band.startYear,
+      bandEndYear: band.endYear,
+      bandMatches: 1,
+      remainingDeck: 3,
+    });
+    expect(expectation.expectation).toBeCloseTo(1 / 3);
+
+    // With no held card the plan is luck-dependent, and it is still a plan.
+    const score = scoreDenialAttack(state, 3, ATTACK);
+    expect(score?.followUp).toMatchObject({ kind: 'deck', heldCardIds: [] });
+    expect(score?.followUp?.value).toBeCloseTo(1 / 3);
+    expect(score?.admissible).toBe(true);
+
+    // The same predicate reads a hand that is already empty — the pure “no held
+    // card, but the deck expects one” case — and refuses a board with no plan at
+    // all.
+    const handless = policyState({
+      board: denialTargetFixture().board,
+      hand: [],
+      deck: LUCK_DEPENDENT_DECK,
+    });
+    expect(hasFollowUpPlan(handless, 3)).toBe(true);
+    const hopeless = policyState({
+      board: denialTargetFixture().board,
+      hand: [],
+      deck: [],
+    });
+    expect(hasFollowUpPlan(hopeless, 3)).toBe(false);
+  });
+
+  it('refuses a denial attack with no follow-up even though it would win the face-off (AC6)', () => {
+    const state = denialTargetFixture();
+    const score = scoreDenialAttack(state, 3, ATTACK);
+
+    // The attack really wins 6 against 4…
+    expect(score?.winning).toBe(true);
+    // …and it more than pays for itself…
+    expect(score?.net ?? 0).toBeGreaterThan(score?.threshold ?? 0);
+    // …but nothing follows it: the hand is spent and the deck is empty.
+    expect(evaluateFollowUpPlan(state, 3, {}, ATTACK)).toBeNull();
+    expect(score?.followUp).toBeNull();
+    expect(score?.admissible).toBe(false);
+  });
+
+  it('ranks held-card certainty above deck expectation above no plan (AC1)', () => {
+    const heldPlan = evaluateFollowUpPlan(
+      denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] }),
+      3,
+      {},
+      ATTACK,
+    );
+    const luckyPlan = evaluateFollowUpPlan(
+      denialTargetFixture({ deck: LUCK_DEPENDENT_DECK }),
+      3,
+      {},
+      ATTACK,
+    );
+    const noPlan = evaluateFollowUpPlan(denialTargetFixture(), 3, {}, ATTACK);
+
+    expect(heldPlan?.value).toBe(FOLLOW_UP_HELD_CERTAINTY);
+    expect(luckyPlan?.value).toBeCloseTo(1 / 3);
+    expect(noPlan).toBeNull();
+
+    expect(heldPlan?.value ?? 0).toBeGreaterThan(luckyPlan?.value ?? 0);
+    expect(luckyPlan?.value ?? 0).toBeGreaterThan(0);
+  });
+
+  it('drives the price, the threshold and the worked levers through AdversaryTurnOptions (AC1/AC2)', () => {
+    const priced = denialTargetFixture();
+    const planless = denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] });
+
+    // The documented defaults: one point per enemy-stack point and per card.
+    expect(DENIAL_ENEMY_STACK_WEIGHT).toBe(1);
+    expect(DENIAL_SUPPORT_WEIGHT).toBe(1);
+    expect(DENIAL_COMMIT_COST_WEIGHT).toBe(1);
+    expect(DENIAL_NET_THRESHOLD).toBe(0);
+    expect(FOLLOW_UP_HELD_CERTAINTY).toBe(1);
+
+    // The default threshold admits a planned attack whose net is 2…
+    expect(scoreDenialAttack(planless, 3, ATTACK)?.admissible).toBe(true);
+    // …while a threshold the net must *exceed* refuses the same attack.
+    const strict = scoreDenialAttack(planless, 3, ATTACK, { denialThreshold: 2 });
+    expect(strict?.threshold).toBe(2);
+    expect(strict?.net).toBe(2);
+    expect(strict?.admissible).toBe(false);
+
+    // Freeing the committed cards re-prices the same play…
+    const free = scoreDenialAttack(priced, 3, ATTACK, { denialCommitCostWeight: 0 });
+    expect(free?.committedCost).toBe(0);
+    expect(free?.net).toBe(4);
+    // …and a heavier enemy-stack weight scales the denial value.
+    const heavy = scoreDenialAttack(priced, 3, ATTACK, { denialEnemyStackWeight: 3 });
+    expect(heavy?.denialValue).toBe(12);
+    // The support lever scales only what the stack lends.
+    const supported = denialTargetFixture({ supported: true });
+    const noSupportValue = scoreDenialAttack(supported, 3, ATTACK, {
+      denialSupportWeight: 0,
+    });
+    expect(noSupportValue?.supportLent).toBe(2);
+    expect(noSupportValue?.denialValue).toBe(4);
+  });
+
+  it('is deterministic and leaves the state untouched (AC1)', () => {
+    const state = denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] });
+    const snapshot = structuredClone(state);
+
+    const first = scoreDenialAttack(state, 3, ATTACK);
+    expect(state).toEqual(snapshot);
+    expect(scoreDenialAttack(state, 3, ATTACK)).toEqual(first);
+    expect(evaluateDeckExpectation(state, 3)).toEqual(evaluateDeckExpectation(state, 3));
+  });
+
+  it('prices nothing when there is no enemy stack to deny (AC2 boundary)', () => {
+    const empty = policyState({ hand: ['robert-devereux-essex'] });
+    expect(scoreDenialAttack(empty, 3, ['robert-devereux-essex'])).toBeNull();
+
+    // Richard de Burgh (adult `[1279, 1326]`) could never have met Essex, so the
+    // pair is not a contest and there is nothing to price.
+    const impossible = policyState({
+      board: boardWith([[3, { player: 'richard-de-burgh' }]]),
+      hand: ['robert-devereux-essex'],
+    });
+    expect(scoreDenialAttack(impossible, 3, ['robert-devereux-essex'])).toBeNull();
+
+    // An off-board slot and an empty play price nothing either.
+    expect(scoreDenialAttack(empty, BOARD_SLOT_COUNT, ['robert-devereux-essex'])).toBeNull();
+    expect(scoreDenialAttack(empty, 3, [])).toBeNull();
+  });
+
+  it('leaves the winning deep-stack contest untouched — the gate is the denial branch’s admission (AC6 boundary)', () => {
+    // The denial price is the **denial branch’s** admission predicate
+    // (parent desired change 2: a contest stack “whose value is denial rather
+    // than a clean slot win”). The win-first rung that admits a winning
+    // deep-stack contest (RISE-0MW2ROAGW008F37L / RISE-0MW2RRHUI002I92H) is a
+    // different rung and keeps taking that play, so a planless win is neither
+    // silently removed from the ladder nor admitted by the denial price.
+    const state = denialTargetFixture();
+    const choice = adversaryChoosePlacement(state);
+
+    expect(choice?.slotIndex).toBe(3);
+    expect(choice?.adversaryIds).toEqual(orderAdversaryPlay(ATTACK));
+    expect(scoreDenialAttack(state, 3, ATTACK)?.admissible).toBe(false);
   });
 });
 

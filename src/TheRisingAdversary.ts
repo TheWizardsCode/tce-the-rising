@@ -250,6 +250,7 @@ import {
   applyAttritionDamage,
   evaluateTimelineControl,
   figureToBoardCard,
+  FACE_OFF_VP_PER_STRENGTH,
   loopBoardToStateBoard,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
@@ -333,6 +334,30 @@ export interface AdversaryTurnOptions {
    * behaviour without depending on the shipped default.
    */
   readonly deepStackThreshold?: number;
+  /**
+   * Value per point of the **enemy** stack's base strength that a denial attack
+   * removes (defaults to {@link DENIAL_ENEMY_STACK_WEIGHT}). One of the
+   * denial-price levers of RISE-0MW18TL9N000NHS2.
+   */
+  readonly denialEnemyStackWeight?: number;
+  /**
+   * Value per point of support bonus the removed enemy stack was lending its
+   * neighbouring stacks (defaults to {@link DENIAL_SUPPORT_WEIGHT}). One of the
+   * denial-price levers of RISE-0MW18TL9N000NHS2.
+   */
+  readonly denialSupportWeight?: number;
+  /**
+   * Cost of one own card the denial play commits (defaults to
+   * {@link DENIAL_COMMIT_COST_WEIGHT}). One of the denial-price levers of
+   * RISE-0MW18TL9N000NHS2.
+   */
+  readonly denialCommitCostWeight?: number;
+  /**
+   * The net a denial attack must **exceed** before it is admissible (defaults
+   * to {@link DENIAL_NET_THRESHOLD}). One of the denial-price levers of
+   * RISE-0MW18TL9N000NHS2.
+   */
+  readonly denialThreshold?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -554,6 +579,83 @@ export const TIMELINE_COVERAGE_WEIGHT = 1;
  * Units: player cards in one slot (an integer depth, never a score point).
  */
 export const DEEP_STACK_THRESHOLD = 2;
+
+/**
+ * Value of one point of an enemy stack's **base strength** in the denial price
+ * (defaults to `1`).
+ *
+ * What a denial attack removes is the **enemy stack** itself, and under the
+ * shipped rules one quantity carries both of the things that stack is worth:
+ * its base strength is the **VP it can score or deny** (the loser's summed base
+ * strength is the winner's victory points, {@link FACE_OFF_VP_PER_STRENGTH})
+ * **and** its **attrition sponge** (a stack absorbs damage up to its own
+ * strength). Pricing the base strength once therefore reads both without
+ * inventing a second unit; the support the stack lends its neighbours is a
+ * separate term ({@link DENIAL_SUPPORT_WEIGHT}) because it is a separate
+ * quantity on the board.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const DENIAL_ENEMY_STACK_WEIGHT = 1;
+
+/**
+ * Value of one point of **support bonus** the removed enemy stack was lending
+ * its neighbouring stacks (defaults to `1`).
+ *
+ * A neighbour is supported by an adjacent stack of its own side
+ * ({@link evaluateSupportBonus}) and the removed stack is that helper, so
+ * denying it weakens the neighbours too. The price reads the support delta
+ * through the shared helper (the bonus with the stack minus the bonus without
+ * it), never a re-implemented `ceil(sum / 2)`, so the policy cannot disagree
+ * with the face-off arithmetic.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const DENIAL_SUPPORT_WEIGHT = 1;
+
+/**
+ * Cost of one **own card** a denial play commits (defaults to `1`).
+ *
+ * An attack spends hand cards: under the progressive mechanic a lost play
+ * leaves them on the board's discard pile, under `instantFaceOff` every member
+ * of a resolved contest leaves the board. Each committed card is therefore a
+ * real cost of the attack, counted per card rather than per strength point so
+ * the term prices the hand it spends rather than re-pricing the strength the
+ * enemy-stack term already covers.
+ *
+ * Units: additive score points per committed card.
+ */
+export const DENIAL_COMMIT_COST_WEIGHT = 1;
+
+/**
+ * The net a denial attack must **exceed** before it is admissible (defaults to
+ * `0`).
+ *
+ * A net at or below the threshold means the attack spends more (in VP, cards
+ * and attrition) than the enemy stack it removes is worth, so it is refused.
+ * The shipped `0` admits exactly the attacks that pay for themselves; a balance
+ * review can raise it to demand a margin without touching the arithmetic.
+ *
+ * Units: additive score points, directly comparable with the denial `net`.
+ */
+export const DENIAL_NET_THRESHOLD = 0;
+
+/**
+ * The value of a **held-card** follow-up plan — a certainty (defaults to `1`).
+ *
+ * A follow-up plan is what makes a denial attack worth launching
+ * (RISE-0MW18TL9N000NHS2, producer Q1): the AI may weaken the opposition only
+ * when it can carry on afterwards. A held card that can claim or win the
+ * affected slot — or win a neighbouring slot the removal just weakened — is a
+ * **certain** plan, so it is worth this full value. A luck-dependent plan (a
+ * live deck card in the slot's timeline band) is worth its expectation instead
+ * ({@link evaluateDeckExpectation}), which is the band-matched live cards over
+ * the remaining deck size and is therefore at most `1` — held-card certainty
+ * outranks it as long as the deck holds more than one card.
+ *
+ * Units: plan value, `0`–`1` (certainty), never a score point.
+ */
+export const FOLLOW_UP_HELD_CERTAINTY = 1;
 
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
@@ -1007,6 +1109,485 @@ export function orderAdversaryPlay(
     }
     return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
   });
+}
+
+// ── Denial pricing and the follow-up gate (RISE-0MW18TL9N000NHS2) ──
+
+/**
+ * The deterministic expectation of drawing a **live card in a slot’s timeline
+ * band** from the adversary’s own seeded deck — the luck-dependent half of the
+ * follow-up predicate (RISE-0MW18TL9N000NHS2, producer Q1).
+ *
+ * The contribution is `bandMatches / remainingDeck`: how many cards still in
+ * `state.adversaryDeck` have a death year in the slot’s band
+ * ({@link timelineBandIndex} of {@link slotTimelineBand}), divided by how many
+ * cards the deck still holds. No `Math.random()` is involved — the deck is a
+ * deterministic seeded list, so the same state always reports the same
+ * expectation, and the balance sweep can replay it.
+ */
+export interface DeckBandExpectation {
+  /** The board slot whose timeline band was read. */
+  readonly slotIndex: number;
+  /** The band’s inclusive start year ({@link slotTimelineBand}). */
+  readonly bandStartYear: number;
+  /** The band’s exclusive end year ({@link slotTimelineBand}). */
+  readonly bandEndYear: number;
+  /** Live cards left in the adversary deck whose death year falls in the band. */
+  readonly bandMatches: number;
+  /** Cards left in the adversary deck (the expectation’s denominator). */
+  readonly remainingDeck: number;
+  /** `bandMatches / remainingDeck`, or `0` for an empty deck. */
+  readonly expectation: number;
+}
+
+/**
+ * The deterministic deck expectation of the follow-up the adversary could draw
+ * for `slotIndex` (RISE-0MW18TL9N000NHS2).
+ *
+ * Reads the slot’s timeline band from the shared band model
+ * ({@link slotTimelineBand} / {@link timelineBandIndex}) and counts the cards
+ * still in `state.adversaryDeck` whose death year lands in it, so the policy
+ * cannot drift from the bands the date-fit term uses. Pure and deterministic:
+ * the same state always reports the same numbers, and neither `state` nor
+ * `options` is mutated.
+ *
+ * @param state     The state to read (never mutated).
+ * @param slotIndex The slot whose band is read.
+ * @param options   Turn options (the deck the death years are resolved from).
+ */
+export function evaluateDeckExpectation(
+  state: RisingState,
+  slotIndex: number,
+  options: AdversaryTurnOptions = {},
+): DeckBandExpectation {
+  const deck = options.deck ?? ADVERSARIES;
+  const band = slotTimelineBand(RISING_START_YEAR, slotIndex);
+  const bandMatches = state.adversaryDeck.filter((adversaryId) => {
+    const card = deck.find((candidate) => candidate.id === adversaryId);
+    if (!card) {
+      return false; // unknown to the deck: no resolvable date, so unbandable
+    }
+    return timelineBandIndex(RISING_START_YEAR, deathYear(card)) === band.index;
+  }).length;
+  const remainingDeck = state.adversaryDeck.length;
+  return {
+    slotIndex,
+    bandStartYear: band.startYear,
+    bandEndYear: band.endYear,
+    bandMatches,
+    remainingDeck,
+    expectation: remainingDeck === 0 ? 0 : bandMatches / remainingDeck,
+  };
+}
+
+/**
+ * The follow-up plan a denial attack leaves behind (RISE-0MW18TL9N000NHS2,
+ * producer Q1: *“there has to be a plan for a follow up (which may involve the
+ * need for luck in the form of a new character being drawn in that date
+ * range)”*).
+ */
+export interface FollowUpPlan {
+  /**
+   * `'held'` — a card in hand can claim or win the affected slot (or win a
+   * neighbouring slot the removal weakened): a **certain** plan. `'deck'` — no
+   * such card is held, but the seeded deck still holds a live card in the
+   * affected slot’s timeline band: a **luck-dependent** plan.
+   */
+  readonly kind: 'held' | 'deck';
+  /** The board slot the attack targeted. */
+  readonly slotIndex: number;
+  /**
+   * The held cards that carry out the plan, in hand order — empty for a
+   * `'deck'` plan.
+   */
+  readonly heldCardIds: readonly string[];
+  /** The deck expectation of the affected slot ({@link evaluateDeckExpectation}). */
+  readonly deckExpectation: number;
+  /**
+   * The plan’s value: {@link FOLLOW_UP_HELD_CERTAINTY} for a held card, the
+   * deck expectation for a luck-dependent plan (`0`–`1`, certainty highest).
+   */
+  readonly value: number;
+}
+
+/**
+ * The state after a denial attack resolves: the enemy stack removed, the play
+ * laid, and the played cards out of hand — the board the follow-up is read on.
+ *
+ * Which side keeps its cards is the rules’ own outcome model, not a policy
+ * choice: a win removes the enemy stack, an exact tie is a mutual destruction
+ * (both stacks leave, decision D4), a loss removes only the play, and under
+ * `instantFaceOff` every resolved contest sends **both** stacks to the discard
+ * pile.
+ */
+function stateAfterDenialAttack(
+  state: RisingState,
+  slotIndex: number,
+  evaluation: AdversaryPlayEvaluation,
+  options: AdversaryTurnOptions,
+): RisingState {
+  const deck = options.deck ?? ADVERSARIES;
+  const playMembers = evaluation.adversaryIds.map((adversaryId) => ({
+    adversaryId,
+    eraId: deck.find((card) => card.id === adversaryId)?.eraId ?? '',
+  }));
+  const instantFaceOff = getProgressionMechanic() === 'instantFaceOff';
+  const board = state.board.map((slot, index) => {
+    if (index !== slotIndex) {
+      return slot;
+    }
+    if (instantFaceOff || evaluation.tie) {
+      // Both stacks leave: `instantFaceOff` resolves every contest that way, and
+      // an exact tie is a mutual destruction on every mechanic (decision D4).
+      return { player: [], adversary: [] };
+    }
+    if (evaluation.winning) {
+      return { player: [], adversary: [...slot.adversary, ...playMembers] };
+    }
+    // A loss removes only the play; the enemy stack keeps the slot.
+    return slot;
+  });
+  const committed = new Set(evaluation.adversaryIds);
+  return {
+    ...state,
+    board,
+    adversaryHand: state.adversaryHand.filter((adversaryId) => !committed.has(adversaryId)),
+  };
+}
+
+/**
+ * The follow-up plan a **denial attack** on `slotIndex` leaves, or `null` when
+ * there is none (RISE-0MW18TL9N000NHS2).
+ *
+ * The plan is read on the board **after the attack resolves**
+ * ({@link stateAfterDenialAttack}), with the played cards out of hand:
+ *
+ * - **Held-card certainty.** A remaining hand card that is gate-legal at the
+ *   affected slot — the slot the attack just took (or emptied, under
+ *   `instantFaceOff`, where a claim is exactly the continuation) — continues the
+ *   attack with a card the adversary already holds. A remaining hand card that
+ *   **wins** an adjacent slot also counts: the removed stack was that
+ *   neighbour’s support helper, so the removal is what makes the neighbour
+ *   winnable ({@link evaluateSupportBonus} prices that swing).
+ * - **Deck expectation.** With no such card held, a live card in the adversary
+ *   deck whose death year falls in the affected slot’s timeline band is a
+ *   luck-dependent plan ({@link evaluateDeckExpectation}).
+ *
+ * The two are ranked by value, never merged: a held card is a certainty
+ * ({@link FOLLOW_UP_HELD_CERTAINTY}) and the deck plan is its expectation, so
+ * held-card certainty > deck expectation > no plan.
+ *
+ * Pure and deterministic: the same state, play and options always report the
+ * same plan, no `Math.random()` is involved, and nothing is mutated. Returns
+ * `null` for an invalid slot, a play the deck cannot resolve, or a play that
+ * could not contest the slot at all (a non-coexisting pair is not an attack).
+ *
+ * @param state            The state to read (never mutated).
+ * @param slotIndex        The attacked slot.
+ * @param options          Turn options (deck, roster and the gate’s weights).
+ * @param committedCardIds The cards the attack lays, excluded from the hand the
+ *                         plan is drawn from. Omit to read the board as it
+ *                         stands (no attack projected).
+ */
+export function evaluateFollowUpPlan(
+  state: RisingState,
+  slotIndex: number,
+  options: AdversaryTurnOptions = {},
+  committedCardIds: readonly string[] = [],
+): FollowUpPlan | null {
+  if (!isValidSlotIndex(slotIndex)) {
+    return null;
+  }
+  let postAttack = state;
+  if (committedCardIds.length > 0) {
+    const evaluation = evaluateAdversaryPlay(state, slotIndex, committedCardIds, options);
+    if (evaluation === null || !evaluation.coexisting) {
+      return null; // nothing the deck can resolve, so no attack and no plan
+    }
+    postAttack = stateAfterDenialAttack(state, slotIndex, evaluation, options);
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const heldCardIds: string[] = [];
+  const candidateSlots = [slotIndex, slotIndex - 1, slotIndex + 1].filter((candidate) =>
+    isValidSlotIndex(candidate),
+  );
+  // The affected slot is still the player’s when the attack did not remove the
+  // stack (a loss on a progressive mechanic): there a follow-up has to **win**
+  // it, exactly as a neighbour has to.
+  const affectedStillPlayerHeld = stackDepth(postAttack.board, slotIndex, 'player') > 0;
+  for (const adversaryId of postAttack.adversaryHand) {
+    if (!deck.some((card) => card.id === adversaryId)) {
+      continue; // an unknown card has no resolvable dates and cannot be priced
+    }
+    if (isAdversaryCardOnBoard(postAttack, adversaryId)) {
+      continue;
+    }
+    for (const candidateSlot of candidateSlots) {
+      if (!isPlayGateLegal(postAttack, candidateSlot, [adversaryId], options)) {
+        continue;
+      }
+      const candidate = evaluateAdversaryPlay(postAttack, candidateSlot, [adversaryId], options);
+      if (candidate === null || !candidate.coexisting) {
+        continue;
+      }
+      // The affected slot is ours after the attack (or empty under
+      // `instantFaceOff`): any legal play there claims or extends it. A
+      // neighbouring slot — or an affected slot the loss left to the player —
+      // counts only when the card actually wins the contest.
+      if (candidate.winning || (candidateSlot === slotIndex && !affectedStillPlayerHeld)) {
+        heldCardIds.push(adversaryId);
+        break;
+      }
+    }
+  }
+  const deckExpectation = evaluateDeckExpectation(postAttack, slotIndex, options).expectation;
+  if (heldCardIds.length > 0) {
+    return {
+      kind: 'held',
+      slotIndex,
+      heldCardIds,
+      deckExpectation,
+      value: FOLLOW_UP_HELD_CERTAINTY,
+    };
+  }
+  if (deckExpectation > 0) {
+    return {
+      kind: 'deck',
+      slotIndex,
+      heldCardIds: [],
+      deckExpectation,
+      value: deckExpectation,
+    };
+  }
+  return null;
+}
+
+/**
+ * Whether a denial attack on `slotIndex` leaves a **follow-up plan** — the
+ * admission predicate of the denial branch (RISE-0MW18TL9N000NHS2): the AI may
+ * weaken the opposition only when it can carry on afterwards.
+ *
+ * The readable boolean form of {@link evaluateFollowUpPlan} (call that for the
+ * plan’s kind and value), with the same purity and determinism.
+ */
+export function hasFollowUpPlan(
+  state: RisingState,
+  slotIndex: number,
+  options: AdversaryTurnOptions = {},
+): boolean {
+  return evaluateFollowUpPlan(state, slotIndex, options) !== null;
+}
+
+/**
+ * The net price of a **denial attack** — a play into a player-held slot whose
+ * value is the enemy stack it removes rather than the slot it wins
+ * (RISE-0MW18TL9N000NHS2, producer Q1).
+ */
+export interface DenialAttackScore {
+  /** The board slot attacked. */
+  readonly slotIndex: number;
+  /** The play, in stack order (bottom → top, {@link orderAdversaryPlay}). */
+  readonly adversaryIds: readonly string[];
+  /** The resolved three-state outcome the attack would produce. */
+  readonly outcome: AdversarySlotOutcome;
+  /** Whether the attack would win the face-off. */
+  readonly winning: boolean;
+  /** Whether the attack would trade exactly (a neutral tie, decision D4). */
+  readonly tie: boolean;
+  /** Whether the attack would lose the face-off. */
+  readonly losing: boolean;
+  /** The enemy stack’s members, bottom to top. */
+  readonly enemyCardIds: readonly string[];
+  /** The enemy stack’s summed base strength. */
+  readonly enemyBaseStrength: number;
+  /** The support bonus the enemy stack was lending its neighbouring stacks. */
+  readonly supportLent: number;
+  /**
+   * What the attack removes, priced:
+   * `DENIAL_ENEMY_STACK_WEIGHT × enemyBaseStrength + DENIAL_SUPPORT_WEIGHT ×
+   * supportLent`, or `0` when the enemy stack would survive the play (a loss on
+   * a progressive mechanic).
+   */
+  readonly denialValue: number;
+  /**
+   * The VP the **player** scores from the adversary’s lost stack
+   * (`FACE_OFF_VP_PER_STRENGTH × the play’s base strength`), or `0` on a win and
+   * on a tie (a tie awards no VP to either side — decision D4).
+   */
+  readonly concededVp: number;
+  /** How many own cards the play commits. */
+  readonly committedCards: number;
+  /** `DENIAL_COMMIT_COST_WEIGHT × committedCards`. */
+  readonly committedCost: number;
+  /**
+   * The attrition damage a surviving winner absorbs, priced
+   * (`ATTRITION_LOSS_WEIGHT × lost strength`, the shared absorption helper), or
+   * `0` while the attrition ruleset is off or the play does not win.
+   */
+  readonly attritionDamage: number;
+  /** `denialValue − concededVp − committedCost − attritionDamage`. */
+  readonly net: number;
+  /** The activation threshold the net must **exceed**. */
+  readonly threshold: number;
+  /** The follow-up plan the attack leaves, or `null` when there is none. */
+  readonly followUp: FollowUpPlan | null;
+  /**
+   * Whether the attack is admissible: `net > threshold` **and** a follow-up
+   * plan exists. A winning attack is not admissible on its outcome alone — the
+   * price and the plan decide.
+   */
+  readonly admissible: boolean;
+}
+
+/**
+ * Price one hypothetical **denial attack** — a play on `slotIndex` where a
+ * player stack sits — net of everything it concedes
+ * (RISE-0MW18TL9N000NHS2, producer Q1 and this item’s spec slice
+ * RISE-0MW2RRI6X001NW1Q).
+ *
+ * `net = denialValue − concededVp − committedCost − attritionDamage`, with
+ * every term read from the shared rules helpers rather than re-implemented:
+ *
+ * - **denial value** — the enemy stack’s **base strength** (its VP source and
+ *   its attrition sponge, one quantity under the shipped rules,
+ *   {@link DENIAL_ENEMY_STACK_WEIGHT}) plus the **support bonus** it lends its
+ *   neighbouring stacks ({@link evaluateSupportBonus} with and without it,
+ *   {@link DENIAL_SUPPORT_WEIGHT}). Zero when the stack survives the play: on a
+ *   progressive mechanic only a win or a mutual-destruction tie removes it,
+ *   while under `instantFaceOff` every resolved contest empties both stacks;
+ * - **conceded VP** — the player scores the losing stack’s base strength, so a
+ *   losing play hands over its own base strength (`FACE_OFF_VP_PER_STRENGTH`).
+ *   A win and an exact tie concede nothing (a tie awards no VP to either side —
+ *   decision D4), which is exactly the case where an attack is worth launching;
+ * - **committed cards** — one cost step per own card the play spends
+ *   ({@link DENIAL_COMMIT_COST_WEIGHT});
+ * - **attrition damage** — a **winning** play under the attrition ruleset
+ *   absorbs the losing stack’s summed base strength; the loss is read from the
+ *   shared absorption helper at {@link ATTRITION_LOSS_WEIGHT} exactly as the
+ *   timeline score reads it.
+ *
+ * The attack is **admissible** only when the net exceeds the documented
+ * threshold **and** a follow-up plan exists ({@link evaluateFollowUpPlan}):
+ * weakening the opposition is worth the cards only when something follows it.
+ * Winning the face-off does not by itself make an attack admissible — that is
+ * the gate, not the outcome.
+ *
+ * Returns `null` for a slot the play cannot contest: an invalid slot, an empty
+ * play, an unknown card, a non-coexisting pair, or an uncontested slot (there
+ * is no enemy stack to deny). Pure and deterministic, with no `Math.random()`;
+ * neither `state` nor `options` is mutated.
+ */
+export function scoreDenialAttack(
+  state: RisingState,
+  slotIndex: number,
+  cardIds: readonly string[],
+  options: AdversaryTurnOptions = {},
+): DenialAttackScore | null {
+  if (!isValidSlotIndex(slotIndex) || cardIds.length === 0) {
+    return null;
+  }
+  const evaluation = evaluateAdversaryPlay(state, slotIndex, cardIds, options);
+  if (
+    evaluation === null ||
+    !evaluation.coexisting ||
+    evaluation.uncontested ||
+    evaluation.outcome === null
+  ) {
+    return null; // no enemy stack to deny
+  }
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const board = stateBoardToLoopBoard(state, roster, deck);
+  const enemyMembers = boardCardsAt(board, 'player', slotIndex);
+  const enemyCardIds = enemyMembers.map((card) => card.cardId);
+  const enemyBaseStrength = enemyMembers.reduce((total, card) => total + card.strength, 0);
+
+  // The support the enemy stack lends its neighbours: the shared helper’s bonus
+  // with the stack minus its bonus without it, so no `ceil(sum / 2)` is
+  // re-implemented here.
+  const boardWithoutEnemy = stateBoardToLoopBoard(
+    {
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === slotIndex ? { ...slot, player: [] } : slot,
+      ),
+    },
+    roster,
+    deck,
+  );
+  const supportLent = [slotIndex - 1, slotIndex + 1]
+    .filter((neighbour) => isValidSlotIndex(neighbour))
+    .reduce((total, neighbour) => {
+      const withStack = evaluateSupportBonus(board, 'player', neighbour).bonus;
+      const withoutStack = evaluateSupportBonus(boardWithoutEnemy, 'player', neighbour).bonus;
+      return total + Math.max(0, withStack - withoutStack);
+    }, 0);
+
+  const instantFaceOff = getProgressionMechanic() === 'instantFaceOff';
+  // Which plays actually remove the enemy stack: a win or a mutual-destruction
+  // tie on a progressive mechanic, any resolved contest under `instantFaceOff`
+  // (both stacks leave there, so even a loss denies the stack).
+  const enemyStackLeaves = evaluation.winning || evaluation.tie || instantFaceOff;
+  const enemyStackWeight = weightOption(
+    options.denialEnemyStackWeight,
+    DENIAL_ENEMY_STACK_WEIGHT,
+  );
+  const supportWeight = weightOption(options.denialSupportWeight, DENIAL_SUPPORT_WEIGHT);
+  const denialValue = enemyStackLeaves
+    ? enemyStackWeight * enemyBaseStrength + supportWeight * supportLent
+    : 0;
+
+  // Conceded VP: the winner scores the loser’s summed base strength, so a lost
+  // play hands the player that many victory points. A tie awards none (D4).
+  const ownBaseStrength = evaluation.adversaryIds.reduce(
+    (total, adversaryId) =>
+      total + (deck.find((card) => card.id === adversaryId)?.strength ?? 0),
+    0,
+  );
+  const concededVp = evaluation.losing
+    ? FACE_OFF_VP_PER_STRENGTH * ownBaseStrength
+    : 0;
+
+  const committedCards = evaluation.adversaryIds.length;
+  const committedCost =
+    weightOption(options.denialCommitCostWeight, DENIAL_COMMIT_COST_WEIGHT) * committedCards;
+
+  let attritionDamage = 0;
+  if (getFaceOffAttrition() && evaluation.winning) {
+    const boardWithPlay = loopBoardWithPlay(
+      state,
+      slotIndex,
+      evaluation.adversaryIds,
+      deck,
+      roster,
+    );
+    const absorbed = attritionOutcomeFor(boardWithPlay, slotIndex).loss;
+    attritionDamage = weightOption(options.attritionLossWeight, ATTRITION_LOSS_WEIGHT) * absorbed;
+  }
+
+  const net = denialValue - concededVp - committedCost - attritionDamage;
+  const threshold = weightOption(options.denialThreshold, DENIAL_NET_THRESHOLD);
+  const followUp = evaluateFollowUpPlan(state, slotIndex, options, evaluation.adversaryIds);
+  return {
+    slotIndex,
+    adversaryIds: evaluation.adversaryIds,
+    outcome: evaluation.outcome,
+    winning: evaluation.winning,
+    tie: evaluation.tie,
+    losing: evaluation.losing,
+    enemyCardIds,
+    enemyBaseStrength,
+    supportLent,
+    denialValue,
+    concededVp,
+    committedCards,
+    committedCost,
+    attritionDamage,
+    net,
+    threshold,
+    followUp,
+    admissible: net > threshold && followUp !== null,
+  };
 }
 
 /** The components of the strategic-sacrifice score for one losing placement. */
