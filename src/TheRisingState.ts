@@ -394,9 +394,10 @@ export interface FaceOffRecord {
  * (that would be a cycle), so the fold input is declared here and the
  * resolution arithmetic stays with the rules. The reducer applies the removals and VP
  * deltas verbatim (validating them structurally: every removed card must be on
- * the contested slot, the loser must be the losing side's card, a **tied** step
- * removes every member of both stacks and scores nothing, a shift is only ever
- * a slot-0 both-card resolution **or a slot-0 tie**) and `shift-timeline`
+ * the contested slot or a swept supporter stack the record's support read-out
+ * names, the loser must be the losing side's card, a **tied** step removes every
+ * member of both stacks and scores nothing, a shift is only ever a slot-0
+ * both-card resolution **or a slot-0 tie**) and `shift-timeline`
  * performs the left shift the record calls for. The per-side support read-out
  * (parent AC5) rides along on the record and is accepted unchanged.
  */
@@ -466,7 +467,11 @@ export interface SlotResolution {
   /** Every card id this step removes from the board (every member of both
    * slot-0 stacks on a shift, **both** stacks on a tie, every member of the
    * losing stack otherwise, plus — under attrition — any **winning** member the
-   * damage reduced to zero, which {@link SlotResolution.attrition} must name). */
+   * damage reduced to zero, which {@link SlotResolution.attrition} must name)
+   * **and**, when the support-sweep ruleset is on, every member of the
+   * contributing adjacent-slot supporter stacks of the swept side(s)
+   * (RISE-0MW3FPMTK004KAT5). A swept supporter is removed from **its own** slot,
+   * not the resolving one. */
   readonly removedCardIds: readonly string[];
   /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
   readonly shifted: boolean;
@@ -492,7 +497,9 @@ export interface SlotResolution {
    * card leaves the board with a destination: each member of the losing stack
    * is pushed to its owner's face-up discard pile (`discard`) and each member of
    * the winning stack is appended to the bottom of its owner's draw deck
-   * (`deck`). Optional so a v4 record written before the third mechanic still
+   * (`deck`). A swept supporter stack also carries a `discard` destination, so no
+   * card leaves play without a zone (RISE-0MW3FPMTK004KAT5). Optional so a v4
+   * record written before the third mechanic still
    * folds unchanged (purely additive — no new persisted field and no
    * {@link RISING_STATE_VERSION} bump).
    */
@@ -1668,19 +1675,66 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           ? adversaryStackIds
           : [];
       const disposals = resolution.disposals ?? [];
+      // ── Support sweep (RISE-0MW3FPMTK004KAT5) ────────────────────────────
+      // A defeat does not only cost the contested slot: it also sweeps the
+      // contributing adjacent-slot supporter stacks of the **swept** side(s) —
+      // the loser's on a win, **both** sides' on a tie or an attrition wipe —
+      // and a swept stack leaves from **its own** slot, never the resolving one
+      // (parent AC1/AC2/AC3). Which stacks a defeat costs is decided once in
+      // the rules layer (`sweptSupporterStacks`); the state module cannot
+      // import it (a cycle), so the fold re-derives the same set from the
+      // record it is handed: the per-side support read-out names every
+      // contributing helper and the slot it occupies, so a removal is
+      // accounted for exactly when it is a member of one of those stacks. A
+      // removal the record does not account for is still refused (parent AC6),
+      // and a flag-off step never names one, so the legacy fold is unchanged.
+      const sweptSides: readonly BoardSide[] = isTie
+        ? ['player', 'adversary']
+        : loserSide === null
+          ? []
+          : [loserSide];
+      /** The swept supporter members, keyed `side:cardId`, each with its own slot. */
+      const sweptSupporters = new Map<
+        string,
+        { readonly side: BoardSide; readonly slotIndex: number; readonly cardId: string }
+      >();
+      for (const side of sweptSides) {
+        const support = side === 'player' ? resolution.playerSupport : resolution.adversarySupport;
+        for (const helper of support.helpers) {
+          // Only the immediately adjacent slots can carry support, so a read-out
+          // naming any other slot accounts for no removal.
+          if (
+            !isValidSlotIndex(helper.slotIndex)
+            || Math.abs(helper.slotIndex - resolution.slotIndex) !== 1
+          ) {
+            continue;
+          }
+          for (const member of stackMembers(state.board, helper.slotIndex, side)) {
+            const cardId = memberId(member);
+            sweptSupporters.set(`${side}:${cardId}`, {
+              side,
+              slotIndex: helper.slotIndex,
+              cardId,
+            });
+          }
+        }
+      }
       // Validate the disposal destinations structurally before folding them:
       // each must name a card on the side it claims, use a known zone and
       // appear at most once per step (so a step can never move a card twice).
+      // A swept supporter is disposed of from its own slot, so it is a valid
+      // destination card even though it is not a member of the resolving slot.
       const disposed = new Set<string>();
       for (const disposal of disposals) {
         const onItsSide =
-          disposal.side === 'player'
+          (disposal.side === 'player'
             ? playerStackIds.includes(disposal.cardId)
-            : adversaryStackIds.includes(disposal.cardId);
+            : adversaryStackIds.includes(disposal.cardId))
+          || sweptSupporters.has(`${disposal.side}:${disposal.cardId}`);
         if (!onItsSide) {
           return reject(
             state,
-            `Disposed card "${disposal.cardId}" is not on the ${disposal.side} side of slot ${resolution.slotIndex}.`,
+            `Disposed card "${disposal.cardId}" is neither on the ${disposal.side} side of slot ${resolution.slotIndex} nor a swept ${disposal.side} supporter.`,
           );
         }
         if (disposal.destination !== 'deck' && disposal.destination !== 'discard') {
@@ -1739,26 +1793,73 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         );
       }
       const removed = new Set(resolution.removedCardIds);
+      // A swept supporter stack leaves **whole**: the support read-out sums the
+      // stack, so a record that names some of its members must name every one.
+      // A partial sweep is not a shape the rules can produce, and removing half
+      // a contributing stack would silently change the board (no partial
+      // application). A flag-off step names none of them and is unaffected.
+      const sweptStacks = new Map<
+        string,
+        { readonly side: BoardSide; readonly slotIndex: number; readonly cardIds: string[] }
+      >();
+      for (const supporter of sweptSupporters.values()) {
+        const key = `${supporter.side}:${supporter.slotIndex}`;
+        const stack = sweptStacks.get(key);
+        if (stack === undefined) {
+          sweptStacks.set(key, {
+            side: supporter.side,
+            slotIndex: supporter.slotIndex,
+            cardIds: [supporter.cardId],
+          });
+        } else {
+          stack.cardIds.push(supporter.cardId);
+        }
+      }
+      for (const stack of sweptStacks.values()) {
+        const sweptMembers = stack.cardIds.filter((cardId) => removed.has(cardId));
+        if (sweptMembers.length === 0 || sweptMembers.length === stack.cardIds.length) {
+          continue;
+        }
+        return reject(
+          state,
+          `The swept ${stack.side} supporter stack in slot ${stack.slotIndex} leaves whole: a face-off sweeps every member of a contributing stack, not ${sweptMembers.length} of ${stack.cardIds.length}.`,
+        );
+      }
+      // Every removal the record names must be one the step **accounts for**:
+      // the resolving slot's mandatory removals (below) plus the swept supporter
+      // stacks the support read-out names. A swept supporter is *permitted*, not
+      // required — a flag-off step never names one — so the check is a subset
+      // test in both directions: nothing mandatory may be missing and nothing
+      // unaccounted for may appear (parent AC6).
+      const sweptSupporterCardIds = new Set(
+        [...sweptSupporters.values()].map((supporter) => supporter.cardId),
+      );
+      const unaccountedRemovals = (required: ReadonlySet<string>): readonly string[] =>
+        [...removed].filter(
+          (cardId) => !required.has(cardId) && !sweptSupporterCardIds.has(cardId),
+        );
+      const missingRemovals = (required: ReadonlySet<string>): readonly string[] =>
+        [...required].filter((cardId) => !removed.has(cardId));
       if (isTie) {
         const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
         if (
-          removed.size !== bothStacks.size
-          || ![...bothStacks].every((cardId) => removed.has(cardId))
+          missingRemovals(bothStacks).length > 0
+          || unaccountedRemovals(bothStacks).length > 0
         ) {
           return reject(
             state,
-            `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — and nothing else.`,
+            `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
           );
         }
       } else if (resolution.shifted) {
         const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
         if (
-          removed.size !== bothStacks.size ||
-          ![...bothStacks].every((cardId) => removed.has(cardId))
+          missingRemovals(bothStacks).length > 0
+          || unaccountedRemovals(bothStacks).length > 0
         ) {
           return reject(
             state,
-            `A slot-0 shift removes both cards in slot ${resolution.slotIndex} — every member of both stacks — and nothing else.`,
+            `A slot-0 shift removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
           );
         }
       } else {
@@ -1771,9 +1872,9 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         // removals the record accounts for and nothing else
         // (RISE-0MVWWBT8Y009FMZ6).
         const winningStackIds = resolution.winner === 'player' ? playerStackIds : adversaryStackIds;
-        const expectedRemovals = new Set<string>(losingStackIds);
+        const requiredRemovals = new Set<string>(losingStackIds);
         for (const disposal of disposals) {
-          expectedRemovals.add(disposal.cardId);
+          requiredRemovals.add(disposal.cardId);
         }
         for (const absorbed of resolution.attrition?.absorbed ?? []) {
           if (!absorbed.removed) {
@@ -1813,15 +1914,15 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
               `A removed card must be at zero after the damage and its strengths whole numbers ("${absorbed.cardId}": ${absorbed.strengthBefore} → ${absorbed.strengthAfter}).`,
             );
           }
-          expectedRemovals.add(absorbed.cardId);
+          requiredRemovals.add(absorbed.cardId);
         }
         const matchesRemovals =
-          removed.size === expectedRemovals.size
-          && [...expectedRemovals].every((cardId) => removed.has(cardId));
+          missingRemovals(requiredRemovals).length === 0
+          && unaccountedRemovals(requiredRemovals).length === 0;
         if (!matchesRemovals) {
           return reject(
             state,
-            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card and any winning member the attrition damage took to zero.`,
+            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card, any winning member the attrition damage took to zero and the swept supporter stacks.`,
           );
         }
       }
@@ -1917,20 +2018,51 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         }
       }
       // The removal is **side-scoped** and **slot-scoped**: a removed member
-      // leaves only from the resolving slot, and a side's stack is only emptied
-      // when the resolution removes **every** member of it — the losing stack
-      // (parent AC2, RISE-0MVSRU8Y3001CZGD), both stacks on a tie / slot-0 shift
-      // / `instantFaceOff`, or — under attrition — a winning member the damage
-      // took to zero while its stack-mates survive (RISE-0MVWWBT8Y009FMZ6).
-      // Keying the side on the **representative** id alone would empty a whole
-      // winning stack when the damage happened to remove the top member.
-      // A removal keyed on the raw id alone would also wipe the other side's card
-      // of the same id on an unrelated slot (the failure mode
-      // RISE-0MVNABLJG000FLRQ fixed), so the slot scope stays.
-      const stackFullyRemoved = (cardIds: readonly string[]): boolean =>
-        isTie || (cardIds.length > 0 && cardIds.every((cardId) => removed.has(cardId)));
-      const playerSideRemoved = stackFullyRemoved(playerStackIds);
-      const adversarySideRemoved = stackFullyRemoved(adversaryStackIds);
+      // leaves only from the stack it occupies — the resolving slot's own stacks
+      // or a swept supporter's own adjacent slot — and a side's stack is only
+      // emptied at a slot when the resolution removes **every** member of it
+      // (parent AC2/AC3, RISE-0MVSRU8Y3001CZGD): the losing stack, both stacks on
+      // a tie / slot-0 shift / `instantFaceOff`, a swept supporter stack whole,
+      // or — under attrition — a winning member the damage took to zero while its
+      // stack-mates survive (RISE-0MVWWBT8Y009FMZ6). Keying the side on the
+      // **representative** id alone would empty a whole winning stack when the
+      // damage happened to remove the top member. A removal keyed on the raw id
+      // alone would also wipe the other side's card of the same id on an
+      // unrelated slot (the failure mode RISE-0MVNABLJG000FLRQ fixed), so the
+      // slot scope stays.
+      const removalsBySideSlot = new Map<string, Set<string>>();
+      const recordRemoval = (side: BoardSide, slotIndex: number, cardId: string): void => {
+        const key = `${side}:${slotIndex}`;
+        const ids = removalsBySideSlot.get(key);
+        if (ids === undefined) {
+          removalsBySideSlot.set(key, new Set([cardId]));
+          return;
+        }
+        ids.add(cardId);
+      };
+      // The resolving slot's own stacks: every member the step removes leaves
+      // from here (a swept supporter is never in this slot, and a same-id card
+      // elsewhere on the board is never touched).
+      for (const member of stackMembers(state.board, resolution.slotIndex, 'player')) {
+        const cardId = memberId(member);
+        if (removed.has(cardId)) {
+          recordRemoval('player', resolution.slotIndex, cardId);
+        }
+      }
+      for (const member of stackMembers(state.board, resolution.slotIndex, 'adversary')) {
+        const cardId = memberId(member);
+        if (removed.has(cardId)) {
+          recordRemoval('adversary', resolution.slotIndex, cardId);
+        }
+      }
+      // A swept supporter leaves from **its own** slot, so an adjacent slot can
+      // lose one side's stack while the other side's stack there survives.
+      for (const supporter of sweptSupporters.values()) {
+        if (removed.has(supporter.cardId)) {
+          recordRemoval(supporter.side, supporter.slotIndex, supporter.cardId);
+        }
+      }
+
       // Fold the disposal destinations into the existing arrays: the loser is
       // pushed to its owner's face-up discard pile and the winner appended to
       // the bottom of its owner's draw deck. Purely additive — no new persisted
@@ -1962,24 +2094,29 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       return accept({
         ...state,
         board: state.board.map((slot, index) => {
-          if (index !== resolution.slotIndex) {
+          const playerRemovals = removalsBySideSlot.get(`player:${index}`);
+          const adversaryRemovals = removalsBySideSlot.get(`adversary:${index}`);
+          if (playerRemovals === undefined && adversaryRemovals === undefined) {
             return slot;
           }
+          const resolvingSlot = index === resolution.slotIndex;
+          // A side is emptied at a slot only when **every** member there was
+          // removed; a partially removed stack keeps its survivors in order.
+          const player = playerRemovals === undefined
+            ? slot.player
+            : slot.player.filter((member) => !playerRemovals.has(memberId(member)));
+          const adversary = adversaryRemovals === undefined
+            ? slot.adversary
+            : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
           return {
-            player: playerSideRemoved
-              ? []
-              : withStrengthReductions(
-                  slot.player.filter((member) => !removed.has(memberId(member))),
-                  'player',
-                  reductions,
-                ),
-            adversary: adversarySideRemoved
-              ? []
-              : withStrengthReductions(
-                  slot.adversary.filter((member) => !removed.has(memberId(member))),
-                  'adversary',
-                  reductions,
-                ),
+            // Attrition reductions are persisted on the resolving slot's
+            // surviving members only (a swept supporter never carries damage).
+            player: resolvingSlot
+              ? withStrengthReductions(player, 'player', reductions)
+              : player,
+            adversary: resolvingSlot
+              ? withStrengthReductions(adversary, 'adversary', reductions)
+              : adversary,
           };
         }),
         playerVp: state.playerVp + resolution.playerVp,

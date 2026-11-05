@@ -35,7 +35,11 @@ vi.mock('@ui', () => ({
 }));
 
 import { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { createInitialState, type RisingState } from '../../src/TheRisingState';
+import {
+  BOARD_SLOT_COUNT,
+  createInitialState,
+  type RisingState,
+} from '../../src/TheRisingState';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { TheRisingTranscriptRecorder } from '../../src/TheRisingTranscript';
 import {
@@ -1066,6 +1070,44 @@ describe('progressive cascade and history events', () => {
         ['immediate-face-off', 'vp-awarded', 'both-card-vp', 'timeline-shift'].includes(type),
       );
     expect(emittedOrder).toEqual(recordedOrder);
+  });
+
+  it('carries a swept supporter id in the widened removal list without a shape change (RISE-0MW3FPMTK004KAT5)', () => {
+    // The support-sweep ruleset widens a step's `removedCardIds` to include the
+    // losing side's adjacent-slot supporters (RISE-0MW3FPM1C000N7T6). The feed
+    // is a pass-through: both payloads carry the ids verbatim, so a listener
+    // sees the sweep without any new field.
+    const state = createInitialState({ seed: 'progressive-sweep' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+    const sweptStep = {
+      ...slotZeroStep,
+      removedCardIds: ['player-card', 'adversary-card', 'swept-supporter'],
+    };
+    const sweptResolution = {
+      board: { player: [], adversary: [] },
+      playerVpGained: 6,
+      adversaryVpGained: 0,
+      steps: [sweptStep],
+      cascadeSteps: 1,
+      cascadeTerminated: true,
+    } as never;
+
+    log.progressiveResolution(
+      3,
+      sweptResolution,
+      { direction: 'adversary-play', startingPlayerVp: 0, startingAdversaryVp: 0 },
+    );
+
+    expect(capture.ofName('immediate-face-off')[0]).toMatchObject({
+      removedCardIds: ['player-card', 'adversary-card', 'swept-supporter'],
+    });
+    expect(capture.ofName('timeline-shift')[0]).toMatchObject({
+      clearedCardIds: ['player-card', 'adversary-card', 'swept-supporter'],
+      vacatedSlot: BOARD_SLOT_COUNT - 1,
+    });
   });
 
   it('emits game-end on the progressive path, which reaches the end without a board resolution', () => {

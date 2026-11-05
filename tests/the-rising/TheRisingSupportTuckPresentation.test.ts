@@ -47,6 +47,11 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 /** One tuck move as the controller hands it to the animator. */
 interface TuckMove {
@@ -317,6 +322,13 @@ function sideState(pairs: Array<[string | null, string | null]>): RisingState {
 // ── Progressive cascade wiring (parent AC6) ────────────────
 
 describe('progressive cascade helper tucks (parent AC6)', () => {
+  // This suite models a board on which **both** sides' helpers survive a
+  // face-off, which is the legacy ruleset: with the support-sweep ruleset on
+  // (the build default) the losing side's helper leaves with its champion
+  // (RISE-0MW0VQ6NL0017E5T). Pin the legacy ruleset so the specs keep checking
+  // the tuck wiring rather than the sweep.
+  pinLegacySupportSweep();
+
   beforeEach(() => {
     setProgressionMechanicOverride('progressiveFaceOff');
   });
@@ -398,5 +410,78 @@ describe('progressive cascade helper tucks (parent AC6)', () => {
       .flatMap((call) => call.moves)
       .find((move) => move.cardId === 'henry-ii')!;
     expect(adversaryMove.to.y).toBe(championCentre(2, 'adversary').y);
+  });
+});
+
+// ── A swept supporter is never tucked back (RISE-0MW3FPMTK004KAT5) ──
+//
+// With the support-sweep ruleset on (the build default) the losing side's
+// contributing helpers leave the board with their champion, so the tuck beat
+// must **omit** them: it resolves each helper against the settled board, where
+// a swept helper no longer sits in the slot it used to occupy. A survivor on
+// the winning side still tucks. This is the consumer regression the widened
+// `removedCardIds` contract needs — the beat never re-animates a card the
+// fold removed.
+describe('cascade helper tuck skips a swept supporter (RISE-0MW3FPMTK004KAT5)', () => {
+  beforeEach(() => {
+    setFaceOffSupportSweepOverride(true);
+    setProgressionMechanicOverride('progressiveFaceOff');
+  });
+
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+    resetProgressionMechanicOverride();
+  });
+
+  it('omits the swept helper and still tucks the winner’s surviving helper', () => {
+    // Slot 2: the adversary `raymond-fitzgerald` (3) faces the player's placed
+    // `aoife-mac-murrough` (1, supported by `diarmait-mac-murchada` at slot 1 →
+    // total 2): the player loses, so Aoife and Diarmait are swept. Henry II at
+    // slot 3 supports the winner and survives.
+    const base = sideState([
+      [null, null],
+      ['diarmait-mac-murchada', null],
+      [null, 'raymond-fitzgerald'],
+      [null, 'henry-ii'],
+      [null, null],
+    ]);
+    const before: RisingState = { ...base, hand: ['aoife-mac-murrough'] };
+    // The settled board: the swept supporter's slot is empty, the winner and
+    // its own helper remain.
+    const after: RisingState = {
+      ...before,
+      hand: [],
+      board: [
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+        {
+          player: [],
+          adversary: [{ adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship' }],
+        },
+        { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+        { player: [], adversary: [] },
+      ],
+    };
+    const harness = makeHarness({ tracked: after, initial: before });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step).toBeDefined();
+    if (!step) return;
+
+    // The sweep really happened: the loser's helper is in the removed list and
+    // the winner's helper is not.
+    expect(step.outcome).toBe('adversary');
+    expect(step.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
+    expect(step.adversarySupport.helperIds).toEqual(['henry-ii']);
+    expect(step.removedCardIds).toContain('diarmait-mac-murchada');
+    expect(step.removedCardIds).not.toContain('henry-ii');
+
+    harness.fireBeats();
+
+    const tucked = harness.tucks.flatMap((call) => call.moves.map((move) => move.cardId));
+    // The swept helper contributes no move; the winning helper still steps in.
+    expect(tucked).toEqual(['henry-ii']);
   });
 });

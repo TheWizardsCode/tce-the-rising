@@ -580,15 +580,17 @@ export interface RisingBothCardVpEvent {
  *
  * After a slot-0 both-card resolution both cards leave the board and every
  * remaining card moves one slot towards the present (slot *n* → *n*−1, slot 4
- * empties). `clearedCardIds` names the two slot-0 cards the resolution
- * removed; the shift itself vacates the rightmost slot.
+ * empties). `clearedCardIds` names every card the resolving step removed — the
+ * two slot-0 stacks and, with the support-sweep ruleset on, the losing side's
+ * contributing adjacent-slot supporters, which left **before** the shift
+ * (RISE-0MW3FPMTK004KAT5); the shift itself vacates the rightmost slot.
  */
 export interface RisingTimelineShiftEvent {
   readonly type: 'timeline-shift';
   readonly turn: number;
   /** The 0-based index of the cascade step whose resolution shifted. */
   readonly cascadeStep: number;
-  /** The two slot-0 cards removed by the resolving face-off. */
+  /** Every card the resolving step removed (the slot-0 stacks and any swept supporter stacks). */
   readonly clearedCardIds: readonly string[];
   /** The slot that emptied as a result of the shift (the pre-shift last slot). */
   readonly vacatedSlot: number;

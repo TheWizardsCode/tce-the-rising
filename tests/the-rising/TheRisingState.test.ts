@@ -49,6 +49,8 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import { getFaceOffSupportSweep } from '../../src/TheRisingSupportSweep';
+import { buildAttritionState } from './attritionFixtures';
 import {
   THERISING_SAVE_SCHEMA_VERSION,
   deserializeRisingStateVersioned,
@@ -3886,5 +3888,392 @@ describe('TheRisingState — the widened adult window (RISE-0MVXW2HRT000GO5E)', 
       },
     );
     expect(adversaryPlay.result.legal).toBe(false);
+  });
+});
+
+// ── Support sweep fold (RISE-0MW3FPMTK004KAT5) ─────────────
+//
+// The rules layer records a defeat's swept supporters in the step's
+// `removedCardIds` (RISE-0MW3FPM1C000N7T6). This suite pins the **state fold**
+// side: the `resolve-slot` transition accepts exactly the accounted removals,
+// applies each from **its own** slot, records the zones and keeps the record
+// save/load-stable. Every fixture names real shipped cards whose adult windows
+// overlap, so the support read-out the fold reads is the one the shipped rules
+// produce rather than a hand-declared shape.
+describe('TheRisingState — resolve-slot folds the support sweep (RISE-0MW3FPMTK004KAT5)', () => {
+  /** Player champion, base 1 (adult window 1165–1188). */
+  const LOSING_CHAMPION = 'aoife-mac-murrough';
+  /** Player supporter, base 2 (adult window 1130–1171) — overlaps the champion. */
+  const LOSING_HELPER = 'diarmait-mac-murchada';
+  /** A second player supporter, base 1 (adult window 1136–1198). */
+  const SECOND_HELPER = 'ruaidri-ua-conchobair';
+  /** Adversary champion, base 3 (adult window 1160–1185). */
+  const WINNING_CHAMPION = 'raymond-fitzgerald';
+
+  /** One fixture member at its shipped numbers. */
+  function member(cardId: string, strength: number, birthYear: number, deathYear: number) {
+    return { cardId, strength, birthYear, deathYear };
+  }
+
+  /**
+   * The losing champion at slot 2 with one supporter at slot 1: the player
+   * fights at 1 + ceil(2 / 2) = 2 against the adversary's 3, so the champion
+   * **and** the contributing supporter are swept.
+   */
+  function losingChampionWithSupporter() {
+    return buildAttritionState(
+      [
+        {
+          side: 'player',
+          slotIndex: 1,
+          members: [member(LOSING_HELPER, 2, 1110, 1171)],
+        },
+        {
+          side: 'player',
+          slotIndex: 2,
+          members: [member(LOSING_CHAMPION, 1, 1145, 1188)],
+        },
+        {
+          side: 'adversary',
+          slotIndex: 2,
+          members: [member(WINNING_CHAMPION, 3, 1140, 1185)],
+        },
+      ],
+      { phase: 'place' },
+    );
+  }
+
+  /** A per-side support read-out from `[cardId, slotIndex, strength]` triples. */
+  function supportOf(
+    helpers: ReadonlyArray<readonly [string, number, number]>,
+  ): PerSideSupport {
+    const totalStrength = helpers.reduce((sum, [, , strength]) => sum + strength, 0);
+    return {
+      helpers: helpers.map(([cardId, slotIndex, strength]) => ({ cardId, slotIndex, strength })),
+      helperIds: helpers.map(([cardId]) => cardId),
+      totalStrength,
+      bonus: Math.min(2, Math.ceil(totalStrength / 2)),
+    };
+  }
+
+  it('runs with the support-sweep ruleset on, so the ends of both flag states are pinned here', () => {
+    expect(getFaceOffSupportSweep()).toBe(true);
+  });
+
+  it('accepts and applies a real win that sweeps the losing supporter from its own slot (parent AC6)', () => {
+    const before = losingChampionWithSupporter();
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    // Both cards leave: the losing champion and the contributing supporter.
+    expect(step).toMatchObject({ slotIndex: 2, outcome: 'adversary', shifted: false });
+    expect(step.playerSupport.helperIds).toEqual([LOSING_HELPER]);
+    expect(step.removedCardIds).toEqual([LOSING_CHAMPION, LOSING_HELPER]);
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    expect(folded.applied).toBe(1);
+    // The supporter left **its own** slot, not the resolving one, and the
+    // winner's stack still holds the contested slot.
+    expect(stackMembers(folded.state.board, 1, 'player')).toEqual([]);
+    expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
+    expect(
+      stackMembers(folded.state.board, 2, 'adversary').map((entry) => entry.adversaryId),
+    ).toEqual([WINNING_CHAMPION]);
+    // The fold is pure: the fixture is untouched (atomic application).
+    expect(stackMembers(before.board, 1, 'player')).toHaveLength(1);
+  });
+
+  it('accepts the accounted removals exactly and rejects an unaccounted one (parent AC6)', () => {
+    const state = buildAttritionState(
+      [
+        {
+          side: 'player',
+          slotIndex: 2,
+          members: [member(LOSING_CHAMPION, 1, 1145, 1188)],
+        },
+        {
+          side: 'player',
+          slotIndex: 3,
+          members: [member(SECOND_HELPER, 1, 1116, 1198), member(LOSING_HELPER, 2, 1110, 1171)],
+        },
+        {
+          side: 'adversary',
+          slotIndex: 2,
+          members: [member(WINNING_CHAMPION, 3, 1140, 1185)],
+        },
+      ],
+      { phase: 'place' },
+    );
+    // The read-out names the neighbour stack once, by its representative card
+    // (the latest-dying member), while the sweep removes the whole stack.
+    const supporter = supportOf([[SECOND_HELPER, 3, 3]]);
+    const accounted = slotResolution({
+      slotIndex: 2,
+      playerId: LOSING_CHAMPION,
+      adversaryId: WINNING_CHAMPION,
+      playerStrength: 1,
+      playerSupport: supporter,
+      playerTotal: 2,
+      adversaryTotal: 3,
+      outcome: 'adversary',
+      winner: 'adversary',
+      loserCardId: LOSING_CHAMPION,
+      removedCardIds: [LOSING_CHAMPION, SECOND_HELPER, LOSING_HELPER],
+    });
+
+    const accepted = transition(state, {
+      type: 'resolve-slot',
+      direction: 'player-play',
+      resolution: accounted,
+    });
+    expect(accepted.result).toEqual({ legal: true });
+    expect(stackMembers(accepted.state.board, 3, 'player')).toEqual([]);
+
+    const cases: ReadonlyArray<readonly [string, SlotResolution, RegExp]> = [
+      [
+        'a supporter removal the support read-out does not name',
+        { ...accounted, playerSupport: EMPTY_SUPPORT, removedCardIds: [LOSING_CHAMPION, SECOND_HELPER] },
+        /exactly the losing card/,
+      ],
+      [
+        'a removal of a card that is not on the named supporter slot',
+        {
+          ...accounted,
+          removedCardIds: [LOSING_CHAMPION, SECOND_HELPER, LOSING_HELPER, 'henry-ii'],
+        },
+        /exactly the losing card/,
+      ],
+      [
+        'a helper read-out naming a non-adjacent slot',
+        {
+          ...accounted,
+          playerSupport: supportOf([[SECOND_HELPER, 0, 3]]),
+        },
+        /exactly the losing card/,
+      ],
+      [
+        'only one member of a wholly swept supporter stack',
+        { ...accounted, removedCardIds: [LOSING_CHAMPION, SECOND_HELPER] },
+        /leaves whole/,
+      ],
+    ];
+    for (const [label, resolution, reason] of cases) {
+      const rejected = transition(state, {
+        type: 'resolve-slot',
+        direction: 'player-play',
+        resolution,
+      });
+      expect(rejected.result.legal, label).toBe(false);
+      if (!rejected.result.legal) {
+        expect(rejected.result.reason, label).toMatch(reason);
+      }
+      expect(rejected.state, label).toBe(state);
+    }
+  });
+
+  it('sweeps a supporter stack whole, from its own slot, while the other side there survives', () => {
+    const state = buildAttritionState(
+      [
+        {
+          side: 'player',
+          slotIndex: 1,
+          members: [
+            member(LOSING_HELPER, 2, 1110, 1171),
+            member(SECOND_HELPER, 1, 1116, 1198),
+          ],
+        },
+        {
+          side: 'adversary',
+          slotIndex: 1,
+          members: [member('henry-ii', 1, 1133, 1189)],
+        },
+        {
+          side: 'player',
+          slotIndex: 2,
+          members: [member(LOSING_CHAMPION, 1, 1145, 1188)],
+        },
+        {
+          side: 'adversary',
+          slotIndex: 2,
+          members: [member('strongbow', 2, 1130, 1176), member(WINNING_CHAMPION, 3, 1140, 1185)],
+        },
+      ],
+      { phase: 'place' },
+    );
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(state), {
+      side: 'adversary',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    expect(step.outcome).toBe('adversary');
+    // The read-out names the neighbour stack once — by its latest-dying member —
+    // while the whole stack leaves (the support read-out sums it).
+    expect(step.playerSupport.helperIds).toEqual([SECOND_HELPER]);
+    expect(step.playerSupport.totalStrength).toBe(3);
+    expect(step.removedCardIds).toEqual([LOSING_CHAMPION, LOSING_HELPER, SECOND_HELPER]);
+
+    const folded = foldImmediateResolution(state, resolution, 'adversary-play');
+    expect(folded.rejected).toBeNull();
+    // The swept slot lost only the swept side: the adversary stack there stays.
+    expect(stackMembers(folded.state.board, 1, 'player')).toEqual([]);
+    expect(
+      stackMembers(folded.state.board, 1, 'adversary').map((entry) => entry.adversaryId),
+    ).toEqual(['henry-ii']);
+    expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
+  });
+
+  it('never sweeps the winner’s supporters (parent AC3)', () => {
+    const state = buildAttritionState(
+      [
+        {
+          side: 'player',
+          slotIndex: 2,
+          members: [member('richard-de-clare-strongbow', 3, 1130, 1176)],
+        },
+        {
+          side: 'player',
+          slotIndex: 3,
+          members: [member('cathal-crobhdearg', 2, 1153, 1224)],
+        },
+        {
+          side: 'adversary',
+          slotIndex: 2,
+          members: [member('henry-ii', 1, 1133, 1189)],
+        },
+      ],
+      { phase: 'place' },
+    );
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(state), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    expect(step.outcome).toBe('player');
+    expect(step.playerSupport.helperIds).toEqual(['cathal-crobhdearg']);
+    expect(step.removedCardIds).toEqual(['henry-ii']);
+
+    const folded = foldImmediateResolution(state, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    // The winning side's supporter is untouched, in its own slot.
+    expect(
+      stackMembers(folded.state.board, 3, 'player').map((entry) => entry.spiritId),
+    ).toEqual(['cathal-crobhdearg']);
+    expect(stackMembers(folded.state.board, 2, 'player')).toHaveLength(1);
+  });
+
+  it('sweeps both sides’ supporters on a tie, each card once, and scores nothing (parent AC2)', () => {
+    // Diarmait (2) + Aoife (1) = 3 on the player side; Strongbow (2) + Henry II
+    // (1) = 3 on the adversary side: an exact tie, so both involvements leave.
+    const state = buildAttritionState(
+      [
+        { side: 'adversary', slotIndex: 1, members: [member('henry-ii', 1, 1133, 1189)] },
+        {
+          side: 'player',
+          slotIndex: 2,
+          members: [member(LOSING_HELPER, 2, 1110, 1171)],
+        },
+        { side: 'adversary', slotIndex: 2, members: [member('strongbow', 2, 1130, 1176)] },
+        {
+          side: 'player',
+          slotIndex: 3,
+          members: [member(LOSING_CHAMPION, 1, 1145, 1188)],
+        },
+      ],
+      { phase: 'place' },
+    );
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(state), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    expect(step.outcome).toBe('tie');
+    expect(step.playerSupport.helperIds).toEqual([LOSING_CHAMPION]);
+    expect(step.adversarySupport.helperIds).toEqual(['henry-ii']);
+    expect(step.removedCardIds).toEqual([
+      LOSING_HELPER,
+      'strongbow',
+      LOSING_CHAMPION,
+      'henry-ii',
+    ]);
+    expect(new Set(step.removedCardIds).size).toBe(step.removedCardIds.length);
+
+    const folded = foldImmediateResolution(state, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    for (const slotIndex of [1, 2, 3]) {
+      expect(folded.state.board[slotIndex], `slot ${slotIndex}`).toEqual({
+        player: [],
+        adversary: [],
+      });
+    }
+    expect(folded.state.playerVp).toBe(state.playerVp);
+    expect(folded.state.adversaryVp).toBe(state.adversaryVp);
+    expect(folded.state.lastFaceOff).toMatchObject({ outcome: 'tie', loserRemoved: null });
+  });
+
+  it('records every swept supporter in its owner’s discard pile under instantFaceOff (no card leaves without a zone)', () => {
+    const before = losingChampionWithSupporter();
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      { side: 'player', slotIndex: 2 },
+      { mechanic: 'instantFaceOff' },
+    );
+    const step = resolution.steps[0]!;
+    // The swept supporter follows its side's losing destination — its owner's
+    // face-up discard pile — exactly as slice 5's `disposals` record it.
+    expect(step.disposals).toEqual(
+      expect.arrayContaining([
+        { cardId: LOSING_CHAMPION, side: 'player', destination: 'discard' },
+        { cardId: LOSING_HELPER, side: 'player', destination: 'discard' },
+        { cardId: WINNING_CHAMPION, side: 'adversary', destination: 'deck' },
+      ]),
+    );
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    expect(folded.state.playerDiscard).toEqual(
+      expect.arrayContaining([LOSING_CHAMPION, LOSING_HELPER]),
+    );
+    expect(folded.state.adversaryDeck).toEqual([WINNING_CHAMPION]);
+    expect(stackMembers(folded.state.board, 1, 'player')).toEqual([]);
+    // The disposal is foldable: the zone record names only cards that left.
+    expect(folded.state.board[2]).toEqual({ player: [], adversary: [] });
+  });
+
+  it('re-serialises the swept board without loss (the removal extends existing arrays)', () => {
+    const before = losingChampionWithSupporter();
+    const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+
+    const roundTripped = deserializeRisingState(serializeRisingState(folded.state));
+    expect(roundTripped.board).toEqual(folded.state.board);
+    expect(roundTripped.lastFaceOff).toEqual(folded.state.lastFaceOff);
+    // The persisted shape is unchanged: no field was added for the sweep.
+    expect(serializeRisingState(roundTripped)).toBe(serializeRisingState(folded.state));
+  });
+
+  it('leaves the fold and the board exactly as today when the flag is off', () => {
+    const before = losingChampionWithSupporter();
+    const legacy = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      { side: 'player', slotIndex: 2 },
+      { supportSweep: false },
+    );
+    const step = legacy.steps[0]!;
+    expect(step.removedCardIds).toEqual([LOSING_CHAMPION]);
+
+    const folded = foldImmediateResolution(before, legacy, 'player-play');
+    expect(folded.rejected).toBeNull();
+    // The supporter stays where it stood; only the contested stack changes.
+    expect(
+      stackMembers(folded.state.board, 1, 'player').map((entry) => entry.spiritId),
+    ).toEqual([LOSING_HELPER]);
+    expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
   });
 });
