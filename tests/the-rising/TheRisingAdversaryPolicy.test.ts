@@ -40,6 +40,7 @@ import {
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
   hasLegalOrderedAdversaryPlacement,
+  orderAdversaryPlay,
   playAdversaryRound,
   scoreTimelinePlacement,
   scoreTimelinePlay,
@@ -2370,14 +2371,21 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
     });
 
     // The policy returns the **multi-card** play for the held slot.
+    const snapshot = structuredClone(state);
     expect(adversaryDecision(state)).toBe('place');
     const choice = adversaryChoosePlacement(state);
     expect(choice?.slotIndex).toBe(2);
     expect(choice?.adversaryIds).toBeDefined();
-    expect([...(choice?.adversaryIds ?? [])].sort()).toEqual([
-      'strongbow',
-      'william-marshal',
-    ]);
+    // Member order is `orderAdversaryPlay`'s (later-dying on top), not the
+    // hand's — the trigger reuses the evaluation rather than re-ordering (AC6).
+    expect(choice?.adversaryIds).toEqual(
+      orderAdversaryPlay(['william-marshal', 'strongbow']),
+    );
+    expect(choice?.adversaryIds).toEqual(['strongbow', 'william-marshal']);
+    // The read stays pure and deterministic: the state is untouched and a
+    // second call returns the identical choice (AC6).
+    expect(state).toEqual(snapshot);
+    expect(adversaryChoosePlacement(state)).toEqual(choice);
 
     // …and the `adversary-play` transition accepts it, stacking both cards in
     // the player-held slot in the play’s deterministic order.
@@ -2421,6 +2429,58 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
     expect(choice).not.toBeNull();
     expect(choice?.adversaryIds).toBeUndefined();
     expect(choice?.slotIndex).not.toBe(2);
+  });
+
+  it('pins the exact pre-change choices and evaluations of both refused cases (AC2)', () => {
+    // The regression pin. Before the trigger landed, the policy chose exactly
+    // these plays for these fixtures, and the trigger must not move them: a
+    // one-card occupant and a deep stack no combined play beats keep the
+    // measured refusal byte for byte — no silent widening of AI appetite.
+    const oneCard = oneCardContestFixture();
+    expect(adversaryDecision(oneCard)).toBe('place');
+    expect(adversaryChoosePlacement(oneCard)).toEqual({
+      adversaryId: 'strongbow',
+      slotIndex: 4,
+    });
+
+    // The forfeited win is real: each single card only ties the occupant…
+    for (const single of ['strongbow', 'william-marshal']) {
+      expect(evaluateAdversaryPlay(oneCard, 1, [single])).toMatchObject({
+        playerTotal: 2,
+        adversaryTotal: 2,
+        winning: false,
+        tie: true,
+      });
+    }
+    // …while the refused pair would have won 4 against 2.
+    expect(
+      evaluateAdversaryPlay(oneCard, 1, ['strongbow', 'william-marshal']),
+    ).toMatchObject({ playerTotal: 2, adversaryTotal: 4, winning: true });
+
+    const deepNoWin = deepStackNoWinFixture();
+    expect(adversaryDecision(deepNoWin)).toBe('place');
+    expect(adversaryChoosePlacement(deepNoWin)).toEqual({
+      adversaryId: 'strongbow',
+      slotIndex: 0,
+    });
+
+    // Every single card loses to the three-card stack, and the refused pair
+    // only ties it (a neutral draw, never a win).
+    expect(evaluateAdversaryPlay(deepNoWin, 2, ['strongbow'])).toMatchObject({
+      playerTotal: 3,
+      adversaryTotal: 2,
+      winning: false,
+      losing: true,
+    });
+    expect(evaluateAdversaryPlay(deepNoWin, 2, ['henry-ii'])).toMatchObject({
+      playerTotal: 3,
+      adversaryTotal: 1,
+      winning: false,
+      losing: true,
+    });
+    expect(
+      evaluateAdversaryPlay(deepNoWin, 2, ['strongbow', 'henry-ii']),
+    ).toMatchObject({ playerTotal: 3, adversaryTotal: 3, winning: false, tie: true });
   });
 
   it('exports DEEP_STACK_THRESHOLD = 2 and drives the trigger through AdversaryTurnOptions (AC5)', () => {
