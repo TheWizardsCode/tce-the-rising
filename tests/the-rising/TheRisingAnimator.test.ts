@@ -12,9 +12,8 @@
  * retired progression mechanic (RISE-0MVPY83CA00335W3).
  *
  * The trailing `discardToPile` block is the discard-animation epic's Slice 1
- * (RISE-0MW3MFGSF004KXK5): the contract written before the implementation
- * exists, every spec marked `it.fails` per the repo's test-first convention
- * (RISE-0MV5QQZDD00112QN).
+ * (RISE-0MW3MFGSF004KXK5) contract, flipped from `it.fails` to `it` by Slice 2
+ * (RISE-0MW3MG6H30017F24) when the animator beat and the SFX key shipped.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
@@ -1836,18 +1835,15 @@ describe('helper tuck beat (parent AC6)', () => {
 
 // ── Discard flight contract (parent RISE-0MW18M9NJ0094BUY AC1–AC4) ──
 //
-// Test slice RISE-0MW3MFGSF004KXK5: the discard-animation epic's Slice 1
-// writes the contract **before** the implementation exists. None of the API
-// below ships yet — the `discardToPile` entry point, the
-// `RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS` timing
-// constants and `THERISING_SFX_KEYS.SPIRIT_DISCARD` — so every spec is marked
-// `it.fails` (the repo's test-first convention, RISE-0MV5QQZDD00112QN): it is
-// **green while the feature is missing** and turns red the moment the
-// implementation lands, signalling the implementer to flip `it.fails` → `it`
-// (the balance pivot RISE-0MVPZ2Z3N009BUPZ → RISE-0MVPZ31UJ000BC33 flipped
-// exactly this way). The failure each test reports today is one of the three
-// expected reasons (AC10): a missing entry point, a missing SFX key, or
-// missing controller wiring.
+// Test slice RISE-0MW3MFGSF004KXK5: the discard-animation epic's Slice 1 wrote
+// this contract **before** the implementation existed (every spec marked
+// `it.fails` — the repo's test-first convention, RISE-0MV5QQZDD00112QN). Slice 2
+// (RISE-0MW3MG6H30017F24) shipped the `discardToPile` entry point, the
+// `RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS` timing constants
+// and `THERISING_SFX_KEYS.SPIRIT_DISCARD`, so the specs below are now plain `it`
+// and pin the shipped behaviour. The remaining `it.fails` specs in the browser
+// suite belong to the still-open controller wiring slices (RISE-0MW3MGTLS004TFFE,
+// RISE-0MW3MIO0F003BLPL, RISE-0MW3MIV5U0031FK9).
 //
 // The contract pinned here, from the parent ACs:
 //
@@ -1902,9 +1898,8 @@ function asDiscardAnimator(animator: TheRisingAnimator): DiscardAnimatorApi {
 }
 
 /**
- * `THERISING_SFX_KEYS.SPIRIT_DISCARD`, reached without the (missing) key at
- * compile time. Undefined today — the pin turns the key's absence into an
- * expected failure — and `sfx-card-discard` once Slice 2 ships it.
+ * `THERISING_SFX_KEYS.SPIRIT_DISCARD`, reached through the loose record shape so
+ * the key-pin stays a plain value assertion (Slice 2 shipped `sfx-card-discard`).
  */
 const SPIRIT_DISCARD_REF = (THERISING_SFX_KEYS as unknown as Readonly<Record<string, string>>).SPIRIT_DISCARD;
 
@@ -1915,7 +1910,15 @@ const DISCARD_CONSTANTS = discardAnimatorModule as unknown as {
 };
 
 describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', () => {
-  it.fails('flies the player discard to the player pile centre with the discard SFX and no forced flip (AC1/AC2)', () => {
+  // The helper mocks are module-scoped and this describe has no shared
+  // `beforeEach`, so each spec clears the mocks it counts — a sibling's flight
+  // must never leak into these per-spec call counts.
+  beforeEach(() => {
+    mocks.discardCard.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('flies the player discard to the player pile centre with the discard SFX and no forced flip (AC1/AC2)', () => {
     const scene = makeScene();
     const soundManager = makeSoundManager();
     const animator = new TheRisingAnimator(scene as never, soundManager);
@@ -1958,7 +1961,7 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     expect(flipSpy).not.toHaveBeenCalled();
   });
 
-  it.fails('flies the adversary discard to the adversary pile centre and flips it face-up on landing (AC1/AC2)', () => {
+  it('flies the adversary discard to the adversary pile centre and flips it face-up on landing (AC1/AC2)', () => {
     const scene = makeScene();
     const soundManager = makeSoundManager();
     const animator = new TheRisingAnimator(scene as never, soundManager);
@@ -2001,7 +2004,7 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('never back-overlays or flips a dev-revealed adversary discard (AC2)', () => {
+  it('never back-overlays or flips a dev-revealed adversary discard (AC2)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const flipSpy = vi.spyOn(animator, 'flipCard');
@@ -2029,7 +2032,7 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('under reduced motion creates no tween but still plays the discard SFX (AC3)', () => {
+  it('under reduced motion creates no tween but still plays the discard SFX (AC3)', () => {
     const scene = makeScene();
     const soundManager = makeSoundManager();
     const animator = new TheRisingAnimator(scene as never, soundManager);
@@ -2060,7 +2063,7 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('plays exactly one discard SFX on both the animated and reduced-motion paths (AC3)', () => {
+  it('plays exactly one discard SFX on both the animated and reduced-motion paths (AC3)', () => {
     // Animated path.
     const animatedScene = makeScene();
     const animatedSound = makeSoundManager();
@@ -2088,7 +2091,7 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     expect(reducedSound.play).toHaveBeenCalledWith(SPIRIT_DISCARD_REF);
   });
 
-  it.fails('defines the SPIRIT_DISCARD SFX key and its audio file mapping (AC1)', () => {
+  it('defines the SPIRIT_DISCARD SFX key and its audio file mapping (AC1)', () => {
     // A dedicated key-pin so the "missing SFX key" failure is observed on its
     // own, independently of the animator entry point.
     const keys = THERISING_SFX_KEYS as unknown as Readonly<Record<string, string>>;
@@ -2097,7 +2100,7 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     expect(files.SPIRIT_DISCARD).toBe('card-discard.wav');
   });
 
-  it.fails('exports a discard flight duration and derived total that fit the per-slot beat budget (AC4)', () => {
+  it('exports a discard flight duration and derived total that fit the per-slot beat budget (AC4)', () => {
     // Exported, finite, positive numbers — no hardcoded millisecond windows.
     expect(Number.isFinite(DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION)).toBe(true);
     expect(DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION).toBeGreaterThan(0);
@@ -2113,5 +2116,61 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     // A disposal flight runs inside a cascade step's beat window: the flight
     // duration must fit the per-slot budget the way the attack beat does.
     expect(pairBeatFits([DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION])).toBe(true);
+  });
+
+  it('resolves the flight landing promise on the flight window when nothing is revealed (AC1/AC4)', async () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+
+    // No `onComplete`: the landing promise is the only settlement signal.
+    const flight = animator.discardToPile({
+      target: {} as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 },
+      depth: 60,
+    });
+
+    let landed = false;
+    void flight.landing.then(() => { landed = true; });
+    expect(landed).toBe(false);
+
+    // The flight's own window settles the landing — a caller that defers its
+    // end-check/settle can await it instead of re-deriving the timing.
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION,
+      expect.any(Function),
+    );
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    await flight.landing;
+    expect(landed).toBe(true);
+  });
+
+  it('resolves the landing promise only after the landing reveal, not on the flight alone (AC1/AC4)', async () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+
+    const flight = animator.discardToPile({
+      target: {} as never,
+      source: { x: 30, y: 40 },
+      destination: { x: 300, y: 400 },
+      depth: 60,
+      reveal: true,
+    });
+
+    let landed = false;
+    void flight.landing.then(() => { landed = true; });
+
+    // A revealed discard settles on the derived total (flight + flip), so the
+    // reveal is part of the beat the caller waits for.
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      DISCARD_CONSTANTS.RISING_DISCARD_REVEAL_MS,
+      expect.any(Function),
+    );
+    const landingCall = scene.time.delayedCall.mock.calls.find(
+      ([duration]) => duration === DISCARD_CONSTANTS.RISING_DISCARD_REVEAL_MS,
+    ) as [number, () => void];
+    landingCall[1]();
+    await flight.landing;
+    expect(landed).toBe(true);
   });
 });

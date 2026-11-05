@@ -907,30 +907,37 @@ game-specific notes:
   (the card lands painted correctly with no overlay, no travel and no added
   delay) while the deal/reveal/place SFX still play in order; the animator
   plays them itself because the core helper's reduced-motion branch is silent.
-- **Discard flights (contract only — not yet implemented)** — a discard is
-  currently a pure repaint: `applyState` rebuilds the hand row (destroying the
-  discarded card's sprite) and `PileView.update()` swaps the pile's top texture,
-  so nothing travels and nothing is audible. The discard-animation epic
-  (RISE-0MW18M9NJ0094BUY) specifies the future presentation, and its Slice 1
-  (RISE-0MW3MFGSF004KXK5) landed the **executable contract first** in
-  `tests/the-rising/TheRisingAnimator.test.ts` and
-  `tests/the-rising/the-rising-interaction.browser.test.ts` (every spec marked
-  `it.fails` per the repo's test-first convention, RISE-0MV5QQZDD00112QN, so the
-  suite stays green until the feature ships). The contract pins: an animator
-  `discardToPile` entry point over the shared `discardCard` helper (destination
-  path with `destroyAfter: false`, a flight depth above the hand and board, and
-  `THERISING_SFX_KEYS.SPIRIT_DISCARD` = `sfx-card-discard` resolving the
-  already-shipped `public/assets/audio/card-discard.wav` — no new asset); the
-  player's discard landing face-up on its own pile with no forced flip, the
-  adversary's flying the face-down back and revealing on landing (a
-  dev-revealed hand is never given a back); a presentation-active guard that
-  defers the end-check, the turn settle and the adversary round to the landing;
-  an exported `RISING_DISCARD_FLIGHT_DURATION` (and derived total) that fits the
-  per-slot beat budget the way `pairBeatFits` asserts today; reduced motion
-  settling instantly while the discard SFX still plays exactly once; and, under
-  `instantFaceOff`, one flight per `discard`-destination disposal from the
-  loser's board position to its **owner's** pile — with no flight for
-  `deck`-destination disposals or for a tied step.
+- **Discard flights (animator beat shipped; wiring pending)** — a discard is
+  still a pure repaint in the controller today: `applyState` rebuilds the hand
+  row (destroying the discarded card's sprite) and `PileView.update()` swaps the
+  pile's top texture, so nothing travels and nothing is audible yet. The
+  discard-animation epic (RISE-0MW18M9NJ0094BUY) landed its **executable
+  contract first** (Slice 1, RISE-0MW3MFGSF004KXK5: every spec marked `it.fails`
+  per the repo's test-first convention, RISE-0MV5QQZDD00112QN, so the suite
+  stays green until the feature ships) and its animator beat in Slice 2
+  (RISE-0MW3MG6H30017F24): `TheRisingAnimator.discardToPile` flies a card to its
+  owner's pile centre over the shared `discardCard` helper (destination path
+  with `destroyAfter: false` so the pile sprite is reused, a caller-supplied
+  flight depth above the hand and board), returning the helper's tween plus a
+  `landing` promise that settles when the beat — flight alone, or flight plus
+  landing reveal — has finished, so the controller can defer its end-check and
+  turn settle to the landing. The discard is audible through
+  `THERISING_SFX_KEYS.SPIRIT_DISCARD` = `sfx-card-discard`, resolving the
+  already-shipped `public/assets/audio/default/card-discard.wav` (no new asset);
+  the animator plays it exactly once itself on both the animated and the
+  reduced-motion path, because the helper's destination path is silent. The
+  player's card lands face-up with no forced flip, the adversary's flies showing
+  the face-down back and reveals on landing (a dev-revealed hand is never given
+  a back), and reduced motion settles instantly with no travel and no flip.
+  Timing is exported, never a hardcoded window: `RISING_DISCARD_FLIGHT_DURATION`
+  and the derived total `RISING_DISCARD_REVEAL_MS` (flight + the landing flip),
+  asserted to fit the per-slot beat budget the way `pairBeatFits` pins the attack
+  beat. Still to come in the epic's wiring slices: the player and adversary
+  discard flights (RISE-0MW3MGTLS004TFFE, RISE-0MW3MIO0F003BLPL) and the
+  `instantFaceOff` disposal flights (RISE-0MW3MIV5U0031FK9) — one flight per
+  `discard`-destination disposal from the loser's board position to its
+  **owner's** pile, with no flight for `deck`-destination disposals or for a
+  tied step.
 
 ## Rejection feedback
 

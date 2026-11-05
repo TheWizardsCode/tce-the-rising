@@ -25,6 +25,17 @@ export const THERISING_SFX_KEYS = {
   SPIRIT_PLACE: 'sfx-card-swap',
   /** A spirit face is revealed (testimony / placement). */
   SPIRIT_REVEAL: 'sfx-card-flip',
+  /**
+   * A card is discarded onto its owner's discard pile.
+   *
+   * Played by {@link TheRisingAnimator.discardToPile} itself on both the
+   * animated and the reduced-motion paths: the shared core `discardCard`
+   * helper's destination path plays no SFX at all, and its reduced-motion
+   * branch returns before any `onStart` (RISE-0MW3MG6H30017F24 AC6/AC10).
+   * Resolves the already-shipped `card-discard.wav` from the shared
+   * `assets/audio/default/` fallback — no new audio asset.
+   */
+  SPIRIT_DISCARD: 'sfx-card-discard',
   /** Illegal placement / unaffordable meet feedback. */
   ILLEGAL_MOVE: COMMON_SFX_KEYS.ILLEGAL_MOVE,
   /** Insight is awarded (conversation choice or placement). */
@@ -278,6 +289,7 @@ export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_K
   SPIRIT_DEAL: 'card-draw.wav',
   SPIRIT_PLACE: 'card-swap.wav',
   SPIRIT_REVEAL: 'card-flip.wav',
+  SPIRIT_DISCARD: 'card-discard.wav',
   ILLEGAL_MOVE: 'illegal-move.wav',
   INSIGHT_REVEAL: 'score-reveal.wav',
   UI_CLICK: 'ui-click.wav',
