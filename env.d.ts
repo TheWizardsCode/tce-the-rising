@@ -62,6 +62,25 @@ interface ImportMetaEnv {
    * `getTimelineVictory`) — never parse this variable anywhere else.
    */
   readonly VITE_RISING_TIMELINE_VICTORY?: string;
+
+  /**
+   * Whether this build plays the **support-sweep** face-off ruleset.
+   *
+   * A standalone boolean build-time flag: `true` — and every unset, blank or
+   * unrecognised value — sweeps a defeated (or tieing) side's supporting
+   * characters along with its champions, while `false` plays the established
+   * ruleset in which helper cards are never removed by a face-off. The value is
+   * trimmed and matched case-insensitively; a fallback is reported once as a
+   * diagnostic and parsing never throws.
+   *
+   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
+   * `VITE_RISING_FACE_OFF_ATTRITION` and `VITE_RISING_TIMELINE_VICTORY`, so it
+   * composes with both shipped mechanics and both other rulesets. There is no
+   * Settings entry and no runtime toggle (a build-time decision only). Read
+   * through `src/TheRisingSupportSweep.ts` (via `getFaceOffSupportSweep`) —
+   * never parse this variable anywhere else.
+   */
+  readonly VITE_RISING_FACE_OFF_SUPPORT_SWEEP?: string;
 }
 
 /**
