@@ -454,17 +454,26 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
 
   it('AC5 — a headless match completes without error and its transcript records the support read-out for every contested slot', () => {
     // Choose a seed whose `progressiveFaceOff` match resolves at least one
-    // battle (the seeded fixture is deterministic; the first sweep seeds all
-    // do, but the loop keeps the test robust to seed-order changes).
+    // battle **with a support bonus on either side**: the transcript's
+    // support read-out is what this pin verifies, and whether a bonus fires
+    // is deck-sensitive — the 67-card rebalance (RISE-0MW2VG0CN0065SOT)
+    // moved the bonus-bearing matches to seeds 2/4/5/6/7, so the sample
+    // scans a short prefix rather than hard-coding a seed.
     let recorder: TheRisingTranscriptRecorder | null = null;
     let match: HeadlessMatchSummary | null = null;
-    for (const seed of ['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2']) {
+    for (const seed of ['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2', 'rising-sweep-3', 'rising-sweep-4']) {
       recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
       const candidate = runHeadlessMatch(seed, {
         mechanic: 'progressiveFaceOff',
         transcript: recorder,
       });
-      if (candidate.faceOffs.length > 0) {
+      const events = recorder.getTranscript().events as ReadonlyArray<RisingImmediateFaceOffEvent>;
+      const supportFires = events.some(
+        (event) =>
+          event.type === 'immediate-face-off' &&
+          ((event.playerSupport?.bonus ?? 0) > 0 || (event.adversarySupport?.bonus ?? 0) > 0),
+      );
+      if (candidate.faceOffs.length > 0 && supportFires) {
         match = candidate;
         break;
       }

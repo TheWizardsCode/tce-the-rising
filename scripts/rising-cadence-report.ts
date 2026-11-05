@@ -533,7 +533,7 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '## Sample',
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
-    `- Deck: the shipped 66-spirit roster (\`src/data/adversaries.json\`)`,
+    `- Deck: the shipped 67-spirit roster (\`src/data/adversaries.json\`)`,
     `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
     `- Slot-0 contest weight: **${report.slotZeroContest.weight}**${report.slotZeroContest.overridden ? ` (candidate override; the build ships \`${report.slotZeroContest.shippedConstant}\`)` : ' (the shipped constant)'}`,
     '',

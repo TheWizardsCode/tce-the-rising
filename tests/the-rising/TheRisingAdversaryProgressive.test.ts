@@ -847,7 +847,7 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
 
   it('pins one seeded match that takes a deliberate loss', () => {
     // `instant-sacrifice-3` plays Ussher (strength 1) into a slot held by
-    // Hugh Roe O'Donnell (strength 3): a losing face-off whose sacrifice net
+    // Owen Roe O'Neill (strength 3): a losing face-off whose sacrifice net
     // is positive, so the adversary takes it on purpose. The pair could have
     // met, so the contest is legal on coexistence alone — the split
     // (RISE-0MVPAAGM3008OJAB) makes the placement legal even though it leaves
@@ -858,7 +858,7 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
       expect.arrayContaining([
         expect.objectContaining({
           adversaryId: 'james-ussher',
-          spiritId: 'hugh-roe-odonnell',
+          spiritId: 'owen-roe-oneill',
           slotIndex: 1,
           contested: true,
           coexisting: true,

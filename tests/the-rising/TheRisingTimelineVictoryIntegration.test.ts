@@ -26,10 +26,15 @@
  *    `outcome` stays the victory-point standing the committed cadence and
  *    balance reports were measured with.
  *
- * The pinned matches are the seeded fixtures `rising-sweep-9` (the adversary
- * controls the whole timeline) and `rising-sweep-75` (the player does). Both
+ * The pinned matches are the seeded fixtures `rising-sweep-207` (the adversary
+ * controls the whole timeline) and `rising-sweep-218` (the player does). Both
  * end on the established last-slot trigger, so they also pin decision Q2=B:
  * timeline control is graded at the match end, never as a new end trigger.
+ *
+ * The control-bearing seeds are deck-sensitive: the 67-card rebalance
+ * (RISE-0MW2VG0CN0065SOT) moved them from `rising-sweep-9` / `rising-sweep-75`
+ * to `rising-sweep-207` / `rising-sweep-218` (re-measured on the shipped deck
+ * by the sweep's own harness).
  *
  * @module tests/the-rising/TheRisingTimelineVictoryIntegration.test
  */
@@ -117,40 +122,98 @@ interface FlagOffBaseline {
 /**
  * The recorded flags-off matches.
  *
- * `rising-sweep-9`: the adversary covers all five slots and wins on the
+ * `rising-sweep-207`: the adversary covers all five slots and wins on the
  * established last-slot trigger; the victory-point rule gives it the same
  * winner, so only the decision reason distinguishes the two rules.
  *
- * `rising-sweep-75`: the player covers all five slots on the same trigger — the
- * short fixture, so the whole-suite cost of the pin stays negligible.
+ * `rising-sweep-218`: the player covers all five slots on the same trigger.
  */
 const FLAG_OFF_BASELINE: readonly FlagOffBaseline[] = [
   {
-    seed: 'rising-sweep-9',
+    seed: 'rising-sweep-207',
     controllingSide: 'adversary',
     endReason: 'last-slot',
-    turns: 35,
+    turns: 39,
     playerVp: 0,
-    adversaryVp: 13,
-    faceOffs: 9,
-    cardsRemoved: 11,
+    adversaryVp: 24,
+    faceOffs: 10,
+    cardsRemoved: 13,
     placements: [
-      '4:lord-john-russell:3',
-      '1:william-iii:0',
-      '4:general-john-maxwell:3',
-      '3:arthur-balfour:1',
-      '2:william-ewart-gladstone:0',
-      '0:charles-blount-mountjoy:-2',
-      '4:william-martin-murphy:3',
+      '0:william-de-burgh:5',
+      '4:john-beresford:3',
+      '1:sir-william-petty:-2',
+      '3:duke-of-wellington:-1',
+      '1:sir-henry-docwra:-4',
+      '2:william-king-dublin:-3',
+      '0:robert-devereux-essex:1',
+      '4:earl-carlisle-7th:1',
     ],
     events: [
       'immediate-face-off',
       'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
       'immediate-face-off',
       'immediate-face-off',
       'vp-awarded',
       'immediate-face-off',
       'vp-awarded',
+      'immediate-face-off',
+      'vp-awarded',
+      'immediate-face-off',
+      'vp-awarded',
+      'immediate-face-off',
+      'vp-awarded',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+      'immediate-face-off',
+      'vp-awarded',
+      'immediate-face-off',
+      'vp-awarded',
+      'game-end',
+    ],
+    results: {
+      outcome: 'lost',
+      turn: 39,
+      spiritsPlaced: 0,
+      playerVp: 0,
+      adversaryVp: 24,
+      adversariesPlayed: 5,
+    },
+  },
+  {
+    seed: 'rising-sweep-218',
+    controllingSide: 'player',
+    endReason: 'last-slot',
+    turns: 60,
+    playerVp: 11,
+    adversaryVp: 10,
+    faceOffs: 12,
+    cardsRemoved: 17,
+    placements: [
+      '0:arthur-chichester:2',
+      '0:william-iii:2',
+      '4:william-wickham:3',
+      '3:gerard-lake:-1',
+      '0:hugh-boulter:-3',
+      '4:earl-carlisle-7th:3',
+      '3:charles-cornwallis:-1',
+      '4:charles-trevelyan:3',
+      '4:duke-of-wellington:3',
+      '4:sir-john-moore:3',
+      '4:thomas-judkin-fitzgerald:3',
+    ],
+    events: [
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
+      'immediate-face-off',
+      'vp-awarded',
+      'both-card-vp',
+      'timeline-shift',
       'immediate-face-off',
       'vp-awarded',
       'immediate-face-off',
@@ -161,39 +224,23 @@ const FLAG_OFF_BASELINE: readonly FlagOffBaseline[] = [
       'vp-awarded',
       'immediate-face-off',
       'vp-awarded',
-      'game-end',
-    ],
-    results: {
-      outcome: 'lost',
-      turn: 35,
-      spiritsPlaced: 0,
-      playerVp: 0,
-      adversaryVp: 13,
-      adversariesPlayed: 5,
-    },
-  },
-  {
-    seed: 'rising-sweep-75',
-    controllingSide: 'player',
-    endReason: 'last-slot',
-    turns: 15,
-    playerVp: 2,
-    adversaryVp: 0,
-    faceOffs: 2,
-    cardsRemoved: 3,
-    placements: ['4:sir-john-moore:3', '1:oliver-cromwell:-2'],
-    events: [
       'immediate-face-off',
+      'vp-awarded',
+      'immediate-face-off',
+      'vp-awarded',
+      'immediate-face-off',
+      'immediate-face-off',
+      'vp-awarded',
       'immediate-face-off',
       'vp-awarded',
       'game-end',
     ],
     results: {
       outcome: 'won',
-      turn: 15,
+      turn: 60,
       spiritsPlaced: 5,
-      playerVp: 2,
-      adversaryVp: 0,
+      playerVp: 11,
+      adversaryVp: 10,
       adversariesPlayed: 0,
     },
   },
@@ -277,7 +324,7 @@ describe('flag off: the build plays today’s match (RISE-0MW2AYX5Y001IZMX AC1)'
 
 describe('a whole match ends on timeline control (RISE-0MW2AYX5Y001IZMX AC2)', () => {
   it('reports the adversary’s whole-timeline control as the deciding rule, flag on', () => {
-    const { summary, transcript } = playMatch('rising-sweep-9', true);
+    const { summary, transcript } = playMatch('rising-sweep-207', true);
     const control = evaluateTimelineControl(summary.finalState);
 
     // The match ends on the established last-slot trigger (Q2=B) …
@@ -298,7 +345,7 @@ describe('a whole match ends on timeline control (RISE-0MW2AYX5Y001IZMX AC2)', (
   });
 
   it('reports the player’s whole-timeline control as the deciding rule, flag on', () => {
-    const { summary, transcript } = playMatch('rising-sweep-75', true);
+    const { summary, transcript } = playMatch('rising-sweep-218', true);
     const control = evaluateTimelineControl(summary.finalState);
 
     expect(summary.gameOver).toBe(true);
@@ -314,7 +361,7 @@ describe('a whole match ends on timeline control (RISE-0MW2AYX5Y001IZMX AC2)', (
   });
 
   it('grades the very same matches by the victory-point rule when the flag is off', () => {
-    for (const seed of ['rising-sweep-9', 'rising-sweep-75']) {
+    for (const seed of ['rising-sweep-207', 'rising-sweep-218']) {
       const on = playMatch(seed, true).summary;
       const off = playMatch(seed, false).summary;
 
@@ -333,3 +380,4 @@ describe('a whole match ends on timeline control (RISE-0MW2AYX5Y001IZMX AC2)', (
     }
   });
 });
+
