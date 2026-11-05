@@ -156,7 +156,9 @@ records the reason from the accepted set (AC4): *no PD likeness known*;
 | `eva-gore-booth` | spirit | Eva Gore-Booth | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/Eva_Selina_Laura_Gore-Booth_(c._late1880s).jpg> |
 | `roger-casement` | spirit | Roger Casement | Sourced | Wikimedia Commons - Sarah Purser, Public domain; <https://commons.wikimedia.org/wiki/File:Portrait_of_Roger_Casement_P557.jpg> |
 | `james-larkin` | spirit | James Larkin | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/File:James_Larkin,_circa_1910_(cropped).png> |
+| `tom-clarke` | spirit | Tom Clarke | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/File:Thomas_Clarke,_1910.jpg> |
 | `george-wyndham` | adversary | George Wyndham | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/File:George_Wyndham.jpg> |
+| `matthew-nathan` | adversary | Matthew Nathan | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/File:Sir_Matthew_Nathan.jpg> |
 | `lord-dunraven` | adversary | Windham Wyndham-Quin, 4th Earl of Dunraven | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/File:4thEarlOfDunraven.jpg> |
 | `augustine-birrell` | adversary | Augustine Birrell | Sourced | Wikimedia Commons - George Grantham Bain Collection (Library of Congress), Public domain; <https://commons.wikimedia.org/wiki/File:Augustine_Birrell.jpg> |
 | `sir-basil-thomson` | adversary | Sir Basil Thomson | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/File:Sir-Basil-Home-Thomson.jpg> |
@@ -172,3 +174,7 @@ records the reason from the accepted set (AC4): *no PD likeness known*;
   was not treated as satisfied by a name match alone.
 - Already-shipped portraits (the 41 entries that were portraits before this
   sweep) were deliberately not re-verified; re-checking them is out of scope.
+- The two cards added by the content rebalance (RISE-0MW2VG0CN0065SOT) —
+  `tom-clarke` (spirit) and `matthew-nathan` (adversary) — postdate the
+  sweep; both were sourced to public-domain photographs on Wikimedia Commons
+  (rows above) and normalised to 140×190.

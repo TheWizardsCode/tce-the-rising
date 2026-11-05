@@ -36,7 +36,7 @@ no legal placement — and a level victory-point standing at that point is a
 
 ### The adversary
 
-`src/data/adversaries.json` ships **66 adversaries** — one per spirit, grouped
+`src/data/adversaries.json` ships **67 adversaries** — one per spirit, grouped
 across the same seven era chapters in chronological order (see
 [`docs/era-chapters.md`](docs/era-chapters.md)) — each with a
 **strength** of 1–3 and a documented date range
@@ -618,8 +618,8 @@ audit.
 
 ### Balance tooling
 
-The 66-spirit roster and 66-adversary deck must stay balanced: equal strength
-points per deck (136 each), a bell-shaped 1/2/3 distribution in every era
+The 67-spirit roster and 67-adversary deck must stay balanced: equal strength
+points per deck (138 each), a bell-shaped 1/2/3 distribution in every era
 chapter on both sides, and a women's mean strength slightly above the men's
 (`0 < difference <= 0.5`). The solver and its invariants live in
 `src/TheRisingBalance.ts`; `npm run balance:strength` is the designer-facing
@@ -642,7 +642,7 @@ nothing and exits `0`, so it is safe to run repeatedly.
 | Flag | Meaning |
 |------|---------|
 | `--write` | Persist the re-assignment to `src/data/spirit-strengths.json` and the `strength` fields of `src/data/adversaries.json`. Only the strength numbers change — key order, formatting and every other field are preserved (a minimal textual diff), and a file whose values already match is not rewritten. |
-| `--target-total <n>` | Target strength points per deck (default `136`). |
+| `--target-total <n>` | Target strength points per deck (default `136`). A grown deck should pass the deck-size-derived target (`targetTotalForDeckSize(deckSize)` in `src/TheRisingBalance.ts`): the 67-card roster targets `138`. |
 | `--json` | Print the report as JSON instead of text. |
 | `--data-dir <dir>` | Read and write the two strength files in `<dir>` instead of `src/data` (used by the tests, and handy for a scratch copy). |
 | `-h`, `--help` | Show the command usage. |
@@ -857,7 +857,7 @@ VITE_RISING_TIMELINE_VICTORY=false \
 | `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (decided at the established last-slot end trigger; see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
 | `src/data/sources.json` | Machine-readable historical source citations. |
-| `src/data/adversaries.json` | Machine-readable adversary deck (66 cards, 1:1 with the spirits). |
+| `src/data/adversaries.json` | Machine-readable adversary deck (67 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
 | `tests/` | Vitest unit and browser suites. |
 | `public/assets/` | Audio and thumbnail assets bundled into the build. |

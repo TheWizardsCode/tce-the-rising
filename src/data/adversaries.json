@@ -335,13 +335,13 @@
     "id": "charles-blount-mountjoy",
     "name": "Charles Blount, 8th Baron Mountjoy",
     "commonName": "Lord Mountjoy",
-    "eraId": "gaelic-resurgence",
+    "eraId": "plantation-cromwell",
     "dateRange": {
       "from": 1563,
       "to": 1606,
       "label": "1563–1606"
     },
-    "strength": 3,
+    "strength": 2,
     "summary": "Elizabethan commander whose Ulster campaign closed the Nine Years' War at Kinsale and Mellifont.",
     "counterSpiritId": "hugh-oneill",
     "primaryReference": {
@@ -664,7 +664,7 @@
       "to": 1852,
       "label": "1769–1852"
     },
-    "strength": 2,
+    "strength": 3,
     "summary": "Prime Minister who conceded Catholic Emancipation under pressure but resisted repeal of the Union.",
     "counterSpiritId": "daniel-oconnell",
     "primaryReference": {
@@ -992,6 +992,23 @@
     "counterSpiritId": "maud-gonne",
     "primaryReference": {
       "id": "new-history-ireland-6"
+    }
+  },
+  {
+    "id": "matthew-nathan",
+    "name": "Sir Matthew Nathan",
+    "commonName": "Matthew Nathan",
+    "eraId": "road-to-the-rising",
+    "dateRange": {
+      "from": 1862,
+      "to": 1916,
+      "label": "1862–1916"
+    },
+    "strength": 2,
+    "summary": "Under-Secretary for Ireland whose Dublin Castle administration was caught out by the Easter Rising.",
+    "counterSpiritId": "tom-clarke",
+    "primaryReference": {
+      "id": "townshend-easter-1916"
     }
   },
   {

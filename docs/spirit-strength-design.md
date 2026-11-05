@@ -32,7 +32,7 @@ full, a card left alone in its slot auto-wins it and scores its **own**
 strength in victory points — so a strong card that never meets an opponent
 still pays off at the resolution.
 
-### Committed strengths — all 66 spirits
+### Committed strengths — all 67 spirits
 
 This table is the committed assignment: it matches `src/data/spirit-strengths.json`
 exactly (guarded by `tests/the-rising/TheRisingBalanceGuard.test.ts`). Era ids and
@@ -101,6 +101,7 @@ rather than restated here.
 | `fenians-land-war-home-rule` | Anna Parnell | 2 |
 | `fenians-land-war-home-rule` | Maud Gonne | 2 |
 | `road-to-the-rising` | Lady Augusta Gregory | 1 |
+| `road-to-the-rising` | Tom Clarke | 2 |
 | `road-to-the-rising` | Roger Casement | 2 |
 | `road-to-the-rising` | W. B. Yeats | 1 |
 | `road-to-the-rising` | Constance Markievicz | 2 |
@@ -113,29 +114,30 @@ rather than restated here.
 
 Every chapter is bell-shaped on **both** sides (`count(2) >= count(1)`,
 `count(2) >= count(3)`, `|count(1) - count(3)| <= 1`), and both decks total the
-same **136** points (Q4 option b: the adversary deck carries the extra point).
+same **138** points (the 67-card target preserving the shipped 136/66 density;
+`targetTotalForDeckSize(67)` = 138).
 
 | Era chapter | Spirits | Spirit 1/2/3 | Spirit points |
 |---|---|---|---|
 | `norman-lordship` | 9 | 2 / 4 / 3 | 19 |
-| `gaelic-resurgence` | 11 | 2 / 6 / 3 | 23 |
-| `plantation-cromwell` | 9 | 3 / 4 / 2 | 17 |
+| `gaelic-resurgence` | 10 | 2 / 6 / 2 | 20 |
+| `plantation-cromwell` | 10 | 3 / 4 / 3 | 20 |
 | `penal-united-irishmen` | 9 | 2 / 4 / 3 | 19 |
 | `union-emancipation-famine` | 10 | 2 / 5 / 3 | 21 |
 | `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
-| `road-to-the-rising` | 8 | 2 / 4 / 2 | 16 |
+| `road-to-the-rising` | 9 | 2 / 5 / 2 | 18 |
 
 | Era chapter | Adversaries | Adversary 1/2/3 | Adversary points |
 |---|---|---|---|
 | `norman-lordship` | 9 | 2 / 4 / 3 | 19 |
-| `gaelic-resurgence` | 11 | 2 / 6 / 3 | 23 |
-| `plantation-cromwell` | 9 | 2 / 4 / 3 | 19 |
+| `gaelic-resurgence` | 10 | 2 / 6 / 2 | 20 |
+| `plantation-cromwell` | 10 | 2 / 5 / 3 | 21 |
 | `penal-united-irishmen` | 9 | 2 / 5 / 2 | 18 |
-| `union-emancipation-famine` | 10 | 3 / 5 / 2 | 19 |
+| `union-emancipation-famine` | 10 | 3 / 4 / 3 | 20 |
 | `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
-| `road-to-the-rising` | 8 | 1 / 5 / 2 | 17 |
+| `road-to-the-rising` | 9 | 1 / 6 / 2 | 19 |
 
-Totals: **spirits 136** (66 cards) and **adversaries 136** (66 cards).
+Totals: **spirits 138** (67 cards) and **adversaries 138** (67 cards).
 
 ### The mechanical re-assignment rule and its ranked priorities
 
@@ -147,14 +149,15 @@ strength numbers in place. The shipped table is the solver’s **fixed point** �
 
 Ranked priorities, highest first:
 
-1. **Deck equality** — both decks total the target: **136 points per deck**
-   (Q4 option b, so the adversary deck gains the odd point and the combined total
-   moves 271 → 272).
+1. **Deck equality** — both decks total the target: **138 points per deck**
+   for the 67-card roster (`targetTotalForDeckSize`), preserving the shipped
+   136 / 66 density (Q4 option b heritage: the combined total moves with the
+   deck at ≈2.06 points per card).
 2. **Bell curve per era chapter and per side** — the mid strength must be the
    unique mode and the extremes must sit within one card of each other.
 3. **Gender tilt** — the women’s mean strength sits above the men’s by more than
-   0 and at most 0.5, measured over **all 132 cards** (Q5 option a). As shipped:
-   women **2.154** (13 cards), men **2.050** (119 cards), delta **+0.103**.
+   0 and at most 0.5, measured over **all 134 cards** (Q5 option a). As shipped:
+   women **2.154** (13 cards), men **2.050** (121 cards), delta **+0.104**.
 4. **Change direction** — increases land on female cards and decreases on male
    ones. 19 of the 26 changes follow that rule; the 7 male cards that gain
    strength do so because their chapter’s only low-strength cards are male and
@@ -164,8 +167,10 @@ Ranked priorities, highest first:
 5. **Minimal change** — fewest cards re-assigned, then the smallest total
    absolute deviation from the previous authored values.
 
-The pass (RISE-0MVPZ33MJ002CRJC) re-assigned 26 cards. The 16 spirits, each with
-the design rationale for its new value:
+The pass (RISE-0MVPZ33MJ002CRJC) re-assigned 26 cards. The content rebalance
+(RISE-0MW2VG0CN0065SOT) later added Tom Clarke and Matthew Nathan and re-solved
+at the 67-card target, which re-assigned a further 2 adversary cards. The
+original 16 spirits, each with the design rationale for its new value:
 
 | Spirit | Before | After | Why |
 |---|---|---|---|
@@ -190,6 +195,13 @@ The other 10 changes are in `src/data/adversaries.json`: the adversary deck
 absorbs the same equality and bell-curve work (see the per-era tables above). A
 future re-assignment is produced by the tool and committed together with the
 guard’s updated expectations, never hand-edited.
+
+The additional re-assignment from the content rebalance (RISE-0MW2VG0CN0065SOT):
+
+| Card | Side | Before | After | Why |
+|---|---|---|---|---|
+| Charles Blount, Lord Mountjoy (`charles-blount-mountjoy`) | adversary | 3 | 2 | moved into `plantation-cromwell`; the chapter’s adversary pack needed its 3s cut to stay bell-shaped |
+| Arthur Wellesley, Duke of Wellington (`duke-of-wellington`) | adversary | 2 | 3 | raised to keep both decks at the 138-point target |
 
 Cadence evidence for the pass lives in
 [`docs/balance/rising-sweep-250-strength-pass/`](./balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.md).

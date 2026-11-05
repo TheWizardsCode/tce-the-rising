@@ -364,6 +364,11 @@ describe('TheRisingContent — spirit strength (RISE-0MV75X0CS0059QL1)', () => {
  * started from: the move itself was value-preserving, and the only differences
  * between this baseline and `src/data/spirit-strengths.json` are the 16
  * re-assignments documented in {@link BALANCE_PASS_SPIRIT_REASSIGNMENT}.
+ *
+ * `tom-clarke` was added after the refactor by the content-rebalance
+ * (RISE-0MW2VG0CN0065SOT) with the authored value that shipped; the balance
+ * re-solve at the 67-card target (138) left it unchanged, so it needs no
+ * re-assignment entry.
  */
 const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
   'diarmait-mac-murchada': 2,
@@ -428,6 +433,7 @@ const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
   'constance-markievicz': 2,
   'patrick-pearse': 3,
   'lady-augusta-gregory': 1,
+  'tom-clarke': 2,
   'wb-yeats': 1,
   'eva-gore-booth': 1,
   'roger-casement': 3,

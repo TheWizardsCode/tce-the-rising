@@ -48,7 +48,7 @@ assignment for an unclassified card.
 
 ## The female list and the tilt
 
-Thirteen shipped cards are women — all of them spirits; all 66 adversaries are
+Thirteen shipped cards are women — all of them spirits; all 67 adversaries are
 men (`F = 13`):
 
 | Era | Female spirits | Strength |

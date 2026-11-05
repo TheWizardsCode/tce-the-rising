@@ -506,7 +506,6 @@ export const ERAS: readonly Era[] = [
       'grace-omalley',
       'shane-oneill',
       'fiach-mchugh-obyrne',
-      'hugh-oneill',
       'hugh-roe-odonnell',
     ],
   },
@@ -518,6 +517,7 @@ export const ERAS: readonly Era[] = [
     description:
       'The Flight of the Earls, the Plantation of Ulster, the 1641 rebellion and the wars of the 1640s, ending at Limerick.',
     spiritIds: [
+      'hugh-oneill',
       'geoffrey-keating',
       'rory-odonnell',
       'owen-roe-oneill',
@@ -597,6 +597,7 @@ export const ERAS: readonly Era[] = [
       'From the Dublin Lockout and the Irish Volunteers to the Easter Rising of 1916.',
     spiritIds: [
       'lady-augusta-gregory',
+      'tom-clarke',
       'roger-casement',
       'wb-yeats',
       'constance-markievicz',
@@ -925,36 +926,6 @@ const SPIRIT_PROFILES: readonly Omit<Spirit, 'strength'>[] = [
     ],
   },
   {
-    id: 'hugh-oneill',
-    name: 'Aodh Mór Ó Néill',
-    commonName: 'Hugh O’Neill, 2nd Earl of Tyrone',
-    eraId: 'gaelic-resurgence',
-    dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616', birthEstimated: true },
-    summary: "The last great Gaelic lord to challenge Elizabeth's conquest of Ireland.",
-    primaryReference: { id: 'morgan-tyrones-rebellion' },
-    testimonies: [
-      {
-        question: 'You were raised among the English, were you not?',
-        answer:
-          'I was fostered in the Pale and took the title Earl of Tyrone, yet I ruled as Ó Néill. I fought Elizabeth in the Nine Years’ War for the survival of the Gaelic order, not merely for my own lands.',
-        source: { id: 'morgan-tyrones-rebellion' },
-      },
-      {
-        question: 'How did the war end?',
-        answer:
-          'We met the English at Kinsale in 1601 and were defeated. I submitted in 1603 to James I, hoping to keep my lands and my people, but the terms grew harsher and the government pressed me to conform.',
-        source: { id: 'new-history-ireland-3' },
-      },
-      {
-        question: 'What became of you in the end?',
-        answer:
-          'In 1607 I left Ireland with the earls in the Flight of the Earls and died in Rome in 1616. The conquest was completed after me, but the memory of the great O’Neill endured.',
-        source: { id: 'dib' },
-      },
-    ],
-  },
-
-  {
     id: 'edward-bruce',
     name: 'Edward Bruce',
     commonName: 'Edward Bruce',
@@ -1164,6 +1135,35 @@ const SPIRIT_PROFILES: readonly Omit<Spirit, 'strength'>[] = [
   },
 
   // ── Era 3: Plantation, Rebellion & Cromwell ───────────────────────────
+  {
+    id: 'hugh-oneill',
+    name: 'Aodh Mór Ó Néill',
+    commonName: 'Hugh O’Neill, 2nd Earl of Tyrone',
+    eraId: 'plantation-cromwell',
+    dateRange: { from: 1550, to: 1616, label: 'c. 1550–1616', birthEstimated: true },
+    summary: "The last great Gaelic lord to challenge Elizabeth's conquest of Ireland.",
+    primaryReference: { id: 'morgan-tyrones-rebellion' },
+    testimonies: [
+      {
+        question: 'You were raised among the English, were you not?',
+        answer:
+          'I was fostered in the Pale and took the title Earl of Tyrone, yet I ruled as Ó Néill. I fought Elizabeth in the Nine Years’ War for the survival of the Gaelic order, not merely for my own lands.',
+        source: { id: 'morgan-tyrones-rebellion' },
+      },
+      {
+        question: 'How did the war end?',
+        answer:
+          'We met the English at Kinsale in 1601 and were defeated. I submitted in 1603 to James I, hoping to keep my lands and my people, but the terms grew harsher and the government pressed me to conform.',
+        source: { id: 'new-history-ireland-3' },
+      },
+      {
+        question: 'What became of you in the end?',
+        answer:
+          'In 1607 I left Ireland with the earls in the Flight of the Earls and died in Rome in 1616. The conquest was completed after me, but the memory of the great O’Neill endured.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
   {
     id: 'rory-odonnell',
     name: 'Rudhraighe Ó Domhnaill',
@@ -2203,6 +2203,35 @@ const SPIRIT_PROFILES: readonly Omit<Spirit, 'strength'>[] = [
   },
 
   // ── Era 7: The Road to the Rising ─────────────────────────────────────
+  {
+    id: 'tom-clarke',
+    name: 'Thomas James Clarke',
+    commonName: 'Tom Clarke',
+    eraId: 'road-to-the-rising',
+    dateRange: { from: 1857, to: 1916, label: '1857–1916' },
+    summary: 'Fenian revolutionary, IRB treasurer and first signatory of the 1916 Proclamation.',
+    primaryReference: { id: 'mcgarry-the-rising' },
+    testimonies: [
+      {
+        question: 'You were a Fenian of the old school, were you not?',
+        answer:
+          'I joined the Irish Republican Brotherhood as a young man and was jailed in 1883 for my part in the dynamite campaign, spending fifteen years in English prisons. In 1907 I came home to Dublin and rebuilt the IRB as its treasurer, working quietly behind my tobacconist’s shop in Parnell Street.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What was your part in the planning of 1916?',
+        answer:
+          'I sat on the Military Council of the IRB, and we resolved to strike at Easter while England was at war. I signed the Proclamation of the Republic first, as the senior among the seven, and I stood in the General Post Office until the surrender.',
+        source: { id: 'mcgarry-the-rising' },
+      },
+      {
+        question: 'How did it end for you?',
+        answer:
+          'I was taken to Kilmainham and shot on 3 May 1916, the first of the executed signatories to die. My wife Kathleen carried the cause on, and the republic I had signed for was proclaimed again in 1919.',
+        source: { id: 'townshend-easter-1916' },
+      },
+    ],
+  },
   {
     id: 'james-connolly',
     name: 'James Connolly',

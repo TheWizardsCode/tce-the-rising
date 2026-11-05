@@ -17,7 +17,7 @@ each figure in `src/data/adversaries.json`. If an era changes, change it in
 `ERAS` (and the matching records in `adversaries.json`) and update this page to
 match — never introduce an era id or title here that does not exist in source.
 
-The roster ships **66 spirits and 66 adversaries** in total, split across the
+The roster ships **67 spirits and 67 adversaries** in total, split across the
 seven chapters. Two adjacent chapters can overlap in time by design (for
 example, *Fenians, the Land War & Home Rule* begins in 1825 while *Union,
 Emancipation & the Famine* runs to 1870); the spans below are exactly as
@@ -28,13 +28,13 @@ authored rather than a partitioned, non-overlapping timeline.
 | # | Id | Title | Timeline span | Spirits | Adversaries |
 |---|----|-------|---------------|---------|-------------|
 | 1 | `norman-lordship` | The Norman Landing & the Lordship | 1169–1300 | 9 | 9 |
-| 2 | `gaelic-resurgence` | Gaelic Resurgence & the Tudor Conquest | 1357–1603 | 11 | 11 |
-| 3 | `plantation-cromwell` | Plantation, Rebellion & Cromwell | 1603–1691 | 9 | 9 |
+| 2 | `gaelic-resurgence` | Gaelic Resurgence & the Tudor Conquest | 1357–1603 | 10 | 10 |
+| 3 | `plantation-cromwell` | Plantation, Rebellion & Cromwell | 1603–1691 | 10 | 10 |
 | 4 | `penal-united-irishmen` | Penal Laws & the United Irishmen | 1691–1798 | 9 | 9 |
 | 5 | `union-emancipation-famine` | Union, Emancipation & the Famine | 1801–1870 | 10 | 10 |
 | 6 | `fenians-land-war-home-rule` | Fenians, the Land War & Home Rule | 1825–1913 | 10 | 10 |
-| 7 | `road-to-the-rising` | The Road to the Rising | 1868–1916 | 8 | 8 |
-| | | **Total** | 1169–1916 | **66** | **66** |
+| 7 | `road-to-the-rising` | The Road to the Rising | 1868–1916 | 9 | 9 |
+| | | **Total** | 1169–1916 | **67** | **67** |
 
 ## Chapters
 
@@ -48,14 +48,14 @@ authored rather than a partitioned, non-overlapping timeline.
 ### 2. Gaelic Resurgence & the Tudor Conquest (`gaelic-resurgence`)
 
 - **Timeline span:** 1357–1603
-- **Spirits:** 11 · **Adversaries:** 11
+- **Spirits:** 10 · **Adversaries:** 10
 - **Description:** The late-medieval Gaelic recovery and the long Tudor attempt
   to complete the conquest.
 
 ### 3. Plantation, Rebellion & Cromwell (`plantation-cromwell`)
 
 - **Timeline span:** 1603–1691
-- **Spirits:** 9 · **Adversaries:** 9
+- **Spirits:** 10 · **Adversaries:** 10
 - **Description:** The Flight of the Earls, the Plantation of Ulster, the 1641
   rebellion and the wars of the 1640s, ending at Limerick.
 
@@ -83,7 +83,7 @@ authored rather than a partitioned, non-overlapping timeline.
 ### 7. The Road to the Rising (`road-to-the-rising`)
 
 - **Timeline span:** 1868–1916
-- **Spirits:** 8 · **Adversaries:** 8
+- **Spirits:** 9 · **Adversaries:** 9
 - **Description:** From the Dublin Lockout and the Irish Volunteers to the
   Easter Rising of 1916.
 
