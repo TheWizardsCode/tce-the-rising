@@ -21,7 +21,11 @@
  * the shared board row and the player hand stack inside the 669.6 px left below
  * the 7% HUD band, with ~5 px inter-row gaps, while the board row seats five
  * 132 px slots inside its widened band and every row stays centred on the
- * viewport so the rows line up with one another.
+ * viewport so the rows line up with one another. The board band itself is
+ * centred (rect `x` 0.075 + `w` 0.85, anchors 0.1125/0.5/0.8875), so the
+ * timeline row's envelope midpoint sits on the viewport midpoint (x = 640 at
+ * 1280) with the same ≈198.4 px pitch and ≈48 px end margins it always had
+ * (RISE-0MW0UUYAT008JYDD).
  *
  * Why the bands are what they are: the card's three stacked rows need
  * `H + 2H + H = 4H` plus the gaps, so the face is height-bound (163 px is the
@@ -103,9 +107,9 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.7734375, y: 0.1861 },
   },
   board: {
-    left: { x: 0.1875, y: 0.533 },
-    center: { x: 0.575, y: 0.533 },
-    right: { x: 0.9625, y: 0.533 },
+    left: { x: 0.1125, y: 0.533 },
+    center: { x: 0.5, y: 0.533 },
+    right: { x: 0.8875, y: 0.533 },
   },
   drawDeck: {
     left: { x: 0.02, y: 0.88 },

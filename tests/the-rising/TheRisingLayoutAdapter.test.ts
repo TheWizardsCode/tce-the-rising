@@ -242,6 +242,31 @@ describe('TheRisingLayoutAdapter', () => {
     expect(rowLeft).toBeGreaterThanOrEqual(layout.drawDeck.center.x + CARD_WIDTH / 2 + 8);
   });
 
+  it('centres the timeline row and its band on the viewport midpoint', () => {
+    // RISE-0MW0UUYAT008JYDD: the row used to sit ≈96 px right of centre because
+    // its band started flush against the right viewport edge. The row and the
+    // band it spreads across are now centred, with only the offset changing.
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+    const geometry = boardRowGeometry(layout.board, SLOT_COUNT);
+    const viewportMidpoint = VIEWPORT.width / 2;
+
+    // The row envelope's midpoint is the viewport midpoint (x = 640 ± 1 px).
+    const rowMidpoint = (geometry.envelopeLeft + geometry.envelopeRight) / 2;
+    expect(Math.abs(rowMidpoint - viewportMidpoint)).toBeLessThanOrEqual(1);
+
+    // The band it spreads across is centred too, so the row is symmetric inside
+    // its own band rather than merely translated within an off-centre rect.
+    const boundsMidpoint =
+      (layout.board.bounds.x ?? 0) + (layout.board.bounds.width ?? 0) / 2;
+    expect(Math.abs(boundsMidpoint - viewportMidpoint)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.board.center.x - viewportMidpoint)).toBeLessThanOrEqual(1);
+
+    // Only the offset moved: the approved pitch and reserved end margins hold.
+    expect(geometry.pitch).toBeCloseTo(198.4, 5);
+    expect(geometry.marginLeft).toBeCloseTo(48, 5);
+    expect(geometry.marginRight).toBeCloseTo(48, 5);
+  });
+
   it('gives both hand rows the full band width and centres them on the viewport', () => {
     const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
     const idealCapRow = (SLOT_COUNT - 1) * HAND_STEP + CARD_WIDTH;
@@ -674,8 +699,8 @@ describe('TheRisingLayoutAdapter — stacked-slot fan geometry', () => {
 
 describe('TheRisingLayoutAdapter — timeline row envelope (RISE-0MVWVW3J8003QBCX)', () => {
   /** The reserved end margin, as a fraction of the 1280 px viewport width. */
-  const TARGET_LEFT_ANCHOR = 0.1875; // x = 240 at 1280
-  const TARGET_RIGHT_ANCHOR = 0.9625; // x = 1232 at 1280
+  const TARGET_LEFT_ANCHOR = 0.1125; // x = 144 at 1280
+  const TARGET_RIGHT_ANCHOR = 0.8875; // x = 1136 at 1280
 
   /** A copy of the shipped document with the target board row anchors. */
   function targetDocument(): typeof THE_RISING_LAYOUT {
@@ -704,17 +729,17 @@ describe('TheRisingLayoutAdapter — timeline row envelope (RISE-0MVWVW3J8003QBC
     const boundsLeft = layout.board.bounds.x ?? 0;
     const boundsRight = boundsLeft + (layout.board.bounds.width ?? 0);
 
-    // The row envelope is the band inset by ≈48 px per side (240 → 1232).
+    // The row envelope is the band inset by ≈48 px per side (144 → 1136).
     expect(geometry.marginLeft).toBeCloseTo(48, 5);
     expect(geometry.marginRight).toBeCloseTo(48, 5);
-    expect(geometry.envelopeLeft).toBeCloseTo(240, 5);
-    expect(geometry.envelopeRight).toBeCloseTo(1232, 5);
+    expect(geometry.envelopeLeft).toBeCloseTo(144, 5);
+    expect(geometry.envelopeRight).toBeCloseTo(1136, 5);
 
     // Pitch ≈198.4 px: (1088 − 2 × 48) / 5.
     expect(geometry.pitch).toBeCloseTo(198.4, 5);
     expect(geometry.centres).toHaveLength(SLOT_COUNT);
     for (let slot = 0; slot < SLOT_COUNT; slot += 1) {
-      expect(geometry.centres[slot].x).toBeCloseTo(240 + 198.4 * (slot + 0.5), 5);
+      expect(geometry.centres[slot].x).toBeCloseTo(144 + 198.4 * (slot + 0.5), 5);
       expect(geometry.centres[slot].y).toBeCloseTo(layout.board.center.y, 5);
     }
 
@@ -800,8 +825,8 @@ describe('TheRisingLayoutAdapter — timeline row envelope (RISE-0MVWVW3J8003QBC
 // badge's horizontal extent, and each member tilts (top member upright).
 
 describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J8003QBCX)', () => {
-  const TARGET_LEFT_ANCHOR = 0.1875; // x = 240 at 1280
-  const TARGET_RIGHT_ANCHOR = 0.9625; // x = 1232 at 1280
+  const TARGET_LEFT_ANCHOR = 0.1125; // x = 144 at 1280
+  const TARGET_RIGHT_ANCHOR = 0.8875; // x = 1136 at 1280
 
   function targetBand() {
     const board = THE_RISING_LAYOUT.zones.board!;
