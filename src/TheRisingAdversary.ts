@@ -59,6 +59,32 @@
  * death year (later-dying on top), then card id ({@link orderAdversaryPlay},
  * Appendix Q7 = C) — so the stack shape, not only its total, is reproducible.
  *
+ * **Denial pricing and the follow-up gate (RISE-0MW18TL9N000NHS2, producer Q1).**
+ * Winning the slot is not the only reason to commit a contest stack. Removing
+ * the player's stack denies its **VP source**, the **support** it lends its
+ * neighbouring stacks and, under the attrition ruleset, the **damage it
+ * sponges**; the producer's rule is that the AI may launch such an attack but
+ * only when it has a **plan to follow up**. {@link scoreDenialAttack} prices a
+ * hypothetical attack **net** — denial value
+ * ({@link DENIAL_ENEMY_STACK_WEIGHT} × enemy base strength plus
+ * {@link DENIAL_SUPPORT_WEIGHT} × the support the stack was lending) minus the
+ * VP a lost play concedes, {@link DENIAL_COMMIT_COST_WEIGHT} × every own card
+ * committed and the attrition damage a surviving winner absorbs — and admits it
+ * only when the net **exceeds** {@link DENIAL_NET_THRESHOLD} **and** a plan
+ * exists. The plan is {@link evaluateFollowUpPlan} / {@link hasFollowUpPlan}: a
+ * **held** card that could claim or win the affected slot (or the
+ * support-weakened neighbour) is a certainty worth
+ * {@link FOLLOW_UP_HELD_CERTAINTY}, otherwise a live deck card in the slot's
+ * timeline band is worth its **deterministic** expectation
+ * ({@link evaluateDeckExpectation}: band-matched live cards ÷ remaining deck
+ * size), so a luck-dependent plan never reads better than a held one and no
+ * `Math.random()` enters the policy. Every price lever (`denial*`,
+ * `followUp*`) is exported as a constant and overridable through
+ * {@link AdversaryTurnOptions}. **Scope note:** the pricing and the predicate
+ * are pure, exported helpers; the placement ladder does not yet admit a denial
+ * attack on its own, so the shipped decision ladder remains win-first →
+ * sacrifice (`instantFaceOff`) → draw → fallback.
+ *
  * **Contemporary-only contests (RISE-0MVLFQGU7002K8KY,
  * RISE-0MVLKAMKJ0014Y8R).** A slot may only be contested by two figures who
  * could have been alive at the same time — their adult lifetimes

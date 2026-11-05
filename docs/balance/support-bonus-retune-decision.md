@@ -268,6 +268,15 @@ eligibility is the whole regression. The retune bounds the AI's **policy** — n
   action, and the human player keeps that capability in full;
 - single-card contests — including extending the AI's own stack with one card — are unchanged.
 
+> **Since narrowed, not lifted.** The deep-stack contest trigger
+> (RISE-0MW18TL9N000NHS2) re-opens a *narrow* slice of this ban: a multi-card
+> play into a player-held slot is eligible again when the player's stack there is
+> at least `DEEP_STACK_THRESHOLD` (2) cards **and** the combined play wins that
+> face-off. A one-card occupant — the case measured here — keeps the refusal
+> above. The current appetite, its 250-seed before/after evidence and its
+> envelope verdict are recorded in
+> [`ai-contest-stacking-decision.md`](./ai-contest-stacking-decision.md).
+
 ### Measured ladder (same committed 250 seeds, `progressiveFaceOff`, support cap `+2`)
 
 | Variant | Player win rate | VP player / adversary | VP spread | Envelope |

@@ -250,6 +250,46 @@ The pre-split `-support/` and post-tune `-support-tuned/` directories remain
 [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) (evidence
 only — the mechanic is deleted, so it is not re-measured or gated).
 
+## AI contest stacking — measured, recorded and accepted (RISE-0MW18TL9N000NHS2 / RISE-0MW2RRJL50034CUP)
+
+- [`ai-contest-stacking-decision.md`](./ai-contest-stacking-decision.md) — the
+  decision record (producer **Q2 = B**: ship, record, follow up) for the
+  adversary's **deep-stack contest trigger**: a multi-card play into a
+  player-held slot is eligible only when the player's stack there is **deep**
+  (≥ `DEEP_STACK_THRESHOLD` = 2 cards) **and** the combined play **wins** that
+  face-off. A one-card occupant keeps the retune of RISE-0MVUWCAMF006KGWH
+  (blanket contest stacking measured 0.308 / 6.95 and was banned). The record
+  also documents the **denial price and follow-up gate** (net-priced, gated on a
+  held card or a deterministic deck expectation) and the **`instantFaceOff`
+  whole-play pricing**, together with two limits it carries as linked work: the
+  denial branch is priced but not yet admitted by the ladder, and the seeded
+  batch cannot exercise the trigger at all.
+- [`rising-sweep-250-progressiveFaceOff-ai-contest/`](./rising-sweep-250-progressiveFaceOff-ai-contest/confirmed-clock-cadence.md)
+  — the post-change 250-seed sweep (`progressiveFaceOff`, measured with
+  `--compare` so `instantFaceOff` is on the same batch) plus
+  `pre-change-baseline-4476026.json`, the same batch measured on the tree before
+  the epic's first slice.
+- [`rising-sweep-250-instantFaceOff-ai-contest/`](./rising-sweep-250-instantFaceOff-ai-contest/confirmed-clock-cadence.md)
+  — the same pair for `instantFaceOff`.
+- **Headline, before → after (same 250 seeds).** `progressiveFaceOff` is
+  **unchanged** — win rate (ties count as wins) **0.348 → 0.348**, average VP
+  **9.64 / 8.94** both sides of the change, discards per side **9.04 / 8.71 →
+  9.04 / 8.71**, average player turns **67.97 → 67.97**, end mix **217 `last-slot`
+  / 33 deck-exhaustion → the same** — because the trigger fires **zero** times on
+  the batch (the harness's reference player never stacks). `instantFaceOff`
+  moves **0.508 → 0.484** win rate, VP **9.38 / 9.64 → 9.36 / 9.80** (spread
+  0.26 → 0.44), discards **9.70 / 10.48 → 9.82 / 10.50**, turns **65.35 → 65.62**,
+  end mix **250 `last-slot` / 0 → the same**; that movement belongs to the
+  **whole-play contest pricing** of single-card contests, not to the trigger.
+- **Envelope.** The item's **0.40–0.60** / **≤ 1** envelope is met by
+  `instantFaceOff` (0.484 / 0.44) and **breached on the win-rate floor by
+  `progressiveFaceOff` (0.348 / 0.70) — a pre-existing breach, unchanged by this
+  change and already recorded at `fc36b55`**, and also below the producer's
+  superseding ruling-A floor of **0.38**. Follow-ups opened and linked:
+  **RISE-0MW3GUBZA009EKRE** (balance), **RISE-0MW3GUJUA000XKGB** (the reference
+  player never stacks, so the trigger is unmeasurable) and
+  **RISE-0MW3GUQKX004W74K** (wire the denial branch into the ladder).
+
 ## Dead ends
 
 - [`dead-end-baseline.md`](./dead-end-baseline.md) — the pre-change baseline

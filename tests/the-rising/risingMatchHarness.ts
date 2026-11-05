@@ -43,6 +43,7 @@ import {
   createAdversaryDeck,
   createInitialState,
   createSpiritDrawDeck,
+  stackDepth,
   stackMembers,
   topOfStack,
   transition,
@@ -524,6 +525,15 @@ export interface AdversaryPlacementRecord {
   readonly spiritId: string | null;
   /** Whether the player already occupied the slot (a contest existed). */
   readonly contested: boolean;
+  /**
+   * How many cards the **player's** stack held in the slot when the play was
+   * chosen (`0` for an uncontested slot). The deep-stack contest trigger
+   * (RISE-0MW18TL9N000NHS2) licenses a multi-card contest play only against a
+   * stack of at least `DEEP_STACK_THRESHOLD` cards, so a seeded whole-match
+   * suite needs the depth to assert the trigger's guard across a batch rather
+   * than inferring it from the play's shape.
+   */
+  readonly playerStackDepth: number;
   /**
    * Whether the two figures could have been alive at the same time, exactly as
    * {@link evaluateAdversaryPlacement} decides it (always `true` for an
@@ -1441,6 +1451,7 @@ function runProgressiveMatch(
         adversaryIds,
         spiritId,
         contested: spiritId !== null,
+        playerStackDepth: stackDepth(adversaryTurnState.board, slotIndex, 'player'),
         coexisting: evaluation?.coexisting ?? false,
         ordered:
           placedAdversary === undefined

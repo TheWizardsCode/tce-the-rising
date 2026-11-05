@@ -60,7 +60,13 @@ it could never have met, even when its strength would win the face-off — while
 its empty-slot placements stay in shared-timeline order. Inside that limit it
 prefers a slot it would win against a contemporary, then an empty (uncontested)
 slot, and only when nothing better is legal a slot it would lose against a
-contemporary — the player faces no such win-first restraint. Its hand
+contemporary — the player faces no such win-first restraint. It stacks within a
+slot it already holds where a stack changes that slot's outcome, and answers a
+**contested** slot with one card — except where the player's stack there is
+**deep** (two or more cards) and a combined play would **win** that face-off,
+the narrowed contest appetite measured in
+[`docs/balance/ai-contest-stacking-decision.md`](docs/balance/ai-contest-stacking-decision.md);
+a one-card occupant is still answered one card at a time. Its hand
 is **hidden information**: held cards render face-down with the adversary's own
 orange deck back — the same back its draw deck paints — and are revealed only
 once played to the shared board. The same rule covers both sides: a face-down

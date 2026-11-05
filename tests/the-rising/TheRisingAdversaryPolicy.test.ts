@@ -2228,7 +2228,7 @@ describe('The Rising — a stack play is scored with the resolver’s arithmetic
 // eligible only in a slot the player does not occupy — while the **rules** keep
 // accepting any play either side selects. These specs pin both halves.
 
-describe('The Rising — the adversary never stacks into a face-off (RISE-0MVUWCAMF006KGWH)', () => {
+describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF006KGWH)', () => {
   /**
    * Diarmait (strength 2, d. 1171) holds slot 1. Strongbow (2) and William
    * Marshal (2) each only **tie** the champion on their own — and a tie is
@@ -2278,12 +2278,21 @@ describe('The Rising — the adversary never stacks into a face-off (RISE-0MVUWC
     expect(stackMembers(played.state.board, 1, 'adversary')).toHaveLength(2);
   });
 
-  it('never stacks into a contested slot across 250 seeded matches (and keeps every other game end clean)', () => {
+  /**
+   * The batch invariant the retune measured and the deep-stack trigger narrows
+   * (RISE-0MVUWCAMF006KGWH, RISE-0MW18TL9N000NHS2): a **one-card** player
+   * occupant is never answered with a stack. The narrowed trigger licenses a
+   * multi-card contest play only against a player stack at least
+   * `DEEP_STACK_THRESHOLD` deep, so this sweep pins the guard that still binds
+   * (and the depth every licensed contest stack was taken against) rather than
+   * asserting a blanket ban the trigger deliberately narrows.
+   */
+  it('never stacks into a one-card contest across 250 seeded matches (and keeps every other game end clean)', () => {
     const seeds = Array.from(
       { length: 250 },
       (_, index) => `batch-eligibility-${index}`,
     );
-    let contests = 0;
+    let oneCardContests = 0;
     for (const seed of seeds) {
       const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' });
       expect(match.illegalTransitions, `seed ${seed}`).toEqual([]);
@@ -2294,15 +2303,18 @@ describe('The Rising — the adversary never stacks into a face-off (RISE-0MVUWC
         if (!placement.contested) {
           continue;
         }
-        contests += 1;
+        if (placement.adversaryIds.length === 1) {
+          oneCardContests += 1;
+          continue;
+        }
         expect(
-          placement.adversaryIds.length,
-          `seed ${seed}: the adversary stacked ${placement.adversaryIds.length} cards into contest slot ${placement.slotIndex}`,
-        ).toBe(1);
+          placement.playerStackDepth,
+          `seed ${seed}: the adversary stacked ${placement.adversaryIds.length} cards into slot ${placement.slotIndex} held by ${placement.playerStackDepth} player card(s)`,
+        ).toBeGreaterThanOrEqual(DEEP_STACK_THRESHOLD);
       }
     }
-    // The sweep really fought: single-card contests still happen.
-    expect(contests).toBeGreaterThan(0);
+    // The sweep really fought: single-card contests still happen on every batch.
+    expect(oneCardContests).toBeGreaterThan(0);
   });
 });
 

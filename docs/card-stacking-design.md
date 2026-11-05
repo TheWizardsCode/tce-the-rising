@@ -50,9 +50,14 @@ player cannot see. The exception is **scoped to contested slots and symmetric**
 — the player and the adversary reach it through the one shared placement gate —
 and an **uncontested** play (an empty slot, or a slot holding only the placing
 side's own stack) keeps the every-pair rule, so the invariant above still holds
-wherever it makes a claim. The adversary's batch **policy** still declines to
-propose stacking into a contest (a measured balance setting, not a rule, so the
-`adversary-play` transition accepts a play its policy never offers). The scope
+wherever it makes a claim. The adversary's batch **policy** proposes a
+stacking contest only through its **deep-stack trigger** — a multi-card play
+into a player-held slot whose stack is at least `DEEP_STACK_THRESHOLD` deep and
+which the combined play wins (a measured balance setting, not a rule; see
+["AI stacking appetite"](#balance-considerations) and
+[`balance/ai-contest-stacking-decision.md`](balance/ai-contest-stacking-decision.md))
+— so the `adversary-play` transition still accepts a wider set of plays than the
+policy offers. The scope
 is **raw occupancy**, not whether the occupant resolves from the shipped
 rosters: a slot held by an unresolvable figure is still a face-off.
 
@@ -242,6 +247,40 @@ tooltip are unchanged.
   disagrees with the rules. A deterministic tie-break (outcome, then slot index,
   then smallest member set) and **no-op suppression** stop it dumping its hand
   into a slot for no gain.
+  - **The ban and its measured origin.** Blanket contest stacking — the AI
+    answering *any* player-held slot with a combination — was measured on the
+    committed 250-seed batch at win rate **0.308** / VP spread **6.95** and
+    retuned away (RISE-0MVUWCAMF006KGWH): the AI now brings one champion per
+    duel, so a **one-card** player occupant is answered with one card.
+  - **The deep-stack contest trigger (RISE-0MW18TL9N000NHS2).** The ban is
+    narrowed, not lifted. A multi-card play into a player-held slot is eligible
+    only when **both** hold: the player's stack there is **deep** (at least
+    `DEEP_STACK_THRESHOLD = 2` cards) **and** the combined play **wins** that
+    face-off on the resolver's own arithmetic. A one-card occupant — and a deep
+    stack no combination beats — keeps the measured refusal byte for byte, which
+    a regression spec pins. Single-card contests are untouched: the AI still
+    fights, and still wins, wherever one card wins.
+  - **The denial/follow-up rule.** A contest stack may also be worth taking for
+    its **denial** value — removing the player's stack destroys its VP source,
+    the support it lends its neighbours and (under attrition) the damage it
+    sponges. `scoreDenialAttack` prices such an attack **net** of the VP a lost
+    play concedes, every own card it commits and the attrition damage a
+    surviving winner absorbs, and `hasFollowUpPlan` is the admission predicate:
+    a **held** card that could claim or win the affected slot is a certain plan
+    (`FOLLOW_UP_HELD_CERTAINTY`), otherwise a live deck card in the slot's
+    timeline band is a luck-dependent plan worth its deterministic deck
+    expectation (`evaluateDeckExpectation`) — never a `Math.random()` guess.
+    Both are pure, exported helpers with the price levers `DENIAL_*` overridable
+    through `AdversaryTurnOptions`; the placement ladder does not yet admit a
+    denial attack on its own (see the decision record's follow-up note).
+  - **Mechanic split.** Both shipped mechanics share one ladder. Under
+    `instantFaceOff` **both** stacks leave the board, so a contest play is
+    priced with **every** member of its stack committed
+    (`INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT` × Σ own stack strength); the
+    progressive term is exactly `0`, keeping its scores byte-identical.
+  - **Evidence.** The 250-seed before/after sweep on both mechanics, the
+    envelope verdict and the accepted levers are recorded in
+    [`balance/ai-contest-stacking-decision.md`](balance/ai-contest-stacking-decision.md).
 - **Bonus interplay.** The `+1` chronological bonus is retired
   (RISE-0MVTU0HG7002DZWM): support is the only face-off modifier and is read
   **once per adjacent stack** with that stack's summed base strength, so a
