@@ -54,6 +54,7 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildStackedBoard } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { TWO_CARD_STACK } from './stackFixtures';
 
@@ -570,6 +571,14 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
  * assertions above are pinned against the actual implementation (AC9).
  */
 describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ008FZ2E)', () => {
+  // The legacy ruleset (RISE-0MW3FPLAN003MJ3P): this block pins the removal
+  // record of the worked examples, and the tie example carries a contributing
+  // helper on each side. With the support-sweep flag on those helpers leave with
+  // their champions, so the legacy record is installed explicitly rather than
+  // left to the ambient build default. The flag-on removal record is pinned by
+  // `TheRisingRules.support-invariants.test.ts`.
+  pinLegacySupportSweep();
+
   it('computes the adversary example: strength 3 with two strength-1 helpers → 4', () => {
     const board: LoopBoard = {
       cards: [

@@ -92,6 +92,7 @@ import {
   type ProgressionMechanic,
 } from './TheRisingProgression';
 import { createAttritionRng, getFaceOffAttrition } from './TheRisingAttrition';
+import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 
 /**
@@ -1008,7 +1009,9 @@ export interface SupportBonus {
    *
    * Invariants (parent AC2): the value is **symmetric** (both sides use this
    * identical arithmetic), **never scores VP** (VP is the loser's base
-   * strength), it never removes a helper, and it never gates a placement.
+   * strength), it never removes a helper, and it never gates a placement. The
+   * removal scope is the flag-gated support sweep's decision
+   * ({@link ResolveBoardFaceOffsOptions.supportSweep}), never the bonus's.
    */
   readonly bonus: number;
 }
@@ -1045,7 +1048,8 @@ export interface SupportBonus {
  *
  * **Invariants (parent AC2).** Symmetric (both sides use this identical
  * arithmetic), never scores VP (the winner scores the loser's **base**
- * strength), never removes a helper, and never gates a placement.
+ * strength), never removes a helper (the flag-gated support sweep decides
+ * removals, not the bonus), and never gates a placement.
  *
  * Pure and deterministic (no time, random or renderer input): the same board
  * always yields the same support for both sides.
@@ -1291,10 +1295,11 @@ function randomIndex(rng: () => number, count: number): number {
 /**
  * Options for {@link resolveBoardFaceOffs}.
  *
- * Both are optional so every existing caller keeps its behaviour: the flag
- * defaults to the build-time resolver ({@link getFaceOffAttrition}) and the RNG
- * to a slot-derived deterministic stream. A caller that wants a session-seeded
- * replay passes `rng: createAttritionRng(state.seed, slotIndex, step)`.
+ * Every field is optional so existing callers keep their behaviour: each flag
+ * defaults to its build-time resolver ({@link getFaceOffAttrition} /
+ * {@link getFaceOffSupportSweep}) and the RNG to a slot-derived deterministic
+ * stream. A caller that wants a session-seeded replay passes
+ * `rng: createAttritionRng(state.seed, slotIndex, step)`.
  */
 export interface ResolveBoardFaceOffsOptions {
   /**
@@ -1304,6 +1309,20 @@ export interface ResolveBoardFaceOffsOptions {
    * arithmetic (the flag-off regression pin).
    */
   readonly attrition?: boolean;
+  /**
+   * Whether the **support-sweep** ruleset applies: when a side loses or ties a
+   * slot, the adjacent-slot supporters that contributed its support bonus leave
+   * with the champion's stack (RISE-0MW3FPLAN003MJ3P). Defaults to the
+   * build-time flag ({@link getFaceOffSupportSweep}), so an ordinary caller
+   * inherits the build's ruleset; an explicit `false` is the test/tool override
+   * that pins the legacy removal scope (a face-off removes only the contested
+   * slot's cards, so a supporting neighbour is never removed).
+   *
+   * Orthogonal to {@link attrition}: the sweep widens **which cards** leave,
+   * attrition decides whether the **winner** pays. A wiped winner is
+   * tie-equivalent, so it sweeps both sides' supporters.
+   */
+  readonly supportSweep?: boolean;
   /**
    * The seeded RNG used for equal-strength tie-breaks. Defaults to
    * `createAttritionRng(0, slotIndex)` — deterministic from the slot, so the
@@ -1390,6 +1409,13 @@ export interface SlotFaceOff {
    * Every card id **this slot** removed: the losing stack's members on a win
    * (plus any winning member attrition reduced to zero), both stacks' members
    * on a **tie** or an attrition **wipe** (one entry per member either way).
+   *
+   * **Support sweep (RISE-0MW3FPLAN003MJ3P).** With the ruleset on, the swept
+   * side's contributing supporters follow the champions in this list — every
+   * member of each helper **stack** — so the record names the whole force the
+   * contest cost. A card is listed **exactly once** across the resolution: a
+   * helper stack that is itself a resolved losing stack stays where it was
+   * first recorded (see {@link BoardFaceOffResolution.removedCardIds}).
    */
   readonly removedCardIds: readonly string[];
   /** The winner's side gains the losing stack's **summed base strength** in VP (0 on a tie). */
@@ -1440,6 +1466,14 @@ export interface BoardFaceOffResolution {
    * The ids of every card removed after the resolution: each losing stack's
    * members on a win (plus any winning member attrition reduced to zero), and
    * **both** tied or attrition-wiped stacks' members on a tie-equivalent slot.
+   *
+   * **Support sweep (RISE-0MW3FPLAN003MJ3P).** With the ruleset on, the swept
+   * side's contributing supporters (every member of each helper stack) are
+   * included too: the loser's helpers on a win, and **both** sides' helpers on
+   * a tie or a wipe. Every id appears **exactly once**: a card recorded as its
+   * own slot's removal is never re-added when an adjacent slot also reads it as
+   * a helper, and slots are visited left → right, so the earlier slot owns the
+   * entry.
    */
   readonly removedCardIds: readonly string[];
   /** The player's total VP delta from all slots. */
@@ -1476,7 +1510,10 @@ export interface BoardFaceOffResolution {
    * empty when the attrition ruleset is off.
    */
   readonly wipedSlots: readonly number[];
-  /** The board after removal of the losing **stacks** (whole). */
+  /**
+   * The board after removal of the losing **stacks** (whole), plus — with the
+   * support-sweep ruleset on — the swept side's contributing supporter stacks.
+   */
   readonly swept: LoopBoard;
 }
 
@@ -1513,6 +1550,18 @@ export interface BoardFaceOffResolution {
  *
  * Pure and deterministic; throws no assumptions about the caller's phase.
  *
+ * **Support sweep (RISE-0MW3FPLAN003MJ3P).** When the support-sweep ruleset
+ * applies (`options.supportSweep`, defaulting to the build-time flag) a defeat
+ * costs the side its whole involvement: after the slot's own removal scope is
+ * decided, the contributing adjacent-slot supporters of every **swept** side —
+ * the loser on a win, both sides on a tie or an attrition wipe — are added to
+ * the removal record and to `swept`, a helper **stack** whole. Only the
+ * supporters that actually contributed ({@link SupportBonus.helpers}) are
+ * swept: an ineligible neighbour, an opponent-side neighbour and an empty slot
+ * contribute nothing and stay. The winner's supporters always survive. The
+ * arithmetic — the bonus, the totals, the tie rule and the VP basis — is
+ * untouched; only the removal scope widens.
+ *
  * **Attrition (RISE-0MVXY8HA1006M5P8).** When the attrition ruleset applies
  * (`options.attrition`, defaulting to the build-time flag) a **won** slot costs
  * the victor: its stack absorbs the losing stack's **summed base strength** as
@@ -1530,6 +1579,7 @@ export function resolveBoardFaceOffs(
   options: ResolveBoardFaceOffsOptions = {},
 ): BoardFaceOffResolution {
   const attritionEnabled = options.attrition ?? getFaceOffAttrition();
+  const supportSweepEnabled = options.supportSweep ?? getFaceOffSupportSweep();
   const faceOffs: SlotFaceOff[] = [];
   const winners: (BoardSide | null)[] = [];
   const winningDeathYears: number[] = [];
@@ -1541,6 +1591,40 @@ export function resolveBoardFaceOffs(
   // Surviving members whose effective strength attrition reduced, keyed like
   // `removedCardKeys` so a same-id card elsewhere is never touched.
   const damagedStrength = new Map<string, number>();
+  /**
+   * Record one card's removal **exactly once** across the whole resolution.
+   *
+   * The key is `side:slot:cardId:stackIndex`, so a same-id card on the other
+   * side (or elsewhere on the board) is never touched. The guard is what makes
+   * the support sweep and the slot's own removal scope compose: a helper stack
+   * that is itself a resolved losing stack has already been recorded by its own
+   * slot, and a stack swept as a supporter must not be recorded again when its
+   * own slot resolves later (slots are visited left → right, so the earlier
+   * slot owns the entry). With the sweep off the keys are disjoint by
+   * construction, so the guard changes nothing.
+   *
+   * @param side      The side that owns the card.
+   * @param cardSlot  The slot the card occupies (its own, never the contested one).
+   * @param cardId    The card's spirit/adversary id.
+   * @param stackIndex The member's position in its stack.
+   * @param slotRecord The contested slot's own record to append to, or `null`
+   *   when the removal belongs to an earlier slot (already recorded).
+   */
+  const recordRemoval = (
+    side: BoardSide,
+    cardSlot: number,
+    cardId: string,
+    stackIndex: number,
+    slotRecord: string[] | null,
+  ): void => {
+    const key = `${side}:${cardSlot}:${cardId}:${stackIndex}`;
+    if (removedCardKeys.has(key)) {
+      return;
+    }
+    removedCardKeys.add(key);
+    removedCardIds.push(cardId);
+    slotRecord?.push(cardId);
+  };
   let playerVpGained = 0;
   let adversaryVpGained = 0;
 
@@ -1643,20 +1727,16 @@ export function resolveBoardFaceOffs(
         ['adversary', adversaryMembers],
       ] as const) {
         for (const member of members) {
-          slotRemovedCardIds.push(member.cardId);
-          removedCardIds.push(member.cardId);
-          removedCardKeys.add(`${side}:${slot}:${member.cardId}:${member.stackIndex}`);
+          recordRemoval(side, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
         }
       }
     } else {
       const losingMembers = outcome === 'player' ? adversaryMembers : playerMembers;
       for (const member of losingMembers) {
-        slotRemovedCardIds.push(member.cardId);
-        removedCardIds.push(member.cardId);
         // Keyed by side and slot as well as id: a card id that names both a
         // spirit and an adversary (a hand-built board) must never sweep the
         // other side's copy elsewhere on the board.
-        removedCardKeys.add(`${loser}:${slot}:${member.cardId}:${member.stackIndex}`);
+        recordRemoval(loser!, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
       }
       // Attrition removes a **winning** member whose strength the damage took
       // to zero (AC3). The losing stack keeps its place in the removal list
@@ -1665,9 +1745,35 @@ export function resolveBoardFaceOffs(
         if (!entry.removed) {
           continue;
         }
-        slotRemovedCardIds.push(entry.cardId);
-        removedCardIds.push(entry.cardId);
-        removedCardKeys.add(`${entry.side}:${slot}:${entry.cardId}:${entry.stackIndex}`);
+        recordRemoval(entry.side, slot, entry.cardId, entry.stackIndex, slotRemovedCardIds);
+      }
+    }
+    // Support sweep (RISE-0MW3FPLAN003MJ3P): the contributing adjacent-slot
+    // supporters of every **swept** side leave with their champion — the
+    // loser's on a win, both sides' on a tie or an attrition wipe. Only the
+    // helpers that actually contributed are read, so an ineligible neighbour,
+    // an opponent-side neighbour and an empty slot contribute nothing and stay;
+    // the winner's helpers are never touched. Each helper **stack** is swept
+    // whole, because the support read-out sums the stack. `recordRemoval`
+    // de-duplicates, so a helper stack that is also a resolved losing stack is
+    // never counted twice.
+    if (supportSweepEnabled) {
+      const sweptSides: readonly BoardSide[] = tieEquivalent
+        ? ['player', 'adversary']
+        : [loser!];
+      for (const sweptSide of sweptSides) {
+        const support = sweptSide === 'player' ? playerSupport : adversarySupport;
+        for (const helper of support.helpers) {
+          for (const member of faceOffStackMembers(board, sweptSide, helper.slotIndex)) {
+            recordRemoval(
+              sweptSide,
+              helper.slotIndex,
+              member.cardId,
+              member.stackIndex,
+              slotRemovedCardIds,
+            );
+          }
+        }
       }
     }
     const playerVp = outcome === 'player' ? adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
