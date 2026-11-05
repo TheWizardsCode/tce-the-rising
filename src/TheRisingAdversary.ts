@@ -42,14 +42,20 @@
  * changes the slot's outcome or advances the blocking objective, so the AI
  * stacks to turn a losing/tie slot into a win (or to earn a block) and never
  * extends an already-winning, already-uncontested, already-tied or
- * already-losing stack for nothing. **Contest stacking is not eligible for the AI**: a multi-card play is
- * only considered in a slot the player does **not** occupy
- * ({@link mayPlayBatchInto}, RISE-0MVUWCAMF006KGWH), so the adversary brings one
- * champion per duel and stacks only to build its own position — see that
- * helper for the measured reason (letting the AI stack into a contest took the
- * committed sweep to a 0.308 win rate, and every other knob was measured and
- * does not restore the envelope). The rules themselves are unchanged: the human
- * player can still stack into a contest from the UI. Member order is deterministic — strength descending, ties broken by
+ * already-losing stack for nothing. **Contest stacking is restrained, not
+ * blanket-banned.** A multi-card play is eligible in a slot the player does
+ * **not** occupy, and — as the narrow **deep-stack contest trigger**
+ * ({@link mayPlayBatchInto}, RISE-0MW18TL9N000NHS2, spec slice
+ * RISE-0MW2ROAGW008F37L) — in a slot the player holds with a **deep** stack
+ * (≥ {@link DEEP_STACK_THRESHOLD} cards) **only** when the combined play wins
+ * that face-off on the resolver's own arithmetic. A one-card occupant — and a
+ * deep stack no combined play beats — keeps the retune of RISE-0MVUWCAMF006KGWH,
+ * so the adversary still brings one champion per duel wherever one champion is
+ * enough; see that helper for the measured reason (letting the AI stack into
+ * *any* contest took the committed sweep to a 0.308 win rate, and every other
+ * knob was measured and does not restore the envelope). The rules themselves
+ * are unchanged: the human player can still stack into a contest from the UI.
+ * Member order is deterministic — strength descending, ties broken by
  * death year (later-dying on top), then card id ({@link orderAdversaryPlay},
  * Appendix Q7 = C) — so the stack shape, not only its total, is reproducible.
  *
@@ -317,6 +323,16 @@ export interface AdversaryTurnOptions {
    * Ignored while {@link getTimelineVictory} is off.
    */
   readonly timelineCoverageWeight?: number;
+  /**
+   * How deep the **player's** stack in a slot must be before a multi-card
+   * contest play is even considered (defaults to {@link DEEP_STACK_THRESHOLD}).
+   * The balance lever of the deep-stack contest trigger
+   * (RISE-0MW18TL9N000NHS2): a higher value narrows the AI's appetite, a value
+   * of `1` restores the blanket contest stacking RISE-0MVUWCAMF006KGWH measured
+   * and retuned away. Because it is an option, tests can pin the trigger's
+   * behaviour without depending on the shipped default.
+   */
+  readonly deepStackThreshold?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -512,6 +528,32 @@ export const ATTRITION_LOSS_WEIGHT = 1;
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
 export const TIMELINE_COVERAGE_WEIGHT = 1;
+
+/**
+ * How deep the **player's** stack in a slot must be before the adversary may
+ * lay a **multi-card** play into that contest — the **deep-stack contest
+ * trigger** (RISE-0MW18TL9N000NHS2, spec slice RISE-0MW2ROAGW008F37L).
+ *
+ * The rules let either side stack any number of hand cards into one slot for a
+ * single action, and `mayPlayBatchInto` ({@link mayPlayBatchInto}) is the single
+ * policy choke point that decides whether the **AI** offers such a play. The
+ * ban RISE-0MVUWCAMF006KGWH introduced measured 0.308 / 6.95 (committed 250-seed
+ * batch, `cf9043b`) when the AI stacked into *every* contest, so the policy
+ * reopens exactly the narrow case a human player already uses: a **deep** player
+ * stack, answered by a combined play that **wins** that face-off on the
+ * resolver's own arithmetic. A one-card occupant and a deep stack no combined
+ * play beats keep the old refusal, so the measured appetite is not silently
+ * widened.
+ *
+ * The shipped starting value is **2**: a player stack of two or more cards is
+ * "deep" (one occupant is the case the retune was measured on). The value is a
+ * documented, overridable balance lever — {@link AdversaryTurnOptions.deepStackThreshold}
+ * retunes it without touching policy code, exactly as the weight constants are
+ * retuned.
+ *
+ * Units: player cards in one slot (an integer depth, never a score point).
+ */
+export const DEEP_STACK_THRESHOLD = 2;
 
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
@@ -1758,13 +1800,43 @@ function isPlayGateLegal(
  * non-contemporary pair into a player-held slot even though this filter never
  * offers one, so the two must not be conflated — removing the restriction below
  * would change the AI's balance, not the rules.
+ *
+ * **The deep-stack contest trigger (RISE-0MW18TL9N000NHS2, spec slice
+ * RISE-0MW2ROAGW008F37L) narrows that ban rather than lifting it.** A
+ * multi-card play into a player-held slot is eligible only when **both** hold:
+ *
+ * - the player's stack there is **deep** — at least
+ *   {@link DEEP_STACK_THRESHOLD} cards (a constant, overridable through
+ *   {@link AdversaryTurnOptions.deepStackThreshold}), so the measured
+ *   one-occupant case keeps the old refusal; and
+ * - the **combined play wins** that face-off on the resolver's own arithmetic
+ *   ({@link evaluateAdversaryPlay}, which reads the summed base strength plus
+ *   the shared support bonus of the whole resulting stack), so the AI only
+ *   commits several cards where the combination, not any single card, wins the
+ *   slot.
+ *
+ * Either condition failing keeps the pre-change refusal, and the batch branch
+ * adds no new arithmetic: it consults the same evaluation the ranking and the
+ * win-first rung already use. Single-card contests remain untouched.
  */
 function mayPlayBatchInto(
   state: RisingState,
   slotIndex: number,
-  cardCount: number,
+  cardIds: readonly string[],
+  options: AdversaryTurnOptions,
 ): boolean {
-  return cardCount === 1 || stackDepth(state.board, slotIndex, 'player') === 0;
+  if (cardIds.length === 1) {
+    return true;
+  }
+  const playerDepth = stackDepth(state.board, slotIndex, 'player');
+  if (playerDepth === 0) {
+    return true;
+  }
+  const threshold = weightOption(options.deepStackThreshold, DEEP_STACK_THRESHOLD);
+  if (playerDepth < threshold) {
+    return false;
+  }
+  return evaluateAdversaryPlay(state, slotIndex, cardIds, options)?.winning === true;
 }
 
 /**
@@ -1789,7 +1861,7 @@ function hasWinningPlay(
   options: AdversaryTurnOptions,
 ): boolean {
   for (const play of enumerateHandPlays(state.adversaryHand)) {
-    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds.length)) {
+    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds, options)) {
       continue;
     }
     if (play.cardIds.some((id) => isAdversaryCardOnBoard(state, id))) {
@@ -1856,7 +1928,8 @@ export function hasLegalOrderedAdversaryPlacement(
 /**
  * Whether `adversaryId` — a card in the adversary's hand — has **any
  * gate-legal play** in `state`: a single-card placement, or a batch play into
- * a slot the player does not hold ({@link mayPlayBatchInto}), accepted by the
+ * a slot the player does not hold, or a deep-stack contest the combined play
+ * wins ({@link mayPlayBatchInto}), accepted by the
  * single placement gate ({@link isPlayGateLegal} →
  * `evaluatePlacementGate`).
  *
@@ -1881,7 +1954,7 @@ function hasGateLegalPlayForCard(
     if (!play.cardIds.includes(adversaryId)) {
       continue;
     }
-    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds.length)) {
+    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds, options)) {
       continue;
     }
     if (play.cardIds.some((id) => isAdversaryCardOnBoard(state, id))) {
@@ -2223,13 +2296,17 @@ export function adversaryChooseDiscard(
  * a given seed).
  *
  * **Batch-play eligibility (RISE-0MVUWCAMF006KGWH).** A multi-card play is a
- * candidate only in a slot the player does not occupy
- * ({@link mayPlayBatchInto}): the AI never stacks into a face-off, so it brings
- * one champion per duel. Single-card contests are unaffected and the rules
- * still allow anyone to stack (the player-side capability is untouched); this
- * is an eligibility bound on the policy, and it is the change that restores the
- * balance envelope the unbounded stacking broke — the helper documents the
- * measurements behind it.
+ * candidate in a slot the player does not occupy, and in a player-held slot only
+ * under the **deep-stack contest trigger** — a stack of at least
+ * {@link DEEP_STACK_THRESHOLD} cards whose combined play wins the face-off
+ * ({@link mayPlayBatchInto}, RISE-0MW18TL9N000NHS2): the AI still brings one
+ * champion per duel wherever one champion suffices, and contests a deep stack
+ * only with a combination that actually wins it. Single-card contests are
+ * unaffected and the rules still allow anyone to stack (the player-side
+ * capability is untouched); this
+ * is an eligibility bound on the policy, and the documented default is the one
+ * that restores the balance envelope the unbounded stacking broke — the helper
+ * documents the measurements behind it.
  *
  * **No-op suppression (parent AC4).** The policy stacks only when stacking
  * changes the outcome: a multi-card play is dropped whenever a **proper
@@ -2348,7 +2425,7 @@ function playCandidates(
   const hand = state.adversaryHand;
   const candidates: RankedPlacement[] = [];
   for (const play of enumerateHandPlays(hand)) {
-    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds.length)) {
+    if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds, options)) {
       continue;
     }
     if (play.cardIds.some((id) => isAdversaryCardOnBoard(state, id))) {

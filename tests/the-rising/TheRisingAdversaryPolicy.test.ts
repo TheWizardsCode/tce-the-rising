@@ -31,6 +31,7 @@ import {
 } from '../../src/TheRisingState';
 import {
   ATTRITION_LOSS_WEIGHT,
+  DEEP_STACK_THRESHOLD,
   TIMELINE_COVERAGE_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
@@ -90,10 +91,12 @@ afterEach(() => {
 
 interface SlotSpec {
   readonly player?: string;
+  /** Several player cards in one slot — a player **stack**. */
+  readonly players?: readonly string[];
   readonly adversary?: string;
 }
 
-/** A five-slot board from a sparse `slotIndex → { player, adversary }` spec. */
+/** A five-slot board from a sparse `slotIndex → { player, players, adversary }` spec. */
 function boardWith(
   spec: ReadonlyArray<readonly [number, SlotSpec]>,
 ): readonly BoardSlot[] {
@@ -102,10 +105,9 @@ function boardWith(
     adversary: [],
   }));
   for (const [slotIndex, entry] of spec) {
+    const players = entry.players ?? (entry.player ? [entry.player] : []);
     slots[slotIndex] = {
-      player: entry.player
-        ? [{ spiritId: entry.player, eraId: 'test-era', year: 0 }]
-        : [],
+      player: players.map((spiritId) => ({ spiritId, eraId: 'test-era', year: 0 })),
       adversary: entry.adversary
         ? [{ adversaryId: entry.adversary, eraId: 'test-era' }]
         : [],
@@ -2286,6 +2288,161 @@ describe('The Rising — the adversary never stacks into a face-off (RISE-0MVUWC
     }
     // The sweep really fought: single-card contests still happen.
     expect(contests).toBeGreaterThan(0);
+  });
+});
+
+// ── Deep-stack contest trigger (RISE-0MW18TL9N000NHS2, RISE-0MW2ROAGW008F37L) ──
+//
+// The narrow reopening of the measured ban above: the AI may lay a multi-card
+// play into a slot the player **holds** only when that stack is **deep** (at
+// least `DEEP_STACK_THRESHOLD` cards) *and* the combined play wins the face-off
+// on the resolver's own arithmetic. A one-card occupant keeps the ban — that is
+// the case the retune was measured on — so no single card ever becomes a
+// licensed forfeit, and the AI still answers a one-card contest one card at a
+// time.
+
+describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)', () => {
+  /**
+   * A deep two-card player stack in slot 2: Aoife Mac Murrough (strength 1,
+   * adult `[1165, 1188]`) under Diarmait Mac Murchada (strength 2, adult
+   * `[1130, 1171]`) — `1 + 2 = 3`, and their windows overlap across
+   * `1165`–`1171`, so the pair is a legal player stack.
+   *
+   * The hand holds Strongbow (strength 2, adult `[1150, 1176]`) and William
+   * Marshal (strength 2, adult `[1166, 1219]`). Both coexist with **both**
+   * player cards, and neither single card wins on its own — each totals 2
+   * against the stack’s 3 — while the pair totals 4 and wins. Slot 2 has no
+   * same-side neighbours, so no support bonus distorts the arithmetic.
+   */
+  function deepStackContestFixture(): RisingState {
+    return policyState({
+      board: boardWith([
+        [2, { players: ['aoife-mac-murrough', 'diarmait-mac-murchada'] }],
+      ]),
+      hand: ['strongbow', 'william-marshal'],
+    });
+  }
+
+  /**
+   * The measured case, unchanged: a **one-card** player occupant (Diarmait,
+   * strength 2) in slot 1, with the same hand. The pair still wins 4 against 2
+   * — so a refusal here is a policy choice, not an illegal play.
+   */
+  function oneCardContestFixture(): RisingState {
+    return policyState({
+      board: boardWith([[1, { player: 'diarmait-mac-murchada' }]]),
+      hand: ['strongbow', 'william-marshal'],
+    });
+  }
+
+  /**
+   * A deep stack (Aoife + Diarmait, strength 3) no combined play beats: the
+   * hand holds Strongbow (2) and Henry II (1, adult `[1153, 1189]`), so the
+   * pair totals exactly 3 — a **neutral tie**, never a win (decision D4) — and
+   * each single card loses.
+   */
+  function deepStackNoWinFixture(): RisingState {
+    return policyState({
+      board: boardWith([
+        [2, { players: ['aoife-mac-murrough', 'diarmait-mac-murchada'] }],
+      ]),
+      hand: ['strongbow', 'henry-ii'],
+    });
+  }
+
+  it('answers a deep two-card player stack with the winning pair, and the transition accepts it (AC1/AC2)', () => {
+    const state = deepStackContestFixture();
+
+    // The fixture is the parent AC’s “no single card wins” case: each card
+    // alone loses, and only the combination wins.
+    for (const single of ['strongbow', 'william-marshal']) {
+      const evaluation = evaluateAdversaryPlay(state, 2, [single]);
+      expect(evaluation?.winning, `${single} alone must not win`).toBe(false);
+      expect(evaluation?.adversaryIds).toEqual([single]);
+    }
+    const pair = evaluateAdversaryPlay(state, 2, ['strongbow', 'william-marshal']);
+    expect(pair).toMatchObject({
+      playerTotal: 3,
+      adversaryTotal: 4,
+      winning: true,
+      losing: false,
+      uncontested: false,
+    });
+
+    // The policy returns the **multi-card** play for the held slot.
+    expect(adversaryDecision(state)).toBe('place');
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.slotIndex).toBe(2);
+    expect(choice?.adversaryIds).toBeDefined();
+    expect([...(choice?.adversaryIds ?? [])].sort()).toEqual([
+      'strongbow',
+      'william-marshal',
+    ]);
+
+    // …and the `adversary-play` transition accepts it, stacking both cards in
+    // the player-held slot in the play’s deterministic order.
+    const played = transition(state, {
+      type: 'adversary-play',
+      placements: (choice?.adversaryIds ?? []).map((adversaryId) => ({
+        slotIndex: 2,
+        placement: { adversaryId, eraId: 'test-era' },
+      })),
+    });
+    expect(played.result.legal).toBe(true);
+    expect(stackMembers(played.state.board, 2, 'adversary')).toHaveLength(2);
+  });
+
+  it('still refuses a multi-card play against a one-card occupant (AC3)', () => {
+    const state = oneCardContestFixture();
+
+    // The pair really would win — this is a refusal, not an illegal play.
+    const pair = evaluateAdversaryPlay(state, 1, ['strongbow', 'william-marshal']);
+    expect(pair).toMatchObject({ playerTotal: 2, adversaryTotal: 4, winning: true });
+
+    // One occupant is below the deep-stack threshold, so the measured ban binds
+    // exactly as before: the choice is a one-card play somewhere else.
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(1);
+  });
+
+  it('refuses a multi-card play into a deep stack when no combined play wins (AC4)', () => {
+    const state = deepStackNoWinFixture();
+
+    // Deep enough to be eligible, but the combination only ties the stack — a
+    // neutral draw, which is never a win (decision D4).
+    const pair = evaluateAdversaryPlay(state, 2, ['strongbow', 'henry-ii']);
+    expect(pair).toMatchObject({ playerTotal: 3, adversaryTotal: 3, winning: false });
+    expect(pair?.tie).toBe(true);
+
+    // The trigger is “deep **and** winning”, so nothing is played into slot 2.
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    expect(choice?.adversaryIds).toBeUndefined();
+    expect(choice?.slotIndex).not.toBe(2);
+  });
+
+  it('exports DEEP_STACK_THRESHOLD = 2 and drives the trigger through AdversaryTurnOptions (AC5)', () => {
+    // The shipped starting value: two cards is a deep player stack.
+    expect(DEEP_STACK_THRESHOLD).toBe(2);
+
+    // Lowering the threshold to the one-occupant case re-opens what the retune
+    // measured — proof the depth check reads the lever, not a literal.
+    const relaxed = adversaryChoosePlacement(oneCardContestFixture(), {
+      deepStackThreshold: 1,
+    });
+    expect(relaxed?.slotIndex).toBe(1);
+    expect([...(relaxed?.adversaryIds ?? [])].sort()).toEqual([
+      'strongbow',
+      'william-marshal',
+    ]);
+
+    // Raising it above a two-card stack narrows the trigger back to a refusal.
+    const narrowed = adversaryChoosePlacement(deepStackContestFixture(), {
+      deepStackThreshold: 3,
+    });
+    expect(narrowed?.adversaryIds).toBeUndefined();
   });
 });
 
