@@ -659,6 +659,37 @@ Exit codes:
 When a roster grows, run the dry run first: it names every era chapter that is
 no longer bell-shaped and the exact cards the re-assignment would move.
 
+### Spread tooling
+
+The two figure decks must also stay evenly spread across the seven era
+chapters: each chapter should hold within ±1 card of that deck's derived mean
+(`deckSize / eraCount`). `src/TheRisingEraSpread.ts` derives the per-chapter
+counts straight from `ERAS`, `SPIRITS` and `ADVERSARIES` (no literal deck size
+or per-chapter count anywhere), and `npm run balance:spread` is the
+designer-facing command that reports the current spread.
+
+```bash
+npm run balance:spread            # human-readable report
+npm run balance:spread -- --json  # machine-readable report
+```
+
+The report shows, for each deck, the per-chapter count, the derived mean, the
+±1 tolerance, each chapter's signed deviation and its pass/fail verdict, plus
+the combined verdict.
+
+| Flag | Meaning |
+|------|---------|
+| `--json` | Print the report as JSON instead of text. |
+| `-h`, `--help` | Show the command usage. |
+
+Exit codes:
+
+| Code | Meaning |
+|------|---------|
+| `0` | Every chapter of every deck is within ±1 of its deck's mean. |
+| `1` | At least one chapter is out of tolerance (safe to use as a CI gate). |
+| `3` | A usage or input error (unknown flag). |
+
 ### Build-time gameplay configuration
 
 Two different concerns are configured at build time:
