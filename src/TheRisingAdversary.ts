@@ -142,6 +142,22 @@
  * weights are exported, documented and overridable through
  * {@link AdversaryTurnOptions}.
  *
+ * **The `instantFaceOff` cost split (RISE-0MW18TL9N000NHS2, spec slice
+ * RISE-0MW2RRIWN003F4C6).** One surface, one ladder — but the two immediate
+ * mechanics disagree about who keeps a resolved contested slot, and the policy
+ * prices that difference as a term rather than forking. `progressiveFaceOff`
+ * leaves the winner's stack on the board, so a contest costs only the
+ * opponent's card (through the block value and the attrition aftermath the
+ * winner absorbs, {@link ATTRITION_LOSS_WEIGHT}). `instantFaceOff` disposes of
+ * **every** resolved card — the loser to its discard pile, the winner to the
+ * bottom of its own draw deck — so a contest play spends its **whole**
+ * resulting own stack ({@link INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT} × Σ own
+ * stack strength`, overridable through
+ * {@link AdversaryTurnOptions.instantFaceOffContestLossWeight}). An uncontested
+ * placement resolves nothing, so it carries no contest loss on either mechanic;
+ * a progressive mechanic's term is exactly `0`, keeping its scores and choices
+ * byte-identical.
+ *
  * **Neutral ties (RISE-0MVRMIF0T008A72W, decision D4).** A duel that ends in an
  * exact-strength draw is a mutual destruction in the shared resolver — both
  * cards leave and neither side scores — so the policy's per-slot verdict is
@@ -318,6 +334,16 @@ export interface AdversaryTurnOptions {
    * {@link ATTRITION_LOSS_WEIGHT}). Ignored while
    * {@link getFaceOffAttrition} is off. */
   readonly attritionLossWeight?: number;
+  /**
+   * Value per point of own stack strength an **`instantFaceOff` contest** sends
+   * off the board (defaults to {@link INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT}).
+   * Every member of the resulting own stack — the cards already there plus the
+   * play — leaves a resolved contest under `instantFaceOff`, so the whole stack
+   * is the price. Ignored under the progressive mechanics (their winner keeps
+   * the stack and only the attrition aftermath is priced) and for an
+   * uncontested placement (nothing leaves).
+   */
+  readonly instantFaceOffContestLossWeight?: number;
   /**
    * Value per **own-empty slot** a play covers, plus the whole-timeline bonus
    * for completing control (defaults to {@link TIMELINE_COVERAGE_WEIGHT}).
@@ -524,6 +550,38 @@ export const BLOCK_FACEOFF_WEIGHT = 2;
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
 export const ATTRITION_LOSS_WEIGHT = 1;
+
+/**
+ * Default cost per point of own stack strength a resolved **`instantFaceOff`
+ * contest** sends off the board (defaults to `1`).
+ *
+ * The two shipped immediate mechanics disagree about who keeps the contested
+ * slot: `progressiveFaceOff` leaves the winner's stack on the board (the
+ * attrition aftermath is its only own-card cost, {@link ATTRITION_LOSS_WEIGHT}),
+ * while `instantFaceOff` disposes of **every** resolved card — the loser to its
+ * discard pile and the winner to the bottom of its own draw deck. A contest
+ * play therefore spends its **whole** resulting own stack under
+ * `instantFaceOff`, not just the attrition a surviving winner absorbs.
+ *
+ * The policy prices that difference as one weighted term in
+ * {@link scoreTimelinePlay}: `INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT ×` the
+ * resulting own stack’s summed base strength, subtracted from the play’s
+ * timeline score. The term is exactly `0` for an uncontested placement (nothing
+ * is resolved) and for every progressive mechanic, so their scores and choices
+ * are byte-identical to before.
+ *
+ * The default `1` prices one point of lost strength like one band of date fit
+ * ({@link DATE_FIT_WEIGHT}) and one point of enemy strength a sacrifice removes
+ * ({@link SACRIFICE_ENEMY_STRENGTH_WEIGHT}): a contest that throws its own
+ * stack away is worth it only where the move itself — a block, the front slot,
+ * the end condition — pays for the cards it spends. It is one named, overridable
+ * lever ({@link AdversaryTurnOptions.instantFaceOffContestLossWeight}), so a
+ * balance review can retune the `instantFaceOff` appetite without touching the
+ * arithmetic or forking the ladder.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT = 1;
 
 /**
  * Default value of **timeline coverage** — one own-empty slot a play fills —
@@ -764,6 +822,20 @@ export interface TimelinePlacementScore {
    * (damage at least its whole strength — a tie-equivalent mutual destruction,
    * never a real win). Always `false` while the attrition flag is off. */
   readonly attritionWipe: boolean;
+  /**
+   * The own stack strength an **`instantFaceOff` contest** sends off the board —
+   * **every** member of the resulting own stack (the cards already in the slot
+   * plus the play), because a resolved contest disposes of both stacks there.
+   * `0` for a progressive mechanic (the winner keeps its stack) and for an
+   * uncontested placement (nothing is resolved).
+   */
+  readonly contestLoss: number;
+  /**
+   * The weighted contest loss subtracted from the score
+   * (`INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT × contestLoss`), or `0` when
+   * {@link contestLoss} is `0`.
+   */
+  readonly contestLossPenalty: number;
   /** How many own-empty slots this play covers (`1` when the target slot held
    * no adversary card, `0` when it extends an existing own stack). Always `0`
    * while the timeline-victory flag is off. */
@@ -895,6 +967,30 @@ export function scoreTimelinePlacement(
  * play — parent AC2, RISE-0MVSRUDWZ001OST1), so the policy's arithmetic matches
  * the resolver's for a stacked board as well as a single card.
  *
+ * **The `instantFaceOff` mechanic split (parent AC5, spec slice
+ * RISE-0MW2RRIWN003F4C6).** The two shipped immediate mechanics disagree about
+ * who keeps a resolved contested slot, so the same board is priced differently:
+ *
+ * - **`instantFaceOff`** disposes of **every** resolved card (the loser to its
+ *   discard pile, the winner to the bottom of its own draw deck), so a contest
+ *   play loses its **whole** resulting own stack — the cards already in the
+ *   slot plus the play. The score subtracts
+ *   `INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT × Σ own stack strength`
+ *   ({@link INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT}, overridable through
+ *   {@link AdversaryTurnOptions.instantFaceOffContestLossWeight}), and the
+ *   attrition aftermath is not charged again on top: the stack is gone whole.
+ * - **`progressiveFaceOff`** leaves the winner's stack on the board and prices
+ *   only the opponent's card — through the block objective a win earns and the
+ *   attrition damage a surviving winner absorbs ({@link ATTRITION_LOSS_WEIGHT}).
+ *   Its contest term is exactly `0`, so every progressive score and choice is
+ *   unchanged.
+ *
+ * An **uncontested** placement resolves no contest on either mechanic, so it
+ * carries no contest loss — the split changes what a *contest* costs, never
+ * what an empty slot is worth. The ladder itself is untouched: one policy
+ * surface, one rung order, with the mechanic difference expressed as this
+ * priced term.
+ *
  * **Attrition (parent AC7, RISE-0MVXY8KRE0021XKE).** While
  * {@link getFaceOffAttrition} is on, a **winning** placement also pays the
  * effective strength its own resulting stack would lose to the contest's
@@ -989,13 +1085,38 @@ export function scoreTimelinePlay(
     }
   }
 
+  // `instantFaceOff` whole-play pricing (parent AC5, spec slice
+  // RISE-0MW2RRIWN003F4C6): every resolved contest disposes of **both** stacks
+  // there — the loser to its discard pile and the winner to its own deck bottom
+  // — so a contest play loses its whole resulting own stack (the cards already
+  // in the slot plus the play), not merely the attrition a surviving winner
+  // absorbs. The term is zero on a progressive mechanic (the winner keeps its
+  // stack) and for an uncontested placement (no contest is resolved), so those
+  // scores are unchanged.
+  const contestLoss =
+    mechanic === 'instantFaceOff' && contested
+      ? boardCardsAt(board, 'adversary', slotIndex).reduce(
+          (total, member) => total + member.strength,
+          0,
+        )
+      : 0;
+  const contestLossPenalty =
+    contestLoss > 0
+      ? weightOption(
+          options.instantFaceOffContestLossWeight,
+          INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
+        ) * contestLoss
+      : 0;
+
   // Attrition (parent AC7): a *won* contest damages the victor's stack by the
   // losing stack's summed base strength. Price that loss only when the flag is
-  // on and the placement actually wins — losses and ties already lose the whole
-  // stack through their ladder rungs, and an uncontested slot pays nothing.
+  // on, the placement actually wins and the stack is still on the board to
+  // absorb it — losses and ties already lose the whole stack through their
+  // ladder rungs, an `instantFaceOff` contest loses it whole (priced above), and
+  // an uncontested slot pays nothing.
   let attritionLoss = 0;
   let attritionWipe = false;
-  if (getFaceOffAttrition() && evaluation.winning) {
+  if (getFaceOffAttrition() && evaluation.winning && contestLoss === 0) {
     const attrition = attritionOutcomeFor(board, slotIndex);
     attritionLoss = attrition.loss;
     attritionWipe = attrition.wiped;
@@ -1051,7 +1172,8 @@ export function scoreTimelinePlay(
     timelineCoverageValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
     weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations -
-    attritionPenalty;
+    attritionPenalty -
+    contestLossPenalty;
 
   return {
     dateFit,
@@ -1063,6 +1185,8 @@ export function scoreTimelinePlay(
     lastSlotValue,
     attritionLoss,
     attritionWipe,
+    contestLoss,
+    contestLossPenalty,
     timelineCoverage,
     timelineCompletesControl,
     timelineCoverageValue,

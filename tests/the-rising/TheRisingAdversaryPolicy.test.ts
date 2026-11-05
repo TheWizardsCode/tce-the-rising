@@ -38,6 +38,7 @@ import {
   DENIAL_NET_THRESHOLD,
   DENIAL_SUPPORT_WEIGHT,
   FOLLOW_UP_HELD_CERTAINTY,
+  INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
   TIMELINE_COVERAGE_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
@@ -2851,6 +2852,213 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
     expect(choice?.slotIndex).toBe(3);
     expect(choice?.adversaryIds).toEqual(orderAdversaryPlay(ATTACK));
     expect(scoreDenialAttack(state, 3, ATTACK)?.admissible).toBe(false);
+  });
+});
+
+// ── The instantFaceOff mechanic split (RISE-0MW18TL9N000NHS2,
+//    spec slice RISE-0MW2RRIWN003F4C6) ──
+//
+// The two shipped immediate mechanics disagree about who keeps a resolved
+// contested slot. `progressiveFaceOff` leaves the winner's stack on the board
+// (the attrition aftermath is its only own-card cost), while `instantFaceOff`
+// disposes of **every** resolved card — the loser to its discard pile and the
+// winner to the bottom of its own draw deck. A contest play therefore spends its
+// **whole** resulting own stack under `instantFaceOff`.
+//
+// The policy prices that difference as one term inside the shared
+// `scoreTimelinePlay` (`INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT × Σ own stack
+// strength`), never as a fork of the ladder. These specs pin three things: the
+// same board ranking differently under each mechanic (the mechanic-appropriate
+// decision), that an `instantFaceOff` contest prices **every** member of the
+// play as lost, and that a progressive mechanic prices only the opponent's card
+// — its own stack survives, paying attrition only when it wins.
+
+describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C6)', () => {
+  afterEach(() => {
+    // Restore the suite's own mechanic (`progressiveFaceOff`) and the attrition
+    // default, whatever a case above set.
+    setProgressionMechanicOverride('progressiveFaceOff');
+    resetFaceOffAttritionOverride();
+  });
+
+  /**
+   * The mechanic-split fixture: one board, two **winning** contest plays that
+   * the two mechanics rank the other way round.
+   *
+   * - **Slot 0 — the front contest.** A deep player stack (Diarmait Mac
+   *   Murchada, strength 2, adult `[1150, 1171]`, under Aoife Mac Murrough,
+   *   strength 1, adult `[1165, 1188]`: total 3) is answered by the two-card
+   *   play Strongbow (2, `[1150, 1176]`) + William Marshal (2, `[1166, 1219]`):
+   *   total 4, a win, the front bonus (+3), a block against Aoife’s 1188 with
+   *   the pair’s 1219 representative (+2), an exact date fit (band 0 → slot 0)
+   *   and the timeline-coverage step for an own-empty slot (+1). **Progressive
+   *   score 6** — the stack survives — and **2 under `instantFaceOff`**, where
+   *   the whole 4-strength play leaves.
+   * - **Slot 4 — the last-slot contest.** Geoffrey Keating (strength 1, adult
+   *   `[1589, 1644]`) is answered by Murrough O’Brien (2, adult `[1634, 1674]`):
+   *   a win, the last-slot push (+3), a block (1644 < 1674, +2), one band of
+   *   date misfit (1674 is band 3, slot 4 is band 4, −1) and the coverage step
+   *   (+1). **Score 5 under `progressiveFaceOff`** — the play is a single card,
+   *   so only its own 2 strength leaves under `instantFaceOff` (5 → 3).
+   *
+   * Progressive therefore ranks the front pair (6 > 5) and `instantFaceOff`
+   * ranks the last-slot single (3 > 2): the same board, the mechanic-appropriate
+   * decision.
+   */
+  function mechanicSplitFixture(): RisingState {
+    return policyState({
+      board: boardWith([
+        [0, { players: ['diarmait-mac-murchada', 'aoife-mac-murrough'] }],
+        [4, { player: 'geoffrey-keating' }],
+      ]),
+      hand: ['strongbow', 'william-marshal', 'murrough-obrien-inchiquin'],
+    });
+  }
+
+  /** The front pair of {@link mechanicSplitFixture}, in stack order. */
+  const FRONT_PAIR: readonly string[] = ['strongbow', 'william-marshal'];
+
+  it('prices the whole play and yields the mechanic-appropriate decision on one board (AC1/AC2)', () => {
+    const state = mechanicSplitFixture();
+
+    // ── progressiveFaceOff: the winner keeps its stack, so the contest costs
+    // the block and the front — and nothing for the cards themselves.
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const progressiveFront = scoreTimelinePlay(state, 0, FRONT_PAIR);
+    const progressiveLast = scoreTimelinePlay(state, 4, ['murrough-obrien-inchiquin']);
+
+    expect(progressiveFront?.mechanic).toBe('progressiveFaceOff');
+    expect(progressiveFront?.contestLoss).toBe(0);
+    expect(progressiveFront?.contestLossPenalty).toBe(0);
+    // front (+3) + block (+2) − date fit (0) + coverage (+1)
+    expect(progressiveFront?.score).toBe(6);
+    expect(progressiveLast?.contestLoss).toBe(0);
+    // last slot (+3) + block (+2) − one band of date misfit (1) + coverage (+1)
+    expect(progressiveLast?.score).toBe(5);
+
+    const progressiveChoice = adversaryChoosePlacement(state);
+    expect(progressiveChoice?.slotIndex).toBe(0);
+    expect(progressiveChoice?.adversaryIds).toEqual(orderAdversaryPlay(FRONT_PAIR));
+    // The ladder rung is shared: a winning play exists, so the decision is the
+    // same word under both mechanics — only the priced choice differs.
+    expect(adversaryDecision(state)).toBe('place');
+
+    // ── instantFaceOff: both stacks leave a resolved contest, so the front
+    // pair spends its whole 4 strength and drops below the last-slot single.
+    setProgressionMechanicOverride('instantFaceOff');
+    const instantFront = scoreTimelinePlay(state, 0, FRONT_PAIR);
+    const instantLast = scoreTimelinePlay(state, 4, ['murrough-obrien-inchiquin']);
+
+    expect(instantFront?.mechanic).toBe('instantFaceOff');
+    expect(instantFront?.contestLoss).toBe(4);
+    expect(instantFront?.contestLossPenalty).toBe(INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT * 4);
+    expect(instantFront?.score).toBe(progressiveFront!.score - 4);
+    expect(instantLast?.contestLoss).toBe(2);
+    expect(instantLast?.score).toBe(progressiveLast!.score - 2);
+
+    // The ranking flips exactly where the mechanic-specific cost term does.
+    expect(instantFront!.score).toBeLessThan(instantLast!.score);
+    expect(progressiveFront!.score).toBeGreaterThan(progressiveLast!.score);
+
+    const instantChoice = adversaryChoosePlacement(state);
+    expect(instantChoice?.slotIndex).toBe(4);
+    expect(instantChoice?.adversaryIds).toBeUndefined();
+    expect(instantChoice?.adversaryId).toBe('murrough-obrien-inchiquin');
+    expect(adversaryDecision(state)).toBe('place');
+  });
+
+  it('scores every stack member of an instantFaceOff contest play as lost (AC3)', () => {
+    // A two-card play into a deep player stack: Strongbow + William Marshal
+    // (2 + 2) win 4 against Aoife + Diarmait’s 3.
+    const state = policyState({
+      board: boardWith([
+        [2, { players: ['aoife-mac-murrough', 'diarmait-mac-murchada'] }],
+      ]),
+      hand: ['strongbow', 'william-marshal'],
+    });
+
+    setProgressionMechanicOverride('instantFaceOff');
+    const wholePlay = scoreTimelinePlay(state, 2, ['strongbow', 'william-marshal']);
+    expect(wholePlay?.contestLoss).toBe(4);
+    expect(wholePlay?.contestLossPenalty).toBe(INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT * 4);
+
+    // The term is per member, not the representative card: a one-card play of
+    // the same shape prices only that card.
+    const single = scoreTimelinePlay(state, 2, ['strongbow']);
+    expect(single?.contestLoss).toBe(2);
+
+    // An own stack already in the contested slot leaves with the play too, so
+    // the whole **resulting** stack is priced — Henry II’s 1 plus King John’s 3.
+    const withOwnStack = policyState({
+      board: boardWith([[2, { player: 'aoife-mac-murrough', adversary: 'henry-ii' }]]),
+      hand: ['king-john'],
+    });
+    const stacked = scoreTimelinePlay(withOwnStack, 2, ['king-john']);
+    expect(stacked?.contestLoss).toBe(4);
+    expect(stacked?.contestLossPenalty).toBe(INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT * 4);
+
+    // An **uncontested** placement resolves no contest, so nothing is lost and
+    // the term stays at zero even under `instantFaceOff`.
+    const uncontested = scoreTimelinePlay(state, 4, ['strongbow']);
+    expect(uncontested?.contestLoss).toBe(0);
+    expect(uncontested?.contestLossPenalty).toBe(0);
+  });
+
+  it('progressive mechanics price only the opponent’s card — the own stack survives attrition (AC4)', () => {
+    // `instantFaceOff` disposes of every resolved card, so the Octopus test runs
+    // the same contest with the attrition ruleset on: the winner keeps the
+    // stack there and absorbs only the losing stack’s strength, while
+    // `instantFaceOff` loses the stack whole and charges no separate attrition.
+    setFaceOffAttritionOverride(true);
+    const state = policyState({
+      board: boardWith([[2, { player: 'aoife-mac-murrough' }]]),
+      hand: ['king-john'],
+    });
+
+    setProgressionMechanicOverride('progressiveFaceOff');
+    expect(evaluateAdversaryPlay(state, 2, ['king-john'])?.winning).toBe(true);
+    const progressive = scoreTimelinePlay(state, 2, ['king-john']);
+    expect(progressive?.contestLoss).toBe(0);
+    // King John (3) absorbs Aoife’s 1 and survives: only the opponent’s card is
+    // priced, through the winner’s attrition aftermath.
+    expect(progressive?.attritionLoss).toBe(1);
+    expect(progressive?.attritionWipe).toBe(false);
+
+    setProgressionMechanicOverride('instantFaceOff');
+    expect(evaluateAdversaryPlay(state, 2, ['king-john'])?.winning).toBe(true);
+    const instant = scoreTimelinePlay(state, 2, ['king-john']);
+    // Both cards leave, so the whole own stack is lost and the attrition
+    // aftermath is not charged a second time on top of it.
+    expect(instant?.contestLoss).toBe(3);
+    expect(instant?.attritionLoss).toBe(0);
+    expect(instant?.attritionWipe).toBe(false);
+  });
+
+  it('exposes the contest-loss weight through the turn options (AC1, deterministic)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const state = mechanicSplitFixture();
+
+    // The lever retunes the mechanic-specific term without forking anything:
+    // zeroing it reproduces the progressive price of the same play exactly.
+    const zeroed = scoreTimelinePlay(state, 0, FRONT_PAIR, {
+      instantFaceOffContestLossWeight: 0,
+    });
+    expect(zeroed?.contestLoss).toBe(4);
+    expect(zeroed?.contestLossPenalty).toBe(0);
+    expect(zeroed?.score).toBe(6);
+
+    // …and doubling it prices the same stack twice as heavily.
+    const doubled = scoreTimelinePlay(state, 0, FRONT_PAIR, {
+      instantFaceOffContestLossWeight: 2,
+    });
+    expect(doubled?.contestLossPenalty).toBe(8);
+    expect(doubled?.score).toBe(6 - 8);
+
+    // Deterministic from the state and options alone: no `Math.random()`.
+    expect(scoreTimelinePlay(state, 0, FRONT_PAIR)).toEqual(
+      scoreTimelinePlay(state, 0, FRONT_PAIR),
+    );
+    expect(adversaryChoosePlacement(state)).toEqual(adversaryChoosePlacement(state));
   });
 });
 

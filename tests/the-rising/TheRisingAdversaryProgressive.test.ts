@@ -96,6 +96,12 @@ const zeroWeights = {
   blockFaceoffWeight: 0,
   slotZeroContestWeight: 0,
   lastSlotPushWeight: 0,
+  // The `instantFaceOff` contest-loss term (RISE-0MW2RRIWN003F4C6) is isolated
+  // out here too: this suite pins the slot-0/last-slot objectives the two
+  // immediate mechanics **share**, and the mechanic split deliberately makes a
+  // contest play cost its whole own stack under `instantFaceOff` alone. Zeroing
+  // the weight leaves the shared objectives comparable like-for-like.
+  instantFaceOffContestLossWeight: 0,
   // The timeline-coverage term (RISE-0MW2AYWRP009NR9X) is isolated out here:
   // this suite pins the slot-0/last-slot objectives under the default (on)
   // timeline-victory flag, and every placement into an own-empty slot would
