@@ -1200,6 +1200,30 @@ buffer subscription is behind `import.meta.env.DEV`; the emitter is a no-op
 when nothing is listening). The session export (Debug Tools → **Export
 Session**) carries the durable transcript of the same actions.
 
+**Colour coding.** Each row's `[eventName]` token is coloured by category, with
+a short ASCII tag beside it so the feed still reads when colours are hard to
+tell apart (colour-blindness, glare, a greyscale screenshot):
+
+| Category | Tag | Events | Default | Colour-blind safe |
+| --- | --- | --- | --- | --- |
+| Placement | `PLACE` | `placement-attempted`, `adversary-played` | green `#169B62` | `#009E73` |
+| Draw | `DRAW` | `draw`, `adversary-draw` | amber `#FFB347` | `#E69F00` |
+| Discard | `DISCARD` | `discard` | `#C792EA` | `#CC79A7` |
+| Contest | `CONTEST` | `face-off`, `immediate-face-off`, `attrition`, `both-card-vp`, `timeline-shift` | red `#FF6B6B` | `#E76F00` |
+| Wipe | `WIPE` | `attrition-wipe` | `#FF3B30` | `#FF4D2E` |
+| Score | `SCORE` | `vp-awarded` | `#4FC3F7` | `#56B4E9` |
+| Lifecycle | `END` | `game-end` | `#FFD700` | `#F0E442` |
+| Engine | `ENGINE` | `turn-started`, `turn-completed`, `undo`, `redo` | `#9E9E9E` | `#BBBBBB` |
+
+The dim timestamp and the neutral pretty-printed payload never change colour.
+The `[ Palette: … ]` control beside Clear/Pause cycles **Default** and
+**Colour-blind safe** (the Okabe–Ito set); the choice is remembered across
+reopen and page reload via the engine's `SettingsStore`. Every colour clears
+4.5:1 contrast (WCAG AA) against the overlay background `#1a1a2e`. The data
+lives in
+[`src/TheRisingEventPalette.ts`](src/TheRisingEventPalette.ts); the engine
+overlay itself stays game-agnostic.
+
 **Event catalogue.** The authoritative table — name, payload, when it is
 emitted, and who consumes it — lives next to the code in
 [`src/TheRisingEvents.ts`](src/TheRisingEvents.ts) (`THERISING_EVENT_CATALOGUE`),
