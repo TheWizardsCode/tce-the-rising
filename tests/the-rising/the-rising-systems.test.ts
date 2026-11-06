@@ -971,6 +971,45 @@ describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
     expect(after.drawDeck).toEqual(before.drawDeck);
     expect(after.board).toEqual(before.board);
   });
+
+  it('folds the deferred settle into the same undo step so redo reapplies the settled state', () => {
+    // The animated discard applies the discard itself at the commit point (so
+    // the card can fly off a hand row that already lost it) and only settles
+    // when the flight lands (RISE-0MW3MGTLS004TFFE AC3) — the settle must still
+    // end up inside the one undo step, or a redo would strand the game in the
+    // transient `discard` phase.
+    const before = sessionState({ hand: [EARLIEST, MIDDLE], drawDeck: [LATEST] });
+    const discarded = transition(before, { type: 'discard-spirit', spiritId: EARLIEST }).state;
+    const settled = transition(discarded, { type: 'end-turn' }).state;
+
+    const applied: RisingState[] = [];
+    const host = {
+      applyState: (state: RisingState) => applied.push(state),
+      animatePlacement: vi.fn(),
+    } as unknown as ConstructorParameters<typeof DiscardSpiritCommand>[0];
+
+    const manager = new UndoRedoManager();
+    const command = new DiscardSpiritCommand(host, before, discarded, EARLIEST);
+    manager.execute(command);
+    // The commit tick applies the discard only: the hand and pile already move,
+    // but the round has not settled yet.
+    expect(applied[applied.length - 1]).toEqual(discarded);
+    expect(discarded.phase).toBe('discard');
+    expect(discarded.turn).toBe(before.turn);
+
+    // The flight lands, the end-check settles the round, and the settle is
+    // folded into the same undo step.
+    command.foldSettle(settled);
+    expect(settled.phase).toBe('idle');
+    expect(settled.turn).toBe(before.turn + 1);
+
+    manager.undo();
+    expect(applied[applied.length - 1]).toEqual(before);
+
+    manager.redo();
+    expect(applied[applied.length - 1]).toEqual(settled);
+    expect(applied[applied.length - 1].phase).toBe('idle');
+  });
 });
 
 // ── AC4: one-step undo of a multi-card play (RISE-0MVSRUFHX004YPO6) ──

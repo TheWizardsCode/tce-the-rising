@@ -1708,8 +1708,14 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     expect(scene.risingState.playerDiscard).toContain(EARLIEST);
 
     // AC2 — the pile paints the discarded card face-up (its portrait texture,
-    // not the green card back) and repainted its count.
+    // not the green card back) and repainted its count. The card only appears
+    // on the pile once its flight has landed (RISE-0MW3MGTLS004TFFE AC2), so
+    // the assertions wait for the landing beat rather than the commit tick.
     const sprite = renderer.playerDiscardPile.getSprite();
+    const landingDeadline = Date.now() + 5000;
+    while (!sprite.texture.key.includes(EARLIEST) && Date.now() < landingDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(sprite.texture.key).toContain(EARLIEST);
     expect(sprite.texture.key).not.toBe('rising-card-back-player');
     expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
@@ -1719,7 +1725,10 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
       expect.objectContaining({ type: 'discard', side: 'player', cardId: EARLIEST }),
     );
 
-    // AC4 — one undo restores the hand, the pile and the phase.
+    // AC4 — one undo restores the hand, the pile and the phase. The landing
+    // above has already cleared the discard presentation gate, so history is
+    // available again (the gate holds undo while the card is in the air); wait
+    // for any adversary resolution beat to release before undoing.
     const adversaryRoundSettled = Date.now() + 5000;
     while (scene.turnController.isResolutionSequencePlaying && Date.now() < adversaryRoundSettled) {
       await new Promise((resolve) => setTimeout(resolve, 25));
@@ -6919,7 +6928,10 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
 // (AC10): a missing animator entry point, a missing SFX key, or missing
 // controller wiring. The one plain `it` (the tied-step no-flight guard) pins
 // current observable behaviour whose absence the future implementation must
-// preserve.
+// preserve. The player-discard specs (and the reduced-motion player discard) are
+// now plain `it`: RISE-0MW3MGTLS004TFFE wired them. The adversary and
+// `instantFaceOff` disposal specs stay `it.fails` until their own slices land
+// (RISE-0MW3MIO0F003BLPL, RISE-0MW3MIV5U0031FK9).
 
 describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF004KXK5)', () => {
   let game: Phaser.Game | null = null;
@@ -7020,7 +7032,7 @@ describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF
     return { discardToPile: stub };
   }
 
-  it.fails('AC5 — the clicked discard flies from its captured hand position to the player pile centre and lands face-up on top', async () => {
+  it('AC5 — the clicked discard flies from its captured hand position to the player pile centre and lands face-up on top', async () => {
     const scene = await bootScene();
     setState(scene, discardableState());
     const layout = scene.boardRenderer.getLayout();
@@ -7063,7 +7075,7 @@ describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF
     expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
   });
 
-  it.fails('AC5 — keeps the discarded card off the pile during the flight, then settles it as the pile top', async () => {
+  it('AC5 — keeps the discarded card off the pile during the flight, then settles it as the pile top', async () => {
     const scene = await bootScene();
     setState(scene, discardableState());
     const layout = scene.boardRenderer.getLayout();
@@ -7099,7 +7111,7 @@ describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF
     expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
   });
 
-  it.fails('AC7 — refuses a second discard while a discard flight is in progress', async () => {
+  it('AC7 — refuses a second discard while a discard flight is in progress', async () => {
     const scene = await bootScene();
     setState(scene, discardableState());
     const layout = scene.boardRenderer.getLayout();
@@ -7121,7 +7133,7 @@ describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF
     expect(scene.risingState.hand).toContain(MIDDLE);
   });
 
-  it.fails('AC7 — does not offer the adversary round before the discard flight lands', async () => {
+  it('AC7 — does not offer the adversary round before the discard flight lands', async () => {
     const scene = await bootScene();
     setState(scene, discardableState());
     const layout = scene.boardRenderer.getLayout();
@@ -7364,7 +7376,7 @@ describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGS
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  it.fails('AC9 — with reduced motion the discard settles instantly but the discard SFX still plays', async () => {
+  it('AC9 — with reduced motion the discard settles instantly but the discard SFX still plays', async () => {
     localStorage.setItem('tce-ui-reduced-motion', 'true');
     const scene = await bootScene();
     setState(scene, sessionState({

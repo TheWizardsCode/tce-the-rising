@@ -69,6 +69,17 @@ export const RISING_CARD_H = CARD_FACE_HEIGHT;
 /** Depth of the per-slot face-off indication overlay (above the board cards). */
 export const RISING_FACE_OFF_DEPTH = 20;
 
+/**
+ * Depth of a discarded card's flight to its owner's discard pile.
+ *
+ * Above the hand row and the board cards (both painted at
+ * {@link RISING_FACE_OFF_DEPTH}), so the travelling card is never hidden
+ * behind a pile, a neighbour or a slot placeholder on its way to the pile
+ * (RISE-0MW18M9NJ0094BUY AC1). The flight is presentation only, so the depth
+ * is restored/settled by the landing rather than by the rules.
+ */
+export const RISING_DISCARD_FLIGHT_DEPTH = RISING_FACE_OFF_DEPTH + 2;
+
 // ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────
 //
 // A support helper visibly steps in during its champion's face-off: it slides

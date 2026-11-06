@@ -315,6 +315,11 @@ function makeDrawHarness(
     },
     adversaryFacesHidden: true,
     findSpiritSprite: () => ({ x: 0, y: 0 }),
+    // No sprites in a headless harness: the discard flight has nothing to fly,
+    // so a discard settles on its commit tick exactly as it did before the
+    // animated discard existed (the presentation path itself is covered by the
+    // browser suite).
+    createDiscardFlightGhost: () => undefined,
     showSpiritCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
     },

@@ -85,17 +85,46 @@ export class PlaceSpiritCommand implements Command {
  * exactly. The state swap repaints the board through
  * {@link RisingCommandHost.applyState}, so the pile/hand views rebuild from
  * the restored state — no bespoke pile surgery.
+ *
+ * The command is committed at the **commit point**, when the discard itself is
+ * applied (so the hand and pile are already the post-discard ones while the
+ * card flies). The player's settle (`end-turn`) is deliberately applied later,
+ * when the flight lands (RISE-0MW3MGTLS004TFFE AC3), so {@link foldSettle}
+ * folds the settled state into this same step: redo then reapplies the settled
+ * state — the round is complete and the other side may act — exactly as a
+ * one-step discard redo did before the animation existed.
  */
 export class DiscardSpiritCommand implements Command {
   readonly description: string;
 
+  /**
+   * The state `execute()` applies.
+   *
+   * Starts as the applied discard state and is replaced by the settled state
+   * once the presentation lands ({@link foldSettle}).
+   */
+  private after: RisingState;
+
   constructor(
     private readonly host: RisingCommandHost,
     private readonly before: RisingState,
-    private readonly after: RisingState,
+    after: RisingState,
     spiritId: string,
   ) {
+    this.after = after;
     this.description = `Discard ${spiritId} from hand`;
+  }
+
+  /**
+   * Fold the post-discard settle into this undo step.
+   *
+   * Called once the discard's flight has landed and the end-check has settled
+   * the round: `execute()` (a redo) then reapplies the settled state, so redo
+   * still leaves the game in the phase the player saw — never stranded in the
+   * transient `discard` phase.
+   */
+  foldSettle(settled: RisingState): void {
+    this.after = settled;
   }
 
   execute(): void {

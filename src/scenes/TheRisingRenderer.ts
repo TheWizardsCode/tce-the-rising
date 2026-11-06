@@ -116,6 +116,7 @@ import {
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_DISCARD_FLIGHT_DEPTH,
   RISING_FACE_OFF_DEPTH,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
@@ -559,6 +560,21 @@ export class TheRisingRenderer {
   private readonly adversaryDeckModel = new SpiritPileModel();
   private readonly playerDiscardModel = new SpiritPileModel();
   private readonly adversaryDiscardModel = new SpiritPileModel();
+  /**
+   * Discard piles whose displayed top is being **held** while a card flies to
+   * them, keyed by side.
+   *
+   * A discard repaints its pile immediately (`PileView.update()` swaps the top
+   * texture), which would show the discarded card on the pile *and* in flight
+   * at the same time. While a side is held, the pre-discard look captured by
+   * {@link holdDiscardPile} is re-applied after every repaint, so the card
+   * reads as **off the pile** until {@link releaseDiscardPile} repaints it from
+   * the now-current state on landing (RISE-0MW18M9NJ0094BUY AC1/AC5).
+   */
+  private readonly discardPileHolds = new Map<
+    BoardSide,
+    { textureKey: string; alpha: number }
+  >();
   /**
    * Whether the adversary's hand renders face-down (its own orange deck back).
    *
@@ -1654,9 +1670,9 @@ export class TheRisingRenderer {
     // AC2: the per-side discard piles repaint with every state change that
     // moves a card into a discard pile (and back out again on undo/redo).
     this.playerDiscardModel.setSpirits(this.state.playerDiscard);
-    this.refreshDiscardPile(this.playerDiscardPile);
+    this.refreshDiscardPile('player');
     this.adversaryDiscardModel.setSpirits(this.state.adversaryDiscard);
-    this.refreshDiscardPile(this.adversaryDiscardPile);
+    this.refreshDiscardPile('adversary');
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
     this.adversaryHandView.setCards(
       this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
@@ -1687,16 +1703,101 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The discard pile painted for one side.
+   *
+   * The player's face-up pile and the adversary's face-up pile are symmetric
+   * views of `state.playerDiscard` / `state.adversaryDiscard`; every flight
+   * helper addresses them by side rather than by view so a caller (the turn
+   * controller) never has to pick the display object itself.
+   */
+  private discardPileFor(side: BoardSide): PileView {
+    return side === 'player' ? this.playerDiscardPile : this.adversaryDiscardPile;
+  }
+
+  /**
    * Repaint one discard pile and keep its sprite at the shared card size.
    *
    * The top card paints a portrait texture (140×190), while the empty-state
    * back is card-sized; re-applying the display size after `update()` keeps
    * both states the same on-screen footprint (a pile never jumps size when a
    * card lands on it, and never spills over the neighbouring draw pile).
+   *
+   * When the side is *held* (a discarded card is in flight to it) the pile's
+   * pre-flight look is re-applied after the repaint: the count still advances
+   * with the state, but the new top card only appears once the flight lands
+   * ({@link releaseDiscardPile}).
    */
-  private refreshDiscardPile(pile: PileView): void {
+  private refreshDiscardPile(side: BoardSide): void {
+    const pile = this.discardPileFor(side);
+    const sprite = pile.getSprite();
     pile.update();
-    pile.getSprite().setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    sprite.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    const hold = this.discardPileHolds.get(side);
+    if (hold) {
+      sprite.setTexture(hold.textureKey);
+      sprite.setAlpha(hold.alpha);
+    }
+  }
+
+  /**
+   * Hold a discard pile's displayed top while a discard flight is in the air
+   * (RISE-0MW18M9NJ0094BUY AC1/AC5).
+   *
+   * Call **before** the state change that moves the card into the pile: the
+   * current texture/alpha are captured (the empty-state back and its ghosted
+   * alpha included) and re-applied by every repaint until
+   * {@link releaseDiscardPile}. The pile's resting position, size and count are
+   * untouched — only the pending top face is held back.
+   *
+   * Holding an already-held side is a no-op, so a second call can never
+   * overwrite the true pre-flight look.
+   */
+  holdDiscardPile(side: BoardSide): void {
+    if (this.discardPileHolds.has(side)) return;
+    const sprite = this.discardPileFor(side).getSprite();
+    this.discardPileHolds.set(side, {
+      textureKey: sprite.texture.key,
+      alpha: sprite.alpha,
+    });
+  }
+
+  /**
+   * Release a held discard pile and repaint it from the current state — the
+   * landing beat of a discard flight, when the card has arrived and the pile
+   * becomes its visible top.
+   *
+   * Releasing a side that is not held is harmless (an interrupted presentation
+   * that never held the pile, or a duplicate landing callback).
+   */
+  releaseDiscardPile(side: BoardSide): void {
+    if (!this.discardPileHolds.delete(side)) return;
+    this.refreshDiscardPile(side);
+  }
+
+  /**
+   * Build a disposable **copy** of a hand card for its discard flight
+   * (RISE-0MW18M9NJ0094BUY AC1).
+   *
+   * A discard's repaint rebuilds the hand row, which destroys the discarded
+   * card's own sprite, so the flight animates this untracked copy instead: it
+   * survives recomposition, is never interactive (it must never swallow a
+   * pointer aimed at the hand or the pile), is painted above the hand and the
+   * board at {@link RISING_DISCARD_FLIGHT_DEPTH}, and carries the
+   * `discard-flight-ghost-<cardId>` name for tests and debugging. The caller
+   * starts it at the captured source and destroys it on landing
+   * (`destroyAfter`), so no ghost outlives its flight.
+   */
+  createDiscardFlightGhost(
+    spirit: Spirit,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container {
+    const ghost = this.renderSpiritFace('hand', spirit);
+    ghost.setName(`discard-flight-ghost-${spirit.id}`);
+    ghost.setPosition(source.x, source.y);
+    ghost.setDepth(RISING_DISCARD_FLIGHT_DEPTH);
+    ghost.disableInteractive();
+    this.scene.add.existing(ghost);
+    return ghost;
   }
 
   /**
@@ -2794,6 +2895,7 @@ export class TheRisingRenderer {
     this.adversaryDeckPile.destroy();
     this.playerDiscardPile.destroy();
     this.adversaryDiscardPile.destroy();
+    this.discardPileHolds.clear();
     this.handView.destroy();
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();

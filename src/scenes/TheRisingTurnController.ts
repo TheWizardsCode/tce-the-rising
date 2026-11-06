@@ -18,7 +18,12 @@
  *     discard pile (RISE-0MVLJDY46000S9I7 AC3): the escape hatch when ordered
  *     placement leaves no legal slot. The discard is one reversible undo step
  *     and is recorded in the transcript; an illegal discard (wrong phase) is
- *     rejected with the rules reason and no state change.
+ *     rejected with the rules reason and no state change. The card is
+ *     **presented**: its hand position is captured before the repaint, the
+ *     discard is applied, and the card then flies to the pile centre (the
+ *     pile's new top only appears when it lands) while the round's settle and
+ *     the adversary round wait for the landing — a second discard is refused
+ *     until then (RISE-0MW18M9NJ0094BUY AC1/AC4).
  *   - **Immediate face-off** — a placement that contests a slot resolves it
  *     at once (strength + support; an exact tie is a mutual
  *     destruction — both cards leave and nobody scores), the losing card
@@ -86,9 +91,14 @@ import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
   TheRisingRenderer
 } from './TheRisingRenderer';
-import { RISING_HELPER_TUCK_INSET_FRACTION, RISING_SLOT_DROP_PADDING } from './TheRisingConstants';
+import {
+  RISING_DISCARD_FLIGHT_DEPTH,
+  RISING_HELPER_TUCK_INSET_FRACTION,
+  RISING_SLOT_DROP_PADDING,
+} from './TheRisingConstants';
 import {
   RISING_CASCADE_HOLD,
+  RISING_DISCARD_FLIGHT_DURATION,
   cascadeReleaseOffset,
   cascadeStepOffset,
   dragFanOffsets,
@@ -309,6 +319,31 @@ export class TheRisingTurnController {
    */
   private drawPresentationActive = false;
 
+  /**
+   * True while a discarded card's flight to the player's discard pile is
+   * playing (RISE-0MW3MGTLS004TFFE AC4).
+   *
+   * The discard commits the hand/pile change immediately but defers the
+   * settle (`end-turn`) to the flight's landing, so for the length of the
+   * flight the rules are in the transient `discard` phase. This gate keeps a
+   * second discard out of that window (mirroring
+   * {@link drawPresentationActive}) and holds undo/redo until the landing, so
+   * the settle can never be applied over a history navigation. Presentation
+   * only: no rules state is touched.
+   */
+  private discardPresentationActive = false;
+
+  /**
+   * True while a discard's commit application is on the board but the round has
+   * not settled yet (see {@link applyState}).
+   *
+   * Suppresses the settle notification (autosave + `state-settled`) for that
+   * transient application only, so a discard still settles exactly once — when
+   * the flight lands, with the settled phase and the advanced turn — as it did
+   * before the discard was animated.
+   */
+  private deferSettleNotification = false;
+
   private readonly scene: Phaser.Scene;
   private readonly renderer: TheRisingRenderer;
   private readonly animator: TheRisingAnimator;
@@ -501,12 +536,20 @@ export class TheRisingTurnController {
    *
    * The renderer rebuilds its sprites, so the drag/drop registrations and the
    * board slot zones are re-installed around the repaint.
+   *
+   * The settle notification (the scene's autosave + `state-settled` emitter) is
+   * skipped while {@link deferSettleNotification} is set: a discard applies its
+   * own state at the commit point so the card can leave a hand row that has
+   * already lost it, but the round only *settles* when the flight lands — the
+   * notification belongs to that second application, so one discard still emits
+   * one settle (with the settled phase and turn) and writes one autosave.
    */
   applyState(state: RisingState): void {
     const previous = this.getState();
     this.setState(state);
     this.refresh();
     this.emitRoundBoundary(previous, state);
+    if (this.deferSettleNotification) return;
     this.onStateSettled?.(state.turn, state.phase);
   }
 
@@ -912,25 +955,38 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Validate and commit a discard, then settle the player action.
+   * Validate and commit a discard, then present its flight and settle the
+   * player action when the card lands.
    *
-   * A discard consumes the player's action, so the state is settled back to
-   * `idle` (via the state machine's `end-turn`) once the discard commits — a
-   * lingering `discard` phase would block the adversary's placement, whose
-   * transition only accepts `idle`/`draw`/`place`. The discard and its settle
-   * are committed as **one undo step** ({@link DiscardSpiritCommand}) whose
-   * `after` state is the settled one, so redo reapplies it coherently and undo
-   * restores the hand, pile and phase exactly. The discard is recorded in the
-   * transcript (autosaved on the `discard` event), then the adversary round is
-   * offered through {@link onSpiritTurnSettled}.
+   * The commit is unchanged in everything but presentation (parent
+   * RISE-0MW18M9NJ0094BUY AC1–AC5): the `discard-spirit` transition, the
+   * transcript entry and the single undo step
+   * ({@link DiscardSpiritCommand}) all happen at the commit point, so an
+   * illegal discard, the transcript and autosave behave exactly as before.
+   *
+   * What the animation changes is the settle: the discarded card's hand
+   * position is captured **before** the repaint, the discard is applied (the
+   * hand row rebuilds and the pile's count advances), and the card then flies
+   * to the pile centre behind a presentation-active guard. The post-discard
+   * end-check and the `end-turn` settle are deferred to the flight's landing —
+   * the draw's `drawPresentationActive` pattern (RISE-0MVCFRD8I007Z1W3 AC1) —
+   * so the adversary round can never repaint over the in-flight card, and the
+   * settled state is folded into the same undo step when it is applied.
    */
   private commitDiscard(spirit: Spirit): LegalityResult {
+    if (this.discardPresentationActive) {
+      return illegalAction('The discarded card is still settling.');
+    }
     const state = this.getState();
     const discarded = transition(state, { type: 'discard-spirit', spiritId: spirit.id });
     if (!discarded.result.legal) {
       this.rejectSpirit(spirit.id, discarded.result.reason);
       return discarded.result;
     }
+
+    // Capture the flight's start **before** the repaint destroys the hand row
+    // (AC1): the card's hand slot, never its destination.
+    const source = this.captureDiscardSource(spirit.id, state.hand.indexOf(spirit.id));
 
     this.clearSelection();
     // One record-and-emit call: the transcript peer plus the live `discard`
@@ -943,18 +999,106 @@ export class TheRisingTurnController {
       discarded.state.hand.length,
     );
 
-    // A discard cannot resolve a contest, so the action simply settles and the
-    // end condition is re-evaluated.
-    const checked = this.applyProgressiveEndCheck(discarded.state);
-    this.undoRedo.execute(
-      new DiscardSpiritCommand(this, state, checked.state, spirit.id),
-    );
-    if (checked.over) {
-      this.finishProgressiveGame(checked.state);
-    } else {
-      this.notifyTurnSettled(checked.state, checked.state.phase);
+    // The state change repaints the pile instantly; hold its pre-discard top so
+    // the card reads as off the pile until it lands (AC2/AC5).
+    this.renderer.holdDiscardPile('player');
+    // One undo step at the commit point: the discard itself is applied now, the
+    // settle is folded into this same step when the flight lands. The commit
+    // application is transient (the round has not settled yet), so its settle
+    // notification is deferred to the landing, keeping one autosave/one
+    // `state-settled` per discard.
+    const command = new DiscardSpiritCommand(this, state, discarded.state, spirit.id);
+    this.deferSettleNotification = true;
+    try {
+      this.undoRedo.execute(command);
+    } finally {
+      this.deferSettleNotification = false;
     }
+
+    this.discardPresentationActive = true;
+    this.animateDiscard(spirit, source, () => {
+      this.renderer.releaseDiscardPile('player');
+      this.discardPresentationActive = false;
+      // A discard cannot resolve a contest, so the action simply settles and
+      // the end condition is re-evaluated — now that the card has landed.
+      const checked = this.applyProgressiveEndCheck(discarded.state);
+      command.foldSettle(checked.state);
+      this.applyState(checked.state);
+      if (checked.over) {
+        this.finishProgressiveGame(checked.state);
+        return;
+      }
+      this.notifyTurnSettled(checked.state, checked.state.phase);
+    });
     return legalAction();
+  }
+
+  /**
+   * Capture where a discarded card sits **before** the repaint, so its flight
+   * starts where the player saw it (RISE-0MW3MGTLS004TFFE AC1).
+   *
+   * The hand row's own layout anchors are the source of truth: a selected card
+   * is drawn raised out of the row ({@link HAND_SELECTION_LIFT}) and a dragged
+   * one follows the pointer, so the live sprite's position describes the
+   * *gesture*, not the card's hand slot. The resting hand position is where the
+   * card came from, and it is never the destination, so the flight always reads
+   * as the card leaving the hand. When the index cannot be resolved (a hand
+   * repainted under a shorter row) the live sprite stands in, and the hand
+   * row's centre is the last resort.
+   */
+  private captureDiscardSource(
+    spiritId: string,
+    handIndex: number,
+  ): { x: number; y: number } {
+    const base = handIndex >= 0 ? this.renderer.handView.getBasePosition(handIndex) : undefined;
+    if (base) return { x: base.x, y: base.y };
+    const sprite = this.renderer.findSpiritSprite('hand', spiritId);
+    if (sprite) return { x: sprite.x, y: sprite.y };
+    const layout = this.renderer.getLayout();
+    return { x: layout.hand.center.x, y: layout.hand.center.y };
+  }
+
+  /**
+   * Fly a discarded card from its captured hand position to the player's
+   * discard pile centre, face-up, then run `onLanding`
+   * (RISE-0MW3MGTLS004TFFE AC2/AC3).
+   *
+   * The flight animates a disposable copy of the card: the discard's repaint
+   * destroys the hand sprite, so the copy is what travels, and it is destroyed
+   * on landing (the pile paints the settled top card). The landing is the
+   * animator's own `landing` promise, so no caller re-derives the beat from a
+   * millisecond window; a presentation transport that returns no landing handle
+   * (an animator stub in a test, or an older animator) instead settles on the
+   * exported flight window, so the turn can never hang and a repaint can never
+   * strand the pile hold.
+   */
+  private animateDiscard(
+    spirit: Spirit,
+    source: { x: number; y: number },
+    onLanding: () => void,
+  ): void {
+    const layout = this.renderer.getLayout();
+    const destination = { x: layout.discard.center.x, y: layout.discard.center.y };
+    const target = this.renderer.createDiscardFlightGhost(spirit, source);
+    if (!target) {
+      // No display object to fly (a headless renderer): settle on the commit
+      // tick, exactly like the pre-animation discard.
+      onLanding();
+      return;
+    }
+    const flight = this.animator.discardToPile({
+      target: target as unknown as RisingCardTarget,
+      source,
+      destination,
+      depth: RISING_DISCARD_FLIGHT_DEPTH,
+      destroyAfter: true,
+    });
+    const landing = flight?.landing;
+    if (landing && typeof landing.then === 'function') {
+      void landing.then(onLanding, onLanding);
+      return;
+    }
+    this.scene.time.delayedCall(RISING_DISCARD_FLIGHT_DURATION, onLanding);
   }
 
   /**
@@ -1771,6 +1915,7 @@ export class TheRisingTurnController {
    */
   undo(): boolean {
     if (this.resolutionSequenceActive) return false;
+    if (this.discardPresentationActive) return false;
     if (!this.undoRedo.canUndo()) return false;
     this.historyReplay = true;
     let command: { description?: string } | undefined;
@@ -1787,6 +1932,7 @@ export class TheRisingTurnController {
   /** Redo the most recently undone play. Returns false when empty. */
   redo(): boolean {
     if (this.resolutionSequenceActive) return false;
+    if (this.discardPresentationActive) return false;
     if (!this.undoRedo.canRedo()) return false;
     this.historyReplay = true;
     let command: { description?: string } | undefined;
