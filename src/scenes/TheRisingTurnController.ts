@@ -546,13 +546,18 @@ export class TheRisingTurnController {
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
         if (data?.spiritId) {
-          // A vetoed pickup is always explained; every other drag that ends
-          // without a drop target over the player's own hand row is a "put it
-          // back" cancellation and stays silent. Extracted before the check so
-          // the flag never outlives the drag it belongs to.
+          // A vetoed pickup is always explained. A drag that ended **without**
+          // a drop target over the player's own hand row is a "put it back"
+          // cancellation and stays silent. A release over a **registered drop
+          // zone** is a deliberate drop attempt — the discard pile sits in the
+          // same bottom band as the hand row, so without this guard a refused
+          // discard drop was swallowed as a cancellation and the rules reason
+          // never surfaced (RISE-0MW3UHNTF00958JQ AC5/AC6). Extracted before the
+          // check so the flag never outlives the drag it belongs to.
           const vetoedAtPickup = this.pickupVetoed;
           this.pickupVetoed = false;
-          if (!vetoedAtPickup && this.isReturnToHandRelease(payload.pointer)) {
+          const deliveredToZone = payload.zone !== undefined;
+          if (!vetoedAtPickup && !deliveredToZone && this.isReturnToHandRelease(payload.pointer)) {
             return;
           }
           // The reason comes from the drop zone's `illegalReason` resolver (or
