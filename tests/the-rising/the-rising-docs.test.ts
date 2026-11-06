@@ -26,7 +26,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ADVERSARIES } from '../../src/TheRisingContent';
+import {
+  ADVERSARIES,
+  ERAS,
+  SPIRITS,
+  SPIRIT_STRENGTHS,
+} from '../../src/TheRisingContent';
 import { THERISING_HELP_SECTIONS } from '../../src/TheRisingHelpContent';
 import {
   DEFAULT_PROGRESSION_MECHANIC,
@@ -2286,5 +2291,118 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(rulesModule).toMatch(/never ends a match early/);
     expect(adversaryModule).toMatch(/timeline-victory ruleset/);
     expect(adversaryModule).toContain('timeline_coverage_weight');
+  });
+});
+
+/**
+ * The spirit-strength design note keeps its own copy of two roster-derived
+ * tables: the committed-strength assignment and the per-era chapter counts.
+ * Nothing compared those copies with the live decks, so a card that changed
+ * chapter left the copy contradicting `ERAS` — the RISE-0MW0V8SD1003IT8Q gap
+ * moved `hugh-oneill` to `plantation-cromwell` while the table still listed him
+ * under `gaelic-resurgence`. These assertions derive every expectation from the
+ * live decks, so moving a card without refreshing the note fails the suite
+ * instead of shipping a self-contradicting document.
+ */
+describe('spirit-strength design tables match the live roster (RISE-0MW0V8SD1003IT8Q)', () => {
+  /** A heading's raw body — table cells keep their backticks and pipes. */
+  const rawSection = (heading: string, level = 3): string => {
+    const marker = `${'#'.repeat(level)} ${heading}`;
+    const start = DESIGN_DOC.indexOf(marker);
+    if (start === -1) {
+      throw new Error(`Section "${heading}" (level ${level}) not found`);
+    }
+    const rest = DESIGN_DOC.slice(start + marker.length);
+    const nextHeading = rest.search(/\n#{2,4} /);
+    return nextHeading === -1 ? rest : rest.slice(0, nextHeading);
+  };
+
+  /** Every pipe table in a body, each as its data rows of trimmed cells. */
+  const tables = (body: string): string[][][] =>
+    body
+      .split(/\n{2,}/)
+      .map((block) => block.trim())
+      .filter((block) => block.startsWith('|'))
+      .map((block) =>
+        block
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => !/^\|\s*-/.test(line))
+          .slice(1)
+          .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim())),
+      );
+
+  /** The `index`-th pipe table of a section, or a loud failure when absent. */
+  const tableIn = (heading: string, index: number): string[][] => {
+    const found = tables(rawSection(heading))[index];
+    if (!found) {
+      throw new Error(`Table ${index + 1} not found in section "${heading}"`);
+    }
+    return found;
+  };
+
+  /** A spirit by the display name the table prints (either of its names). */
+  const spiritNamed = (label: string) =>
+    SPIRITS.find(
+      (spirit) => spirit.name === label || spirit.commonName === label,
+    );
+
+  /** Per-era rows for one deck: chapter, count, 1/2/3 split and points. */
+  const eraRows = (
+    members: readonly { eraId: string; strength: number }[],
+  ): string[][] =>
+    ERAS.map((era) => {
+      const cards = members.filter((card) => card.eraId === era.id);
+      const countAt = (strength: number): number =>
+        cards.filter((card) => card.strength === strength).length;
+      const points = cards.reduce((total, card) => total + card.strength, 0);
+      return [
+        `\`${era.id}\``,
+        String(cards.length),
+        `${countAt(1)} / ${countAt(2)} / ${countAt(3)}`,
+        String(points),
+      ];
+    });
+
+  /** The strength total a deck's committed values add up to. */
+  const deckPoints = (members: readonly { strength: number }[]): number =>
+    members.reduce((total, card) => total + card.strength, 0);
+
+  it('labels every committed strength with the chapter the roster gives it', () => {
+    const rows = tableIn('Committed strengths — all 67 spirits', 0);
+
+    const resolved = rows.map(([eraCell, label, strength]) => {
+      const spirit = spiritNamed(label);
+      if (!spirit) {
+        throw new Error(
+          `Committed-strength table names an unknown spirit "${label}"`,
+        );
+      }
+      return [spirit.id, eraCell.replace(/`/g, ''), Number(strength)];
+    });
+
+    // Row order follows `ERAS` / `ROSTER`: one row per spirit, chapter by chapter.
+    expect(resolved).toEqual(
+      ERAS.flatMap((era) =>
+        era.spiritIds.map((id) => [id, era.id, SPIRIT_STRENGTHS[id]]),
+      ),
+    );
+  });
+
+  it('reports the per-chapter counts and points the decks actually hold', () => {
+    expect(tableIn('Per-era chapters (both decks)', 0)).toEqual(eraRows(SPIRITS));
+    expect(tableIn('Per-era chapters (both decks)', 1)).toEqual(
+      eraRows(ADVERSARIES),
+    );
+  });
+
+  it('quotes the deck totals the committed strengths add up to', () => {
+    const body = collapse(rawSection('Per-era chapters (both decks)'));
+
+    expect(body).toContain(
+      `totals: **spirits ${deckPoints(SPIRITS)}** (${SPIRITS.length} cards) ` +
+        `and **adversaries ${deckPoints(ADVERSARIES)}** ` +
+        `(${ADVERSARIES.length} cards)`,
+    );
   });
 });

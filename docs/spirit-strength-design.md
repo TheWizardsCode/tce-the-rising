@@ -35,7 +35,9 @@ still pays off at the resolution.
 ### Committed strengths — all 67 spirits
 
 This table is the committed assignment: it matches `src/data/spirit-strengths.json`
-exactly (guarded by `tests/the-rising/TheRisingBalanceGuard.test.ts`). Era ids and
+exactly (guarded by `tests/the-rising/TheRisingBalanceGuard.test.ts`), and its
+era labels, card order and strengths are checked against the live `ERAS` /
+`SPIRITS` exports by `tests/the-rising/the-rising-docs.test.ts`. Era ids and
 card order come from `ERAS` / `ROSTER` in `src/TheRisingContent.ts`; the
 player-facing naming of the seven chapters is owned by **RISE-0MVPX73RX000VYE9**
 rather than restated here.
@@ -60,8 +62,8 @@ rather than restated here.
 | `gaelic-resurgence` | Gráinne Ní Mháille | 3 |
 | `gaelic-resurgence` | Shane O'Neill | 2 |
 | `gaelic-resurgence` | Fiach McHugh O'Byrne | 2 |
-| `gaelic-resurgence` | Aodh Mór Ó Néill | 3 |
 | `gaelic-resurgence` | Hugh Roe O'Donnell | 3 |
+| `plantation-cromwell` | Aodh Mór Ó Néill | 3 |
 | `plantation-cromwell` | Geoffrey Keating | 1 |
 | `plantation-cromwell` | Rudhraighe Ó Domhnaill | 1 |
 | `plantation-cromwell` | Eoghan Rua Ó Néill | 3 |

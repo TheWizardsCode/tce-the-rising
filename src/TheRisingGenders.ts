@@ -23,8 +23,9 @@
  *
  * **One id per figure.** The decks form one id namespace and
  * `validateAdversaries` rejects a cross-deck collision
- * (`id-collides-with-spirit`), so 132 shipped cards resolve through 132
- * distinct ids — each with its own classification. The two Ormond figures are
+ * (`id-collides-with-spirit`), so every shipped card resolves through its own
+ * distinct id — each with its own classification, at whichever size the decks
+ * currently hold. The two Ormond figures are
  * the worked example: the 3rd Earl spirit keeps `james-butler-ormond` and the
  * 1st Duke adversary is `james-butler-1st-duke-ormond`
  * (RISE-0MVMX6BP8003JFMG). The decks are still keyed by side everywhere they
