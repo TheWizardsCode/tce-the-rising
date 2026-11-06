@@ -243,7 +243,9 @@ full card faces — no fan, no tilt, no card covering another — so every hand
 card's name, dates and strength badge are readable at rest. The **timeline
 row** spreads the five slots across the board band with a reserved margin at
 each end, so the row fills the space the band already owns and an end slot's
-stack still stays clear of the band edge. A board slot's **stack** is what
+stack still stays clear of the band edge; the band is itself centred on the
+viewport, so the row's envelope midpoint sits on the viewport midpoint (like
+the hand rows it lines up with — RISE-0MW0UUYAT008JYDD). A board slot's **stack** is what
 fans: it lays out as the engine's **centred hand row**, so a three-deep stack
 puts its middle member upright on the slot centre with the outer cards fanned
 equal and opposite either side, and a two-deep stack fans one card left and one
@@ -869,7 +871,7 @@ VITE_RISING_TIMELINE_VICTORY=false \
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/TheRisingAttrition.ts` | The build-time face-off attrition resolver: reads `VITE_RISING_FACE_OFF_ATTRITION` once and exposes `getFaceOffAttrition()` as the single source of truth, plus the seeded `createAttritionRng` tie-break helper (see "Build-time gameplay configuration"). |
 | `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (decided at the established last-slot end trigger; see "Build-time gameplay configuration"). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (67 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
