@@ -6929,9 +6929,10 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
 // controller wiring. The one plain `it` (the tied-step no-flight guard) pins
 // current observable behaviour whose absence the future implementation must
 // preserve. The player-discard specs (and the reduced-motion player discard) are
-// now plain `it`: RISE-0MW3MGTLS004TFFE wired them. The adversary and
-// `instantFaceOff` disposal specs stay `it.fails` until their own slices land
-// (RISE-0MW3MIO0F003BLPL, RISE-0MW3MIV5U0031FK9).
+// now plain `it`: RISE-0MW3MGTLS004TFFE wired them; the adversary-discard specs
+// are plain `it` too, wired by RISE-0MW3MIO0F003BLPL. Only the
+// `instantFaceOff` disposal specs stay `it.fails` until their own slice lands
+// (RISE-0MW3MIV5U0031FK9).
 
 describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF004KXK5)', () => {
   let game: Phaser.Game | null = null;
@@ -7242,7 +7243,7 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
     });
   }
 
-  it.fails('AC6 — the adversary discard flies from its captured hand position to the adversary pile centre and lands face-up', async () => {
+  it('AC6 — the adversary discard flies from its captured hand position to the adversary pile centre and lands face-up', async () => {
     const scene = await bootScene();
     setState(scene, adversaryDiscardState());
     const layout = scene.boardRenderer.getLayout();
@@ -7289,7 +7290,7 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
     expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
   });
 
-  it.fails('AC2/AC6 — a dev-revealed adversary hand discards face-up with no forced back or flip', async () => {
+  it('AC2/AC6 — a dev-revealed adversary hand discards face-up with no forced back or flip', async () => {
     const scene = await bootScene();
     setState(scene, adversaryDiscardState());
     const layout = scene.boardRenderer.getLayout();

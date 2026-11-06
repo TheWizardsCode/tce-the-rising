@@ -59,9 +59,12 @@ import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnControlle
 import {
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
+  RISING_DISCARD_REVEAL_MS,
   RISING_TIMELINE_SHIFT_DURATION,
   cascadeReleaseOffset,
+  type DiscardToPileOptions,
 } from '../../src/scenes/TheRisingAnimator';
+import { RISING_DISCARD_FLIGHT_DEPTH } from '../../src/scenes/TheRisingConstants';
 import {
   PROGRESSION_MECHANICS,
   resetProgressionMechanicOverride,
@@ -502,6 +505,10 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     facesHidden: boolean;
     handSprite: { x: number; y: number } | undefined;
   } = { boardSprite: undefined, facesHidden: true, handSprite: undefined };
+  // The disposable copy a discard flight animates, created by the renderer.
+  const discardGhost = {
+    x: 0, y: 0, alpha: 1, scaleX: 1, destroy: vi.fn(),
+  };
   const renderer = {
     setState: vi.fn(),
     refreshAll: vi.fn(),
@@ -534,6 +541,16 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     showSpiritCardBack: vi.fn(),
     showAdversaryCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
+    holdDiscardPile: vi.fn(),
+    releaseDiscardPile: vi.fn(),
+    createDiscardFlightGhost: vi.fn(() => ({
+      x: 0, y: 0, alpha: 1, scaleX: 1, destroy: vi.fn(),
+    })),
+    createAdversaryDiscardFlightGhost: vi.fn((
+      _adversary: unknown,
+      _source: { x: number; y: number },
+      _faceDown?: boolean,
+    ) => discardGhost),
     findBoardCard: () => view.boardSprite,
     findBoardCardAtSlot: () =>
       view.boardSprite ? { slotIndex: 0, sprite: view.boardSprite } : undefined,
@@ -564,6 +581,10 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
     tuckHelpers: vi.fn(),
+    discardToPile: vi.fn((_options: DiscardToPileOptions) => ({
+      tween: { stop: vi.fn() },
+      landing: undefined as Promise<void> | undefined,
+    })),
   };
   const scene = {
     time: {
@@ -606,6 +627,7 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     controller,
     renderer,
     animator,
+    discardGhost,
     transcript,
     beats,
     view,
@@ -1355,6 +1377,203 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(harness.current).toBe(result.state);
     expect(harness.current.adversaryHand).toEqual(['henry-ii']);
     expect(topOfStack(harness.current.board, 0, 'adversary')?.adversaryId).toBe('strongbow');
+  });
+});
+
+// ── Adversary discard flight (RISE-0MW3MIO0F003BLPL) ───────
+//
+// The adversary's discard presents the same beat as the player's, on the hand
+// the player cannot see: the card leaves its hand position face-down, flies to
+// the adversary discard pile centre and is revealed on landing. These tests
+// pin the controller contract — the source is captured **before** the repaint,
+// the pile is held until the landing, and the round hand-off waits for it.
+
+describe('adversary discard flight (RISE-0MW3MIO0F003BLPL)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /**
+   * A wedged board that forces the policy's only progression to be a discard:
+   * slots 0 and 4 are adversary-held, the hand is at the cap and the deck holds
+   * one card, so neither a draw nor a legal placement remains and the weakest
+   * hand card (`robert-walpole`, strength 1) is discarded.
+   */
+  function adversaryDiscardState(): RisingState {
+    const base = createInitialState({
+      seed: 'adversary-discard-flight',
+      drawDeck: ['aoife-mac-murrough'],
+      startingHand: ['diarmait-mac-murchada'],
+      adversaryDeck: ['sir-john-moore'],
+      adversaryHand: [
+        'king-john',
+        'strongbow',
+        'william-marshal',
+        'robert-walpole',
+        'charles-cornwallis',
+      ],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 0) {
+        return {
+          player: [],
+          adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'norman-lordship' }],
+        };
+      }
+      if (index === 4) {
+        return { player: [], adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }] };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board };
+  }
+
+  /** Give the harness's layout a distinctive adversary discard pile centre. */
+  function pinDiscardCentre(
+    harness: ReturnType<typeof makeProgressiveHarness>,
+  ): { x: number; y: number } {
+    const centre = { x: 900, y: 620 };
+    vi.spyOn(harness.renderer, 'getLayout').mockReturnValue({
+      ...harness.renderer.getLayout(),
+      adversaryDiscard: { center: centre },
+    });
+    return centre;
+  }
+
+  it('captures the hand position before the repaint and flies it face-down to the adversary pile (AC1/AC2)', () => {
+    const harness = makeProgressiveHarness(adversaryDiscardState());
+    const centre = pinDiscardCentre(harness);
+    // The hand renders the discarded card here; the discard's repaint destroys
+    // that sprite, so the source has to be captured before it is applied.
+    harness.view.handSprite = { x: 512, y: 134 };
+    const applyState = harness.controller.applyState.bind(harness.controller);
+    vi.spyOn(harness.controller, 'applyState').mockImplementation((state) => {
+      harness.view.handSprite = undefined;
+      applyState(state);
+    });
+
+    const result = harness.controller.startAdversaryTurn();
+
+    expect(result.decision).toBe('discard');
+    expect(result.discard?.discarded).toBe('robert-walpole');
+    expect(harness.animator.discardToPile).toHaveBeenCalledTimes(1);
+    const options = harness.animator.discardToPile.mock.calls[0]![0];
+    // The flight starts where the player just saw the card and lands on the
+    // layout's adversary discard centre — never the other way round.
+    expect(options.source).toEqual({ x: 512, y: 134 });
+    expect(options.destination).toEqual(centre);
+    expect(options.depth).toBe(RISING_DISCARD_FLIGHT_DEPTH);
+    // A face-down hand flies showing the adversary back and asks for the
+    // landing reveal.
+    expect(options.reveal).toBe(true);
+    expect(options.destroyAfter).toBe(false);
+    // The flight animates a disposable copy placed at the captured source.
+    expect(harness.renderer.createAdversaryDiscardFlightGhost).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.createAdversaryDiscardFlightGhost.mock.calls[0]![1])
+      .toEqual({ x: 512, y: 134 });
+    expect(harness.renderer.createAdversaryDiscardFlightGhost.mock.calls[0]![2]).toBe(true);
+    // The pile's pre-discard top is held before the state change that advances
+    // its count, so the card reads as off the pile until it lands.
+    const applyStateSpy = harness.controller.applyState as unknown as {
+      mock: { invocationCallOrder: number[] };
+    };
+    expect(harness.renderer.holdDiscardPile).toHaveBeenCalledWith('adversary');
+    expect(harness.renderer.holdDiscardPile.mock.invocationCallOrder[0]!)
+      .toBeLessThan(applyStateSpy.mock.invocationCallOrder[0]!);
+  });
+
+  it('holds the pile, then releases it and hands the round on at the landing (AC4)', () => {
+    const harness = makeProgressiveHarness(adversaryDiscardState());
+
+    harness.controller.startAdversaryTurn();
+
+    // Mid-flight: the card has left the hand, the pile keeps its old top and
+    // the round has not been handed on — the end-check has not run either, so
+    // the state is still the discard's own phase.
+    expect(harness.current.adversaryHand).not.toContain('robert-walpole');
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalled();
+    expect(harness.onRoundCompleted).not.toHaveBeenCalled();
+    expect(harness.current.phase).toBe('discard');
+    // The fallback window (a stubbed animator returns no landing handle) is the
+    // exported flight+reveal beat, never a hardcoded millisecond window.
+    expect(harness.beats.map((beat) => beat.offset)).toEqual([RISING_DISCARD_REVEAL_MS]);
+
+    harness.fireBeats();
+
+    // Landing: the pile repaints with its new top, the ghost is gone and the
+    // round settles exactly once.
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('adversary');
+    expect(harness.discardGhost.destroy).toHaveBeenCalledTimes(1);
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+    expect(harness.current.phase).not.toBe('discard');
+    expect(harness.current.adversaryDiscard).toContain('robert-walpole');
+  });
+
+  it('settles on the animator landing promise when one is returned (AC4)', async () => {
+    const harness = makeProgressiveHarness(adversaryDiscardState());
+    let resolveLanding: () => void = () => undefined;
+    harness.animator.discardToPile.mockReturnValue({
+      tween: { stop: vi.fn() },
+      landing: new Promise<void>((resolve) => {
+        resolveLanding = resolve;
+      }),
+    });
+
+    harness.controller.startAdversaryTurn();
+
+    // The landing promise is the beat: no fallback timer is scheduled and the
+    // round waits for the animator.
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.onRoundCompleted).not.toHaveBeenCalled();
+
+    resolveLanding();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('adversary');
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals the face at the landing midpoint, and never forces a back onto a revealed hand (AC3)', () => {
+    const hidden = makeProgressiveHarness(adversaryDiscardState());
+    hidden.view.handSprite = { x: 512, y: 134 };
+    hidden.controller.startAdversaryTurn();
+
+    const options = hidden.animator.discardToPile.mock.calls[0]![0];
+    // The face is only swapped at the flip's midpoint: nothing pre-releases it.
+    expect(hidden.renderer.showSpiritFace).not.toHaveBeenCalled();
+    options.onReveal?.();
+    expect(hidden.renderer.showSpiritFace).toHaveBeenCalledTimes(1);
+    expect(hidden.renderer.showSpiritFace.mock.calls[0]![0]).toBe(hidden.discardGhost);
+    expect(hidden.renderer.showSpiritFace.mock.calls[0]![1]).toBe('robert-walpole');
+
+    // A dev-revealed hand flies face-up: no forced back and no reveal flip.
+    const revealed = makeProgressiveHarness(adversaryDiscardState());
+    revealed.view.facesHidden = false;
+    revealed.controller.startAdversaryTurn();
+    const revealedOptions = revealed.animator.discardToPile.mock.calls[0]![0];
+    expect(revealedOptions.reveal).toBe(false);
+    expect(revealed.renderer.createAdversaryDiscardFlightGhost.mock.calls[0]![2]).toBe(false);
+  });
+
+  it('leaves the draw branch untouched (AC5)', () => {
+    const state = createInitialState({
+      seed: 'adversary-draw-no-discard',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: ['strongbow'],
+      adversaryHand: [],
+    });
+    const harness = makeProgressiveHarness(state);
+
+    const result = harness.controller.startAdversaryTurn();
+
+    expect(result.decision).toBe('draw');
+    expect(harness.animator.discardToPile).not.toHaveBeenCalled();
+    expect(harness.renderer.holdDiscardPile).not.toHaveBeenCalled();
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalled();
+    // The draw still settles the round on the commit tick, exactly as before.
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
   });
 });
 

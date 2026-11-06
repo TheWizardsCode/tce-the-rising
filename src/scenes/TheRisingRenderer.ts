@@ -1791,8 +1791,54 @@ export class TheRisingRenderer {
     spirit: Spirit,
     source: { x: number; y: number },
   ): Phaser.GameObjects.Container {
-    const ghost = this.renderSpiritFace('hand', spirit);
-    ghost.setName(`discard-flight-ghost-${spirit.id}`);
+    return this.finishDiscardFlightGhost(
+      this.renderSpiritFace('hand', spirit),
+      spirit.id,
+      source,
+    );
+  }
+
+  /**
+   * Build a disposable **copy** of an adversary hand card for its discard
+   * flight (RISE-0MW3MIO0F003BLPL AC1/AC2/AC3).
+   *
+   * The adversary's discard flies exactly like the player's — the repaint
+   * rebuilds the hand row and destroys the discarded card's own sprite, so the
+   * flight animates this untracked copy — but the card it shows depends on the
+   * hand's mode: a face-down hand (the default) flies showing the adversary
+   * deck back, so the flight gives nothing away, while a dev-revealed hand
+   * flies face-up and is never forced back to a card back. The caller removes
+   * the back at the landing flip's midpoint through {@link showSpiritFace},
+   * the same `card-back-overlay` + reveal idiom the placement and the draw use.
+   *
+   * @param adversary the adversary card that was discarded.
+   * @param source the card's captured hand position (never the destination).
+   * @param faceDown whether the flight shows the card back (a face-down hand).
+   */
+  createAdversaryDiscardFlightGhost(
+    adversary: Adversary,
+    source: { x: number; y: number },
+    faceDown = true,
+  ): Phaser.GameObjects.Container {
+    const ghost = this.renderAdversaryFace(adversary);
+    if (faceDown) this.addCardBackOverlay(ghost, adversary.id, 'adversary');
+    return this.finishDiscardFlightGhost(ghost, adversary.id, source);
+  }
+
+  /**
+   * Finish a discard-flight ghost: name it, place it at the captured source,
+   * lift it above the hand and the board, and detach it from the pointer so it
+   * can never swallow a click aimed at the hand or the pile.
+   *
+   * The single finishing point for both sides' ghosts, so the name, depth and
+   * interactivity cannot drift between them.
+   */
+  private finishDiscardFlightGhost(
+    ghost: Phaser.GameObjects.Container,
+    cardId: string,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container {
+    ghost.setName(`discard-flight-ghost-${cardId}`);
     ghost.setPosition(source.x, source.y);
     ghost.setDepth(RISING_DISCARD_FLIGHT_DEPTH);
     ghost.disableInteractive();

@@ -99,6 +99,7 @@ import {
 import {
   RISING_CASCADE_HOLD,
   RISING_DISCARD_FLIGHT_DURATION,
+  RISING_DISCARD_REVEAL_MS,
   cascadeReleaseOffset,
   cascadeStepOffset,
   dragFanOffsets,
@@ -652,8 +653,10 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Capture where an adversary's played card sits **before** the repaint, so
-   * its placement flight can start there (RISE-0MVN2IDVL002NA9C AC1).
+   * Capture where an adversary's hand card sits **before** the repaint, so the
+   * beat that presents it (a placement flight, or a discard flight) can start
+   * where the player just saw it (RISE-0MVN2IDVL002NA9C AC1,
+   * RISE-0MW3MIO0F003BLPL AC1).
    *
    * The rendered hand sprite is the source of truth — it is what the player
    * just saw in the hand row. When that sprite is unavailable (a repaint
@@ -1099,6 +1102,81 @@ export class TheRisingTurnController {
       return;
     }
     this.scene.time.delayedCall(RISING_DISCARD_FLIGHT_DURATION, onLanding);
+  }
+
+  /**
+   * Present an adversary's discarded card: fly it from its captured hand
+   * position to the adversary discard pile centre, reveal its face on landing
+   * and then run `onLanding` (RISE-0MW3MIO0F003BLPL AC2/AC3).
+   *
+   * Mirrors {@link animateDiscard} for the hand the player cannot see. The
+   * adversary's hand is face-down by default, so the flight shows the
+   * adversary deck back and the face is swapped in at the landing flip's
+   * midpoint — the existing `card-back-overlay` + reveal idiom
+   * ({@link TheRisingRenderer.showSpiritFace}), the same beat the placement and
+   * the draw use. The hand's mode is read **now**, so the dev-only "Reveal AI
+   * Cards" toggle is honoured: a revealed hand flies face-up with no forced
+   * back and no flip.
+   *
+   * The flight animates an untracked ghost (the discard's repaint destroys the
+   * hand sprite) and destroys it on landing, so no ghost outlives its flight.
+   * The landing is the animator's own `landing` promise, never a re-derived
+   * millisecond window; a presentation transport that returns no landing handle
+   * (an animator stub in a test) settles on the exported flight window —
+   * including the reveal flip, so the round can never hang and the pile's hold
+   * can never be stranded.
+   */
+  private animateAdversaryDiscard(
+    adversary: Adversary,
+    source: { x: number; y: number },
+    onLanding: () => void,
+  ): void {
+    const layout = this.renderer.getLayout();
+    const destination = {
+      x: layout.adversaryDiscard.center.x,
+      y: layout.adversaryDiscard.center.y,
+    };
+    // A face-down hand shows the deck back and reveals on landing; a revealed
+    // hand is never forced back to a card back (AC3).
+    const reveal = this.renderer.adversaryFacesHidden;
+    const target = this.renderer.createAdversaryDiscardFlightGhost(
+      adversary,
+      source,
+      reveal,
+    );
+    if (!target) {
+      // No display object to fly (a headless renderer): settle on the commit
+      // tick, exactly like the pre-animation discard.
+      onLanding();
+      return;
+    }
+    let settled = false;
+    const settle = (): void => {
+      if (settled) return;
+      settled = true;
+      target.destroy();
+      onLanding();
+    };
+    const flight = this.animator.discardToPile({
+      target: target as unknown as RisingCardTarget,
+      source,
+      destination,
+      depth: RISING_DISCARD_FLIGHT_DEPTH,
+      // The landing reveal needs the ghost alive: it is destroyed here, once
+      // the flight (and any flip) has landed, never by the shared helper.
+      destroyAfter: false,
+      reveal,
+      onReveal: () => this.renderer.showSpiritFace(target, adversary.id),
+    });
+    const landing = flight?.landing;
+    if (landing && typeof landing.then === 'function') {
+      void landing.then(settle, settle);
+      return;
+    }
+    this.scene.time.delayedCall(
+      reveal ? RISING_DISCARD_REVEAL_MS : RISING_DISCARD_FLIGHT_DURATION,
+      settle,
+    );
   }
 
   /**
@@ -1788,9 +1866,12 @@ export class TheRisingTurnController {
    * placement contests a slot the immediate cascade resolves and presents
    * exactly like the player's — under `instantFaceOff` its round's disposals
    * fold into `adversaryDiscard` / `adversaryDeck` and transcribe like the
-   * player's. A draw or discard only settles the round and re-evaluates the
-   * end condition. This is the **only** adversary round path, so the placement
-   * flight here serves every adversary placement
+   * player's. A draw only settles the round and re-evaluates the end
+   * condition; a discard does the same, but presents the discarded card flying
+   * from its captured hand position to the adversary discard pile — face-down
+   * and revealed on landing — and defers that settle to the landing
+   * (RISE-0MW3MIO0F003BLPL AC1–AC4). This is the **only** adversary round path,
+   * so the placement flight here serves every adversary placement
    * (RISE-0MVN2IDVL002NA9C AC3).
    */
   private startProgressiveAdversaryTurn(): AdversaryRoundResult {
@@ -1890,6 +1971,54 @@ export class TheRisingTurnController {
       }
       this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
       return { ...result, state: cascade.next };
+    }
+    // A discard: capture the card's hand position **before** the repaint, fly
+    // it to the adversary discard pile behind a presentation-active guard, and
+    // defer the round hand-off (the end-check/game-over handoff and
+    // `onRoundCompleted`) to the landing (RISE-0MW3MIO0F003BLPL AC1–AC4). The
+    // draw and place branches below are untouched (AC5).
+    const discardedId = result.decision === 'discard'
+      ? result.discard?.discarded ?? null
+      : null;
+    if (discardedId !== null) {
+      const adversary = this.adversaryById.get(discardedId);
+      const source = this.captureAdversaryPlacementSource(discardedId);
+      // The state change advances the pile's count instantly; hold its
+      // pre-discard top so the card reads as off the pile until it lands.
+      this.renderer.holdDiscardPile('adversary');
+      // The discard's commit application is transient (the round has not
+      // settled yet), so its settle notification is deferred to the landing —
+      // one autosave/one `state-settled` per discard, exactly as before.
+      this.deferSettleNotification = true;
+      try {
+        this.applyState(result.state);
+      } finally {
+        this.deferSettleNotification = false;
+      }
+      this.recordAdversaryRound(result);
+      this.discardPresentationActive = true;
+      const onLanding = (): void => {
+        this.renderer.releaseDiscardPile('adversary');
+        this.discardPresentationActive = false;
+        // A discard cannot resolve a contest, so the round simply settles and
+        // the end condition is re-evaluated — now that the card has landed.
+        const checked = this.applyProgressiveEndCheck(result.state);
+        this.applyState(checked.state);
+        if (checked.over) {
+          this.finishProgressiveGame(checked.state);
+          return;
+        }
+        this.onRoundCompleted?.(checked.state);
+      };
+      if (adversary) {
+        this.animateAdversaryDiscard(adversary, source, onLanding);
+      } else {
+        // No content for the discarded id (a partially loaded roster): settle
+        // on the commit tick rather than hold the pile for a flight that can
+        // never present the card.
+        onLanding();
+      }
+      return { ...result, state: result.state };
     }
     const checked = this.applyProgressiveEndCheck(result.state);
     this.applyState(checked.state);
