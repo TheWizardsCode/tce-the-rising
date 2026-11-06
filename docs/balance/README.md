@@ -60,22 +60,26 @@ it measured; it does not yet echo the attrition flag, so a saved flag-on report
 is named for the flag and its `VITE_RISING_FACE_OFF_ATTRITION` value recorded
 beside it (as below).
 
-**Flag-off parity is a test, not an opinion**
-(RISE-0MVXY8MJB002LFJ8).
-`tests/the-rising/TheRisingAttritionIntegration.test.ts` re-measures the
-committed current-tree baseline —
+**Flag-off parity is evidence, not a test constant**
+(RISE-0MVXY8MJB002LFJ8). The field-for-field report-parity assertion that
+re-measured the committed current-tree baseline —
 [`rising-sweep-250-progressiveFaceOff-first-occupied-shift/`](./rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.json)
-— and asserts the whole measured payload matches it field for field, generation
-metadata aside. (The older
-`rising-sweep-250-progressiveFaceOff-unplayable-discard/` re-baseline and the
-1,000-seed `rising-sweep-1000-progressiveFaceOff-tie-neutral` twin are not the
-parity target: they predate the first-occupied-slot compaction
-(RISE-0MW0VSK2Z0082YMF), which closes the whole leading gap instead of a fixed
-one slot, and the report schema's clock-field removal, so they are history
-rather than a description of what today's flag-off build plays.) The same suite
-plays a flag-on headless batch to a rule-driven end, round-trips a damaged
-board through the save/load seam mid-match, and asserts a damaged stack fights
-again at its reduced strength.
+— and asserted the whole measured payload matched it field for field, generation
+metadata aside, was **removed (RISE-0MW4XICXH006AEVS)**: a seeded sweep's
+measured payload only reproduces while the adversary policy is frozen, so the
+assertion tripped on any AI change instead of guarding the flag. The committed
+baselines remain the recorded evidence, reproduced on demand by
+`scripts/rising-cadence-report.ts`. The suite still plays a flag-on headless
+batch to a rule-driven end with no illegal transition, round-trips any damaged
+board through the save/load seam mid-match (returning the state untouched,
+damage included), asserts a damaged card fights again at its reduced,
+authored-minus-reduction strength, and asserts the flag-off build damages
+nothing. (The older `rising-sweep-250-progressiveFaceOff-unplayable-discard/`
+re-baseline and the 1,000-seed
+`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin are not parity targets:
+they predate the first-occupied-slot compaction (RISE-0MW0VSK2Z0082YMF) and the
+report schema's clock-field removal, so they are history rather than a
+description of what today's flag-off build plays.)
 
 ### Attrition sweep evidence — committed flag-on baseline (RISE-0MVXY8MJB002LFJ8)
 
@@ -256,9 +260,9 @@ any more.
   at `3745c46` measures **67.97** player turns for `progressiveFaceOff` and
   **65.35** for `instantFaceOff` (immediate face-offs 11.98 / 13.15, timeline
   shifts 1.16 / 2.63, win rate 0.348 / 0.508). The disposal mechanic is
-  therefore the *shorter* of the two on the current tree — the like-for-like
-  cadence assertion in `tests/the-rising/TheRisingMechanicCadence.test.ts` pins
-  that direction.
+  therefore the *shorter* of the two on the current tree — the direction is a
+  measured record, kept here; the cadence test no longer asserts it as a
+  constant (RISE-0MW4XICXH006AEVS removed the AI-dependent AC2 ordering pin).
 
 Reproduce each mechanic per build (there is no `--mechanic` flag; the build
 variable selects the mechanic):
@@ -469,8 +473,11 @@ so no figure above measures it.
 > `instantFaceOff` **65.35** player turns, while the disposal still re-contests
 > more face-offs (13.15 vs 11.98) and shifts more (2.63 vs 1.16). Both mechanics
 > stay end-clean (zero `stuck`, `masked-stall`, `turn-cap` and illegal
-> transitions). The direction is pinned by
-> `tests/the-rising/TheRisingMechanicCadence.test.ts` (AC2).
+> transitions). The AI-dependent cadence ordering is recorded here rather than
+> asserted as a test constant: the AC2 assertion in
+> `tests/the-rising/TheRisingMechanicCadence.test.ts` was removed with
+> RISE-0MW4XICXH006AEVS, which keeps only the suite's AI-invariant clean-sweep
+> and determinism checks.
 
 **Two producer questions, recorded not tuned:**
 

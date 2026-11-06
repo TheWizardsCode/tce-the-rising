@@ -105,7 +105,8 @@ drives the real gated end-of-round sequence and asserts:
 - when the composed outcome reports `decidedBy: 'timeline-control'`, the copy
   names the side holding every slot and the title is a decisive `Victory` /
   `Defeat`, never a VP tie (`TheRisingRules.timeline-victory` and
-  `TheRisingTimelineVictoryIntegration` pin the outcome and copy);
+  `TheRisingTimelineVictoryIntegration` — the latter on synthetic boards — pin
+  the outcome and copy);
 - at least one action is present, on-screen and hit-testable — a dispatched
   pointer event on `[ Play Again ]` reaches its handler, dismisses the dialog
   and starts a fresh match (`risingState.gameOver === false`);

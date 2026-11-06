@@ -2330,7 +2330,9 @@ describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF
     }
     // The sweep really fought: single-card contests still happen on every batch.
     expect(oneCardContests).toBeGreaterThan(0);
-  });
+    // A full-seed sweep under a contended host can exceed the vitest default
+    // 180 s timeout; match the cadence suites' explicit sweep timeout.
+  }, 300_000);
 });
 
 // ── Deep-stack contest trigger (RISE-0MW18TL9N000NHS2, RISE-0MW2ROAGW008F37L) ──
