@@ -1010,7 +1010,7 @@ export class TheRisingTurnController {
     // application is transient (the round has not settled yet), so its settle
     // notification is deferred to the landing, keeping one autosave/one
     // `state-settled` per discard.
-    const command = new DiscardSpiritCommand(this, state, discarded.state, spirit.id);
+    const command = new DiscardSpiritCommand(this, state, discarded.state, [spirit.id]);
     this.deferSettleNotification = true;
     try {
       this.undoRedo.execute(command);

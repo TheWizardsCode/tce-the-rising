@@ -49,6 +49,12 @@ import {
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
 import { DiscardSpiritCommand, PlaceSpiritCommand } from '../../src/scenes/TheRisingCommands';
+import {
+  BATCH_DISCARD_SELECTION,
+  BATCH_HAND,
+  BATCH_SINGLE_CARD_SELECTION,
+  buildDiscardBatchState,
+} from './discardBatchFixtures';
 import { THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
 import {
   THERISING_HELP_HEADINGS,
@@ -949,7 +955,7 @@ describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
     } as unknown as ConstructorParameters<typeof DiscardSpiritCommand>[0];
 
     const manager = new UndoRedoManager();
-    manager.execute(new DiscardSpiritCommand(host, before, after, EARLIEST));
+    manager.execute(new DiscardSpiritCommand(host, before, after, [EARLIEST]));
     expect(applied[applied.length - 1]).toEqual(after);
 
     manager.undo();
@@ -989,7 +995,7 @@ describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
     } as unknown as ConstructorParameters<typeof DiscardSpiritCommand>[0];
 
     const manager = new UndoRedoManager();
-    const command = new DiscardSpiritCommand(host, before, discarded, EARLIEST);
+    const command = new DiscardSpiritCommand(host, before, discarded, [EARLIEST]);
     manager.execute(command);
     // The commit tick applies the discard only: the hand and pile already move,
     // but the round has not settled yet.
@@ -1009,6 +1015,93 @@ describe('The Rising — DiscardSpiritCommand undo/redo (AC4)', () => {
     manager.redo();
     expect(applied[applied.length - 1]).toEqual(settled);
     expect(applied[applied.length - 1].phase).toBe('idle');
+  });
+});
+
+// ── AC2–AC5: one command undoes a discard batch (RISE-0MW3UHJTL009YJRU) ──
+//
+// A discard batch is **one** reversible command: the command carries every
+// card id in discard (hand) order and swaps the whole state, so one undo
+// restores the whole hand and the pile order exactly and a redo re-applies
+// the batch — never one command per card, and never a description that claims
+// a multi-card discard was one card.
+
+describe('The Rising — batch DiscardSpiritCommand undo/redo (RISE-0MW3UHJTL009YJRU)', () => {
+  // The canonical three-card selection, in hand (discard) order:
+  // maud-gonne, james-stephens, tom-clarke.
+  const BATCH = BATCH_DISCARD_SELECTION.cardIds;
+
+  function batchDiscardFarmer() {
+    const before = buildDiscardBatchState();
+    const discarded = transition(before, { type: 'discard-spirit', spiritIds: BATCH }).state;
+    const after = transition(discarded, { type: 'end-turn' }).state;
+    return { before, discarded, after };
+  }
+
+  function appliedHost() {
+    const applied: RisingState[] = [];
+    const host = {
+      applyState: (state: RisingState) => applied.push(state),
+      animatePlacement: vi.fn(),
+    } as unknown as ConstructorParameters<typeof DiscardSpiritCommand>[0];
+    return { host, applied };
+  }
+
+  it('AC2 — names every card of a batch in discard order, and one card keeps the single-card wording', () => {
+    const { before, discarded } = batchDiscardFarmer();
+    const { host } = appliedHost();
+
+    const batch = new DiscardSpiritCommand(host, before, discarded, BATCH);
+    expect(batch.description).toBe(
+      'Discard maud-gonne + james-stephens + tom-clarke from hand',
+    );
+
+    const single = new DiscardSpiritCommand(
+      host,
+      before,
+      discarded,
+      BATCH_SINGLE_CARD_SELECTION.cardIds,
+    );
+    expect(single.description).toBe('Discard anna-parnell from hand');
+  });
+
+  it('AC4 — a batch discard pushes exactly one command onto the undo stack, not one per card', () => {
+    const { before, after } = batchDiscardFarmer();
+    const { host } = appliedHost();
+
+    const manager = new UndoRedoManager();
+    manager.execute(new DiscardSpiritCommand(host, before, after, BATCH));
+    expect(manager.undoSize).toBe(1);
+
+    // One undo undoes the whole batch: nothing remains to undo.
+    manager.undo();
+    expect(manager.canUndo()).toBe(false);
+  });
+
+  it('AC3/AC5 — one undo restores the whole hand and pile order, one redo re-applies the batch', () => {
+    const { before, after } = batchDiscardFarmer();
+    expect(after.hand).toEqual(['anna-parnell']);
+    expect(after.playerDiscard).toEqual(BATCH);
+
+    const { host, applied } = appliedHost();
+    const manager = new UndoRedoManager();
+    manager.execute(new DiscardSpiritCommand(host, before, after, BATCH));
+    expect(applied[applied.length - 1]).toEqual(after);
+    expect(applied[applied.length - 1].phase).toBe('idle');
+
+    manager.undo();
+    const undone = applied[applied.length - 1];
+    expect(undone).toEqual(before);
+    expect(undone.hand).toEqual(BATCH_HAND);
+    expect(undone.playerDiscard).toEqual([]);
+    expect(undone.phase).toBe(before.phase);
+
+    manager.redo();
+    const redone = applied[applied.length - 1];
+    expect(redone).toEqual(after);
+    expect(redone.hand).toEqual(['anna-parnell']);
+    expect(redone.playerDiscard).toEqual(BATCH);
+    expect(redone.phase).toBe('idle');
   });
 });
 

@@ -13,6 +13,11 @@
  * and replays every card's flight on redo. A one-card play is the one-element
  * case, which keeps the single-card path unchanged.
  *
+ * A **discard** may carry the whole selected batch (RISE-0MW0VJGYW006N3LQ):
+ * {@link DiscardSpiritCommand} carries every card id in discard (hand) order,
+ * so a multi-card discard is still one undo step and a redo re-applies the
+ * whole batch. A one-card discard is the one-element case of the same shape.
+ *
  * This module is deliberately renderer-free: it depends only on the `Command`
  * contract and a minimal {@link RisingCommandHost}, so it can be unit-tested in
  * Node without a Phaser scene.
@@ -86,6 +91,13 @@ export class PlaceSpiritCommand implements Command {
  * {@link RisingCommandHost.applyState}, so the pile/hand views rebuild from
  * the restored state — no bespoke pile surgery.
  *
+ * The command carries the **whole ordered batch** of discarded card ids
+ * (RISE-0MW0VJGYW006N3LQ): a multi-card discard is **one** command however
+ * many cards it discards — one undo restores every card of the batch to the
+ * hand and the pile order exactly, and a redo re-applies the whole batch.
+ * A one-card batch is the one-element case, which keeps the single-card path
+ * unchanged.
+ *
  * The command is committed at the **commit point**, when the discard itself is
  * applied (so the hand and pile are already the post-discard ones while the
  * card flies). The player's settle (`end-turn`) is deliberately applied later,
@@ -109,10 +121,13 @@ export class DiscardSpiritCommand implements Command {
     private readonly host: RisingCommandHost,
     private readonly before: RisingState,
     after: RisingState,
-    spiritId: string,
+    spiritIds: readonly string[],
   ) {
     this.after = after;
-    this.description = `Discard ${spiritId} from hand`;
+    // Every card of the batch, in discard (hand) order — mirroring
+    // {@link PlaceSpiritCommand}'s wording, so the undo surface never claims
+    // a multi-card discard was one card.
+    this.description = `Discard ${spiritIds.join(' + ')} from hand`;
   }
 
   /**
