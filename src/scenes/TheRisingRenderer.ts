@@ -75,6 +75,7 @@ import {
   boardRowGeometry,
   type RisingRowGeometry,
   stackFanSpreads,
+  stackMemberRaise,
   targetChevronY,
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
@@ -116,6 +117,7 @@ import {
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_CARD_RAISE_DEPTH,
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_FACE_OFF_DEPTH,
   RISING_SLOT_DEPTH,
@@ -386,6 +388,12 @@ interface BoardCardSprite {
   readonly slotIndex: number;
   readonly cardId: string;
   readonly sprite: Phaser.GameObjects.Container;
+}
+
+/** A card face registered with the shared tooltip and the hover-raise router. */
+interface CardTooltipEntry {
+  readonly container: Phaser.GameObjects.Container;
+  readonly buildContent: () => string;
 }
 
 /**
@@ -673,12 +681,25 @@ export class TheRisingRenderer {
    * Newest-last, so {@link cardTooltipEntryAt} can walk it backwards and let an
    * overlapping later card (a stack's top face) win the pointer.
    */
-  private cardTooltipCards: Array<{
-    container: Phaser.GameObjects.Container;
-    buildContent: () => string;
-  }> = [];
+  private cardTooltipCards: CardTooltipEntry[] = [];
   /** The card whose tooltip is currently shown, or `undefined`. */
   private activeCardTooltip?: Phaser.GameObjects.Container;
+  /**
+   * The covered board card currently raised by hover, or `undefined`.
+   *
+   * At most one card is raised board-wide: the card owns the hover (and the
+   * tooltip) while the pointer stays inside its raised face, and is restored
+   * to its resting fan transform before another is raised or on dismissal
+   * (RISE-0MW11SN8O005WV49 AC1–AC3).
+   */
+  private raisedCard?: {
+    readonly entry: CardTooltipEntry;
+    readonly side: BoardSide;
+    readonly slot: number;
+    readonly index: number;
+    readonly depth: number;
+    readonly restDepth: number;
+  };
   /** Whether the scene pointer is already wired to the tooltip router. */
   private cardTooltipPointerWired = false;
   /** The whole-face trigger rectangle, in card-local coordinates. */
@@ -1471,6 +1492,7 @@ export class TheRisingRenderer {
       this.cardTooltipCards = this.cardTooltipCards.filter(
         (entry) => entry.container !== container,
       );
+      if (this.raisedCard?.entry.container === container) this.raisedCard = undefined;
       if (this.activeCardTooltip === container) this.hideCardTooltip();
     });
 
@@ -1528,13 +1550,189 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The card face under the pointer, or `undefined`, while owning the raise.
+   *
+   * One router drives **both** the tooltip and the hover raise so they can
+   * never disagree (RISE-0MW11SN8O005WV49 AC3). In order:
+   *
+   * 1. A **raised card owns the hover** while the pointer stays inside its
+   *    raised face. This stickiness is what stops raising a card from
+   *    re-targeting it to a neighbour or oscillating as the face moves.
+   * 2. While the raise is **suppressed** (a hand drag owns depth, or a gated
+   *    presentation beat owns the board) any raise is dropped and the ordinary
+   *    front-most face rule answers, so a raised card can never hide the drag
+   *    fan, the legal-slot glow or a face-off panel (AC4).
+   * 3. Otherwise the shipped front-most rule ({@link cardTooltipEntryAt}) picks
+   *    the face the player can see, and a **covered** board member is raised
+   *    along its fan axis. The previous owner is always restored first, so at
+   *    most one card is raised board-wide.
+   */
+  private resolveCardHover(pointer: Phaser.Input.Pointer): CardTooltipEntry | undefined {
+    if (!pointer) return undefined;
+
+    if (this.cardRaiseSuppressed()) {
+      this.restoreRaisedCard();
+      return this.cardTooltipEntryAt(pointer);
+    }
+
+    const owner = this.raisedCard;
+    if (owner && this.cardFaceContains(owner.entry.container, pointer.worldX, pointer.worldY)) {
+      return owner.entry;
+    }
+
+    const entry = this.cardTooltipEntryAt(pointer);
+    if (!entry) {
+      this.restoreRaisedCard();
+      return undefined;
+    }
+    const info = this.boardCardHoverInfo(entry.container);
+    if (info?.covered) {
+      this.raiseCard(entry, info);
+    } else {
+      this.restoreRaisedCard();
+    }
+    return entry;
+  }
+
+  /**
+   * Describe a board card container for the hover router, or `undefined` when
+   * the container is not a board card (a hand card, a card back, a flight
+   * ghost).
+   *
+   * Every painted board member carries the `boardSide`/`boardSlot`/`cardId`
+   * data {@link paintBoardStack} sets, plus its `stackIndex`/`stackDepth` — the
+   * same facts the rules accessors read, so the router never re-derives the
+   * stack order.
+   */
+  private boardCardHoverInfo(
+    container: Phaser.GameObjects.Container,
+  ): { side: BoardSide; slot: number; index: number; depth: number; covered: boolean } | undefined {
+    const side = container.getData('boardSide') as BoardSide | undefined;
+    const slot = container.getData('boardSlot') as number | undefined;
+    const index = container.getData('stackIndex') as number | undefined;
+    const depth = container.getData('stackDepth') as number | undefined;
+    if (
+      (side !== 'player' && side !== 'adversary') ||
+      typeof slot !== 'number' ||
+      typeof index !== 'number' ||
+      typeof depth !== 'number'
+    ) {
+      return undefined;
+    }
+    // The top member (last painted) is never covered; every lower member is
+    // at least partly covered by the members painted after it.
+    return { side, slot, index, depth, covered: index < depth - 1 };
+  }
+
+  /**
+   * Raise a covered board card: bring it above every stack-mate and the
+   * legal-target indicator band, and step it out along its own fan axis.
+   *
+   * Restores the previous owner first so only one card is ever raised. The
+   * resting transform is **recomputed** from {@link stackFanSpreads} on
+   * restore (never stored per event), so the fan stays the single source of
+   * the resting position, rotation and depth.
+   */
+  private raiseCard(
+    entry: CardTooltipEntry,
+    info: { side: BoardSide; slot: number; index: number; depth: number },
+  ): void {
+    if (this.raisedCard?.entry.container === entry.container) return;
+    this.restoreRaisedCard();
+
+    const { container } = entry;
+    if (!container.active) return;
+    const spreads = stackFanSpreads(info.depth, { budget: this.stackFanBudget() });
+    const raise = stackMemberRaise(spreads, info.index);
+    if (!raise.covered) return;
+
+    const centre = this.boardSlotPosition(info.slot);
+    const y =
+      centre.y + (info.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
+    const restDepth = container.depth;
+    container.setDepth(RISING_CARD_RAISE_DEPTH);
+    container.setPosition(centre.x + raise.raised.offset, y);
+    container.setRotation(raise.raised.angle);
+    this.raisedCard = {
+      entry,
+      side: info.side,
+      slot: info.slot,
+      index: info.index,
+      depth: info.depth,
+      restDepth,
+    };
+  }
+
+  /**
+   * Restore the raised card to its exact resting fan transform — the offset,
+   * rotation and depth {@link stackFanSpreads} prescribes for its index — and
+   * forget it. A no-op when nothing is raised.
+   */
+  private restoreRaisedCard(): void {
+    const raised = this.raisedCard;
+    if (!raised) return;
+    this.raisedCard = undefined;
+
+    const { container } = raised.entry;
+    if (!container.active) return;
+    const rest = stackMemberRaise(
+      stackFanSpreads(raised.depth, { budget: this.stackFanBudget() }),
+      raised.index,
+    ).rest;
+    const centre = this.boardSlotPosition(raised.slot);
+    const y =
+      raised.side === 'player'
+        ? centre.y + RISING_BOARD_CARD_OFFSET
+        : centre.y - RISING_BOARD_CARD_OFFSET;
+    container.setDepth(raised.restDepth);
+    container.setPosition(centre.x + rest.offset, y);
+    container.setRotation(rest.angle);
+  }
+
+  /**
+   * Drop any hover raise immediately (e.g. when a hand drag starts, so the
+   * drag fan and the legal-slot glow are never covered).
+   *
+   * Public so the turn controller can clear the raise at the exact moment its
+   * drag begins; the ongoing suppression is supplied by {@link cardRaiseSuppressed}.
+   */
+  clearCardRaise(): void {
+    this.restoreRaisedCard();
+  }
+
+  /**
+   * Whether the hover raise must be suppressed right now.
+   *
+   * A drag fan owns depth and the legal-slot glow/chevron advertise its drop, so
+   * raising a board card then would cover them (AC4). A gated presentation beat
+   * likewise owns the board. Read through the scene's optional controller —
+   * replay/test scenes without one simply never suppress — never by reaching
+   * into private controller state.
+   */
+  private cardRaiseSuppressed(): boolean {
+    const controller = (
+      this.scene as unknown as {
+        turnController?: {
+          isResolutionSequencePlaying?: boolean;
+          isCardDragInFlight?: boolean;
+        };
+      }
+    ).turnController;
+    return Boolean(
+      controller?.isResolutionSequencePlaying || controller?.isCardDragInFlight,
+    );
+  }
+
+  /**
    * Show the tooltip of the face under the pointer, or hide the active one.
    *
-   * Idempotent per card, so moving *within* a face never hides and re-shows
-   * the tooltip (no flicker across the portrait → name band boundary).
+   * The raise and the tooltip share one owner ({@link resolveCardHover}), so the
+   * tooltip always describes the card the player is looking at. Idempotent per
+   * card, so moving *within* a face never hides and re-shows the tooltip (no
+   * flicker across the portrait → name band boundary).
    */
   private syncCardTooltip(pointer: Phaser.Input.Pointer): void {
-    const entry = this.cardTooltipEntryAt(pointer);
+    const entry = this.resolveCardHover(pointer);
     if (!entry) {
       this.hideCardTooltip();
       return;
@@ -1548,6 +1746,10 @@ export class TheRisingRenderer {
 
   /** Hide the shared tooltip and forget which card owned it. */
   private hideCardTooltip(): void {
+    // Dismissal clears both together: the raised card and the tooltip share an
+    // owner, so leaving the face (or GAME_OUT / a touch release) restores the
+    // board and hides the overlay in one step (AC3).
+    this.restoreRaisedCard();
     this.activeCardTooltip = undefined;
     this.tooltipManager()?.hide();
   }
@@ -1562,7 +1764,7 @@ export class TheRisingRenderer {
    */
   private cardTooltipEntryAt(
     pointer: Phaser.Input.Pointer,
-  ): { container: Phaser.GameObjects.Container; buildContent: () => string } | undefined {
+  ): CardTooltipEntry | undefined {
     if (!pointer) return undefined;
     for (let index = this.cardTooltipCards.length - 1; index >= 0; index -= 1) {
       const entry = this.cardTooltipCards[index]!;
@@ -2722,6 +2924,9 @@ export class TheRisingRenderer {
   }
 
   private clearBoard(): void {
+    // A repaint destroys every face, so the raise state is dropped with them:
+    // the pointer path re-derives it on the next move (AC2).
+    this.raisedCard = undefined;
     this.clearFaceOffIndications();
     this.clearBoardSlotRects();
     for (const entry of this.boardSprites) {

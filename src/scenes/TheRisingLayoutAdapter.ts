@@ -819,6 +819,23 @@ export function boardSlotFanBudget(
   return Math.min(gapBudget, endMarginBudget, cellBudget);
 }
 
+/**
+ * Distance a raised board card steps along its own fan axis, in logical pixels.
+ *
+ * Hovering the visible (uncovered) region of a covered stack member brings it
+ * to the front and steps it **away from the pile** — further along the axis its
+ * own fan offset already points — so its whole face reads clear of its
+ * stack-mates (RISE-0MW11SN8O005WV49 AC1). The direction is derived from the
+ * member's signed fan offset, never hard-coded to "left", so symmetrising the
+ * fan (RISE-0MW18QHGM008WCZG) needs no rework here.
+ *
+ * The value is tuned by eye at the shipped 1280×720 geometry and is deliberately
+ * a **tunable constant**: no acceptance criterion pins the pixel value, and a
+ * re-tune is a one-line change. The lift applies to a **covered** member only;
+ * the top member and a one-card slot are unchanged.
+ */
+export const RISING_CARD_RAISE_LIFT_PX = 26;
+
 /** One member of a tilted stack fan: its horizontal offset and its tilt. */
 export interface StackFanSpread {
   /**
@@ -919,4 +936,65 @@ export function stackFanSpreads(
     const angle = halfSpan === 0 ? 0 : (offset / halfSpan) * maxAngle;
     return { offset, angle: angle === 0 ? 0 : angle };
   });
+}
+
+// ── Hover raise geometry (RISE-0MW11SN8O005WV49) ─────────────
+//
+// Hovering a covered member of a board stack brings it to the front and steps
+// it out of the pile, then restores it on leave. The geometry is here beside
+// the fan it acts on: the renderer applies the transforms, the unit tests pin
+// them without Phaser, and the direction rides on the member's own fan offset
+// so the fan shape is never assumed.
+
+/**
+ * A board-stack member's rest and raised fan transforms, plus whether the
+ * member is covered by the members painted after it.
+ */
+export interface StackMemberRaise {
+  /** The member's resting fan transform (the value {@link stackFanSpreads} prescribes). */
+  readonly rest: StackFanSpread;
+  /**
+   * The member's raised fan transform: {@link rest} displaced along its own
+   * fan axis, away from the pile, by the lift distance. Equals {@link rest} for
+   * a member that is not covered or sits on the fan centre (no axis to step
+   * along).
+   */
+  readonly raised: StackFanSpread;
+  /** Whether a member painted after this one can cover it (the top is never covered). */
+  readonly covered: boolean;
+}
+
+/**
+ * Compute a board-stack member's rest and raised transforms.
+ *
+ * Index `0` is the bottom-most member and `depth - 1` the **top**, which is
+ * painted last and therefore never covered — hovering it is a z-order no-op, so
+ * its raised transform equals its rest transform. Every lower member is at
+ * least partly covered by the members painted after it and steps out along the
+ * axis its own fan offset points, **away from the pile**, keeping its tilt.
+ *
+ * A member sitting exactly on the fan centre (an odd fan's middle member) has
+ * no fan axis to step along; it still returns `covered: true` (the renderer may
+ * bring it forward in z-order) but its raised transform equals its rest.
+ *
+ * Pure and renderer-free (consumed by the renderer and unit-tested directly).
+ *
+ * @param spreads The fan, from {@link stackFanSpreads}, bottom → top.
+ * @param index   The hovered member's index.
+ * @param lift    The step distance, in logical pixels (defaults to
+ *                {@link RISING_CARD_RAISE_LIFT_PX}).
+ */
+export function stackMemberRaise(
+  spreads: readonly StackFanSpread[],
+  index: number,
+  lift: number = RISING_CARD_RAISE_LIFT_PX,
+): StackMemberRaise {
+  const rest = spreads[index] ?? { offset: 0, angle: 0 };
+  const covered = index >= 0 && index < spreads.length - 1;
+  const direction = Math.sign(rest.offset);
+  const step = direction === 0 ? 0 : Math.max(0, lift);
+  const raised = covered && step !== 0
+    ? { offset: rest.offset + direction * step, angle: rest.angle }
+    : rest;
+  return { rest, raised, covered };
 }

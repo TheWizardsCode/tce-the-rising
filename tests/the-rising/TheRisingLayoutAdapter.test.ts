@@ -38,6 +38,8 @@ import {
   boardSlotGap,
   boardSlotFanBudget,
   stackFanSpreads,
+  stackMemberRaise,
+  RISING_CARD_RAISE_LIFT_PX,
   RISING_STACK_BADGE_STEP_PX,
   RISING_STACK_FAN_BAND_MARGIN_PX,
   RISING_STACK_FAN_SEPARATION_PX,
@@ -46,6 +48,12 @@ import {
   tiltedCardHalfWidth,
   stackFanOffsets,
 } from '../../src/scenes/TheRisingLayoutAdapter';
+import {
+  RISING_CARD_RAISE_DEPTH,
+  RISING_FACE_OFF_DEPTH,
+  RISING_SLOT_TARGET_CHEVRON_DEPTH,
+  RISING_SLOT_TARGET_GLOW_DEPTH,
+} from '../../src/scenes/TheRisingConstants';
 import {
   CARD_BOARD_STACK_OFFSET_RATIO,
   CARD_FACE_HEIGHT,
@@ -1068,6 +1076,76 @@ describe('TheRisingLayoutAdapter — centred stack fan geometry (RISE-0MW18QHGM0
     const a = stackFanSpreads(5, { budget });
     const b = stackFanSpreads(5, { budget });
     expect(a).toEqual(b);
+  });
+});
+
+// ── Hover raise geometry (RISE-0MW11SN8O005WV49, AC1/AC2/AC6) ──
+//
+// Hovering the visible region of a covered board-stack member raises it: the
+// member comes to the front and steps out along its own fan axis, away from the
+// pile, by an exported lift distance. These pure tests pin the contract the
+// renderer applies — the raise direction and magnitude per fan index, that the
+// top member never lifts, that the rest transform is exactly the fan spread,
+// and the raised depth's place in the indicator band.
+
+describe('stackMemberRaise (hover raise geometry)', () => {
+  const band = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT).board;
+  const budget = boardSlotFanBudget(band, SLOT_COUNT);
+
+  it('raises a covered member away from the pile along its own fan axis', () => {
+    for (const depth of [2, 3, 4, 5]) {
+      const spreads = stackFanSpreads(depth, { budget });
+      for (let index = 0; index < depth - 1; index += 1) {
+        const rest = spreads[index]!;
+        const raise = stackMemberRaise(spreads, index);
+        expect(raise.covered).toBe(true);
+        expect(raise.rest).toEqual(rest);
+        // The raised member keeps its own tilt and steps away from the centre
+        // by the exported lift distance, in the direction its offset points.
+        expect(raise.raised.angle).toBe(rest.angle);
+        const direction = Math.sign(rest.offset);
+        expect(raise.raised.offset - rest.offset).toBeCloseTo(
+          direction * RISING_CARD_RAISE_LIFT_PX,
+          9,
+        );
+        // A centred member has no fan axis to step along, so it keeps its rest
+        // offset (the renderer may still bring it forward in z-order).
+        if (direction === 0) expect(raise.raised.offset).toBe(rest.offset);
+      }
+    }
+  });
+
+  it('never lifts the top member (it is never covered) or a one-card slot', () => {
+    for (const depth of [1, 2, 3, 4, 5]) {
+      const spreads = stackFanSpreads(depth, { budget });
+      const top = stackMemberRaise(spreads, depth - 1);
+      expect(top.covered).toBe(false);
+      expect(top.raised).toEqual(top.rest);
+    }
+    expect(stackMemberRaise([], 0)).toEqual({
+      rest: { offset: 0, angle: 0 },
+      raised: { offset: 0, angle: 0 },
+      covered: false,
+    });
+  });
+
+  it('restores exactly the fan spread for the member index', () => {
+    const spreads = stackFanSpreads(5, { budget });
+    for (let index = 0; index < spreads.length; index += 1) {
+      expect(stackMemberRaise(spreads, index).rest).toBe(spreads[index]);
+    }
+  });
+
+  it('honours an explicit lift distance', () => {
+    const spreads = stackFanSpreads(3, { budget });
+    const left = stackMemberRaise(spreads, 0, 10);
+    expect(left.raised.offset).toBe(left.rest.offset - 10);
+  });
+
+  it('places the raised depth above the indicator band and below the face-off panel', () => {
+    expect(RISING_CARD_RAISE_DEPTH).toBeGreaterThan(RISING_SLOT_TARGET_GLOW_DEPTH);
+    expect(RISING_CARD_RAISE_DEPTH).toBeGreaterThan(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+    expect(RISING_CARD_RAISE_DEPTH).toBeLessThan(RISING_FACE_OFF_DEPTH);
   });
 });
 

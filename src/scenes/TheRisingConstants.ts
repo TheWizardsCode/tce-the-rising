@@ -255,6 +255,22 @@ export const RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA = 0.85;
 export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
 
 /**
+ * Depth of a board card raised by hover (RISE-0MW11SN8O005WV49).
+ *
+ * The raised face must sit above every stack-mate and above the whole
+ * legal-target indicator band — the glow ({@link RISING_SLOT_TARGET_GLOW_DEPTH})
+ * and the chevron ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}) — while staying
+ * strictly **below** the face-off panel ({@link RISING_FACE_OFF_DEPTH}) and the
+ * drag fan (`RISING_DRAG_FAN_DEPTH`), so a duel panel always wins and a drag
+ * keeps its depth. Half a step below the face-off panel is above the chevron and
+ * leaves room for a future indicator without moving the raised card.
+ *
+ * Hover-only: the value is applied when a covered member is raised and reverted
+ * to the card's resting depth on leave.
+ */
+export const RISING_CARD_RAISE_DEPTH = RISING_FACE_OFF_DEPTH - 0.5;
+
+/**
  * Depth of the tucked helper's base-strength badge.
  *
  * Above the face-off panel ({@link RISING_FACE_OFF_DEPTH}) so the strength

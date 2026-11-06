@@ -40,7 +40,7 @@ import {
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { applyPlay, type SlotFaceOff } from '../../src/TheRisingRules';
 import {
   RISING_ATTACK_BEAT_DURATION,
@@ -81,6 +81,7 @@ import {
   RISING_SLOT_TARGET_CHEVRON_STROKE_COLOR,
   RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
   RISING_SLOT_TARGET_CHEVRON_WIDTH,
+  RISING_CARD_RAISE_DEPTH,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
 import type { RisingDragData } from '../../src/scenes/TheRisingTurnController';
@@ -114,9 +115,12 @@ import {
   RISING_STACK_FAN_MIN_OFFSET_PX,
   RISING_STACK_BADGE_STEP_PX,
   RISING_STACK_TILT_MAX_DEGREES,
+  RISING_CARD_RAISE_LIFT_PX,
   boardSlotCellWidth,
   boardSlotFanBudget,
   boardRowGeometry,
+  stackFanSpreads,
+  stackMemberRaise,
   targetChevronY,
   tiltedCardHalfWidth,
 } from '../../src/scenes/TheRisingLayoutAdapter';
@@ -3187,6 +3191,265 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(tooltipNode()!.style.display).toBe('none');
     expect(scene.turnController.selectedHandIndex).toBe(0);
     expect(scene.turnController.selectionCount).toBe(1);
+  });
+});
+
+// ── Hover raise of a covered board card (RISE-0MW11SN8O005WV49, AC1–AC6) ──
+//
+// Hovering the **visible region** of a covered board-stack member brings it to
+// the front and steps it out along its own fan axis; leaving restores the exact
+// resting fan transform. These specs drive a real DOM pointer at scene
+// coordinates (a synthetic `emit` bypasses Phaser's input layer and cannot see
+// the visible region) and assert the painted transform the player sees, on both
+// the player's and the adversary's stacks.
+
+describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** An empty shared board with one slot record per slot. */
+  function emptyBoard(): BoardSlot[] {
+    return Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: [], adversary: [] }));
+  }
+
+  /** Replace the scene's board and repaint, as the interaction specs do. */
+  function setBoard(scene: TheRisingScene, board: BoardSlot[]): void {
+    scene.risingState = sessionState({ board });
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** The fan budget the renderer paints with at the shipped layout. */
+  function fanBudget(scene: TheRisingScene): number {
+    return boardSlotFanBudget(scene.boardRenderer.getLayout().board, BOARD_SLOT_COUNT);
+  }
+
+  /** A point inside a card's visible (uncovered) left sliver. */
+  function visibleSliverPoint(card: Phaser.GameObjects.Container): { x: number; y: number } {
+    return cardFacePoint(card, { x: -RISING_CARD_W / 2 + 4, y: 0 });
+  }
+
+  const PLAYER_STACK = [
+    { spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 },
+    { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 },
+  ];
+  const ADVERSARY_STACK = [
+    { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+    { adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship' },
+  ];
+
+  function spiritName(id: string): string {
+    return ROSTER.spirits.find((spirit) => spirit.id === id)!.name;
+  }
+
+  function adversaryName(id: string): string {
+    return ADVERSARIES.find((adversary) => adversary.id === id)!.name;
+  }
+
+  it('AC1/AC2 — hovering a covered player member raises it, the tooltip follows, and leaving restores it exactly', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const board = emptyBoard();
+    board[2] = { player: [...PLAYER_STACK], adversary: [] };
+    setBoard(scene, board);
+    await settlePointer();
+
+    const members = renderer.findBoardStack('player', 2);
+    expect(members).toHaveLength(2);
+    const covered = members[0]!;
+    const top = members[1]!;
+
+    // Resting transform the fan prescribes for the covered member.
+    const spreads = stackFanSpreads(2, { budget: fanBudget(scene) });
+    const raise = stackMemberRaise(spreads, 0);
+    const restX = covered.x;
+    const restY = covered.y;
+    const restRotation = covered.rotation;
+    const restDepth = covered.depth;
+    const topRestX = top.x;
+    const topRestDepth = top.depth;
+
+    // The top member is never covered: hovering it does not raise it.
+    const topCentre = cardFacePoint(top, { x: 0, y: 0 });
+    await movePointerTo(scene, topCentre.x, topCentre.y);
+    expect(top.depth).toBe(topRestDepth);
+    expect(top.x).toBeCloseTo(topRestX, 9);
+
+    // Hover the covered member's visible left sliver.
+    const sliver = visibleSliverPoint(covered);
+    await movePointerTo(scene, sliver.x, sliver.y);
+
+    // It comes to the front: above its stack-mate and the indicator band.
+    expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    expect(covered.depth).toBeGreaterThan(top.depth);
+    expect(covered.depth).toBeGreaterThan(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+    // It steps out along its own fan axis, away from the pile, keeping its tilt.
+    expect(raise.covered).toBe(true);
+    expect(raise.raised.offset - raise.rest.offset).toBe(-RISING_CARD_RAISE_LIFT_PX);
+    expect(covered.x).toBeCloseTo(restX + (raise.raised.offset - raise.rest.offset), 6);
+    expect(covered.x).toBeLessThan(restX);
+    expect(covered.y).toBeCloseTo(restY, 6);
+    expect(covered.rotation).toBeCloseTo(raise.raised.angle, 9);
+
+    // The raised card is the tooltip owner.
+    expect(tooltipNode()!.style.display).toBe('block');
+    expect(flatten(tooltipNode()!.textContent)).toContain(spiritName('john-de-courcy'));
+
+    // The tooltip follows the raised card even over its now-front face.
+    const raisedCentre = cardFacePoint(covered, { x: 0, y: 0 });
+    await movePointerTo(scene, raisedCentre.x, raisedCentre.y);
+    expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    expect(flatten(tooltipNode()!.textContent)).toContain(spiritName('john-de-courcy'));
+
+    // Leaving restores the exact resting fan transform, with no residual.
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    expect(covered.depth).toBe(restDepth);
+    expect(covered.x).toBeCloseTo(restX, 9);
+    expect(covered.y).toBeCloseTo(restY, 9);
+    expect(covered.rotation).toBeCloseTo(restRotation, 9);
+    expect(tooltipNode()!.style.display).toBe('none');
+    expect(renderer.findBoardStack('player', 2)).toHaveLength(2);
+
+    // A repaint while a card is raised drops the raise with the destroyed
+    // faces (and the tooltip with it), leaving a clean rebuilt board.
+    await movePointerTo(scene, sliver.x, sliver.y);
+    expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    scene.turnController.refresh();
+    expect(tooltipNode()!.style.display).toBe('none');
+    const rebuilt = renderer.findBoardStack('player', 2);
+    expect(rebuilt).toHaveLength(2);
+    expect(rebuilt[0]!.depth).toBe(restDepth);
+    expect(rebuilt[1]!.depth).toBe(restDepth);
+  });
+
+  it('AC1/AC3 — a covered adversary member raises on the visible region and restores', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const board = emptyBoard();
+    board[3] = { player: [], adversary: [...ADVERSARY_STACK] };
+    setBoard(scene, board);
+    await settlePointer();
+
+    const members = renderer.findBoardStack('adversary', 3);
+    expect(members).toHaveLength(2);
+    const covered = members[0]!;
+    const top = members[1]!;
+    const restX = covered.x;
+    const restY = covered.y;
+    const restRotation = covered.rotation;
+
+    const sliver = visibleSliverPoint(covered);
+    await movePointerTo(scene, sliver.x, sliver.y);
+
+    expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    expect(covered.depth).toBeGreaterThan(top.depth);
+    expect(flatten(tooltipNode()!.textContent)).toContain(adversaryName('henry-ii'));
+
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    expect(covered.depth).toBe(0);
+    expect(covered.x).toBeCloseTo(restX, 9);
+    expect(covered.y).toBeCloseTo(restY, 9);
+    expect(covered.rotation).toBeCloseTo(restRotation, 9);
+    expect(tooltipNode()!.style.display).toBe('none');
+  });
+
+  it('AC4 — a one-card slot is unchanged by hover', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const board = emptyBoard();
+    board[1] = {
+      player: [{ spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 }],
+      adversary: [],
+    };
+    setBoard(scene, board);
+    await settlePointer();
+
+    const [only] = renderer.findBoardStack('player', 1);
+    expect(only).toBeTruthy();
+    const restX = only!.x;
+    const restRotation = only!.rotation;
+
+    const centre = cardFacePoint(only!, { x: 0, y: 0 });
+    await movePointerTo(scene, centre.x, centre.y);
+
+    // A single member is never covered: the tooltip shows, but nothing lifts.
+    expect(flatten(tooltipNode()!.textContent)).toContain(spiritName('john-de-courcy'));
+    expect(only!.depth).toBe(0);
+    expect(only!.x).toBeCloseTo(restX, 9);
+    expect(only!.rotation).toBeCloseTo(restRotation, 9);
+  });
+
+  it('AC4 — a drag in flight suppresses the raise', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const board = emptyBoard();
+    board[2] = { player: [...PLAYER_STACK], adversary: [] };
+    setBoard(scene, board);
+    await settlePointer();
+
+    const [covered] = renderer.findBoardStack('player', 2);
+    const restX = covered!.x;
+    const handCard = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+    const from = cardFacePoint(handCard, { x: 0, y: 0 });
+
+    // Start a real drag from the hand row; it owns depth while in flight.
+    // Move the pointer onto the card first, then press and drag in small
+    // steps the way a real gesture arrives (Phaser's drag manager needs the
+    // pressed object and a pointer movement across frames).
+    await movePointerTo(scene, from.x, from.y);
+    dispatchPointerAt(scene, 'mousedown', from.x, from.y);
+    await settlePointer();
+    for (let step = 1; step <= 4; step += 1) {
+      dispatchPointerAt(scene, 'mousemove', from.x + step * 8, from.y + step * 4);
+      await settlePointer();
+    }
+    expect(
+      await waitForCondition(() => scene.turnController.isCardDragInFlight, 2_000),
+      'the hand drag must be in flight before the suppression check',
+    ).toBe(true);
+
+    // Hovering the covered member's sliver during the drag must not raise it.
+    const sliver = visibleSliverPoint(covered!);
+    dispatchPointerAt(scene, 'mousemove', sliver.x, sliver.y);
+    await settlePointer();
+    expect(covered!.depth).toBe(0);
+    expect(covered!.x).toBeCloseTo(restX, 9);
+
+    dispatchPointerAt(scene, 'mouseup', sliver.x, sliver.y);
+    await settlePointer();
+    expect(scene.turnController.isCardDragInFlight).toBe(false);
   });
 });
 

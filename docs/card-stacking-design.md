@@ -328,6 +328,35 @@ depth fans one card either side of the centre. Every member is **tilted** in
   no fan leaves its slot cell or overlaps a neighbouring slot's cards** — a
   regression guard in the interaction suite pins that the painted, tilted stack
   keeps its sliver and every member's own badge.
+- **Hover raises a covered member (RISE-0MW11SN8O005WV49).** The fan keeps
+  every member partly visible at rest, which makes a stack readable but not
+  every face. Hovering the **visible (uncovered) region** of a covered member —
+  the same front-most geometric rule the card tooltip uses
+  (`cardTooltipEntryAt`), so the trigger is exactly the part of the face no
+  later-painted member covers — brings that member to the front and steps it
+  **out of the pile** along its own fan axis: the raised offset is the member's
+  resting offset displaced away from the fan centre by
+  `RISING_CARD_RAISE_LIFT_PX` (`stackMemberRaise`, `TheRisingLayoutAdapter`),
+  keeping the member's tilt so its whole face reads at its fan rotation. The
+  lift direction is derived from the member's signed offset, never hard-coded,
+  so the fan stays shape-agnostic; a member on the fan centre (an odd fan's
+  middle member) and the **top** member — which is never covered — do not lift
+  (the top member's hover is a z-order no-op). The tuned lift and the raised
+  depth (`RISING_CARD_RAISE_DEPTH`, above the legal-target glow and chevron and
+  below the face-off panel and drag fan) are exported, documented constants, not
+  literals in the renderer.
+- **The raise restores exactly and owns the hover.** Once raised, the card
+  **owns** the hover while the pointer stays inside its raised face, so raising
+  never re-targets to a neighbour or oscillates, and at most one card is raised
+  board-wide. The raised card is also the tooltip owner, so the tooltip always
+  describes the card the player is looking at. Leaving the face (`GAME_OUT`), a
+  touch release, a board repaint/`destroy`, or a drag starting restores the
+  member to the **exact** resting fan transform — the offset, rotation and depth
+  `stackFanSpreads` prescribes for its index — with no residual offset and no
+  change of stack order. The raise is suppressed while a hand drag is in flight
+  (the drag fan owns depth and the legal-slot glow/chevron must stay visible) and
+  while a gated presentation beat owns the board. The behaviour is presentation
+  only: no rules, state, save-format or stack arithmetic changes.
 - **Every card shows its own strength (RISE-0MW122SOF006HFB7).** Every member
   of a board stack — the **top card included** — paints **its own** strength
   badge, which the fan exposes in the top-left corner (the producer rejected

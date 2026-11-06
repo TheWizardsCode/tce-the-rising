@@ -306,6 +306,28 @@ export class TheRisingTurnController {
     return this.resolutionSequenceActive;
   }
 
+  /**
+   * Whether a hand-drag fan is currently in flight.
+   *
+   * Read by the renderer's hover router to suppress the board-card raise while
+   * a drag owns depth, so the drag fan and the legal-slot glow/chevron are never
+   * covered (RISE-0MW11SN8O005WV49 AC4). Public and read-only: the renderer
+   * duck-types it off the scene, exactly as it reads the optional tooltip
+   * manager.
+   */
+  public get isCardDragInFlight(): boolean {
+    return this.dragInFlight;
+  }
+
+  /**
+   * True from a hand drag's start to its end (see {@link isCardDragInFlight}).
+   *
+   * Tracked explicitly rather than inferred from the multi-card fan: a
+   * one-card drag has no fan but still owns depth, so it must suppress the
+   * hover raise just the same (RISE-0MW11SN8O005WV49 AC4).
+   */
+  private dragInFlight = false;
+
   private resolutionSequenceActive = false;
   private pendingResolutionContinuation: (() => void) | null = null;
   /**
@@ -453,6 +475,12 @@ export class TheRisingTurnController {
       dragDistanceThreshold: 5,
       onDragStart: (payload) => {
         this.gestureDragged = true;
+        this.dragInFlight = true;
+        // A drag owns depth from this instant: drop any hover raise so the
+        // drag fan and the legal-slot glow/chevron it advertises stay
+        // visible, and keep it suppressed for the drag's lifetime
+        // (RISE-0MW11SN8O005WV49 AC4).
+        this.renderer.clearCardRaise();
         const data = payload.data as RisingDragData | undefined;
         const slots = data ? this.getValidDropSlots(data) : [];
         this.renderer.setBoardSlotHighlights(slots);
@@ -472,6 +500,7 @@ export class TheRisingTurnController {
         }
       },
       onDragEnd: () => {
+        this.dragInFlight = false;
         this.renderer.clearBoardSlotHighlights();
         this.endSelectionDrag();
       },
@@ -512,6 +541,7 @@ export class TheRisingTurnController {
     this.scene.input.off('drag', this.onSceneDrag);
     this.scene.input.keyboard?.off('keydown-ESC', this.onEscape);
     this.endSelectionDrag();
+    this.dragInFlight = false;
     this.dragManager?.destroy();
     this.dragManager = null;
     this.attached = false;
