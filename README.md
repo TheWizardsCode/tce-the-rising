@@ -244,13 +244,18 @@ card's name, dates and strength badge are readable at rest. The **timeline
 row** spreads the five slots across the board band with a reserved margin at
 each end, so the row fills the space the band already owns and an end slot's
 stack still stays clear of the band edge. A board slot's **stack** is what
-fans: the top (most recently played) member sits upright on the slot centre and
- each member below it is offset left **and tilted** (up to 19° — the shipped 4°
+fans: it lays out as the engine's **centred hand row**, so a three-deep stack
+puts its middle member upright on the slot centre with the outer cards fanned
+equal and opposite either side, and a two-deep stack fans one card left and one
+right about the centre. Every member is **tilted** in proportion to its offset
+from the row centre (0° on the centre, up to 19° at the ends — the shipped 4°
 cap plus the producer's "another 15 degrees"), so the stack reads as a fanned
 pile. The step aims at **twice** the strength badge's width (the producer's
-"double their spacing") and is clamped by the inter-slot gap and the band's end
-margin, so a two-deep stack spreads as far as the row allows and deeper stacks
-close up. **Every card in a stack — the top card included — shows its own
+"double their spacing") and is clamped by the slot cell, the inter-slot gap and
+the band's end margin, so a shallow fan spreads as far as the row allows and
+deeper stacks close up — never leaving the slot cell or overlapping a
+neighbouring slot's cards. **Every card in a stack — the top card included —
+shows its own
 strength** in its top-left badge, and no card face carries a count pill, so each
 card reads as its own contributor instead of part of a summed blob. The stack's
 **summed strength** and its depth stay discoverable in the card **tooltip**

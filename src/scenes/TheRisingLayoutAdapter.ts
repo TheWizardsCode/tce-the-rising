@@ -43,6 +43,7 @@
  * @module src/scenes/TheRisingLayoutAdapter
  */
 
+import { layoutCardPositions } from '@ui/layoutCardPositions';
 import { anchorPoint, getZoneRect } from '@ui/screen-layout';
 import {
   parseScreenLayoutDocument,
@@ -766,22 +767,26 @@ export function boardSlotGap(
 }
 
 /**
- * The horizontal budget a board stack's fan may spend.
+ * The horizontal budget a board stack's fan may spend on **each** side of the
+ * slot centre — the maximum absolute offset of its outermost member.
  *
- * Two bounds apply, and the smaller wins:
+ * Three bounds apply, and the smallest wins:
  *
  * - the **inter-card gap** less the inter-slot separation (≈60.4 px at the
  *   shipped pitch of ≈198.4 px), the room between a slot's fan and its
  *   neighbour's card; and
  * - the **board band's end margin**: the tilted outer corner of a fully spread
  *   fan must stop {@link RISING_STACK_FAN_BAND_MARGIN_PX} short of the band edge
- *   on a slot with no neighbour (≈48 px at the shipped row).
+ *   on a slot with no neighbour (≈48 px at the shipped row); and
+ * - the **slot cell**: a fanned card face must never leave its own cell
+ *   ({@link boardSlotFanSpreadLimit}, ≈40.8 px at the shipped five-slot row),
+ *   which is what keeps a centred fan inside its slot on both sides.
  *
- * The end-margin bound is what decides the shipped budget once the tilt cap
- * rises to 19°: the rotated corner spends ≈23 px of horizontal room, so a wider
- * fan would push an end slot's pile through the band edge. Consumers treat the
- * value as a **maximum** offset — {@link stackFanSpreads} still aims at the
- * doubled step target and only compresses to this budget when it must.
+ * The slot-cell bound decides the shipped budget once the fan is centred: a
+ * card 132 px wide in a ≈217.6 px cell may move at most ≈42.8 px before its
+ * face leaves the cell, less the readability margin. Consumers treat the value
+ * as a **maximum** offset — {@link stackFanSpreads} still aims at the doubled
+ * step target and only compresses to this budget when it must.
  *
  * @param band      The resolved board band.
  * @param slotCount The number of slots the row holds.
@@ -796,57 +801,80 @@ export function boardSlotFanBudget(
     0,
     boardSlotGap(band, slotCount, cardWidth) - RISING_STACK_FAN_SEPARATION_PX,
   );
+  const cellBudget = boardSlotFanSpreadLimit(
+    boardSlotCellWidth(band, slotCount),
+    cardWidth,
+  );
   const { centres } = boardRowGeometry(band, slotCount);
   const boundsLeft = band.bounds.x;
-  if (centres.length === 0 || boundsLeft === undefined) return gapBudget;
+  if (centres.length === 0 || boundsLeft === undefined) {
+    return Math.min(gapBudget, cellBudget);
+  }
   // The end slot's fan opens towards the band edge, so its tilted outer corner
   // must stop the reserved margin short of `bounds.x`.
   const endMarginBudget = Math.max(
     0,
     centres[0].x - boundsLeft - RISING_STACK_FAN_BAND_MARGIN_PX - TILTED_FAN_HALF_WIDTH_PX,
   );
-  return Math.min(gapBudget, endMarginBudget);
+  return Math.min(gapBudget, endMarginBudget, cellBudget);
 }
 
 /** One member of a tilted stack fan: its horizontal offset and its tilt. */
 export interface StackFanSpread {
-  /** Horizontal offset from the slot centre (≤ 0: the fan opens leftward). */
+  /**
+   * Horizontal offset from the slot centre. The fan is a **centred row**: for
+   * an odd depth the middle member is exactly `0`, the pairs around it are
+   * equal and opposite, and for an even depth every member sits off centre in
+   * an equal-and-opposite pair (RISE-0MW18QHGM008WCZG).
+   */
   readonly offset: number;
-  /** Tilt in radians (≤ 0; the top member is exactly `0`). */
+  /**
+   * Tilt in radians, **proportional to the offset** (the core `HandView` rule):
+   * `0` at the row centre, the tilt cap at the outermost member, and opposite
+   * signs for the members either side of the centre.
+   */
   readonly angle: number;
 }
 
 /** Overrides for {@link stackFanSpreads}; every value has a shipped default. */
 export interface StackFanSpreadOptions {
-  /** The gap-derived fan budget (see {@link boardSlotFanBudget}). */
+  /**
+   * The fan budget: the maximum absolute offset of the outermost member, one
+   * side of the slot centre (see {@link boardSlotFanBudget}).
+   */
   readonly budget?: number;
   /** The base of the step target: the badge's horizontal extent, doubled by
    * {@link RISING_STACK_FAN_STEP_SCALE}. */
   readonly badgeStep?: number;
-  /** The absolute offset the fan compresses to and never goes below. */
-  readonly minOffset?: number;
   /** The maximum per-member tilt, in degrees. */
   readonly maxAngleDegrees?: number;
 }
 
 /**
- * The per-member offsets **and tilts** of a board stack's fan, bottom → top.
+ * The per-member offsets **and tilts** of a board stack's centred fan,
+ * bottom → top.
  *
- * Index `0` is the bottom-most member and index `depth - 1` the **top**, which
- * sits exactly on the slot centre (`offset 0`, `angle 0`) and is painted last
- * so it covers the members below. The members below fan to the **left** (the
- * exposed sliver is the top-left badge corner) and tilt, each angle
- * proportional to its horizontal offset and clamped to the tilt limit.
+ * The members form the **centred row** of the core engine's hand layout: their
+ * offsets come straight from {@link layoutCardPositions} (`centerX: 0`, the row
+ * compressed to the fan budget with its `maxWidth` rule), so the fan is centred
+ * on the slot rather than anchored to its top card. The row's step aims at
+ * **twice** the badge's horizontal extent ({@link RISING_STACK_FAN_STEP_SCALE},
+ * the producer's "double their spacing") and compresses as the depth grows,
+ * exactly as a hand row compresses. A two-deep stack therefore splits the
+ * doubled step symmetrically about the slot centre, and an odd depth keeps its
+ * middle member on the centre.
  *
- * The step aims at **twice** the badge's horizontal extent
- * ({@link RISING_STACK_FAN_STEP_SCALE}, the producer's "double their spacing")
- * and compresses to the remaining budget (`budget / steps`) when the row cannot
- * afford the target: a two-deep stack takes the whole budget, so its spacing is
- * as close to double the shipped step as the inter-card gap and the band's end
- * margin allow, and deeper stacks close up onto the remaining budget (the
- * top card's tooltip summary states the true depth). Offsets never exceed the budget; at the widened tilt cap the outermost
- * rotated corner may graze a neighbouring card's edge by at most
- * {@link RISING_STACK_FAN_SEPARATION_PX}, well clear of its readable corner.
+ * Each member then tilts by the core `HandView` rule: the angle is
+ * **proportional to the member's offset from the row centre**, `0` at the
+ * centre and the tilt cap at the outermost member, so the pairs either side of
+ * the centre lean equal and opposite (RISE-0MW18QHGM008WCZG AC1–AC3).
+ *
+ * Index `0` is the bottom-most member (left → right, ascending offset) and
+ * index `depth - 1` the **top**, painted last so it covers the members below.
+ * The exposed top-left badge corner of every shallow-stack member stays clear
+ * of the member above it (step ≥ the badge's extent) until the budget
+ * compresses a deep stack; the fan never leaves its slot cell or overlaps a
+ * neighbouring slot's cards at the shipped 1280×720 geometry.
  *
  * Pure and renderer-free (consumed by the renderer and the animator).
  *
@@ -863,18 +891,32 @@ export function stackFanSpreads(
   const budget = Math.max(0, options.budget ?? RISING_STACK_FAN_MAX_SPREAD_PX);
   const badgeStep = Math.max(1, options.badgeStep ?? RISING_STACK_BADGE_STEP_PX);
   const stepTarget = badgeStep * RISING_STACK_FAN_STEP_SCALE;
-  const minimum = Math.max(1, options.minOffset ?? RISING_STACK_FAN_MIN_OFFSET_PX);
   const maxAngle =
     Math.max(0, options.maxAngleDegrees ?? RISING_STACK_TILT_MAX_DEGREES) *
     DEGREES_TO_RADIANS;
-  const steps = count - 1;
-  const step = Math.max(minimum, Math.min(stepTarget, budget / steps));
-  const spreads: StackFanSpread[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const spread = Math.min((steps - index) * step, budget);
-    const offset = spread === 0 ? 0 : -spread;
-    const angle = budget === 0 ? 0 : (offset / budget) * maxAngle;
-    spreads.push({ offset, angle: angle === 0 ? 0 : angle });
-  }
-  return spreads;
+
+  // The centred row comes from the core hand-layout helper. Its `maxWidth` is
+  // the edge-to-edge span that keeps the outermost card face within `budget` of
+  // the centre, so it compresses the step exactly when the depth outgrows the
+  // slot — the same arithmetic a hand row uses (RISE-0MW18QHGM008WCZG AC3).
+  const maxWidth = 2 * budget + CARD_FACE_WIDTH;
+  const { positions } = layoutCardPositions({
+    count,
+    cardWidth: CARD_FACE_WIDTH,
+    gap: stepTarget - CARD_FACE_WIDTH,
+    centerX: 0,
+    maxWidth,
+  });
+
+  // The row's half-span is the outermost member's offset — the `HandView`
+  // `halfSpan` — so the tilt is proportional to the offset and reaches the cap
+  // only at the ends of the fan (0° on the centre member of an odd depth).
+  const offsets = positions.length > 0
+    ? positions
+    : Array.from({ length: count }, () => 0);
+  const halfSpan = Math.max(...offsets.map((offset) => Math.abs(offset)));
+  return offsets.map((offset) => {
+    const angle = halfSpan === 0 ? 0 : (offset / halfSpan) * maxAngle;
+    return { offset, angle: angle === 0 ? 0 : angle };
+  });
 }

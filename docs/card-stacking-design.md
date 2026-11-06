@@ -310,20 +310,24 @@ carry it are part of the shipped look and are pinned by tests
   drafts of this item fanned and tilted the hand; the producer rejected that and
   the hand is deliberately straight.) The hand carries **no** count/strength
   read-out; the per-card badges are the strength surface.
-- **A board stack fans and tilts.** A slot's side renders as a **fan**: the top
-  (last played) member sits upright on the slot centre and each member below it
-  is offset left **and tilted** (up to 19° — the shipped 4° cap plus the
-  producer's "another 15 degrees" — proportional to its offset) so the stack
-  reads as a fanned pile (`stackFanSpreads`, `TheRisingLayoutAdapter`). The step
-  **aims at twice the top-left badge's width** (the producer's "double their
-  spacing") and is clamped by the fan budget: the smaller of the spread row's
-  **inter-card gap** and the **board band's end margin**, less the room a tilted
-  card's corner spends. A two-deep stack therefore spends the whole shipped
-  budget (≈48 px, up from ≈29 px) and tilts to the 19° cap; deeper stacks
-  compress the step to the remaining budget (never below
-  `RISING_STACK_FAN_MIN_OFFSET_PX`), so **no member is ever completely
-  hidden** — a regression guard in the interaction suite pins that the painted,
-  tilted stack keeps its sliver and every member's own badge.
+- **A board stack fans and tilts.** A slot's side renders as a **centred fan**:
+  its members lay out as the core engine's **centred hand row**
+  (`layoutCardPositions`), so an odd depth keeps its middle member upright on
+the slot centre with the outer pairs fanned equal and opposite, and an even
+depth fans one card either side of the centre. Every member is **tilted** in
+  proportion to its offset from the row centre (the core `HandView` rule: 0° on
+  the centre, up to 19° at the ends — the shipped 4° cap plus the producer's
+  "another 15 degrees"), so the stack reads as a fanned pile
+  (`stackFanSpreads`, `TheRisingLayoutAdapter`). The step **aims at twice the
+  top-left badge's width** (the producer's "double their spacing") and is
+  clamped by the fan budget: the smallest of the **slot cell**, the spread
+  row's **inter-card gap** and the **board band's end margin**, less the room a
+  tilted card's corner spends. A two-deep stack therefore spreads to the
+  doubled step target and tilts to the 19° cap; deeper stacks compress the step
+  onto the ≈40.8 px cell budget, so **no member is ever completely hidden and
+  no fan leaves its slot cell or overlaps a neighbouring slot's cards** — a
+  regression guard in the interaction suite pins that the painted, tilted stack
+  keeps its sliver and every member's own badge.
 - **Every card shows its own strength (RISE-0MW122SOF006HFB7).** Every member
   of a board stack — the **top card included** — paints **its own** strength
   badge, which the fan exposes in the top-left corner (the producer rejected

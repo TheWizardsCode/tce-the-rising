@@ -47,12 +47,11 @@ import {
   stackFanOffsets,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import {
-  BADGE_CENTRE,
-  BADGE_RADIUS,
   CARD_BOARD_STACK_OFFSET_RATIO,
   CARD_FACE_HEIGHT,
   CARD_FACE_WIDTH,
 } from '../../src/scenes/TheRisingCardFace';
+import { layoutCardPositions } from '../../core/src/ui/layoutCardPositions';
 
 const VIEWPORT = { width: 1280, height: 720 };
 
@@ -824,7 +823,7 @@ describe('TheRisingLayoutAdapter — timeline row envelope (RISE-0MVWVW3J8003QBC
 // sized to the inter-card gap of the spread row, its step floored at the
 // badge's horizontal extent, and each member tilts (top member upright).
 
-describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J8003QBCX)', () => {
+describe('TheRisingLayoutAdapter — centred stack fan geometry (RISE-0MW18QHGM008WCZG)', () => {
   const TARGET_LEFT_ANCHOR = 0.1125; // x = 144 at 1280
   const TARGET_RIGHT_ANCHOR = 0.8875; // x = 1136 at 1280
 
@@ -852,44 +851,34 @@ describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J800
   const geometry = boardRowGeometry(band, SLOT_COUNT);
   const budget = boardSlotFanBudget(band, SLOT_COUNT);
   const gap = boardSlotGap(band, SLOT_COUNT);
+  const cellWidth = boardSlotCellWidth(band, SLOT_COUNT);
   const MAX_ANGLE = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
+  const STEP_TARGET = RISING_STACK_BADGE_STEP_PX * RISING_STACK_FAN_STEP_SCALE;
 
   /** The horizontal half-extent of a card rotated by `angle` radians. */
   function tiltedHalfWidth(angle: number): number {
     return (CARD_WIDTH / 2) * Math.abs(Math.cos(angle)) + (CARD_HEIGHT / 2) * Math.abs(Math.sin(angle));
   }
 
-  it('derives the fan budget from the inter-card gap, bounded by the band end margin', () => {
-    // Gap ≈66.4 px at the spread shipped row, so the inter-slot separation
-    // alone would allow ≈60.4 px — but at the widened 19° tilt cap a fan that
-    // wide pushes an end slot's rotated corner through the band edge, so the
-    // end-margin bound (≈48 px) is the budget the fan actually gets
-    // (RISE-0MVTTFYF900241LO AC5).
+  it('derives the fan budget from the slot cell, inter-card gap and band end margin', () => {
+    // The three bounds at the shipped spread row, smallest wins. A centred fan
+    // must stay inside its own slot cell on both sides, so the cell bound
+    // (≈40.8 px) is what the fan actually gets.
     expect(gap).toBeCloseTo(66.4, 5);
     expect(gap - RISING_STACK_FAN_SEPARATION_PX).toBeCloseTo(60.4, 5);
     expect(RISING_STACK_FAN_BAND_MARGIN_PX).toBe(10);
+    expect(boardSlotFanSpreadLimit(cellWidth)).toBeCloseTo(40.8, 5);
+    expect(budget).toBeCloseTo(boardSlotFanSpreadLimit(cellWidth), 5);
     expect(budget).toBeLessThan(gap - RISING_STACK_FAN_SEPARATION_PX);
-    // The budget is what stops a fully spread, fully tilted end-slot fan exactly
-    // the reserved margin short of the band edge.
+    // The end-slot bound still leaves the outermost rotated corner the reserved
+    // margin inside the band.
     const endSlotBudget =
       geometry.centres[0].x -
       (band.bounds.x ?? 0) -
       RISING_STACK_FAN_BAND_MARGIN_PX -
       tiltedHalfWidth(MAX_ANGLE);
-    expect(budget).toBeCloseTo(endSlotBudget, 5);
-    // ≈48 px: more than the old single badge step (≈28.9) and more than the old
-    // half-cell limit, so the fan kept the room the spread row won for it.
-    expect(budget).toBeGreaterThan(45);
-    const endSlotLeftmost = geometry.centres[0].x - budget - tiltedHalfWidth(MAX_ANGLE);
-    expect(endSlotLeftmost - (band.bounds.x ?? 0)).toBeCloseTo(
-      RISING_STACK_FAN_BAND_MARGIN_PX,
-      5,
-    );
-    // The budget is wider than the old half-cell limit (≈40.8 px), so the fan
-    // kept the room the spread row won for it.
-    const cellWidth = boardSlotCellWidth(band, SLOT_COUNT);
-    expect(budget).toBeGreaterThan(boardSlotFanSpreadLimit(cellWidth));
-    // At a narrower viewport the band, gap and budget shrink accordingly.
+    expect(endSlotBudget).toBeGreaterThan(budget);
+    // At a narrower viewport the band, cell, gap and budget shrink accordingly.
     const narrow = { width: 1024, height: 576 };
     const narrowDoc: typeof THE_RISING_LAYOUT = {
       ...THE_RISING_LAYOUT,
@@ -911,110 +900,168 @@ describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J800
     expect(boardSlotFanBudget(narrowBand, SLOT_COUNT)).toBeLessThan(budget);
   });
 
-  it('returns one centred, upright member for an empty or single-card side', () => {
+  it('keeps a single card on the slot centre and upright (no regression)', () => {
     expect(stackFanSpreads(0)).toEqual([]);
     expect(stackFanSpreads(1)).toEqual([{ offset: 0, angle: 0 }]);
   });
 
-  it('gives every member an angle proportional to its offset, clamped to ≤ 19°, top upright', () => {
-    // The producer's audit of RISE-0MVTTFYF900241LO asked for "another 15
-    // degrees" on the shipped 4° cap.
-    expect(RISING_STACK_TILT_MAX_DEGREES).toBe(19);
-    for (let depth = 2; depth <= 12; depth += 1) {
+  it('fans two cards symmetrically about the slot centre with opposite tilts', () => {
+    const [left, right] = stackFanSpreads(2, { budget });
+    expect(left!.offset).toBeLessThan(0);
+    expect(right!.offset).toBeGreaterThan(0);
+    // Equal and opposite about the centre, with opposite tilts...
+    expect(left!.offset).toBeCloseTo(-right!.offset, 9);
+    expect(left!.angle).toBeCloseTo(-right!.angle, 9);
+    // ...at the doubled badge step (the step target a shallow fan can afford).
+    expect(right!.offset - left!.offset).toBeCloseTo(STEP_TARGET, 9);
+    // The outermost members take the full 19° cap.
+    expect(Math.abs(left!.angle)).toBeCloseTo(MAX_ANGLE, 9);
+  });
+
+  it('centres the middle member of an odd fan (0 offset, 0°) with equal/opposite outer pairs', () => {
+    for (const depth of [3, 5]) {
       const spreads = stackFanSpreads(depth, { budget });
       expect(spreads).toHaveLength(depth);
-      // Top member: centred and upright.
-      expect(spreads[depth - 1]).toEqual({ offset: 0, angle: 0 });
-      const ratio = MAX_ANGLE / budget;
-      for (const { offset, angle } of spreads) {
-        expect(offset).toBeLessThanOrEqual(0);
-        expect(offset).toBeGreaterThanOrEqual(-budget - 1e-9);
-        expect(Math.abs(angle)).toBeLessThanOrEqual(MAX_ANGLE + 1e-12);
-        // Proportional: angle = offset × (maxAngle / budget) (negative offset
-        // tilts the card the same way it fans).
-        expect(angle).toBeCloseTo(offset * ratio, 12);
+      const middle = depth >> 1;
+      // The middle member sits on the slot centre and is vertical.
+      expect(spreads[middle]!.offset).toBe(0);
+      expect(spreads[middle]!.angle).toBe(0);
+      // The pairs either side are equal and opposite in offset and tilt.
+      for (let step = 1; step <= middle; step += 1) {
+        const left = spreads[middle - step]!;
+        const right = spreads[middle + step]!;
+        expect(left.offset).toBeCloseTo(-right.offset, 9);
+        expect(left.angle).toBeCloseTo(-right.angle, 9);
+      }
+      // The outermost pair reaches the budget and the full tilt cap.
+      expect(spreads[0]!.offset).toBeCloseTo(-budget, 9);
+      expect(spreads[depth - 1]!.offset).toBeCloseTo(budget, 9);
+      expect(Math.abs(spreads[0]!.angle)).toBeCloseTo(MAX_ANGLE, 9);
+    }
+  });
+
+  it('fans an even depth as equal-and-opposite pairs with no centre member', () => {
+    for (const depth of [2, 4]) {
+      const spreads = stackFanSpreads(depth, { budget });
+      expect(spreads).toHaveLength(depth);
+      // Every member is off centre, in an equal-and-opposite pair.
+      expect(spreads.some((spread) => spread.offset === 0)).toBe(false);
+      for (let index = 0; index < depth / 2; index += 1) {
+        const left = spreads[index]!;
+        const right = spreads[depth - 1 - index]!;
+        expect(left.offset).toBeCloseTo(-right.offset, 9);
+        expect(left.angle).toBeCloseTo(-right.angle, 9);
+        expect(left.offset).toBeLessThan(0);
+        expect(right.offset).toBeGreaterThan(0);
       }
     }
   });
 
-  it('aims at a doubled step target, clamped to the fan budget', () => {
-    // The step target is twice the badge's horizontal extent (≈28.9 px on the
-    // shipped face) — the producer's "double their spacing" — and it is a
-    // **target**: the resolved budget decides how much of it a fan can spend.
-    expect(RISING_STACK_FAN_STEP_SCALE).toBe(2);
-    expect(RISING_STACK_BADGE_STEP_PX).toBeCloseTo(28.875, 5);
-    // It is derived from the badge's own geometry, so relocating the badge
-    // (RISE-0MVWVW3J8003QBCX F2) keeps the fan's floor in sync.
-    expect(RISING_STACK_BADGE_STEP_PX).toBeCloseTo(BADGE_CENTRE.x + BADGE_RADIUS, 9);
-    const stepTarget = RISING_STACK_BADGE_STEP_PX * RISING_STACK_FAN_STEP_SCALE;
-
-    // A two-deep stack spends the whole shipped budget: wider than the shipped
-    // single badge step, and as close to the doubled target as the row allows.
-    const two = stackFanSpreads(2, { budget });
-    const twoStep = Math.abs(two[0]!.offset - two[1]!.offset);
-    expect(twoStep).toBeCloseTo(budget, 5);
-    expect(twoStep).toBeGreaterThan(RISING_STACK_BADGE_STEP_PX);
-    expect(twoStep).toBeLessThanOrEqual(stepTarget + 1e-9);
-
-    // The doubled target is a ceiling, not a floor: a budget wide enough to
-    // afford it caps the step there instead of growing without limit.
-    const wide = stackFanSpreads(2, { budget: stepTarget * 4 });
-    expect(Math.abs(wide[0]!.offset - wide[1]!.offset)).toBeCloseTo(stepTarget, 5);
-
-    // A three-deep stack splits the budget, so its top gap is half of it — the
-    // step compresses.
-    const three = stackFanSpreads(3, { budget });
-    const threeTopStep = Math.abs(three[2]!.offset - three[1]!.offset);
-    expect(threeTopStep).toBeCloseTo(budget / 2, 5);
-    expect(threeTopStep).toBeLessThan(stepTarget);
+  it('takes its offsets from the core layoutCardPositions centred row', () => {
+    // The requirement is that the fan reuses the engine's hand-layout maths, so
+    // the expected row is the core helper's own output — not a second copy of
+    // the arithmetic. The budget supplies the row's `maxWidth`, which is what
+    // compresses a deeper fan.
+    for (const depth of [1, 2, 3, 4, 5]) {
+      const expected = layoutCardPositions({
+        count: depth,
+        cardWidth: CARD_WIDTH,
+        gap: STEP_TARGET - CARD_WIDTH,
+        centerX: 0,
+        maxWidth: 2 * budget + CARD_WIDTH,
+      }).positions;
+      const actual = stackFanSpreads(depth, { budget }).map((spread) => spread.offset);
+      expect(actual).toHaveLength(depth);
+      for (let index = 0; index < depth; index += 1) {
+        expect(actual[index]).toBeCloseTo(expected[index]!, 9);
+      }
+    }
   });
 
-  it('compresses deeper stacks to the remaining budget, keeping the top on the centre', () => {
+  it('tilts each member proportionally to its offset, capped at 19°', () => {
+    // The core HandView rule: rotation is proportional to the offset from the
+    // row centre, 0 at the centre and the cap at the outermost member.
+    expect(RISING_STACK_TILT_MAX_DEGREES).toBe(19);
+    for (const depth of [2, 3, 4, 5, 12]) {
+      const spreads = stackFanSpreads(depth, { budget });
+      expect(spreads).toHaveLength(depth);
+      const halfSpan = Math.max(...spreads.map((spread) => Math.abs(spread.offset)));
+      for (const { offset, angle } of spreads) {
+        expect(Math.abs(offset)).toBeLessThanOrEqual(budget + 1e-9);
+        expect(Math.abs(angle)).toBeLessThanOrEqual(MAX_ANGLE + 1e-12);
+        expect(angle).toBeCloseTo((offset / halfSpan) * MAX_ANGLE, 9);
+      }
+    }
+  });
+
+  it('compresses deeper stacks onto the budget while staying centred and ordered', () => {
     for (const depth of [4, 5, 8, 20]) {
       const spreads = stackFanSpreads(depth, { budget });
       expect(spreads).toHaveLength(depth);
-      expect(spreads[depth - 1]!.offset).toBe(0);
-      expect(spreads[0]!.offset).toBeCloseTo(-budget, 5);
-      // Deeper stacks step below the badge floor — the fan closes up.
-      const topStep = Math.abs(spreads[depth - 1]!.offset - spreads[depth - 2]!.offset);
-      expect(topStep).toBeLessThan(RISING_STACK_BADGE_STEP_PX);
-      expect(topStep).toBeGreaterThan(0);
-      // Offsets never exceed the budget (and never overlap a neighbour).
-      for (const { offset } of spreads) {
-        expect(offset).toBeGreaterThanOrEqual(-budget - 1e-9);
+      // The outermost pair spends exactly the budget; deeper stacks close up.
+      expect(spreads[0]!.offset).toBeCloseTo(-budget, 9);
+      expect(spreads[depth - 1]!.offset).toBeCloseTo(budget, 9);
+      // Offsets ascend left → right, so the members never collide.
+      for (let index = 1; index < depth; index += 1) {
+        expect(spreads[index]!.offset).toBeGreaterThan(spreads[index - 1]!.offset);
+      }
+      // Deep stacks step below the badge's extent — the fan closes up.
+      const deepestStep = spreads[depth - 1]!.offset - spreads[depth - 2]!.offset;
+      expect(deepestStep).toBeGreaterThan(0);
+      expect(deepestStep).toBeLessThan(RISING_STACK_BADGE_STEP_PX);
+    }
+  });
+
+  it('keeps every fan member inside its slot cell and clear of neighbouring slots at 1280×720', () => {
+    // AC5: at the shipped geometry, a fan member's card face never leaves its
+    // slot cell and its rotated footprint never overlaps a neighbouring slot's
+    // card — checked on an end slot, a middle slot and the other end slot.
+    const cellHalf = cellWidth / 2;
+    for (const slot of [0, 2, SLOT_COUNT - 1]) {
+      const centreX = geometry.centres[slot]!.x;
+      for (const depth of [1, 2, 3, 4, 5]) {
+        for (const { offset, angle } of stackFanSpreads(depth, { budget })) {
+          // The card face stays inside the slot cell.
+          expect(centreX + offset - CARD_WIDTH / 2).toBeGreaterThanOrEqual(
+            centreX - cellHalf - 1e-9,
+          );
+          expect(centreX + offset + CARD_WIDTH / 2).toBeLessThanOrEqual(
+            centreX + cellHalf + 1e-9,
+          );
+          // The rotated footprint stays clear of both neighbouring card faces.
+          const leftEdge = centreX + offset - tiltedHalfWidth(angle);
+          const rightEdge = centreX + offset + tiltedHalfWidth(angle);
+          if (slot > 0) {
+            const previousRight = geometry.centres[slot - 1]!.x + CARD_WIDTH / 2;
+            expect(leftEdge).toBeGreaterThanOrEqual(previousRight - 1e-9);
+          }
+          if (slot < SLOT_COUNT - 1) {
+            const nextLeft = geometry.centres[slot + 1]!.x - CARD_WIDTH / 2;
+            expect(rightEdge).toBeLessThanOrEqual(nextLeft + 1e-9);
+          }
+        }
       }
     }
   });
 
-  it('keeps a fully spread, fully tilted fan inside the band and its bounded share of the gap', () => {
-    const spreads = stackFanSpreads(4, { budget });
-    const bottomAngle = spreads[0]!.angle;
-    const halfWidth = tiltedHalfWidth(bottomAngle);
-    expect(Math.abs(bottomAngle)).toBeCloseTo(MAX_ANGLE, 9);
+  it('keeps a fully spread, fully tilted end-slot fan inside the band margin', () => {
+    const spreads = stackFanSpreads(5, { budget });
+    const outerAngle = spreads[0]!.angle;
+    expect(Math.abs(outerAngle)).toBeCloseTo(MAX_ANGLE, 9);
+    const halfWidth = tiltedHalfWidth(outerAngle);
     // The shared helper and the test maths agree, so the budget is derived from
     // the same rotated footprint the renderer paints.
-    expect(halfWidth).toBeCloseTo(tiltedCardHalfWidth(bottomAngle), 9);
+    expect(halfWidth).toBeCloseTo(tiltedCardHalfWidth(outerAngle), 9);
 
-    // Neighbour: a doubled spread at the wider tilt spends the inter-slot
-    // separation, so the outermost rotated corner may **graze** the neighbouring
-    // card's edge — never by more than the reserved separation, and never
-    // anywhere near the neighbour's readable top-left strength badge.
-    const leftmostEdge = geometry.centres[1].x - budget - halfWidth;
-    const neighbourRightEdge = geometry.centres[0].x + CARD_WIDTH / 2;
-    expect(neighbourRightEdge - leftmostEdge).toBeLessThanOrEqual(
-      RISING_STACK_FAN_SEPARATION_PX + 1e-9,
-    );
-    const neighbourBadgeLeft =
-      geometry.centres[0].x - CARD_WIDTH / 2 + BADGE_CENTRE.x - BADGE_RADIUS;
-    expect(leftmostEdge).toBeGreaterThan(neighbourBadgeLeft);
-
-    // End-slot clearance: the same fan on slot 0 stops the reserved margin
-    // inside the band.
     const boundsLeft = band.bounds.x ?? 0;
-    const endSlotLeftmost = geometry.centres[0].x - budget - halfWidth;
+    const endSlotLeftmost = geometry.centres[0]!.x - budget - halfWidth;
     expect(endSlotLeftmost - boundsLeft).toBeGreaterThanOrEqual(
       RISING_STACK_FAN_BAND_MARGIN_PX - 1e-6,
     );
+    // No member of the end-slot fan reaches past the band edge.
+    for (const { offset, angle } of spreads) {
+      expect(geometry.centres[0]!.x + offset - tiltedHalfWidth(angle)).toBeGreaterThan(boundsLeft);
+    }
   });
 
   it('is deterministic: the same depth and budget always yield the same fan', () => {
@@ -1023,6 +1070,7 @@ describe('TheRisingLayoutAdapter — tilted stack fan geometry (RISE-0MVWVW3J800
     expect(a).toEqual(b);
   });
 });
+
 
 // ── Legal-target chevron anchor (RISE-0MVWNZ21U003TK8S, AC2/AC4) ──
 //

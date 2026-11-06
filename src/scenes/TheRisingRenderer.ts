@@ -1733,12 +1733,15 @@ export class TheRisingRenderer {
    * (Re)build the shared board: the five slot placeholders and both sides'
    * **stacks**, from `state.board` per-slot occupancy.
    *
-   * A side's stack is painted as a **fan** (RISE-0MVSRUEZ0009O4QG): every member
-   * is drawn, bottom → top, each below the top offset horizontally and tilted by
-   * {@link stackFanSpreads} so the stack reads as overlapping cards and every
-   * covered member's top-left strength badge stays readable. The **top of the
-   * stack** — its last member in the play order the rules apply — sits at the
-   * slot centre and is the card the resolution/undo lookups resolve to. Every
+   * A side's stack is painted as a **centred fan** (RISE-0MW18QHGM008WCZG):
+   * every member is drawn bottom → top, and the members form the centred row of
+   * the core hand layout, so an odd depth keeps its middle member on the slot
+   * centre (upright) with the outer pairs fanned equal and opposite, while an
+   * even depth fans symmetrically either side. Each member tilts by
+   * {@link stackFanSpreads}' proportional-to-offset rule, so the stack reads as
+   * overlapping cards and every covered member's top-left strength badge stays
+   * readable. The **top of the stack** — its last member in the play order the
+   * rules apply — is the card the resolution/undo lookups resolve to. Every
    * member, the top card included, badges its own strength; the stack's summed
    * total and depth read from the tooltip's stack summary and the face-off
    * panel (`RISE-0MW122SOF006HFB7`).
@@ -1818,8 +1821,9 @@ export class TheRisingRenderer {
 
       const spread = spreads[index] ?? { offset: 0, angle: 0 };
       sprite.setPosition(centre.x + spread.offset, y);
-      // Tilt each member (the top card is upright on the slot centre) so the
-      // pile reads as a fanned stack (RISE-0MVWVW3J8003QBCX AC3).
+      // Tilt each member by the centred fan rule (the outer pairs lean equal
+      // and opposite; an odd depth's middle member is upright on the slot
+      // centre) so the pile reads as a fanned stack (RISE-0MW18QHGM008WCZG).
       sprite.setRotation(spread.angle);
       sprite.setData('boardSide', side);
       sprite.setData('boardSlot', slot);
@@ -2649,6 +2653,10 @@ export class TheRisingRenderer {
       rounded.setRounded(RISING_SLOT_RADIUS);
     }
     glow.setName(`board-slot-target-glow-${slot}-${side}`);
+    // Follow the top card's tilt: the top member of a centred fan is one of the
+    // outer (tilted) members, so an unrotated outline would no longer enclose
+    // the face it marks (RISE-0MW18QHGM008WCZG).
+    glow.setRotation((top as unknown as { rotation?: number }).rotation ?? 0);
     glow.setData('legalTarget', true);
     glow.setData('slotIndex', slot);
     glow.setData('targetSide', side);

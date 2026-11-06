@@ -113,7 +113,6 @@ import { RISING_PLAYER_BACK_KEY, RISING_ADVERSARY_BACK_KEY } from '../../src/sce
 import {
   RISING_STACK_FAN_MIN_OFFSET_PX,
   RISING_STACK_BADGE_STEP_PX,
-  RISING_STACK_FAN_SEPARATION_PX,
   RISING_STACK_TILT_MAX_DEGREES,
   boardSlotCellWidth,
   boardSlotFanBudget,
@@ -4030,7 +4029,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     return undefined;
   }
 
-  it('fans and tilts a stack inside its gap budget, keeping the most recently played card on top', async () => {
+  it('centres a stack fan on the slot, keeping the most recently played card on top', async () => {
     const scene = await bootScene();
     setState(scene, stackedBoard());
     const renderer = scene.boardRenderer;
@@ -4039,40 +4038,44 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const stack = renderer.findBoardStack('player', 3);
     expect(stack).toHaveLength(DEEP_MEMBERS.length);
 
-    // The top of the stack sits at the slot centre, upright; every card below it
-    // fans to the left, in stack order.
+    // The fan is a centred row: the members run left → right in stack order,
+    // the middle one sits on the slot centre and is vertical, and the pairs
+    // around it are equal and opposite (RISE-0MW18QHGM008WCZG AC1/AC2).
     const xs = stack.map((card) => card.x);
     for (let index = 1; index < xs.length; index += 1) {
       expect(xs[index]!).toBeGreaterThan(xs[index - 1]!);
     }
-    expect(xs[xs.length - 1]).toBeCloseTo(slotCentre.x, 5);
-    expect(stack[stack.length - 1]!.rotation).toBeCloseTo(0, 6);
-
-    // The fan budget comes from the inter-card gap and the band's end margin,
-    // and every member stays within it and tilts (up to 19°) the way it fans
-    // (RISE-0MVWVW3J8003QBCX AC3, tilted further by RISE-0MVTTFYF900241LO AC5).
-    const budget = boardSlotFanBudget(renderer.getLayout().board, BOARD_SLOT_COUNT);
-    const maxAngle = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
-    for (const card of stack) {
-      const offset = card.x - slotCentre.x;
-      expect(offset).toBeLessThanOrEqual(1e-6);
-      expect(offset).toBeGreaterThanOrEqual(-budget - 1e-6);
-      expect(Math.abs(card.rotation)).toBeLessThanOrEqual(maxAngle + 1e-6);
-      // Proportional to the offset: a leftward fan tilts leftward.
-      expect(card.rotation).toBeCloseTo((offset / budget) * maxAngle, 5);
+    const middle = DEEP_MEMBERS.length >> 1;
+    expect(xs[middle]).toBeCloseTo(slotCentre.x, 5);
+    expect(stack[middle]!.rotation).toBeCloseTo(0, 6);
+    for (let step = 1; step <= middle; step += 1) {
+      expect(xs[middle - step]! + xs[middle + step]!).toBeCloseTo(2 * slotCentre.x, 5);
+      expect(stack[middle - step]!.rotation).toBeCloseTo(
+        -stack[middle + step]!.rotation,
+        6,
+      );
     }
 
-    // The leftmost tilted corner spends the inter-slot separation at the
-    // widened tilt cap: it may graze the neighbouring slot's card edge, but
-    // never by more than the reserved separation and never near that card's
-    // readable top-left badge (RISE-0MVTTFYF900241LO AC5).
+    // Every offset stays inside the fan budget and every tilt is proportional
+    // to the offset from the row centre (the core HandView rule), up to 19°
+    // (RISE-0MVTTFYF900241LO AC5).
+    const budget = boardSlotFanBudget(renderer.getLayout().board, BOARD_SLOT_COUNT);
+    const maxAngle = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
+    const outermost = Math.max(...xs.map((x) => Math.abs(x - slotCentre.x)));
+    for (const card of stack) {
+      const offset = card.x - slotCentre.x;
+      expect(Math.abs(offset)).toBeLessThanOrEqual(budget + 1e-6);
+      expect(Math.abs(card.rotation)).toBeLessThanOrEqual(maxAngle + 1e-6);
+      expect(card.rotation).toBeCloseTo((offset / outermost) * maxAngle, 5);
+    }
+
+    // The leftmost tilted corner stays clear of the neighbouring slot's card
+    // face and of its readable top-left badge (RISE-0MVTTFYF900241LO AC5).
     const bottom = stack[0]!;
     const halfWidth = tiltedCardHalfWidth(bottom.rotation);
     const neighbourCentre = renderer.boardSlots()[2]!.x;
     const neighbourRightEdge = neighbourCentre + RISING_CARD_W / 2;
-    expect(neighbourRightEdge - (bottom.x - halfWidth)).toBeLessThanOrEqual(
-      RISING_STACK_FAN_SEPARATION_PX + 1e-6,
-    );
+    expect(bottom.x - halfWidth).toBeGreaterThanOrEqual(neighbourRightEdge - 1e-6);
     expect(bottom.x - halfWidth).toBeGreaterThan(
       neighbourCentre - RISING_CARD_W / 2 + BADGE_CENTRE.x - BADGE_RADIUS,
     );
@@ -4149,17 +4152,23 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const renderer = scene.boardRenderer;
     const slotCentre = renderer.boardSlots()[0]!;
     const [bottom, top] = renderer.findBoardStack('player', 0);
-    expect(top!.x).toBeCloseTo(slotCentre.x, 5);
-    expect(top!.rotation).toBeCloseTo(0, 6);
+    // Two cards fan symmetrically either side of the slot centre, with
+    // opposite tilts (RISE-0MW18QHGM008WCZG AC2).
+    expect(bottom!.x).toBeLessThan(slotCentre.x);
+    expect(top!.x).toBeGreaterThan(slotCentre.x);
+    expect(bottom!.x + top!.x).toBeCloseTo(2 * slotCentre.x, 5);
+    expect(bottom!.rotation).toBeCloseTo(-top!.rotation, 6);
+    expect(bottom!.x - slotCentre.x).toBeCloseTo(-(top!.x - slotCentre.x), 5);
 
-    // The fan spends the whole budget, which is wider than the shipped badge
-    // step, and the covered card tilts to the widened cap.
-    const budget = boardSlotFanBudget(renderer.getLayout().board, BOARD_SLOT_COUNT);
-    expect(Math.abs(bottom!.x - top!.x)).toBeGreaterThan(RISING_STACK_BADGE_STEP_PX);
-    expect(Math.abs(bottom!.x - top!.x)).toBeCloseTo(budget, 5);
+    // The two-deep fan aims at twice the shipped badge step and tilts to the
+    // widened cap on both sides.
+    const separation = top!.x - bottom!.x;
+    expect(separation).toBeGreaterThan(RISING_STACK_BADGE_STEP_PX);
+    expect(separation).toBeCloseTo(RISING_STACK_BADGE_STEP_PX * 2, 5);
     const maxAngle = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
     expect(RISING_STACK_TILT_MAX_DEGREES).toBe(19);
     expect(Math.abs(bottom!.rotation)).toBeCloseTo(maxAngle, 5);
+    expect(Math.abs(top!.rotation)).toBeCloseTo(maxAngle, 5);
 
     // The bottom card's own strength badge is painted and sits in the exposed
     // sliver: left of the card that covers it, so the value is readable.
@@ -4265,8 +4274,9 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const stack = renderer.findBoardStack('player', 3);
     expect(stack).toHaveLength(DEEP_MEMBERS.length);
 
-    // Bottom → top, every member is offset left of the one above it by at least
-    // the minimum sliver, so no member is ever completely covered.
+    // Bottom → top, the centred row steps left → right by at least the minimum
+    // sliver, so no member is ever completely covered and no two members share
+    // a position.
     for (let index = 1; index < stack.length; index += 1) {
       const gap = stack[index]!.x - stack[index - 1]!.x;
       expect(gap, `member ${index} is completely covered`).toBeGreaterThanOrEqual(
