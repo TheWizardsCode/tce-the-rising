@@ -552,8 +552,17 @@ git submodule update --init --recursive
 ```bash
 npm install       # install the dependency tree
 npm test          # unit suite (vitest run --project unit)
+npx vitest run --project browser  # browser interaction suite (headless Chromium)
 npm run build     # type-check (tsc --noEmit) + production bundle into dist/
 ```
+
+The two suites live in separate vitest **projects** (`unit` and `browser`)
+defined in `vite.config.ts`. `.pi/test-config.json` additionally declares
+`groups` so that **changed-scope** validation (`implement.py finish`) runs a
+changed `tests/**/*.browser.test.ts` file under `--project browser` and a
+changed unit test through `npm --silent test`, while the pinned
+`suiteCommands` stay the dev-push full-suite gate (see
+[docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md)).
 
 Run the game locally in watch mode:
 
