@@ -58,6 +58,12 @@ import {
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 import { captureEvents, transcriptSequence } from './risingEventsHarness';
+import {
+  BATCH_DISCARD_HAND_INDEXES,
+  BATCH_DISCARD_SELECTION,
+  buildDiscardBatchState,
+  expectedDiscardOutcome,
+} from './discardBatchFixtures';
 
 /**
  * Every declared event name, listed once.
@@ -804,6 +810,150 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     expect(rejected.legal ? '' : rejected.reason).toMatch(/Cannot discard while in phase "draw"/);
 
     // Nothing discarded, nothing on the undo stack, the selection survives.
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+    expect(harness.controller.selectionCount).toBe(BATCH_HAND.length);
+    expect(harness.controller.undoRedo.undoSize).toBe(0);
+  });
+
+  // ── Batch drag discard (RISE-0MW3UHNTF00958JQ) ──
+  // The drag path mirrors the click path one gesture at a time: the drag
+  // carries the selection when the pressed card belongs to it (AC1), produces
+  // the same hand-order pile as the click (AC2), and settles once / offers one
+  // adversary round / is one undo step per batch (AC3), with the same atomic
+  // refusal (AC5).
+
+  it('AC1 — a drag of a selected card discards the whole selection', () => {
+    const state = batchClickState();
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    // Drag the **middle** selected card: the pressed card belongs to the
+    // selection, so the whole set is carried (the same gesture rule a play drag
+    // uses via `playHandIndexes`).
+    expect(harness.controller.handleDiscardDrop(1).legal).toBe(true);
+
+    // One discard record per card, in hand order, each carrying the hand size
+    // **after the whole batch** (0 — the whole hand left), exactly like the
+    // click path.
+    expect(capture.ofName('discard')).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+        cardName: spirit.name,
+        handSize: 0,
+      })),
+    );
+    expect(transcriptSequence(recorder)).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        type: 'discard',
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+      })),
+    );
+    expect(harness.current.hand).toEqual([]);
+    expect(harness.current.playerDiscard).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.controller.selectionCount).toBe(0);
+  });
+
+  it('AC1 — a drag of an unselected card discards only that card', () => {
+    const state = batchClickState();
+    const harness = makeDrawHarness(state);
+
+    // One card selected; drag a **different**, unselected card: only the
+    // pressed card is carried — the one-element case of the same path.
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleDiscardDrop(2).legal).toBe(true);
+
+    expect(harness.current.playerDiscard).toEqual([BATCH_HAND[2]!.id]);
+    expect(harness.current.hand).toEqual([
+      BATCH_HAND[0]!.id,
+      BATCH_HAND[1]!.id,
+    ]);
+  });
+
+  it('AC2 — a drag and a click of the same selection produce the identical fixture pile', () => {
+    // The shared fixture's expected-outcome helper is the one pile description:
+    // the drag (of a selected card) and the click (of the same selection) must
+    // both land exactly on it (RISE-0MW3UHNTF00958JQ AC2).
+    const expected = expectedDiscardOutcome(
+      buildDiscardBatchState(),
+      BATCH_DISCARD_SELECTION.cardIds,
+    );
+
+    const drag = makeDrawHarness(buildDiscardBatchState());
+    for (const index of BATCH_DISCARD_HAND_INDEXES) {
+      expect(drag.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    // Drag the first card of the (hand-order) selection: it belongs to the
+    // selection, so the drag carries the whole set.
+    expect(drag.controller.handleDiscardDrop(BATCH_DISCARD_HAND_INDEXES[1]!).legal).toBe(true);
+
+    const click = makeDrawHarness(buildDiscardBatchState());
+    for (const index of BATCH_DISCARD_HAND_INDEXES) {
+      expect(click.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(click.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    expect(drag.current.playerDiscard).toEqual(expected.playerDiscard);
+    expect(click.current.playerDiscard).toEqual(expected.playerDiscard);
+    expect(drag.current.hand).toEqual(expected.hand);
+    expect(click.current.hand).toEqual(expected.hand);
+  });
+
+  it('AC3 — a drag of a selected card settles once, offers one adversary round and is one undo step', () => {
+    const state = batchClickState();
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardDrop(1).legal).toBe(true);
+
+    // One settle per batch — never one per card: exactly one round boundary
+    // pair follows the three discard records.
+    expect(capture.names()).toEqual([
+      'discard', 'discard', 'discard',
+      'turn-completed', 'turn-started',
+    ]);
+    expect(harness.current.turn).toBe(1);
+    expect(capture.ofName('turn-completed')).toHaveLength(1);
+    expect(capture.ofName('turn-started')).toHaveLength(1);
+
+    // One undo step: a single undo restores the whole hand and pile, a single
+    // redo reapplies the batch.
+    expect(harness.controller.undoRedo.undoSize).toBe(1);
+    expect(harness.controller.undo()).toBe(true);
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+    expect(harness.controller.redo()).toBe(true);
+    expect(harness.current.hand).toEqual([]);
+    expect(harness.current.playerDiscard).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+  });
+
+  it('AC5 — a rejected drag batch leaves hand, pile and selection untouched', () => {
+    // The `draw` phase forbids a discard (the state machine's rule): the whole
+    // batch is refused atomically — hand and pile unchanged, selection intact,
+    // nothing on the undo stack (AC5).
+    const state = { ...batchClickState(), phase: 'draw' as const };
+    const harness = makeDrawHarness(state);
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    const rejected = harness.controller.handleDiscardDrop(1);
+    expect(rejected.legal).toBe(false);
+    expect(rejected.legal ? '' : rejected.reason).toMatch(/Cannot discard while in phase "draw"/);
+
     expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
     expect(harness.current.playerDiscard).toEqual([]);
     expect(harness.controller.selectionCount).toBe(BATCH_HAND.length);

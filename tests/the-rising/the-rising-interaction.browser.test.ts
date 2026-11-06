@@ -1763,6 +1763,123 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     expect(scene.risingState.playerDiscard).toContain(EARLIEST);
   });
 
+  /** The live reason toasts on the scene (same surface the player sees). */
+  function discardToastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
+  it('AC6 — dragging a selected card with two others selected carries the whole selection in hand order', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+
+    // Select all three cards, then drag the **first** selected one onto the
+    // discard pile: the gesture carries the whole selection, exactly like a
+    // play drag (RISE-0MW3UHNTF00958JQ AC1).
+    for (let index = 0; index < 3; index += 1) {
+      expect(scene.turnController.handleHandCardClick(index).legal).toBe(true);
+    }
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    expect(source).toBeTruthy();
+    await simulateDrag(
+      scene,
+      source!.x,
+      source!.y,
+      layout.discard.center.x,
+      layout.discard.center.y,
+    );
+
+    // All three cards land **in hand order** — deliberately not death-year
+    // order (aoife died before ruaidri) — and the hand shrank by the batch
+    // size.
+    expect(scene.risingState.playerDiscard).toEqual([EARLIEST, MIDDLE, LATEST]);
+    expect(scene.risingState.hand).toEqual([]);
+
+    // The `N selected` read-out clears and the selection empties.
+    expect(scene.turnController.selectionCount).toBe(0);
+    expect((scene.boardRenderer as unknown as { handSelectionCountText: unknown }).handSelectionCountText).toBeNull();
+
+    // The pile count advances by the batch size once the flights land.
+    const deadline = Date.now() + 10_000;
+    while (renderer.playerDiscardPile.getCountText().text !== '3' && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('3');
+  });
+
+  it('AC6 — dragging an unselected card discards only that card', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const layout = scene.boardRenderer.getLayout();
+
+    // Select the first two cards; drag the **unselected** third card: only
+    // that card is discarded (the one-element case, RISE-0MW3UHNTF00958JQ
+    // AC1).
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    const source = scene.boardRenderer.handView.getBasePosition(2);
+    expect(source).toBeTruthy();
+    await simulateDrag(
+      scene,
+      source!.x,
+      source!.y,
+      layout.discard.center.x,
+      layout.discard.center.y,
+    );
+
+    expect(scene.risingState.playerDiscard).toEqual([LATEST]);
+    expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE]);
+  });
+
+  it('AC6 — a rejected batch drop shows the rules reason and changes nothing', async () => {
+    const scene = await bootScene();
+    // The `draw` phase forbids discarding (the state machine's rule), so the
+    // whole carried set is refused before the drop (RISE-0MW3UHNTF00958JQ
+    // AC5/AC6).
+    setState(scene, discardableState({ hand: [EARLIEST, MIDDLE, LATEST], phase: 'draw' }));
+    const layout = scene.boardRenderer.getLayout();
+    const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+
+    for (let index = 0; index < 3; index += 1) {
+      expect(scene.turnController.handleHandCardClick(index).legal).toBe(true);
+    }
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    expect(source).toBeTruthy();
+    await simulateDrag(
+      scene,
+      source!.x,
+      source!.y,
+      layout.discard.center.x,
+      layout.discard.center.y,
+    );
+
+    // The refusal surfaces the rules reason through the single rejection
+    // choke point (the reason toast).
+    expect(rejectSpy).toHaveBeenCalled();
+    const reason = rejectSpy.mock.calls[rejectSpy.mock.calls.length - 1]?.[1];
+    expect(reason).toMatch(/Cannot discard while in phase "draw"/);
+    const toastAppeared = await waitForCondition(
+      () => discardToastTexts(scene).some((text) => /Cannot discard while in phase "draw"/.test(text)),
+      5_000,
+    );
+    expect(toastAppeared).toBe(true);
+
+    // Nothing changed: hand, pile and selection are untouched, no undo step.
+    expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE, LATEST]);
+    expect(scene.risingState.playerDiscard).toEqual([]);
+    expect(scene.turnController.selectionCount).toBe(3);
+    expect(scene.turnController.undoRedo.undoSize).toBe(0);
+  });
+
   it('AC3 — an illegal discard is rejected with the rules reason and no state change', async () => {
     const scene = await bootScene();
     // The `draw` phase forbids discarding (the state machine's rule).

@@ -1010,9 +1010,13 @@ export class TheRisingTurnController {
   /**
    * Discard a hand card dragged onto the discard zone.
    *
-   * The drag is the same discard the click flow performs — the same legality
-   * gate, so an illegal drop is rejected with the rules reason and no state
-   * change.
+   * The gesture carries the selection exactly like a play drag
+   * ({@link handleHandDrop}): when the pressed card belongs to the pending
+   * selection the **whole** selection is discarded, otherwise just the pressed
+   * card — the same rule the click path applies ({@link handleDiscardZoneClick}),
+   * resolved through the same legality seam, so the drop highlight and the
+   * click rejection reason can never disagree for a batch
+   * (RISE-0MW3UHNTF00958JQ AC1/AC4).
    */
   handleDiscardDrop(handIndex: number): LegalityResult {
     const state = this.getState();
@@ -1023,12 +1027,19 @@ export class TheRisingTurnController {
     if (!spiritId) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
-    const spirit = this.rosterById.get(spiritId);
-    if (!spirit) {
+    const discardIndexes = this.playHandIndexes(handIndex);
+    const spirits = this.spiritsAt(discardIndexes);
+    if (spirits.length === 0) {
       return illegalAction(`Unknown spirit "${spiritId}".`);
     }
-    this.selectedHandIndex = handIndex;
-    return this.commitDiscard([spirit]);
+    // A selected card that no longer resolves refuses the **whole** batch
+    // (AC5): `spiritsAt` skips anything no longer in the hand, so a resolved
+    // set smaller than the carried indexes means a selected card has gone —
+    // nothing is discarded and the selection survives.
+    if (spirits.length !== discardIndexes.length) {
+      return illegalAction('The selected hand card is no longer available.');
+    }
+    return this.commitDiscard(spirits);
   }
 
   /**
@@ -2505,14 +2516,18 @@ export class TheRisingTurnController {
       canAccept: (payload) => {
         const dragged = payload.data as RisingDragData | undefined;
         if (!dragged) return false;
-        return this.canAcceptDiscardDrop([dragged.spiritId]);
+        // The drag carries the whole selection when the pressed card belongs
+        // to it, so the highlight accepts or refuses the **carried set** —
+        // never just the pressed card — from the same set-level legality the
+        // click path uses (RISE-0MW3UHNTF00958JQ AC4).
+        return this.canAcceptDiscardDrop(this.playSpiritIdsFor(dragged.spiritId));
       },
       // Explains a refused discard drop (the zone resolver wins over the
       // draggable's for dropped cards, see DragDropManager).
       illegalReason: (payload) => {
         const dragged = payload.data as RisingDragData | undefined;
         if (!dragged) return undefined;
-        return this.discardRejectionReason([dragged.spiritId]);
+        return this.discardRejectionReason(this.playSpiritIdsFor(dragged.spiritId));
       },
     });
     this.discardZone = zone;
