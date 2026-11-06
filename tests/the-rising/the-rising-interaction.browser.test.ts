@@ -1791,6 +1791,57 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     expect(scene.risingState.hand).toContain(EARLIEST);
   });
 
+  it('AC7 — clicking the discard zone discards the whole selection: 1, 2 and 3 cards selected' , async () => {
+    // AC7 parametrises the click-discard path over the batch size: a batch of
+    // one, two or three selected cards is discarded as one action — the pile
+    // holds every card in hand order, the `N selected` read-out clears and the
+    // hand shrinks by the batch size (RISE-0MW3UHO4M004BMET AC1/AC7). Each
+    // size boots its own scene (torn down before the next so the shared
+    // `#game-container` canvas is always the fresh scene's) and a settled
+    // adversary round can never bleed into the next selection.
+    for (const batchSize of [1, 2, 3] as const) {
+      const scene = await bootScene();
+      try {
+        setState(scene, discardableState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+        const layout = scene.boardRenderer.getLayout();
+        const renderer = scene.boardRenderer as unknown as {
+          playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+        };
+
+        const selected = TARGETS.slice(0, batchSize);
+        for (let index = 0; index < batchSize; index += 1) {
+          expect(scene.turnController.handleHandCardClick(index).legal).toBe(true);
+        }
+        // Allow a few frames so the freshly rebuilt discard hit zone is in
+        // Phaser's interactive list before the synthetic DOM click.
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+        // The pile holds **every** selected card in hand order and the hand
+        // shrank by the batch size.
+        expect(scene.risingState.playerDiscard).toEqual([...selected]);
+        expect(scene.risingState.hand).not.toContain(selected[0]);
+        const remaining = scene.risingState.hand.length;
+        expect(remaining).toBe(3 - batchSize);
+
+        // The `N selected` read-out clears and the selection empties.
+        expect(scene.turnController.selectionCount).toBe(0);
+        expect((scene.boardRenderer as unknown as { handSelectionCountText: unknown }).handSelectionCountText).toBeNull();
+
+        // The pile count advances by the batch size once the flights land.
+        const deadline = Date.now() + 10_000;
+        while (renderer.playerDiscardPile.getCountText().text !== String(batchSize) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        expect(renderer.playerDiscardPile.getCountText().text).toBe(String(batchSize));
+      } finally {
+        game?.destroy(true, false);
+        game = null;
+        document.getElementById('game-container')?.remove();
+      }
+    }
+  });
+
   it('AC2 — the adversary discard pile paints the adversary discards face-up', async () => {
     const scene = await bootScene();
     setState(scene, discardableState({ adversaryDiscard: ['strongbow'] }));

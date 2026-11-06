@@ -498,6 +498,25 @@ function playableState(): RisingState {
 }
 
 /**
+ * A three-card player hand, idle phase, no adversary cards.
+ *
+ * The batch-click-discard specs (RISE-0MW3UHO4M004BMET) select the whole hand
+ * and click the discard zone, so the hand must be multi-card and every card
+ * must resolve through the real roster (the controller's `rosterById`).
+ */
+const BATCH_HAND = DRAW_DECK.slice(0, 3);
+
+function batchClickState(): RisingState {
+  return createInitialState({
+    seed: 'event-log-batch-click-discard',
+    drawDeck: [],
+    startingHand: BATCH_HAND.map((spirit) => spirit.id),
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+}
+
+/**
  * A settled state whose board is fully controlled by `side`.
  *
  * The controlling side holds one of its own characters in every slot; the
@@ -672,7 +691,6 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     const emitter = new GameEventEmitter();
     const capture = captureEvents(emitter);
     const harness = makeDrawHarness(state, { recorder, emitter });
-
     expect(harness.controller.handleDrawCard().legal).toBe(true);
     harness.completeDraws();
     expect(harness.controller.handleDiscardDrop(0).legal).toBe(true);
@@ -688,6 +706,108 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     const recordedActions = transcriptSequence(recorder).map((event) => event.type);
 
     expect(emittedActions).toEqual(recordedActions);
+  });
+
+  it('AC4 — a batch click discard emits one discard per card in hand order, each with the post-batch hand size', () => {
+    const state = batchClickState();
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    // Select the whole three-card hand (in hand order) and click the discard
+    // zone: the click path carries the selection (RISE-0MW3UHO4M004BMET AC1),
+    // the same way a play click does.
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    // One `discard` record per card, in discard (hand) order, each carrying
+    // the hand size **after the whole batch** (0 — the whole hand left).
+    expect(capture.ofName('discard')).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+        cardName: spirit.name,
+        handSize: 0,
+      })),
+    );
+    // The transcript peer: the same three records, one per card.
+    expect(transcriptSequence(recorder)).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        type: 'discard',
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+      })),
+    );
+  });
+
+  it('AC2 — a batch click discard settles once and offers the adversary round once', () => {
+    const state = batchClickState();
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    // One settle per batch — never one per card: exactly one round boundary
+    // pair follows the three discard records.
+    expect(capture.names()).toEqual([
+      'discard', 'discard', 'discard',
+      'turn-completed', 'turn-started',
+    ]);
+    expect(harness.current.turn).toBe(1);
+    expect(capture.ofName('turn-completed')).toHaveLength(1);
+    expect(capture.ofName('turn-started')).toHaveLength(1);
+  });
+
+  it('AC3 — a batch click discard is exactly one undo step (one undo, one redo)', () => {
+    const state = batchClickState();
+    const harness = makeDrawHarness(state);
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    // One command on the undo stack — never one per card.
+    expect(harness.controller.undoRedo.undoSize).toBe(1);
+
+    // One undo restores the whole hand and pile exactly.
+    expect(harness.controller.undo()).toBe(true);
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+
+    // One redo reapplies the batch.
+    expect(harness.controller.redo()).toBe(true);
+    expect(harness.current.hand).toEqual([]);
+    expect(harness.current.playerDiscard).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+  });
+
+  it('AC5 — a batch any of whose cards cannot be discarded discards nothing and keeps the selection', () => {
+    // The `draw` phase forbids a discard (the state machine's rule): the whole
+    // batch is refused atomically — hand and pile unchanged, selection intact.
+    const state = { ...batchClickState(), phase: 'draw' as const };
+    const harness = makeDrawHarness(state);
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    const rejected = harness.controller.handleDiscardZoneClick();
+    expect(rejected.legal).toBe(false);
+    expect(rejected.legal ? '' : rejected.reason).toMatch(/Cannot discard while in phase "draw"/);
+
+    // Nothing discarded, nothing on the undo stack, the selection survives.
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+    expect(harness.controller.selectionCount).toBe(BATCH_HAND.length);
+    expect(harness.controller.undoRedo.undoSize).toBe(0);
   });
 });
 

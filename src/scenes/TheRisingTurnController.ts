@@ -934,33 +934,38 @@ export class TheRisingTurnController {
   // ── Discard interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
 
   /**
-   * Handle a click on the player's discard zone: discard the **pressed** hand
-   * card (the last card added to the selection) to the face-up discard pile
-   * (the escape hatch when ordered placement leaves no legal slot).
+   * Handle a click on the player's discard zone: discard the **whole pending
+   * selection** to the face-up discard pile (the escape hatch when ordered
+   * placement leaves no legal slot).
    *
-   * A discard is per card — only a play is batched — so a multi-card selection
-   * is not discarded as a group; the pressed card leaves and the whole
-   * selection clears. With no selection the click is rejected; an illegal
-   * discard (wrong phase, card not in hand) is rejected with the rules reason
-   * and leaves the state untouched.
+   * The click path teaches the gesture to carry the selection the way the
+   * play path already does (RISE-0MW3UHO4M004BMET AC1): the selection resolves
+   * to spirits once, in hand order, and the whole set is committed through
+   * {@link commitDiscard} — one action, one undo step, one settle (AC2/AC3).
+   * A one-card selection is the one-element case, exactly as before. With no
+   * selection the click is rejected with today's copy.
+   *
+   * A batch any of whose cards cannot be discarded (wrong phase, card no
+   * longer in hand) is refused **atomically** (AC5): nothing leaves the hand,
+   * the pile is unchanged and the selection survives so the player can adjust
+   * it — the rules reason is surfaced as today.
    */
   handleDiscardZoneClick(): LegalityResult {
-    const state = this.getState();
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
-    if (this.selectedHandIndex === null) {
+    if (this.selection.length === 0) {
       return illegalAction('Select a card in hand before discarding.');
     }
-    const spiritId = state.hand[this.selectedHandIndex];
-    if (!spiritId) {
+    const spirits = this.selectionSpirits();
+    // A selected card that no longer resolves refuses the **whole** batch
+    // (AC5): `spiritsAt` skips anything no longer in the hand, so a resolved
+    // set smaller than the selection means a selected card has gone — nothing
+    // is discarded and the selection survives.
+    if (spirits.length !== this.selection.length) {
       return illegalAction('The selected hand card is no longer available.');
     }
-    const spirit = this.rosterById.get(spiritId);
-    if (!spirit) {
-      return illegalAction(`Unknown spirit "${spiritId}".`);
-    }
-    return this.commitDiscard(spirit);
+    return this.commitDiscard(spirits);
   }
 
   /**
@@ -984,63 +989,80 @@ export class TheRisingTurnController {
       return illegalAction(`Unknown spirit "${spiritId}".`);
     }
     this.selectedHandIndex = handIndex;
-    return this.commitDiscard(spirit);
+    return this.commitDiscard([spirit]);
   }
 
   /**
-   * Validate and commit a discard, then present its flight and settle the
-   * player action when the card lands.
+   * Validate and commit a discard **batch** — one card, or the whole pending
+   * selection — then present its flights and settle the player action when the
+   * last card lands.
    *
-   * The commit is unchanged in everything but presentation (parent
-   * RISE-0MW18M9NJ0094BUY AC1–AC5): the `discard-spirit` transition, the
-   * transcript entry and the single undo step
-   * ({@link DiscardSpiritCommand}) all happen at the commit point, so an
+   * The commit is unchanged in everything but cardinality (parent
+   * RISE-0MW18M9NJ0094BUY AC1–AC5, RISE-0MW3UHO4M004BMET AC1–AC4): **one**
+   * `discard-spirit` transition applies the whole carried set atomically (AC5
+   * — a batch any of whose cards is refused is refused wholly, the input state
+   * returns untouched), the transcript entry and the **single** undo step
+   * ({@link DiscardSpiritCommand}, AC3) all happen at the commit point, so an
    * illegal discard, the transcript and autosave behave exactly as before.
    *
-   * What the animation changes is the settle: the discarded card's hand
-   * position is captured **before** the repaint, the discard is applied (the
-   * hand row rebuilds and the pile's count advances), and the card then flies
-   * to the pile centre behind a presentation-active guard. The post-discard
-   * end-check and the `end-turn` settle are deferred to the flight's landing —
-   * the draw's `drawPresentationActive` pattern (RISE-0MVCFRD8I007Z1W3 AC1) —
-   * so the adversary round can never repaint over the in-flight card, and the
-   * settled state is folded into the same undo step when it is applied.
+   * What the animation changes is the settle: every card's hand position is
+   * captured **before** the repaint, the batch discard is applied (the hand
+   * row rebuilds and the pile's count advances by the batch size), and the
+   * cards then fly to the pile centre behind a presentation-active guard. The
+   * post-discard end-check and the `end-turn` settle are deferred to the
+   * **last** flight's landing (AC2 — one settle, one adversary offer, never
+   * one per card; the draw's `drawPresentationActive` pattern,
+   * RISE-0MVCFRD8I007Z1W3 AC1), so the adversary round can never repaint over
+   * the in-flight cards, and the settled state is folded into the same undo
+   * step when it is applied.
    */
-  private commitDiscard(spirit: Spirit): LegalityResult {
+  private commitDiscard(spirits: readonly Spirit[]): LegalityResult {
     if (this.discardPresentationActive) {
       return illegalAction('The discarded card is still settling.');
     }
     const state = this.getState();
-    const discarded = transition(state, { type: 'discard-spirit', spiritId: spirit.id });
+    const spiritIds = spirits.map((spirit) => spirit.id);
+    const discarded = transition(state, { type: 'discard-spirit', spiritIds });
     if (!discarded.result.legal) {
-      this.rejectSpirit(spirit.id, discarded.result.reason);
+      this.rejectSpirit(spirits[spirits.length - 1]!.id, discarded.result.reason);
       return discarded.result;
     }
 
-    // Capture the flight's start **before** the repaint destroys the hand row
-    // (AC1): the card's hand slot, never its destination.
-    const source = this.captureDiscardSource(spirit.id, state.hand.indexOf(spirit.id));
+    // Capture every flight's start **before** the repaint destroys the hand
+    // row (AC1): each card's hand slot, never its destination.
+    const sources = new Map<string, { x: number; y: number }>();
+    for (const spirit of spirits) {
+      sources.set(
+        spirit.id,
+        this.captureDiscardSource(spirit.id, state.hand.indexOf(spirit.id)),
+      );
+    }
 
     this.clearSelection();
-    // One record-and-emit call: the transcript peer plus the live `discard`
-    // event, at the commit point (parent AC3).
-    this.eventLog.discard(
-      state.turn,
-      'player',
-      spirit.id,
-      spirit.name,
-      discarded.state.hand.length,
-    );
+    // One record-and-emit call **per card**, at the commit point (parent AC3,
+    // RISE-0MW3UHO4M004BMET AC4): each `discard` record carries the hand size
+    // **after the whole batch** — the transition applies the batch at once, so
+    // the post-batch hand size is the one `discarded.state.hand.length` for
+    // every record of the batch.
+    for (const spirit of spirits) {
+      this.eventLog.discard(
+        state.turn,
+        'player',
+        spirit.id,
+        spirit.name,
+        discarded.state.hand.length,
+      );
+    }
 
     // The state change repaints the pile instantly; hold its pre-discard top so
-    // the card reads as off the pile until it lands (AC2/AC5).
+    // the cards read as off the pile until they land (AC2/AC5).
     this.renderer.holdDiscardPile('player');
-    // One undo step at the commit point: the discard itself is applied now, the
-    // settle is folded into this same step when the flight lands. The commit
+    // One undo step at the commit point: the batch discard is applied now, the
+    // settle is folded into this same step when the flights land. The commit
     // application is transient (the round has not settled yet), so its settle
     // notification is deferred to the landing, keeping one autosave/one
-    // `state-settled` per discard.
-    const command = new DiscardSpiritCommand(this, state, discarded.state, [spirit.id]);
+    // `state-settled` per batch.
+    const command = new DiscardSpiritCommand(this, state, discarded.state, spiritIds);
     this.deferSettleNotification = true;
     try {
       this.undoRedo.execute(command);
@@ -1049,11 +1071,15 @@ export class TheRisingTurnController {
     }
 
     this.discardPresentationActive = true;
-    this.animateDiscard(spirit, source, () => {
+    // Fly every card of the batch; settle once when the **last** one lands.
+    let pending = spirits.length;
+    const settle = (): void => {
+      pending -= 1;
+      if (pending > 0) return;
       this.renderer.releaseDiscardPile('player');
       this.discardPresentationActive = false;
       // A discard cannot resolve a contest, so the action simply settles and
-      // the end condition is re-evaluated — now that the card has landed.
+      // the end condition is re-evaluated — now that every card has landed.
       const checked = this.applyProgressiveEndCheck(discarded.state);
       command.foldSettle(checked.state);
       this.applyState(checked.state);
@@ -1062,7 +1088,14 @@ export class TheRisingTurnController {
         return;
       }
       this.notifyTurnSettled(checked.state, checked.state.phase);
-    });
+    };
+    for (const spirit of spirits) {
+      this.animateDiscard(
+        spirit,
+        sources.get(spirit.id) ?? { x: 0, y: 0 },
+        settle,
+      );
+    }
     return legalAction();
   }
 
@@ -2220,14 +2253,14 @@ export class TheRisingTurnController {
       canAccept: (payload) => {
         const dragged = payload.data as RisingDragData | undefined;
         if (!dragged) return false;
-        return this.canAcceptDiscardDrop(dragged.spiritId);
+        return this.canAcceptDiscardDrop([dragged.spiritId]);
       },
       // Explains a refused discard drop (the zone resolver wins over the
       // draggable's for dropped cards, see DragDropManager).
       illegalReason: (payload) => {
         const dragged = payload.data as RisingDragData | undefined;
         if (!dragged) return undefined;
-        return this.discardRejectionReason(dragged.spiritId);
+        return this.discardRejectionReason([dragged.spiritId]);
       },
     });
     this.discardZone = zone;
@@ -2354,26 +2387,34 @@ export class TheRisingTurnController {
   }
 
   /**
-   * The legality of discarding a hand card, with the rules layer's
-   * player-facing explanation for an illegal one.
+   * The legality of discarding a carried **set** of hand cards, with the
+   * rules layer's player-facing explanation for an illegal one.
+   *
+   * One legality source for the click path, the highlight path and the
+   * drag-drop rejection reason (AC6, mirrors {@link handDropResult}): the set
+   * is resolved once, in hand order, and routed through the same
+   * `discard-spirit` transition — so the drop highlight and the click rejection
+   * reason cannot disagree for the same set.
    */
-  private discardResult(spiritId: string): LegalityResult {
+  private discardResult(spiritIds: readonly string[]): LegalityResult {
     const state = this.getState();
-    if (!state.hand.includes(spiritId)) {
-      return illegalAction('That card is no longer in hand.');
+    for (const spiritId of spiritIds) {
+      if (!state.hand.includes(spiritId)) {
+        return illegalAction('That card is no longer in hand.');
+      }
     }
-    return transition(state, { type: 'discard-spirit', spiritId }).result;
+    return transition(state, { type: 'discard-spirit', spiritIds }).result;
   }
 
   /**
    * The player-facing reason a hand-card discard was refused, or `undefined`
    * when the discard is legal.
    */
-  private discardRejectionReason(spiritId: string): string | undefined {
+  private discardRejectionReason(spiritIds: readonly string[]): string | undefined {
     if (this.resolutionSequenceActive) {
       return 'The end-of-round resolution is still playing.';
     }
-    const result = this.discardResult(spiritId);
+    const result = this.discardResult(spiritIds);
     return result.legal ? undefined : result.reason;
   }
 
@@ -2382,9 +2423,9 @@ export class TheRisingTurnController {
    * same legality gate the click path uses, so the hand-drop path stays
    * legality-driven (RISE-0MVLJDY46000S9I7 AC3).
    */
-  private canAcceptDiscardDrop(spiritId: string): boolean {
+  private canAcceptDiscardDrop(spiritIds: readonly string[]): boolean {
     if (this.resolutionSequenceActive) return false;
-    return this.discardResult(spiritId).legal;
+    return this.discardResult(spiritIds).legal;
   }
 
   /**
