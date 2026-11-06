@@ -253,13 +253,14 @@ tooltip are unchanged.
     retuned away (RISE-0MVUWCAMF006KGWH): the AI now brings one champion per
     duel, so a **one-card** player occupant is answered with one card.
   - **The deep-stack contest trigger (RISE-0MW18TL9N000NHS2).** The ban is
-    narrowed, not lifted. A multi-card play into a player-held slot is eligible
-    only when **both** hold: the player's stack there is **deep** (at least
-    `DEEP_STACK_THRESHOLD = 2` cards) **and** the combined play **wins** that
-    face-off on the resolver's own arithmetic. A one-card occupant — and a deep
-    stack no combination beats — keeps the measured refusal byte for byte, which
-    a regression spec pins. Single-card contests are untouched: the AI still
-    fights, and still wins, wherever one card wins.
+    narrowed, not lifted. A **winning** multi-card play into a player-held slot
+    is eligible only when **both** hold: the player's stack there is **deep** (at
+    least `DEEP_STACK_THRESHOLD = 2` cards) **and** the combined play **wins**
+    that face-off on the resolver's own arithmetic. A winning play against a
+    one-card occupant — and a deep stack no combination beats — keeps the
+    measured refusal byte for byte, which a regression spec pins. Single-card
+    contests are untouched: the AI still fights, and still wins, wherever one
+    card wins.
   - **The denial/follow-up rule.** A contest stack may also be worth taking for
     its **denial** value — removing the player's stack destroys its VP source,
     the support it lends its neighbours and (under attrition) the damage it
@@ -271,8 +272,21 @@ tooltip are unchanged.
     timeline band is a luck-dependent plan worth its deterministic deck
     expectation (`evaluateDeckExpectation`) — never a `Math.random()` guess.
     Both are pure, exported helpers with the price levers `DENIAL_*` overridable
-    through `AdversaryTurnOptions`; the placement ladder does not yet admit a
-    denial attack on its own (see the decision record's follow-up note).
+    through `AdversaryTurnOptions`. **The ladder now admits the attack
+    (RISE-0MW3GUQKX004W74K, producer Q1 = B / Q2 = A).** A **denial rung** sits
+    between the winning rung and the `instantFaceOff` sacrifice rung: the chooser
+    takes the best play whose `scoreDenialAttack` is admissible — the price
+    **and** the follow-up plan — at **any** player stack depth. The same
+    predicate extends `mayPlayBatchInto`, so a **non-winning** multi-card contest
+    play is a candidate when its denial price is admissible; the winning
+    deep-stack trigger above is unchanged. The decision ladder mirrors the rung
+    (`adversaryDecision` places, `bestLegalPlay` ranks through the same view), so
+    no denial position is drawn past or discarded against. Measured on the
+    committed 250-seed batch this made the AI far too aggressive on
+    `progressiveFaceOff` (win rate 0.34 → 0.22, VP spread 0.38 → 6.47), so the
+    `DENIAL_*` levers are the retune surface
+    (**RISE-0MW4H8A9Q009BR5S**); see the decision record's "denial wiring"
+    section.
   - **Mechanic split.** Both shipped mechanics share one ladder. Under
     `instantFaceOff` **both** stacks leave the board, so a contest play is
     priced with **every** member of its stack committed
