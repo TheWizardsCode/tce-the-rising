@@ -64,37 +64,64 @@ beside it (as below).
 (RISE-0MVXY8MJB002LFJ8).
 `tests/the-rising/TheRisingAttritionIntegration.test.ts` re-measures the
 committed current-tree baseline —
-[`rising-sweep-250-progressiveFaceOff-unplayable-discard/`](./rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.json)
+[`rising-sweep-250-progressiveFaceOff-first-occupied-shift/`](./rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.json)
 — and asserts the whole measured payload matches it field for field, generation
-metadata aside. (The older 1,000-seed
-`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin is not the parity
-target: it predates the unplayable-discard re-baseline and the report schema's
-clock-field removal, so it is history rather than a description of what today's
-flag-off build plays.) The same suite plays a flag-on headless batch to a
-rule-driven end, round-trips a damaged board through the save/load seam
-mid-match, and asserts a damaged stack fights again at its reduced strength.
+metadata aside. (The older
+`rising-sweep-250-progressiveFaceOff-unplayable-discard/` re-baseline and the
+1,000-seed `rising-sweep-1000-progressiveFaceOff-tie-neutral` twin are not the
+parity target: they predate the first-occupied-slot compaction
+(RISE-0MW0VSK2Z0082YMF), which closes the whole leading gap instead of a fixed
+one slot, and the report schema's clock-field removal, so they are history
+rather than a description of what today's flag-off build plays.) The same suite
+plays a flag-on headless batch to a rule-driven end, round-trips a damaged
+board through the save/load seam mid-match, and asserts a damaged stack fights
+again at its reduced strength.
 
 ### Attrition sweep evidence — committed flag-on baseline (RISE-0MVXY8MJB002LFJ8)
 
-- [`rising-sweep-250-attrition/`](./rising-sweep-250-attrition/confirmed-clock-cadence.md)
+- [`rising-sweep-250-attrition-first-occupied-shift/`](./rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.md)
   — the 250-seed flag-on sweep (`progressiveFaceOff`, the shipped default), the
   comparable counterpart of the flag-off baseline above. Every match ends on a
   rule-driven end, with **0** masked stalls, **0** illegal transitions and **0**
-  `stuck`/`turn-cap` ends; the report names its base commit as `1398b03-dirty`
-  because it was generated on the verification tree with that slice's test and
-  documentation changes in progress (those changes touch no rule, so the
-  figures are exactly what the flag-on build plays).
-- Headline, same 250 seeds, flag off → flag on: player win rate (ties count as
-  wins) **0.38 → 0.38**, average victory points player / adversary **9.82 /
-  7.95 → 3.74 / 5.54**, average player turns **68.35 → 56.29**, resolved
-  face-offs **2952 → 2866**, duel-level tie rate **27.2% → 48.4%**, `last-slot`
-  ends **218 → 248**, deck-exhaustion ends **32 → 2**.
+  `stuck`/`turn-cap` ends; the report names its base commit as
+  `fee408e-dirty` because it was generated on the implementation tree for the
+  first-occupied-slot compaction (RISE-0MW0VSK2Z0082YMF) with those
+  code/documentation changes in progress (those changes are a pure board move —
+  the arithmetic is untouched — so the figures are exactly what the flag-on
+  build plays). The previous flag-on report
+  ([`rising-sweep-250-attrition/`](./rising-sweep-250-attrition/confirmed-clock-cadence.md))
+  is the pre-compaction evidence and remains committed as history.
+- Headline, same 250 seeds, flag off → flag on: player win rate **0.34 → 0.36**,
+  average victory points player / adversary **10.74 /
+  8.79 → 3.74 / 5.76**, average player turns **68.20 → 52.82**, resolved
+  face-offs **3080 → 2818**, duel-level tie rate **24.9% → 45.6%**, `last-slot`
+  ends **217 → 248**, deck-exhaustion ends **33 → 2**.
 - The attrition ruleset is measured, not merely switched on: the winner now
-  absorbs the loser's strength, so the duel-tie rate rises from 27.2% to 48.4%
-  (×1.78) and the player's average VP falls from 9.82 to 3.74, while every match
-  still terminates on a rule-driven end. No rule was tuned here and no baseline
-  was re-derived: shipping the flag off leaves the shipped game byte-for-byte
-  unchanged.
+  absorbs the loser's strength, so the duel-tie rate rises from 24.9% to 45.6%
+  (×1.83) and the player's average VP falls from 10.74 to 3.74, while every
+  match still terminates on a rule-driven end.
+
+### First-occupied-slot compaction — measured and re-baselined (RISE-0MW0VSK2Z0082YMF)
+
+The conveyor now compacts the surviving row to the **first occupied slot** —
+closing the whole leading gap instead of a fixed one slot — so the resolved
+board the cascade hands on differs from the one-slot rule, and the committed
+cadence evidence is re-measured and re-baselined:
+
+- [`rising-sweep-250-progressiveFaceOff-first-occupied-shift/`](./rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.md)
+  — the **flag-off** parity target (same 250 seeds, `progressiveFaceOff`):
+  average player turns **69.46 → 68.20**, resolved face-offs **3130 → 3080**, player
+  wins **86 → 84**, duel-level tie rate **24.3% → 24.9%** against the predecessor
+  `rising-sweep-250-progressiveFaceOff-unplayable-discard/` report.
+- [`rising-sweep-250-attrition-first-occupied-shift/`](./rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.md)
+  — the **flag-on** counterpart: average player turns **53.98 → 52.82**, resolved
+  face-offs **2870 → 2818**, player wins **92 → 90**, duel-level tie rate
+  **45.4% → 45.6%** against the predecessor `rising-sweep-250-attrition/` report.
+
+The compaction is deterministic (a pure board move over the existing slot
+array) and no rule was tuned here: both directions resolve slightly fewer
+face-offs per match because the compacted cascade revisits a contested slot 0
+less often, and no base rule is re-derived.
 
 The `rising-sweep-250-clock/`, `rising-sweep-250-clock-support/`,
 `rising-sweep-250/` and `rising-sweep-1000/` directories are **historical —

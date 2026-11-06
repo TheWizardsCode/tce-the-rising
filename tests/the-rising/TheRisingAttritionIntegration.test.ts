@@ -30,12 +30,14 @@
  *    so the ruleset is genuinely the one being measured).
  *
  * The parity target is the **current-tree** flag-off baseline,
- * `docs/balance/rising-sweep-250-progressiveFaceOff-unplayable-discard/`
- * (the unplayable-discard re-baseline), not the older 1,000-seed
- * `rising-sweep-1000-progressiveFaceOff-tie-neutral` twin: that sweep predates
- * the unplayable-discard re-baseline and the report schema's clock-field
- * removal, so it is history rather than a description of what today's flag-off
- * build plays.
+ * `docs/balance/rising-sweep-250-progressiveFaceOff-first-occupied-shift/`
+ * (the first-occupied-slot re-baseline, RISE-0MW0VSK2Z0082YMF: the conveyor
+ * now compacts the surviving row to the first occupied slot, which shifts the
+ * cadence), not the older `rising-sweep-250-progressiveFaceOff-unplayable-discard/`
+ * re-baseline or the 1,000-seed
+ * `rising-sweep-1000-progressiveFaceOff-tie-neutral` twin: those predate this
+ * baseline and the report schema's clock-field removal, so they are history
+ * rather than a description of what today's flag-off build plays.
  *
  * @module tests/the-rising/TheRisingAttritionIntegration.test
  */
@@ -95,11 +97,11 @@ const INTEGRATION_SEEDS = sweepSeeds(25);
 
 /** The committed 250-seed flag-off baseline this suite re-measures. */
 const BASELINE_PATH =
-  '../../docs/balance/rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.json';
+  '../../docs/balance/rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.json';
 
 /** The committed 250-seed flag-on sweep this suite re-measures (its own evidence). */
 const FLAG_ON_BASELINE_PATH =
-  '../../docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.json';
+  '../../docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.json';
 
 /** The report options that reproduce the committed baseline's headline sweep. */
 function baselineReportOptions(seeds: number, slotZeroWeight: number): ReportOptions {
@@ -369,7 +371,7 @@ describe('attrition flag on — the same batch reproduces the committed flag-on 
     });
     const report = buildReport(sweep, options, []);
 
-    // The committed flag-on sweep (`docs/balance/rising-sweep-250-attrition`) is
+    // The committed flag-on sweep (`docs/balance/rising-sweep-250-attrition-first-occupied-shift`) is
     // the reproducible evidence of what the attrition ruleset plays: the fresh
     // run must match its whole measured payload, generation metadata aside.
     const committed = readCommittedReport(FLAG_ON_BASELINE_PATH);

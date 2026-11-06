@@ -846,13 +846,16 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
   });
 
   it('pins one seeded match that takes a deliberate loss', () => {
-    // `instant-sacrifice-3` plays Ussher (strength 1) into a slot held by
-    // Owen Roe O'Neill (strength 3): a losing face-off whose sacrifice net
-    // is positive, so the adversary takes it on purpose. The pair could have
-    // met, so the contest is legal on coexistence alone — the split
-    // (RISE-0MVPAAGM3008OJAB) makes the placement legal even though it leaves
-    // the combined timeline out of date order (recorded as `ordered: false`).
-    const summary = runHeadlessMatch('instant-sacrifice-3', { mechanic: 'instantFaceOff' });
+    // `instant-sacrifice-10` plays Ussher (strength 1) into a slot held by
+    // Owen Roe O'Neill (strength 3): a losing face-off whose sacrifice net is
+    // positive (score −2), so the adversary takes it on purpose. The pair
+    // could have met, so the contest is legal on coexistence alone — the split
+    // (RISE-0MVPAAGM3008OJAB) decides the placement, whatever the ordering
+    // predicate records. (Seed `instant-sacrifice-3`, which used to pin this
+    // exact pairing, no longer reaches it after the first-occupied-slot
+    // compaction RISE-0MW0VSK2Z0082YMF re-baselined the seeded trajectories;
+    // seed 10 reproduces the same deliberate loss at slot 1.)
+    const summary = runHeadlessMatch('instant-sacrifice-10', { mechanic: 'instantFaceOff' });
     const sacrificed = summary.adversaryPlacements.filter((placement) => placement.sacrifice);
     expect(sacrificed).toEqual(
       expect.arrayContaining([
