@@ -25,7 +25,14 @@
  *
  * A placement always goes through {@link TheRisingAnimator.placeOnBoard}: the
  * adversary's flight is that same entry point plus an optional landing reveal,
- * so the two sides' placement pacing and audio cannot diverge.
+ * so the two sides' placement pacing and audio cannot diverge. A discard
+ * travels through the shared core `discardCard` helper's **destination** path on
+ * the beat {@link RISING_DISCARD_FLIGHT_DURATION} declares (the derived total
+ * {@link RISING_DISCARD_REVEAL_MS} adds the landing flip for the adversary's
+ * reveal), asserted to fit the per-slot cascade beat budget. The beat plays the
+ * single `SPIRIT_DISCARD` SFX itself on both the animated and the reduced-motion
+ * path — the helper's destination path is silent, so a discard stays audible
+ * even when reduced motion snaps it to the pile with no travel and no flip.
  *
  * @module src/scenes/TheRisingAnimator
  */

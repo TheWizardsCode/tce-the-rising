@@ -167,7 +167,8 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    never reshuffled into the deck and never counts towards deck exhaustion — so
    your next turn can draw normally, including after discarding from the hand
    cap. The discard is the escape hatch when no card in hand can be legally
-   placed.
+   placed; the card is **animated** to the pile (see
+   [Card animations](#card-animations)), so the discard is seen and heard.
 4. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same
    contested-vs-empty placement gate; it discards when no hand card has a legal
@@ -884,7 +885,8 @@ VITE_RISING_TIMELINE_VICTORY=false \
 
 The scene's animator (`src/scenes/TheRisingAnimator.ts`) drives every
 player-facing card action with the shared engine movement helpers
-(`dealCard`, `placeCard`) so movement is both visible and audible. Four
+(`dealCard`, `placeCard`, `discardCard`) so movement is both visible and
+audible. Five
 game-specific notes:
 
 - **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
@@ -919,42 +921,39 @@ game-specific notes:
   cascade-resolving placement still leaves the motion to the cascade
   (RISE-0MVXBSR4I008N0PF,
   RISE-0MVXBSRH4005HTCD).
-- **Reduced motion** — the draw, the reveal and the placement settle instantly
+- **Reduced motion** — the draw, the reveal, the placement and the discard
+  settle instantly
   (the card lands painted correctly with no overlay, no travel and no added
-  delay) while the deal/reveal/place SFX still play in order; the animator
+  delay) while the deal/reveal/place/discard SFX still play in order; the
+  animator
   plays them itself because the core helper's reduced-motion branch is silent.
-- **Discard flights (animator beat shipped; wiring pending)** — a discard is
-  still a pure repaint in the controller today: `applyState` rebuilds the hand
-  row (destroying the discarded card's sprite) and `PileView.update()` swaps the
-  pile's top texture, so nothing travels and nothing is audible yet. The
-  discard-animation epic (RISE-0MW18M9NJ0094BUY) landed its **executable
-  contract first** (Slice 1, RISE-0MW3MFGSF004KXK5: every spec marked `it.fails`
-  per the repo's test-first convention, RISE-0MV5QQZDD00112QN, so the suite
-  stays green until the feature ships) and its animator beat in Slice 2
-  (RISE-0MW3MG6H30017F24): `TheRisingAnimator.discardToPile` flies a card to its
-  owner's pile centre over the shared `discardCard` helper (destination path
-  with `destroyAfter: false` so the pile sprite is reused, a caller-supplied
-  flight depth above the hand and board), returning the helper's tween plus a
-  `landing` promise that settles when the beat — flight alone, or flight plus
-  landing reveal — has finished, so the controller can defer its end-check and
-  turn settle to the landing. The discard is audible through
+- **Discard flights** — a discard is **seen and heard**: the discarded card
+  flies from where the player saw it — its hand position is captured **before**
+  the repaint destroys the sprite — to its owner's discard pile centre, and the
+  pile's new top only appears when it lands. The beat is the winged Slice 2
+  animator entry point `TheRisingAnimator.discardToPile`
+  (RISE-0MW3MG6H30017F24), which flies the card over the shared `discardCard`
+  helper's destination path and returns a **`landing` promise**; the player and
+  adversary wiring (RISE-0MW3MGTLS004TFFE, RISE-0MW3MIO0F003BLPL) defer the
+  round's settle and the adversary round to that landing, hold the pile until
+  the last card arrives, and refuse a second discard mid-flight (the
+  `discardPresentationActive` guard). The player's card lands face-up with no
+  forced flip, the adversary's flies showing the face-down back and reveals on
+  landing (a dev-revealed hand is never given a back), and reduced motion
+  settles instantly with no travel and no flip. The discard is audible through
   `THERISING_SFX_KEYS.SPIRIT_DISCARD` = `sfx-card-discard`, loading
   `card-discard.wav` (a copy of the shared default, like the rest of the
   baseline SFX — no new sound design); the animator plays it exactly once
   itself on both the animated and the reduced-motion path, because the helper's
-  destination path is silent. The
-  player's card lands face-up with no forced flip, the adversary's flies showing
-  the face-down back and reveals on landing (a dev-revealed hand is never given
-  a back), and reduced motion settles instantly with no travel and no flip.
-  Timing is exported, never a hardcoded window: `RISING_DISCARD_FLIGHT_DURATION`
-  and the derived total `RISING_DISCARD_REVEAL_MS` (flight + the landing flip),
-  asserted to fit the per-slot beat budget the way `pairBeatFits` pins the attack
-  beat. Still to come in the epic's wiring slices: the player and adversary
-  discard flights (RISE-0MW3MGTLS004TFFE, RISE-0MW3MIO0F003BLPL) and the
-  `instantFaceOff` disposal flights (RISE-0MW3MIV5U0031FK9) — one flight per
-  `discard`-destination disposal from the loser's board position to its
-  **owner's** pile, with no flight for `deck`-destination disposals or for a
-  tied step.
+  destination path is silent. Timing is exported, never a hardcoded window:
+  `RISING_DISCARD_FLIGHT_DURATION` and the derived total
+  `RISING_DISCARD_REVEAL_MS` (flight + the landing flip), asserted to fit the
+  per-slot beat budget the way `pairBeatFits` pins the attack beat. Under
+  `instantFaceOff` the same beat carries the **disposal flights**
+  (RISE-0MW3MIV5U0031FK9): each resolved step's `discard`-destination losers
+  are captured **before** the settled repaint and fly from their board position
+  to their **owner's** pile on that step's beat — one flight per disposal, with
+  no flight for `deck`-destination disposals or for a tied step.
 
 ## Rejection feedback
 

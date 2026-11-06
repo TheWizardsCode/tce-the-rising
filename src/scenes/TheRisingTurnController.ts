@@ -22,8 +22,9 @@
  *     **presented**: its hand position is captured before the repaint, the
  *     discard is applied, and the card then flies to the pile centre (the
  *     pile's new top only appears when it lands) while the round's settle and
- *     the adversary round wait for the landing — a second discard is refused
- *     until then (RISE-0MW18M9NJ0094BUY AC1/AC4).
+ *     the adversary round wait for the landing — the
+ *     {@link discardPresentationActive} guard refuses a second discard
+ *     mid-flight (RISE-0MW18M9NJ0094BUY AC1/AC4).
  *   - **Immediate face-off** — a placement that contests a slot resolves it
  *     at once (strength + support; an exact tie is a mutual
  *     destruction — both cards leave and nobody scores), the losing card
@@ -31,7 +32,11 @@
  *     VP. A slot-0 resolution scores the winner its own card too, clears both
  *     cards and shifts the timeline one slot towards the present, cascading
  *     while slot 0 is re-contested. The cascade is exposed on
- *     {@link lastImmediateResolution}.
+ *     {@link lastImmediateResolution}. Under `instantFaceOff` each resolved
+ *     step's `discard`-destination losers are captured **before** the settled
+ *     repaint and flown to their owner's discard pile centre on that step's
+ *     beat (the disposal flight, RISE-0MW3MIV5U0031FK9) — one flight per
+ *     disposal, and none for `deck`-destination disposals or a tied step.
  *   - **Adversary round** — once the player's action settles, the adversary
  *     draws or places under the same cap (deterministic policy). A contesting
  *     placement runs the same immediate cascade. A draw flies into its hand
