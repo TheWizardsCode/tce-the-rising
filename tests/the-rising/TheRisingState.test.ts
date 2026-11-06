@@ -52,6 +52,14 @@ import {
 import { getFaceOffSupportSweep } from '../../src/TheRisingSupportSweep';
 import { buildAttritionState } from './attritionFixtures';
 import {
+  BATCH_DISCARD_SELECTION,
+  BATCH_DRAW_DECK,
+  BATCH_SINGLE_CARD_SELECTION,
+  buildDiscardBatchState,
+  expectedBatchDiscardOutcome,
+  expectedDiscardOutcome,
+} from './discardBatchFixtures';
+import {
   THERISING_SAVE_SCHEMA_VERSION,
   deserializeRisingStateVersioned,
   migrateRisingSerializedState,
@@ -1252,6 +1260,171 @@ describe('TheRisingState — discard persistence (AC4)', () => {
     expect(() =>
       deserializeRisingState(JSON.stringify({ ...state, playerDiscard: 'nope' })),
     ).toThrow(/structure does not match/);
+  });
+});
+
+// ── Batch discard (RISE-0MW3UHJLT002YGCX) ──────────────────
+//
+// Parent RISE-0MW0VJGYW006N3LQ: the discard action takes an **ordered set** of
+// hand cards and applies it all-or-nothing, appending the whole set to the
+// face-up pile in the supplied (hand) order. The precedent is `place-spirit`'s
+// `placements[]`: one transition per turn, never N single-card transitions. The
+// slices read the hand, the carried set and the expected post-discard state
+// from `discardBatchFixtures`, so pile order cannot drift between them.
+
+describe('TheRisingState — batch discard (RISE-0MW3UHJLT002YGCX)', () => {
+  it('appends a three-card selection to the pile in supplied hand order (AC1/AC3)', () => {
+    const state = buildDiscardBatchState();
+    const expected = expectedBatchDiscardOutcome();
+
+    const discarded = transition(state, {
+      type: 'discard-spirit',
+      spiritIds: BATCH_DISCARD_SELECTION.cardIds,
+    });
+
+    expect(discarded.result.legal).toBe(true);
+    expect(discarded.state.phase).toBe(expected.phase);
+    expect(discarded.state.hand).toEqual(expected.hand);
+    expect(discarded.state.playerDiscard).toEqual(expected.playerDiscard);
+    expect(discarded.state.playerDiscard).toEqual(BATCH_DISCARD_SELECTION.cardIds);
+    // No card returns to the deck, nothing is reshuffled, the board is untouched.
+    expect(discarded.state.drawDeck).toEqual(BATCH_DRAW_DECK);
+    expect(discarded.state.board).toEqual(state.board);
+    expect(discarded.state.adversaryDiscard).toEqual([]);
+  });
+
+  it('appends in the supplied order, never by hand position or another sort (AC3)', () => {
+    const state = buildDiscardBatchState();
+    // Two hand cards supplied in reverse hand order: the pile follows the set.
+    const supplied = ['tom-clarke', 'maud-gonne'];
+
+    const discarded = transition(state, { type: 'discard-spirit', spiritIds: supplied });
+
+    expect(discarded.result.legal).toBe(true);
+    expect(discarded.state.playerDiscard).toEqual(supplied);
+    expect(discarded.state.playerDiscard).not.toEqual([...supplied].reverse());
+    expect(discarded.state.hand).toEqual(['anna-parnell', 'james-stephens']);
+  });
+
+  it('treats a one-element set exactly like the single-card discard (AC1)', () => {
+    const state = buildDiscardBatchState();
+    const cardIds = BATCH_SINGLE_CARD_SELECTION.cardIds;
+
+    const legacy = transition(state, { type: 'discard-spirit', spiritId: cardIds[0]! });
+    const batch = transition(state, { type: 'discard-spirit', spiritIds: cardIds });
+
+    expect(batch.result).toEqual(legacy.result);
+    expect(batch.state).toEqual(legacy.state);
+    expect(batch.state).toEqual({
+      ...state,
+      phase: 'discard',
+      hand: ['maud-gonne', 'james-stephens', 'tom-clarke'],
+      playerDiscard: cardIds,
+    });
+    // …and the shared fixture agrees with the single-card outcome.
+    expect(batch.state).toEqual({ ...state, ...expectedDiscardOutcome(state, cardIds) });
+  });
+
+  it('rejects a set naming a card that is not in hand, leaving the state untouched (AC2)', () => {
+    const state = buildDiscardBatchState();
+    const snapshot = JSON.stringify(state);
+    // `fanny-parnell` is in the draw deck, not the hand.
+    const set = [BATCH_DISCARD_SELECTION.cardIds[0]!, 'fanny-parnell'];
+
+    const rejected = transition(state, { type: 'discard-spirit', spiritIds: set });
+
+    expect(rejected.result.legal).toBe(false);
+    if (!rejected.result.legal) {
+      expect(rejected.result.reason).toMatch(/"fanny-parnell" is not in hand/);
+    }
+    expect(rejected.state).toBe(state);
+    expect(JSON.stringify(state)).toBe(snapshot);
+  });
+
+  it('rejects a repeated card in the set, leaving the state untouched (AC2)', () => {
+    const state = buildDiscardBatchState();
+    const [first] = BATCH_DISCARD_SELECTION.cardIds;
+
+    const rejected = transition(state, { type: 'discard-spirit', spiritIds: [first!, first!] });
+
+    expect(rejected.result.legal).toBe(false);
+    if (!rejected.result.legal) {
+      expect(rejected.result.reason).toMatch(new RegExp(`"${first}" appears more than once`));
+    }
+    expect(rejected.state).toBe(state);
+    expect(rejected.state.playerDiscard).toEqual([]);
+  });
+
+  it('rejects a batch in a phase that forbids a discard, leaving the state untouched (AC2)', () => {
+    const base = buildDiscardBatchState();
+    const phases: readonly RisingPhase[] = ['draw', 'discard', 'game-over'];
+
+    for (const phase of phases) {
+      const state: RisingState = { ...base, phase };
+      const rejected = transition(state, {
+        type: 'discard-spirit',
+        spiritIds: BATCH_DISCARD_SELECTION.cardIds,
+      });
+
+      expect(rejected.result.legal, phase).toBe(false);
+      if (!rejected.result.legal) {
+        expect(rejected.result.reason).toMatch(/Cannot discard while in phase|game is over/i);
+      }
+      expect(rejected.state, phase).toBe(state);
+    }
+  });
+
+  it('rejects an empty set, leaving the state untouched (AC2)', () => {
+    const state = buildDiscardBatchState();
+
+    const rejected = transition(state, { type: 'discard-spirit', spiritIds: [] });
+
+    expect(rejected.result.legal).toBe(false);
+    if (!rejected.result.legal) {
+      expect(rejected.result.reason).toMatch(/at least one card/);
+    }
+    expect(rejected.state).toBe(state);
+    expect(rejected.state.playerDiscard).toEqual([]);
+  });
+
+  it('sets the discard phase once and settles from the single post-batch state (AC4)', () => {
+    const state = buildDiscardBatchState();
+    const snapshot = JSON.stringify(state);
+
+    const discarded = transition(state, {
+      type: 'discard-spirit',
+      spiritIds: BATCH_DISCARD_SELECTION.cardIds,
+    });
+
+    // One transition already holds the whole batch: no per-card intermediate
+    // phase was written into the input state.
+    expect(discarded.state.phase).toBe('discard');
+    expect(JSON.stringify(state)).toBe(snapshot);
+
+    const settled = transition(discarded.state, { type: 'end-turn' });
+    expect(settled.result.legal).toBe(true);
+    expect(settled.state.phase).toBe('idle');
+    expect(settled.state.turn).toBe(discarded.state.turn + 1);
+    // Every card of the batch stays on the pile, in order, across the settle.
+    expect(settled.state.playerDiscard).toEqual(BATCH_DISCARD_SELECTION.cardIds);
+  });
+
+  it('keeps RISING_STATE_VERSION at 6 and the pile a plain id list (AC6)', () => {
+    const state = buildDiscardBatchState();
+    const discarded = transition(state, {
+      type: 'discard-spirit',
+      spiritIds: BATCH_DISCARD_SELECTION.cardIds,
+    }).state;
+
+    // The batch is an event, not a persisted shape: events are never in the
+    // wire format, so the state version does not move.
+    expect(RISING_STATE_VERSION).toBe(6);
+    expect(discarded.version).toBe(RISING_STATE_VERSION);
+    expect(discarded.playerDiscard.every((cardId) => typeof cardId === 'string')).toBe(true);
+
+    const restored = deserializeRisingState(serializeRisingState(discarded));
+    expect(restored.playerDiscard).toEqual(BATCH_DISCARD_SELECTION.cardIds);
+    expect(restored.version).toBe(RISING_STATE_VERSION);
   });
 });
 

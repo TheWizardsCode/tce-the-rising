@@ -12,11 +12,13 @@
  *   where a stack holds any number of same-side cards (card stacking,
  *   RISE-0MVOHRK1Z008MEN2). Each side starts with a 3-card hand (cap 5). Each
  *   turn a side either **draws** (free, no resources), **places** a card onto
- *   the board or **discards** one hand card to its face-up discard pile (the
+ *   the board or **discards** hand card(s) to its face-up discard pile (the
  *   escape hatch when the placement gate leaves no legal slot). A placement
  *   may lay **several hand cards together into one slot** as the turn's single
  *   action (RISE-0MVSRUDCV0061WH0); it is atomic — a play that fails any gate
- *   places nothing. Placement follows the
+ *   places nothing. A discard may likewise carry the **whole selection** in
+ *   one transition (RISE-0MW3UHJLT002YGCX), atomic in the same way. Placement
+ *   follows the
  *   **contested-vs-empty split** ({@link ./TheRisingOrdering},
  *   RISE-0MVPAAGM3008OJAB): a slot the opponent already holds is a
  *   **face-off** gated by the coexistence rule alone — legal whenever the two
@@ -98,6 +100,12 @@ import {
  * arrays, so a v4 save written before the discard piles still loads and
  * round-trips unchanged. The structure guard accepts them; the loader
  * normalises their absence.
+ *
+ * Carrying **several** cards in one discard (RISE-0MW3UHJLT002YGCX) is an
+ * event-shape change only — still **no bump**: `discard-spirit` takes an
+ * ordered `spiritIds` set (the legacy single `spiritId` remains a one-element
+ * set), events are not part of the wire format, and the pile stays a plain id
+ * list, so no save shape moved.
  *
  * The immediate-resolution cadence (under `progressiveFaceOff`,
  * RISE-0MVM8CQ6B002KMAZ) is another **additive** extension — **no bump (`4`
@@ -1271,6 +1279,27 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
 // ── State machine ───────────────────────────────────────────
 
 /**
+ * The discard payload: an **ordered set** of hand cards for one discard
+ * action.
+ *
+ * The canonical shape is `spiritIds`, the whole carried set (the selected hand
+ * cards in hand order), applied in one transition as the turn's single action
+ * (RISE-0MW3UHJLT002YGCX). It mirrors {@link PlayEvent}'s `placements` list: a
+ * discard may carry several cards, and an illegal card refuses the **whole**
+ * set. The legacy single `spiritId` remains a valid shape and means exactly a
+ * one-element set, so a single-card caller needs no branch.
+ */
+export type DiscardEvent =
+  | {
+      readonly spiritIds: readonly string[];
+      readonly spiritId?: undefined;
+    }
+  | {
+      readonly spiritIds?: undefined;
+      readonly spiritId: string;
+    };
+
+/**
  * Events that drive the phase state machine.
  *
  * {@link `resolve-slot`} and {@link `shift-timeline`} are the additive
@@ -1286,11 +1315,19 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
  * single action. A play that spans two slots, repeats a card, names a card
  * outside the hand or on the board, or fails the shared placement gate is
  * refused **atomically** — the input state is returned untouched.
+ *
+ * A discard likewise carries an ordered **set** of hand cards
+ * ({@link DiscardEvent}, RISE-0MW3UHJLT002YGCX): the cards leave the hand
+ * together and append to the face-up pile in the supplied (hand) order, in one
+ * transition, so the turn settles from a single post-batch state and the pile
+ * is never re-sorted or reshuffled. A set naming a card outside the hand,
+ * repeating a card, or carrying no card at all is refused **atomically** — the
+ * input state is returned untouched and the reason names the offending card.
  */
 export type RisingEvent =
   | { readonly type: 'draw' }
   | ({ readonly type: 'place-spirit' } & PlayEvent<SpiritPlacement>)
-  | { readonly type: 'discard-spirit'; readonly spiritId: string }
+  | ({ readonly type: 'discard-spirit' } & DiscardEvent)
   | ({ readonly type: 'adversary-play' } & PlayEvent<AdversaryPlacement>)
   | { readonly type: 'adversary-discard'; readonly adversaryId: string }
   | { readonly type: 'end-turn' }
@@ -1329,6 +1366,23 @@ function playPlacements<TPlacement>(
   }
   if (play.placement !== undefined) {
     return [{ slotIndex: play.slotIndex, placement: play.placement }];
+  }
+  return [];
+}
+
+/**
+ * Normalise a discard event to its canonical ordered id list.
+ *
+ * The canonical `spiritIds` set and the legacy single `spiritId` become the
+ * same list here, so the reducer has exactly one apply path and a one-element
+ * set behaves exactly like a single-card discard (RISE-0MW3UHJLT002YGCX).
+ */
+function discardSpiritIds(event: DiscardEvent): readonly string[] {
+  if (event.spiritIds !== undefined) {
+    return event.spiritIds;
+  }
+  if (event.spiritId !== undefined) {
+    return [event.spiritId];
   }
   return [];
 }
@@ -1379,12 +1433,13 @@ function isVpAmount(value: unknown): value is number {
  *
  * Turn flow: `idle` → `draw` (card into hand) or `place` (card onto the board,
  * player or adversary). A side takes one action per turn; `end-turn` settles
- * the phase back to `idle`. A side may also **discard** one hand card at any
+ * the phase back to `idle`. A side may also **discard** hand card(s) at any
  * time (`idle` or `place`) via `discard-spirit` / `adversary-discard`
  * (RISE-0MVLJDX0J0070QXV): the turn becomes draw-or-play-or-discard, the card
- * moves to that side's face-up discard pile (never reshuffled, never counted
- * as deck exhaustion) and the phase becomes `discard` until `end-turn` settles
- * it. `end-game` transitions to the terminal `game-over` phase.
+ * — or the **whole carried set** (RISE-0MW3UHJLT002YGCX) — moves to that
+ * side's face-up discard pile in the supplied order (never reshuffled, never
+ * counted as deck exhaustion) and the phase becomes `discard` until `end-turn`
+ * settles it. `end-game` transitions to the terminal `game-over` phase.
  *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
@@ -1497,14 +1552,32 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
-      if (!state.hand.includes(event.spiritId)) {
-        return reject(state, `Spirit "${event.spiritId}" is not in hand.`);
+      const spiritIds = discardSpiritIds(event);
+      if (spiritIds.length === 0) {
+        return reject(state, 'A discard must name at least one card.');
       }
+      // Validate the **whole** set before any mutation, so one bad card refuses
+      // the entire discard and the input state is returned untouched (atomic).
+      const discarded = new Set<string>();
+      for (const spiritId of spiritIds) {
+        if (!state.hand.includes(spiritId)) {
+          return reject(state, `Spirit "${spiritId}" is not in hand.`);
+        }
+        if (discarded.has(spiritId)) {
+          return reject(
+            state,
+            `Spirit "${spiritId}" appears more than once in the discard.`,
+          );
+        }
+        discarded.add(spiritId);
+      }
+      // One transition: the whole set leaves the hand and appends to the pile
+      // in the supplied (hand) order — never re-sorted, never reshuffled.
       return accept({
         ...state,
         phase: 'discard',
-        hand: state.hand.filter((id) => id !== event.spiritId),
-        playerDiscard: [...state.playerDiscard, event.spiritId],
+        hand: state.hand.filter((id) => !discarded.has(id)),
+        playerDiscard: [...state.playerDiscard, ...spiritIds],
       });
     }
 
