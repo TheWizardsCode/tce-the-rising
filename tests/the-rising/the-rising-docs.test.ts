@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES } from '../../src/TheRisingContent';
+import { THERISING_HELP_SECTIONS } from '../../src/TheRisingHelpContent';
 import {
   DEFAULT_PROGRESSION_MECHANIC,
   PROGRESSION_MECHANIC_ENV_VAR,
@@ -269,6 +270,16 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/face-up/);
     expect(coreLoop).toMatch(/never reshuffled/);
     expect(coreLoop).toMatch(/next turn can draw/);
+    // The discard is a batch action (RISE-0MW3UHNPI003HUAZ): the step states
+    // the multi-card discard and the drag carrying the selection, while the
+    // single-card case stays described as the one-card case of the same action.
+    expect(coreLoop).toMatch(/select one or more hand cards/);
+    expect(coreLoop).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(coreLoop).toMatch(/drag \*\*any selected card\*\* onto it/);
+    expect(coreLoop).toMatch(/carries the selection exactly as it does for a play/);
+    expect(coreLoop).toMatch(/single-card discard is the one-card case/);
   });
 
   it('states the adversary obeys the same placement gate and discards on the finished policy', () => {
@@ -291,6 +302,75 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(README).not.toMatch(/placement is free/i);
     expect(README).not.toMatch(/free placement/i);
     expect(README).not.toMatch(/any free slot/i);
+  });
+});
+
+/**
+ * The multi-card discard copy (RISE-0MW3UHNPI003HUAZ).
+ *
+ * The interaction discards the **whole selection** as the turn's single action
+ * (RISE-0MW3UHO4M004BMET, RISE-0MW3UHNTF00958JQ), so the README and the
+ * in-game help must say the same thing: selecting several cards and discarding
+ * discards them all in one action, via a pile click or by dragging any selected
+ * card onto the pile, and the drag carries the selection exactly as a play
+ * does. The help's `[ Discard pile ]` control states the drag gesture, and the
+ * TypeScript mirror renders the same copy. These assertions pin the new wording
+ * so a later regression cannot silently reintroduce a single-card-only
+ * description.
+ */
+describe('multi-card discard copy (RISE-0MW3UHNPI003HUAZ)', () => {
+  it('states the batch and the drag-carries-the-selection sentence in the README intro', () => {
+    const intro = sectionOf(README, '1916: The Rising', 1);
+
+    expect(intro).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(intro).toMatch(/drag carries the selection exactly as it does for a play/);
+  });
+
+  it('states the batch in the How to Play, Features and Controls help bodies', () => {
+    const howToPlay = helpSection('How to Play');
+    expect(howToPlay).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(howToPlay).toMatch(/drag carries the selection exactly as it does for a play/);
+
+    expect(helpSection('Features')).toMatch(
+      /one card or a whole selection as the turn's single action/,
+    );
+
+    const controls = helpSection('Controls');
+    expect(controls).toMatch(/\[ discard pile \]/);
+    expect(controls).toMatch(/drag any selected card onto it/);
+    expect(controls).toMatch(/drag carries the selection exactly as it does for a play/);
+    expect(controls).toMatch(/discard them all as the turn's single action/);
+    // The hand-card control entry states the same batch, not the old
+    // single-card discard it used to describe.
+    expect(controls).toMatch(/\[ hand card \]/);
+    expect(controls).toMatch(
+      /discard the whole selection as the turn's single action/,
+    );
+  });
+
+  it('states the batch in the Usage Example and Test Plan help bodies', () => {
+    expect(helpSection('Usage Example')).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(helpSection('Test Plan')).toMatch(
+      /every selected card moves face-up to the discard pile as the turn's single action/,
+    );
+  });
+
+  it('mirrors the JSON copy in the rendered TypeScript help sections', () => {
+    const rendered = THERISING_HELP_SECTIONS.map((section) =>
+      collapse(section.body ?? ''),
+    ).join(' ');
+
+    expect(rendered).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(rendered).toMatch(/drag carries the selection exactly as it does for a play/);
+    expect(rendered).toMatch(/discard them all as the turn's single action/);
   });
 });
 

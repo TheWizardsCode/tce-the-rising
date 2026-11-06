@@ -18,7 +18,10 @@ order** — the card's death year keeps the **whole shared timeline**, player
 while a slot the **other side already holds** is a **face-off**, legal whenever
 the two figures' adult lifetimes overlap, even when that leaves the combined row
 out of date order. The **discard** action is the escape hatch when no card in
-hand can be legally placed. A contested slot resolves **the moment it is
+hand can be legally placed: **selecting several cards and discarding discards
+them all as the turn's single action**, via a pile click or by dragging any
+selected card onto the pile — the drag carries the selection exactly as it does
+for a play. A contested slot resolves **the moment it is
 formed**, inside the same action: the higher total strength wins, the loser's
 card leaves the board and the winner's side scores the loser's strength in
 **victory points**; an **exact tie** is a **mutual destruction** — **both cards
@@ -162,13 +165,16 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    control. Releasing a dragged card back over your hand cards cancels the move
    (the card returns, with no rejection feedback); releasing it anywhere else
    that is not a slot or the discard pile explains where a card can go.
-3. **Discard** — select a hand card and click your **discard pile** (beside your
-   deck), or drag the card onto it, to discard it. Discarding **consumes your
-   turn**: the card moves face-up to your discard pile, where it stays — it is
-   never reshuffled into the deck and never counts towards deck exhaustion — so
-   your next turn can draw normally, including after discarding from the hand
-   cap. The discard is the escape hatch when no card in hand can be legally
-   placed; the card is **animated** to the pile (see
+3. **Discard** — select one or more hand cards and click your **discard pile**
+   (beside your deck), or drag **any selected card** onto it: **selecting several
+   cards and discarding discards them all as the turn's single action**, and the
+   drag carries the selection exactly as it does for a play. Discarding
+   **consumes your turn**: the cards move face-up to your discard pile, where
+   they stay — never reshuffled into the deck and never counted towards deck
+   exhaustion — so your next turn can draw normally, including after discarding
+   from the hand cap. The discard is the escape hatch when no card in hand can
+   be legally placed; a single-card discard is the one-card case of the same
+   action, and each card is **animated** to the pile (see
    [Card animations](#card-animations)), so the discard is seen and heard.
 4. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same

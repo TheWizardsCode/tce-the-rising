@@ -12,7 +12,9 @@
  * is a **face-off** gated by the contemporary rule alone, so a legal contest
  * may leave the combined row out of date order. It also states the
  * **discard** escape hatch (consumes the turn, face-up discard pile, draw again
- * next turn) (RISE-0MVLJE04R001BR4G).
+ * next turn, and **one card or the whole selection** in a single action — a
+ * pile click or a drag carrying the selection, exactly as a play does)
+ * (RISE-0MVLJE04R001BR4G, RISE-0MW3UHNPI003HUAZ).
  *
  * The copy also states the **contemporary-only contest** rule
  * (RISE-0MVLFQGU7002K8KY, RISE-0MVLKAMKJ0014Y8R): a slot may only be

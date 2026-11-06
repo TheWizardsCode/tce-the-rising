@@ -13,17 +13,19 @@
  *     ordered-placement legality, so a slot that would place the card out of
  *     timeline order is never offered and a click or drop there is rejected
  *     with the ordering reason.
- *   - **Discard** — clicking a selected hand card onto the player's discard
- *     zone (or dragging a hand card onto it) moves that card to the face-up
- *     discard pile (RISE-0MVLJDY46000S9I7 AC3): the escape hatch when ordered
- *     placement leaves no legal slot. The discard is one reversible undo step
- *     and is recorded in the transcript; an illegal discard (wrong phase) is
- *     rejected with the rules reason and no state change. The card is
- *     **presented**: its hand position is captured before the repaint, the
- *     discard is applied, and the card then flies to the pile centre (the
- *     pile's new top only appears when it lands) while the round's settle and
- *     the adversary round wait for the landing — the
- *     {@link discardPresentationActive} guard refuses a second discard
+ *   - **Discard** — clicking the discard zone with a selection, or dragging any
+ *     selected hand card onto it, moves the **whole selection** to the face-up
+ *     discard pile as the turn's single action (RISE-0MVLJDY46000S9I7 AC3,
+ *     RISE-0MW3UHO4M004BMET, RISE-0MW3UHNTF00958JQ): the escape hatch when
+ *     ordered placement leaves no legal slot, and the drag carries the
+ *     selection exactly as it does for a play. The batch discard is one
+ *     reversible undo step and is recorded in the transcript; an illegal
+ *     discard (wrong phase) is rejected with the rules reason and no state
+ *     change. Every card is **presented**: each hand position is captured
+ *     before the repaint, the batch is applied, and the cards then fly to the
+ *     pile centre (the pile's new top only appears when the last lands) while
+ *     the round's settle and the adversary round wait for the final landing —
+ *     the {@link discardPresentationActive} guard refuses a second discard
  *     mid-flight (RISE-0MW18M9NJ0094BUY AC1/AC4).
  *   - **Immediate face-off** — a placement that contests a slot resolves it
  *     at once (strength + support; an exact tie is a mutual
