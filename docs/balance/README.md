@@ -76,10 +76,10 @@ damage included), asserts a damaged card fights again at its reduced,
 authored-minus-reduction strength, and asserts the flag-off build damages
 nothing. (The older `rising-sweep-250-progressiveFaceOff-unplayable-discard/`
 re-baseline and the 1,000-seed
-`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin are not parity targets:
-they predate the first-occupied-slot compaction (RISE-0MW0VSK2Z0082YMF) and the
-report schema's clock-field removal, so they are history rather than a
-description of what today's flag-off build plays.)
+`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin are not the parity
+target either: they predate the first-occupied-slot compaction
+(RISE-0MW0VSK2Z0082YMF) and the report schema's clock-field removal, so they are
+history rather than a description of what today's flag-off build plays.)
 
 ### Attrition sweep evidence — committed flag-on baseline (RISE-0MVXY8MJB002LFJ8)
 

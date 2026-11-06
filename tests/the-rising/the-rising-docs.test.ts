@@ -2115,16 +2115,24 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     expect(doc).toMatch(/does not yet echo the attrition flag/);
   });
 
-  it('records the committed flag-on sweep and the flag-off parity pin', () => {
+  it('records the committed flag-on sweep and the retired flag-off parity pin', () => {
     // RISE-0MVXY8MJB002LFJ8: the verification child commits the comparable
-    // flag-on sweep and names the baseline its parity test re-measures, so a
-    // reader can check both figures and the guarantee against the tree.
+    // flag-on sweep and names the baseline its parity test re-measured, so a
+    // reader can check both figures against the tree.
+    // RISE-0MW4XICXH006AEVS retired that field-for-field pin: a seeded sweep's
+    // measured payload only reproduces while the adversary policy is frozen, so
+    // the README must state the removal and name the report script as the
+    // evidence surface rather than describe a parity assertion that is gone.
     const readme = collapse(BALANCE_README);
     expect(readme).toMatch(/rising-sweep-250-attrition/);
     expect(readme).toMatch(/rising-sweep-250-progressivefaceoff-unplayable-discard/);
+    expect(readme).toMatch(/rising-sweep-250-progressivefaceoff-first-occupied-shift/);
     expect(readme).toMatch(/field for field/);
-    // The parity target is the current-tree baseline, and the older twin is
-    // explicitly labelled history rather than a description of today's build.
+    // The retirement is named, and the recorded evidence still has a producer.
+    expect(readme).toMatch(/removed \(rise-0mw4xicxh006aevs\)/);
+    expect(readme).toMatch(/scripts\/rising-cadence-report\.ts/);
+    // The older twin is explicitly labelled history rather than a description
+    // of today's build, and it is never named as the parity target.
     expect(readme).toMatch(/rising-sweep-1000-progressivefaceoff-tie-neutral/);
     expect(readme).toMatch(/not the parity target/);
   });
