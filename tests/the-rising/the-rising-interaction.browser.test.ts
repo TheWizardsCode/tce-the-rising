@@ -7240,13 +7240,12 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
 // feature is missing, red the moment it lands (the implementer flips
 // `it.fails` → `it`). Every failure today is one of the three expected reasons
 // (AC10): a missing animator entry point, a missing SFX key, or missing
-// controller wiring. The one plain `it` (the tied-step no-flight guard) pins
-// current observable behaviour whose absence the future implementation must
-// preserve. The player-discard specs (and the reduced-motion player discard) are
-// now plain `it`: RISE-0MW3MGTLS004TFFE wired them; the adversary-discard specs
-// are plain `it` too, wired by RISE-0MW3MIO0F003BLPL. Only the
-// `instantFaceOff` disposal specs stay `it.fails` until their own slice lands
-// (RISE-0MW3MIV5U0031FK9).
+// controller wiring. The player-discard specs (and the reduced-motion player
+// discard) are now plain `it`: RISE-0MW3MGTLS004TFFE wired them; the
+// adversary-discard specs are plain `it` too, wired by RISE-0MW3MIO0F003BLPL;
+// and the `instantFaceOff` disposal specs are plain `it` now that
+// RISE-0MW3MIV5U0031FK9 presents them, so every marker has been flipped and the
+// block is executable contract again.
 
 describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF004KXK5)', () => {
   let game: Phaser.Game | null = null;
@@ -7865,7 +7864,7 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     });
   }
 
-  it.fails('AC8 — the adversary loser flies from its board position to the adversary discard pile and lands face-up', async () => {
+  it('AC8 — the adversary loser flies from its board position to the adversary discard pile and lands face-up', async () => {
     const scene = await bootScene();
     setState(scene, adversaryLoserState());
     const layout = scene.boardRenderer.getLayout();
@@ -7906,7 +7905,7 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
   });
 
-  it.fails('AC8 — the player loser flies from its board position to the player discard pile and lands face-up', async () => {
+  it('AC8 — the player loser flies from its board position to the player discard pile and lands face-up', async () => {
     const scene = await bootScene();
     setState(scene, playerLoserState());
     const layout = scene.boardRenderer.getLayout();

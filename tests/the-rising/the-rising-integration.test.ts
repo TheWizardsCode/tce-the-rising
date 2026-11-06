@@ -244,6 +244,8 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         // No tracked sprites in this harness: the detach seam reports the
         // loser as already gone, so the pair keeps the panel-only presentation.
         detachBoardCard: () => undefined,
+        detachBoardCardById: () => undefined,
+        createDisposalFlightGhost: () => undefined,
         setBoardFaceOffMarker: vi.fn(),
         showFaceOffIndication: () => undefined,
         clearFaceOffIndications: vi.fn(),

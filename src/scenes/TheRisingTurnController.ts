@@ -68,6 +68,7 @@ import {
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardSide,
+  type CardDisposal,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type ImmediatePlacement,
@@ -134,6 +135,27 @@ export const HAND_SELECTION_LIFT = 20;
  */
 export const MULTI_CARD_ONE_SLOT_REASON =
   'A multi-card play must land in one slot — move the whole selection over a single timeline slot.';
+
+/**
+ * One `discard`-destination disposal captured before the settled repaint
+ * (RISE-0MW3MIV5U0031FK9 AC1/AC2).
+ *
+ * Under `instantFaceOff` the settled repaint removes every disposed card from
+ * the board, so a disposal flight has to hold the card's **own** sprite from
+ * **before** that repaint — detached from the renderer's tracked set so the
+ * repaint cannot destroy it — together with the board position it was standing
+ * on, which is where the flight starts.
+ */
+interface CapturedDisposal {
+  /** The side that owns the card: its own discard pile receives it (AC6). */
+  readonly side: BoardSide;
+  /** The disposed card's id — the rules' own disposal record (AC2). */
+  readonly cardId: string;
+  /** The detached board sprite the flight animates and destroys on landing. */
+  readonly target: RisingCardTarget;
+  /** The board position the card was standing on (the flight's source). */
+  readonly source: { x: number; y: number };
+}
 
 /** Data attached to a draggable hand card. */
 export interface HandDragData {
@@ -355,6 +377,17 @@ export class TheRisingTurnController {
    * only: no rules state is touched.
    */
   private discardPresentationActive = false;
+
+  /**
+   * Disposal flights still in the air, per owning discard pile
+   * (RISE-0MW3MIV5U0031FK9 AC7).
+   *
+   * A pile is held for the length of its side's disposal flights — its pending
+   * top card only appears once the last card of that side has landed, exactly
+   * like the direct discard's hold. The gate-release beat releases anything left
+   * over, so an interrupted flight can never strand a held pile.
+   */
+  private pendingDisposalLandings = new Map<BoardSide, number>();
 
   /**
    * True while a discard's commit application is on the board but the round has
@@ -1310,6 +1343,10 @@ export class TheRisingTurnController {
       'player-play',
     );
     this.recordProgressiveTranscript(state.turn, played.state, cascade, 'player-play');
+    // Capture every `discard`-destination loser **before** the settled repaint
+    // below removes it from the board (AC1), so each disposal can fly from the
+    // position the player saw it fight from.
+    const disposalFlights = this.captureDisposalFlights(cascade);
     // One undo step: the placement plus every cascade fold. The placement
     // flight is skipped when a step resolved, because the cascade owns the
     // motion (the placed card may itself be removed or shifted). Every card of
@@ -1324,7 +1361,7 @@ export class TheRisingTurnController {
         source: cascadeOwnsMotion ? undefined : sources.get(spirit.id),
       })),
     ));
-    this.presentProgressiveCascade(played.state, cascade, () => {
+    this.presentProgressiveCascade(played.state, cascade, disposalFlights, () => {
       if (cascade.over) {
         this.finishProgressiveGame(cascade.next);
         return;
@@ -1668,18 +1705,22 @@ export class TheRisingTurnController {
    * pop. Under reduced motion every beat lands on the same tick and the slide
    * snaps (AC5); the gate releases on the derived final beat.
    *
-   * The **disposal** (`instantFaceOff`) adds no beat of its own: both resolved
-   * cards have already left the board in the settled repaint (the state is
-   * applied before any presentation beat), so the per-step beat runs with no
-   * surviving attacker sprite and presents the indication and slot-0 VP pop
-   * only; the owner's discard pile / draw-deck count present the new zones on
-   * that same repaint, on the renderer's existing state-driven surfaces (no
-   * new SFX, no new animation). The `card-disposal` transcript events are the
-   * assertable record of where each card went.
+   * The **disposal** (`instantFaceOff`) flies each losing card from the board
+   * position it fought on to its **owner's** discard pile, on that step's own
+   * beat (RISE-0MW3MIV5U0031FK9 AC1–AC6). The settled repaint removes every
+   * disposed card, so `disposalFlights` holds the sprites captured **before**
+   * that repaint (and the positions they stood on); a step with no capture — a
+   * tie's mutual destruction, a `deck`-destination winner, or a sprite that was
+   * already gone — simply presents the settled repaint, as before (AC5/AC7).
+   * The flight runs inside the step's existing beat window, so the cascade
+   * cadence and its gate release are untouched (AC3/AC10). The
+   * `card-disposal` transcript events remain the assertable record of where
+   * each card went.
    */
   private presentProgressiveCascade(
     beforeCascade: RisingState,
     cascade: ProgressiveCascade,
+    disposalFlights: ReadonlyMap<number, readonly CapturedDisposal[]>,
     onContinue: () => void,
   ): void {
     this.lastImmediateResolution = cascade.resolution;
@@ -1698,13 +1739,21 @@ export class TheRisingTurnController {
     }
 
     steps.forEach((step, index) => {
+      const flights = disposalFlights.get(index) ?? [];
       this.scheduleResolutionBeat(cascadeStepOffset(index), () => {
-        this.paintCascadeStep(step, cascade.next);
+        this.paintCascadeStep(step, cascade.next, flights);
       });
     });
 
     this.scheduleResolutionBeat(cascadeReleaseOffset(steps.length), () => {
       this.renderer.clearFaceOffIndications();
+      // Safety net: a pile held for a disposal flight is released at the latest
+      // by the gate release, so an interrupted flight can never strand a
+      // pending top card on the pile (AC7).
+      for (const side of [...this.pendingDisposalLandings.keys()]) {
+        this.pendingDisposalLandings.delete(side);
+        this.renderer.releaseDiscardPile(side);
+      }
       this.resolutionSequenceActive = false;
       const continuation = this.pendingResolutionContinuation;
       this.pendingResolutionContinuation = null;
@@ -1728,8 +1777,19 @@ export class TheRisingTurnController {
    * (a later shift may have moved or removed the winner), so a removed winner
    * simply skips the attack travel while its indication and VP award still
    * present. Presentation only: no rules state is touched.
+   *
+   * `disposalFlights` are this step's captured `discard`-destination losers
+   * (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC2): each flies from the board
+   * position it fought on to its **owner's** discard pile centre on this same
+   * beat, and is destroyed on landing. A tied step never carries any (its
+   * mutual-destruction beat presents both cards leaving, AC5), and a step with
+   * no capture simply keeps the settled repaint.
    */
-  private paintCascadeStep(step: ImmediateFaceOffStep, settled: RisingState): void {
+  private paintCascadeStep(
+    step: ImmediateFaceOffStep,
+    settled: RisingState,
+    disposalFlights: readonly CapturedDisposal[] = [],
+  ): void {
     const battle: SlotFaceOff = {
       slotIndex: step.slotIndex,
       playerId: step.playerId,
@@ -1822,6 +1882,12 @@ export class TheRisingTurnController {
       });
     }
 
+    // The disposed losers leave on this same beat: each flies from the board
+    // position it fought on to its own discard pile (AC2/AC6) and is destroyed
+    // on landing. Nothing is presented for a step with no capture, so a tie or
+    // a `deck`-destination disposal keeps the existing settled repaint (AC5).
+    this.flyDisposalFlights(disposalFlights);
+
     // The support helpers step in behind the contested card on this same beat
     // (parent AC6), for both sides, using the ids/strengths from the step's
     // record and the settled board for their positions. Helpers already gone
@@ -1833,6 +1899,181 @@ export class TheRisingTurnController {
         this.animator.tuckHelpers({ slotIndex: step.slotIndex, moves });
       }
     }
+  }
+
+  /**
+   * Capture each step's `discard`-destination losers **before** the settled
+   * repaint removes them (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC1).
+   *
+   * The settled board is painted before any cascade beat runs, so a disposed
+   * card's sprite is already gone by the time its step presents — the capture
+   * has to happen first, which is why this runs immediately after the cascade
+   * resolves and before `undoRedo.execute` / `setState(cascade.next)` +
+   * `refresh`. Each card is detached by **id** (`detachBoardCardById`), so the
+   * repaint cannot destroy it and a losing stack's every member keeps its own
+   * face, and the detached sprite is remembered with the position it stood on,
+   * which is where its flight starts.
+   *
+   * Only `discard`-destination disposals are captured, and only for a
+   * **decided** step: a tied step has no loser and keeps its
+   * mutual-destruction beat, and the `instantFaceOff` winner's deck-bottom move
+   * is not a discard (AC5). Under reduced motion nothing is captured and
+   * nothing flies — the settled repaint carries the disposal, exactly as it did
+   * before the flight existed (AC5).
+   *
+   * The card a side has **just played** is never painted on the board (the
+   * cascade owns the motion, so the placement flight is skipped), so its
+   * disposal falls back to a disposable copy at the slot cell it fought on
+   * (`createDisposalFlightGhost`) — the flight still starts where the battle
+   * happened, never at the pile. A card with neither a sprite nor loaded
+   * content is simply not captured: it degrades to the settled repaint, never
+   * to a stuck pile or a hung gate (AC7).
+   *
+   * The owning pile is held for each side that will receive a flight, so its
+   * pending top card only appears once the last card lands (the direct
+   * discard's idiom).
+   */
+  private captureDisposalFlights(
+    cascade: ProgressiveCascade,
+  ): Map<number, readonly CapturedDisposal[]> {
+    const captures = new Map<number, readonly CapturedDisposal[]>();
+    if (this.animator.reducedMotion) return captures;
+    const receiving = new Set<BoardSide>();
+    const slots = this.renderer.boardSlots();
+    cascade.resolution.steps.forEach((step, index) => {
+      if (step.outcome === 'tie') return;
+      const flights: CapturedDisposal[] = [];
+      for (const disposal of step.disposals) {
+        if (disposal.destination !== 'discard') continue;
+        const flight = this.captureDisposal(disposal, step.slotIndex, slots);
+        if (!flight) continue;
+        flights.push(flight);
+        receiving.add(disposal.side);
+      }
+      if (flights.length > 0) captures.set(index, flights);
+    });
+    // Hold before the settled repaint paints the new top card, so the card
+    // reads as off the pile until it lands.
+    for (const side of receiving) {
+      this.renderer.holdDiscardPile(side);
+    }
+    return captures;
+  }
+
+  /**
+   * Resolve one disposal's flying sprite and its captured start position
+   * (RISE-0MW3MIV5U0031FK9 AC1/AC7).
+   *
+   * An already-painted board card is detached by id, so it keeps its own
+   * sprite, fan position and face; the card just played has no board sprite
+   * (the cascade owned the motion) and gets a disposable copy at its slot cell
+   * instead. `undefined` means neither was available — the degraded path,
+   * where the settled repaint carries the card.
+   */
+  private captureDisposal(
+    disposal: CardDisposal,
+    slotIndex: number,
+    slots: readonly { x: number; y: number }[],
+  ): CapturedDisposal | undefined {
+    const detached = this.renderer.detachBoardCardById(disposal.side, disposal.cardId);
+    if (detached) {
+      return {
+        side: disposal.side,
+        cardId: disposal.cardId,
+        target: detached as unknown as RisingCardTarget,
+        source: { x: detached.x, y: detached.y },
+      };
+    }
+    const slotCentre = slots[slotIndex];
+    if (!slotCentre) return undefined;
+    const source = {
+      x: slotCentre.x,
+      y: slotCentre.y
+        + (disposal.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+    };
+    const ghost = this.renderer.createDisposalFlightGhost(
+      disposal.side,
+      disposal.cardId,
+      source,
+    );
+    if (!ghost) return undefined;
+    return {
+      side: disposal.side,
+      cardId: disposal.cardId,
+      target: ghost as unknown as RisingCardTarget,
+      source,
+    };
+  }
+
+  /**
+   * Fly one step's captured disposals to their **owner's** discard pile centre
+   * on that step's beat (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC2/AC6).
+   *
+   * Each flight reuses the animator's `discardToPile` beat — the shared
+   * `discardCard` destination path, the flight depth above the board, and
+   * `destroyAfter: true` because the board card is gone from the settled state
+   * — so the disposal is one motion, one sound, one idiom with the direct
+   * discard. The destination comes from the layout document
+   * (`layout.discard.center` / `layout.adversaryDiscard.center`), never from a
+   * hardcoded pixel position.
+   *
+   * The beat is **only** the duration the animator already declares
+   * ({@link RISING_DISCARD_FLIGHT_DURATION}, which `pairBeatFits` asserts fits
+   * one per-slot interval), started on the step's existing beat, so the cascade
+   * cadence and the gate release are unchanged (AC3/AC10). On landing the
+   * side's pile is released once its last flight has arrived; a transport that
+   * returns no landing handle (an animator stub, an older animator) settles on
+   * the exported flight window instead, so the pile can never stay held.
+   */
+  private flyDisposalFlights(flights: readonly CapturedDisposal[]): void {
+    if (flights.length === 0) return;
+    const layout = this.renderer.getLayout();
+    for (const flight of flights) {
+      const zone = flight.side === 'player' ? layout.discard : layout.adversaryDiscard;
+      const handle = this.animator.discardToPile({
+        target: flight.target,
+        source: flight.source,
+        destination: { x: zone.center.x, y: zone.center.y },
+        depth: RISING_DISCARD_FLIGHT_DEPTH,
+        destroyAfter: true,
+      });      this.pendingDisposalLandings.set(
+        flight.side,
+        (this.pendingDisposalLandings.get(flight.side) ?? 0) + 1,
+      );
+      const landing = handle?.landing;
+      if (landing && typeof landing.then === 'function') {
+        void landing.then(
+          () => this.settleDisposalLanding(flight.side),
+          () => this.settleDisposalLanding(flight.side),
+        );
+      } else {
+        this.scheduleResolutionBeat(RISING_DISCARD_FLIGHT_DURATION, () => {
+          this.settleDisposalLanding(flight.side);
+        });
+      }
+    }
+  }
+
+  /**
+   * Count one disposal flight home and release its pile when the side's last
+   * card has landed (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC7).
+   *
+   * A side can lose several cards across a cascade's steps, so the pile is only
+   * released once every flight to it has arrived — releasing early would swap
+   * the pile's top face while another of its cards is still travelling. A
+   * landing that arrives after the gate-release safety net already released the
+   * side is ignored, so an interrupted or duplicated flight never repaints the
+   * pile twice (AC7).
+   */
+  private settleDisposalLanding(side: BoardSide): void {
+    const outstanding = this.pendingDisposalLandings.get(side);
+    if (outstanding === undefined) return;
+    if (outstanding > 1) {
+      this.pendingDisposalLandings.set(side, outstanding - 1);
+      return;
+    }
+    this.pendingDisposalLandings.delete(side);
+    this.renderer.releaseDiscardPile(side);
   }
 
   /**
@@ -1958,6 +2199,9 @@ export class TheRisingTurnController {
         'adversary-play',
       );
       this.lastImmediateResolution = cascade.resolution;
+      // Capture every `discard`-destination loser **before** the interim and
+      // settled repaints below remove it from the board (AC1).
+      const disposalFlights = this.captureDisposalFlights(cascade);
       const continueCascade = (): void => {
         if (cascade.over) {
           this.finishProgressiveGame(cascade.next);
@@ -1993,7 +2237,7 @@ export class TheRisingTurnController {
           this.refresh();
           this.emitRoundBoundary(roundStart, cascade.next);
           this.onStateSettled?.(cascade.next.turn, cascade.next.phase);
-          this.presentProgressiveCascade(result.state, cascade, continueCascade);
+          this.presentProgressiveCascade(result.state, cascade, disposalFlights, continueCascade);
         };
         // The landing beat begins the hold. The settled repaint never paints
         // over a live hold, so the held losing attacker's sprite is cleaned up
@@ -2030,7 +2274,7 @@ export class TheRisingTurnController {
         this.applyState(cascade.next);
         this.animateAdversaryPlacement(adversaryId, slotIndex, source);
         this.recordAdversaryRound(result);
-        this.presentProgressiveCascade(result.state, cascade, continueCascade);
+        this.presentProgressiveCascade(result.state, cascade, disposalFlights, continueCascade);
       }
       this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
       return { ...result, state: cascade.next };

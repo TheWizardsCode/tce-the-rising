@@ -996,6 +996,36 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Detach a board card by **card id**, without destroying it
+   * (RISE-0MW3MIV5U0031FK9 AC1).
+   *
+   * The `instantFaceOff` disposal flight captures a losing stack's sprites
+   * **before** the settled repaint, because that repaint removes the card and
+   * would destroy its sprite. A disposal is recorded by card id (never by the
+   * slot it occupied when the contest resolved — an immediate cascade can shift
+   * the timeline between the record and its presentation), and a losing stack
+   * fans several members into one slot, so a slot-based detach could hand back a
+   * different member's face. This lookup removes the **named** card from
+   * {@link boardSprites} so the repaint leaves it alone, and returns the
+   * container for the caller to animate and destroy on landing.
+   *
+   * @returns the detached container, or `undefined` when that card is no longer
+   * rendered — e.g. the played card was never painted on the board, or the
+   * sprite is already gone. The caller then degrades to the settled repaint.
+   */
+  detachBoardCardById(
+    side: BoardSide,
+    cardId: string,
+  ): Phaser.GameObjects.Container | undefined {
+    const index = this.boardSprites.findIndex(
+      (candidate) => candidate.side === side && candidate.cardId === cardId,
+    );
+    if (index < 0) return undefined;
+    const [entry] = this.boardSprites.splice(index, 1);
+    return entry?.sprite;
+  }
+
+  /**
    * The centres of the five shared board slots, in slot order.
    *
    * Exposed for tests and as the drop-target anchors for the turn controller's
@@ -1998,6 +2028,51 @@ export class TheRisingRenderer {
       spirit.id,
       source,
     );
+  }
+
+  /**
+   * Build a disposable **copy** of a disposed board card for its
+   * `instantFaceOff` disposal flight (RISE-0MW3MIV5U0031FK9 AC1/AC7).
+   *
+   * A disposed card that is already painted on the board is captured by
+   * {@link detachBoardCardById}, so it keeps its own sprite, fan position and
+   * face. The card a side has **just played** is different: under an immediate
+   * cascade the placement's own flight is skipped (the cascade owns the
+   * motion), so the played card is never painted at the slot the settled
+   * repaint then clears. This builds the disposable copy its disposal flight
+   * animates instead — the same face the board would have shown, placed at the
+   * slot cell the card fought on, untracked (so a repaint cannot destroy it),
+   * non-interactive (it must never swallow a pointer) and named
+   * `disposal-flight-ghost-<cardId>` for tests and debugging. The caller
+   * destroys it on landing (`destroyAfter`).
+   *
+   * @returns the copy, or `undefined` when the content for that card id is not
+   * loaded — then there is nothing to present and the settled repaint carries
+   * the disposal (AC7).
+   */
+  createDisposalFlightGhost(
+    side: BoardSide,
+    cardId: string,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container | undefined {
+    let ghost: Phaser.GameObjects.Container;
+    if (side === 'player') {
+      const spirit = this.rosterById.get(cardId);
+      if (!spirit) return undefined;
+      ghost = this.renderSpiritFace('board', spirit);
+    } else {
+      const adversary = this.adversaryById.get(cardId);
+      if (!adversary) return undefined;
+      ghost = this.renderAdversaryFace(adversary);
+    }
+    ghost.setData('cardId', cardId);
+    ghost.setData('boardSide', side);
+    ghost.setName(`disposal-flight-ghost-${cardId}`);
+    ghost.setPosition(source.x, source.y);
+    ghost.setDepth(RISING_DISCARD_FLIGHT_DEPTH);
+    ghost.disableInteractive();
+    this.scene.add.existing(ghost);
+    return ghost;
   }
 
   /**

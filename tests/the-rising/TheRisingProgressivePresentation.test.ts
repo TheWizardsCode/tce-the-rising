@@ -504,7 +504,13 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     boardSprite: { x: number; y: number } | undefined;
     facesHidden: boolean;
     handSprite: { x: number; y: number } | undefined;
-  } = { boardSprite: undefined, facesHidden: true, handSprite: undefined };
+    /**
+     * Board sprites the `instantFaceOff` disposal capture can detach by id,
+     * keyed `<side>:<cardId>`. Empty by default, so every other spec captures
+     * nothing and no disposal flight is presented.
+     */
+    disposable: Map<string, { x: number; y: number }>;
+  } = { boardSprite: undefined, facesHidden: true, handSprite: undefined, disposable: new Map() };
   // The disposable copy a discard flight animates, created by the renderer.
   const discardGhost = {
     x: 0, y: 0, alpha: 1, scaleX: 1, destroy: vi.fn(),
@@ -555,6 +561,17 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     findBoardCardAtSlot: () =>
       view.boardSprite ? { slotIndex: 0, sprite: view.boardSprite } : undefined,
     detachBoardCard: () => undefined,
+    // A `discard`-destination disposal with no captureable sprite falls back to
+    // a disposable copy at its slot cell; this harness renders nothing, so the
+    // settled repaint carries the card.
+    createDisposalFlightGhost: () => undefined,
+    detachBoardCardById: (side: 'player' | 'adversary', cardId: string) => {
+      const key = `${side}:${cardId}`;
+      const stored = view.disposable.get(key);
+      if (!stored) return undefined;
+      view.disposable.delete(key);
+      return { x: stored.x, y: stored.y, alpha: 1, scaleX: 1, destroy: vi.fn() };
+    },
     setBoardFaceOffMarker: vi.fn(),
     showFaceOffIndication: vi.fn((_battle: unknown) => undefined),
     showBothCardVpIndication: vi.fn((_slot: number, _side: unknown, _vp: number) => undefined),
@@ -1806,6 +1823,119 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(eventTypes(harness.transcript.getTranscript().events)).toContain('game-end');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
+  });
+
+  it('flies each `discard`-destination loser to its owner pile on its step beat (AC1/AC2/AC6)', async () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(cascadeState());
+    // The two-step board-card cascade: step 0 is decided (the played diarmait
+    // beats henry-ii at slot 0) and step 1 is the exact-strength tie the shift
+    // re-contests. Only the decided step's loser gets a captureable board
+    // sprite — a tie's disposal keeps its own removal beat (AC5), so the tied
+    // cards must never be captured.
+    harness.view.disposable.set('adversary:henry-ii', { x: 120, y: 280 });
+    harness.view.disposable.set('adversary:william-de-burgh', { x: 220, y: 340 });
+    harness.view.disposable.set('player:john-de-courcy', { x: 220, y: 300 });
+    let landed: (() => void) | undefined;
+    harness.animator.discardToPile.mockReturnValue({
+      tween: { stop: vi.fn() },
+      landing: new Promise<void>((resolve) => {
+        landed = resolve;
+      }),
+    });
+
+    placeAtSlotZero(harness);
+
+    // Captured **before** the settled repaint (the hold is the assertable
+    // proof: the pile's new top is held back from the repaint that follows),
+    // and only for the side that actually receives a `discard` disposal — the
+    // decided step's winner went to the bottom of the player's draw deck.
+    expect(harness.renderer.holdDiscardPile.mock.calls).toEqual([['adversary']]);
+    expect(
+      harness.renderer.holdDiscardPile.mock.invocationCallOrder[0]!,
+      'the pile is held before the settled repaint paints its new top card',
+    ).toBeLessThan(harness.renderer.refreshAll.mock.invocationCallOrder[0]!);
+    // The tied step's cards were never detached: their mutual-destruction beat
+    // presents them leaving, with no disposal flight (AC5).
+    expect(harness.view.disposable.has('adversary:william-de-burgh')).toBe(true);
+    expect(harness.view.disposable.has('player:john-de-courcy')).toBe(true);
+    // Nothing flies at the commit: the flight belongs to the step's own beat.
+    expect(harness.animator.discardToPile).not.toHaveBeenCalled();
+
+    // Run step 0's beat only (offset 0) — the release beat stays queued so the
+    // landing, not the safety net, is what releases the pile.
+    const stepBeat = harness.beats.find((beat) => beat.offset === 0);
+    expect(stepBeat).toBeTruthy();
+    stepBeat!.fn();
+
+    expect(harness.animator.discardToPile).toHaveBeenCalledTimes(1);
+    const options = harness.animator.discardToPile.mock.calls[0]![0];
+    expect(options.source).toEqual({ x: 120, y: 280 });
+    // The **owner's** pile centre from the layout document — never the
+    // opponent's, and never a hardcoded pixel position.
+    expect(options.destination).toEqual({ x: 0, y: 0 });
+    expect(options.depth).toBe(RISING_DISCARD_FLIGHT_DEPTH);
+    expect(options.destroyAfter).toBe(true);
+    // The pile stays held while the card is in the air.
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalled();
+
+    landed!();
+    await Promise.resolve();
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('adversary');
+  });
+
+  it('degrades to the settled repaint when a disposal sprite is already gone (AC7)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(nonSlotZeroState());
+    // No captureable sprite for the losing strongbow: the settled repaint carries
+    // the disposal, so no pile is held, no flight is presented and the cascade
+    // still releases its gate and settles the turn.
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    expect(harness.renderer.holdDiscardPile).not.toHaveBeenCalled();
+    harness.fireBeats();
+    expect(harness.animator.discardToPile).not.toHaveBeenCalled();
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalled();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+    // The rules fold is untouched by the degraded presentation.
+    expect(harness.current.adversaryDiscard).toEqual(['strongbow']);
+  });
+
+  it('honours reduced motion: no capture, no flight, and the settled repaint carries the disposal (AC5)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(nonSlotZeroState(), true);
+    harness.view.disposable.set('adversary:strongbow', { x: 240, y: 320 });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.renderer.holdDiscardPile).not.toHaveBeenCalled();
+    expect(harness.animator.discardToPile).not.toHaveBeenCalled();
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalled();
+    // The sprite was never detached, so the repaint owns it exactly as before.
+    expect(harness.view.disposable.has('adversary:strongbow')).toBe(true);
+    expect(harness.current.adversaryDiscard).toEqual(['strongbow']);
+  });
+
+  it('releases a pile held for a disposal flight at the gate release (AC7)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(nonSlotZeroState());
+    harness.view.disposable.set('adversary:strongbow', { x: 240, y: 320 });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The animator stub reports no landing handle (a transport without a
+    // promise), so the flight falls back to the exported flight window — and
+    // the gate-release beat releases anything still held, so a stopped
+    // transport can never strand a pending pile top.
+    harness.fireBeats();
+    expect(harness.animator.discardToPile).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('adversary');
   });
 });
 

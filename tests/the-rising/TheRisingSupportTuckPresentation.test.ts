@@ -229,6 +229,10 @@ function makeHarness(options: {
       if (sprite) sprites.splice(sprites.indexOf(sprite), 1);
       return sprite;
     },
+    // No `instantFaceOff` disposal flight in this harness: the detach seam
+    // reports the loser as already gone, so the settled repaint carries it.
+    detachBoardCardById: () => undefined,
+    createDisposalFlightGhost: () => undefined,
     setBoardFaceOffMarker: vi.fn(),
     showFaceOffIndication: () => undefined,
     showAutoWinIndication: () => undefined,
