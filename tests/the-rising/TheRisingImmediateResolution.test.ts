@@ -178,7 +178,7 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
   // (RISE-0MW3FPKKY004YDPM).
   pinLegacySupportSweep();
 
-  it('folds a slot-0 both-card resolution: both cards leave, survivors shift left, VP accrues', () => {
+  it('folds a slot-0 both-card resolution: both cards leave, survivors compact to the front, VP accrues', () => {
     const before = contestedSlotZeroState();
     const resolution = resolveImmediateFaceOffs(
       stateBoardToLoopBoard(before),
@@ -190,9 +190,11 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     // Both slot-0 cards are gone for good.
     expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
     expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(-1);
-    // The survivors moved one slot towards the present (slot 4 stays empty).
-    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(1);
-    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(2);
+    // The lowest surviving slot was slot 2 (slot 1 was empty), so the whole
+    // leading gap closes: slot 2 → 0 and slot 3 → 1, leaving the front occupied.
+    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(1);
+    expect(folded.state.board[0]).not.toEqual({ player: [], adversary: [] });
     expect(folded.state.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: [], adversary: [] });
     // The winner scored both cards: the loser's strength (2) + its own (3).
     expect(folded.state.playerVp).toBe(5);
@@ -221,11 +223,12 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
 
     expect(folded.rejected).toBeNull();
     expect(folded.applied).toBe(1);
-    // Both tied cards are gone; the survivors shifted one slot towards the present.
+    // Both tied cards are gone; the survivors compact to the front (slot 2 → 0,
+    // slot 3 → 1).
     expect(slotOf(folded.state, TIE_SPIRIT)).toBe(-1);
     expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(-1);
-    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(1);
-    expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(2);
+    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+    expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(1);
     // Nobody scored, and the record carries no winner and no loser.
     expect(folded.state.playerVp).toBe(0);
     expect(folded.state.adversaryVp).toBe(0);
@@ -292,10 +295,11 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     const folded = foldImmediateResolution(state, resolution, 'player-play');
     expect(folded.rejected).toBeNull();
 
-    // The player's Ormond card survives (slot 0 resolved with a shift, so it
-    // slides slot 3 → 2); the adversary's Ormond card is gone.
+    // The player's Ormond card survives (slot 0 resolved with a shift, so the
+    // lone survivor compacts from slot 3 to slot 0); the adversary's Ormond
+    // card is gone.
     expect(
-      topOfStack(folded.state.board, 2, 'player')?.spiritId,
+      topOfStack(folded.state.board, 0, 'player')?.spiritId,
       'the player card survives the shift',
     ).toBe(ORMOND_EARL);
     expect(
@@ -329,10 +333,10 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(resolution.steps[0].loser).toBe('adversary');
 
     // The adversary copy is gone; the player's card of the same id on slot 3
-    // survives (shifted to slot 2 by the slot-0 shift).
+    // survives and compacts to slot 0 (the whole leading gap closes).
     const survivors = resolution.board.cards;
     expect(survivors).toHaveLength(1);
-    expect(survivors[0]).toMatchObject({ side: 'player', slotIndex: 2, cardId: COLLIDING });
+    expect(survivors[0]).toMatchObject({ side: 'player', slotIndex: 0, cardId: COLLIDING });
   });
 
   it('never mutates the state it folds into', () => {
@@ -383,6 +387,119 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(folded.applied).toBe(0);
     expect(folded.rejected).not.toBeNull();
     expect(folded.state).toBe(before);
+  });
+});
+
+// ── Leading-gap compaction (RISE-0MW0VSK2Z0082YMF) ──────────
+//
+// A slot-0 resolution removes both slot-0 stacks. The surviving row must then
+// be compacted to the front by the **whole** leading gap — not a fixed one
+// slot — so `board[0]` is occupied whenever any card remains. The rules
+// resolution and the `shift-timeline` fold must agree exactly, which is why the
+// same `timelineShiftDistance` helper drives both.
+
+describe('timeline shift compacts to the first occupied slot (RISE-0MW0VSK2Z0082YMF)', () => {
+  pinLegacySupportSweep();
+
+  /**
+   * A board with a won slot-0 contest plus one player survivor at `survivorSlot`
+   * (its leading gap), and nothing else.
+   */
+  function slotZeroWithSurvivorAt(survivorSlot: number): RisingState {
+    let state = stateWith({ phase: 'idle' });
+    state = withPlayer(state, 0, STRONG_SPIRIT, 1116);
+    state = withAdversary(state, 0, STRONG_ADVERSARY);
+    if (survivorSlot >= 1) {
+      state = withPlayer(state, survivorSlot, WEAK_SPIRIT, 1135);
+    }
+    return state;
+  }
+
+  for (const gap of [1, 2, 3] as const) {
+    it(`closes a leading gap of ${gap} slot(s): the survivor lands at slot 0`, () => {
+      const before = slotZeroWithSurvivorAt(gap);
+      const resolution = resolveImmediateFaceOffs(
+        stateBoardToLoopBoard(before),
+        SLOT_ZERO_PLACEMENT,
+      );
+
+      // The rules resolution compacts the survivor to slot 0 …
+      expect(resolution.steps).toHaveLength(1);
+      expect(resolution.steps[0]!.shifted).toBe(true);
+      expect(resolution.steps[0]!.bothCardVp).toBe(true);
+      expect(resolution.board.cards.map((card) => [card.cardId, card.slotIndex])).toEqual([
+        [WEAK_SPIRIT, 0],
+      ]);
+
+      // … and the fold lands exactly the same board.
+      const folded = foldImmediateResolution(before, resolution, 'player-play');
+      expect(folded.rejected).toBeNull();
+      expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+      expect(folded.state.board[0]).not.toEqual({ player: [], adversary: [] });
+      // The top `gap` slots are empty (the row is the same length).
+      for (let slot = 1; slot < gap; slot += 1) {
+        expect(folded.state.board[slot], `slot ${slot} is empty`).toEqual({
+          player: [],
+          adversary: [],
+        });
+      }
+      expect(folded.state.board).toHaveLength(BOARD_SLOT_COUNT);
+    });
+  }
+
+  it('is a no-op on an empty board (nothing to compact, no crash)', () => {
+    const before = slotZeroWithSurvivorAt(0);
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+    );
+
+    const step = resolution.steps[0]!;
+    expect(step.shifted).toBe(true);
+    expect([...step.removedCardIds].sort()).toEqual(
+      [STRONG_SPIRIT, STRONG_ADVERSARY].sort(),
+    );
+    expect(resolution.board.cards).toEqual([]);
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    expect(folded.state.board).toEqual(
+      Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: [], adversary: [] })),
+    );
+    // One further shift on the empty board changes nothing.
+    const again = transition(folded.state, { type: 'shift-timeline' });
+    expect(again.result.legal).toBe(true);
+    expect(again.state.board).toEqual(folded.state.board);
+  });
+
+  it('the no-gap regression still shifts the whole row by exactly one slot', () => {
+    // The survivors start at slot 1 (there is no extra leading gap after the
+    // vacated slot 0), so every card moves exactly one slot and slot 1 keeps
+    // its relative position to slot 2.
+    let before = stateWith({ phase: 'idle' });
+    before = withPlayer(before, 0, STRONG_SPIRIT, 1116);
+    before = withAdversary(before, 0, STRONG_ADVERSARY);
+    before = withPlayer(before, 1, WEAK_SPIRIT, 1135);
+    before = withAdversary(before, 2, OTHER_ADVERSARY);
+
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+    );
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+
+    expect(folded.rejected).toBeNull();
+    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(1);
+    // The rules board agrees with the folded state.
+    expect(resolution.board.cards.map((card) => [card.cardId, card.slotIndex])).toEqual([
+      [WEAK_SPIRIT, 0],
+      [OTHER_ADVERSARY, 1],
+    ]);
+    // The both-card award and removal policy are unchanged by the compaction.
+    expect(folded.state.playerVp).toBe(5);
+    expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
+    expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(-1);
   });
 });
 
@@ -492,17 +609,19 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
     expect(folded.rejected).toBeNull();
     expect(boardCardIds(folded.state)).not.toContain(STRONG_SPIRIT);
 
-    // An extra shift is legal (slot 0 is empty): every other card slides left
-    // again, but the removed card stays gone.
-    const shifted = transition(folded.state, { type: 'shift-timeline' }).state;
-    expect(slotOf(shifted, WEAK_SPIRIT)).toBe(0);
-    expect(boardCardIds(shifted)).not.toContain(STRONG_SPIRIT);
-    expect(boardCardIds(shifted)).not.toContain(STRONG_ADVERSARY);
+    // The fold already compacted the lone survivor to slot 0, so a further
+    // shift is rejected (slot 0 is occupied) and the card stays at the front:
+    // the removed card stays gone either way.
+    const shifted = transition(folded.state, { type: 'shift-timeline' });
+    expect(shifted.result.legal).toBe(false);
+    expect(slotOf(shifted.state, WEAK_SPIRIT)).toBe(0);
+    expect(boardCardIds(shifted.state)).not.toContain(STRONG_SPIRIT);
+    expect(boardCardIds(shifted.state)).not.toContain(STRONG_ADVERSARY);
 
     // A repaint rebuilds the board from the settled state (exactly what the
     // renderer does via `stateBoardToLoopBoard`): a stale copy of the removed
     // card must not repopulate the slots.
-    const repainted = stateBoardToLoopBoard(shifted);
+    const repainted = stateBoardToLoopBoard(shifted.state);
     expect(repainted.cards.map((card) => card.cardId)).not.toContain(STRONG_SPIRIT);
     expect(repainted.cards.map((card) => card.cardId)).not.toContain(STRONG_ADVERSARY);
   });
@@ -1654,12 +1773,13 @@ describe('immediate resolution — supporter sweep (RISE-0MW3FPM1C000N7T6)', () 
     expect(step).toMatchObject({ slotIndex: 0, outcome: 'player', shifted: true });
     // Both slot-0 stacks, then the swept supporter.
     expect(step.removedCardIds).toEqual(['p-champion', 'a-champion', 'a-support']);
-    // The supporter is gone and the survivor slid from slot 2 to slot 1; slot 0
-    // is empty, so the cascade terminated after the single step.
+    // The supporter is gone and the lone survivor compacts from slot 2 to slot
+    // 0 (the whole leading gap closes); the board is left with no contest, so
+    // the cascade terminated after the single step.
     expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
       'p-survivor',
     ]);
-    expect(resolution.board.cards[0]!.slotIndex).toBe(1);
+    expect(resolution.board.cards[0]!.slotIndex).toBe(0);
     expect(resolution.cascadeTerminated).toBe(true);
   });
 

@@ -293,7 +293,7 @@ export const RISING_WIPE_LABEL = 'WIPED';
 
 /**
  * Label painted on the timeline-shift banner when slot 0 resolves and the
- * board slides one slot towards the present (AC1).
+ * surviving board compacts to the front (AC1).
  */
 export const RISING_TIMELINE_SHIFT_LABEL = 'Timeline shifts left';
 
@@ -2922,9 +2922,10 @@ export class TheRisingRenderer {
   /**
    * Paint the timeline-shift banner for a slot-0 conveyor shift (AC1).
    *
-   * The cards themselves are slid one slot left by the animator; this banner
-   * names the movement so the lurch reads even if a card's travel is hard to
-   * follow. A second call while a banner is live replaces it (never stacks).
+   * The cards themselves are slid towards the present by the animator (by the
+   * whole leading gap); this banner names the movement so the lurch reads even
+   * if a card's travel is hard to follow. A second call while a banner is live
+   * replaces it (never stacks).
    */
   showTimelineShiftIndication(): TimelineShiftIndicationView {
     this.clearTimelineShiftIndication();

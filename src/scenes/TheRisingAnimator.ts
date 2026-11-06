@@ -1478,8 +1478,12 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Slide every surviving board card one slot towards the present after a
-   * slot-0 conveyor shift (AC1/AC2).
+   * Slide every surviving board card towards the present after a slot-0
+   * conveyor shift (AC1/AC2).
+   *
+   * The travel is distance-agnostic: the caller passes each card's pre-shift and
+   * compacted post-shift resting positions, so a card may slide across more than
+   * one slot when the leading gap is wider than one.
    *
    * The caller captures each card's pre-shift and post-shift resting positions
    * (the renderer repaints the shifted board before this runs), so the move is

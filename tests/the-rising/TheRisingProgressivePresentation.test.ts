@@ -113,7 +113,7 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
   it('records the slot-0 both-card resolution, its award and the timeline shift', () => {
     // The player's card (strength 3) contests an adversary (strength 1) in
     // slot 0: the winner scores both cards, both leave and the timeline
-    // shifts one slot left.
+    // compacts to the front.
     const resolution = resolveImmediateFaceOffs(
       board([card('p0', 'player', 0, 3, 1100), card('a0', 'adversary', 0, 1, 1200)]),
       { side: 'player', slotIndex: 0 },
@@ -801,6 +801,56 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     expect(harness.current.hand).toEqual(before.hand);
     expect(harness.current.playerVp).toBe(before.playerVp);
     expect(harness.current.adversaryVp).toBe(before.adversaryVp);
+  });
+
+  it('slides a survivor across a multi-slot leading gap, from its pre-shift to its compacted slot (RISE-0MW0VSK2Z0082YMF)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    // Slot 0 holds an adversary champion; the only survivor is far down the row
+    // at slot 3. Resolving slot 0 removes both slot-0 cards and compacts the
+    // survivor 3 → 0, so its slide travels three slots in one movement.
+    const base = createInitialState({
+      seed: 'progressive-leading-gap',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const leadingGap: RisingState = {
+      ...base,
+      board: base.board.map((_slot, index) => {
+        if (index === 0) {
+          return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman' }] };
+        }
+        if (index === 3) {
+          return {
+            player: [{ spiritId: 'john-de-courcy', eraId: 'gaelic', year: 1116 }],
+            adversary: [],
+          };
+        }
+        return { player: [], adversary: [] };
+      }),
+      hand: ['diarmait-mac-murchada'],
+      playerVp: 0,
+      adversaryVp: 0,
+    };
+    const harness = makeProgressiveHarness(leadingGap);
+    // The surviving card's sprite already rests at its post-shift slot (0).
+    harness.view.boardSprite = { x: 0, y: 300 };
+
+    placeAtSlotZero(harness);
+
+    // The survivor compacted from slot 3 to slot 0.
+    expect(topOfStack(harness.current.board, 0, 'player')?.spiritId).toBe('john-de-courcy');
+    expect(harness.renderer.showTimelineShiftIndication).toHaveBeenCalledTimes(1);
+    const moves = harness.animator.shiftTimelineCards.mock.calls[0]![0] as Array<{
+      from: { x: number; y: number };
+      to: { x: number; y: number };
+    }>;
+    expect(moves).toHaveLength(1);
+    // Slot centres are `index * 100`: slot 3 → 300, slot 0 → 0. A one-slot
+    // implementation would have moved slot 3 → slot 2 (300 → 200).
+    expect(moves[0]!.from).toEqual({ x: 300, y: 300 });
+    expect(moves[0]!.to).toEqual({ x: 0, y: 300 });
   });
 
   it('ends the match on the progressive end condition and surfaces the game end (AC1)', () => {

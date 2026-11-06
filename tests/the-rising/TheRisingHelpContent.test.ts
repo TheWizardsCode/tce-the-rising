@@ -147,9 +147,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     // The loser is removed and the winner scores the loser's strength.
     expect(text).toMatch(/loser's card is removed/);
     expect(text).toMatch(/scores the loser's strength/);
-    // Slot-0 both-card VP, both cards cleared and the timeline shifting left.
+    // Slot-0 both-card VP, both cards cleared and the timeline compacting to
+    // the first occupied slot.
     expect(text).toMatch(/slot 0 resolves, the winner additionally scores\s+its own card's strength/);
-    expect(text).toMatch(/timeline shifts one slot|shifts one slot towards the present/);
+    expect(text).toMatch(/shifts to the first occupied slot/);
     expect(text).toMatch(/cascading until\s+slot 0 is uncontested or empty/);
     // The new end condition, including "the deck need not be empty".
     expect(text).toMatch(/occupies the\s+last \(rightmost\) slot/);

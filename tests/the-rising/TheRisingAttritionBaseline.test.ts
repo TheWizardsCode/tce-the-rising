@@ -628,9 +628,9 @@ for (const mechanic of MECHANICS) {
       expect(step.shifted).toBe(true);
       expect(resolution.cascadeSteps).toBe(1);
       expect(resolution.cascadeTerminated).toBe(true);
-      // The survivor moves one slot towards the present (slot 2 -> slot 1).
+      // The survivor compacts to the first occupied slot (slot 2 -> slot 0).
       expect(resolution.board.cards.map((card) => [card.cardId, card.slotIndex])).toEqual([
-        ['attrition-slot0-survivor', 1],
+        ['attrition-slot0-survivor', 0],
       ]);
     });
 
@@ -650,7 +650,7 @@ for (const mechanic of MECHANICS) {
         'attrition-slot0-tie-adversary',
       ]);
       expect(resolution.board.cards.map((card) => [card.cardId, card.slotIndex])).toEqual([
-        ['attrition-slot0-tie-survivor', 1],
+        ['attrition-slot0-tie-survivor', 0],
       ]);
     });
 

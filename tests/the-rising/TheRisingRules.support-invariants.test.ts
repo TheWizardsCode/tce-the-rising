@@ -1238,7 +1238,7 @@ describe('TheRisingRules — invariants the supporter sweep must preserve (RISE-
     ]);
   });
 
-  it('shifts a winning slot-0 resolution one slot left through the fold (sweep parent AC5)', () => {
+  it('compacts a winning slot-0 resolution to the first occupied slot through the fold (sweep parent AC5)', () => {
     // No adjacent supporters in this fixture, so the sweep-on removal is exactly
     // the two slot-0 stacks and the fold can apply it: the spec isolates the
     // **shift** rule the sweep must not alter. Strongbow (spirit, strength 3)
@@ -1277,12 +1277,12 @@ describe('TheRisingRules — invariants the supporter sweep must preserve (RISE-
 
     const folded = foldImmediateResolution(before, resolution, 'adversary-play');
     expect(folded.rejected).toBeNull();
-    // Both slot-0 stacks left; the survivor slid exactly one slot towards the
-    // present (slot 2 → slot 1) and the last slot stayed empty.
-    expect(folded.state.board[0]).toEqual({ player: [], adversary: [] });
-    expect(folded.state.board[1].player.map((member) => member.spiritId)).toEqual([
+    // Both slot-0 stacks left; the survivor compacted to the first occupied
+    // slot (slot 2 → slot 0) and the last slot stayed empty.
+    expect(folded.state.board[0].player.map((member) => member.spiritId)).toEqual([
       'aoife-mac-murrough',
     ]);
+    expect(folded.state.board[1]).toEqual({ player: [], adversary: [] });
     expect(folded.state.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: [], adversary: [] });
   });
 

@@ -210,7 +210,7 @@ export interface TheRisingAttritionWipePayload
 export interface TheRisingBothCardVpPayload
   extends Omit<RisingBothCardVpEvent, 'type'> {}
 
-/** A slot-0 resolution cleared both cards and slid the timeline one slot left. */
+/** A slot-0 resolution cleared both cards and compacted the timeline to the front. */
 export interface TheRisingTimelineShiftPayload
   extends Omit<RisingTimelineShiftEvent, 'type'> {}
 

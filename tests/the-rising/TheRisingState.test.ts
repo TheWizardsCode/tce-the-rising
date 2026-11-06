@@ -26,6 +26,7 @@ import {
   stackMembers,
   stackRepresentativeDeathYear,
   stackStrength,
+  timelineShiftDistance,
   topOfStack,
   transition,
   type FaceOffRecord,
@@ -1737,7 +1738,7 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
     expect(resolved.state.playerVp).toBe(2);
   });
 
-  it('resolves slot 0 for both cards and shift-timeline slides the rest one slot left', () => {
+  it('resolves slot 0 for both cards and shift-timeline compacts the rest to the front', () => {
     const state = withCards(emptyBoardState({ phase: 'place' }), [
       ['player', 0, PLAYER_CARD],
       ['adversary', 0, ADVERSARY_CARD],
@@ -1761,14 +1762,63 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
 
     const shifted = transition(resolved.state, { type: 'shift-timeline' });
     expect(shifted.result).toEqual({ legal: true });
-    expect(playerAtSlot(shifted.state.board, 1)?.spiritId).toBe(SLOT0_PLAYER_CARD); // was slot 2
-    expect(adversaryAtSlot(shifted.state.board, 2)?.adversaryId).toBe(SLOT0_ADVERSARY_CARD); // was slot 3
+    // The lowest survivors were at slots 2 and 3 (slot 1 was empty), so the
+    // whole leading gap closes: 2 → 0 and 3 → 1 and slot 0 is occupied.
+    expect(playerAtSlot(shifted.state.board, 0)?.spiritId).toBe(SLOT0_PLAYER_CARD); // was slot 2
+    expect(adversaryAtSlot(shifted.state.board, 1)?.adversaryId).toBe(SLOT0_ADVERSARY_CARD); // was slot 3
+    expect(shifted.state.board[2]).toEqual({ player: [], adversary: [] });
     expect(shifted.state.board[3]).toEqual({ player: [], adversary: [] });
     expect(shifted.state.board[4]).toEqual({ player: [], adversary: [] });
     expect(shifted.state.board).toHaveLength(BOARD_SLOT_COUNT);
     expect(shifted.state.phase).toBe(resolved.state.phase);
     expect(shifted.state.playerVp).toBe(5);
     expect(shifted.state.lastFaceOff).toEqual(resolved.state.lastFaceOff);
+  });
+
+  it('shift-timeline compacts survivors at slots 2 and 4 to slots 0 and 2 (RISE-0MW0VSK2Z0082YMF)', () => {
+    // The AC's canonical fixture: slot 1 is empty, so the whole leading gap
+    // closes and the survivors land at 0 and 2 — not 1 and 3.
+    const state = withCards(emptyBoardState({ phase: 'place' }), [
+      ['player', 2, PLAYER_CARD],
+      ['adversary', 4, ADVERSARY_CARD],
+    ]);
+
+    const shifted = transition(state, { type: 'shift-timeline' });
+
+    expect(shifted.result).toEqual({ legal: true });
+    expect(playerAtSlot(shifted.state.board, 0)?.spiritId).toBe(PLAYER_CARD);
+    expect(adversaryAtSlot(shifted.state.board, 2)?.adversaryId).toBe(ADVERSARY_CARD);
+    expect(shifted.state.board[1]).toEqual({ player: [], adversary: [] });
+    expect(shifted.state.board[3]).toEqual({ player: [], adversary: [] });
+    expect(shifted.state.board[4]).toEqual({ player: [], adversary: [] });
+  });
+
+  it('shift-timeline is a no-op on an empty board', () => {
+    const state = emptyBoardState({ phase: 'place' });
+    const shifted = transition(state, { type: 'shift-timeline' });
+
+    expect(shifted.result).toEqual({ legal: true });
+    expect(shifted.state.board).toEqual(state.board);
+  });
+
+  it('timelineShiftDistance reports the lowest occupied slot, or 0 when empty', () => {
+    const empty = emptyBoardState({ phase: 'place' });
+    expect(timelineShiftDistance(empty.board)).toBe(0);
+
+    const occupied = withCards(empty, [
+      ['player', 1, PLAYER_CARD],
+      ['adversary', 4, ADVERSARY_CARD],
+    ]);
+    expect(timelineShiftDistance(occupied.board)).toBe(1);
+
+    // The flat rules board shape reads the same distance.
+    expect(
+      timelineShiftDistance({
+        cards: [
+          { cardId: PLAYER_CARD, side: 'player', slotIndex: 3, stackIndex: 0, strength: 2, deathYear: 1171 },
+        ],
+      }),
+    ).toBe(3);
   });
 
   it('cascades: a shift that re-contests slot 0 resolves and shifts again until slot 0 is clear', () => {
@@ -1837,10 +1887,11 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
         expect(shifted.state).toBe(state);
       } else {
         expect(resolved.result.legal, `${phase} accepts a resolution`).toBe(true);
-        // Slot 0 is empty in this shape, so the shift is legal too.
+        // Slot 0 is empty in this shape, so the shift is legal too; the rows at
+        // slot 2 compact to the front (slot 0).
         expect(shifted.result.legal, `${phase} accepts a shift`).toBe(true);
-        expect(playerAtSlot(shifted.state.board, 1)?.spiritId).toBe(PLAYER_CARD);
-        expect(adversaryAtSlot(shifted.state.board, 1)?.adversaryId).toBe(ADVERSARY_CARD);
+        expect(playerAtSlot(shifted.state.board, 0)?.spiritId).toBe(PLAYER_CARD);
+        expect(adversaryAtSlot(shifted.state.board, 0)?.adversaryId).toBe(ADVERSARY_CARD);
       }
     }
   });
@@ -2235,8 +2286,9 @@ describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
 
     expect(folded.state.adversaryDiscard).toEqual([ORMOND_DUKE]);
     expect(folded.state.playerDiscard).toEqual([]);
-    // The player's own Ormond card survives, shifted slot 3 → 2 by the slot-0 rule.
-    expect(playerAtSlot(folded.state.board, 2)?.spiritId).toBe(ORMOND_EARL);
+    // The player's own Ormond card survives and compacts from slot 3 to slot 0
+    // (the whole leading gap closes, RISE-0MW0VSK2Z0082YMF).
+    expect(playerAtSlot(folded.state.board, 0)?.spiritId).toBe(ORMOND_EARL);
     expect(
       folded.state.board.some((_slot, index) =>
         stackMembers(folded.state.board, index, 'adversary').some(
@@ -2733,11 +2785,11 @@ describe('TheRisingState — resolve-slot tie validation (RISE-0MVRMIB7Z008P1HB 
       direction: 'adversary-play',
     });
 
-    // The slot-0 tie still shifts: the survivor moves one slot towards the
-    // present and no both-card VP is scored.
+    // The slot-0 tie still shifts: the survivor compacts from slot 2 to the
+    // front (the whole leading gap closes) and no both-card VP is scored.
     const shifted = transition(resolved.state, { type: 'shift-timeline' });
     expect(shifted.result).toEqual({ legal: true });
-    expect(playerAtSlot(shifted.state.board, 1)?.spiritId).toBe(SLOT0_PLAYER_CARD);
+    expect(playerAtSlot(shifted.state.board, 0)?.spiritId).toBe(SLOT0_PLAYER_CARD);
     expect(shifted.state.playerVp).toBe(0);
     expect(shifted.state.adversaryVp).toBe(0);
   });

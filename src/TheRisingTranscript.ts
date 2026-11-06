@@ -24,8 +24,8 @@
  *     left — a tie leaves two and scores none, RISE-0MVRMID1B0098HAY);
  *   - `both-card-vp` — a slot-0 resolution scored the winner for **both**
  *     cards (the conveyor-shift both-card rule);
- *   - `timeline-shift` — a slot-0 resolution cleared both cards and slid the
- *     timeline one slot towards the present;
+ *   - `timeline-shift` — a slot-0 resolution cleared both cards and compacted
+ *     the timeline to the front (the surviving row re-opens at slot 0);
  *   - `card-disposal` — a resolved card left the board for its owner's zone:
  *     the loser to the face-up discard pile, and under `instantFaceOff` the
  *     winner to the **bottom** of its draw deck (RISE-0MVPXOD4E009V20N);
@@ -352,8 +352,8 @@ export interface RisingVpAwardedEvent {
  * tied cards listed in `removedCardIds` and **no** victory points to either
  * side (RISE-0MVRMI9F0007HXBW). No `vp-awarded` and no `both-card-vp` event is
  * recorded for it, so a drawn duel reads as a stalemate rather than as a win
- * (RISE-0MVRMID1B0098HAY). A **slot-0** step clears both cards and shifts
- * the timeline one slot left — the shift itself is recorded separately as a
+ * (RISE-0MVRMID1B0098HAY). A **slot-0** step clears both cards and compacts
+ * the timeline to the front — the shift itself is recorded separately as a
  * {@link RisingTimelineShiftEvent} (the `both-card-vp` detail is recorded as
  * a {@link RisingBothCardVpEvent}). Victory points are recorded through the
  * existing {@link RisingVpAwardedEvent} with the `immediate-face-off` or
@@ -418,7 +418,7 @@ export interface RisingImmediateFaceOffEvent {
   readonly removedCardIds: readonly string[];
   /** Whether this step applied the slot-0 both-card scoring rule. */
   readonly bothCardVp: boolean;
-  /** Whether this step's resolution swept the timeline one slot left. */
+  /** Whether this step's resolution compacted the timeline to the front. */
   readonly shifted: boolean;
   /** The 0-based index of this step inside the cascade. */
   readonly cascadeStep: number;
@@ -575,12 +575,13 @@ export interface RisingBothCardVpEvent {
 }
 
 /**
- * A `progressiveFaceOff` conveyor shift: the timeline slid one slot left
+ * A `progressiveFaceOff` conveyor shift: the timeline compacted to the front
  * (RISE-0MVM8CS9S004ADDS AC3).
  *
  * After a slot-0 both-card resolution both cards leave the board and every
- * remaining card moves one slot towards the present (slot *n* → *n*−1, slot 4
- * empties). `clearedCardIds` names every card the resolving step removed — the
+ * remaining card moves towards the present by the whole leading gap — the
+ * lowest occupied slot becomes slot 0, so the rightmost slot empties
+ * (RISE-0MW0VSK2Z0082YMF). `clearedCardIds` names every card the resolving step removed — the
  * two slot-0 stacks and, with the support-sweep ruleset on, the losing side's
  * contributing adjacent-slot supporters, which left **before** the shift
  * (RISE-0MW3FPMTK004KAT5); the shift itself vacates the rightmost slot.

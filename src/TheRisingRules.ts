@@ -80,6 +80,7 @@ import {
   stackDepth,
   topOfStack,
   transition,
+  timelineShiftDistance,
   type AdversaryPlacement,
   type BoardSlot,
   type FaceOffDirection,
@@ -1921,10 +1922,10 @@ export function resolveBoardFaceOffs(
 // 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** the
 //    winner additionally scores its **own** stack's summed base strength (VP
 //    for both sides, intake Q6 A), **both** slot-0 stacks are removed (intake
-//    Q7 A), and the remaining cards shift one slot towards the present (slot
-//    *n* → *n*−1, slot 4 empties). If the shift re-contests slot 0 the
-//    resolution cascades in the same call (intake Q9 A) until slot 0 is
-//    uncontested or empty.
+//    Q7 A), and the remaining cards shift towards the present by the whole
+//    leading gap (the lowest occupied slot becomes slot 0, so slot 4 empties).
+//    If the shift re-contests slot 0 the resolution cascades in the same call
+//    (intake Q9 A) until slot 0 is uncontested or empty.
 
 /** A just-completed placement that triggers immediate resolution. */
 export interface ImmediatePlacement {
@@ -2064,7 +2065,9 @@ export interface ImmediateFaceOffStep {
    * like a tie.
    */
   readonly attrition?: SlotAttrition;
-  /** Whether the timeline shifted one slot left after this step. */
+  /** Whether the timeline shifted towards the present after this step — always
+   * by the whole leading gap, so the surviving row re-opens at slot 0
+   * (RISE-0MW0VSK2Z0082YMF). */
   readonly shifted: boolean;
 }
 
@@ -2141,7 +2144,8 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * board resolver — so the immediate path cannot drift from it. A losing
  * **stack** leaves whole (every member). A slot-0
  * resolution (`shiftTimeline`) adds the both-card own-strength VP, removes
- * **both** slot-0 stacks and shifts the remaining timeline one slot left. Under
+ * **both** slot-0 stacks and compacts the remaining timeline to the front (the
+ * whole leading gap closes, not a fixed one slot). Under
  * a disposing mechanic (`disposeWinner`, `instantFaceOff`) both stacks also
  * leave a **non-slot-0** resolution, each member with a recorded destination:
  * the winning stack's members to the bottom of their owner's draw deck, the
@@ -2393,16 +2397,22 @@ function resolveImmediateSlot(
     // slot's whole content is removed; its members are already keyed above.
     return !removeBoth && card.side !== loser;
   });
+  // The conveyor compacts the surviving row to slot 0 by closing the **whole**
+  // leading gap, not a fixed one slot (RISE-0MW0VSK2Z0082YMF). The distance is
+  // the lowest occupied slot among the survivors — read through the same helper
+  // the `shift-timeline` transition uses — so the rules board and the folded
+  // state can never disagree.
+  const shiftDistance = shiftTimeline ? timelineShiftDistance({ cards: survivors }) : 0;
   const next: LoopBoard = {
     cards: withAttritionDamage(
       shiftTimeline
-        ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - 1 }))
+        ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - shiftDistance }))
         : survivors,
       // The shift already moved the slot indices, so apply the damage to the
       // surviving members by identity (side + stack position) rather than by
       // the pre-shift slot number.
       faceOff.attrition?.absorbed ?? [],
-      shiftTimeline ? slotIndex - 1 : slotIndex,
+      shiftTimeline ? slotIndex - shiftDistance : slotIndex,
     ),
   };
 
@@ -2492,7 +2502,8 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  *   (RISE-0MVRMI9F0007HXBW).
  * - A contested **slot 0** additionally scores the winner its own stack's
  *   summed base strength, removes **both** slot-0 stacks (every member) and
- *   shifts every remaining card one slot left (slot 4 empties). A slot-0
+ *   compacts every remaining card to the front by the whole leading gap (the
+ *   lowest occupied slot becomes slot 0, so slot 4 empties). A slot-0
  *   **tie** still removes both stacks and still shifts, but awards `0` to both
  *   sides (`ownStrengthVp: 0`, `bothCardVp: false`). The shift can re-contest
  *   slot 0, which resolves again in the same call — a **cascade** — and a

@@ -959,9 +959,10 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     // No end-of-round beat: a contested slot resolves as it is formed.
     expect(mechanics).toMatch(/no grace turn/);
     expect(mechanics).toMatch(/immediate/);
-    // Slot 0 scores both cards, clears both, shifts the timeline and cascades.
+    // Slot 0 scores both cards, clears both, compacts the timeline to the first
+    // occupied slot and cascades.
     expect(mechanics).toMatch(/slot 0[^.]*both/);
-    expect(mechanics).toMatch(/shifts? [^.]*one slot/);
+    expect(mechanics).toMatch(/shifts to the first occupied slot/);
     expect(mechanics).toMatch(/cascad/);
     // The disposal mechanic's differentiating rule is stated too.
     expect(mechanics).toMatch(/discard pile/);

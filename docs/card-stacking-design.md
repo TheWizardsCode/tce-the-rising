@@ -127,8 +127,9 @@ leaves the winning stack in play. (Under the attrition ruleset the winner's
 stack is also damaged — see [Attrition aftermath](#attrition-aftermath-build-time-flag)
 — but a plain win still sweeps only the losing side.) Resolving **slot 0**
 removes **both** slot-0 stacks, awards the winner its own stack's summed base
-strength as well, and shifts the remaining cards one slot towards the present
-(cascading while slot 0 is contested again).
+strength as well, and compacts the remaining cards to the front — they shift to
+the first occupied slot, closing the whole leading gap (cascading while slot 0
+is contested again).
 
 The **void-slot guard** is widened with the stack shape: a contested slot whose
 two stacks contain **any** impossible pair (one member of each that could never

@@ -1258,7 +1258,7 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('slides every surviving card one slot left after a shift', () => {
+  it('slides every surviving card from its pre-shift to its post-shift spot (single-slot case)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
@@ -1287,6 +1287,31 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     [...scene.tweens.add.mock.calls].forEach(([options]) => {
       (options as { onComplete?: () => void }).onComplete?.();
     });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('slides a card across a multi-slot leading gap in one movement (RISE-0MW0VSK2Z0082YMF)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    // The card already rests at slot 0 (x = 0); its pre-shift slot was slot 3.
+    const card = { x: 0, y: 300 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 300, y: 300 }, to: { x: 0, y: 300 } }],
+      onComplete,
+    );
+
+    // The animator is distance-agnostic: it applies the whole travel the caller
+    // gives it, so a three-slot compaction is one movement, not three.
+    expect(card).toMatchObject({ x: 300, y: 300 });
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const move = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(move).toMatchObject({ x: 0, y: 300, duration: RISING_TIMELINE_SHIFT_DURATION });
+    move.onComplete?.();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 

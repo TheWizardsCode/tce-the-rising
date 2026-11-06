@@ -32,7 +32,8 @@
  *   the loser leaves, the winner scores the loser's strength; an exact-strength
  *   **tie** removes both stacks and scores nothing);
  *   a resolved slot 0 also scores its winner's own strength and shifts the
- *   timeline one slot towards the present. The match ends when one side holds
+ *   timeline towards the present, compacting the surviving row to slot 0. The
+ *   match ends when one side holds
  *   the last slot and the other can neither draw nor place; most VP wins.
  *
  * **Symmetric coexistence gate (RISE-0MVLFQGU7002K8KY).** A slot may only be
@@ -481,7 +482,9 @@ export interface SlotResolution {
    * (RISE-0MW3FPMTK004KAT5). A swept supporter is removed from **its own** slot,
    * not the resolving one. */
   readonly removedCardIds: readonly string[];
-  /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
+  /** Whether the timeline shifts towards the present after this step (only a
+   * slot-0 resolution). The shift closes the whole leading gap, so the
+   * surviving row always re-opens at slot 0 (RISE-0MW0VSK2Z0082YMF). */
   readonly shifted: boolean;
   /**
    * The player's stack, bottom to top (`RISE-0MVSRUDWZ001OST1`).
@@ -878,6 +881,51 @@ export function stackDepth(
   side: StackSide,
 ): number {
   return stackMembers(board, slotIndex, side).length;
+}
+
+/**
+ * How far a timeline shift closes the row: the index of the **lowest occupied
+ * slot**, or `0` when the board holds no cards (a shift is then a no-op).
+ *
+ * This is the single source of the conveyor's compaction rule
+ * (RISE-0MW0VSK2Z0082YMF): a resolved slot-0 face-off removes both slot-0
+ * stacks, which routinely leaves the surviving cards further along the row
+ * (the placement gate allows gaps, and `instantFaceOff` empties every resolved
+ * non-zero slot). Shifting by exactly one slot would then land an empty slot in
+ * slot 0, so the survivors are instead compacted by this distance — every card
+ * moves `oldSlot − k`, so the row always re-opens at slot 0 whenever any card
+ * remains.
+ *
+ * Both the pure rules resolution (`resolveImmediateFaceOffs`) and the
+ * `shift-timeline` state transition read this one helper, so they cannot
+ * disagree about how far the timeline slides. The overloads accept either
+ * board shape: the state machine's per-slot board ({@link BoardSlot}) or the
+ * rules layer's flat {@link LoopBoard}.
+ *
+ * @param board The board whose occupancy decides the distance.
+ */
+export function timelineShiftDistance(board: readonly BoardSlot[]): number;
+export function timelineShiftDistance(board: LoopBoard): number;
+export function timelineShiftDistance(board: readonly BoardSlot[] | LoopBoard): number {
+  if (Array.isArray(board)) {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (
+        stackDepth(board as readonly BoardSlot[], slot, 'player') > 0 ||
+        stackDepth(board as readonly BoardSlot[], slot, 'adversary') > 0
+      ) {
+        return slot;
+      }
+    }
+    return 0;
+  }
+  let lowest = BOARD_SLOT_COUNT;
+  for (const card of (board as LoopBoard).cards) {
+    if (card.slotIndex >= 0 && card.slotIndex < lowest) {
+      lowest = card.slotIndex;
+    }
+  }
+  // No card anywhere: nothing to compact, so the shift is a no-op.
+  return lowest === BOARD_SLOT_COUNT ? 0 : lowest;
 }
 
 /**
@@ -1305,7 +1353,8 @@ export type DiscardEvent =
  * {@link `resolve-slot`} and {@link `shift-timeline`} are the additive
  * `progressiveFaceOff` cadence (RISE-0MVM8CQ6B002KMAZ): a contested slot
  * resolves the moment it is formed, and a resolved slot 0 clears both cards
- * and shifts the timeline one slot towards the present. `resolve-slot` folds
+ * and compacts the timeline to the front (the lowest occupied slot becomes slot
+ * 0). `resolve-slot` folds
  * the rules-computed {@link SlotResolution} into the state (removals, VP,
  * `lastFaceOff`); `shift-timeline` performs the left shift the record called
  * for. A cascade is the pair repeated until slot 0 is uncontested or empty.
@@ -1443,9 +1492,9 @@ function isVpAmount(value: unknown): value is number {
  *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
- * VP, `lastFaceOff`) into the state, and `shift-timeline` slides the
- * timeline one slot towards the present after a slot-0 resolution cleared
- * both slot-0 cards. Both events are legal in every non-terminal phase and
+ * VP, `lastFaceOff`) into the state, and `shift-timeline` compacts the
+ * timeline to the front after a slot-0 resolution cleared both slot-0 cards
+ * (closing the whole leading gap). Both events are legal in every non-terminal phase and
  * leave the phase unchanged, so the caller continues with the other side.
  */
 export function transition(state: RisingState, event: RisingEvent): TransitionResult {
@@ -2236,9 +2285,21 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           'The timeline only shifts into an empty slot 0; resolve the slot-0 face-off first.',
         );
       }
+      // Compact by the **leading** gap: the lowest occupied slot becomes the new
+      // slot 0, so the surviving row never shows an empty front slot
+      // (RISE-0MW0VSK2Z0082YMF). An empty board has no leading gap, so the
+      // shift is a no-op (distance 0).
+      const distance = timelineShiftDistance(state.board);
+      if (distance === 0) {
+        return accept(state);
+      }
+      const emptySlots = Array.from({ length: distance }, () => ({
+        player: [],
+        adversary: [],
+      }));
       return accept({
         ...state,
-        board: [...state.board.slice(1), { player: [], adversary: [] }],
+        board: [...state.board.slice(distance), ...emptySlots],
       });
     }
 

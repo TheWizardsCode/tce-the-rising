@@ -3287,8 +3287,11 @@ describe('TheRisingRules — immediate resolution of stacked slots (RISE-0MVSRUD
       shifted: true,
     });
     expect(step.removedCardIds).toEqual(['p-a', 'p-b', 'a-a']);
+    // The survivor compacts from slot 3 to the front: the whole leading gap
+    // closes, so slot 0 is occupied and nothing is left behind
+    // (RISE-0MW0VSK2Z0082YMF).
     expect(resolution.board.cards).toEqual([
-      { cardId: 'survivor', side: 'player', slotIndex: 2, stackIndex: 0, strength: 1, deathYear: 1600, birthYear: 1560 },
+      { cardId: 'survivor', side: 'player', slotIndex: 0, stackIndex: 0, strength: 1, deathYear: 1600, birthYear: 1560 },
     ]);
   });
 });

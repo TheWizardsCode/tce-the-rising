@@ -30,7 +30,8 @@
  *     destruction — both cards leave and nobody scores), the losing card
  *     leaves and the winner's side scores the loser's strength in
  *     VP. A slot-0 resolution scores the winner its own card too, clears both
- *     cards and shifts the timeline one slot towards the present, cascading
+ *     cards and compacts the timeline to the front (the surviving row re-opens
+ *     at slot 0), cascading
  *     while slot 0 is re-contested. The cascade is exposed on
  *     {@link lastImmediateResolution}. Under `instantFaceOff` each resolved
  *     step's `discard`-destination losers are captured **before** the settled
@@ -2082,8 +2083,10 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Slide every surviving board card one slot left after a slot-0 shift
-   * (AC1).
+   * Slide every surviving board card towards the present after a slot-0 shift
+   * (AC1). The travel is distance-agnostic: each card moves from its pre-shift
+   * slot to its compacted post-shift slot, however many slots the leading gap
+   * closed.
    *
    * The settled board was already repainted, so each surviving card's sprite
    * sits at its post-shift slot; its pre-cascade slot comes from the state the

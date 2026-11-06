@@ -1863,10 +1863,10 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
 // RISE-0MVM8CMMN004MDYR (parent AC8): browser-level proof of the shipped
 // conveyor mechanic in the **real** scene. This block selects the default
 // mechanic explicitly and drives a slot-0 face-off through the public
-// interaction handlers: the cards slide one slot left, slot 4 empties, the
-// both-card award is presented distinctly from an ordinary face-off, a
-// multi-step cascade plays beat by beat, and the transcript records one event
-// per cascade step.
+// interaction handlers: the surviving row compacts to the first occupied slot,
+// slot 4 empties, the both-card award is presented distinctly from an ordinary
+// face-off, a multi-step cascade plays beat by beat, and the transcript records
+// one event per cascade step.
 
 /** Every transcript event type the conveyor mechanic adds. */
 const PROGRESSIVE_EVENT_TYPES = [
@@ -1965,10 +1965,10 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
    * A board one slot-0 play away from a conveyor shift.
    *
    * Slot 0 holds only the adversary (strongbow, strength 2); slot 1 is empty,
-   * so the shift leaves slot 0 uncontested and the cascade stops after one
-   * step. Slot 2 holds a player card (cathal-crobhdearg, d. 1224) and slot 4 an
-   * adversary card (king-john, d. 1216), so the shift is visible — both move one
-   * slot left and slot 4 empties. The hand card is {@link CONTEMPORARY_WINNER}
+   * so the whole leading gap closes and the cascade stops after one step. Slot
+   * 2 holds a player card (cathal-crobhdearg, d. 1224) and slot 4 an adversary
+   * card (king-john, d. 1216), so the shift is visible — the survivors compact
+   * to slots 0 and 2 and slot 4 empties. The hand card is {@link CONTEMPORARY_WINNER}
    * (strength 3, d. 1176) — Strongbow's own counter-spirit, chosen for this
    * fixture because the balance pass cut Ruaidrí (the previous hand card) to
    * strength 1. It is ordered-legal at slot 0: it stays left of cathal
@@ -2003,7 +2003,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     });
   }
 
-  it('AC1/AC2/AC4 — a slot-0 face-off slides the timeline one slot left, empties slot 4 and presents the both-card award', async () => {
+  it('AC1/AC2/AC4 — a slot-0 face-off compacts the timeline to the first occupied slot, empties slot 4 and presents the both-card award', async () => {
     const scene = await bootScene();
     const renderer = rendererOf(scene);
     const before = setState(scene, shiftState());
@@ -2035,8 +2035,9 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
 
     // AC1 — the rules settled on the placement: both slot-0 cards left the
-    // board, every remaining card moved one slot left, slot 4 is empty and the
-    // winner scored the loser's strength **and** its own card.
+    // board, the leading gap closed (survivors at slots 2 and 4 compact to 0 and
+    // 2), slot 4 is empty and the winner scored the loser's strength **and** its
+    // own card.
     const resolution = scene.turnController.lastImmediateResolution;
     expect(resolution?.steps).toHaveLength(1);
     const [step] = resolution!.steps;
@@ -2049,39 +2050,39 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       ownStrengthVp: 3,
     });
     expect(step.playerVp).toBe(5); // strongbow's strength 2 + the winner's own 3
-    expect(scene.risingState.board[0]).toEqual({ player: [], adversary: [] });
-    expect(topOfStack(scene.risingState.board, 1, 'player')?.spiritId).toBe('cathal-crobhdearg');
-    expect(topOfStack(scene.risingState.board, 3, 'adversary')?.adversaryId).toBe('king-john');
+    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe('cathal-crobhdearg');
+    expect(topOfStack(scene.risingState.board, 2, 'adversary')?.adversaryId).toBe('king-john');
+    expect(scene.risingState.board[1]).toEqual({ player: [], adversary: [] });
+    expect(scene.risingState.board[3]).toEqual({ player: [], adversary: [] });
     expect(scene.risingState.board[4]).toEqual({ player: [], adversary: [] });
     expect(scene.risingState.playerVp - before.playerVp).toBe(step.playerVp);
 
-    // AC1 — the repainted board shows the shift: the two survivors are drawn at
-    // their new slots and slot 4 holds nothing.
+    // AC1 — the repainted board shows the compaction: the two survivors are
+    // drawn at their new slots and slot 4 holds nothing.
     expect(renderer.findBoardCard('player', 2)).toBeUndefined();
     expect(renderer.findBoardCard('adversary', 4)).toBeUndefined();
-    const shiftedPlayer = renderer.findBoardCard('player', 1);
-    const shiftedAdversary = renderer.findBoardCard('adversary', 3);
+    const shiftedPlayer = renderer.findBoardCard('player', 0);
+    const shiftedAdversary = renderer.findBoardCard('adversary', 2);
     expect(shiftedPlayer).toBeTruthy();
     expect(shiftedAdversary).toBeTruthy();
 
-    // …and the movement is animated one slot left: each surviving card travels
-    // from its old slot centre to the next one left (a jump-cut would leave no
-    // travel to observe).
+    // …and the movement is animated straight from each card's old slot to its
+    // compacted slot (a jump-cut would leave no travel to observe).
     expect(moves).toHaveLength(2);
     const playerMove = moves.find((move) => move.target === shiftedPlayer);
     const adversaryMove = moves.find((move) => move.target === shiftedAdversary);
     expect(playerMove).toBeTruthy();
     expect(adversaryMove).toBeTruthy();
     expect(playerMove!.from.x).toBeCloseTo(slotCentres[2].x, 5);
-    expect(playerMove!.to.x).toBeCloseTo(slotCentres[1].x, 5);
+    expect(playerMove!.to.x).toBeCloseTo(slotCentres[0].x, 5);
     expect(adversaryMove!.from.x).toBeCloseTo(slotCentres[4].x, 5);
-    expect(adversaryMove!.to.x).toBeCloseTo(slotCentres[3].x, 5);
+    expect(adversaryMove!.to.x).toBeCloseTo(slotCentres[2].x, 5);
     // The shift is named on screen while it plays.
     expect(renderer.getTimelineShiftIndication()?.label.text).toBe(RISING_TIMELINE_SHIFT_LABEL);
 
     // The cards actually travel: the player card lands on its new slot centre.
-    expect(await waitUntil(() => Math.abs(shiftedPlayer!.x - slotCentres[1].x) < 1)).toBe(true);
-    expect(await waitUntil(() => Math.abs(shiftedAdversary!.x - slotCentres[3].x) < 1)).toBe(true);
+    expect(await waitUntil(() => Math.abs(shiftedPlayer!.x - slotCentres[0].x) < 1)).toBe(true);
+    expect(await waitUntil(() => Math.abs(shiftedAdversary!.x - slotCentres[2].x) < 1)).toBe(true);
 
     // AC2 — the both-card award lands on its gated beat, captioned distinctly
     // from the ordinary face-off panel painted in the same slot: the face-off

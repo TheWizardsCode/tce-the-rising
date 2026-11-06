@@ -23,8 +23,9 @@ formed**, inside the same action: the higher total strength wins, the loser's
 card leaves the board and the winner's side scores the loser's strength in
 **victory points**; an **exact tie** is a **mutual destruction** — **both cards
 leave the board** and **neither side scores**. When **slot 0** resolves the
-winner scores both cards, both leave the board and every remaining card shifts
-one slot towards the present, cascading until slot 0 is uncontested or empty;
+winner scores both cards, both leave the board and the surviving row compacts
+to the front — every remaining card shifts to the first occupied slot, closing
+the whole leading gap — cascading until slot 0 is uncontested or empty;
 a **tie at slot 0** clears both cards with **no victory points** to either side
 and the shift still happens. The side with the most **victory points** wins when
 one side **occupies the last slot** while the opponent is at its hand cap with
@@ -191,8 +192,9 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    When **slot 0**
    resolves the winner additionally scores **its own stack's summed base
    strength** (victory points for both stacks), both slot-0 stacks leave the
-   board, and every remaining card **shifts one slot towards the present**
-   (slot *n* moves to slot *n*−1 and slot 4 empties); if that shift contests
+   board, and every remaining card **shifts to the first occupied slot** — the
+   surviving row compacts to the front (closing the whole leading gap, so slot
+   *n* moves to slot *n*−*k* and the top *k* slots empty); if that shift contests
    slot 0 again it resolves again, **cascading** until slot 0 is uncontested or
    empty. A **tie at slot 0** removes both stacks with **no victory points** to
    either side and still shifts. A stack that sits alone in a slot scores
@@ -281,9 +283,10 @@ loser's card is removed, and the winner's side scores the loser's strength at on
 victory point per point of strength. An **exact tie is a mutual destruction**:
 **both cards leave the board** and **neither side scores**. When slot 0
 resolves, the winner additionally scores **its own card's** strength (victory
-points for both cards), both slot-0 cards are removed, and every remaining card
-shifts one slot towards the present (slot *n* moves to slot *n*−1 and slot 4
-empties); if the shift contests slot 0 again it resolves again, cascading until
+points for both cards), both slot-0 cards are removed, and the surviving row
+compacts to the front — every remaining card shifts to the first occupied slot
+(closing the whole leading gap, so slot *n* moves to slot *n*−*k* and the top
+*k* slots empty); if the shift contests slot 0 again it resolves again, cascading until
 slot 0 is uncontested or empty. A **tie at slot 0** removes both cards with **no
 victory points** to either side, and the shift still happens.
 
@@ -1164,8 +1167,9 @@ enough that each stage can be followed:
   where the victor leaves the board on the same beat; with the flag off none
   of this paints, so the shipped panel is unchanged.
 - **Cascade** — a slot-0 resolution also scores the winner its own card, clears
-  both slot-0 cards and shifts every remaining card one slot towards the
-  present; a shift that re-contests slot 0 resolves and presents in turn, one
+  both slot-0 cards and compacts every remaining card to the front (shifting to
+  the first occupied slot, closing the whole leading gap); a shift that
+  re-contests slot 0 resolves and presents in turn, one
   per-slot interval apart (`RISING_CASCADE_STEP_INTERVAL`, 1,800 ms), with the
   shift sliding over `RISING_TIMELINE_SHIFT_DURATION` (760 ms), and the
   controller releases its queued continuations after the last step plus the
