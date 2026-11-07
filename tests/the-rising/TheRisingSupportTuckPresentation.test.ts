@@ -222,7 +222,6 @@ function makeHarness(options: {
     showSpiritCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
     findBoardCard: find,
-    createVpFlightGhost: () => undefined,
     findBoardCardAtSlot: findById,
     detachBoardCard: (side: 'player' | 'adversary', slotIndex: number) => {
       const sprite = find(side, slotIndex);

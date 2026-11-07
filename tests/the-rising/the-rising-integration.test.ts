@@ -240,7 +240,6 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         showSpiritFace: vi.fn(),
         findBoardCard: () => undefined,
         findBoardCardAtSlot: () => undefined,
-        createVpFlightGhost: () => undefined,
         // No tracked sprites in this harness: the detach seam reports the
         // loser as already gone, so the pair keeps the panel-only presentation.
         detachBoardCard: () => undefined,
