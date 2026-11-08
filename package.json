@@ -1,6 +1,6 @@
 {
   "name": "tce-the-rising",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "private": true,
   "description": "Single-game Tableau Card Engine launcher for \"the-rising\". Composes the engine checkout at ./core and builds web + Electron renderer bundles.",
   "type": "module",
