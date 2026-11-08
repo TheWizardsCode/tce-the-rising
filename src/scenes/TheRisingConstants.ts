@@ -25,6 +25,19 @@ export const THERISING_SFX_KEYS = {
   SPIRIT_PLACE: 'sfx-card-swap',
   /** A spirit face is revealed (testimony / placement). */
   SPIRIT_REVEAL: 'sfx-card-flip',
+  /**
+   * A card is discarded onto its owner's discard pile.
+   *
+   * Played by {@link TheRisingAnimator.discardToPile} itself on both the
+   * animated and the reduced-motion paths: the shared core `discardCard`
+   * helper's destination path plays no SFX at all, and its reduced-motion
+   * branch returns before any `onStart` (RISE-0MW3MG6H30017F24 AC6/AC10).
+   *
+   * `card-discard.wav` is the shared default, copied into
+   * `public/assets/audio/the-rising/` like the other baseline SFX — no new
+   * sound design, and no new file in the shared default set.
+   */
+  SPIRIT_DISCARD: 'sfx-card-discard',
   /** Illegal placement / unaffordable meet feedback. */
   ILLEGAL_MOVE: COMMON_SFX_KEYS.ILLEGAL_MOVE,
   /** Insight is awarded (conversation choice or placement). */
@@ -55,6 +68,17 @@ export const RISING_CARD_H = CARD_FACE_HEIGHT;
 
 /** Depth of the per-slot face-off indication overlay (above the board cards). */
 export const RISING_FACE_OFF_DEPTH = 20;
+
+/**
+ * Depth of a discarded card's flight to its owner's discard pile.
+ *
+ * Above the hand row and the board cards (both painted at
+ * {@link RISING_FACE_OFF_DEPTH}), so the travelling card is never hidden
+ * behind a pile, a neighbour or a slot placeholder on its way to the pile
+ * (RISE-0MW18M9NJ0094BUY AC1). The flight is presentation only, so the depth
+ * is restored/settled by the landing rather than by the rules.
+ */
+export const RISING_DISCARD_FLIGHT_DEPTH = RISING_FACE_OFF_DEPTH + 2;
 
 // ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────
 //
@@ -231,6 +255,22 @@ export const RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA = 0.85;
 export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
 
 /**
+ * Depth of a board card raised by hover (RISE-0MW11SN8O005WV49).
+ *
+ * The raised face must sit above every stack-mate and above the whole
+ * legal-target indicator band — the glow ({@link RISING_SLOT_TARGET_GLOW_DEPTH})
+ * and the chevron ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}) — while staying
+ * strictly **below** the face-off panel ({@link RISING_FACE_OFF_DEPTH}) and the
+ * drag fan (`RISING_DRAG_FAN_DEPTH`), so a duel panel always wins and a drag
+ * keeps its depth. Half a step below the face-off panel is above the chevron and
+ * leaves room for a future indicator without moving the raised card.
+ *
+ * Hover-only: the value is applied when a covered member is raised and reverted
+ * to the card's resting depth on leave.
+ */
+export const RISING_CARD_RAISE_DEPTH = RISING_FACE_OFF_DEPTH - 0.5;
+
+/**
  * Depth of the tucked helper's base-strength badge.
  *
  * Above the face-off panel ({@link RISING_FACE_OFF_DEPTH}) so the strength
@@ -278,6 +318,7 @@ export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_K
   SPIRIT_DEAL: 'card-draw.wav',
   SPIRIT_PLACE: 'card-swap.wav',
   SPIRIT_REVEAL: 'card-flip.wav',
+  SPIRIT_DISCARD: 'card-discard.wav',
   ILLEGAL_MOVE: 'illegal-move.wav',
   INSIGHT_REVEAL: 'score-reveal.wav',
   UI_CLICK: 'ui-click.wav',

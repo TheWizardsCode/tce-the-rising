@@ -43,6 +43,7 @@ import {
   createAdversaryDeck,
   createInitialState,
   createSpiritDrawDeck,
+  stackDepth,
   stackMembers,
   topOfStack,
   transition,
@@ -56,7 +57,9 @@ import {
   adversaryDraw,
   evaluateAdversaryPlay,
   playAdversaryRound,
+  scoreDenialAttack,
   scoreSacrificePlacement,
+  scoreTimelinePlay,
   type AdversaryTurnOptions,
 } from '../../src/TheRisingAdversary';
 import {
@@ -86,7 +89,9 @@ import {
 } from '../../src/TheRisingProgression';
 import {
   evaluateConfirmedMatchOutcome,
+  evaluateMatchOutcome,
   type ConfirmedMatchOutcome,
+  type MatchOutcome,
 } from '../../src/TheRisingRules';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Adversary, Seed, Spirit } from '../../src/TheRisingContent';
@@ -522,6 +527,15 @@ export interface AdversaryPlacementRecord {
   /** Whether the player already occupied the slot (a contest existed). */
   readonly contested: boolean;
   /**
+   * How many cards the **player's** stack held in the slot when the play was
+   * chosen (`0` for an uncontested slot). The deep-stack contest trigger
+   * (RISE-0MW18TL9N000NHS2) licenses a multi-card contest play only against a
+   * stack of at least `DEEP_STACK_THRESHOLD` cards, so a seeded whole-match
+   * suite needs the depth to assert the trigger's guard across a batch rather
+   * than inferring it from the play's shape.
+   */
+  readonly playerStackDepth: number;
+  /**
    * Whether the two figures could have been alive at the same time, exactly as
    * {@link evaluateAdversaryPlacement} decides it (always `true` for an
    * uncontested slot — there is no opponent to meet).
@@ -547,6 +561,18 @@ export interface AdversaryPlacementRecord {
    */
   readonly ordered: boolean;
   /**
+   * The policy's own timeline score for this play ({@link scoreTimelinePlay}),
+   * read on the state the play was chosen from — the number the adversary
+   * ranked its candidates by, never a re-derived figure.
+   *
+   * Exposed so a flag-off baseline can pin the **adversary placement scores**
+   * of a whole match: with the timeline-victory ruleset off
+   * `timelineCoverageValue` is exactly `0`, so every recorded score is
+   * byte-identical to the pre-feature arithmetic. `null` when the play has no
+   * coexisting evaluation (an unknown card the policy could not score).
+   */
+  readonly score: number | null;
+  /**
    * Whether this placement was a **deliberate strategic sacrifice**
    * (RISE-0MVPXOELJ0039KAL, parent AC7): a losing, coexisting contest whose
    * sacrifice net exceeded the documented threshold under `instantFaceOff`
@@ -556,6 +582,22 @@ export interface AdversaryPlacementRecord {
    * inferring intent from a last-resort fallback.
    */
   readonly sacrifice: boolean;
+  /**
+   * Whether this placement was taken by the **denial rung** — a play whose
+   * `scoreDenialAttack(...).admissible` was true on the state the policy chose
+   * from (RISE-0MW3GUQKX004W74K). Read on the pre-play state, so the counter is
+   * the policy's own price verdict, never inferred from the play's outcome. The
+   * sweep report aggregates it as the denial-rung fire count.
+   */
+  readonly denial: boolean;
+  /**
+   * Whether this placement was a **multi-card non-winning contest** admitted by
+   * the price-only batch gate (RISE-0MW3GUQKX004W74K): more than one card into a
+   * player-held slot that the play does not win. This is the shape the denial
+   * extension to `mayPlayBatchInto` makes reachable, so the sweep reports it
+   * separately from single-card denials.
+   */
+  readonly multiCardNonWinningContest: boolean;
 }
 
 /**
@@ -694,6 +736,19 @@ export interface HeadlessMatchSummary {
    */
   readonly adversaryPlacements: readonly AdversaryPlacementRecord[];
   /**
+   * How many placements were taken by the **denial rung** (a play whose denial
+   * price was admissible). Aggregated into the sweep report as the denial fire
+   * count (RISE-0MW3GUQKX004W74K).
+   */
+  readonly denialRungFires: number;
+  /**
+   * How many placements were **multi-card non-winning contests** admitted by the
+   * price-only batch gate (RISE-0MW3GUQKX004W74K). A zero here is expected when
+   * the seeded reference player never forms a stack — recorded honestly rather
+   * than inferred.
+   */
+  readonly multiCardNonWinningContestAdmissions: number;
+  /**
    * Every `instantFaceOff` winner that was disposed to the bottom of its
    * owner's draw deck and later drawn again and replayed in another face-off
    * (RISE-0MVPXOHUW0084KDL AC1). Empty under the shipped mechanics.
@@ -727,11 +782,32 @@ export interface HeadlessMatchSummary {
   readonly timelineShifts: number;
   /**
    * The confirmed match outcome (most VP wins; a **level VP standing** is a
-   * player win — decision D2). This is the match-level rule, deliberately
-   * unchanged by the face-off tie rule: a drawn *duel* destroys both cards and
-   * scores nothing, a drawn *match standing* is still a player win.
+   * player win — decision D2). This is the match-level victory-point rule,
+   * deliberately unchanged by the face-off tie rule: a drawn *duel* destroys
+   * both cards and scores nothing, a drawn *match standing* is still a player
+   * win.
+   *
+   * This is the **victory-point standing alone**, the metric every committed
+   * cadence and balance report was measured with, so those recorded figures
+   * keep their meaning. The rule the game actually grades a finished match by —
+   * which also awards a whole-timeline control win — is
+   * {@link HeadlessMatchSummary.matchOutcome}.
    */
   readonly outcome: ConfirmedMatchOutcome;
+  /**
+   * The **composed match outcome** the game itself settles
+   * ({@link evaluateMatchOutcome}), derived from the final board and the two VP
+   * totals exactly as every consumer surface reads it: a side that controls the
+   * whole timeline wins when the timeline-victory ruleset is on, otherwise the
+   * confirmed victory-point rule decides.
+   *
+   * Because it is a {@link MatchOutcome}, the four VP-rule fields keep their
+   * meaning (`tie` stays factual even when a timeline-control win overrode a
+   * level standing) and the deciding rule is reported in `decidedBy`. It is what
+   * an integration test asserts against, so the harness reports the same rule
+   * the game plays instead of a harness-local re-derivation.
+   */
+  readonly matchOutcome: MatchOutcome;
   /** Every illegal transition encountered (empty on a clean match). */
   readonly illegalTransitions: readonly string[];
   /**
@@ -1405,6 +1481,7 @@ function runProgressiveMatch(
         adversaryIds,
         spiritId,
         contested: spiritId !== null,
+        playerStackDepth: stackDepth(adversaryTurnState.board, slotIndex, 'player'),
         coexisting: evaluation?.coexisting ?? false,
         ordered:
           placedAdversary === undefined
@@ -1421,6 +1498,26 @@ function runProgressiveMatch(
             adversaryId,
             options.adversaryOptions,
           )?.worthIt ?? false),
+        score:
+          scoreTimelinePlay(
+            adversaryTurnState,
+            slotIndex,
+            adversaryIds,
+            options.adversaryOptions,
+          )?.score ?? null,
+        // Read the denial price on the pre-play state: the policy's own verdict,
+        // not an inference from the outcome (RISE-0MW3GUQKX004W74K).
+        denial:
+          scoreDenialAttack(
+            adversaryTurnState,
+            slotIndex,
+            adversaryIds,
+            options.adversaryOptions,
+          )?.admissible === true,
+        // The shape the price-only batch gate makes reachable: several cards into
+        // a player-held slot the play does not win.
+        multiCardNonWinningContest:
+          adversaryIds.length > 1 && spiritId !== null && evaluation?.winning !== true,
       });
       const cascaded = applyCascade(state, 'adversary', slotIndex);
       if (cascaded === null) {
@@ -1466,9 +1563,14 @@ function runProgressiveMatch(
     adversaryVp: state.adversaryVp,
     cardsRemoved,
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
+    matchOutcome: evaluateMatchOutcome(state),
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
+    denialRungFires: adversaryPlacements.filter((placement) => placement.denial).length,
+    multiCardNonWinningContestAdmissions: adversaryPlacements.filter(
+      (placement) => placement.multiCardNonWinningContest,
+    ).length,
     winnerReentries,
     faceOffs,
     discards: {
@@ -1544,6 +1646,19 @@ export interface CadenceSummary {
    * denominator for the `instantFaceOff` disposal figures.
    */
   readonly faceOffs: number;
+  /**
+   * Total **denial-rung fires** across the batch — placements whose denial
+   * price was admissible on the state the policy chose from
+   * (RISE-0MW3GUQKX004W74K). The sweep report surfaces this as the persistent
+   * fire count the epic's Q3 = A evidence needs.
+   */
+  readonly denialRungFires: number;
+  /**
+   * Total **multi-card non-winning contest admissions** across the batch — the
+   * shape the price-only batch gate newly admits (RISE-0MW3GUQKX004W74K). A
+   * zero is expected when the reference player never stacks; recorded honestly.
+   */
+  readonly multiCardNonWinningContestAdmissions: number;
 }
 
 /** Round to `places` decimals (avoids float noise in reported figures). */
@@ -1594,6 +1709,11 @@ export function summariseCadence(
     averageImmediateFaceOffs: meanOf(summaries.map((summary) => summary.immediateFaceOffs)),
     averageTimelineShifts: meanOf(summaries.map((summary) => summary.timelineShifts)),
     faceOffs: faceOffs.length,
+    denialRungFires: summaries.reduce((total, summary) => total + summary.denialRungFires, 0),
+    multiCardNonWinningContestAdmissions: summaries.reduce(
+      (total, summary) => total + summary.multiCardNonWinningContestAdmissions,
+      0,
+    ),
   };
 }
 
@@ -1653,7 +1773,11 @@ export interface HeadlessSweepSummary {
   /**
    * Victory-point cadence and match outcomes (`ties` counts level **VP
    * standings**, which stay player wins — decision D2; face-off ties are a
-   * different rule).
+   * different rule). `playerWins` counts the {@link HeadlessMatchSummary.outcome}
+   * winner, i.e. the victory-point standing — the metric the committed cadence
+   * and balance reports were measured with, so those recorded figures keep
+   * their meaning; the composed grade is
+   * {@link HeadlessMatchSummary.matchOutcome}.
    */
   readonly victoryPoints: Readonly<{
     readonly playerAverage: number;

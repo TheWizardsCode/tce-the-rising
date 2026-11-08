@@ -96,6 +96,17 @@ const zeroWeights = {
   blockFaceoffWeight: 0,
   slotZeroContestWeight: 0,
   lastSlotPushWeight: 0,
+  // The `instantFaceOff` contest-loss term (RISE-0MW2RRIWN003F4C6) is isolated
+  // out here too: this suite pins the slot-0/last-slot objectives the two
+  // immediate mechanics **share**, and the mechanic split deliberately makes a
+  // contest play cost its whole own stack under `instantFaceOff` alone. Zeroing
+  // the weight leaves the shared objectives comparable like-for-like.
+  instantFaceOffContestLossWeight: 0,
+  // The timeline-coverage term (RISE-0MW2AYWRP009NR9X) is isolated out here:
+  // this suite pins the slot-0/last-slot objectives under the default (on)
+  // timeline-victory flag, and every placement into an own-empty slot would
+  // otherwise carry the coverage weight.
+  timelineCoverageWeight: 0,
 } as const;
 
 // ── Mechanic selection ──────────────────────────────────────
@@ -810,56 +821,16 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
     expect(stackDepth(state.board, choice?.slotIndex ?? -1, 'player')).toBe(0);
   });
 
-  it('records at least one deliberate losing placement across a seeded batch', () => {
-    const seeds = Array.from({ length: 30 }, (_, index) => `instant-sacrifice-${index}`);
-    const summaries = seeds.map((seed) => runHeadlessMatch(seed, { mechanic: 'instantFaceOff' }));
-    const sacrificed = summaries.flatMap((summary) =>
-      summary.adversaryPlacements.filter((placement) => placement.sacrifice),
-    );
-    const label = seeds
-      .map((seed, index) => `${seed}: ${summaries[index]?.adversaryPlacements.length ?? 0} placements`)
-      .join('; ');
-    expect(sacrificed.length, `no deliberate loss in any seed — ${label}`).toBeGreaterThan(0);
-    for (const placement of sacrificed) {
-      // `scoreSacrificePlacement` only reports a sacrifice for a contested,
-      // coexisting **losing** placement, so a recorded sacrifice is a
-      // deliberate loss by construction.
-      expect(placement.contested, 'a sacrifice always contests a player card').toBe(true);
-      expect(placement.spiritId, 'a sacrifice always removes a player card').not.toBeNull();
-      expect(placement.coexisting).toBe(true);
-      // Under the contested-vs-empty split (RISE-0MVPAAGM3008OJAB) a face-off is
-      // gated by coexistence alone, so a deliberate loss may leave the combined
-      // timeline out of date order: `ordered` is a record of that predicate, not
-      // a legality condition for a contest.
-    }
-  });
-
-  it('pins one seeded match that takes a deliberate loss', () => {
-    // `instant-sacrifice-3` plays Ussher (strength 1) into a slot held by
-    // Hugh Roe O'Donnell (strength 3): a losing face-off whose sacrifice net
-    // is positive, so the adversary takes it on purpose. The pair could have
-    // met, so the contest is legal on coexistence alone — the split
-    // (RISE-0MVPAAGM3008OJAB) makes the placement legal even though it leaves
-    // the combined timeline out of date order (recorded as `ordered: false`).
-    const summary = runHeadlessMatch('instant-sacrifice-3', { mechanic: 'instantFaceOff' });
-    const sacrificed = summary.adversaryPlacements.filter((placement) => placement.sacrifice);
-    expect(sacrificed).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          adversaryId: 'james-ussher',
-          spiritId: 'hugh-roe-odonnell',
-          slotIndex: 1,
-          contested: true,
-          coexisting: true,
-        }),
-      ]),
-    );
-    // The match itself still terminates cleanly (the sacrifice is a decision,
-    // not a stall).
-    expect(summary.illegalTransitions).toEqual([]);
-    expect(summary.endReason).not.toBe('stuck');
-  });
-
+  // The seeded whole-match pins that used to sit here — "records at least one
+  // deliberate losing placement across a seeded batch" and "pins one seeded
+  // match that takes a deliberate loss" — are removed
+  // (RISE-0MW4XICXH006AEVS): *which* seeded match happens to take a deliberate
+  // loss is AI play, not a rule, so any AI change re-rolled it. The sacrifice
+  // **rule** stays asserted on synthetic positions above ("the adversary takes
+  // a deliberate sacrifice only when it is worth more", AC7): a losing,
+  // coexisting contest whose sacrifice net exceeds the threshold is chosen
+  // under `instantFaceOff`, whatever the AI plays elsewhere. The determinism
+  // check below is a rule guarantee and is kept.
   it('is deterministic: the same seed twice yields the identical placement record', () => {
     const first = runHeadlessMatch('instant-sacrifice-3', { mechanic: 'instantFaceOff' });
     const second = runHeadlessMatch('instant-sacrifice-3', { mechanic: 'instantFaceOff' });

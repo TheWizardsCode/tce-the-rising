@@ -1,6 +1,6 @@
 # Headless-match cadence report
 
-Generated 2026-11-02T21:34:58.426Z from base commit `1dc889a-dirty` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-05T20:51:59.336Z from base commit `c3669c0-dirty` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
@@ -19,9 +19,9 @@ Generated 2026-11-02T21:34:58.426Z from base commit `1dc889a-dirty` by `scripts/
 | Single-board matches | 0 (0.0%) |
 | Ends by deck exhaustion | 3 (1.2%) |
 | Ends on the `last-slot` rule | 247 (98.8%) |
-| Average immediate face-offs per match | 12.076 |
-| Average timeline shifts per match | 1.004 |
-| Resolved face-offs | 3019 |
+| Average immediate face-offs per match | 11.48 |
+| Average timeline shifts per match | 0.96 |
+| Resolved face-offs | 2870 |
 | Winners replayed from the deck bottom | 0 (0 seeds) |
 
 ## Before / after the retune
@@ -34,20 +34,20 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 | Median boards resolved | 2 | 0 |
 | Single-board matches | 43.4% | 0.0% |
 | Ends by deck exhaustion | 0.0% | 1.2% |
-| Average player turns per match | 21.19 | 58.07 |
+| Average player turns per match | 21.19 | 53.98 |
 
 ## Boards resolved per match
 
 - Distribution (count×matches): 0×250
 - p50 0, p90 0, max 0
-- Player turns per match: average 58.07, p50 44, p90 115, max 238
+- Player turns per match: average 53.98, p50 40, p90 105, max 237
 
 ## Outcomes
 
-- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 35.2% — 88 wins, 35 match-level ties
-- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 1428 of 3019 resolved face-offs (47.3%), 109 of them at slot 0
-- Average victory points: player 3.96, adversary 6.04
-- Average match length: 58.07 player turns (p50 44, p90 115, max 238)
+- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 36.8% — 92 wins, 43 match-level ties
+- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 1304 of 2870 resolved face-offs (45.4%), 102 of them at slot 0
+- Average victory points: player 3.86, adversary 5.83
+- Average match length: 53.98 player turns (p50 40, p90 105, max 237)
 
 ## Per-mechanic comparison (same 250 seeds)
 
@@ -55,13 +55,13 @@ Only the report's own mechanic was swept on this run (pass `--compare` to measur
 
 | Metric | progressiveFaceOff |
 | --- | --- |
-| Average player turns per match | 58.07 |
-| Average immediate face-offs per match | 12.08 |
-| Average timeline shifts per match | 1.00 |
+| Average player turns per match | 53.98 |
+| Average immediate face-offs per match | 11.48 |
+| Average timeline shifts per match | 0.96 |
 | Ends on the `last-slot` rule | 247 |
 | Ends by deck exhaustion | 3 |
-| Player win rate (ties count as wins) | 35.2% |
-| Average victory points: player / adversary | 3.96 / 6.04 |
+| Player win rate (ties count as wins) | 36.8% |
+| Average victory points: player / adversary | 3.86 / 5.83 |
 | Winners replayed from the deck bottom | 0 |
 | Deliberate adversary sacrifices | 0 |
 
@@ -85,7 +85,7 @@ proved the pre-change dead-ends; this sweep proves their removal).
 - By side: player 0, adversary 0
 - End-reason split: last-slot 247, deck-exhausted 3, masked-stall 0, stuck 0, turn-cap 0
 - Masked-stall seeds: — (none)
-- Discard escapes taken: player 850, adversary 1219 (229 of 250 seeds)
+- Discard escapes taken: player 691, adversary 1051 (229 of 250 seeds)
 - Seeds with illegal transitions: —
 
 > A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`

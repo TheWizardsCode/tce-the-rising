@@ -12,11 +12,13 @@
  *   where a stack holds any number of same-side cards (card stacking,
  *   RISE-0MVOHRK1Z008MEN2). Each side starts with a 3-card hand (cap 5). Each
  *   turn a side either **draws** (free, no resources), **places** a card onto
- *   the board or **discards** one hand card to its face-up discard pile (the
+ *   the board or **discards** hand card(s) to its face-up discard pile (the
  *   escape hatch when the placement gate leaves no legal slot). A placement
  *   may lay **several hand cards together into one slot** as the turn's single
  *   action (RISE-0MVSRUDCV0061WH0); it is atomic — a play that fails any gate
- *   places nothing. Placement follows the
+ *   places nothing. A discard may likewise carry the **whole selection** in
+ *   one transition (RISE-0MW3UHJLT002YGCX), atomic in the same way. Placement
+ *   follows the
  *   **contested-vs-empty split** ({@link ./TheRisingOrdering},
  *   RISE-0MVPAAGM3008OJAB): a slot the opponent already holds is a
  *   **face-off** gated by the coexistence rule alone — legal whenever the two
@@ -30,7 +32,8 @@
  *   the loser leaves, the winner scores the loser's strength; an exact-strength
  *   **tie** removes both stacks and scores nothing);
  *   a resolved slot 0 also scores its winner's own strength and shifts the
- *   timeline one slot towards the present. The match ends when one side holds
+ *   timeline towards the present, compacting the surviving row to slot 0. The
+ *   match ends when one side holds
  *   the last slot and the other can neither draw nor place; most VP wins.
  *
  * **Symmetric coexistence gate (RISE-0MVLFQGU7002K8KY).** A slot may only be
@@ -98,6 +101,12 @@ import {
  * arrays, so a v4 save written before the discard piles still loads and
  * round-trips unchanged. The structure guard accepts them; the loader
  * normalises their absence.
+ *
+ * Carrying **several** cards in one discard (RISE-0MW3UHJLT002YGCX) is an
+ * event-shape change only — still **no bump**: `discard-spirit` takes an
+ * ordered `spiritIds` set (the legacy single `spiritId` remains a one-element
+ * set), events are not part of the wire format, and the pile stays a plain id
+ * list, so no save shape moved.
  *
  * The immediate-resolution cadence (under `progressiveFaceOff`,
  * RISE-0MVM8CQ6B002KMAZ) is another **additive** extension — **no bump (`4`
@@ -394,9 +403,10 @@ export interface FaceOffRecord {
  * (that would be a cycle), so the fold input is declared here and the
  * resolution arithmetic stays with the rules. The reducer applies the removals and VP
  * deltas verbatim (validating them structurally: every removed card must be on
- * the contested slot, the loser must be the losing side's card, a **tied** step
- * removes every member of both stacks and scores nothing, a shift is only ever
- * a slot-0 both-card resolution **or a slot-0 tie**) and `shift-timeline`
+ * the contested slot or a swept supporter stack the record's support read-out
+ * names, the loser must be the losing side's card, a **tied** step removes every
+ * member of both stacks and scores nothing, a shift is only ever a slot-0
+ * both-card resolution **or a slot-0 tie**) and `shift-timeline`
  * performs the left shift the record calls for. The per-side support read-out
  * (parent AC5) rides along on the record and is accepted unchanged.
  */
@@ -466,9 +476,15 @@ export interface SlotResolution {
   /** Every card id this step removes from the board (every member of both
    * slot-0 stacks on a shift, **both** stacks on a tie, every member of the
    * losing stack otherwise, plus — under attrition — any **winning** member the
-   * damage reduced to zero, which {@link SlotResolution.attrition} must name). */
+   * damage reduced to zero, which {@link SlotResolution.attrition} must name)
+   * **and**, when the support-sweep ruleset is on, every member of the
+   * contributing adjacent-slot supporter stacks of the swept side(s)
+   * (RISE-0MW3FPMTK004KAT5). A swept supporter is removed from **its own** slot,
+   * not the resolving one. */
   readonly removedCardIds: readonly string[];
-  /** Whether the timeline shifts one slot left after this step (only a slot-0 resolution). */
+  /** Whether the timeline shifts towards the present after this step (only a
+   * slot-0 resolution). The shift closes the whole leading gap, so the
+   * surviving row always re-opens at slot 0 (RISE-0MW0VSK2Z0082YMF). */
   readonly shifted: boolean;
   /**
    * The player's stack, bottom to top (`RISE-0MVSRUDWZ001OST1`).
@@ -492,7 +508,9 @@ export interface SlotResolution {
    * card leaves the board with a destination: each member of the losing stack
    * is pushed to its owner's face-up discard pile (`discard`) and each member of
    * the winning stack is appended to the bottom of its owner's draw deck
-   * (`deck`). Optional so a v4 record written before the third mechanic still
+   * (`deck`). A swept supporter stack also carries a `discard` destination, so no
+   * card leaves play without a zone (RISE-0MW3FPMTK004KAT5). Optional so a v4
+   * record written before the third mechanic still
    * folds unchanged (purely additive — no new persisted field and no
    * {@link RISING_STATE_VERSION} bump).
    */
@@ -863,6 +881,51 @@ export function stackDepth(
   side: StackSide,
 ): number {
   return stackMembers(board, slotIndex, side).length;
+}
+
+/**
+ * How far a timeline shift closes the row: the index of the **lowest occupied
+ * slot**, or `0` when the board holds no cards (a shift is then a no-op).
+ *
+ * This is the single source of the conveyor's compaction rule
+ * (RISE-0MW0VSK2Z0082YMF): a resolved slot-0 face-off removes both slot-0
+ * stacks, which routinely leaves the surviving cards further along the row
+ * (the placement gate allows gaps, and `instantFaceOff` empties every resolved
+ * non-zero slot). Shifting by exactly one slot would then land an empty slot in
+ * slot 0, so the survivors are instead compacted by this distance — every card
+ * moves `oldSlot − k`, so the row always re-opens at slot 0 whenever any card
+ * remains.
+ *
+ * Both the pure rules resolution (`resolveImmediateFaceOffs`) and the
+ * `shift-timeline` state transition read this one helper, so they cannot
+ * disagree about how far the timeline slides. The overloads accept either
+ * board shape: the state machine's per-slot board ({@link BoardSlot}) or the
+ * rules layer's flat {@link LoopBoard}.
+ *
+ * @param board The board whose occupancy decides the distance.
+ */
+export function timelineShiftDistance(board: readonly BoardSlot[]): number;
+export function timelineShiftDistance(board: LoopBoard): number;
+export function timelineShiftDistance(board: readonly BoardSlot[] | LoopBoard): number {
+  if (Array.isArray(board)) {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (
+        stackDepth(board as readonly BoardSlot[], slot, 'player') > 0 ||
+        stackDepth(board as readonly BoardSlot[], slot, 'adversary') > 0
+      ) {
+        return slot;
+      }
+    }
+    return 0;
+  }
+  let lowest = BOARD_SLOT_COUNT;
+  for (const card of (board as LoopBoard).cards) {
+    if (card.slotIndex >= 0 && card.slotIndex < lowest) {
+      lowest = card.slotIndex;
+    }
+  }
+  // No card anywhere: nothing to compact, so the shift is a no-op.
+  return lowest === BOARD_SLOT_COUNT ? 0 : lowest;
 }
 
 /**
@@ -1264,12 +1327,34 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
 // ── State machine ───────────────────────────────────────────
 
 /**
+ * The discard payload: an **ordered set** of hand cards for one discard
+ * action.
+ *
+ * The canonical shape is `spiritIds`, the whole carried set (the selected hand
+ * cards in hand order), applied in one transition as the turn's single action
+ * (RISE-0MW3UHJLT002YGCX). It mirrors {@link PlayEvent}'s `placements` list: a
+ * discard may carry several cards, and an illegal card refuses the **whole**
+ * set. The legacy single `spiritId` remains a valid shape and means exactly a
+ * one-element set, so a single-card caller needs no branch.
+ */
+export type DiscardEvent =
+  | {
+      readonly spiritIds: readonly string[];
+      readonly spiritId?: undefined;
+    }
+  | {
+      readonly spiritIds?: undefined;
+      readonly spiritId: string;
+    };
+
+/**
  * Events that drive the phase state machine.
  *
  * {@link `resolve-slot`} and {@link `shift-timeline`} are the additive
  * `progressiveFaceOff` cadence (RISE-0MVM8CQ6B002KMAZ): a contested slot
  * resolves the moment it is formed, and a resolved slot 0 clears both cards
- * and shifts the timeline one slot towards the present. `resolve-slot` folds
+ * and compacts the timeline to the front (the lowest occupied slot becomes slot
+ * 0). `resolve-slot` folds
  * the rules-computed {@link SlotResolution} into the state (removals, VP,
  * `lastFaceOff`); `shift-timeline` performs the left shift the record called
  * for. A cascade is the pair repeated until slot 0 is uncontested or empty.
@@ -1279,11 +1364,19 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
  * single action. A play that spans two slots, repeats a card, names a card
  * outside the hand or on the board, or fails the shared placement gate is
  * refused **atomically** — the input state is returned untouched.
+ *
+ * A discard likewise carries an ordered **set** of hand cards
+ * ({@link DiscardEvent}, RISE-0MW3UHJLT002YGCX): the cards leave the hand
+ * together and append to the face-up pile in the supplied (hand) order, in one
+ * transition, so the turn settles from a single post-batch state and the pile
+ * is never re-sorted or reshuffled. A set naming a card outside the hand,
+ * repeating a card, or carrying no card at all is refused **atomically** — the
+ * input state is returned untouched and the reason names the offending card.
  */
 export type RisingEvent =
   | { readonly type: 'draw' }
   | ({ readonly type: 'place-spirit' } & PlayEvent<SpiritPlacement>)
-  | { readonly type: 'discard-spirit'; readonly spiritId: string }
+  | ({ readonly type: 'discard-spirit' } & DiscardEvent)
   | ({ readonly type: 'adversary-play' } & PlayEvent<AdversaryPlacement>)
   | { readonly type: 'adversary-discard'; readonly adversaryId: string }
   | { readonly type: 'end-turn' }
@@ -1322,6 +1415,23 @@ function playPlacements<TPlacement>(
   }
   if (play.placement !== undefined) {
     return [{ slotIndex: play.slotIndex, placement: play.placement }];
+  }
+  return [];
+}
+
+/**
+ * Normalise a discard event to its canonical ordered id list.
+ *
+ * The canonical `spiritIds` set and the legacy single `spiritId` become the
+ * same list here, so the reducer has exactly one apply path and a one-element
+ * set behaves exactly like a single-card discard (RISE-0MW3UHJLT002YGCX).
+ */
+function discardSpiritIds(event: DiscardEvent): readonly string[] {
+  if (event.spiritIds !== undefined) {
+    return event.spiritIds;
+  }
+  if (event.spiritId !== undefined) {
+    return [event.spiritId];
   }
   return [];
 }
@@ -1372,18 +1482,19 @@ function isVpAmount(value: unknown): value is number {
  *
  * Turn flow: `idle` → `draw` (card into hand) or `place` (card onto the board,
  * player or adversary). A side takes one action per turn; `end-turn` settles
- * the phase back to `idle`. A side may also **discard** one hand card at any
+ * the phase back to `idle`. A side may also **discard** hand card(s) at any
  * time (`idle` or `place`) via `discard-spirit` / `adversary-discard`
  * (RISE-0MVLJDX0J0070QXV): the turn becomes draw-or-play-or-discard, the card
- * moves to that side's face-up discard pile (never reshuffled, never counted
- * as deck exhaustion) and the phase becomes `discard` until `end-turn` settles
- * it. `end-game` transitions to the terminal `game-over` phase.
+ * — or the **whole carried set** (RISE-0MW3UHJLT002YGCX) — moves to that
+ * side's face-up discard pile in the supplied order (never reshuffled, never
+ * counted as deck exhaustion) and the phase becomes `discard` until `end-turn`
+ * settles it. `end-game` transitions to the terminal `game-over` phase.
  *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
- * VP, `lastFaceOff`) into the state, and `shift-timeline` slides the
- * timeline one slot towards the present after a slot-0 resolution cleared
- * both slot-0 cards. Both events are legal in every non-terminal phase and
+ * VP, `lastFaceOff`) into the state, and `shift-timeline` compacts the
+ * timeline to the front after a slot-0 resolution cleared both slot-0 cards
+ * (closing the whole leading gap). Both events are legal in every non-terminal phase and
  * leave the phase unchanged, so the caller continues with the other side.
  */
 export function transition(state: RisingState, event: RisingEvent): TransitionResult {
@@ -1490,14 +1601,32 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase !== 'idle' && state.phase !== 'place') {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
-      if (!state.hand.includes(event.spiritId)) {
-        return reject(state, `Spirit "${event.spiritId}" is not in hand.`);
+      const spiritIds = discardSpiritIds(event);
+      if (spiritIds.length === 0) {
+        return reject(state, 'A discard must name at least one card.');
       }
+      // Validate the **whole** set before any mutation, so one bad card refuses
+      // the entire discard and the input state is returned untouched (atomic).
+      const discarded = new Set<string>();
+      for (const spiritId of spiritIds) {
+        if (!state.hand.includes(spiritId)) {
+          return reject(state, `Spirit "${spiritId}" is not in hand.`);
+        }
+        if (discarded.has(spiritId)) {
+          return reject(
+            state,
+            `Spirit "${spiritId}" appears more than once in the discard.`,
+          );
+        }
+        discarded.add(spiritId);
+      }
+      // One transition: the whole set leaves the hand and appends to the pile
+      // in the supplied (hand) order — never re-sorted, never reshuffled.
       return accept({
         ...state,
         phase: 'discard',
-        hand: state.hand.filter((id) => id !== event.spiritId),
-        playerDiscard: [...state.playerDiscard, event.spiritId],
+        hand: state.hand.filter((id) => !discarded.has(id)),
+        playerDiscard: [...state.playerDiscard, ...spiritIds],
       });
     }
 
@@ -1668,19 +1797,66 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           ? adversaryStackIds
           : [];
       const disposals = resolution.disposals ?? [];
+      // ── Support sweep (RISE-0MW3FPMTK004KAT5) ────────────────────────────
+      // A defeat does not only cost the contested slot: it also sweeps the
+      // contributing adjacent-slot supporter stacks of the **swept** side(s) —
+      // the loser's on a win, **both** sides' on a tie or an attrition wipe —
+      // and a swept stack leaves from **its own** slot, never the resolving one
+      // (parent AC1/AC2/AC3). Which stacks a defeat costs is decided once in
+      // the rules layer (`sweptSupporterStacks`); the state module cannot
+      // import it (a cycle), so the fold re-derives the same set from the
+      // record it is handed: the per-side support read-out names every
+      // contributing helper and the slot it occupies, so a removal is
+      // accounted for exactly when it is a member of one of those stacks. A
+      // removal the record does not account for is still refused (parent AC6),
+      // and a flag-off step never names one, so the legacy fold is unchanged.
+      const sweptSides: readonly BoardSide[] = isTie
+        ? ['player', 'adversary']
+        : loserSide === null
+          ? []
+          : [loserSide];
+      /** The swept supporter members, keyed `side:cardId`, each with its own slot. */
+      const sweptSupporters = new Map<
+        string,
+        { readonly side: BoardSide; readonly slotIndex: number; readonly cardId: string }
+      >();
+      for (const side of sweptSides) {
+        const support = side === 'player' ? resolution.playerSupport : resolution.adversarySupport;
+        for (const helper of support.helpers) {
+          // Only the immediately adjacent slots can carry support, so a read-out
+          // naming any other slot accounts for no removal.
+          if (
+            !isValidSlotIndex(helper.slotIndex)
+            || Math.abs(helper.slotIndex - resolution.slotIndex) !== 1
+          ) {
+            continue;
+          }
+          for (const member of stackMembers(state.board, helper.slotIndex, side)) {
+            const cardId = memberId(member);
+            sweptSupporters.set(`${side}:${cardId}`, {
+              side,
+              slotIndex: helper.slotIndex,
+              cardId,
+            });
+          }
+        }
+      }
       // Validate the disposal destinations structurally before folding them:
       // each must name a card on the side it claims, use a known zone and
       // appear at most once per step (so a step can never move a card twice).
+      // A swept supporter is disposed of from its own slot, so it is a valid
+      // destination card even though it is not a member of the resolving slot.
       const disposed = new Set<string>();
       for (const disposal of disposals) {
         const onItsSide =
-          disposal.side === 'player'
+          (disposal.side === 'player'
             ? playerStackIds.includes(disposal.cardId)
-            : adversaryStackIds.includes(disposal.cardId);
+            : adversaryStackIds.includes(disposal.cardId))
+          || sweptSupporters.has(`${disposal.side}:${disposal.cardId}`);
         if (!onItsSide) {
           return reject(
             state,
-            `Disposed card "${disposal.cardId}" is not on the ${disposal.side} side of slot ${resolution.slotIndex}.`,
+            `Disposed card "${disposal.cardId}" is neither on the ${disposal.side} side of slot ${resolution.slotIndex} nor a swept ${disposal.side} supporter.`,
           );
         }
         if (disposal.destination !== 'deck' && disposal.destination !== 'discard') {
@@ -1739,26 +1915,73 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         );
       }
       const removed = new Set(resolution.removedCardIds);
+      // A swept supporter stack leaves **whole**: the support read-out sums the
+      // stack, so a record that names some of its members must name every one.
+      // A partial sweep is not a shape the rules can produce, and removing half
+      // a contributing stack would silently change the board (no partial
+      // application). A flag-off step names none of them and is unaffected.
+      const sweptStacks = new Map<
+        string,
+        { readonly side: BoardSide; readonly slotIndex: number; readonly cardIds: string[] }
+      >();
+      for (const supporter of sweptSupporters.values()) {
+        const key = `${supporter.side}:${supporter.slotIndex}`;
+        const stack = sweptStacks.get(key);
+        if (stack === undefined) {
+          sweptStacks.set(key, {
+            side: supporter.side,
+            slotIndex: supporter.slotIndex,
+            cardIds: [supporter.cardId],
+          });
+        } else {
+          stack.cardIds.push(supporter.cardId);
+        }
+      }
+      for (const stack of sweptStacks.values()) {
+        const sweptMembers = stack.cardIds.filter((cardId) => removed.has(cardId));
+        if (sweptMembers.length === 0 || sweptMembers.length === stack.cardIds.length) {
+          continue;
+        }
+        return reject(
+          state,
+          `The swept ${stack.side} supporter stack in slot ${stack.slotIndex} leaves whole: a face-off sweeps every member of a contributing stack, not ${sweptMembers.length} of ${stack.cardIds.length}.`,
+        );
+      }
+      // Every removal the record names must be one the step **accounts for**:
+      // the resolving slot's mandatory removals (below) plus the swept supporter
+      // stacks the support read-out names. A swept supporter is *permitted*, not
+      // required — a flag-off step never names one — so the check is a subset
+      // test in both directions: nothing mandatory may be missing and nothing
+      // unaccounted for may appear (parent AC6).
+      const sweptSupporterCardIds = new Set(
+        [...sweptSupporters.values()].map((supporter) => supporter.cardId),
+      );
+      const unaccountedRemovals = (required: ReadonlySet<string>): readonly string[] =>
+        [...removed].filter(
+          (cardId) => !required.has(cardId) && !sweptSupporterCardIds.has(cardId),
+        );
+      const missingRemovals = (required: ReadonlySet<string>): readonly string[] =>
+        [...required].filter((cardId) => !removed.has(cardId));
       if (isTie) {
         const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
         if (
-          removed.size !== bothStacks.size
-          || ![...bothStacks].every((cardId) => removed.has(cardId))
+          missingRemovals(bothStacks).length > 0
+          || unaccountedRemovals(bothStacks).length > 0
         ) {
           return reject(
             state,
-            `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — and nothing else.`,
+            `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
           );
         }
       } else if (resolution.shifted) {
         const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
         if (
-          removed.size !== bothStacks.size ||
-          ![...bothStacks].every((cardId) => removed.has(cardId))
+          missingRemovals(bothStacks).length > 0
+          || unaccountedRemovals(bothStacks).length > 0
         ) {
           return reject(
             state,
-            `A slot-0 shift removes both cards in slot ${resolution.slotIndex} — every member of both stacks — and nothing else.`,
+            `A slot-0 shift removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
           );
         }
       } else {
@@ -1771,9 +1994,9 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         // removals the record accounts for and nothing else
         // (RISE-0MVWWBT8Y009FMZ6).
         const winningStackIds = resolution.winner === 'player' ? playerStackIds : adversaryStackIds;
-        const expectedRemovals = new Set<string>(losingStackIds);
+        const requiredRemovals = new Set<string>(losingStackIds);
         for (const disposal of disposals) {
-          expectedRemovals.add(disposal.cardId);
+          requiredRemovals.add(disposal.cardId);
         }
         for (const absorbed of resolution.attrition?.absorbed ?? []) {
           if (!absorbed.removed) {
@@ -1813,15 +2036,15 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
               `A removed card must be at zero after the damage and its strengths whole numbers ("${absorbed.cardId}": ${absorbed.strengthBefore} → ${absorbed.strengthAfter}).`,
             );
           }
-          expectedRemovals.add(absorbed.cardId);
+          requiredRemovals.add(absorbed.cardId);
         }
         const matchesRemovals =
-          removed.size === expectedRemovals.size
-          && [...expectedRemovals].every((cardId) => removed.has(cardId));
+          missingRemovals(requiredRemovals).length === 0
+          && unaccountedRemovals(requiredRemovals).length === 0;
         if (!matchesRemovals) {
           return reject(
             state,
-            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card and any winning member the attrition damage took to zero.`,
+            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card, any winning member the attrition damage took to zero and the swept supporter stacks.`,
           );
         }
       }
@@ -1917,20 +2140,51 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         }
       }
       // The removal is **side-scoped** and **slot-scoped**: a removed member
-      // leaves only from the resolving slot, and a side's stack is only emptied
-      // when the resolution removes **every** member of it — the losing stack
-      // (parent AC2, RISE-0MVSRU8Y3001CZGD), both stacks on a tie / slot-0 shift
-      // / `instantFaceOff`, or — under attrition — a winning member the damage
-      // took to zero while its stack-mates survive (RISE-0MVWWBT8Y009FMZ6).
-      // Keying the side on the **representative** id alone would empty a whole
-      // winning stack when the damage happened to remove the top member.
-      // A removal keyed on the raw id alone would also wipe the other side's card
-      // of the same id on an unrelated slot (the failure mode
-      // RISE-0MVNABLJG000FLRQ fixed), so the slot scope stays.
-      const stackFullyRemoved = (cardIds: readonly string[]): boolean =>
-        isTie || (cardIds.length > 0 && cardIds.every((cardId) => removed.has(cardId)));
-      const playerSideRemoved = stackFullyRemoved(playerStackIds);
-      const adversarySideRemoved = stackFullyRemoved(adversaryStackIds);
+      // leaves only from the stack it occupies — the resolving slot's own stacks
+      // or a swept supporter's own adjacent slot — and a side's stack is only
+      // emptied at a slot when the resolution removes **every** member of it
+      // (parent AC2/AC3, RISE-0MVSRU8Y3001CZGD): the losing stack, both stacks on
+      // a tie / slot-0 shift / `instantFaceOff`, a swept supporter stack whole,
+      // or — under attrition — a winning member the damage took to zero while its
+      // stack-mates survive (RISE-0MVWWBT8Y009FMZ6). Keying the side on the
+      // **representative** id alone would empty a whole winning stack when the
+      // damage happened to remove the top member. A removal keyed on the raw id
+      // alone would also wipe the other side's card of the same id on an
+      // unrelated slot (the failure mode RISE-0MVNABLJG000FLRQ fixed), so the
+      // slot scope stays.
+      const removalsBySideSlot = new Map<string, Set<string>>();
+      const recordRemoval = (side: BoardSide, slotIndex: number, cardId: string): void => {
+        const key = `${side}:${slotIndex}`;
+        const ids = removalsBySideSlot.get(key);
+        if (ids === undefined) {
+          removalsBySideSlot.set(key, new Set([cardId]));
+          return;
+        }
+        ids.add(cardId);
+      };
+      // The resolving slot's own stacks: every member the step removes leaves
+      // from here (a swept supporter is never in this slot, and a same-id card
+      // elsewhere on the board is never touched).
+      for (const member of stackMembers(state.board, resolution.slotIndex, 'player')) {
+        const cardId = memberId(member);
+        if (removed.has(cardId)) {
+          recordRemoval('player', resolution.slotIndex, cardId);
+        }
+      }
+      for (const member of stackMembers(state.board, resolution.slotIndex, 'adversary')) {
+        const cardId = memberId(member);
+        if (removed.has(cardId)) {
+          recordRemoval('adversary', resolution.slotIndex, cardId);
+        }
+      }
+      // A swept supporter leaves from **its own** slot, so an adjacent slot can
+      // lose one side's stack while the other side's stack there survives.
+      for (const supporter of sweptSupporters.values()) {
+        if (removed.has(supporter.cardId)) {
+          recordRemoval(supporter.side, supporter.slotIndex, supporter.cardId);
+        }
+      }
+
       // Fold the disposal destinations into the existing arrays: the loser is
       // pushed to its owner's face-up discard pile and the winner appended to
       // the bottom of its owner's draw deck. Purely additive — no new persisted
@@ -1962,24 +2216,29 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       return accept({
         ...state,
         board: state.board.map((slot, index) => {
-          if (index !== resolution.slotIndex) {
+          const playerRemovals = removalsBySideSlot.get(`player:${index}`);
+          const adversaryRemovals = removalsBySideSlot.get(`adversary:${index}`);
+          if (playerRemovals === undefined && adversaryRemovals === undefined) {
             return slot;
           }
+          const resolvingSlot = index === resolution.slotIndex;
+          // A side is emptied at a slot only when **every** member there was
+          // removed; a partially removed stack keeps its survivors in order.
+          const player = playerRemovals === undefined
+            ? slot.player
+            : slot.player.filter((member) => !playerRemovals.has(memberId(member)));
+          const adversary = adversaryRemovals === undefined
+            ? slot.adversary
+            : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
           return {
-            player: playerSideRemoved
-              ? []
-              : withStrengthReductions(
-                  slot.player.filter((member) => !removed.has(memberId(member))),
-                  'player',
-                  reductions,
-                ),
-            adversary: adversarySideRemoved
-              ? []
-              : withStrengthReductions(
-                  slot.adversary.filter((member) => !removed.has(memberId(member))),
-                  'adversary',
-                  reductions,
-                ),
+            // Attrition reductions are persisted on the resolving slot's
+            // surviving members only (a swept supporter never carries damage).
+            player: resolvingSlot
+              ? withStrengthReductions(player, 'player', reductions)
+              : player,
+            adversary: resolvingSlot
+              ? withStrengthReductions(adversary, 'adversary', reductions)
+              : adversary,
           };
         }),
         playerVp: state.playerVp + resolution.playerVp,
@@ -2026,9 +2285,21 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
           'The timeline only shifts into an empty slot 0; resolve the slot-0 face-off first.',
         );
       }
+      // Compact by the **leading** gap: the lowest occupied slot becomes the new
+      // slot 0, so the surviving row never shows an empty front slot
+      // (RISE-0MW0VSK2Z0082YMF). An empty board has no leading gap, so the
+      // shift is a no-op (distance 0).
+      const distance = timelineShiftDistance(state.board);
+      if (distance === 0) {
+        return accept(state);
+      }
+      const emptySlots = Array.from({ length: distance }, () => ({
+        player: [],
+        adversary: [],
+      }));
       return accept({
         ...state,
-        board: [...state.board.slice(1), { player: [], adversary: [] }],
+        board: [...state.board.slice(distance), ...emptySlots],
       });
     }
 

@@ -44,6 +44,7 @@
  */
 
 import { createSeededRng } from '@core-engine/SeededRng';
+import type { SlotAttrition } from './TheRisingRules';
 
 /**
  * The Vite environment variable holding the build-time attrition flag.
@@ -314,6 +315,72 @@ export function deriveAttritionSeed(
   const slot = mix32(toSeedInteger(slotIndex) + 0x9e3779b9);
   const stride = mix32(toSeedInteger(step) + 0x85ebca6b);
   return mix32(mix32(base ^ slot) ^ stride);
+}
+
+/**
+ * The damage a won face-off's panel states for its victor, or `''` when the
+ * contest cost the winner nothing.
+ *
+ * The face-off panel is the **only** surface that can report attrition damage
+ * at the moment it happens under both progression mechanics: under
+ * `progressiveFaceOff` a surviving victor stays on the board and shows its
+ * reduced strength badge, but under `instantFaceOff` every resolved card
+ * leaves the board (the victor to the bottom of its deck) before the player can
+ * read a badge, so without this read-out the ruleset would silently change the
+ * score with nothing on screen to explain it (RISE-0MVWWBT8Y009FMZ6).
+ *
+ * The value is the record's own `damage` — the losing stack's summed base
+ * strength — so the panel re-derives nothing. An absent aftermath, or one that
+ * took no points, yields the empty string so a flag-off (or damage-free)
+ * panel paints no extra object and stays byte-identical to the shipped one.
+ *
+ * @param attrition The won contest's attrition aftermath, if it had one.
+ * @returns `-N STR` for a damage-taking victor, otherwise `''`.
+ */
+export function formatAttritionReadout(attrition: SlotAttrition | undefined): string {
+  if (!attrition || !Number.isFinite(attrition.damage) || attrition.damage <= 0) {
+    return '';
+  }
+  return `-${Math.trunc(attrition.damage)} STR`;
+}
+
+/**
+ * The victor's strength on the face-off panel: its **contest total** before the
+ * damage, or `"<before> → <after>"` when attrition made it pay.
+ *
+ * The panel's strength rows are the numbers a player reads at the moment the
+ * contest resolves, and they are the **pre-damage** totals that decided it. A
+ * survivor that paid damage therefore states both values — `3 → 1` — so the
+ * panel can never read as "the victor kept its full strength", which is how a
+ * reviewer read the bare `3` and rejected the ruleset as not applied
+ * (RISE-0MVWWBT8Y009FMZ6). A surviving victor's `after` is `before − damage`
+ * (the damage is the losing stack's base strength, so the support bonus it
+ * keeps is already inside `before`); a **wiped** victor is gone, so its row
+ * reads `→ 0`.
+ *
+ * Purely presentational and total: an absent or zero-damage aftermath returns
+ * the bare `before` string, so a flag-off (or damage-free) panel is unchanged.
+ * Non-finite inputs degrade to `0` rather than printing `NaN`/`Infinity`.
+ *
+ * @param totalBefore The side's contest total (summed base strength + support).
+ * @param attrition   The won contest's attrition aftermath, if it had one.
+ * @returns `"N"` when nothing was paid, otherwise `"N → M"`.
+ */
+export function formatAttritionVictoryStrength(
+  totalBefore: number,
+  attrition: SlotAttrition | undefined,
+): string {
+  const before = Number.isFinite(totalBefore) ? Math.trunc(totalBefore) : 0;
+  const paid =
+    attrition !== undefined
+    && Number.isFinite(attrition.damage)
+    && attrition.damage > 0;
+  if (!paid) {
+    return `${before}`;
+  }
+  const damage = Math.trunc(attrition.damage);
+  const after = attrition.wiped ? 0 : Math.max(0, before - damage);
+  return `${before} → ${after}`;
 }
 
 /**

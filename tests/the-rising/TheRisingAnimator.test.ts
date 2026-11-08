@@ -10,12 +10,20 @@
  * cascade and the timeline shift. The legacy end-of-round presentation (death
  * sweep, reveal timeline, VP fly-in, split/dissolve) was deleted with the
  * retired progression mechanic (RISE-0MVPY83CA00335W3).
+ *
+ * The trailing `discardToPile` block is the discard-animation epic's Slice 1
+ * (RISE-0MW3MFGSF004KXK5) contract, flipped from `it.fails` to `it` by Slice 2
+ * (RISE-0MW3MG6H30017F24) when the animator beat and the SFX key shipped.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const mocks = vi.hoisted(() => ({
   dealCard: vi.fn((_opts: Record<string, unknown>) => ({ stop: vi.fn() })),
   placeCard: vi.fn((_opts: Record<string, unknown>) => ({ stop: vi.fn() })),
+  discardCard: vi.fn((_opts: Record<string, unknown>) => ({ stop: vi.fn() })),
   shakeIllegalMove: vi.fn((_opts: Record<string, unknown>) => undefined),
   popTextOrIcon: vi.fn((_opts: Record<string, unknown>) => Promise.resolve()),
   safePlaySound: vi.fn(),
@@ -24,6 +32,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@ui', () => ({
   dealCard: mocks.dealCard,
   placeCard: mocks.placeCard,
+  discardCard: mocks.discardCard,
   shakeIllegalMove: mocks.shakeIllegalMove,
   popTextOrIcon: mocks.popTextOrIcon,
 }));
@@ -59,6 +68,10 @@ import {
   dragFanOffsets,
   pairBeatFits,
 } from '../../src/scenes/TheRisingAnimator';
+// Namespace import so the Slice-1 discard tests can reach the timing constants
+// Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS`)
+// by name without a compile-time reference to symbols that do not exist yet.
+import * as discardAnimatorModule from '../../src/scenes/TheRisingAnimator';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -66,7 +79,7 @@ import {
 // Namespace import so AC4 can pin the animator's no-op branch by injecting a
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
-import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS } from '../../src/scenes/TheRisingConstants';
+import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
 import {
   RISING_HELPER_TUCK_BADGE_DEPTH,
   RISING_HELPER_TUCK_BEAT_DURATION,
@@ -205,6 +218,7 @@ describe('TheRisingAnimator', () => {
   beforeEach(() => {
     mocks.dealCard.mockClear();
     mocks.placeCard.mockClear();
+    mocks.discardCard.mockClear();
     mocks.shakeIllegalMove.mockClear();
     mocks.popTextOrIcon.mockClear();
     mocks.safePlaySound.mockClear();
@@ -1244,7 +1258,7 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('slides every surviving card one slot left after a shift', () => {
+  it('slides every surviving card from its pre-shift to its post-shift spot (single-slot case)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
@@ -1273,6 +1287,31 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     [...scene.tweens.add.mock.calls].forEach(([options]) => {
       (options as { onComplete?: () => void }).onComplete?.();
     });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('slides a card across a multi-slot leading gap in one movement (RISE-0MW0VSK2Z0082YMF)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    // The card already rests at slot 0 (x = 0); its pre-shift slot was slot 3.
+    const card = { x: 0, y: 300 };
+
+    animator.shiftTimelineCards(
+      [{ target: card as never, from: { x: 300, y: 300 }, to: { x: 0, y: 300 } }],
+      onComplete,
+    );
+
+    // The animator is distance-agnostic: it applies the whole travel the caller
+    // gives it, so a three-slot compaction is one movement, not three.
+    expect(card).toMatchObject({ x: 300, y: 300 });
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const move = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(move).toMatchObject({ x: 0, y: 300, duration: RISING_TIMELINE_SHIFT_DURATION });
+    move.onComplete?.();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -1819,5 +1858,366 @@ describe('helper tuck beat (parent AC6)', () => {
     expect(card).toMatchObject({ x: 100, y: 620 });
     // Position-only presentation: no tweens are scheduled for the fan.
     expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+});
+
+// ── Discard flight contract (parent RISE-0MW18M9NJ0094BUY AC1–AC4) ──
+//
+// Test slice RISE-0MW3MFGSF004KXK5: the discard-animation epic's Slice 1 wrote
+// this contract **before** the implementation existed (every spec marked
+// `it.fails` — the repo's test-first convention, RISE-0MV5QQZDD00112QN). Slice 2
+// (RISE-0MW3MG6H30017F24) shipped the `discardToPile` entry point, the
+// `RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS` timing constants
+// and `THERISING_SFX_KEYS.SPIRIT_DISCARD`, so the specs below are now plain `it`
+// and pin the shipped behaviour. The remaining `it.fails` specs in the browser
+// suite belong to the still-open controller wiring slices (RISE-0MW3MGTLS004TFFE,
+// RISE-0MW3MIO0F003BLPL, RISE-0MW3MIV5U0031FK9).
+//
+// The contract pinned here, from the parent ACs:
+//
+// - `discardToPile` performs the flight with the shared core `discardCard`
+//   helper (`destX`/`destY` destination path, a flight depth above the hand
+//   and board, `destroyAfter: false` — the pile sprite is reused), passing
+//   `soundManager` + `sfx` so the discard is audible (AC1/AC3);
+// - the adversary discard requests a reveal-on-landing flip (face-down →
+//   face-up) while the player discard forces no flip; a revealed adversary
+//   hand (dev toggle) is never given a back overlay (AC2);
+// - under reduced motion no tween is created but the SFX still plays, and
+//   both paths play exactly one discard SFX per discard (AC3);
+// - the flight duration constant and its derived total are exported for
+//   tests, and the flight fits the per-slot beat budget the way
+//   `pairBeatFits` asserts today (AC4).
+
+/** The `discardToPile` entry point Slice 2 adds to `TheRisingAnimator` (parent AC1/AC3/AC7). */
+interface DiscardToPileOptions {
+  /** The card display object to animate (the flying hand/board sprite). */
+  readonly target: object;
+  /** Where the flight starts: the card's captured hand/board position. */
+  readonly source: { x: number; y: number };
+  /** Where the flight lands: `layout.discard.center` / `layout.adversaryDiscard.center`. */
+  readonly destination: { x: number; y: number };
+  /** Flight depth, above the hand row and the board cards. */
+  readonly depth: number;
+  /**
+   * When false/absent the flying sprite survives the landing so the pile view
+   * reuses it (the direct-discard flight); when true the sprite is destroyed
+   * on landing (`instantFaceOff` disposals, parent AC7).
+   */
+  readonly destroyAfter?: boolean;
+  /**
+   * When true the card flies face-down and flips face-up on landing (the
+   * adversary's public discard). When false/absent no flip is forced (the
+   * player's face-up pile, or a dev-revealed adversary hand).
+   */
+  readonly reveal?: boolean;
+  /** Called at the landing flip's midpoint so the caller can swap the visible face. */
+  readonly onReveal?: () => void;
+  /** Called once the flight (and any landing reveal) completes. */
+  readonly onComplete?: () => void;
+}
+
+interface DiscardAnimatorApi {
+  discardToPile(options: DiscardToPileOptions): unknown;
+}
+
+/** The animator as Slice 2's `discardToPile`-bearing type (the method does not exist yet). */
+function asDiscardAnimator(animator: TheRisingAnimator): DiscardAnimatorApi {
+  return animator as unknown as DiscardAnimatorApi;
+}
+
+/**
+ * `THERISING_SFX_KEYS.SPIRIT_DISCARD`, reached through the loose record shape so
+ * the key-pin stays a plain value assertion (Slice 2 shipped `sfx-card-discard`).
+ */
+const SPIRIT_DISCARD_REF = (THERISING_SFX_KEYS as unknown as Readonly<Record<string, string>>).SPIRIT_DISCARD;
+
+/** The timing constants Slice 2 exports from the animator module (parent AC4). */
+const DISCARD_CONSTANTS = discardAnimatorModule as unknown as {
+  RISING_DISCARD_FLIGHT_DURATION: number;
+  RISING_DISCARD_REVEAL_MS: number;
+};
+
+describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', () => {
+  // The helper mocks are module-scoped and this describe has no shared
+  // `beforeEach`, so each spec clears the mocks it counts — a sibling's flight
+  // must never leak into these per-spec call counts.
+  beforeEach(() => {
+    mocks.discardCard.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('flies the player discard to the player pile centre with the discard SFX and no forced flip (AC1/AC2)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const flipSpy = vi.spyOn(animator, 'flipCard');
+    const onComplete = vi.fn();
+
+    asDiscardAnimator(animator).discardToPile({
+      target: {} as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 }, // layout.discard.center
+      depth: 60,
+      destroyAfter: false,
+      onComplete,
+    });
+
+    // The flight goes through the shared core helper: the destination is the
+    // player pile centre, the depth is above the hand/board overlays, the pile
+    // sprite survives the landing, and the sound manager + discard SFX are
+    // wired so the discard is audible (AC1/AC3).
+    expect(mocks.discardCard).toHaveBeenCalledTimes(1);
+    const options = mocks.discardCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(options.destX).toBe(100);
+    expect(options.destY).toBe(200);
+    expect(options.depth).toBeGreaterThan(RISING_FACE_OFF_DEPTH);
+    expect(options.destroyAfter).toBe(false);
+    expect(options.soundManager).toBe(soundManager);
+    expect((options.sfx as Record<string, string>).start).toBe(SPIRIT_DISCARD_REF);
+
+    // The player's pile is face-up public information: no landing flip is
+    // forced, not even after the flight completes (AC2).
+    expect(flipSpy).not.toHaveBeenCalled();
+    // The completion waits for the flight (the settled repaint never snaps the
+    // card onto the pile mid-flight).
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION,
+      onComplete,
+    );
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(flipSpy).not.toHaveBeenCalled();
+  });
+
+  it('flies the adversary discard to the adversary pile centre and flips it face-up on landing (AC1/AC2)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const flipSpy = vi.spyOn(animator, 'flipCard');
+    const onReveal = vi.fn();
+    const onComplete = vi.fn();
+    const target = {} as never;
+
+    asDiscardAnimator(animator).discardToPile({
+      target,
+      source: { x: 30, y: 40 },
+      destination: { x: 300, y: 400 }, // layout.adversaryDiscard.center
+      depth: 60,
+      reveal: true,
+      onReveal,
+      onComplete,
+    });
+
+    // The destination is the adversary pile centre with the same audible
+    // wiring (AC1).
+    expect(mocks.discardCard).toHaveBeenCalledTimes(1);
+    const options = mocks.discardCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(options.destX).toBe(300);
+    expect(options.destY).toBe(400);
+    expect((options.sfx as Record<string, string>).start).toBe(SPIRIT_DISCARD_REF);
+
+    // The reveal-on-landing flip starts only once the flight has landed —
+    // never during it, mirroring the draw's flight-then-flip beat.
+    expect(flipSpy).not.toHaveBeenCalled();
+    const [, flightDone] = scene.time.delayedCall.mock.calls[0];
+    (flightDone as () => void)();
+    expect(flipSpy).toHaveBeenCalledTimes(1);
+    // The existing container-safe flip idiom: the midpoint swaps the visible
+    // face (face-down → face-up) and the flip's completion settles the caller.
+    const flipCall = flipSpy.mock.calls[0];
+    expect(flipCall[0]).toBe(target);
+    (flipCall[1] as () => void)();
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    (flipCall[2] as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('never back-overlays or flips a dev-revealed adversary discard (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const flipSpy = vi.spyOn(animator, 'flipCard');
+    const onReveal = vi.fn();
+    const onComplete = vi.fn();
+
+    // reveal: false — the dev-only "Reveal AI Cards" toggle already shows the
+    // hand face-up, so the discard must fly face-up with no back and no flip.
+    asDiscardAnimator(animator).discardToPile({
+      target: {} as never,
+      source: { x: 1, y: 2 },
+      destination: { x: 3, y: 4 },
+      depth: 60,
+      reveal: false,
+      onReveal,
+      onComplete,
+    });
+
+    expect(flipSpy).not.toHaveBeenCalled();
+    expect(onReveal).not.toHaveBeenCalled();
+    // Not even after the flight lands.
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(flipSpy).not.toHaveBeenCalled();
+    expect(onReveal).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('under reduced motion creates no tween but still plays the discard SFX (AC3)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+
+    asDiscardAnimator(animator).discardToPile({
+      target: {} as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 1, y: 1 },
+      depth: 60,
+      onComplete,
+    });
+
+    // The snap is the shared helper's business (the flag is forwarded); the
+    // animator itself creates no tween.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.discardCard).toHaveBeenCalledTimes(1);
+    expect((mocks.discardCard.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(true);
+    // The discard stays audible: the shared helper's snapshot branch plays no
+    // SFX, so the animator plays the beat itself (parent AC5).
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenCalledWith(SPIRIT_DISCARD_REF);
+    // The settle is instant: the completion is scheduled on the reduced-motion
+    // snap, never the flight window.
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(50, onComplete);
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays exactly one discard SFX on both the animated and reduced-motion paths (AC3)', () => {
+    // Animated path.
+    const animatedScene = makeScene();
+    const animatedSound = makeSoundManager();
+    asDiscardAnimator(new TheRisingAnimator(animatedScene as never, animatedSound)).discardToPile({
+      target: {} as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 1, y: 1 },
+      depth: 60,
+    });
+    expect(animatedSound.play).toHaveBeenCalledTimes(1);
+    expect(animatedSound.play).toHaveBeenCalledWith(SPIRIT_DISCARD_REF);
+
+    // Reduced-motion path.
+    const reducedScene = makeScene();
+    const reducedSound = makeSoundManager();
+    const animator = new TheRisingAnimator(reducedScene as never, reducedSound);
+    animator.reducedMotion = true;
+    asDiscardAnimator(animator).discardToPile({
+      target: {} as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 1, y: 1 },
+      depth: 60,
+    });
+    expect(reducedSound.play).toHaveBeenCalledTimes(1);
+    expect(reducedSound.play).toHaveBeenCalledWith(SPIRIT_DISCARD_REF);
+  });
+
+  it('defines the SPIRIT_DISCARD SFX key and its audio file mapping (AC1)', () => {
+    // A dedicated key-pin so the "missing SFX key" failure is observed on its
+    // own, independently of the animator entry point.
+    const keys = THERISING_SFX_KEYS as unknown as Readonly<Record<string, string>>;
+    const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
+    expect(keys.SPIRIT_DISCARD).toBe('sfx-card-discard');
+    expect(files.SPIRIT_DISCARD).toBe('card-discard.wav');
+  });
+
+  it('ships a game audio file for every SFX key, so no scene boot loads a 404 (AC3)', () => {
+    // The scene loads `assets/audio/<game>/<file>` through
+    // `audioPathWithFallback`; Phaser's URL array is per-format, not a runtime
+    // fallback, so a key whose game-dir file is missing surfaces as an
+    // `EncodingError: Unable to decode audio data` on every scene boot (the
+    // dev server answers the 404 with the HTML shell). Every catalogued key
+    // therefore needs its file in the game's audio directory — the baseline
+    // set is a copy of the shared default.
+    const audioDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../public/assets/audio/the-rising',
+    );
+    const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
+    const missing = Object.entries(files)
+      .filter(([, file]) => !existsSync(path.join(audioDir, file)))
+      .map(([key, file]) => `${key} → ${file}`);
+    expect(missing).toEqual([]);
+  });
+
+  it('exports a discard flight duration and derived total that fit the per-slot beat budget (AC4)', () => {
+    // Exported, finite, positive numbers — no hardcoded millisecond windows.
+    expect(Number.isFinite(DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION)).toBe(true);
+    expect(DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION).toBeGreaterThan(0);
+    expect(Number.isFinite(DISCARD_CONSTANTS.RISING_DISCARD_REVEAL_MS)).toBe(true);
+    expect(DISCARD_CONSTANTS.RISING_DISCARD_REVEAL_MS).toBeGreaterThan(
+      DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION,
+    );
+    // The derived total is the flight plus the landing reveal flip, so a
+    // re-pace is a one-constant change.
+    expect(DISCARD_CONSTANTS.RISING_DISCARD_REVEAL_MS).toBe(
+      DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION + RISING_FLIP_DURATION,
+    );
+    // A disposal flight runs inside a cascade step's beat window: the flight
+    // duration must fit the per-slot budget the way the attack beat does.
+    expect(pairBeatFits([DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION])).toBe(true);
+  });
+
+  it('resolves the flight landing promise on the flight window when nothing is revealed (AC1/AC4)', async () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+
+    // No `onComplete`: the landing promise is the only settlement signal.
+    const flight = animator.discardToPile({
+      target: {} as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 },
+      depth: 60,
+    });
+
+    let landed = false;
+    void flight.landing.then(() => { landed = true; });
+    expect(landed).toBe(false);
+
+    // The flight's own window settles the landing — a caller that defers its
+    // end-check/settle can await it instead of re-deriving the timing.
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION,
+      expect.any(Function),
+    );
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    await flight.landing;
+    expect(landed).toBe(true);
+  });
+
+  it('resolves the landing promise only after the landing reveal, not on the flight alone (AC1/AC4)', async () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+
+    const flight = animator.discardToPile({
+      target: {} as never,
+      source: { x: 30, y: 40 },
+      destination: { x: 300, y: 400 },
+      depth: 60,
+      reveal: true,
+    });
+
+    let landed = false;
+    void flight.landing.then(() => { landed = true; });
+
+    // A revealed discard settles on the derived total (flight + flip), so the
+    // reveal is part of the beat the caller waits for.
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      DISCARD_CONSTANTS.RISING_DISCARD_REVEAL_MS,
+      expect.any(Function),
+    );
+    const landingCall = scene.time.delayedCall.mock.calls.find(
+      ([duration]) => duration === DISCARD_CONSTANTS.RISING_DISCARD_REVEAL_MS,
+    ) as [number, () => void];
+    landingCall[1]();
+    await flight.landing;
+    expect(landed).toBe(true);
   });
 });

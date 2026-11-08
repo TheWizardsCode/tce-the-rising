@@ -191,3 +191,31 @@ export const ALL_STACK_FIXTURES: readonly StackFixture[] = [
   BOUNDARY_OVERLAP_STACK,
   DISJOINT_PAIR,
 ];
+
+/**
+ * The **denial target** — the player stack a denial attack is priced against
+ * (RISE-0MW18TL9N000NHS2, spec slice RISE-0MW2RRI6X001NW1Q).
+ *
+ * The policy’s denial price reads the stack it removes: its summed base
+ * strength (its VP source and its attrition sponge) plus the support bonus it
+ * lends its neighbouring stacks. This fixture states those numbers once, so the
+ * policy suite’s roster fixture (sorley-boy-macdonnell + fiach-mchugh-obyrne)
+ * and the expected price cannot drift apart: the two members’ adult windows are
+ * the roster cards’ windows (`[1525, 1590]` and `[1554, 1597]`), summing to
+ * **4** with `1597` as the representative (latest-dying) year.
+ *
+ * It is deliberately **not** part of {@link ALL_STACK_FIXTURES}: it is a
+ * target for a priced attack, not a default board layout.
+ */
+export const DENIAL_TARGET_STACK: StackFixture = {
+  name: 'denial target stack (2 + 2)',
+  side: 'player',
+  slotIndex: 3,
+  members: [
+    { cardId: 'fixture-denial-2a', strength: 2, birthYear: 1505, deathYear: 1590 },
+    { cardId: 'fixture-denial-2b', strength: 2, birthYear: 1534, deathYear: 1597 },
+  ],
+  expectedStrength: 4,
+  expectedRepresentativeDeathYear: 1597,
+  expectedEligible: true,
+};

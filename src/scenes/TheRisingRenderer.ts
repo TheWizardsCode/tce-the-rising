@@ -62,12 +62,11 @@ import {
   stackMembers,
   stackRepresentativeDeathYear,
   stackStrength,
-  topOfStack,
   type AdversaryPlacement,
   type SpiritPlacement,
 } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
-import { evaluateProgressiveEndCondition } from '../TheRisingRules';
+import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   boardSlotCellWidth,
   boardSlotFanBudget,
@@ -75,12 +74,14 @@ import {
   boardRowGeometry,
   type RisingRowGeometry,
   stackFanSpreads,
+  stackMemberRaise,
   targetChevronY,
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
   BADGE_CENTRE,
   BADGE_COLOURS,
+  BADGE_DAMAGED_STROKE_COLOUR,
   BADGE_NUMERAL_COLOURS,
   BADGE_NUMERAL_FONT_SIZE,
   BADGE_RADIUS,
@@ -103,6 +104,7 @@ import {
 } from './TheRisingCardFace';
 import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
 import { portraitAttribution } from '../TheRisingAttribution';
+import { formatAttritionReadout, formatAttritionVictoryStrength } from '../TheRisingAttrition';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
@@ -114,6 +116,8 @@ import {
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_CARD_RAISE_DEPTH,
+  RISING_DISCARD_FLIGHT_DEPTH,
   RISING_FACE_OFF_DEPTH,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
@@ -275,8 +279,20 @@ export const RISING_BOTH_CARD_VP_COLOUR = 0x7ad7f0;
 export const RISING_TIE_LABEL = 'DRAWN';
 
 /**
+ * Label painted on an **attrition-wiped** face-off indication (parent
+ * RISE-0MVWWBT8Y009FMZ6 AC5).
+ *
+ * A wipe is resolved exactly like an exact-strength tie — both stacks leave and
+ * neither side scores — but it is not a level contest: the higher total won the
+ * battle and the damage the victor paid destroyed it too. The panel says
+ * `WIPED` instead of `DRAWN` so a player can tell the two apart, which is the
+ * same distinction the resolution record draws (`wipedSlots` vs `tiedSlots`).
+ */
+export const RISING_WIPE_LABEL = 'WIPED';
+
+/**
  * Label painted on the timeline-shift banner when slot 0 resolves and the
- * board slides one slot towards the present (AC1).
+ * surviving board compacts to the front (AC1).
  */
 export const RISING_TIMELINE_SHIFT_LABEL = 'Timeline shifts left';
 
@@ -371,6 +387,12 @@ interface BoardCardSprite {
   readonly slotIndex: number;
   readonly cardId: string;
   readonly sprite: Phaser.GameObjects.Container;
+}
+
+/** A card face registered with the shared tooltip and the hover-raise router. */
+interface CardTooltipEntry {
+  readonly container: Phaser.GameObjects.Container;
+  readonly buildContent: () => string;
 }
 
 /**
@@ -487,6 +509,15 @@ export interface FaceOffIndicationView {
   readonly winnerHighlight: Phaser.GameObjects.Rectangle;
   /** The `+N VP` badge on the winning side (`face-off-vp-badge-<slot>`). */
   readonly vpBadge: Phaser.GameObjects.Text;
+  /**
+   * The damage the victor paid (`face-off-attrition-<slot>`), painted on the
+   * winning side's row.
+   *
+   * Present only when the contest carried an attrition aftermath that took at
+   * least one point, so an attrition-off (or damage-free) panel is unchanged
+   * (parent RISE-0MVWWBT8Y009FMZ6).
+   */
+  readonly attritionText?: Phaser.GameObjects.Text;
 }
 
 /**
@@ -536,6 +567,21 @@ export class TheRisingRenderer {
   private readonly adversaryDeckModel = new SpiritPileModel();
   private readonly playerDiscardModel = new SpiritPileModel();
   private readonly adversaryDiscardModel = new SpiritPileModel();
+  /**
+   * Discard piles whose displayed top is being **held** while a card flies to
+   * them, keyed by side.
+   *
+   * A discard repaints its pile immediately (`PileView.update()` swaps the top
+   * texture), which would show the discarded card on the pile *and* in flight
+   * at the same time. While a side is held, the pre-discard look captured by
+   * {@link holdDiscardPile} is re-applied after every repaint, so the card
+   * reads as **off the pile** until {@link releaseDiscardPile} repaints it from
+   * the now-current state on landing (RISE-0MW18M9NJ0094BUY AC1/AC5).
+   */
+  private readonly discardPileHolds = new Map<
+    BoardSide,
+    { textureKey: string; alpha: number }
+  >();
   /**
    * Whether the adversary's hand renders face-down (its own orange deck back).
    *
@@ -634,12 +680,25 @@ export class TheRisingRenderer {
    * Newest-last, so {@link cardTooltipEntryAt} can walk it backwards and let an
    * overlapping later card (a stack's top face) win the pointer.
    */
-  private cardTooltipCards: Array<{
-    container: Phaser.GameObjects.Container;
-    buildContent: () => string;
-  }> = [];
+  private cardTooltipCards: CardTooltipEntry[] = [];
   /** The card whose tooltip is currently shown, or `undefined`. */
   private activeCardTooltip?: Phaser.GameObjects.Container;
+  /**
+   * The covered board card currently raised by hover, or `undefined`.
+   *
+   * At most one card is raised board-wide: the card owns the hover (and the
+   * tooltip) while the pointer stays inside its raised face, and is restored
+   * to its resting fan transform before another is raised or on dismissal
+   * (RISE-0MW11SN8O005WV49 AC1–AC3).
+   */
+  private raisedCard?: {
+    readonly entry: CardTooltipEntry;
+    readonly side: BoardSide;
+    readonly slot: number;
+    readonly index: number;
+    readonly depth: number;
+    readonly restDepth: number;
+  };
   /** Whether the scene pointer is already wired to the tooltip router. */
   private cardTooltipPointerWired = false;
   /** The whole-face trigger rectangle, in card-local coordinates. */
@@ -936,6 +995,36 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Detach a board card by **card id**, without destroying it
+   * (RISE-0MW3MIV5U0031FK9 AC1).
+   *
+   * The `instantFaceOff` disposal flight captures a losing stack's sprites
+   * **before** the settled repaint, because that repaint removes the card and
+   * would destroy its sprite. A disposal is recorded by card id (never by the
+   * slot it occupied when the contest resolved — an immediate cascade can shift
+   * the timeline between the record and its presentation), and a losing stack
+   * fans several members into one slot, so a slot-based detach could hand back a
+   * different member's face. This lookup removes the **named** card from
+   * {@link boardSprites} so the repaint leaves it alone, and returns the
+   * container for the caller to animate and destroy on landing.
+   *
+   * @returns the detached container, or `undefined` when that card is no longer
+   * rendered — e.g. the played card was never painted on the board, or the
+   * sprite is already gone. The caller then degrades to the settled repaint.
+   */
+  detachBoardCardById(
+    side: BoardSide,
+    cardId: string,
+  ): Phaser.GameObjects.Container | undefined {
+    const index = this.boardSprites.findIndex(
+      (candidate) => candidate.side === side && candidate.cardId === cardId,
+    );
+    if (index < 0) return undefined;
+    const [entry] = this.boardSprites.splice(index, 1);
+    return entry?.sprite;
+  }
+
+  /**
    * The centres of the five shared board slots, in slot order.
    *
    * Exposed for tests and as the drop-target anchors for the turn controller's
@@ -954,65 +1043,6 @@ export class TheRisingRenderer {
    */
   boardRow(): RisingRowGeometry {
     return boardRowGeometry(this.layout.board, BOARD_SLOT_COUNT);
-  }
-
-  /**
-   * Build a disposable **copy** of a board card for the winning-card VP flight
-   * (RISE-0MVNPPH0L006M86F AC1/AC2).
-   *
-   * A face-off winner **stays in play** — `RisingState.board` keeps it — so the
-   * flight that celebrates its victory must not consume the board card: an
-   * animated sprite that is destroyed on landing would leave the presentation
-   * disagreeing with the settled state, and the survivor would only reappear
-   * when the next placement repaints the board. The flight therefore animates
-   * this untracked copy, which the caller destroys on landing, while the real
-   * board card stays live at its slot.
-   *
-   * The copy is deliberately **not** pushed into {@link boardSprites}, so a
-   * repaint never destroys it mid-flight and {@link findBoardCard} keeps
-   * reporting only real board cards. It is non-interactive (it must never
-   * swallow a pointer intended for the board), painted above the resolved
-   * board at {@link RISING_FACE_OFF_DEPTH}, and carries `vpFlightSide` /
-   * `vpFlightSlot` data plus the name `vp-flight-ghost-<side>-<slot>` so the
-   * flight is inspectable.
-   *
-   * @returns the disposable copy, or `undefined` when that side holds no card
-   * at the slot in the rendered state — e.g. a winner that the resolution
-   * already removed. Then there is nothing to fly, and nothing extra to tidy up.
-   */
-  createVpFlightGhost(
-    side: BoardSide,
-    slotIndex: number,
-  ): Phaser.GameObjects.Container | undefined {
-    if (!this.state.board[slotIndex]) return undefined;
-    const centre = this.boardSlotPosition(slotIndex);
-    let ghost: Phaser.GameObjects.Container;
-    if (side === 'player') {
-      const placement = topOfStack(this.state.board, slotIndex, 'player');
-      const spirit = placement ? this.rosterById.get(placement.spiritId) : undefined;
-      if (!spirit) return undefined;
-      ghost = this.renderSpiritFace('board', spirit);
-      ghost.setPosition(centre.x, centre.y + RISING_BOARD_CARD_OFFSET);
-      ghost.setData('cardId', spirit.id);
-    } else {
-      const placement = topOfStack(this.state.board, slotIndex, 'adversary');
-      const adversary = placement
-        ? this.adversaryById.get(placement.adversaryId)
-        : undefined;
-      if (!adversary) return undefined;
-      ghost = this.renderAdversaryFace(adversary);
-      ghost.setPosition(centre.x, centre.y - RISING_BOARD_CARD_OFFSET);
-      ghost.setData('cardId', adversary.id);
-    }
-    ghost.setName(`vp-flight-ghost-${side}-${slotIndex}`);
-    ghost.setData('boardSide', side);
-    ghost.setData('boardSlot', slotIndex);
-    ghost.setData('vpFlightSide', side);
-    ghost.setData('vpFlightSlot', slotIndex);
-    ghost.setDepth(RISING_FACE_OFF_DEPTH);
-    ghost.disableInteractive();
-    this.scene.add.existing(ghost);
-    return ghost;
   }
 
   // ── Construction helpers ────────────────────────────────
@@ -1432,6 +1462,7 @@ export class TheRisingRenderer {
       this.cardTooltipCards = this.cardTooltipCards.filter(
         (entry) => entry.container !== container,
       );
+      if (this.raisedCard?.entry.container === container) this.raisedCard = undefined;
       if (this.activeCardTooltip === container) this.hideCardTooltip();
     });
 
@@ -1489,13 +1520,189 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The card face under the pointer, or `undefined`, while owning the raise.
+   *
+   * One router drives **both** the tooltip and the hover raise so they can
+   * never disagree (RISE-0MW11SN8O005WV49 AC3). In order:
+   *
+   * 1. A **raised card owns the hover** while the pointer stays inside its
+   *    raised face. This stickiness is what stops raising a card from
+   *    re-targeting it to a neighbour or oscillating as the face moves.
+   * 2. While the raise is **suppressed** (a hand drag owns depth, or a gated
+   *    presentation beat owns the board) any raise is dropped and the ordinary
+   *    front-most face rule answers, so a raised card can never hide the drag
+   *    fan, the legal-slot glow or a face-off panel (AC4).
+   * 3. Otherwise the shipped front-most rule ({@link cardTooltipEntryAt}) picks
+   *    the face the player can see, and a **covered** board member is raised
+   *    along its fan axis. The previous owner is always restored first, so at
+   *    most one card is raised board-wide.
+   */
+  private resolveCardHover(pointer: Phaser.Input.Pointer): CardTooltipEntry | undefined {
+    if (!pointer) return undefined;
+
+    if (this.cardRaiseSuppressed()) {
+      this.restoreRaisedCard();
+      return this.cardTooltipEntryAt(pointer);
+    }
+
+    const owner = this.raisedCard;
+    if (owner && this.cardFaceContains(owner.entry.container, pointer.worldX, pointer.worldY)) {
+      return owner.entry;
+    }
+
+    const entry = this.cardTooltipEntryAt(pointer);
+    if (!entry) {
+      this.restoreRaisedCard();
+      return undefined;
+    }
+    const info = this.boardCardHoverInfo(entry.container);
+    if (info?.covered) {
+      this.raiseCard(entry, info);
+    } else {
+      this.restoreRaisedCard();
+    }
+    return entry;
+  }
+
+  /**
+   * Describe a board card container for the hover router, or `undefined` when
+   * the container is not a board card (a hand card, a card back, a flight
+   * ghost).
+   *
+   * Every painted board member carries the `boardSide`/`boardSlot`/`cardId`
+   * data {@link paintBoardStack} sets, plus its `stackIndex`/`stackDepth` — the
+   * same facts the rules accessors read, so the router never re-derives the
+   * stack order.
+   */
+  private boardCardHoverInfo(
+    container: Phaser.GameObjects.Container,
+  ): { side: BoardSide; slot: number; index: number; depth: number; covered: boolean } | undefined {
+    const side = container.getData('boardSide') as BoardSide | undefined;
+    const slot = container.getData('boardSlot') as number | undefined;
+    const index = container.getData('stackIndex') as number | undefined;
+    const depth = container.getData('stackDepth') as number | undefined;
+    if (
+      (side !== 'player' && side !== 'adversary') ||
+      typeof slot !== 'number' ||
+      typeof index !== 'number' ||
+      typeof depth !== 'number'
+    ) {
+      return undefined;
+    }
+    // The top member (last painted) is never covered; every lower member is
+    // at least partly covered by the members painted after it.
+    return { side, slot, index, depth, covered: index < depth - 1 };
+  }
+
+  /**
+   * Raise a covered board card: bring it above every stack-mate and the
+   * legal-target indicator band, and step it out along its own fan axis.
+   *
+   * Restores the previous owner first so only one card is ever raised. The
+   * resting transform is **recomputed** from {@link stackFanSpreads} on
+   * restore (never stored per event), so the fan stays the single source of
+   * the resting position, rotation and depth.
+   */
+  private raiseCard(
+    entry: CardTooltipEntry,
+    info: { side: BoardSide; slot: number; index: number; depth: number },
+  ): void {
+    if (this.raisedCard?.entry.container === entry.container) return;
+    this.restoreRaisedCard();
+
+    const { container } = entry;
+    if (!container.active) return;
+    const spreads = stackFanSpreads(info.depth, { budget: this.stackFanBudget() });
+    const raise = stackMemberRaise(spreads, info.index);
+    if (!raise.covered) return;
+
+    const centre = this.boardSlotPosition(info.slot);
+    const y =
+      centre.y + (info.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
+    const restDepth = container.depth;
+    container.setDepth(RISING_CARD_RAISE_DEPTH);
+    container.setPosition(centre.x + raise.raised.offset, y);
+    container.setRotation(raise.raised.angle);
+    this.raisedCard = {
+      entry,
+      side: info.side,
+      slot: info.slot,
+      index: info.index,
+      depth: info.depth,
+      restDepth,
+    };
+  }
+
+  /**
+   * Restore the raised card to its exact resting fan transform — the offset,
+   * rotation and depth {@link stackFanSpreads} prescribes for its index — and
+   * forget it. A no-op when nothing is raised.
+   */
+  private restoreRaisedCard(): void {
+    const raised = this.raisedCard;
+    if (!raised) return;
+    this.raisedCard = undefined;
+
+    const { container } = raised.entry;
+    if (!container.active) return;
+    const rest = stackMemberRaise(
+      stackFanSpreads(raised.depth, { budget: this.stackFanBudget() }),
+      raised.index,
+    ).rest;
+    const centre = this.boardSlotPosition(raised.slot);
+    const y =
+      raised.side === 'player'
+        ? centre.y + RISING_BOARD_CARD_OFFSET
+        : centre.y - RISING_BOARD_CARD_OFFSET;
+    container.setDepth(raised.restDepth);
+    container.setPosition(centre.x + rest.offset, y);
+    container.setRotation(rest.angle);
+  }
+
+  /**
+   * Drop any hover raise immediately (e.g. when a hand drag starts, so the
+   * drag fan and the legal-slot glow are never covered).
+   *
+   * Public so the turn controller can clear the raise at the exact moment its
+   * drag begins; the ongoing suppression is supplied by {@link cardRaiseSuppressed}.
+   */
+  clearCardRaise(): void {
+    this.restoreRaisedCard();
+  }
+
+  /**
+   * Whether the hover raise must be suppressed right now.
+   *
+   * A drag fan owns depth and the legal-slot glow/chevron advertise its drop, so
+   * raising a board card then would cover them (AC4). A gated presentation beat
+   * likewise owns the board. Read through the scene's optional controller —
+   * replay/test scenes without one simply never suppress — never by reaching
+   * into private controller state.
+   */
+  private cardRaiseSuppressed(): boolean {
+    const controller = (
+      this.scene as unknown as {
+        turnController?: {
+          isResolutionSequencePlaying?: boolean;
+          isCardDragInFlight?: boolean;
+        };
+      }
+    ).turnController;
+    return Boolean(
+      controller?.isResolutionSequencePlaying || controller?.isCardDragInFlight,
+    );
+  }
+
+  /**
    * Show the tooltip of the face under the pointer, or hide the active one.
    *
-   * Idempotent per card, so moving *within* a face never hides and re-shows
-   * the tooltip (no flicker across the portrait → name band boundary).
+   * The raise and the tooltip share one owner ({@link resolveCardHover}), so the
+   * tooltip always describes the card the player is looking at. Idempotent per
+   * card, so moving *within* a face never hides and re-shows the tooltip (no
+   * flicker across the portrait → name band boundary).
    */
   private syncCardTooltip(pointer: Phaser.Input.Pointer): void {
-    const entry = this.cardTooltipEntryAt(pointer);
+    const entry = this.resolveCardHover(pointer);
     if (!entry) {
       this.hideCardTooltip();
       return;
@@ -1509,6 +1716,10 @@ export class TheRisingRenderer {
 
   /** Hide the shared tooltip and forget which card owned it. */
   private hideCardTooltip(): void {
+    // Dismissal clears both together: the raised card and the tooltip share an
+    // owner, so leaving the face (or GAME_OUT / a touch release) restores the
+    // board and hides the overlay in one step (AC3).
+    this.restoreRaisedCard();
     this.activeCardTooltip = undefined;
     this.tooltipManager()?.hide();
   }
@@ -1519,11 +1730,11 @@ export class TheRisingRenderer {
    * Walks the registrations newest-first (a later sibling — a stack's top card
    * — is painted above an earlier one), so overlapping faces always resolve to
    * the card the player can actually see. Faces that are hidden, inactive or
-   * have had input disabled (a `vp-flight-ghost-*` face) are skipped.
+   * have had input disabled are skipped.
    */
   private cardTooltipEntryAt(
     pointer: Phaser.Input.Pointer,
-  ): { container: Phaser.GameObjects.Container; buildContent: () => string } | undefined {
+  ): CardTooltipEntry | undefined {
     if (!pointer) return undefined;
     for (let index = this.cardTooltipCards.length - 1; index >= 0; index -= 1) {
       const entry = this.cardTooltipCards[index]!;
@@ -1593,7 +1804,17 @@ export class TheRisingRenderer {
     const centre = toCardRelative(BADGE_CENTRE);
 
     const badge = this.scene.add.circle(centre.x, centre.y, BADGE_RADIUS, colour);
-    badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    // A card that has absorbed attrition damage keeps its reduced numeral **and**
+    // gains a distinctly coloured stroke, so a player who does not know the
+    // card's authored strength can still tell a damaged card from a naturally
+    // weak one (parent RISE-0MVWWBT8Y009FMZ6). Undamaged cards keep the shipped
+    // cream stroke, so the flag-off face paints exactly as it always did.
+    const damaged = (surfacing.strengthReduction ?? 0) > 0;
+    if (damaged) {
+      badge.setStrokeStyle(2, BADGE_DAMAGED_STROKE_COLOUR, 1);
+    } else {
+      badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    }
     badge.setName(`strength-badge-${cardId}`);
 
     const numeral = this.scene.add
@@ -1621,9 +1842,9 @@ export class TheRisingRenderer {
     // AC2: the per-side discard piles repaint with every state change that
     // moves a card into a discard pile (and back out again on undo/redo).
     this.playerDiscardModel.setSpirits(this.state.playerDiscard);
-    this.refreshDiscardPile(this.playerDiscardPile);
+    this.refreshDiscardPile('player');
     this.adversaryDiscardModel.setSpirits(this.state.adversaryDiscard);
-    this.refreshDiscardPile(this.adversaryDiscardPile);
+    this.refreshDiscardPile('adversary');
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
     this.adversaryHandView.setCards(
       this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
@@ -1654,16 +1875,192 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The discard pile painted for one side.
+   *
+   * The player's face-up pile and the adversary's face-up pile are symmetric
+   * views of `state.playerDiscard` / `state.adversaryDiscard`; every flight
+   * helper addresses them by side rather than by view so a caller (the turn
+   * controller) never has to pick the display object itself.
+   */
+  private discardPileFor(side: BoardSide): PileView {
+    return side === 'player' ? this.playerDiscardPile : this.adversaryDiscardPile;
+  }
+
+  /**
    * Repaint one discard pile and keep its sprite at the shared card size.
    *
    * The top card paints a portrait texture (140×190), while the empty-state
    * back is card-sized; re-applying the display size after `update()` keeps
    * both states the same on-screen footprint (a pile never jumps size when a
    * card lands on it, and never spills over the neighbouring draw pile).
+   *
+   * When the side is *held* (a discarded card is in flight to it) the pile's
+   * pre-flight look is re-applied after the repaint: the count still advances
+   * with the state, but the new top card only appears once the flight lands
+   * ({@link releaseDiscardPile}).
    */
-  private refreshDiscardPile(pile: PileView): void {
+  private refreshDiscardPile(side: BoardSide): void {
+    const pile = this.discardPileFor(side);
+    const sprite = pile.getSprite();
     pile.update();
-    pile.getSprite().setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    sprite.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    const hold = this.discardPileHolds.get(side);
+    if (hold) {
+      sprite.setTexture(hold.textureKey);
+      sprite.setAlpha(hold.alpha);
+    }
+  }
+
+  /**
+   * Hold a discard pile's displayed top while a discard flight is in the air
+   * (RISE-0MW18M9NJ0094BUY AC1/AC5).
+   *
+   * Call **before** the state change that moves the card into the pile: the
+   * current texture/alpha are captured (the empty-state back and its ghosted
+   * alpha included) and re-applied by every repaint until
+   * {@link releaseDiscardPile}. The pile's resting position, size and count are
+   * untouched — only the pending top face is held back.
+   *
+   * Holding an already-held side is a no-op, so a second call can never
+   * overwrite the true pre-flight look.
+   */
+  holdDiscardPile(side: BoardSide): void {
+    if (this.discardPileHolds.has(side)) return;
+    const sprite = this.discardPileFor(side).getSprite();
+    this.discardPileHolds.set(side, {
+      textureKey: sprite.texture.key,
+      alpha: sprite.alpha,
+    });
+  }
+
+  /**
+   * Release a held discard pile and repaint it from the current state — the
+   * landing beat of a discard flight, when the card has arrived and the pile
+   * becomes its visible top.
+   *
+   * Releasing a side that is not held is harmless (an interrupted presentation
+   * that never held the pile, or a duplicate landing callback).
+   */
+  releaseDiscardPile(side: BoardSide): void {
+    if (!this.discardPileHolds.delete(side)) return;
+    this.refreshDiscardPile(side);
+  }
+
+  /**
+   * Build a disposable **copy** of a hand card for its discard flight
+   * (RISE-0MW18M9NJ0094BUY AC1).
+   *
+   * A discard's repaint rebuilds the hand row, which destroys the discarded
+   * card's own sprite, so the flight animates this untracked copy instead: it
+   * survives recomposition, is never interactive (it must never swallow a
+   * pointer aimed at the hand or the pile), is painted above the hand and the
+   * board at {@link RISING_DISCARD_FLIGHT_DEPTH}, and carries the
+   * `discard-flight-ghost-<cardId>` name for tests and debugging. The caller
+   * starts it at the captured source and destroys it on landing
+   * (`destroyAfter`), so no ghost outlives its flight.
+   */
+  createDiscardFlightGhost(
+    spirit: Spirit,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container {
+    return this.finishDiscardFlightGhost(
+      this.renderSpiritFace('hand', spirit),
+      spirit.id,
+      source,
+    );
+  }
+
+  /**
+   * Build a disposable **copy** of a disposed board card for its
+   * `instantFaceOff` disposal flight (RISE-0MW3MIV5U0031FK9 AC1/AC7).
+   *
+   * A disposed card that is already painted on the board is captured by
+   * {@link detachBoardCardById}, so it keeps its own sprite, fan position and
+   * face. The card a side has **just played** is different: under an immediate
+   * cascade the placement's own flight is skipped (the cascade owns the
+   * motion), so the played card is never painted at the slot the settled
+   * repaint then clears. This builds the disposable copy its disposal flight
+   * animates instead — the same face the board would have shown, placed at the
+   * slot cell the card fought on, untracked (so a repaint cannot destroy it),
+   * non-interactive (it must never swallow a pointer) and named
+   * `disposal-flight-ghost-<cardId>` for tests and debugging. The caller
+   * destroys it on landing (`destroyAfter`).
+   *
+   * @returns the copy, or `undefined` when the content for that card id is not
+   * loaded — then there is nothing to present and the settled repaint carries
+   * the disposal (AC7).
+   */
+  createDisposalFlightGhost(
+    side: BoardSide,
+    cardId: string,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container | undefined {
+    let ghost: Phaser.GameObjects.Container;
+    if (side === 'player') {
+      const spirit = this.rosterById.get(cardId);
+      if (!spirit) return undefined;
+      ghost = this.renderSpiritFace('board', spirit);
+    } else {
+      const adversary = this.adversaryById.get(cardId);
+      if (!adversary) return undefined;
+      ghost = this.renderAdversaryFace(adversary);
+    }
+    ghost.setData('cardId', cardId);
+    ghost.setData('boardSide', side);
+    ghost.setName(`disposal-flight-ghost-${cardId}`);
+    ghost.setPosition(source.x, source.y);
+    ghost.setDepth(RISING_DISCARD_FLIGHT_DEPTH);
+    ghost.disableInteractive();
+    this.scene.add.existing(ghost);
+    return ghost;
+  }
+
+  /**
+   * Build a disposable **copy** of an adversary hand card for its discard
+   * flight (RISE-0MW3MIO0F003BLPL AC1/AC2/AC3).
+   *
+   * The adversary's discard flies exactly like the player's — the repaint
+   * rebuilds the hand row and destroys the discarded card's own sprite, so the
+   * flight animates this untracked copy — but the card it shows depends on the
+   * hand's mode: a face-down hand (the default) flies showing the adversary
+   * deck back, so the flight gives nothing away, while a dev-revealed hand
+   * flies face-up and is never forced back to a card back. The caller removes
+   * the back at the landing flip's midpoint through {@link showSpiritFace},
+   * the same `card-back-overlay` + reveal idiom the placement and the draw use.
+   *
+   * @param adversary the adversary card that was discarded.
+   * @param source the card's captured hand position (never the destination).
+   * @param faceDown whether the flight shows the card back (a face-down hand).
+   */
+  createAdversaryDiscardFlightGhost(
+    adversary: Adversary,
+    source: { x: number; y: number },
+    faceDown = true,
+  ): Phaser.GameObjects.Container {
+    const ghost = this.renderAdversaryFace(adversary);
+    if (faceDown) this.addCardBackOverlay(ghost, adversary.id, 'adversary');
+    return this.finishDiscardFlightGhost(ghost, adversary.id, source);
+  }
+
+  /**
+   * Finish a discard-flight ghost: name it, place it at the captured source,
+   * lift it above the hand and the board, and detach it from the pointer so it
+   * can never swallow a click aimed at the hand or the pile.
+   *
+   * The single finishing point for both sides' ghosts, so the name, depth and
+   * interactivity cannot drift between them.
+   */
+  private finishDiscardFlightGhost(
+    ghost: Phaser.GameObjects.Container,
+    cardId: string,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container {
+    ghost.setName(`discard-flight-ghost-${cardId}`);
+    ghost.setPosition(source.x, source.y);
+    ghost.setDepth(RISING_DISCARD_FLIGHT_DEPTH);
+    ghost.disableInteractive();
+    this.scene.add.existing(ghost);
+    return ghost;
   }
 
   /**
@@ -1700,12 +2097,15 @@ export class TheRisingRenderer {
    * (Re)build the shared board: the five slot placeholders and both sides'
    * **stacks**, from `state.board` per-slot occupancy.
    *
-   * A side's stack is painted as a **fan** (RISE-0MVSRUEZ0009O4QG): every member
-   * is drawn, bottom → top, each below the top offset horizontally and tilted by
-   * {@link stackFanSpreads} so the stack reads as overlapping cards and every
-   * covered member's top-left strength badge stays readable. The **top of the
-   * stack** — its last member in the play order the rules apply — sits at the
-   * slot centre and is the card the resolution/undo lookups resolve to. Every
+   * A side's stack is painted as a **centred fan** (RISE-0MW18QHGM008WCZG):
+   * every member is drawn bottom → top, and the members form the centred row of
+   * the core hand layout, so an odd depth keeps its middle member on the slot
+   * centre (upright) with the outer pairs fanned equal and opposite, while an
+   * even depth fans symmetrically either side. Each member tilts by
+   * {@link stackFanSpreads}' proportional-to-offset rule, so the stack reads as
+   * overlapping cards and every covered member's top-left strength badge stays
+   * readable. The **top of the stack** — its last member in the play order the
+   * rules apply — is the card the resolution/undo lookups resolve to. Every
    * member, the top card included, badges its own strength; the stack's summed
    * total and depth read from the tooltip's stack summary and the face-off
    * panel (`RISE-0MW122SOF006HFB7`).
@@ -1785,8 +2185,9 @@ export class TheRisingRenderer {
 
       const spread = spreads[index] ?? { offset: 0, angle: 0 };
       sprite.setPosition(centre.x + spread.offset, y);
-      // Tilt each member (the top card is upright on the slot centre) so the
-      // pile reads as a fanned stack (RISE-0MVWVW3J8003QBCX AC3).
+      // Tilt each member by the centred fan rule (the outer pairs lean equal
+      // and opposite; an odd depth's middle member is upright on the slot
+      // centre) so the pile reads as a fanned stack (RISE-0MW18QHGM008WCZG).
       sprite.setRotation(spread.angle);
       sprite.setData('boardSide', side);
       sprite.setData('boardSlot', slot);
@@ -2090,6 +2491,37 @@ export class TheRisingRenderer {
     const winner: BoardSide | null = tie ? null : battle.outcome;
     const gainedVp = winner === 'adversary' ? battle.adversaryVp : winner === 'player' ? battle.playerVp : 0;
     const slot = battle.slotIndex;
+    // Attrition aftermath (parent RISE-0MVWWBT8Y009FMZ6): the victor paid the
+    // losing stack's summed base strength as damage. The panel states that
+    // damage on the winning side's row — both read-outs come straight from the
+    // resolver's record, so the renderer derives nothing — because a surviving
+    // victor is the only card on screen that shows the cost, and under
+    // `instantFaceOff` the victor leaves the board before its reduced badge can
+    // be read at all.
+    const attritionReadout = formatAttritionReadout(battle.attrition);
+    const wiped = battle.attrition?.wiped === true;
+    // A wipe is a mutual destruction: no side *scores*, but the contest had a
+    // winner and the panel names it — with the `WIPED` label — so the draw it
+    // resolves as is never mistaken for a level contest (AC5).
+    const highlightSide: BoardSide | null = tie
+      ? wiped
+        ? (battle.attrition?.winner ?? null)
+        : null
+      : winner;
+    // The victor's row states what the damage did to it — `3 → 1` — because the
+    // row's bare number is the **pre-damage** contest total that decided the
+    // slot. A reviewer read that `3` as "the victor was not reduced"; the
+    // two-value form makes the aftermath explicit wherever the panel is read
+    // (and it is the only surface left under `instantFaceOff`, where the
+    // victor leaves the board on the same beat). Undamaged winners keep the
+    // bare number, so a flag-off panel is byte-identical.
+    const winnerStrength =
+      highlightSide === null
+        ? null
+        : formatAttritionVictoryStrength(
+            highlightSide === 'adversary' ? battle.adversaryTotal : battle.playerTotal,
+            battle.attrition,
+          );
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
@@ -2097,6 +2529,7 @@ export class TheRisingRenderer {
     container.setData('faceOff', {
       won: !tie,
       tie,
+      wiped,
       gainedVp,
       slotIndex: slot,
     });
@@ -2113,12 +2546,17 @@ export class TheRisingRenderer {
     container.add(backdrop);
 
     const adversaryStrength = this.scene.add
-      .text(0, -26, `${battle.adversaryTotal}`, {
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: '#ff8888',
-        fontFamily: FONT_FAMILY,
-      })
+      .text(
+        0,
+        -26,
+        `${highlightSide === 'adversary' && winnerStrength !== null ? winnerStrength : battle.adversaryTotal}`,
+        {
+          fontSize: '15px',
+          fontStyle: 'bold',
+          color: '#ff8888',
+          fontFamily: FONT_FAMILY,
+        },
+      )
       .setOrigin(0.5);
     adversaryStrength.setName(`face-off-adversary-strength-${slot}`);
     container.add(adversaryStrength);
@@ -2166,12 +2604,17 @@ export class TheRisingRenderer {
     container.add(playerSupport);
 
     const playerStrength = this.scene.add
-      .text(0, 26, `${battle.playerTotal}`, {
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: '#88ff88',
-        fontFamily: FONT_FAMILY,
-      })
+      .text(
+        0,
+        26,
+        `${highlightSide === 'player' && winnerStrength !== null ? winnerStrength : battle.playerTotal}`,
+        {
+          fontSize: '15px',
+          fontStyle: 'bold',
+          color: '#88ff88',
+          fontFamily: FONT_FAMILY,
+        },
+      )
       .setOrigin(0.5);
     playerStrength.setName(`face-off-player-strength-${slot}`);
     container.add(playerStrength);
@@ -2189,37 +2632,66 @@ export class TheRisingRenderer {
     // Highlight behind the winning side's strength (AC1 winner highlight).
     // A **drawn** battle has no winning side, so the highlight is painted out
     // of the way and hidden rather than being pinned on one of the two tied
-    // sides (RISE-0MVRMID1B0098HAY).
-    const highlightY = winner === 'player' ? 26 : winner === 'adversary' ? -26 : 0;
+    // sides (RISE-0MVRMID1B0098HAY) — except an attrition **wipe**, where the
+    // record still names the side that won the contest (AC5).
+    const highlightY =
+      highlightSide === 'player' ? 26 : highlightSide === 'adversary' ? -26 : 0;
     const winnerHighlight = this.scene.add.rectangle(
       0,
       highlightY,
       56,
       24,
       RISING_FACE_OFF_WINNER_COLOR,
-      tie ? 0 : 0.35,
+      highlightSide === null ? 0 : 0.35,
     );
     winnerHighlight.setName(`face-off-winner-highlight-${slot}`);
-    if (tie) winnerHighlight.setVisible(false);
+    if (highlightSide === null) winnerHighlight.setVisible(false);
     container.add(winnerHighlight);
 
     // The award badge: the winning side's `+N VP`, or `DRAWN` — with no points
-    // — when neither side scored.
+    // — when neither side scored. An attrition wipe says `WIPED` instead: it
+    // scores nothing either, but it is not a level contest (AC5).
+    const badgeY = highlightSide === 'player' ? 56 : highlightSide === 'adversary' ? -56 : 0;
     const vpBadge = this.scene.add
       .text(
         0,
-        winner === 'player' ? 56 : winner === 'adversary' ? -56 : 0,
-        tie ? RISING_TIE_LABEL : `+${gainedVp} VP`,
+        badgeY,
+        tie ? (wiped ? RISING_WIPE_LABEL : RISING_TIE_LABEL) : `+${gainedVp} VP`,
         {
           fontSize: '13px',
           fontStyle: 'bold',
-          color: tie ? '#c9b9a0' : '#f5c542',
+          color: tie ? (wiped ? '#ff9d5c' : '#c9b9a0') : '#f5c542',
           fontFamily: FONT_FAMILY,
         },
       )
       .setOrigin(0.5);
     vpBadge.setName(`face-off-vp-badge-${slot}`);
     container.add(vpBadge);
+
+    // The damage the victor paid, on the victor's own row — mirroring the member
+    // count on the other side of that row's total. Painted only when the contest
+    // took points, so a flag-off panel gains no object and stays
+    // byte-identical.
+    const attritionText =
+      attritionReadout === ''
+        ? undefined
+        : this.scene.add
+            .text(
+              -40,
+              highlightSide === 'adversary' ? -26 : 26,
+              attritionReadout,
+              {
+                fontSize: '11px',
+                fontStyle: 'bold',
+                color: '#ff9d5c',
+                fontFamily: FONT_FAMILY,
+              },
+            )
+            .setOrigin(0.5);
+    if (attritionText) {
+      attritionText.setName(`face-off-attrition-${slot}`);
+      container.add(attritionText);
+    }
 
     const view: FaceOffIndicationView = {
       slotIndex: slot,
@@ -2233,6 +2705,7 @@ export class TheRisingRenderer {
       divider,
       winnerHighlight,
       vpBadge,
+      ...(attritionText ? { attritionText } : {}),
     };
     this.faceOffIndications.set(slot, view);
     return view;
@@ -2389,9 +2862,10 @@ export class TheRisingRenderer {
   /**
    * Paint the timeline-shift banner for a slot-0 conveyor shift (AC1).
    *
-   * The cards themselves are slid one slot left by the animator; this banner
-   * names the movement so the lurch reads even if a card's travel is hard to
-   * follow. A second call while a banner is live replaces it (never stacks).
+   * The cards themselves are slid towards the present by the animator (by the
+   * whole leading gap); this banner names the movement so the lurch reads even
+   * if a card's travel is hard to follow. A second call while a banner is live
+   * replaces it (never stacks).
    */
   showTimelineShiftIndication(): TimelineShiftIndicationView {
     this.clearTimelineShiftIndication();
@@ -2466,6 +2940,9 @@ export class TheRisingRenderer {
   }
 
   private clearBoard(): void {
+    // A repaint destroys every face, so the raise state is dropped with them:
+    // the pointer path re-derives it on the next move (AC2).
+    this.raisedCard = undefined;
     this.clearFaceOffIndications();
     this.clearBoardSlotRects();
     for (const entry of this.boardSprites) {
@@ -2544,6 +3021,10 @@ export class TheRisingRenderer {
       rounded.setRounded(RISING_SLOT_RADIUS);
     }
     glow.setName(`board-slot-target-glow-${slot}-${side}`);
+    // Follow the top card's tilt: the top member of a centred fan is one of the
+    // outer (tilted) members, so an unrotated outline would no longer enclose
+    // the face it marks (RISE-0MW18QHGM008WCZG).
+    glow.setRotation((top as unknown as { rotation?: number }).rotation ?? 0);
     glow.setData('legalTarget', true);
     glow.setData('slotIndex', slot);
     glow.setData('targetSide', side);
@@ -2681,11 +3162,31 @@ export class TheRisingRenderer {
     this.adversaryDeckPile.destroy();
     this.playerDiscardPile.destroy();
     this.adversaryDiscardPile.destroy();
+    this.discardPileHolds.clear();
     this.handView.destroy();
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();
     this.adversaryVpText.destroy();
   }
+}
+
+/**
+ * The game-over dialog title for a settled match (RISE-0MW2AYWD3002KEV6).
+ *
+ * Reads the **composed match outcome** ({@link evaluateMatchOutcome}), the same
+ * outcome the win/loss sting, the `game-end` event and the transcript read, so
+ * the title can never disagree with them. A timeline-control win is a
+ * `Victory` even when the VP totals are level (it is a decisive win, not a VP
+ * tie), and a flag-off build keeps the unchanged victory-point grade —
+ * `Victory` for a player win or a level VP standing, `Defeat` otherwise.
+ *
+ * Presentation only and pure: it recomputes no rule and reads no display
+ * state, so the scene can mount it directly.
+ *
+ * @param state - the settled (game-over) state.
+ */
+export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
+  return evaluateMatchOutcome(state).winner === 'player' ? 'Victory' : 'Defeat';
 }
 
 /**
@@ -2696,13 +3197,27 @@ export class TheRisingRenderer {
  * (rightmost) slot and the opponent can neither draw nor play, so the copy
  * names the last-slot end for every mechanic. The retired death-date clock
  * wording ("The Rising reaches <year>.") was deleted with the clock
- * (RISE-0MVRZKAKN002SFWM), so no mechanic words a clock year. The copy is a
- * pure function of the settled state — presentation only, it reads the pure
- * end-condition evaluation rather than recomputing any rule.
+ * (RISE-0MVRZKAKN002SFWM), so no mechanic words a clock year.
+ *
+ * When the composed match outcome ({@link evaluateMatchOutcome}) reports that
+ * the **timeline-control** rule decided the match, the copy instead names the
+ * side holding every slot of the timeline (RISE-0MW2AYWD3002KEV6): a
+ * timeline-control win is a decisive win, so the dialog never words it as a
+ * last-slot or VP race. The flag-off path is unchanged — with the ruleset off
+ * the outcome is always `victory-points`, so the last-slot wording below is
+ * exactly today's copy. The copy is a pure function of the settled state —
+ * presentation only, it reads the pure outcome and end-condition evaluations
+ * rather than recomputing any rule.
  *
  * @param state - the settled (game-over) state.
  */
 export function risingEndStateCopy(state: RisingState): string {
+  const outcome = evaluateMatchOutcome(state);
+  if (outcome.decidedBy === 'timeline-control') {
+    return outcome.winner === 'player'
+      ? 'You hold every slot of the timeline — the match is yours.'
+      : 'The adversary holds every slot of the timeline — the match is theirs.';
+  }
   const evaluation = evaluateProgressiveEndCondition(state);
   if (evaluation.occupyingSide === 'player') {
     return 'Your timeline holds the last slot — the adversary could neither draw nor play.';

@@ -15,8 +15,8 @@ Every spirit and adversary card face reserves a dedicated portrait region and
 resolves its artwork from `src/data/portraits.json`, the single source of truth
 for asset paths and provenance. All artwork is authored at the project's
 canonical **140 × 190** portrait standard and is displayed **fit-inside**
-without cropping or distortion. The current deck holds 66 spirits and
-66 adversaries: 101 sourced public-domain likenesses and
+without cropping or distortion. The current deck holds 67 spirits and
+67 adversaries: 103 sourced public-domain likenesses and
 31 original in-house emblems.
 
 - **Sourced portraits** are **public domain**, verified at the listed archive or
@@ -97,6 +97,7 @@ updates both.
 | `william-martin-murphy` | adversary | portrait | `adversary-william-martin-murphy.png` | Wikimedia Commons | William Orpen | Public domain |
 | `general-john-maxwell` | adversary | portrait | `adversary-general-john-maxwell.png` | National Library of Ireland via Wikimedia Commons | Unknown | Public domain |
 | `john-redmond` | adversary | portrait | `adversary-john-redmond.png` | Wikimedia Commons (Russell and Sons) | Russell and Sons | Public domain |
+| `matthew-nathan` | adversary | portrait | `adversary-matthew-nathan.png` | Wikimedia Commons | Unknown | Public domain |
 | `richard-de-clare-strongbow` | spirit | portrait | `spirit-richard-de-clare-strongbow.png` | Wikimedia Commons | Unknown | Public domain |
 | `john-de-courcy` | spirit | portrait | `spirit-john-de-courcy.png` | Wikimedia Commons (after a pre-1924 portrait) | Unknown | Public domain |
 | `cathal-crobhdearg` | spirit | emblem | `spirit-cathal-crobhdearg.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
@@ -137,6 +138,7 @@ updates both.
 | `fanny-parnell` | spirit | portrait | `spirit-fanny-parnell.png` | Wikimedia Commons | Unknown | Public domain |
 | `anna-parnell` | spirit | portrait | `spirit-anna-parnell.png` | Wikimedia Commons | Henry O’Shea of Limerick | Public domain |
 | `lady-augusta-gregory` | spirit | portrait | `spirit-lady-augusta-gregory.png` | Wikimedia Commons | Unknown | Public domain |
+| `tom-clarke` | spirit | portrait | `spirit-tom-clarke.png` | Wikimedia Commons | Unknown | Public domain |
 | `wb-yeats` | spirit | portrait | `spirit-wb-yeats.png` | Wikimedia Commons | George Charles Beresford | Public domain |
 | `eva-gore-booth` | spirit | portrait | `spirit-eva-gore-booth.png` | Wikimedia Commons | Unknown | Public domain |
 | `roger-casement` | spirit | portrait | `spirit-roger-casement.png` | Wikimedia Commons | Sarah Purser | Public domain |

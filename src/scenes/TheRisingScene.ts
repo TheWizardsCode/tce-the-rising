@@ -49,6 +49,7 @@ import {
   RISING_CARD_H,
   RISING_CARD_W,
   risingEndStateCopy,
+  risingEndStateTitle,
 } from './TheRisingRenderer';
 import { TheRisingAnimator } from './TheRisingAnimator';
 import {
@@ -511,9 +512,11 @@ export class TheRisingScene extends CardGameScene {
    *
    * `[ Play Again ]` starts a fresh match in every mode, including from a
    * replay-mode end-of-match modal (producer decision, 2026-10-26); `[ Menu ]`
-   * returns to the Game Selector. Presentation only: the copy and the VP
-   * totals remain sourced from {@link risingEndStateCopy} and the settled
-   * state.
+   * returns to the Game Selector. Presentation only: the title reads the
+   * **composed match outcome** ({@link risingEndStateTitle}), so a
+   * timeline-control win is titled a victory even when the VP totals are
+   * level, and the copy and VP totals remain sourced from
+   * {@link risingEndStateCopy} and the settled state.
    *
    * Fired by the turn controller's game-end finalisation, after the
    * end-of-round autosave, so a finished game is never re-saved after being
@@ -522,11 +525,12 @@ export class TheRisingScene extends CardGameScene {
    */
   private handleGameOver(state: RisingState): void {
     this.dismissGameOverOverlay();
-    const won = state.playerVp >= state.adversaryVp;
+    const title = risingEndStateTitle(state);
+    const won = title === 'Victory';
 
     const root = this.add.container(0, 0).setDepth(2000);
     const overlay = createGameOverOverlay(this, {
-      title: won ? 'Victory' : 'Defeat',
+      title,
       titleColor: won ? '#88ff88' : '#ff8888',
       summaryText: `${risingEndStateCopy(state)}\n\nPlayer ${state.playerVp} VP — Adversary ${state.adversaryVp} VP`,
       onPlayAgain: () => this.startSession(this.createFreshState()),

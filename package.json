@@ -5,7 +5,8 @@
   "description": "Single-game Tableau Card Engine launcher for \"the-rising\". Composes the engine checkout at ./core and builds web + Electron renderer bundles.",
   "type": "module",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "npm run engine:sync && vite --host",
+    "engine:sync": "node ./core/scripts/engine-sync.mjs sync",
     "build": "tsc --noEmit && vite build",
     "build:electron": "tsc --noEmit && vite build --mode electron",
     "build:game-artifact": "tsx scripts/build-game-artifact.mjs",
@@ -20,6 +21,7 @@
     "prepare:portraits": "tsx scripts/portraits/prepare-portraits.ts",
     "balance-cards": "tsx ../tce-main-street/src/scripts/run-balance-cards.ts",
     "balance:strength": "tsx scripts/rising-strength-balance.ts",
+    "balance:spread": "tsx scripts/rising-era-spread.ts",
     "monte-carlo": "vite-node ../tce-main-street/src/scripts/monte-carlo.ts --seeds 200 --seed-prefix mc-balance --maxTurns 25 --strategy greedy --out results/main-street-monte-carlo.json --csv-out results/main-street-monte-carlo.csv",
     "monte-carlo-sweep": "vite-node ../tce-main-street/src/scripts/monte-carlo.ts --sweep --seeds 100 --seed-prefix mc-balance --maxTurns 25 --out results/sweep.json --csv-out results/sweep.csv",
     "replay": "tsx scripts/replay.ts",

@@ -25,6 +25,28 @@ that clock end anymore.
 Replay mode shows the same centred dialog when a saved match ends. Replay never
 loads or clears the player's checkpoint, and the dialog does not change that.
 
+## Why the match was decided (timeline control)
+
+When the build plays the **timeline-victory** ruleset
+(`VITE_RISING_TIMELINE_VICTORY`, on by default — see
+[Build-time gameplay configuration](../README.md#build-time-gameplay-configuration)),
+the summary names the rule that settled the match. If a side holds **at least
+one of its own characters in every slot** when the last-slot trigger fires,
+`risingEndStateCopy` names that side ("You hold every slot of the timeline —
+the match is yours." / "The adversary holds every slot of the timeline — the
+match is theirs.") instead of the last-slot wording, and the title is a
+decisive **Victory** / **Defeat** even when the victory-point totals are level
+— a timeline-control win is not a VP tie.
+
+The condition **adds no new end trigger**: the dialog still appears only when
+the established last-slot end fires (one side on the last slot, the opponent at
+the hand cap with no legal placement), and a side that controls the whole
+timeline never ends a match early by doing so. A build with the flag off keeps
+today's copy exactly, because with the ruleset off the composed outcome is
+always `victory-points`. Both the title and the summary read the one composed
+outcome (`evaluateMatchOutcome`), so the dialog can never disagree with the
+`game-end` event or the transcript, which carry the same `decidedBy` reason.
+
 ## Layout
 
 All geometry comes from the shared overlay component — no game-local layout:
@@ -62,6 +84,10 @@ match is never offered a resume of the game that just ended.
 
 - **Presentation-only** — no rules, scoring or game-state changes; the copy and
   totals remain sourced from `risingEndStateCopy` and the settled state.
+- **The deciding rule is named** — the title and summary read the composed
+  match outcome (`evaluateMatchOutcome`); when `decidedBy` is `timeline-control`
+  the copy names the side holding every timeline slot, so a timeline-control
+  result is never mistaken for a VP race or a tie.
 - **No new SFX or animation variants** — the shared overlay is static, so
   reduced-motion play is unaffected.
 - **Public surface** — the scene's `gameOverOverlay` container (the HUD-parented
@@ -76,6 +102,11 @@ drives the real gated end-of-round sequence and asserts:
 - the backdrop and box centres equal `GAME_W/2, GAME_H/2` and every text
   element's bounds lie inside the viewport;
 - the end-state copy and both VP totals are shown;
+- when the composed outcome reports `decidedBy: 'timeline-control'`, the copy
+  names the side holding every slot and the title is a decisive `Victory` /
+  `Defeat`, never a VP tie (`TheRisingRules.timeline-victory` and
+  `TheRisingTimelineVictoryIntegration` — the latter on synthetic boards — pin
+  the outcome and copy);
 - at least one action is present, on-screen and hit-testable — a dispatched
   pointer event on `[ Play Again ]` reaches its handler, dismisses the dialog
   and starts a fresh match (`risingState.gameOver === false`);
@@ -89,3 +120,5 @@ drives the real gated end-of-round sequence and asserts:
 - RISE-0MVM8CS9S004ADDS — shift and VP presentation surface (`risingEndStateCopy`).
 - RISE-0MVOIYA7M005Q5VK / RISE-0MVOIYNGK007FGO8 — acceptance specs and the
   shared-overlay implementation.
+- RISE-0MW2AYXJZ005NT97 — documentation and help content for the second win
+  condition, including this record's timeline-control copy.
