@@ -57,6 +57,7 @@ import {
   adversaryDraw,
   evaluateAdversaryPlay,
   playAdversaryRound,
+  scoreDenialAttack,
   scoreSacrificePlacement,
   scoreTimelinePlay,
   type AdversaryTurnOptions,
@@ -581,6 +582,22 @@ export interface AdversaryPlacementRecord {
    * inferring intent from a last-resort fallback.
    */
   readonly sacrifice: boolean;
+  /**
+   * Whether this placement was taken by the **denial rung** — a play whose
+   * `scoreDenialAttack(...).admissible` was true on the state the policy chose
+   * from (RISE-0MW3GUQKX004W74K). Read on the pre-play state, so the counter is
+   * the policy's own price verdict, never inferred from the play's outcome. The
+   * sweep report aggregates it as the denial-rung fire count.
+   */
+  readonly denial: boolean;
+  /**
+   * Whether this placement was a **multi-card non-winning contest** admitted by
+   * the price-only batch gate (RISE-0MW3GUQKX004W74K): more than one card into a
+   * player-held slot that the play does not win. This is the shape the denial
+   * extension to `mayPlayBatchInto` makes reachable, so the sweep reports it
+   * separately from single-card denials.
+   */
+  readonly multiCardNonWinningContest: boolean;
 }
 
 /**
@@ -718,6 +735,19 @@ export interface HeadlessMatchSummary {
    * match the adversary never placed in.
    */
   readonly adversaryPlacements: readonly AdversaryPlacementRecord[];
+  /**
+   * How many placements were taken by the **denial rung** (a play whose denial
+   * price was admissible). Aggregated into the sweep report as the denial fire
+   * count (RISE-0MW3GUQKX004W74K).
+   */
+  readonly denialRungFires: number;
+  /**
+   * How many placements were **multi-card non-winning contests** admitted by the
+   * price-only batch gate (RISE-0MW3GUQKX004W74K). A zero here is expected when
+   * the seeded reference player never forms a stack — recorded honestly rather
+   * than inferred.
+   */
+  readonly multiCardNonWinningContestAdmissions: number;
   /**
    * Every `instantFaceOff` winner that was disposed to the bottom of its
    * owner's draw deck and later drawn again and replayed in another face-off
@@ -1475,6 +1505,19 @@ function runProgressiveMatch(
             adversaryIds,
             options.adversaryOptions,
           )?.score ?? null,
+        // Read the denial price on the pre-play state: the policy's own verdict,
+        // not an inference from the outcome (RISE-0MW3GUQKX004W74K).
+        denial:
+          scoreDenialAttack(
+            adversaryTurnState,
+            slotIndex,
+            adversaryIds,
+            options.adversaryOptions,
+          )?.admissible === true,
+        // The shape the price-only batch gate makes reachable: several cards into
+        // a player-held slot the play does not win.
+        multiCardNonWinningContest:
+          adversaryIds.length > 1 && spiritId !== null && evaluation?.winning !== true,
       });
       const cascaded = applyCascade(state, 'adversary', slotIndex);
       if (cascaded === null) {
@@ -1524,6 +1567,10 @@ function runProgressiveMatch(
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
+    denialRungFires: adversaryPlacements.filter((placement) => placement.denial).length,
+    multiCardNonWinningContestAdmissions: adversaryPlacements.filter(
+      (placement) => placement.multiCardNonWinningContest,
+    ).length,
     winnerReentries,
     faceOffs,
     discards: {
@@ -1599,6 +1646,19 @@ export interface CadenceSummary {
    * denominator for the `instantFaceOff` disposal figures.
    */
   readonly faceOffs: number;
+  /**
+   * Total **denial-rung fires** across the batch — placements whose denial
+   * price was admissible on the state the policy chose from
+   * (RISE-0MW3GUQKX004W74K). The sweep report surfaces this as the persistent
+   * fire count the epic's Q3 = A evidence needs.
+   */
+  readonly denialRungFires: number;
+  /**
+   * Total **multi-card non-winning contest admissions** across the batch — the
+   * shape the price-only batch gate newly admits (RISE-0MW3GUQKX004W74K). A
+   * zero is expected when the reference player never stacks; recorded honestly.
+   */
+  readonly multiCardNonWinningContestAdmissions: number;
 }
 
 /** Round to `places` decimals (avoids float noise in reported figures). */
@@ -1649,6 +1709,11 @@ export function summariseCadence(
     averageImmediateFaceOffs: meanOf(summaries.map((summary) => summary.immediateFaceOffs)),
     averageTimelineShifts: meanOf(summaries.map((summary) => summary.timelineShifts)),
     faceOffs: faceOffs.length,
+    denialRungFires: summaries.reduce((total, summary) => total + summary.denialRungFires, 0),
+    multiCardNonWinningContestAdmissions: summaries.reduce(
+      (total, summary) => total + summary.multiCardNonWinningContestAdmissions,
+      0,
+    ),
   };
 }
 

@@ -255,6 +255,28 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     );
   });
 
+  it('surfaces the denial-rung and multi-card admission counters in the headless summary (RISE-0MW3GUQKX004W74K)', () => {
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, SWEEP_OPTIONS);
+    const placements = sweep.summaries.flatMap((summary) => summary.adversaryPlacements);
+    // The aggregate is exactly the per-placement counters, and every summary
+    // agrees with its own placement list — the persistent instrumentation the
+    // sweep report consumes.
+    expect(sweep.cadence.denialRungFires).toBe(placements.filter((p) => p.denial).length);
+    expect(sweep.cadence.multiCardNonWinningContestAdmissions).toBe(
+      placements.filter((p) => p.multiCardNonWinningContest).length,
+    );
+    for (const summary of sweep.summaries) {
+      expect(summary.denialRungFires).toBe(
+        summary.adversaryPlacements.filter((p) => p.denial).length,
+      );
+      expect(summary.multiCardNonWinningContestAdmissions).toBe(
+        summary.adversaryPlacements.filter((p) => p.multiCardNonWinningContest).length,
+      );
+    }
+    // The wiring is exercised on the committed batch — not a structural zero.
+    expect(sweep.cadence.denialRungFires).toBeGreaterThan(0);
+  });
+
   it('a captured maximum-turn run never ends in the masked-stall taxonomy', () => {
     // The masked-stall taxonomy exists to fail loudly if a rule is ever
     // missing again, so a maxTurns-capped prefix of the former stall seed must

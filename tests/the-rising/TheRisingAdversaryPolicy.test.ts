@@ -42,6 +42,7 @@ import {
   TIMELINE_COVERAGE_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
+  adversaryChooseSacrifice,
   adversaryDecision,
   adversaryDiscardCard,
   evaluateAdversaryPlacement,
@@ -95,6 +96,16 @@ import {
 // and the cascade is lost, which rewrites the cadence/behaviour this suite
 // encodes. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
+
+/**
+ * Isolate the *pre-denial* policy surface for the legacy contest-stacking and
+ * batch-eligibility specs. The denial rung and price-only admission are pinned
+ * by their own block ({@link RISE-0MW3GUQKX004W74K}); setting the threshold out
+ * of reach makes every denial price inadmissible, so those specs test exactly
+ * the behaviour that shipped before the wiring without weakening the ban they
+ * encode.
+ */
+const NO_DENIAL_RUNG = { denialThreshold: Number.MAX_SAFE_INTEGER } as const;
 
 
 /**
@@ -389,10 +400,10 @@ describe('The Rising — adversary draws only when no placement can win', () => 
       winning: true,
       losing: false,
     });
-    const choice = adversaryChoosePlacement(state);
+    const choice = adversaryChoosePlacement(state, NO_DENIAL_RUNG);
     expect(choice?.adversaryIds).toBeUndefined();
     expect(choice?.slotIndex).not.toBe(0);
-    const round = playAdversaryRound(state);
+    const round = playAdversaryRound(state, NO_DENIAL_RUNG);
     expect(round.result.legal).toBe(true);
     expect(round.decision).toBe('place');
     expect(round.play.slotIndex).not.toBe(0);
@@ -442,7 +453,7 @@ describe('The Rising — adversary draws only when no placement can win', () => 
     // the gate the transition and the candidate filter share accepts the play;
     // the refusal here is the later batch-eligibility setting, measured on the
     // 250-seed sweep, and not a second coexistence rule.
-    const choice = adversaryChoosePlacement(state);
+    const choice = adversaryChoosePlacement(state, NO_DENIAL_RUNG);
     expect(choice).not.toBeNull();
     expect(choice?.adversaryIds).toBeUndefined();
     expect(choice?.slotIndex).not.toBe(2);
@@ -450,7 +461,7 @@ describe('The Rising — adversary draws only when no placement can win', () => 
     // No dangling candidate: the play the filter does advertise is accepted by
     // the transition, so the decision and the rules never disagree.
     expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
-    const round = playAdversaryRound(state);
+    const round = playAdversaryRound(state, NO_DENIAL_RUNG);
     expect(round.result.legal).toBe(true);
     expect(round.decision).toBe('place');
     expect(round.play.adversaryIds).toBeUndefined();
@@ -885,11 +896,13 @@ describe('The Rising — adversary discard escape (AC5)', () => {
       ],
       deck: ['strongbow'],
     });
-    expect(adversaryDecision(losing)).toBe('discard');
-    expect(adversaryDecision(structuredClone(losing))).toBe('discard');
+    expect(adversaryDecision(losing, NO_DENIAL_RUNG)).toBe('discard');
+    expect(adversaryDecision(structuredClone(losing), NO_DENIAL_RUNG)).toBe('discard');
     expect(adversaryChooseDiscard(losing)).toBe('king-john');
     expect(adversaryChooseDiscard(structuredClone(losing))).toBe('king-john');
-    expect(playAdversaryRound(losing).state).toEqual(playAdversaryRound(losing).state);
+    expect(playAdversaryRound(losing, NO_DENIAL_RUNG).state).toEqual(
+      playAdversaryRound(losing, NO_DENIAL_RUNG).state,
+    );
   });
 
   it('keeps the placement while it is more advantageous than discarding (AC3)', () => {
@@ -1018,7 +1031,7 @@ describe('The Rising — discard only when it is more advantageous (AC3)', () =>
     // A legal play **does** exist — the widened trigger is the comparison, not
     // the old "no legal play" gate.
     expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
-    const legalPlay = adversaryChoosePlacement(state);
+    const legalPlay = adversaryChoosePlacement(state, NO_DENIAL_RUNG);
     expect(legalPlay).not.toBeNull();
     const evaluation = evaluateAdversaryPlay(
       state,
@@ -1029,10 +1042,10 @@ describe('The Rising — discard only when it is more advantageous (AC3)', () =>
     expect(evaluation?.uncontested).toBe(false);
     expect(classifyUnplayableAdversaryCards(state)).toEqual(['king-john']);
 
-    expect(adversaryDecision(state)).toBe('discard');
+    expect(adversaryDecision(state, NO_DENIAL_RUNG)).toBe('discard');
     expect(adversaryChooseDiscard(state)).toBe('king-john');
 
-    const round = playAdversaryRound(state);
+    const round = playAdversaryRound(state, NO_DENIAL_RUNG);
     expect(round.result.legal).toBe(true);
     expect(round.decision).toBe('discard');
     expect(round.discard?.discarded).toBe('king-john');
@@ -1054,8 +1067,8 @@ describe('The Rising — discard only when it is more advantageous (AC3)', () =>
       deck: ['strongbow'],
     });
     expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
-    expect(adversaryDecision(state)).toBe('draw');
-    const round = playAdversaryRound(state);
+    expect(adversaryDecision(state, NO_DENIAL_RUNG)).toBe('draw');
+    const round = playAdversaryRound(state, NO_DENIAL_RUNG);
     expect(round.decision).toBe('draw');
     expect(round.discard).toBeNull();
     expect(round.state.adversaryHand).toContain('strongbow');
@@ -2274,7 +2287,7 @@ describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF
     // The policy decides to place (no draw is legal here) and returns a
     // one-card play: `adversaryIds` is only present for a multi-card play.
     expect(adversaryDecision(state)).toBe('place');
-    const choice = adversaryChoosePlacement(state);
+    const choice = adversaryChoosePlacement(state, NO_DENIAL_RUNG);
     expect(choice).not.toBeNull();
     expect(choice?.adversaryIds).toBeUndefined();
     expect(choice?.slotIndex).not.toBe(1);
@@ -2309,7 +2322,10 @@ describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF
     );
     let oneCardContests = 0;
     for (const seed of seeds) {
-      const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' });
+      const match = runHeadlessMatch(seed, {
+        mechanic: 'progressiveFaceOff',
+        adversaryOptions: NO_DENIAL_RUNG,
+      });
       expect(match.illegalTransitions, `seed ${seed}`).toEqual([]);
       expect(match.endReason, `seed ${seed}`).not.toBe('stuck');
       expect(match.endReason, `seed ${seed}`).not.toBe('masked-stall');
@@ -2452,7 +2468,7 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
 
     // One occupant is below the deep-stack threshold, so the measured ban binds
     // exactly as before: the choice is a one-card play somewhere else.
-    const choice = adversaryChoosePlacement(state);
+    const choice = adversaryChoosePlacement(state, NO_DENIAL_RUNG);
     expect(choice).not.toBeNull();
     expect(choice?.adversaryIds).toBeUndefined();
     expect(choice?.slotIndex).not.toBe(1);
@@ -2481,7 +2497,7 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
     // measured refusal byte for byte — no silent widening of AI appetite.
     const oneCard = oneCardContestFixture();
     expect(adversaryDecision(oneCard)).toBe('place');
-    expect(adversaryChoosePlacement(oneCard)).toEqual({
+    expect(adversaryChoosePlacement(oneCard, NO_DENIAL_RUNG)).toEqual({
       adversaryId: 'strongbow',
       slotIndex: 4,
     });
@@ -2502,7 +2518,7 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
 
     const deepNoWin = deepStackNoWinFixture();
     expect(adversaryDecision(deepNoWin)).toBe('place');
-    expect(adversaryChoosePlacement(deepNoWin)).toEqual({
+    expect(adversaryChoosePlacement(deepNoWin, NO_DENIAL_RUNG)).toEqual({
       adversaryId: 'strongbow',
       slotIndex: 0,
     });
@@ -2551,67 +2567,68 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
 
 // ── RISE-0MW2RRI6X001NW1Q — denial pricing and the follow-up gate ──
 
+/**
+ * The two-card attack of every fixture below: Robert Devereux, Earl of Essex
+ * (strength 3, adult `[1585, 1601]`) and Charles Blount, Lord Mountjoy
+ * (strength 2, adult `[1583, 1606]` — re-solved down by the 67-card
+ * rebalance, RISE-0MW2VG0CN0065SOT). Both coexist with **both** members of
+ * the denial target stack, each loses on its own (3/2 against 4) and the pair
+ * totals 5 — a real attack, not a lucky single card.
+ */
+const ATTACK: readonly string[] = ['robert-devereux-essex', 'charles-blount-mountjoy'];
+
+/**
+ * The denial target: the shared {@link DENIAL_TARGET_STACK} placed in slot 3
+ * with its roster twin — Sorley Boy MacDonnell (strength 2, adult
+ * `[1525, 1590]`) under Fiach McHugh O'Byrne (strength 2, adult
+ * `[1554, 1597]`), summing to 4 with `1597` as the representative year. The
+ * hand holds {@link ATTACK}; `deck` is the adversary deck still to draw.
+ *
+ * Slot 3’s timeline band is the one an attack there would be followed up in,
+ * so a deck card is a luck-dependent plan exactly when its death year lands in
+ * that band.
+ */
+function denialTargetFixture(options: {
+  readonly hand?: readonly string[];
+  readonly deck?: readonly string[];
+  readonly supported?: boolean;
+} = {}): RisingState {
+  const target: SlotSpec = {
+    players: ['sorley-boy-macdonnell', 'fiach-mchugh-obyrne'],
+  };
+  const board = options.supported
+    ? boardWith([
+        [2, { player: 'shane-oneill' }],
+        [3, target],
+      ])
+    : boardWith([[3, target]]);
+  return policyState({
+    board,
+    hand: options.hand ?? ATTACK,
+    deck: options.deck ?? [],
+  });
+}
+
+/**
+ * A held follow-up card: Arthur Chichester (strength 2, adult
+ * `[1583, 1625]`) coexists with both target members and with the played pair,
+ * and its death year (1625) continues the stack’s non-decreasing order — so it
+ * can carry the plan on once the pair has been laid.
+ */
+const HELD_FOLLOW_UP = 'arthur-chichester';
+
+/**
+ * A deck whose only slot-3-band card is {@link HELD_FOLLOW_UP} (death year
+ * 1625): William de Burgh (1206) and Thomas Cromwell (1540) fall in earlier
+ * bands, so the luck-dependent expectation is exactly `1 / 3`.
+ */
+const LUCK_DEPENDENT_DECK: readonly string[] = [
+  HELD_FOLLOW_UP,
+  'william-de-burgh',
+  'thomas-cromwell',
+];
+
 describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N000NHS2)', () => {
-  /**
-   * The two-card attack of every fixture below: Robert Devereux, Earl of Essex
-   * (strength 3, adult `[1585, 1601]`) and Charles Blount, Lord Mountjoy
-   * (strength 2, adult `[1583, 1606]` — re-solved down by the 67-card
-   * rebalance, RISE-0MW2VG0CN0065SOT). Both coexist with **both** members of
-   * the denial target stack, each loses on its own (3/2 against 4) and the pair
-   * totals 5 — a real attack, not a lucky single card.
-   */
-  const ATTACK: readonly string[] = ['robert-devereux-essex', 'charles-blount-mountjoy'];
-
-  /**
-   * The denial target: the shared {@link DENIAL_TARGET_STACK} placed in slot 3
-   * with its roster twin — Sorley Boy MacDonnell (strength 2, adult
-   * `[1525, 1590]`) under Fiach McHugh O'Byrne (strength 2, adult
-   * `[1554, 1597]`), summing to 4 with `1597` as the representative year. The
-   * hand holds {@link ATTACK}; `deck` is the adversary deck still to draw.
-   *
-   * Slot 3’s timeline band is the one an attack there would be followed up in,
-   * so a deck card is a luck-dependent plan exactly when its death year lands in
-   * that band.
-   */
-  function denialTargetFixture(options: {
-    readonly hand?: readonly string[];
-    readonly deck?: readonly string[];
-    readonly supported?: boolean;
-  } = {}): RisingState {
-    const target: SlotSpec = {
-      players: ['sorley-boy-macdonnell', 'fiach-mchugh-obyrne'],
-    };
-    const board = options.supported
-      ? boardWith([
-          [2, { player: 'shane-oneill' }],
-          [3, target],
-        ])
-      : boardWith([[3, target]]);
-    return policyState({
-      board,
-      hand: options.hand ?? ATTACK,
-      deck: options.deck ?? [],
-    });
-  }
-
-  /**
-   * A held follow-up card: Arthur Chichester (strength 2, adult
-   * `[1583, 1625]`) coexists with both target members and with the played pair,
-   * and its death year (1625) continues the stack’s non-decreasing order — so it
-   * can carry the plan on once the pair has been laid.
-   */
-  const HELD_FOLLOW_UP = 'arthur-chichester';
-
-  /**
-   * A deck whose only slot-3-band card is {@link HELD_FOLLOW_UP} (death year
-   * 1625): William de Burgh (1206) and Thomas Cromwell (1540) fall in earlier
-   * bands, so the luck-dependent expectation is exactly `1 / 3`.
-   */
-  const LUCK_DEPENDENT_DECK: readonly string[] = [
-    HELD_FOLLOW_UP,
-    'william-de-burgh',
-    'thomas-cromwell',
-  ];
 
   it('prices the denial net of conceded VP, committed cards and attrition damage (AC2)', () => {
     const state = denialTargetFixture();
@@ -2885,6 +2902,194 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
     expect(choice?.slotIndex).toBe(3);
     expect(choice?.adversaryIds).toEqual(orderAdversaryPlay(ATTACK));
     expect(scoreDenialAttack(state, 3, ATTACK)?.admissible).toBe(false);
+  });
+});
+
+// ── RISE-0MW3GUQKX004W74K — the denial rung and price-only admission ──
+//
+// The denial price (`scoreDenialAttack(...).admissible`) is wired into the
+// placement ladder. Slice RISE-0MW3MXVU5009GMLR adds a **denial rung** between
+// the winning rung and the `instantFaceOff` sacrifice rung (producer Q2 = A) and
+// extends `mayPlayBatchInto` to admit a multi-card non-winning contest play when
+// its denial price is admissible (producer Q1 = B — the price, not the stack
+// depth, is the gate). Slice RISE-0MW3MXXIF004EOHA mirrors the rung in the
+// decision ladder. These specs are the red-to-green contract for both slices:
+// every case below fails before the wiring and passes after it.
+
+describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQKX004W74K)', () => {
+  /**
+   * The **non-winning** denial form the price-only gate exists to admit: a pair
+   * of strength-2 cards (2 + 2 = 4) that only **ties** the shared four-strength
+   * target stack. A tie is a mutual destruction (decision D4), so it removes the
+   * stack without winning the slot — a clean denial, never a clean win.
+   */
+  const TIE_PAIR: readonly string[] = ['sir-henry-sidney', 'sir-john-perrot'];
+
+  /** Whether a slot is empty on both sides (an uncontested placement exists). */
+  function freeSlotExists(state: RisingState): boolean {
+    return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => slot).some(
+      (slot) =>
+        stackMembers(state.board, slot, 'player').length === 0 &&
+        stackMembers(state.board, slot, 'adversary').length === 0,
+    );
+  }
+
+  it('takes an admissible denial over an uncontested fallback, and the transition accepts it (AC1)', () => {
+    // A free slot exists, so the fallback ladder would take an uncontested
+    // placement: this proves **ranking**, not mere legality.
+    const state = denialTargetFixture({ hand: TIE_PAIR, deck: LUCK_DEPENDENT_DECK });
+    expect(freeSlotExists(state)).toBe(true);
+    // No winning play exists — the pair only ties, and single cards lose.
+    expect(evaluateAdversaryPlay(state, 3, TIE_PAIR)?.winning).toBe(false);
+    const score = scoreDenialAttack(state, 3, TIE_PAIR);
+    expect(score?.admissible).toBe(true);
+    expect(score?.net ?? 0).toBeGreaterThan(score?.threshold ?? 0);
+
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.slotIndex).toBe(3);
+    expect(choice?.adversaryIds).toEqual(orderAdversaryPlay(TIE_PAIR));
+
+    // The `adversary-play` transition the chooser feeds accepts the play.
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.result.legal).toBe(true);
+    expect(round.play.slotIndex).toBe(3);
+    expect(round.play.adversaryIds).toEqual(orderAdversaryPlay(TIE_PAIR));
+  });
+
+  it('keeps the winning rung above the denial rung (AC2)', () => {
+    // Both an admissible denial (the tie pair) and a winning play (the attack)
+    // are available against the same slot; the winning rung must still decide.
+    const state = denialTargetFixture({
+      hand: [...ATTACK, ...TIE_PAIR],
+      deck: LUCK_DEPENDENT_DECK,
+    });
+    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.admissible).toBe(true);
+
+    const choice = adversaryChoosePlacement(state);
+    expect(choice).not.toBeNull();
+    const ids = choice?.adversaryIds ?? [choice!.adversaryId];
+    expect(evaluateAdversaryPlay(state, choice!.slotIndex, ids)?.winning).toBe(true);
+  });
+
+  it('keeps the denial rung above the instantFaceOff sacrifice rung (AC2)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    try {
+      // A losing single card under `instantFaceOff` removes the stack (both
+      // stacks leave a resolved contest), so it is both a denial and a
+      // candidate sacrifice.
+      const state = denialTargetFixture({
+        hand: ['sir-henry-sidney'],
+        deck: LUCK_DEPENDENT_DECK,
+      });
+      expect(scoreDenialAttack(state, 3, ['sir-henry-sidney'])?.admissible).toBe(true);
+
+      // The denial rung decides even when the sacrifice rung is switched off:
+      // the sacrifice score is not consulted for an admissible denial. This is
+      // the ordering pin — the rung is consulted before
+      // `adversaryChooseSacrifice`, so a play admitted on the price **and** the
+      // plan is never dependent on the sacrifice score.
+      const off = { sacrificeThreshold: 100 };
+      expect(adversaryChooseSacrifice(state, off)).toBeNull();
+      const choice = adversaryChoosePlacement(state, off);
+      expect(choice?.slotIndex).toBe(3);
+      expect(choice?.adversaryId).toBe('sir-henry-sidney');
+
+      // Under the shipped sacrifice scoring the same denial play is still the
+      // chooser's answer, whether or not a sacrifice is also priced.
+      const on = adversaryChoosePlacement(state);
+      expect(on?.slotIndex).toBe(3);
+      expect(on?.adversaryId).toBe('sir-henry-sidney');
+    } finally {
+      setProgressionMechanicOverride('progressiveFaceOff');
+    }
+  });
+
+  it('admits a denial against a one-card occupant below the deep-stack threshold (AC3)', () => {
+    // A single-card player stack: depth 1 < DEEP_STACK_THRESHOLD. The shipped
+    // winning-play rule never admits a denial here; the price does.
+    const state = policyState({
+      board: boardWith([[3, { player: 'sorley-boy-macdonnell' }]]),
+      hand: ['sir-henry-sidney'],
+      deck: LUCK_DEPENDENT_DECK,
+    });
+    expect(stackMembers(state.board, 3, 'player').length).toBeLessThan(DEEP_STACK_THRESHOLD);
+    const score = scoreDenialAttack(state, 3, ['sir-henry-sidney']);
+    expect(score?.tie).toBe(true);
+    expect(score?.admissible).toBe(true);
+
+    expect(freeSlotExists(state)).toBe(true);
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.slotIndex).toBe(3);
+    expect(choice?.adversaryId).toBe('sir-henry-sidney');
+  });
+
+  it('refuses a denial whose net does not exceed the threshold, however large the denial value (AC3)', () => {
+    const state = denialTargetFixture({ hand: TIE_PAIR, deck: LUCK_DEPENDENT_DECK });
+    // The denial value is large (the whole four-strength stack)…
+    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.denialValue).toBe(
+      DENIAL_ENEMY_STACK_WEIGHT * 4,
+    );
+    // …but a threshold the net must exceed refuses it.
+    const strict = { denialThreshold: 100 };
+    expect(scoreDenialAttack(state, 3, TIE_PAIR, strict)?.admissible).toBe(false);
+    expect(adversaryChoosePlacement(state, strict)?.slotIndex).not.toBe(3);
+  });
+
+  it('refuses a denial with no follow-up plan, however large the denial value (AC3)', () => {
+    // The pair ties the four-strength stack (denial value 4) but the hand is
+    // spent and the deck is empty: nothing follows it, so it is refused.
+    const state = denialTargetFixture({ hand: TIE_PAIR });
+    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.denialValue).toBe(
+      DENIAL_ENEMY_STACK_WEIGHT * 4,
+    );
+    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.followUp).toBeNull();
+    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.admissible).toBe(false);
+    expect(adversaryChoosePlacement(state)?.slotIndex).not.toBe(3);
+  });
+
+  it('admits a multi-card non-winning denial play and refuses the same play when unadmissible (AC4)', () => {
+    const state = denialTargetFixture({ hand: TIE_PAIR, deck: LUCK_DEPENDENT_DECK });
+    expect(TIE_PAIR.length).toBeGreaterThan(1);
+    expect(evaluateAdversaryPlay(state, 3, TIE_PAIR)?.winning).toBe(false);
+    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.admissible).toBe(true);
+    // Reachable: the multi-card non-winning play is the chooser's answer.
+    expect(adversaryChoosePlacement(state)?.adversaryIds).toEqual(orderAdversaryPlay(TIE_PAIR));
+
+    // The same play with a non-admissible price keeps the pre-change refusal:
+    // the multi-card contest is not a candidate, so the chooser falls back to
+    // the uncontested slot exactly as it did before the rung existed.
+    const refused = { denialThreshold: 100 };
+    const refusal = adversaryChoosePlacement(state, refused);
+    expect(refusal?.slotIndex).not.toBe(3);
+    expect(
+      evaluateAdversaryPlay(state, refusal!.slotIndex, refusal!.adversaryIds ?? [refusal!.adversaryId])
+        ?.uncontested,
+    ).toBe(true);
+  });
+
+  it('decides to place where the only progressive play is an admissible denial (AC5 parity)', () => {
+    const state = denialTargetFixture({ hand: TIE_PAIR, deck: LUCK_DEPENDENT_DECK });
+    // A draw is legal here (deck non-empty, hand below the cap), so only the
+    // denial rung turns this into a placement.
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
+    expect(adversaryDecision(state)).toBe('place');
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('place');
+    expect(round.play.slotIndex).toBe(3);
+  });
+
+  it('is deterministic and reads the denial levers through AdversaryTurnOptions (AC5)', () => {
+    const state = denialTargetFixture({ hand: TIE_PAIR, deck: LUCK_DEPENDENT_DECK });
+    const first = adversaryChoosePlacement(state);
+    expect(adversaryChoosePlacement(state)).toEqual(first);
+
+    // The commit-cost lever changes the price…
+    expect(scoreDenialAttack(state, 3, TIE_PAIR, { denialCommitCostWeight: 0 })?.committedCost).toBe(0);
+    // …and the enemy-stack weight scales the denial value.
+    expect(scoreDenialAttack(state, 3, TIE_PAIR, { denialEnemyStackWeight: 3 })?.denialValue).toBe(12);
+    // The threshold lever the refused cases above rely on still round-trips.
+    expect(scoreDenialAttack(state, 3, TIE_PAIR, { denialThreshold: 2 })?.threshold).toBe(2);
   });
 });
 

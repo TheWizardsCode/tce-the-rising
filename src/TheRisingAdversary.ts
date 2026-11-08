@@ -80,10 +80,18 @@
  * size), so a luck-dependent plan never reads better than a held one and no
  * `Math.random()` enters the policy. Every price lever (`denial*`,
  * `followUp*`) is exported as a constant and overridable through
- * {@link AdversaryTurnOptions}. **Scope note:** the pricing and the predicate
- * are pure, exported helpers; the placement ladder does not yet admit a denial
- * attack on its own, so the shipped decision ladder remains win-first →
- * sacrifice (`instantFaceOff`) → draw → fallback.
+ * {@link AdversaryTurnOptions}. **The placement ladder admits the denial branch
+ * (RISE-0MW3GUQKX004W74K).** A **denial rung** sits between the winning rung and
+ * the deliberate-sacrifice rung: the chooser takes the best play whose
+ * {@link scoreDenialAttack} is admissible — `net > DENIAL_NET_THRESHOLD` **and**
+ * a follow-up plan — at **any** player stack depth (producer Q1 = B), ranked by
+ * the stated net then the shared tie-breaks. The same predicate extends
+ * {@link mayPlayBatchInto}, so a **multi-card non-winning** contest play becomes
+ * a candidate when its denial price is admissible (a winning deep-stack contest
+ * is unchanged). The decision ladder mirrors the rung — `adversaryDecision`
+ * places and `bestLegalPlay` ranks through the same view — so no denial position
+ * is drawn past or discarded against. The price and the plan decide, never the
+ * stack depth.
  *
  * **Contemporary-only contests (RISE-0MVLFQGU7002K8KY,
  * RISE-0MVLKAMKJ0014Y8R).** A slot may only be contested by two figures who
@@ -2354,6 +2362,15 @@ export function adversaryDecision(
   if (hasWinningPlay(state, options)) {
     return 'place';
   }
+  // The denial rung (RISE-0MW3GUQKX004W74K, producer Q2 = A) — the same rung
+  // the chooser reads, so the decision ladder can never draw past (or discard
+  // against) a planned attack. It sits above the sacrifice rung, which means a
+  // play that is both an admissible denial and a valued sacrifice is taken once,
+  // on the price **and** the plan; the sacrifice score is never consulted for
+  // it.
+  if (bestDenialPlay(state, options) !== null) {
+    return 'place';
+  }
   // The strategic-sacrifice rung (RISE-0MVPXOELJ0039KAL, parent AC7) — the
   // minimum ladder change that permits a deliberate loss. It is gated to
   // `instantFaceOff` (both cards leave a resolved slot there, so a losing
@@ -2403,7 +2420,25 @@ function discardBeatsBestPlay(
   options: AdversaryTurnOptions,
 ): boolean {
   const best = bestLegalPlay(state, options);
-  if (best === null || !best.evaluation.losing) {
+  if (best === null) {
+    return false;
+  }
+  // A planned denial attack is a progressive play even when it loses the
+  // face-off: the chooser would place it (the denial rung), so the discard must
+  // not beat it. Without this guard the loss branch below would discard against
+  // a denial position the chooser would place, breaking decision/chooser parity
+  // (RISE-0MW3GUQKX004W74K AC5).
+  if (
+    scoreDenialAttack(
+      state,
+      best.evaluation.slotIndex,
+      best.evaluation.adversaryIds,
+      options,
+    )?.admissible === true
+  ) {
+    return false;
+  }
+  if (!best.evaluation.losing) {
     return false;
   }
   return classifyUnplayableAdversaryCards(state, options).length > 0;
@@ -2550,6 +2585,16 @@ function isPlayGateLegal(
  * Either condition failing keeps the pre-change refusal, and the batch branch
  * adds no new arithmetic: it consults the same evaluation the ranking and the
  * win-first rung already use. Single-card contests remain untouched.
+ *
+ * **The denial branch (RISE-0MW3GUQKX004W74K, producer Q1 = B) widens the
+ * multi-card rule by price, not by stack depth.** Where the winning-play rule
+ * above would refuse — a shallow occupant, or a deep one the combination does
+ * not beat — the play is still eligible when {@link scoreDenialAttack} prices
+ * it as **admissible** (`net > threshold` **and** a follow-up plan). That is the
+ * single admission predicate the denial rung also reads; `DEEP_STACK_THRESHOLD`
+ * keeps its winning-play meaning and is never consulted here. The winning check
+ * is short-circuited first, so the extra denial scan is paid only where the
+ * pre-change rule already refuses.
  */
 function mayPlayBatchInto(
   state: RisingState,
@@ -2565,10 +2610,27 @@ function mayPlayBatchInto(
     return true;
   }
   const threshold = weightOption(options.deepStackThreshold, DEEP_STACK_THRESHOLD);
-  if (playerDepth < threshold) {
+  const winning =
+    evaluateAdversaryPlay(state, slotIndex, cardIds, options)?.winning === true;
+  // Today's winning-play rule (unchanged): a deep contest stack is eligible when
+  // the combined play wins. `DEEP_STACK_THRESHOLD` keeps its meaning for the
+  // **winning** multi-card trigger.
+  if (playerDepth >= threshold && winning) {
+    return true;
+  }
+  // A winning play below the deep-stack threshold keeps the pre-change refusal:
+  // the winning trigger is unchanged, so a one-card occupant is never answered
+  // with a stack that just wins it. The denial branch is the **non-winning**
+  // reachability the problem statement names.
+  if (winning) {
     return false;
   }
-  return evaluateAdversaryPlay(state, slotIndex, cardIds, options)?.winning === true;
+  // The denial branch (producer Q1 = B): a non-winning play is eligible when
+  // `scoreDenialAttack` prices it as admissible (`net > threshold` **and** a
+  // follow-up plan), at any player stack depth. This is the single admission
+  // predicate the rung also reads — never a second, hand-rolled price — and it
+  // is paid only where the pre-change rule already refused.
+  return scoreDenialAttack(state, slotIndex, cardIds, options)?.admissible === true;
 }
 
 /**
@@ -3073,6 +3135,21 @@ export function adversaryChoosePlacement(
     return choiceOf(bestWin);
   }
 
+  // The denial rung (producer Q2 = A, RISE-0MW3GUQKX004W74K): sits between the
+  // winning rung and the deliberate-sacrifice rung. A play whose
+  // `scoreDenialAttack` is admissible — `net > threshold` **and** a follow-up
+  // plan — buys a strong slot's removal even when it does not win it, so the
+  // producer's "attack to weaken the enemy, with a plan to follow up" has an
+  // admission path. It reads the same candidate set (and therefore the extended
+  // `mayPlayBatchInto`, which admits the multi-card non-winning form), ranked by
+  // the stated net then the shared tie-breaks, so the choice is deterministic.
+  // The winning rung returned above, so no candidate pays the denial price
+  // twice.
+  const bestDenial = bestDenialPlay(state, options, candidates);
+  if (bestDenial !== null) {
+    return choiceOf(bestDenial);
+  }
+
   // The deliberate-sacrifice rung (`instantFaceOff` only,
   // RISE-0MVPXOELJ0039KAL, parent AC7): a losing placement worth more than it
   // costs is played before the no-win fallback, so a valued removal is never
@@ -3402,8 +3479,55 @@ function bestFallbackPlay(
 }
 
 /**
+ * The best **admissible denial play** in the chooser's candidate set, or `null`
+ * when none is priced as admissible.
+ *
+ * A denial play is one whose {@link scoreDenialAttack} reads `admissible` — the
+ * net price exceeds `DENIAL_NET_THRESHOLD` **and** a follow-up plan exists — at
+ * **any** player stack depth (producer Q1 = B). This is the ladder's single
+ * source of truth for the denial rung: the chooser, the decision and the
+ * discard comparison all read it, so they can never disagree about which denial
+ * play exists.
+ *
+ * Ranking is the stated net first (highest wins), then the existing
+ * {@link isMoreValuable} fallback tie-breaks, so the order is deterministic for
+ * a given state. Runs only after the winning rung is known empty, so a winning
+ * play never pays for the denial price twice.
+ */
+function bestDenialPlay(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+  candidates: readonly RankedPlacement[] = keptCandidates(state, options),
+): RankedPlacement | null {
+  let best: RankedPlacement | null = null;
+  let bestNet = Number.NEGATIVE_INFINITY;
+  for (const candidate of candidates) {
+    const score = scoreDenialAttack(
+      state,
+      candidate.evaluation.slotIndex,
+      candidate.evaluation.adversaryIds,
+      options,
+    );
+    if (score?.admissible !== true) {
+      continue;
+    }
+    if (
+      best === null ||
+      score.net > bestNet ||
+      (score.net === bestNet && isMoreValuable(candidate, best, 'fallback'))
+    ) {
+      best = candidate;
+      bestNet = score.net;
+    }
+  }
+  return best;
+}
+
+/**
  * The **best legal play** the policy would take from the position: the winning
- * play when one exists, otherwise the no-win fallback ladder's best
+ * play when one exists, otherwise the best **admissible denial** play (the
+ * denial rung, whose price and follow-up plan make a valued removal worth the
+ * cards), otherwise the no-win fallback ladder's best
  * ({@link bestFallbackPlay}). `null` only when no scored candidate exists (the
  * legacy unknown-card escape and the discard branch handle that).
  *
@@ -3422,7 +3546,9 @@ function bestLegalPlay(
         (candidate) => candidate.evaluation.winning && !isAttritionWipedWin(candidate),
       ),
       'winning',
-    ) ?? bestFallbackPlay(candidates)
+    ) ??
+    bestDenialPlay(state, options, candidates) ??
+    bestFallbackPlay(candidates)
   );
 }
 
