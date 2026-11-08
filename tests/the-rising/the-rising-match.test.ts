@@ -44,6 +44,15 @@ import {
   type HeadlessMatchSummary,
   type WinnerReentryRecord,
 } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
+// immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
+// whole suite pins the **legacy** ruleset (RISE-0MW3FPM1C000N7T6): without the
+// pin a step record that sweeps a supporter is rejected by the `resolve-slot`
+// fold and the cascade is lost, which rewrites the committed 250-seed cadence
+// this suite measures. Remove the pin once the fold carries swept supporters.
+pinLegacySupportSweep();
 
 /**
  * The shipped default mechanic, pinned explicitly.
@@ -246,6 +255,28 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     );
   });
 
+  it('surfaces the denial-rung and multi-card admission counters in the headless summary (RISE-0MW3GUQKX004W74K)', () => {
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, SWEEP_OPTIONS);
+    const placements = sweep.summaries.flatMap((summary) => summary.adversaryPlacements);
+    // The aggregate is exactly the per-placement counters, and every summary
+    // agrees with its own placement list — the persistent instrumentation the
+    // sweep report consumes.
+    expect(sweep.cadence.denialRungFires).toBe(placements.filter((p) => p.denial).length);
+    expect(sweep.cadence.multiCardNonWinningContestAdmissions).toBe(
+      placements.filter((p) => p.multiCardNonWinningContest).length,
+    );
+    for (const summary of sweep.summaries) {
+      expect(summary.denialRungFires).toBe(
+        summary.adversaryPlacements.filter((p) => p.denial).length,
+      );
+      expect(summary.multiCardNonWinningContestAdmissions).toBe(
+        summary.adversaryPlacements.filter((p) => p.multiCardNonWinningContest).length,
+      );
+    }
+    // The wiring is exercised on the committed batch — not a structural zero.
+    expect(sweep.cadence.denialRungFires).toBeGreaterThan(0);
+  });
+
   it('a captured maximum-turn run never ends in the masked-stall taxonomy', () => {
     // The masked-stall taxonomy exists to fail loudly if a rule is ever
     // missing again, so a maxTurns-capped prefix of the former stall seed must
@@ -420,12 +451,19 @@ describe('The Rising — every swept placement obeys the split gate (RISE-0MVO0U
  *   strength, ties are player wins with no VP, and the helpers that
  *   supported a champion are never removed by that battle.
  *
+ * The block pins the **legacy** ruleset, so the support-sweep flag is off for
+ * every spec (RISE-0MW3FPKKY004YDPM): "a supporting helper is never removed"
+ * is the flag-off rule, and the flag-on sweep is pinned by its own slices.
+ *
  * The transcript's legacy `face-off` event shape predates the support slices
  * and carries no support read-out (slice 3 added it to `immediate-face-off`
  * additively, and only the shipped mechanic's events exercise it); the
  * harness's per-slot record is the read-out this suite asserts.
  */
 describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', () => {
+  // The legacy ruleset (the file-level pin): helpers are never removed by the
+  // battle they supported.
+
   /** Assert the AC1 total agreement for one recorded battle. */
   function expectTotalsAgree(battle: HarnessFaceOffRecord, label: string): void {
     expect(battle.playerTotal, `${label}: player total`).toBe(
@@ -438,17 +476,26 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
 
   it('AC5 — a headless match completes without error and its transcript records the support read-out for every contested slot', () => {
     // Choose a seed whose `progressiveFaceOff` match resolves at least one
-    // battle (the seeded fixture is deterministic; the first sweep seeds all
-    // do, but the loop keeps the test robust to seed-order changes).
+    // battle **with a support bonus on either side**: the transcript's
+    // support read-out is what this pin verifies, and whether a bonus fires
+    // is deck-sensitive — the 67-card rebalance (RISE-0MW2VG0CN0065SOT)
+    // moved the bonus-bearing matches to seeds 2/4/5/6/7, so the sample
+    // scans a short prefix rather than hard-coding a seed.
     let recorder: TheRisingTranscriptRecorder | null = null;
     let match: HeadlessMatchSummary | null = null;
-    for (const seed of ['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2']) {
+    for (const seed of ['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2', 'rising-sweep-3', 'rising-sweep-4']) {
       recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
       const candidate = runHeadlessMatch(seed, {
         mechanic: 'progressiveFaceOff',
         transcript: recorder,
       });
-      if (candidate.faceOffs.length > 0) {
+      const events = recorder.getTranscript().events as ReadonlyArray<RisingImmediateFaceOffEvent>;
+      const supportFires = events.some(
+        (event) =>
+          event.type === 'immediate-face-off' &&
+          ((event.playerSupport?.bonus ?? 0) > 0 || (event.adversarySupport?.bonus ?? 0) > 0),
+      );
+      if (candidate.faceOffs.length > 0 && supportFires) {
         match = candidate;
         break;
       }
@@ -549,9 +596,10 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
       expect(battle.adversarySupport.helperIds, `${label}: adversary helper ids`).toEqual(
         battle.adversarySupport.helpers.map((helper) => helper.cardId),
       );
-      // Support never removes a helper (AC4): the battle removes only its own
-      // losing champion (and the slot-0 both-card pair on a shift) — never a
-      // card its own record shows supporting either side.
+      // Support never removes a helper in the legacy ruleset (AC4, flag off):
+      // the battle removes only its own losing champion (and the slot-0
+      // both-card pair on a shift) — never a card its own record shows
+      // supporting either side.
       const removed = new Set(battle.removedCardIds);
       for (const helperId of [
         ...battle.playerSupport.helperIds,

@@ -22,11 +22,16 @@
  * @module tests/the-rising/TheRisingTranscript.test
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   createInitialState,
   type RisingState,
 } from '../../src/TheRisingState';
+import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import {
   foldImmediateResolution,
   resolveImmediateFaceOffs,
@@ -535,5 +540,136 @@ describe('transcript records the attrition aftermath (RISE-0MVXY8JUX004RBAK)', (
     // The flag-off cascade still records its battle and its VP award, exactly
     // as before.
     expect(events.map((event) => event.type)).toEqual(['immediate-face-off', 'vp-awarded']);
+  });
+});
+
+// ── Composed match outcome in the game-end record (RISE-0MW2AYWD3002KEV6) ──
+//
+// The transcript is one of the four consumer surfaces that must agree on the
+// winner and the decision reason. `recordGameEnd` and `buildResult` read the
+// composed outcome, so a timeline-control win is graded decisively even when
+// the VP totals are level, and the record names the rule that decided it. The
+// `decidedBy` field is optional and only written for a timeline-control
+// decision, so a flag-off transcript keeps the pre-feature shape.
+
+describe('game-end decision reason (RISE-0MW2AYWD3002KEV6)', () => {
+  afterEach(() => {
+    resetTimelineVictoryOverride();
+  });
+
+  /** A settled state whose board is fully controlled by `side`. */
+  function controlledTimelineState(
+    side: 'player' | 'adversary',
+    playerVp: number,
+    adversaryVp: number,
+  ): RisingState {
+    const base = createInitialState({
+      seed: `transcript-timeline-${side}`,
+      startingHand: [],
+      drawDeck: [],
+      adversaryHand: [],
+      adversaryDeck: [],
+    });
+    return {
+      ...base,
+      board: base.board.map((_slot, index) => ({
+        player:
+          side === 'player'
+            ? [{ spiritId: ROSTER.spirits[index]?.id ?? 'player-card', eraId: 'era', year: 1100 }]
+            : [],
+        adversary:
+          side === 'adversary'
+            ? [{ adversaryId: ADVERSARIES[index]?.id ?? 'adversary-card', eraId: 'era' }]
+            : [],
+      })),
+      playerVp,
+      adversaryVp,
+      gameOver: true,
+      phase: 'game-over',
+    };
+  }
+
+  it('records a decisive win and the decision reason for a timeline-control win with level VP', () => {
+    const state = controlledTimelineState('player', 4, 4);
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    const event = recorder.recordGameEnd(state);
+
+    expect(event).toMatchObject({
+      type: 'game-end',
+      outcome: 'won',
+      playerVp: 4,
+      adversaryVp: 4,
+      decidedBy: 'timeline-control',
+    });
+    expect(event.outcome).not.toBe('tie');
+  });
+
+  it('builds a result naming the timeline-control reason for an adversary win', () => {
+    const state = controlledTimelineState('adversary', 6, 1);
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    const transcript = recorder.finalize(recorder.buildResult(state));
+
+    expect(transcript.results).toMatchObject({
+      outcome: 'lost',
+      decidedBy: 'timeline-control',
+      playerVp: 6,
+      adversaryVp: 1,
+    });
+  });
+
+  it('keeps the victory-point grade and the pre-feature shape when neither side controls the timeline', () => {
+    const base = createInitialState({
+      seed: 'transcript-vp-decision',
+      startingHand: [],
+      drawDeck: [],
+      adversaryHand: [],
+      adversaryDeck: [],
+    });
+    const state: RisingState = {
+      ...base,
+      playerVp: 3,
+      adversaryVp: 3,
+      gameOver: true,
+      phase: 'game-over',
+    };
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    const event = recorder.recordGameEnd(state);
+    const transcript = recorder.finalize(recorder.buildResult(state));
+
+    // A level VP standing decided by the VP rule is a player win — reported as
+    // a tie — and no decision-reason field is added.
+    expect(event).toMatchObject({ outcome: 'tie' });
+    expect(event).not.toHaveProperty('decidedBy');
+    expect(transcript.results).toMatchObject({ outcome: 'tie' });
+    expect(transcript.results).not.toHaveProperty('decidedBy');
+  });
+
+  it('ignores timeline control when the build-time flag is off (flag-off regression)', () => {
+    setTimelineVictoryOverride(false);
+    const state = controlledTimelineState('player', 1, 5);
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    const event = recorder.recordGameEnd(state);
+    const transcript = recorder.finalize(recorder.buildResult(state));
+
+    // The board is ignored: the unchanged VP rule decides and the record keeps
+    // the pre-feature shape, so a flag-off transcript is unchanged.
+    expect(event).toMatchObject({ outcome: 'lost', playerVp: 1, adversaryVp: 5 });
+    expect(event).not.toHaveProperty('decidedBy');
+    expect(transcript.results).toMatchObject({ outcome: 'lost' });
+    expect(transcript.results).not.toHaveProperty('decidedBy');
+  });
+
+  it('records no decision reason while the match is still in progress', () => {
+    const state = controlledTimelineState('player', 2, 1);
+    const recorder = new TheRisingTranscriptRecorder({ ...state, gameOver: false });
+
+    const event = recorder.recordGameEnd({ ...state, gameOver: false });
+
+    expect(event).toMatchObject({ outcome: 'in-progress' });
+    expect(event).not.toHaveProperty('decidedBy');
   });
 });

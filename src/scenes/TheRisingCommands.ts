@@ -13,6 +13,11 @@
  * and replays every card's flight on redo. A one-card play is the one-element
  * case, which keeps the single-card path unchanged.
  *
+ * A **discard** may carry the whole selected batch (RISE-0MW0VJGYW006N3LQ):
+ * {@link DiscardSpiritCommand} carries every card id in discard (hand) order,
+ * so a multi-card discard is still one undo step and a redo re-applies the
+ * whole batch. A one-card discard is the one-element case of the same shape.
+ *
  * This module is deliberately renderer-free: it depends only on the `Command`
  * contract and a minimal {@link RisingCommandHost}, so it can be unit-tested in
  * Node without a Phaser scene.
@@ -85,17 +90,56 @@ export class PlaceSpiritCommand implements Command {
  * exactly. The state swap repaints the board through
  * {@link RisingCommandHost.applyState}, so the pile/hand views rebuild from
  * the restored state — no bespoke pile surgery.
+ *
+ * The command carries the **whole ordered batch** of discarded card ids
+ * (RISE-0MW0VJGYW006N3LQ): a multi-card discard is **one** command however
+ * many cards it discards — one undo restores every card of the batch to the
+ * hand and the pile order exactly, and a redo re-applies the whole batch.
+ * A one-card batch is the one-element case, which keeps the single-card path
+ * unchanged.
+ *
+ * The command is committed at the **commit point**, when the discard itself is
+ * applied (so the hand and pile are already the post-discard ones while the
+ * card flies). The player's settle (`end-turn`) is deliberately applied later,
+ * when the flight lands (RISE-0MW3MGTLS004TFFE AC3), so {@link foldSettle}
+ * folds the settled state into this same step: redo then reapplies the settled
+ * state — the round is complete and the other side may act — exactly as a
+ * one-step discard redo did before the animation existed.
  */
 export class DiscardSpiritCommand implements Command {
   readonly description: string;
 
+  /**
+   * The state `execute()` applies.
+   *
+   * Starts as the applied discard state and is replaced by the settled state
+   * once the presentation lands ({@link foldSettle}).
+   */
+  private after: RisingState;
+
   constructor(
     private readonly host: RisingCommandHost,
     private readonly before: RisingState,
-    private readonly after: RisingState,
-    spiritId: string,
+    after: RisingState,
+    spiritIds: readonly string[],
   ) {
-    this.description = `Discard ${spiritId} from hand`;
+    this.after = after;
+    // Every card of the batch, in discard (hand) order — mirroring
+    // {@link PlaceSpiritCommand}'s wording, so the undo surface never claims
+    // a multi-card discard was one card.
+    this.description = `Discard ${spiritIds.join(' + ')} from hand`;
+  }
+
+  /**
+   * Fold the post-discard settle into this undo step.
+   *
+   * Called once the discard's flight has landed and the end-check has settled
+   * the round: `execute()` (a redo) then reapplies the settled state, so redo
+   * still leaves the game in the phase the player saw — never stranded in the
+   * transient `discard` phase.
+   */
+  foldSettle(settled: RisingState): void {
+    this.after = settled;
   }
 
   execute(): void {

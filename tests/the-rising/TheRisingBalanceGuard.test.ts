@@ -22,9 +22,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_TARGET_TOTAL,
   checkBalance,
   solveBalance,
+  targetTotalForDeckSize,
   type BalanceInput,
   type BalanceInvariantId,
   type BalanceReport,
@@ -37,6 +37,15 @@ import {
 } from '../../src/TheRisingBalanceToolkit';
 import { ADVERSARIES, ERAS, SPIRITS } from '../../src/TheRisingContent';
 import { GENDERS } from '../../src/TheRisingGenders';
+
+/**
+ * The shipped deck size per side (spirits and adversaries pair 1:1, so the
+ * spirit deck's size is the deck size) and the strength target derived from it
+ * via the shipped 136 / 66 ratio — never a literal count, so a roster that
+ * grows keeps this guard green.
+ */
+const DECK_SIZE = SPIRITS.length;
+const TARGET_TOTAL = targetTotalForDeckSize(DECK_SIZE);
 
 /** Read and parse one committed `src/data/` file. */
 function readCommittedJson<T>(fileName: string): T {
@@ -130,7 +139,7 @@ function genderOf(cardId: string): 'female' | 'male' {
 
 /** The committed data as the solver and checker see it. */
 function committedInput(): BalanceInput {
-  return buildBalanceInput(committedCards());
+  return buildBalanceInput(committedCards(), { targetTotal: TARGET_TOTAL });
 }
 
 /** One named check from a report, failing loudly when it is absent. */
@@ -158,10 +167,10 @@ function perturbed(overrides: Readonly<Record<string, BalanceStrength>>): Balanc
 }
 
 describe('TheRisingBalanceGuard — the committed decks satisfy every invariant', () => {
-  it('ships both decks at the 136-point target', () => {
+  it('ships both decks at the deck-size-derived target', () => {
     expect(committedTotals()).toEqual({
-      spirit: DEFAULT_TARGET_TOTAL,
-      adversary: DEFAULT_TARGET_TOTAL,
+      spirit: TARGET_TOTAL,
+      adversary: TARGET_TOTAL,
     });
     const check = checkById(checkBalance(committedInput()), 'deck-totals');
     expect(check.passed, check.reason).toBe(true);
@@ -189,13 +198,13 @@ describe('TheRisingBalanceGuard — the committed decks satisfy every invariant'
     expect(delta, 'women must average at most 0.5 above men').toBeLessThanOrEqual(0.5);
   });
 
-  it('holds only integer strengths in the 1..3 range for all 132 cards', () => {
+  it('holds only integer strengths in the 1..3 range for every shipped card', () => {
     const cards = committedCards();
-    expect(cards).toHaveLength(132);
+    expect(cards).toHaveLength(SPIRITS.length + ADVERSARIES.length);
     const spiritCards = cards.filter((card) => card.side === 'spirit');
     const adversaryCards = cards.filter((card) => card.side === 'adversary');
-    expect(spiritCards).toHaveLength(66);
-    expect(adversaryCards).toHaveLength(66);
+    expect(spiritCards).toHaveLength(SPIRITS.length);
+    expect(adversaryCards).toHaveLength(ADVERSARIES.length);
     for (const card of cards) {
       expect(Number.isInteger(card.strength), `strength for "${card.id}"`).toBe(true);
       expect([1, 2, 3], `strength for "${card.id}"`).toContain(card.strength);
@@ -225,6 +234,40 @@ describe('TheRisingBalanceGuard — the committed decks satisfy every invariant'
     }
     expect(result.changes).toEqual({ changedCards: 0, totalDeviation: 0 });
   });
+
+  it('scales the deck-totals target with deck size, so a strength-2 pair stays green', () => {
+    // One strength-2 pair (a spirit and its adversary) on both sides raises
+    // each deck by two points; the shipped 136 / 66 ratio targets a 67-card
+    // deck at TARGET_TOTAL + 2, so the enlarged decks still total the target.
+    const grownTarget = targetTotalForDeckSize(DECK_SIZE + 1);
+    expect(grownTarget).toBe(TARGET_TOTAL + 2);
+
+    const era = ERAS[0]!;
+    const probeSpirit: BalanceDeckCard = {
+      id: 'probe-strength-2-spirit',
+      name: 'Probe Spirit',
+      side: 'spirit',
+      eraId: era.id,
+      eraTitle: era.title,
+      gender: 'female',
+      strength: 2,
+    };
+    const probeAdversary: BalanceDeckCard = {
+      ...probeSpirit,
+      id: 'probe-strength-2-adversary',
+      name: 'Probe Adversary',
+      side: 'adversary',
+      gender: 'male',
+    };
+    const grown = buildBalanceInput([...committedCards(), probeSpirit, probeAdversary], {
+      targetTotal: grownTarget,
+    });
+
+    const check = checkById(checkBalance(grown), 'deck-totals');
+    expect(check.passed, check.reason).toBe(true);
+    expect(check.detail.spirit).toBe(grownTarget);
+    expect(check.detail.adversary).toBe(grownTarget);
+  });
 });
 
 describe('TheRisingBalanceGuard — a balance-breaking edit is rejected (the guard has teeth)', () => {
@@ -242,7 +285,7 @@ describe('TheRisingBalanceGuard — a balance-breaking edit is rejected (the gua
 
     expect(report.ok).toBe(false);
     expect(checkById(report, 'deck-totals').passed).toBe(false);
-    expect(report.totals.spirit).toBeGreaterThan(DEFAULT_TARGET_TOTAL);
+    expect(report.totals.spirit).toBeGreaterThan(TARGET_TOTAL);
   });
 
   it('rejects an edit that flattens an era chapter out of its bell shape', () => {

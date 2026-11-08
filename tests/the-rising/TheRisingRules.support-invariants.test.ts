@@ -13,9 +13,15 @@
  * here. Fixtures are hand-built so they stay valid once the support bonus
  * starts reading adjacency: the same-side "helpers" in these boards are exactly
  * the neighbours a support bonus will later inspect.
+ *
+ * The whole suite pins the **legacy** ruleset and says so explicitly
+ * (RISE-0MW3FPKKY004YDPM): the support-sweep flag is off for every spec, so a
+ * face-off still removes only the contested slot's cards and a supporting
+ * neighbour is **never** removed. Without that pin the sweep defaulting on
+ * would silently rewrite what these specs check.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
@@ -26,6 +32,7 @@ import {
   FACE_OFF_VP_PER_STRENGTH,
   canPlaceFromHand,
   evaluateSupportBonus,
+  foldImmediateResolution,
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
@@ -33,6 +40,23 @@ import {
   type BoardSide,
   type LoopBoard,
 } from '../../src/TheRisingRules';
+import {
+  getFaceOffSupportSweep,
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
+import {
+  resetProgressionMechanicOverride,
+  setProgressionMechanicOverride,
+} from '../../src/TheRisingProgression';
+import { buildAttritionState } from './attritionFixtures';
+import { buildStackedBoard } from './risingMatchHarness';
+import { TWO_CARD_STACK } from './stackFixtures';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// The legacy ruleset is installed explicitly rather than assumed: see the
+// module doc-block above and `pinLegacySupportSweep`.
+pinLegacySupportSweep();
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -48,12 +72,13 @@ function card(
   strength: number,
   deathYear: number,
   birthYear?: number,
+  stackIndex = 0,
 ): BoardCard {
   return {
     cardId,
     side,
     slotIndex,
-    stackIndex: 0,
+    stackIndex,
     strength,
     deathYear,
     ...(birthYear === undefined ? {} : { birthYear }),
@@ -225,6 +250,80 @@ describe('TheRisingRules — face-off safety net: outcome invariants (parent AC4
   });
 });
 
+// ── Parent AC5/AC6: the flag-off removal pins, on both paths ─
+
+/**
+ * A contested slot 2 that ties **through mirrored support**: both champions are
+ * strength 3 and each carries one strength-2 neighbour, so the two bonuses are
+ * identical whatever the support magnitude — the tie can never depend on the
+ * bonus constant. The sweep ruleset would remove both supporters with their
+ * champions; the legacy ruleset removes only the two champions.
+ */
+function tiedChampionsWithSupportersBoard(): LoopBoard {
+  return board([
+    card('p-support', 'player', 1, 2, 1100),
+    card('p-champion', 'player', 2, 3, 1200),
+    card('a-champion', 'adversary', 2, 3, 1250),
+    card('a-support', 'adversary', 3, 2, 1300),
+  ]);
+}
+
+describe('TheRisingRules — flag-off removal pins on both resolution paths (parent AC5/AC6)', () => {
+  it('runs with the support-sweep flag off, so these pins cannot drift on the ambient default', () => {
+    expect(getFaceOffSupportSweep()).toBe(false);
+  });
+
+  it('a win removes only the losing stack on both paths, leaving the loser’s supporters in place (parent AC5/AC6)', () => {
+    // The existing losing-champion fixture already gives the **losing** side
+    // two supporting neighbours (slots 1 and 3), which the sweep ruleset will
+    // remove and the legacy ruleset must not. `removedCardIds` is the record
+    // the sweep widens, so pin it first on both paths.
+    const fixture = losingChampionWithBonusBoard();
+
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    expect(endOfBoard.faceOffs[0]?.winner).toBe('player');
+    expect(endOfBoard.faceOffs[0]?.removedCardIds).toEqual(['a-champion']);
+    expect(endOfBoard.removedCardIds).toEqual(['a-champion']);
+    const boardSurvivors = endOfBoard.swept.cards.map((survivor) => survivor.cardId);
+    expect(boardSurvivors).toEqual(
+      expect.arrayContaining(['a-helper-left', 'a-helper-right', 'p-champion']),
+    );
+
+    const immediate = resolveImmediateFaceOffs(fixture, {
+      side: 'player',
+      slotIndex: 2,
+    });
+    expect(immediate.steps[0]?.winner).toBe('player');
+    expect(immediate.steps[0]?.removedCardIds).toEqual(['a-champion']);
+    const immediateSurvivors = immediate.board.cards.map((survivor) => survivor.cardId);
+    expect(immediateSurvivors).toEqual(
+      expect.arrayContaining(['a-helper-left', 'a-helper-right', 'p-champion']),
+    );
+  });
+
+  it('a tie removes only the two champions on both paths, leaving both sides’ supporters in place (parent AC5/AC6)', () => {
+    const fixture = tiedChampionsWithSupportersBoard();
+
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    expect(endOfBoard.faceOffs[0]?.tie).toBe(true);
+    expect(endOfBoard.faceOffs[0]?.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    expect(endOfBoard.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    const boardSurvivors = endOfBoard.swept.cards.map((survivor) => survivor.cardId);
+    expect(boardSurvivors).toEqual(['p-support', 'a-support']);
+
+    const immediate = resolveImmediateFaceOffs(fixture, {
+      side: 'player',
+      slotIndex: 2,
+    });
+    expect(immediate.steps[0]?.tie).toBe(true);
+    expect(immediate.steps[0]?.removedCardIds).toEqual(['p-champion', 'a-champion']);
+    expect(immediate.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-support',
+      'a-support',
+    ]);
+  });
+});
+
 // ── Parent AC7: void and auto-win safety ───────────────────
 
 /** Birth/death years that put the two slot-1 champions' adult windows worlds apart. */
@@ -232,6 +331,241 @@ const LATE_BIRTH = 1792;
 const LATE_DEATH = 1855;
 const EARLY_BIRTH = 1133;
 const EARLY_DEATH = 1189;
+
+// ── Support sweep: flag-on removal on the end-of-board path ──
+//
+// RISE-0MW3FPLAN003MJ3P. With the support-sweep ruleset on, a defeat costs the
+// side its whole involvement: the champions leave **and** the adjacent-slot
+// supporters that contributed the support bonus. The whole block runs with the
+// build-time flag pinned **on**, so every spec exercises the default read point
+// (`getFaceOffSupportSweep`) rather than an ambient build value; the explicit
+// `supportSweep` option is covered separately.
+
+describe('TheRisingRules — support sweep removes the defeated involvement (RISE-0MW3FPLAN003MJ3P)', () => {
+  beforeEach(() => {
+    setFaceOffSupportSweepOverride(true);
+  });
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  it('runs with the support-sweep flag on, so these specs cannot drift on the ambient default', () => {
+    expect(getFaceOffSupportSweep()).toBe(true);
+  });
+
+  it('sweeps the losing side’s contributing supporters with its champion (AC1)', () => {
+    // The losing adversary champion carries one supporter in each adjacent
+    // slot; both contributed to its support bonus, so both leave with it. The
+    // loser's own stack is recorded first, then its helpers left → right.
+    const resolution = resolveBoardFaceOffs(losingChampionWithBonusBoard());
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.winner).toBe('player');
+    expect(faceOff.removedCardIds).toEqual([
+      'a-champion',
+      'a-helper-left',
+      'a-helper-right',
+    ]);
+    expect(resolution.removedCardIds).toEqual([
+      'a-champion',
+      'a-helper-left',
+      'a-helper-right',
+    ]);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-champion',
+    ]);
+  });
+
+  it('never sweeps the winning side’s supporters (AC3)', () => {
+    // The player champion wins with a supporter in each adjacent slot: only the
+    // losing adversary champion leaves, and the winner's helpers stay put.
+    const resolution = resolveBoardFaceOffs(championWithNeighbourBoard());
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.winner).toBe('player');
+    expect(faceOff.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-helper-left',
+      'p-champion',
+      'p-helper-right',
+    ]);
+  });
+
+  it('sweeps both sides’ champions and supporters on a tie (AC2)', () => {
+    const resolution = resolveBoardFaceOffs(tiedChampionsWithSupportersBoard());
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.tie).toBe(true);
+    // Both stacks' members first (player, then adversary), then each side's
+    // contributing supporters (player, then adversary).
+    expect(faceOff.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-support',
+      'a-support',
+    ]);
+    expect(resolution.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-support',
+      'a-support',
+    ]);
+    expect(resolution.tiedSlots).toEqual([2]);
+    expect(resolution.swept.cards).toEqual([]);
+  });
+
+  it('sweeps both sides’ supporters when attrition wipes the winner (AC4)', () => {
+    // The player wins on support alone (base 1 + capped bonus 2 = 3 against 2),
+    // so the loser's base strength (2) is at least the winner's whole stack (1):
+    // the victor is wiped out and the slot is tie-equivalent, so **both**
+    // sides' supporters leave.
+    const wipeBoard = board([
+      card('p-helper-left', 'player', 1, 3, 1100),
+      card('p-champion', 'player', 2, 1, 1200),
+      card('p-helper-right', 'player', 3, 3, 1300),
+      card('a-champion', 'adversary', 2, 2, 1250),
+    ]);
+    const resolution = resolveBoardFaceOffs(wipeBoard, { attrition: true });
+    // A wiped slot is tie-equivalent: the record has no winner, but the
+    // attrition aftermath names the side that could not survive its own win.
+    expect(resolution.faceOffs[0].tie).toBe(true);
+    expect(resolution.faceOffs[0].attrition).toMatchObject({
+      winner: 'player',
+      wiped: true,
+    });
+    expect(resolution.wipedSlots).toEqual([2]);
+    expect(resolution.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-helper-left',
+      'p-helper-right',
+    ]);
+    expect(resolution.swept.cards).toEqual([]);
+  });
+
+  it('leaves the winning side’s supporters in place when attrition only damages a member (AC4)', () => {
+    // The player wins 4 (base 3 + support 1) to 2 and pays 2 damage: the weakest
+    // member (strength 1) is absorbed to zero and leaves, the strength-2 member
+    // survives at 1, and the player's supporter is untouched.
+    const damagedBoard = board([
+      card('p-helper', 'player', 1, 1, 1100),
+      card('p-champ-weak', 'player', 2, 1, 1200, undefined, 0),
+      card('p-champ-strong', 'player', 2, 2, 1300, undefined, 1),
+      card('a-champion', 'adversary', 2, 2, 1250),
+    ]);
+    const resolution = resolveBoardFaceOffs(damagedBoard, { attrition: true });
+    expect(resolution.wipedSlots).toEqual([]);
+    expect(resolution.faceOffs[0].removedCardIds).toEqual([
+      'a-champion',
+      'p-champ-weak',
+    ]);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-helper',
+      'p-champ-strong',
+    ]);
+    expect(
+      resolution.swept.cards.find((survivor) => survivor.cardId === 'p-champ-strong')
+        ?.strength,
+    ).toBe(1);
+  });
+
+  it('sweeps a helper stack whole, every member exactly once (AC6)', () => {
+    // The losing adversary champion's only supporter is a two-member stack; the
+    // support read-out sums the stack, so the whole stack leaves with it.
+    const stackedHelperBoard = board([
+      card('a-champion', 'adversary', 2, 1, 1200),
+      card('a-helper-a', 'adversary', 3, 1, 1100, undefined, 0),
+      card('a-helper-b', 'adversary', 3, 1, 1100, undefined, 1),
+      card('p-champion', 'player', 2, 5, 1250),
+    ]);
+    const resolution = resolveBoardFaceOffs(stackedHelperBoard);
+    expect(resolution.removedCardIds).toEqual([
+      'a-champion',
+      'a-helper-a',
+      'a-helper-b',
+    ]);
+    expect(resolution.faceOffs[0].removedCardIds).toEqual([
+      'a-champion',
+      'a-helper-a',
+      'a-helper-b',
+    ]);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-champion',
+    ]);
+  });
+
+  it('never sweeps a same-side neighbour that contributed no support (ineligible window)', () => {
+    // The losing adversary champion's left neighbour is a same-side card whose
+    // adult window cannot overlap the champion's, so it is not a helper and
+    // must survive the sweep.
+    const ineligibleBoard = board([
+      card('a-neighbour', 'adversary', 1, 3, LATE_DEATH, LATE_BIRTH),
+      card('a-champion', 'adversary', 2, 1, EARLY_DEATH, EARLY_BIRTH),
+      card('p-champion', 'player', 2, 3, 1250),
+    ]);
+    const resolution = resolveBoardFaceOffs(ineligibleBoard);
+    expect(resolution.faceOffs[0].adversarySupport.helpers).toEqual([]);
+    expect(resolution.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'a-neighbour',
+      'p-champion',
+    ]);
+  });
+
+  it('never sweeps an opponent-side neighbour (it never contributes support)', () => {
+    // The losing adversary champion's left neighbour is a player card: it is
+    // invisible to the adversary's support read-out and stays on the board.
+    const opponentNeighbourBoard = board([
+      card('p-left', 'player', 1, 3, 1100),
+      card('a-champion', 'adversary', 2, 1, 1200),
+      card('p-champion', 'player', 2, 5, 1250),
+    ]);
+    const resolution = resolveBoardFaceOffs(opponentNeighbourBoard);
+    expect(resolution.faceOffs[0].adversarySupport.helpers).toEqual([]);
+    expect(resolution.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-left',
+      'p-champion',
+    ]);
+  });
+
+  it('records a helper stack that is also a resolved losing stack exactly once (AC6)', () => {
+    // Slot 2 resolves first: the adversary wins and the player's slot-3 helper
+    // leaves as a supporter. Slot 3 then resolves and would remove the same
+    // stack again as its losing stack — the de-duplication rule (slots are
+    // visited left → right, so the earlier slot owns the entry) keeps the id in
+    // the record exactly once and out of the later slot's own record.
+    const overlapBoard = board([
+      card('p-champion', 'player', 2, 1, 1200),
+      card('a-champion', 'adversary', 2, 5, 1250),
+      card('p-helper', 'player', 3, 1, 1300),
+      card('a-champ3', 'adversary', 3, 1, 1300),
+    ]);
+    const resolution = resolveBoardFaceOffs(overlapBoard);
+    const slot2 = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 2);
+    const slot3 = resolution.faceOffs.find((faceOff) => faceOff.slotIndex === 3);
+    expect(slot2?.removedCardIds).toEqual(['p-champion', 'p-helper']);
+    expect(slot3?.removedCardIds).toEqual([]);
+    expect(resolution.removedCardIds).toEqual(['p-champion', 'p-helper']);
+    expect(new Set(resolution.removedCardIds).size).toBe(
+      resolution.removedCardIds.length,
+    );
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'a-champion',
+      'a-champ3',
+    ]);
+  });
+
+  it('honours an explicit supportSweep: false even when the build flag is on', () => {
+    // The explicit option is the test/tool override the flag-off pins use; it
+    // must win over the build-configured flag and restore the legacy record.
+    const resolution = resolveBoardFaceOffs(losingChampionWithBonusBoard(), {
+      supportSweep: false,
+    });
+    expect(resolution.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual(
+      expect.arrayContaining(['a-helper-left', 'a-helper-right', 'p-champion']),
+    );
+  });
+});
 
 /**
  * A board whose contested slot 1 holds a provably non-coexisting pair (the
@@ -671,5 +1005,371 @@ describe('TheRisingRules — support invariants the retune may not touch (parent
     // … and so is the VP basis: the winner scores the loser's base strength.
     expect(adversarySide.adversaryVp).toBe(playerSide.playerVp);
     expect(adversarySide.adversaryVp).toBe(2 * FACE_OFF_VP_PER_STRENGTH);
+  });
+});
+
+// ── Support sweep: both-paths parity (parent AC5) ───────────
+//
+// RISE-0MW3FPM1C000N7T6. The immediate path applies the **same** sweep rule as
+// the end-of-board resolver (both call `sweptSupporterStacks`), so for the same
+// board the two paths must select the same cards. The whole block runs with the
+// flag pinned **on**; the flag-off pins live in the suite above.
+
+describe('TheRisingRules — the support sweep agrees across both resolution paths (parent AC5)', () => {
+  beforeEach(() => {
+    setFaceOffSupportSweepOverride(true);
+  });
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  /** The cards each path leaves on the board, as a comparable id set. */
+  function survivorIds(cards: readonly BoardCard[]): string[] {
+    return cards.map((card) => card.cardId).sort();
+  }
+
+  it('runs with the support-sweep flag on, so these specs cannot drift on the ambient default', () => {
+    expect(getFaceOffSupportSweep()).toBe(true);
+  });
+
+  it('sweeps the same cards on a win through both paths', () => {
+    const fixture = losingChampionWithBonusBoard();
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    const immediate = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+
+    expect(endOfBoard.faceOffs[0]?.winner).toBe('player');
+    expect(immediate.steps[0]?.outcome).toBe('player');
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(survivorIds(immediate.board.cards)).toEqual(
+      survivorIds(endOfBoard.swept.cards),
+    );
+  });
+
+  it('sweeps the same cards on a tie through both paths', () => {
+    const fixture = tiedChampionsWithSupportersBoard();
+    const endOfBoard = resolveBoardFaceOffs(fixture);
+    const immediate = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+
+    expect(endOfBoard.faceOffs[0]?.tie).toBe(true);
+    expect(immediate.steps[0]?.outcome).toBe('tie');
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(immediate.steps[0]?.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-support',
+      'a-support',
+    ]);
+    expect(immediate.board.cards).toEqual([]);
+    expect(endOfBoard.swept.cards).toEqual([]);
+  });
+
+  it('sweeps the same cards when attrition wipes the winner through both paths', () => {
+    // The player wins on support alone and pays more damage than its whole
+    // stack: the slot is tie-equivalent, so both sides' supporters leave.
+    const wipeBoard = board([
+      card('p-helper-left', 'player', 1, 3, 1100),
+      card('p-champion', 'player', 2, 1, 1200),
+      card('p-helper-right', 'player', 3, 3, 1300),
+      card('a-champion', 'adversary', 2, 2, 1250),
+    ]);
+    const endOfBoard = resolveBoardFaceOffs(wipeBoard, { attrition: true });
+    const immediate = resolveImmediateFaceOffs(
+      wipeBoard,
+      { side: 'player', slotIndex: 2 },
+      { attrition: true },
+    );
+
+    expect(endOfBoard.wipedSlots).toEqual([2]);
+    expect(immediate.steps[0]?.attrition).toMatchObject({ winner: 'player', wiped: true });
+    expect(immediate.steps[0]?.removedCardIds).toEqual(
+      endOfBoard.faceOffs[0]?.removedCardIds,
+    );
+    expect(immediate.steps[0]?.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-helper-left',
+      'p-helper-right',
+    ]);
+    expect(immediate.board.cards).toEqual([]);
+    expect(endOfBoard.swept.cards).toEqual([]);
+  });
+
+  it('sweeps nothing on either path when the flag is off (legacy parity)', () => {
+    const fixture = losingChampionWithBonusBoard();
+    const options = { supportSweep: false } as const;
+    const endOfBoard = resolveBoardFaceOffs(fixture, options);
+    const immediate = resolveImmediateFaceOffs(
+      fixture,
+      { side: 'player', slotIndex: 2 },
+      options,
+    );
+
+    expect(endOfBoard.faceOffs[0]?.removedCardIds).toEqual(['a-champion']);
+    expect(immediate.steps[0]?.removedCardIds).toEqual(['a-champion']);
+    expect(survivorIds(immediate.board.cards)).toEqual(
+      survivorIds(endOfBoard.swept.cards),
+    );
+  });
+});
+
+// ── The invariants the supporter sweep must preserve ────────
+//
+// RISE-0MW3FPJ68005IIUG — slice 1 of “Defeat both face-off target and their
+// supporters” (RISE-0MW0VQ6NL0017E5T). The sweep widens **which cards leave**
+// a face-off; it must never move the arithmetic, the tie/wipe rule, the void
+// rule, the slot-0 shift or the `instantFaceOff` disposal zones.
+//
+// Every spec below runs with the build-time flag pinned **on** — the ruleset
+// that owns the widened removal — and reads only the resolver's own records
+// (`SlotFaceOff`, `ImmediateFaceOffStep`, `removedCardIds`, `swept`), so a
+// sweep that perturbs one of these invariants fails here loudly instead of
+// shifting it silently. The legacy-ruleset pins for the same rules live in the
+// suites above; these are their post-sweep counterparts.
+
+/** The wipe board: the player wins on support alone and cannot survive its own win. */
+function attritionWipeBoard(): LoopBoard {
+  return board([
+    card('p-helper-left', 'player', 1, 3, 1100),
+    card('p-champion', 'player', 2, 1, 1200),
+    card('p-helper-right', 'player', 3, 3, 1300),
+    card('a-champion', 'adversary', 2, 2, 1250),
+  ]);
+}
+
+describe('TheRisingRules — invariants the supporter sweep must preserve (RISE-0MW3FPJ68005IIUG)', () => {
+  beforeEach(() => {
+    setFaceOffSupportSweepOverride(true);
+  });
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  it('runs with the support-sweep flag on, so these pins defend the sweep-on ruleset', () => {
+    expect(getFaceOffSupportSweep()).toBe(true);
+  });
+
+  it('scores a win from the loser’s base strength, never its support bonus (sweep parent AC1)', () => {
+    const resolution = resolveBoardFaceOffs(losingChampionWithBonusBoard());
+    const faceOff = resolution.faceOffs[0];
+    // The losing champion really does carry support: the sweep removes those
+    // helpers, but the bonus must never reach the VP basis on the way out.
+    expect(faceOff.adversarySupport.bonus).toBeGreaterThan(0);
+    expect(faceOff.adversaryTotal).toBeGreaterThan(faceOff.adversaryBaseStrength);
+    expect(faceOff.winner).toBe('player');
+    expect(faceOff.playerVp).toBe(faceOff.adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH);
+    expect(faceOff.playerVp).not.toBe(faceOff.adversaryTotal * FACE_OFF_VP_PER_STRENGTH);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(resolution.playerVpGained).toBe(faceOff.playerVp);
+    expect(resolution.adversaryVpGained).toBe(0);
+  });
+
+  it('keeps an exact tie a mutual destruction with no VP (sweep parent AC2)', () => {
+    const resolution = resolveBoardFaceOffs(tiedChampionsWithSupportersBoard());
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.tie).toBe(true);
+    expect(faceOff.outcome).toBe('tie');
+    expect(faceOff.winner).toBeNull();
+    expect(faceOff.loser).toBeNull();
+    expect(faceOff.loserCardId).toBeNull();
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.tiedSlots).toEqual([2]);
+    // Both champions leave: the sweep widens the removal, never the result.
+    expect(faceOff.removedCardIds).toEqual(
+      expect.arrayContaining(['p-champion', 'a-champion']),
+    );
+  });
+
+  it('keeps an attrition wipe tie-equivalent with no VP (sweep parent AC4)', () => {
+    const resolution = resolveBoardFaceOffs(attritionWipeBoard(), { attrition: true });
+    const faceOff = resolution.faceOffs[0];
+    expect(faceOff.attrition).toMatchObject({ winner: 'player', wiped: true });
+    expect(faceOff.tie).toBe(true);
+    expect(faceOff.outcome).toBe('tie');
+    expect(faceOff.winner).toBeNull();
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(resolution.wipedSlots).toEqual([2]);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    // A wipe destroys both champions; it is never scored as a win.
+    expect(faceOff.removedCardIds).toEqual(
+      expect.arrayContaining(['p-champion', 'a-champion']),
+    );
+  });
+
+  it('leaves a voided slot awarding nothing and removing nothing (sweep parent AC1/AC2)', () => {
+    const resolution = resolveBoardFaceOffs(voidSlotBoard());
+    expect(resolution.voidedSlots).toEqual([1]);
+    expect(resolution.faceOffs).toEqual([]);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.removedCardIds).toEqual([]);
+    // Every card — both champions and both flanking neighbours — stays in play.
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-neighbour-left',
+      'p-champion',
+      'p-neighbour-right',
+      'a-champion',
+    ]);
+  });
+
+  it('leaves an unopposed slot whole and awards nothing (no auto-win path survives)', () => {
+    // The fill-triggered **auto-win** this case was originally framed around was
+    // retired with the death-date clock (RISE-0MVRZKAKN002SFWM), so the
+    // surviving invariant is the stronger “nothing happens”: an unopposed stack
+    // is not a face-off, scores no VP and loses no member — the sweep must
+    // never reintroduce a score or a removal here. Reuses the shared
+    // `[2, 2]` stack builder (RISE-0MVSRU8FA008O1W4).
+    const resolution = resolveBoardFaceOffs(buildStackedBoard([TWO_CARD_STACK]));
+    expect(resolution.faceOffs).toEqual([]);
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+    expect(resolution.removedCardIds).toEqual([]);
+    expect(resolution.swept.cards.map((survivor) => survivor.cardId)).toEqual([
+      'fixture-two-2a',
+      'fixture-two-2b',
+    ]);
+  });
+
+  it('compacts a winning slot-0 resolution to the first occupied slot through the fold (sweep parent AC5)', () => {
+    // No adjacent supporters in this fixture, so the sweep-on removal is exactly
+    // the two slot-0 stacks and the fold can apply it: the spec isolates the
+    // **shift** rule the sweep must not alter. Strongbow (spirit, strength 3)
+    // beats Strongbow (adversary, strength 2) at slot 0; Aoife waits at slot 2.
+    const before = buildAttritionState([
+      {
+        side: 'player',
+        slotIndex: 0,
+        members: [
+          { cardId: 'richard-de-clare-strongbow', strength: 3, birthYear: 1130, deathYear: 1176 },
+        ],
+      },
+      {
+        side: 'adversary',
+        slotIndex: 0,
+        members: [{ cardId: 'strongbow', strength: 2, birthYear: 1130, deathYear: 1176 }],
+      },
+      {
+        side: 'player',
+        slotIndex: 2,
+        members: [
+          { cardId: 'aoife-mac-murrough', strength: 1, birthYear: 1145, deathYear: 1188 },
+        ],
+      },
+    ]);
+
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      { side: 'adversary', slotIndex: 0 },
+      { mechanic: 'progressiveFaceOff' },
+    );
+    // The per-step record says the timeline moved — never inferred from VP.
+    expect(resolution.steps).toHaveLength(1);
+    expect(resolution.steps[0].slotIndex).toBe(0);
+    expect(resolution.steps[0].shifted).toBe(true);
+
+    const folded = foldImmediateResolution(before, resolution, 'adversary-play');
+    expect(folded.rejected).toBeNull();
+    // Both slot-0 stacks left; the survivor compacted to the first occupied
+    // slot (slot 2 → slot 0) and the last slot stayed empty.
+    expect(folded.state.board[0].player.map((member) => member.spiritId)).toEqual([
+      'aoife-mac-murrough',
+    ]);
+    expect(folded.state.board[1]).toEqual({ player: [], adversary: [] });
+    expect(folded.state.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: [], adversary: [] });
+  });
+
+  describe('instantFaceOff disposal is unchanged by the sweep', () => {
+    beforeEach(() => {
+      setProgressionMechanicOverride('instantFaceOff');
+    });
+    afterEach(() => {
+      resetProgressionMechanicOverride();
+    });
+
+    it('sends the loser to its owner’s discard and the winner to its deck bottom, keeping the winner’s supporter (sweep parent AC3/AC6)', () => {
+      // Slot 2: Aoife (strength 1) loses to the adversary Strongbow (strength 2),
+      // who is supported by Henry II in slot 3. The fixture is deliberately
+      // **non-zero**, so the record carries no shift, and the winner's supporter
+      // is swept by nobody.
+      const before = buildAttritionState([
+        {
+          side: 'player',
+          slotIndex: 2,
+          members: [
+            { cardId: 'aoife-mac-murrough', strength: 1, birthYear: 1145, deathYear: 1188 },
+          ],
+        },
+        {
+          side: 'adversary',
+          slotIndex: 2,
+          members: [{ cardId: 'strongbow', strength: 2, birthYear: 1130, deathYear: 1176 }],
+        },
+        {
+          side: 'adversary',
+          slotIndex: 3,
+          members: [{ cardId: 'henry-ii', strength: 1, birthYear: 1133, deathYear: 1189 }],
+        },
+      ]);
+
+      const resolution = resolveImmediateFaceOffs(stateBoardToLoopBoard(before), {
+        side: 'player',
+        slotIndex: 2,
+      });
+      const step = resolution.steps[0];
+      expect(step.winner).toBe('adversary');
+      expect(step.loserCardId).toBe('aoife-mac-murrough');
+      // Only a slot-0 resolution shifts the timeline.
+      expect(step.shifted).toBe(false);
+      // The winner's supporter is a helper, not a resolved card: it stays.
+      expect(step.adversarySupport.helperIds).toEqual(['henry-ii']);
+      expect(step.removedCardIds).toEqual(['aoife-mac-murrough', 'strongbow']);
+      // The zone record: loser → discard, winner → deck bottom, nothing else.
+      // (The record's order is not an invariant, so the destinations are read
+      // per card.)
+      expect(step.disposals).toHaveLength(2);
+      expect(step.disposals).toEqual(
+        expect.arrayContaining([
+          { cardId: 'aoife-mac-murrough', side: 'player', destination: 'discard' },
+          { cardId: 'strongbow', side: 'adversary', destination: 'deck' },
+        ]),
+      );
+
+      const folded = foldImmediateResolution(before, resolution, 'player-play');
+      expect(folded.rejected).toBeNull();
+      expect(folded.state.playerDiscard).toContain('aoife-mac-murrough');
+      expect(folded.state.adversaryDiscard).toEqual([]);
+      expect(folded.state.adversaryDeck).toEqual(['strongbow']);
+      // The resolved slot is empty and the winner's supporter never left.
+      expect(folded.state.board[2]).toEqual({ player: [], adversary: [] });
+      expect(folded.state.board[3].adversary.map((member) => member.adversaryId)).toEqual([
+        'henry-ii',
+      ]);
+    });
+  });
+
+  it('resolves the same board and seed identically on repeated runs through every entry point (sweep parent: deterministic and seed-stable)', () => {
+    const tieBoard = tiedChampionsWithSupportersBoard();
+    const tieSnapshot = structuredClone(tieBoard);
+    expect(resolveBoardFaceOffs(tieBoard)).toEqual(resolveBoardFaceOffs(tieBoard));
+    // Pure: no board state is consumed or mutated by a resolution.
+    expect(tieBoard).toEqual(tieSnapshot);
+
+    const wipeBoard = attritionWipeBoard();
+    const wipeSnapshot = structuredClone(wipeBoard);
+    const placement = { side: 'player', slotIndex: 2 } as const;
+    const options = { attrition: true, seed: 20261105 } as const;
+    const first = resolveImmediateFaceOffs(wipeBoard, placement, options);
+    const second = resolveImmediateFaceOffs(wipeBoard, placement, options);
+    // No time or ambient random input leaks in: the seeded cascade replays.
+    expect(second).toEqual(first);
+    expect(wipeBoard).toEqual(wipeSnapshot);
   });
 });

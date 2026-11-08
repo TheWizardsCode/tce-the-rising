@@ -44,6 +44,14 @@ import {
   resetFaceOffAttritionOverride,
   setFaceOffAttritionOverride,
 } from '../../src/TheRisingAttrition';
+import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
+import {
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
 import helpContentJson from '../../src/help-content.json';
 
 /**
@@ -139,9 +147,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     // The loser is removed and the winner scores the loser's strength.
     expect(text).toMatch(/loser's card is removed/);
     expect(text).toMatch(/scores the loser's strength/);
-    // Slot-0 both-card VP, both cards cleared and the timeline shifting left.
+    // Slot-0 both-card VP, both cards cleared and the timeline compacting to
+    // the first occupied slot.
     expect(text).toMatch(/slot 0 resolves, the winner additionally scores\s+its own card's strength/);
-    expect(text).toMatch(/timeline shifts one slot|shifts one slot towards the present/);
+    expect(text).toMatch(/shifts to the first occupied slot/);
     expect(text).toMatch(/cascading until\s+slot 0 is uncontested or empty/);
     // The new end condition, including "the deck need not be empty".
     expect(text).toMatch(/occupies the\s+last \(rightmost\) slot/);
@@ -535,5 +544,199 @@ describe('The Rising — legal-target guidance help copy (RISE-0MVTPB2XZ0081Y0Q)
     expect(controls).toMatch(/stack target/);
     expect(controls).toMatch(/adversary figure/);
     expect(controls).toMatch(/face-off target/);
+  });
+});
+
+/**
+ * The timeline-victory help copy (parent RISE-0MW12YSRB007979Y, docs slice
+ * RISE-0MW2AYXJZ005NT97 — AC1).
+ *
+ * The second win condition ships **on** by default behind a build-time flag, so
+ * the in-game help must describe it: the condition (a side holds at least one of
+ * its own characters in every slot), the interaction with the established
+ * last-slot end trigger (control never ends a match early), the both/neither
+ * fallback to the victory-point rule, and the rule that decided the match. The
+ * copy names the ruleset this build plays through `{{timelineVictory}}`, so the
+ * help never claims a ruleset the build does not play and never invents a
+ * Settings toggle.
+ */
+describe('The Rising — timeline-victory help copy (RISE-0MW2AYXJZ005NT97)', () => {
+  afterEach(() => {
+    resetTimelineVictoryOverride();
+  });
+
+  it('places a Timeline Victory section right after Win / Loss Conditions', () => {
+    expect(THERISING_HELP_HEADINGS).toContain('Timeline Victory');
+    const index = THERISING_HELP_HEADINGS.indexOf('Timeline Victory');
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Win / Loss Conditions');
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Usage Example');
+  });
+
+  it('states the build-time flag, the on default and that there is no in-game switch', () => {
+    const body = helpSectionBody('Timeline Victory');
+    expect(body).toContain('VITE_RISING_TIMELINE_VICTORY');
+    expect(body).toMatch(/no in-game switch/);
+    expect(body).toMatch(/no saved preference/);
+    // The ruleset is enabled by default, so the copy never words the flag as
+    // opt-in or invents a Settings Panel entry.
+    expect(body).toMatch(/regardless of the victory-point balance/);
+    expect(body).not.toMatch(/settings/i);
+  });
+
+  it('states the second win condition and the coverage it needs', () => {
+    const body = helpSectionBody('Timeline Victory');
+    expect(body).toMatch(/at least one of its own characters in every slot/);
+    expect(body).toMatch(/wins the match/i);
+    // An opposing character in a slot does not break control.
+    expect(body).toMatch(/opposing character in a slot does not break control/);
+    // The slot count comes from the live constant, never a hard-coded figure.
+    expect(body).toContain('{{boardSlotCount}}-slot timeline');
+    expect(allHelpText()).toContain(`${BOARD_SLOT_COUNT}-slot timeline`);
+  });
+
+  it('states that control never ends a match early and the last-slot trigger still decides', () => {
+    const body = helpSectionBody('Timeline Victory');
+    expect(body).toMatch(/never earlier/);
+    expect(body).toMatch(/does not end the match by doing so/);
+    expect(body).toMatch(/last \(rightmost\) slot/);
+    expect(body).toMatch(/can neither draw nor play/i);
+  });
+
+  it('states the both/neither fallback and the decisive timeline-control win', () => {
+    const body = helpSectionBody('Timeline Victory');
+    expect(body).toMatch(/both sides hold at least one character in every slot/);
+    expect(body).toMatch(/neither side does/);
+    expect(body).toMatch(/most victory points wins/);
+    // A timeline-control win is decisive, never a VP tie (decision D2's level
+    // standing rule stays a distinct rule).
+    expect(body).toMatch(/level standing is a player win/);
+    expect(body).toMatch(/decisive win/);
+    expect(body).toMatch(/never reported as a tie/);
+    // The end-of-match dialog names the deciding rule.
+    expect(body).toMatch(/end-of-match dialog names the side holding every slot/);
+  });
+
+  it('names the ruleset this build plays, and follows the flag', () => {
+    // The shipped default is on, so the copy names the enabled ruleset.
+    expect(defaultRisingHelpValues().timelineVictory).toBe('enabled');
+    expect(allHelpText()).toContain(
+      'For this build the timeline-victory ruleset is enabled.',
+    );
+
+    setTimelineVictoryOverride(false);
+    const disabled = allHelpText();
+    expect(disabled).toContain(
+      'For this build the timeline-victory ruleset is disabled.',
+    );
+    expect(disabled).not.toContain(
+      'For this build the timeline-victory ruleset is enabled.',
+    );
+
+    setTimelineVictoryOverride(true);
+    expect(allHelpText()).toContain(
+      'For this build the timeline-victory ruleset is enabled.',
+    );
+  });
+
+  it('authors the resolved status behind a placeholder in the JSON copy', () => {
+    const raw = JSON.stringify(helpContentJson);
+    expect(raw).toContain('{{timelineVictory}}');
+    expect(raw).not.toContain('timeline-victory ruleset is enabled');
+    expect(raw).not.toContain('timeline-victory ruleset is disabled');
+    // No placeholder survives rendering at either flag value.
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+    setTimelineVictoryOverride(false);
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+  });
+});
+
+/**
+ * The support-sweep help copy (parent RISE-0MW0VQ6NL0017E5T, docs slice
+ * RISE-0MW3FPNK60006WMY).
+ *
+ * A build may sweep a defeated side's supporting characters instead of keeping
+ * them, chosen at build time with `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` (on by
+ * default) — so the in-game help must name the ruleset this build plays and
+ * state both of its behaviours (flag on = the losing/tieing side's contributing
+ * supporters leave with the champion; flag off = the legacy ruleset keeps
+ * them). The copy interpolates `{{faceOffSupportSweep}}` from
+ * {@link getFaceOffSupportSweep}, exactly as the attrition and timeline-victory
+ * copy name their rulesets, so the help never claims the unconditional legacy
+ * invariant a sweeping build does not play.
+ */
+describe('The Rising — support-sweep help copy (RISE-0MW3FPNK60006WMY)', () => {
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  it('states the build-time flag, its on default and that there is no in-game switch', () => {
+    const body = helpSectionBody('Supporting Actors');
+    expect(body).toContain('VITE_RISING_FACE_OFF_SUPPORT_SWEEP');
+    expect(body).toMatch(/no in-game switch/);
+    expect(body).toMatch(/no saved preference/);
+    // The default is on: the copy never words the flag as opt-in and never
+    // invents a Settings toggle.
+    expect(body).toMatch(/with it on \(the default\)/i);
+    expect(body).not.toMatch(/settings/i);
+  });
+
+  it('states both behaviours: swept supporters under the flag, legacy keeps them under the fallback', () => {
+    const body = helpSectionBody('Supporting Actors');
+    // Flag on (the default): a losing or tieing side's contributing supporters
+    // leave with the champion, and the winning side's supporters always stay.
+    expect(body).toMatch(/sweeps supporters/i);
+    expect(body).toMatch(/contributing adjacent-slot supporters that lent it their strength leave with it/);
+    expect(body).toMatch(/winning side's supporters always stay/);
+    // Flag off: the legacy ruleset applies — the old unconditional claim
+    // survives only as the flag-off fallback.
+    expect(body).toMatch(/with it off, the legacy ruleset applies/i);
+    expect(body).toMatch(/only the losing champion leaves the board/);
+  });
+
+  it('states the sweep in the core-loop resolution step and the Test Plan step that asserts helper survival', () => {
+    const howToPlay = helpSectionBody('How to Play');
+    const testPlan = helpSectionBody('Test Plan');
+    // The core-loop resolution step names the sweep alongside the losing card's
+    // removal (RISE-0MW3FPNK60006WMY AC2).
+    expect(howToPlay).toMatch(/sweeps supporters/i);
+    expect(howToPlay).toMatch(/contributing adjacent-slot supporters when this build sweeps supporters/);
+    // The Test Plan step asserts helper survival conditionally, never
+    // unconditionally.
+    expect(testPlan).toMatch(/support sweep: \{\{faceOffSupportSweep\}\}/);
+    expect(testPlan).toMatch(/swept with it|stay under the legacy ruleset/);
+    expect(testPlan).not.toMatch(/the helpers are never removed[^,]/);
+  });
+
+  it('names the ruleset this build plays, and follows the flag', () => {
+    // The shipped default is on, so the copy names the enabled ruleset.
+    expect(defaultRisingHelpValues().faceOffSupportSweep).toBe('enabled');
+    expect(allHelpText()).toContain(
+      'For this build the support sweep is enabled.',
+    );
+
+    setFaceOffSupportSweepOverride(false);
+    const disabled = allHelpText();
+    expect(disabled).toContain(
+      'For this build the support sweep is disabled.',
+    );
+    expect(disabled).not.toContain(
+      'For this build the support sweep is enabled.',
+    );
+
+    setFaceOffSupportSweepOverride(true);
+    expect(allHelpText()).toContain(
+      'For this build the support sweep is enabled.',
+    );
+  });
+
+  it('authors the resolved status behind a placeholder in the JSON copy', () => {
+    const raw = JSON.stringify(helpContentJson);
+    expect(raw).toContain('{{faceOffSupportSweep}}');
+    expect(raw).not.toContain('support sweep is enabled');
+    expect(raw).not.toContain('support sweep is disabled');
+    // No placeholder survives rendering at either flag value.
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+    setFaceOffSupportSweepOverride(false);
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
   });
 });

@@ -264,6 +264,10 @@ interface MechanicCadenceFigures {
   readonly replayedWinners: number;
   /** Deliberate adversary sacrifices chosen. */
   readonly sacrifices: number;
+  /** Denial-rung fires across the batch (RISE-0MW3GUQKX004W74K). */
+  readonly denialRungFires: number;
+  /** Multi-card non-winning contest admissions across the batch. */
+  readonly multiCardNonWinningContestAdmissions: number;
 }
 
 /** Extract the comparison figures of a swept batch. */
@@ -292,6 +296,14 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
     sacrifices: sweep.summaries.reduce(
       (total, summary) =>
         total + summary.adversaryPlacements.filter((placement) => placement.sacrifice).length,
+      0,
+    ),
+    denialRungFires: sweep.summaries.reduce(
+      (total, summary) => total + summary.denialRungFires,
+      0,
+    ),
+    multiCardNonWinningContestAdmissions: sweep.summaries.reduce(
+      (total, summary) => total + summary.multiCardNonWinningContestAdmissions,
       0,
     ),
   };
@@ -472,6 +484,20 @@ export function buildReport(
      */
     faceOffs: cadence.faceOffs,
     /**
+     * The persistent denial-rung instrumentation (RISE-0MW3GUQKX004W74K): the
+     * number of placements the denial rung took and the number of multi-card
+     * non-winning contest admissions. Unlike the one-off `contestStacks` hand
+     * count the epic previously used, this is part of every sweep from now on.
+     */
+    denial: {
+      rungFires: cadence.denialRungFires,
+      rungFireSeeds: summaries.filter((summary) => summary.denialRungFires > 0).length,
+      multiCardNonWinningContestAdmissions: cadence.multiCardNonWinningContestAdmissions,
+      multiCardNonWinningContestSeeds: summaries.filter(
+        (summary) => summary.multiCardNonWinningContestAdmissions > 0,
+      ).length,
+    },
+    /**
      * The `instantFaceOff` disposal records (zero under the shipped
      * mechanics): how many face-off winners were returned to the bottom of
      * their owner's deck and later drawn again and replayed
@@ -533,7 +559,7 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '## Sample',
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
-    `- Deck: the shipped 66-spirit roster (\`src/data/adversaries.json\`)`,
+    `- Deck: the shipped 67-spirit roster (\`src/data/adversaries.json\`)`,
     `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
     `- Slot-0 contest weight: **${report.slotZeroContest.weight}**${report.slotZeroContest.overridden ? ` (candidate override; the build ships \`${report.slotZeroContest.shippedConstant}\`)` : ' (the shipped constant)'}`,
     '',
@@ -550,6 +576,8 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `| Average immediate face-offs per match | ${cadence.averageImmediateFaceOffs} |`,
     `| Average timeline shifts per match | ${cadence.averageTimelineShifts} |`,
     `| Resolved face-offs | ${report.faceOffs} |`,
+    `| Denial-rung fires | ${report.denial.rungFires} (${report.denial.rungFireSeeds} seeds) |`,
+    `| Multi-card non-winning contest admissions | ${report.denial.multiCardNonWinningContestAdmissions} (${report.denial.multiCardNonWinningContestSeeds} seeds) |`,
     `| Winners replayed from the deck bottom | ${report.disposal.replayedWinners} (${report.disposal.replayedWinnerSeeds} seeds) |`,
     '',
     '## Before / after the retune',
@@ -708,6 +736,11 @@ function renderComparisonSections(
     ),
     row('Winners replayed from the deck bottom', values((fig) => String(fig.replayedWinners))),
     row('Deliberate adversary sacrifices', values((fig) => String(fig.sacrifices))),
+    row('Denial-rung fires', values((fig) => String(fig.denialRungFires))),
+    row(
+      'Multi-card non-winning contest admissions',
+      values((fig) => String(fig.multiCardNonWinningContestAdmissions)),
+    ),
     '',
     'Each column is one progression mechanic played over the **same** committed',
     `${report.seeds}-seed batch (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`). The two shipped`,

@@ -60,8 +60,30 @@
  * @module TheRisingBalance
  */
 
+/**
+ * The shipped deck size the {@link DEFAULT_TARGET_TOTAL} is calibrated for:
+ * 66 spirits and 66 adversaries. The 136 / 66 ratio (≈2.06 points per card)
+ * is the authored strength density; {@link targetTotalForDeckSize} scales it
+ * to a deck of any size, so a 67-card deck targets 138 and adding one
+ * strength-2 pair leaves the equal-total invariants green.
+ */
+export const SHIPPED_DECK_SIZE = 66;
+
 /** Target strength total for each deck (Q4 option b: 136 spirits / 136 adversaries). */
 export const DEFAULT_TARGET_TOTAL = 136;
+
+/**
+ * The default strength target for a deck of the given per-side size,
+ * preserving the shipped 136-point / 66-card ratio: a 66-card deck targets
+ * 136 and a 67-card deck targets `Math.round(67 * 136 / 66) = 138`.
+ *
+ * @param deckSize Cards per side (spirits on one side, adversaries on the
+ *   other; the shipped decks pair 1:1).
+ * @returns The deck-totals target for that deck size, rounded to an integer.
+ */
+export function targetTotalForDeckSize(deckSize: number): number {
+  return Math.round((deckSize * DEFAULT_TARGET_TOTAL) / SHIPPED_DECK_SIZE);
+}
 
 /** A balance strength: the integer face-off value shared by both decks (1–3). */
 export type BalanceStrength = 1 | 2 | 3;
@@ -95,8 +117,8 @@ export interface BalanceInput {
   readonly eras: readonly BalanceEra[];
   /**
    * Target strength total for each deck. Optional; omitted means
-   * {@link DEFAULT_TARGET_TOTAL} (136), so a silent change to the default is a
-   * contract break.
+   * {@link DEFAULT_TARGET_TOTAL} (the shipped 66-card target, 136), so a
+   * silent change to the default is a contract break.
    */
   readonly targetTotal?: number;
   /**

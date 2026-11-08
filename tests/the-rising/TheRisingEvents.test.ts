@@ -35,8 +35,12 @@ vi.mock('@ui', () => ({
 }));
 
 import { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { createInitialState, type RisingState } from '../../src/TheRisingState';
-import { ROSTER } from '../../src/TheRisingContent';
+import {
+  BOARD_SLOT_COUNT,
+  createInitialState,
+  type RisingState,
+} from '../../src/TheRisingState';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { TheRisingTranscriptRecorder } from '../../src/TheRisingTranscript';
 import {
   THERISING_EVENT_CATALOGUE,
@@ -46,10 +50,20 @@ import {
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import { GlobalEventBuffer } from '../../core/src/ui/debug/GlobalEventBuffer';
 import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
+import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 import { captureEvents, transcriptSequence } from './risingEventsHarness';
+import {
+  BATCH_DISCARD_HAND_INDEXES,
+  BATCH_DISCARD_SELECTION,
+  buildDiscardBatchState,
+  expectedDiscardOutcome,
+} from './discardBatchFixtures';
 
 /**
  * Every declared event name, listed once.
@@ -307,6 +321,11 @@ function makeDrawHarness(
     },
     adversaryFacesHidden: true,
     findSpiritSprite: () => ({ x: 0, y: 0 }),
+    // No sprites in a headless harness: the discard flight has nothing to fly,
+    // so a discard settles on its commit tick exactly as it did before the
+    // animated discard existed (the presentation path itself is covered by the
+    // browser suite).
+    createDiscardFlightGhost: () => undefined,
     showSpiritCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
     },
@@ -484,6 +503,64 @@ function playableState(): RisingState {
   });
 }
 
+/**
+ * A three-card player hand, idle phase, no adversary cards.
+ *
+ * The batch-click-discard specs (RISE-0MW3UHO4M004BMET) select the whole hand
+ * and click the discard zone, so the hand must be multi-card and every card
+ * must resolve through the real roster (the controller's `rosterById`).
+ */
+const BATCH_HAND = DRAW_DECK.slice(0, 3);
+
+function batchClickState(): RisingState {
+  return createInitialState({
+    seed: 'event-log-batch-click-discard',
+    drawDeck: [],
+    startingHand: BATCH_HAND.map((spirit) => spirit.id),
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+}
+
+/**
+ * A settled state whose board is fully controlled by `side`.
+ *
+ * The controlling side holds one of its own characters in every slot; the
+ * other side holds none, so exactly one side controls the whole timeline. The
+ * VP totals are supplied by the caller so a test can pin that the composed
+ * outcome overrides them.
+ */
+function controlledTimelineState(
+  side: 'player' | 'adversary',
+  playerVp: number,
+  adversaryVp: number,
+): RisingState {
+  const base = createInitialState({
+    seed: `controlled-timeline-${side}`,
+    startingHand: [],
+    drawDeck: [],
+    adversaryHand: [],
+    adversaryDeck: [],
+  });
+  return {
+    ...base,
+    board: base.board.map((_slot, index) => ({
+      player:
+        side === 'player'
+          ? [{ spiritId: ROSTER.spirits[index]?.id ?? 'player-card', eraId: 'era', year: 1100 }]
+          : [],
+      adversary:
+        side === 'adversary'
+          ? [{ adversaryId: ADVERSARIES[index]?.id ?? 'adversary-card', eraId: 'era' }]
+          : [],
+    })),
+    playerVp,
+    adversaryVp,
+    gameOver: true,
+    phase: 'game-over',
+  };
+}
+
 describe('player action emission (AC1/AC2/AC3)', () => {
   afterEach(() => {
     resetProgressionMechanicOverride();
@@ -620,7 +697,6 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     const emitter = new GameEventEmitter();
     const capture = captureEvents(emitter);
     const harness = makeDrawHarness(state, { recorder, emitter });
-
     expect(harness.controller.handleDrawCard().legal).toBe(true);
     harness.completeDraws();
     expect(harness.controller.handleDiscardDrop(0).legal).toBe(true);
@@ -636,6 +712,252 @@ describe('player action emission (AC1/AC2/AC3)', () => {
     const recordedActions = transcriptSequence(recorder).map((event) => event.type);
 
     expect(emittedActions).toEqual(recordedActions);
+  });
+
+  it('AC4 — a batch click discard emits one discard per card in hand order, each with the post-batch hand size', () => {
+    const state = batchClickState();
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    // Select the whole three-card hand (in hand order) and click the discard
+    // zone: the click path carries the selection (RISE-0MW3UHO4M004BMET AC1),
+    // the same way a play click does.
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    // One `discard` record per card, in discard (hand) order, each carrying
+    // the hand size **after the whole batch** (0 — the whole hand left).
+    expect(capture.ofName('discard')).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+        cardName: spirit.name,
+        handSize: 0,
+      })),
+    );
+    // The transcript peer: the same three records, one per card.
+    expect(transcriptSequence(recorder)).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        type: 'discard',
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+      })),
+    );
+  });
+
+  it('AC2 — a batch click discard settles once and offers the adversary round once', () => {
+    const state = batchClickState();
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    // One settle per batch — never one per card: exactly one round boundary
+    // pair follows the three discard records.
+    expect(capture.names()).toEqual([
+      'discard', 'discard', 'discard',
+      'turn-completed', 'turn-started',
+    ]);
+    expect(harness.current.turn).toBe(1);
+    expect(capture.ofName('turn-completed')).toHaveLength(1);
+    expect(capture.ofName('turn-started')).toHaveLength(1);
+  });
+
+  it('AC3 — a batch click discard is exactly one undo step (one undo, one redo)', () => {
+    const state = batchClickState();
+    const harness = makeDrawHarness(state);
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    // One command on the undo stack — never one per card.
+    expect(harness.controller.undoRedo.undoSize).toBe(1);
+
+    // One undo restores the whole hand and pile exactly.
+    expect(harness.controller.undo()).toBe(true);
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+
+    // One redo reapplies the batch.
+    expect(harness.controller.redo()).toBe(true);
+    expect(harness.current.hand).toEqual([]);
+    expect(harness.current.playerDiscard).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+  });
+
+  it('AC5 — a batch any of whose cards cannot be discarded discards nothing and keeps the selection', () => {
+    // The `draw` phase forbids a discard (the state machine's rule): the whole
+    // batch is refused atomically — hand and pile unchanged, selection intact.
+    const state = { ...batchClickState(), phase: 'draw' as const };
+    const harness = makeDrawHarness(state);
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    const rejected = harness.controller.handleDiscardZoneClick();
+    expect(rejected.legal).toBe(false);
+    expect(rejected.legal ? '' : rejected.reason).toMatch(/Cannot discard while in phase "draw"/);
+
+    // Nothing discarded, nothing on the undo stack, the selection survives.
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+    expect(harness.controller.selectionCount).toBe(BATCH_HAND.length);
+    expect(harness.controller.undoRedo.undoSize).toBe(0);
+  });
+
+  // ── Batch drag discard (RISE-0MW3UHNTF00958JQ) ──
+  // The drag path mirrors the click path one gesture at a time: the drag
+  // carries the selection when the pressed card belongs to it (AC1), produces
+  // the same hand-order pile as the click (AC2), and settles once / offers one
+  // adversary round / is one undo step per batch (AC3), with the same atomic
+  // refusal (AC5).
+
+  it('AC1 — a drag of a selected card discards the whole selection', () => {
+    const state = batchClickState();
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { recorder, emitter });
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    // Drag the **middle** selected card: the pressed card belongs to the
+    // selection, so the whole set is carried (the same gesture rule a play drag
+    // uses via `playHandIndexes`).
+    expect(harness.controller.handleDiscardDrop(1).legal).toBe(true);
+
+    // One discard record per card, in hand order, each carrying the hand size
+    // **after the whole batch** (0 — the whole hand left), exactly like the
+    // click path.
+    expect(capture.ofName('discard')).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+        cardName: spirit.name,
+        handSize: 0,
+      })),
+    );
+    expect(transcriptSequence(recorder)).toEqual(
+      BATCH_HAND.map((spirit) => ({
+        type: 'discard',
+        turn: 0,
+        side: 'player',
+        cardId: spirit.id,
+      })),
+    );
+    expect(harness.current.hand).toEqual([]);
+    expect(harness.current.playerDiscard).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.controller.selectionCount).toBe(0);
+  });
+
+  it('AC1 — a drag of an unselected card discards only that card', () => {
+    const state = batchClickState();
+    const harness = makeDrawHarness(state);
+
+    // One card selected; drag a **different**, unselected card: only the
+    // pressed card is carried — the one-element case of the same path.
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleDiscardDrop(2).legal).toBe(true);
+
+    expect(harness.current.playerDiscard).toEqual([BATCH_HAND[2]!.id]);
+    expect(harness.current.hand).toEqual([
+      BATCH_HAND[0]!.id,
+      BATCH_HAND[1]!.id,
+    ]);
+  });
+
+  it('AC2 — a drag and a click of the same selection produce the identical fixture pile', () => {
+    // The shared fixture's expected-outcome helper is the one pile description:
+    // the drag (of a selected card) and the click (of the same selection) must
+    // both land exactly on it (RISE-0MW3UHNTF00958JQ AC2).
+    const expected = expectedDiscardOutcome(
+      buildDiscardBatchState(),
+      BATCH_DISCARD_SELECTION.cardIds,
+    );
+
+    const drag = makeDrawHarness(buildDiscardBatchState());
+    for (const index of BATCH_DISCARD_HAND_INDEXES) {
+      expect(drag.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    // Drag the first card of the (hand-order) selection: it belongs to the
+    // selection, so the drag carries the whole set.
+    expect(drag.controller.handleDiscardDrop(BATCH_DISCARD_HAND_INDEXES[1]!).legal).toBe(true);
+
+    const click = makeDrawHarness(buildDiscardBatchState());
+    for (const index of BATCH_DISCARD_HAND_INDEXES) {
+      expect(click.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(click.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    expect(drag.current.playerDiscard).toEqual(expected.playerDiscard);
+    expect(click.current.playerDiscard).toEqual(expected.playerDiscard);
+    expect(drag.current.hand).toEqual(expected.hand);
+    expect(click.current.hand).toEqual(expected.hand);
+  });
+
+  it('AC3 — a drag of a selected card settles once, offers one adversary round and is one undo step', () => {
+    const state = batchClickState();
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const harness = makeDrawHarness(state, { emitter });
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    expect(harness.controller.handleDiscardDrop(1).legal).toBe(true);
+
+    // One settle per batch — never one per card: exactly one round boundary
+    // pair follows the three discard records.
+    expect(capture.names()).toEqual([
+      'discard', 'discard', 'discard',
+      'turn-completed', 'turn-started',
+    ]);
+    expect(harness.current.turn).toBe(1);
+    expect(capture.ofName('turn-completed')).toHaveLength(1);
+    expect(capture.ofName('turn-started')).toHaveLength(1);
+
+    // One undo step: a single undo restores the whole hand and pile, a single
+    // redo reapplies the batch.
+    expect(harness.controller.undoRedo.undoSize).toBe(1);
+    expect(harness.controller.undo()).toBe(true);
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+    expect(harness.controller.redo()).toBe(true);
+    expect(harness.current.hand).toEqual([]);
+    expect(harness.current.playerDiscard).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+  });
+
+  it('AC5 — a rejected drag batch leaves hand, pile and selection untouched', () => {
+    // The `draw` phase forbids a discard (the state machine's rule): the whole
+    // batch is refused atomically — hand and pile unchanged, selection intact,
+    // nothing on the undo stack (AC5).
+    const state = { ...batchClickState(), phase: 'draw' as const };
+    const harness = makeDrawHarness(state);
+
+    for (let index = 0; index < BATCH_HAND.length; index += 1) {
+      expect(harness.controller.handleHandCardClick(index).legal).toBe(true);
+    }
+    const rejected = harness.controller.handleDiscardDrop(1);
+    expect(rejected.legal).toBe(false);
+    expect(rejected.legal ? '' : rejected.reason).toMatch(/Cannot discard while in phase "draw"/);
+
+    expect(harness.current.hand).toEqual(BATCH_HAND.map((spirit) => spirit.id));
+    expect(harness.current.playerDiscard).toEqual([]);
+    expect(harness.controller.selectionCount).toBe(BATCH_HAND.length);
+    expect(harness.controller.undoRedo.undoSize).toBe(0);
   });
 });
 
@@ -742,6 +1064,7 @@ describe('one placement event per play (parent AC4)', () => {
 describe('adversary and resolution emission', () => {
   afterEach(() => {
     resetProgressionMechanicOverride();
+    resetTimelineVictoryOverride();
   });
 
   it('emits the game-only adversary draw without touching the transcript', () => {
@@ -805,6 +1128,83 @@ describe('adversary and resolution emission', () => {
     expect(transcriptSequence(recorder).map((event) => event.type)).toEqual([
       'game-end',
     ]);
+  });
+
+  it('emits the composed decision reason for a timeline-control win with level VP', () => {
+    const state = controlledTimelineState('player', 4, 4);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    // A timeline-control win is decisive even when the VP totals are level —
+    // it is not a VP tie — and the payload names the rule that decided it.
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'won',
+      playerVp: 4,
+      adversaryVp: 4,
+      decidedBy: 'timeline-control',
+    });
+  });
+
+  it('grades an adversary timeline-control win as a loss regardless of the VP balance', () => {
+    const state = controlledTimelineState('adversary', 6, 1);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'lost',
+      playerVp: 6,
+      adversaryVp: 1,
+      decidedBy: 'timeline-control',
+    });
+  });
+
+  it('keeps the pre-feature payload shape when the victory-point rule decided', () => {
+    const base = createInitialState({ seed: 'game-end-vp' });
+    const state = { ...base, playerVp: 3, adversaryVp: 3, gameOver: true };
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    // Neither side controls the timeline, so the VP rule decides: a level
+    // standing is a player win — reported as a tie — and no `decidedBy` field
+    // is added (a flag-off match gains no new field).
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'tie',
+      playerVp: 3,
+      adversaryVp: 3,
+    });
+    expect(capture.ofName('game-end')[0]).not.toHaveProperty('decidedBy');
+  });
+
+  it('ignores timeline control when the build-time flag is off', () => {
+    setTimelineVictoryOverride(false);
+    const state = controlledTimelineState('player', 1, 5);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ emitter });
+
+    log.gameEnd(state);
+
+    // Flag off: the board is ignored and the unchanged VP rule decides, with
+    // the pre-feature payload shape.
+    expect(capture.ofName('game-end')[0]).toEqual({
+      turn: state.turn,
+      outcome: 'lost',
+      playerVp: 1,
+      adversaryVp: 5,
+    });
+    expect(capture.ofName('game-end')[0]).not.toHaveProperty('decidedBy');
   });
 
   it('emits adversary-round events on the controller path and never duplicates them', () => {
@@ -945,6 +1345,44 @@ describe('progressive cascade and history events', () => {
         ['immediate-face-off', 'vp-awarded', 'both-card-vp', 'timeline-shift'].includes(type),
       );
     expect(emittedOrder).toEqual(recordedOrder);
+  });
+
+  it('carries a swept supporter id in the widened removal list without a shape change (RISE-0MW3FPMTK004KAT5)', () => {
+    // The support-sweep ruleset widens a step's `removedCardIds` to include the
+    // losing side's adjacent-slot supporters (RISE-0MW3FPM1C000N7T6). The feed
+    // is a pass-through: both payloads carry the ids verbatim, so a listener
+    // sees the sweep without any new field.
+    const state = createInitialState({ seed: 'progressive-sweep' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+    const emitter = new GameEventEmitter();
+    const capture = captureEvents(emitter);
+    const log = new TheRisingEventLog({ recorder, emitter });
+    const sweptStep = {
+      ...slotZeroStep,
+      removedCardIds: ['player-card', 'adversary-card', 'swept-supporter'],
+    };
+    const sweptResolution = {
+      board: { player: [], adversary: [] },
+      playerVpGained: 6,
+      adversaryVpGained: 0,
+      steps: [sweptStep],
+      cascadeSteps: 1,
+      cascadeTerminated: true,
+    } as never;
+
+    log.progressiveResolution(
+      3,
+      sweptResolution,
+      { direction: 'adversary-play', startingPlayerVp: 0, startingAdversaryVp: 0 },
+    );
+
+    expect(capture.ofName('immediate-face-off')[0]).toMatchObject({
+      removedCardIds: ['player-card', 'adversary-card', 'swept-supporter'],
+    });
+    expect(capture.ofName('timeline-shift')[0]).toMatchObject({
+      clearedCardIds: ['player-card', 'adversary-card', 'swept-supporter'],
+      vacatedSlot: BOARD_SLOT_COUNT - 1,
+    });
   });
 
   it('emits game-end on the progressive path, which reaches the end without a board resolution', () => {
@@ -1122,7 +1560,7 @@ describe('emission/transcript parity (parent AC4)', () => {
           'turn', 'slotIndex', 'side', 'winnerCardId', 'loserCardId', 'cascadeStep',
         ],
         'timeline-shift': ['turn', 'cascadeStep', 'clearedCardIds', 'cascaded'],
-        'game-end': ['turn', 'outcome', 'playerVp', 'adversaryVp'],
+        'game-end': ['turn', 'outcome', 'playerVp', 'adversaryVp', 'decidedBy'],
       };
       const pick = (value: Record<string, unknown>, keys: readonly string[]) =>
         Object.fromEntries(keys.map((key) => [key, value[key]]));

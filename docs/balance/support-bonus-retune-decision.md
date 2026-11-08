@@ -34,10 +34,13 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
 - Unchanged by this decision: helper eligibility (immediately adjacent, same side, overlapping
   adult window — `birth + 18` to `min(birth + 70, death)` when this decision was taken, `birth + 20`
   to `death` since RISE-0MVXW2HRT000GO5E), the VP basis (the
-  loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule, "helpers
-  are never removed" and "support never gates a placement". The rule stays symmetric: the adversary
-  policy reads the same `evaluateSupportBonus` (`src/TheRisingAdversary.ts`), so no arithmetic is
-  duplicated.
+  loser's **base** strength, never a bonus-inflated total), the tie-is-a-player-win rule and "support
+  never gates a placement". (The removal scope is **not** unchanged by the later support sweep:
+  `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on by default, makes the "helpers are never removed"
+  invariant conditional on the flag — see
+  [`support-sweep-ruleset-decision.md`](./support-sweep-ruleset-decision.md).) The rule stays
+  symmetric: the adversary policy reads the same `evaluateSupportBonus`
+  (`src/TheRisingAdversary.ts`), so no arithmetic is duplicated.
 
 ### The three intake answers this decision implements
 
@@ -267,6 +270,15 @@ eligibility is the whole regression. The retune bounds the AI's **policy** — n
 - the rules are untouched: either side may still stack any number of cards into one slot for one
   action, and the human player keeps that capability in full;
 - single-card contests — including extending the AI's own stack with one card — are unchanged.
+
+> **Since narrowed, not lifted.** The deep-stack contest trigger
+> (RISE-0MW18TL9N000NHS2) re-opens a *narrow* slice of this ban: a multi-card
+> play into a player-held slot is eligible again when the player's stack there is
+> at least `DEEP_STACK_THRESHOLD` (2) cards **and** the combined play wins that
+> face-off. A one-card occupant — the case measured here — keeps the refusal
+> above. The current appetite, its 250-seed before/after evidence and its
+> envelope verdict are recorded in
+> [`ai-contest-stacking-decision.md`](./ai-contest-stacking-decision.md).
 
 ### Measured ladder (same committed 250 seeds, `progressiveFaceOff`, support cap `+2`)
 

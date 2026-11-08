@@ -3,5 +3,23 @@
   "suiteCommands": [
     "npm --silent test",
     "npx vitest run --project browser tests/the-rising/the-rising-interaction.browser.test.ts tests/the-rising/the-rising-smoke.browser.test.ts"
-  ]
+  ],
+  "groups": {
+    "browser": {
+      "commands": [
+        "npx vitest run --project browser"
+      ],
+      "paths": [
+        "tests/the-rising/*.browser.test.ts"
+      ]
+    },
+    "unit": {
+      "commands": [
+        "npm --silent test"
+      ],
+      "paths": [
+        "tests/the-rising/*.test.ts"
+      ]
+    }
+  }
 }

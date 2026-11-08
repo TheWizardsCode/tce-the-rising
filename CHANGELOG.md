@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.1.25 (2026-11-08)
+> **Release focus:** This release focuses on making the AI opponent smarter and more resilient, with it now targeting your strongest cards when it has a follow-up plan and fighting back against stacked cards instead of conceding slots. It also rebalances face-offs so winning costs stack strength and losing or tying removes supporting characters, while adding a new win condition for controlling every timeline slot. Alongside these gameplay changes come timeline and card layout improvements, clearer discard animations, and various quality-of-life and tooling fixes.
+### Features
+- The AI opponent can now smartly target your strongest cards when it has a follow-up plan. (RISE-0MW3GUQKX004W74K)
+- Winning a face-off now costs your stack strength, so brute force is no longer free. (RISE-0MVWWBT8Y009FMZ6)
+- Control every timeline slot to win the match outright, even with fewer victory points. (RISE-0MW12YSRB007979Y)
+- Running the game locally now automatically updates the engine first, so you're never testing against stale code. (RISE-0MW19AROF0035FRH)
+- Cards are now more evenly spread across the timeline's eras, so no period feels starved or overcrowded. (RISE-0MW0V8SD1003IT8Q)
+- Cards in timeline slots now fan out evenly and centered, so your hand looks balanced and readable. (RISE-0MW18QHGM008WCZG)
+- Discarded cards now visibly fly to the discard pile with sound, so you can always follow which card went where. (RISE-0MW18M9NJ0094BUY)
+- The AI opponent now fights back against your stacked cards instead of giving up the slot. (RISE-0MW18TL9N000NHS2)
+- Losing or tying a face-off now removes your supporting characters too, not just your champion. (RISE-0MW0VQ6NL0017E5T)
+- Hover any card in a stack to bring it forward and read it fully; it slides back when you move away. (RISE-0MW11SN8O005WV49)
+- Debug event feed is now colour-coded by category, with a colour-blind-safe option and tags for easy scanning. (RISE-0MW0V2CQ2006JDQV)
+- Discard several selected cards at once as a single action, with one undo. (RISE-0MW0VJGYW006N3LQ)
+- Portrait credit URLs in card tooltips now display readable text instead of percent-encoded characters. (RISE-0MVWXYWWR0090DEZ)
+- After a face-off, surviving cards now slide all the way to the front, so the timeline never shows an empty first slot. (RISE-0MW0VSK2Z0082YMF)
+- All seven era chapters are now documented in one place, so names stay consistent in-game and in help. (RISE-0MVPX73RX000VYE9)
+### Bug Fixes
+- Release notes for v0.1.24 are now available so you can see what changed. (RISE-0MW1DP5CL0010047)
+- The timeline row is now properly centred on screen, making the play area look balanced. (RISE-0MW0UUYAT008JYDD)
+- Browser tests now run correctly during validation, so fixes aren't blocked by setup errors. (RISE-0MVZINRVC002TSWW)
+### Other
+- AI opponents can now change their playstyle without breaking unrelated game tests. (RISE-0MW4XICXH006AEVS)
+- Removed leftover unused code to keep the game running smoothly. (RISE-0MVXSNH71005PONU)
+
 ## v0.1.24 (2026-11-04)
 > **Release focus:** This release focuses on refining The Rising's core gameplay and board clarity, with fixes to face-off resolution, card stacking visibility, and adversary behaviour. It also tightens progression and balance accuracy while improving release tooling and test coverage.
 ### Features

@@ -50,9 +50,14 @@ player cannot see. The exception is **scoped to contested slots and symmetric**
 — the player and the adversary reach it through the one shared placement gate —
 and an **uncontested** play (an empty slot, or a slot holding only the placing
 side's own stack) keeps the every-pair rule, so the invariant above still holds
-wherever it makes a claim. The adversary's batch **policy** still declines to
-propose stacking into a contest (a measured balance setting, not a rule, so the
-`adversary-play` transition accepts a play its policy never offers). The scope
+wherever it makes a claim. The adversary's batch **policy** proposes a
+stacking contest only through its **deep-stack trigger** — a multi-card play
+into a player-held slot whose stack is at least `DEEP_STACK_THRESHOLD` deep and
+which the combined play wins (a measured balance setting, not a rule; see
+["AI stacking appetite"](#balance-considerations) and
+[`balance/ai-contest-stacking-decision.md`](balance/ai-contest-stacking-decision.md))
+— so the `adversary-play` transition still accepts a wider set of plays than the
+policy offers. The scope
 is **raw occupancy**, not whether the occupant resolves from the shipped
 rosters: a slot held by an unresolvable figure is still a face-off.
 
@@ -122,8 +127,9 @@ leaves the winning stack in play. (Under the attrition ruleset the winner's
 stack is also damaged — see [Attrition aftermath](#attrition-aftermath-build-time-flag)
 — but a plain win still sweeps only the losing side.) Resolving **slot 0**
 removes **both** slot-0 stacks, awards the winner its own stack's summed base
-strength as well, and shifts the remaining cards one slot towards the present
-(cascading while slot 0 is contested again).
+strength as well, and compacts the remaining cards to the front — they shift to
+the first occupied slot, closing the whole leading gap (cascading while slot 0
+is contested again).
 
 The **void-slot guard** is widened with the stack shape: a contested slot whose
 two stacks contain **any** impossible pair (one member of each that could never
@@ -207,6 +213,27 @@ Worked examples (the same two the item specifies):
 | adversary `3 + 2` vs spirit `3` | `3` | The adversary wins; the strength-2 member is removed and the strength-3 member becomes **2**. |
 | strength `1` winner (support lifted its total) vs loser `2` | `2` | `2 ≥ 1` → the winner is **wiped out**: both stacks leave and nobody scores. |
 
+**How the damage is shown.** The aftermath is presented on the face-off beat
+itself, not left for the player to infer (parent RISE-0MVWWBT8Y009FMZ6 AC3/AC5):
+
+- the face-off panel states the victor's strength **before and after** the
+  damage on its own row (`3 → 1`,
+  `face-off-<side>-strength-<slot>`) plus a `-N STR` read-out
+  (`face-off-attrition-<slot>`), both read straight from the resolution's
+  `damage`, so the row can never be read as "the victor kept its full
+  strength";
+- a surviving victor's board badge paints its **reduced** strength and carries a
+  damage-coloured stroke (`BADGE_DAMAGED_STROKE_COLOUR`), so a damaged card is
+  tellable from a naturally weak one, and its tooltip states `reduced from N`;
+- a wiped victor's panel badge reads `WIPED` rather than `DRAWN`, because the
+  contest had a winner even though neither side scored.
+
+The panel read-out is the **only** on-screen report under `instantFaceOff`: that
+mechanic disposes of every resolved card on the same beat, so a winning card's
+reduced badge is never visible on the board. With the flag off no read-out, no
+damage stroke and no `WIPED` label is painted — the shipped panel, badge and
+tooltip are unchanged.
+
 ## Balance considerations
 
 - **Summed VP inflation (high).** With the five-card hand cap and a 1–3
@@ -221,12 +248,65 @@ Worked examples (the same two the item specifies):
   disagrees with the rules. A deterministic tie-break (outcome, then slot index,
   then smallest member set) and **no-op suppression** stop it dumping its hand
   into a slot for no gain.
+  - **The ban and its measured origin.** Blanket contest stacking — the AI
+    answering *any* player-held slot with a combination — was measured on the
+    committed 250-seed batch at win rate **0.308** / VP spread **6.95** and
+    retuned away (RISE-0MVUWCAMF006KGWH): the AI now brings one champion per
+    duel, so a **one-card** player occupant is answered with one card.
+  - **The deep-stack contest trigger (RISE-0MW18TL9N000NHS2).** The ban is
+    narrowed, not lifted. A **winning** multi-card play into a player-held slot
+    is eligible only when **both** hold: the player's stack there is **deep** (at
+    least `DEEP_STACK_THRESHOLD = 2` cards) **and** the combined play **wins**
+    that face-off on the resolver's own arithmetic. A winning play against a
+    one-card occupant — and a deep stack no combination beats — keeps the
+    measured refusal byte for byte, which a regression spec pins. Single-card
+    contests are untouched: the AI still fights, and still wins, wherever one
+    card wins.
+  - **The denial/follow-up rule.** A contest stack may also be worth taking for
+    its **denial** value — removing the player's stack destroys its VP source,
+    the support it lends its neighbours and (under attrition) the damage it
+    sponges. `scoreDenialAttack` prices such an attack **net** of the VP a lost
+    play concedes, every own card it commits and the attrition damage a
+    surviving winner absorbs, and `hasFollowUpPlan` is the admission predicate:
+    a **held** card that could claim or win the affected slot is a certain plan
+    (`FOLLOW_UP_HELD_CERTAINTY`), otherwise a live deck card in the slot's
+    timeline band is a luck-dependent plan worth its deterministic deck
+    expectation (`evaluateDeckExpectation`) — never a `Math.random()` guess.
+    Both are pure, exported helpers with the price levers `DENIAL_*` overridable
+    through `AdversaryTurnOptions`. **The ladder now admits the attack
+    (RISE-0MW3GUQKX004W74K, producer Q1 = B / Q2 = A).** A **denial rung** sits
+    between the winning rung and the `instantFaceOff` sacrifice rung: the chooser
+    takes the best play whose `scoreDenialAttack` is admissible — the price
+    **and** the follow-up plan — at **any** player stack depth. The same
+    predicate extends `mayPlayBatchInto`, so a **non-winning** multi-card contest
+    play is a candidate when its denial price is admissible; the winning
+    deep-stack trigger above is unchanged. The decision ladder mirrors the rung
+    (`adversaryDecision` places, `bestLegalPlay` ranks through the same view), so
+    no denial position is drawn past or discarded against. The shipped
+    `DENIAL_NET_THRESHOLD` is **`4`** (RISE-0MW5L984S006HFXD): the first cut at
+    `0` measured the AI far too aggressive on `progressiveFaceOff` (win rate
+    0.34 → 0.22, VP spread 0.38 → 6.47), and the retune measured the candidates
+    `0`–`5` and shipped `4`, which restores like-for-like baseline parity
+    (0.348 / 0.33 against the `287dd16` baseline 0.340 / 0.38) while the rung
+    still fires (16 fires on 14 of 250 seeds). The `DENIAL_*` / `FOLLOW_UP_*`
+    levers remain the retune surface; the absolute 0.40–0.60 envelope stays
+    deferred to RISE-0MW3GUBZA009EKRE. See the decision record's "denial
+    retune" section.
+  - **Mechanic split.** Both shipped mechanics share one ladder. Under
+    `instantFaceOff` **both** stacks leave the board, so a contest play is
+    priced with **every** member of its stack committed
+    (`INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT` × Σ own stack strength); the
+    progressive term is exactly `0`, keeping its scores byte-identical.
+  - **Evidence.** The 250-seed before/after sweep on both mechanics, the
+    envelope verdict and the accepted levers are recorded in
+    [`balance/ai-contest-stacking-decision.md`](balance/ai-contest-stacking-decision.md).
 - **Bonus interplay.** The `+1` chronological bonus is retired
   (RISE-0MVTU0HG7002DZWM): support is the only face-off modifier and is read
   **once per adjacent stack** with that stack's summed base strength, so a
   deep stack cannot multiply support. Support
   remains `ceil(sum / 2)` and caps at `+2 per side per slot`; it never scores
-  VP and never removes a helper.
+  VP, and whether a defeat removes a helper is the flag-gated support sweep's
+  decision (RISE-0MW0VQ6NL0017E5T — see `balance/support-sweep-ruleset-decision.md`).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
   Under `instantFaceOff` every member of both stacks is disposed of per card —
@@ -249,20 +329,53 @@ carry it are part of the shipped look and are pinned by tests
   drafts of this item fanned and tilted the hand; the producer rejected that and
   the hand is deliberately straight.) The hand carries **no** count/strength
   read-out; the per-card badges are the strength surface.
-- **A board stack fans and tilts.** A slot's side renders as a **fan**: the top
-  (last played) member sits upright on the slot centre and each member below it
-  is offset left **and tilted** (up to 19° — the shipped 4° cap plus the
-  producer's "another 15 degrees" — proportional to its offset) so the stack
-  reads as a fanned pile (`stackFanSpreads`, `TheRisingLayoutAdapter`). The step
-  **aims at twice the top-left badge's width** (the producer's "double their
-  spacing") and is clamped by the fan budget: the smaller of the spread row's
-  **inter-card gap** and the **board band's end margin**, less the room a tilted
-  card's corner spends. A two-deep stack therefore spends the whole shipped
-  budget (≈48 px, up from ≈29 px) and tilts to the 19° cap; deeper stacks
-  compress the step to the remaining budget (never below
-  `RISING_STACK_FAN_MIN_OFFSET_PX`), so **no member is ever completely
-  hidden** — a regression guard in the interaction suite pins that the painted,
-  tilted stack keeps its sliver and every member's own badge.
+- **A board stack fans and tilts.** A slot's side renders as a **centred fan**:
+  its members lay out as the core engine's **centred hand row**
+  (`layoutCardPositions`), so an odd depth keeps its middle member upright on
+the slot centre with the outer pairs fanned equal and opposite, and an even
+depth fans one card either side of the centre. Every member is **tilted** in
+  proportion to its offset from the row centre (the core `HandView` rule: 0° on
+  the centre, up to 19° at the ends — the shipped 4° cap plus the producer's
+  "another 15 degrees"), so the stack reads as a fanned pile
+  (`stackFanSpreads`, `TheRisingLayoutAdapter`). The step **aims at twice the
+  top-left badge's width** (the producer's "double their spacing") and is
+  clamped by the fan budget: the smallest of the **slot cell**, the spread
+  row's **inter-card gap** and the **board band's end margin**, less the room a
+  tilted card's corner spends. A two-deep stack therefore spreads to the
+  doubled step target and tilts to the 19° cap; deeper stacks compress the step
+  onto the ≈40.8 px cell budget, so **no member is ever completely hidden and
+  no fan leaves its slot cell or overlaps a neighbouring slot's cards** — a
+  regression guard in the interaction suite pins that the painted, tilted stack
+  keeps its sliver and every member's own badge.
+- **Hover raises a covered member (RISE-0MW11SN8O005WV49).** The fan keeps
+  every member partly visible at rest, which makes a stack readable but not
+  every face. Hovering the **visible (uncovered) region** of a covered member —
+  the same front-most geometric rule the card tooltip uses
+  (`cardTooltipEntryAt`), so the trigger is exactly the part of the face no
+  later-painted member covers — brings that member to the front and steps it
+  **out of the pile** along its own fan axis: the raised offset is the member's
+  resting offset displaced away from the fan centre by
+  `RISING_CARD_RAISE_LIFT_PX` (`stackMemberRaise`, `TheRisingLayoutAdapter`),
+  keeping the member's tilt so its whole face reads at its fan rotation. The
+  lift direction is derived from the member's signed offset, never hard-coded,
+  so the fan stays shape-agnostic; a member on the fan centre (an odd fan's
+  middle member) and the **top** member — which is never covered — do not lift
+  (the top member's hover is a z-order no-op). The tuned lift and the raised
+  depth (`RISING_CARD_RAISE_DEPTH`, above the legal-target glow and chevron and
+  below the face-off panel and drag fan) are exported, documented constants, not
+  literals in the renderer.
+- **The raise restores exactly and owns the hover.** Once raised, the card
+  **owns** the hover while the pointer stays inside its raised face, so raising
+  never re-targets to a neighbour or oscillates, and at most one card is raised
+  board-wide. The raised card is also the tooltip owner, so the tooltip always
+  describes the card the player is looking at. Leaving the face (`GAME_OUT`), a
+  touch release, a board repaint/`destroy`, or a drag starting restores the
+  member to the **exact** resting fan transform — the offset, rotation and depth
+  `stackFanSpreads` prescribes for its index — with no residual offset and no
+  change of stack order. The raise is suppressed while a hand drag is in flight
+  (the drag fan owns depth and the legal-slot glow/chevron must stay visible) and
+  while a gated presentation beat owns the board. The behaviour is presentation
+  only: no rules, state, save-format or stack arithmetic changes.
 - **Every card shows its own strength (RISE-0MW122SOF006HFB7).** Every member
   of a board stack — the **top card included** — paints **its own** strength
   badge, which the fan exposes in the top-left corner (the producer rejected

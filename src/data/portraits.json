@@ -1323,6 +1323,26 @@
       "author": "Anonymous",
       "licence": "Public domain",
       "sourceUrl": "https://commons.wikimedia.org/wiki/File:Peter_Lely_(1618-1680)_(style_of)_-_James_Butler_(1611%E2%80%931688),_1st_Duke_of_Ormonde,_in_Garter_Robes_-_1171123_-_National_Trust.jpg"
+    },
+    {
+      "cardId": "tom-clarke",
+      "side": "spirit",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/spirit-tom-clarke.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Thomas_Clarke,_1910.jpg"
+    },
+    {
+      "cardId": "matthew-nathan",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-matthew-nathan.png",
+      "source": "Wikimedia Commons",
+      "author": "Unknown",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_Matthew_Nathan.jpg"
     }
   ]
 }

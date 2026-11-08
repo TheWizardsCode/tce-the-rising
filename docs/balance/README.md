@@ -1,6 +1,8 @@
 # Balance evidence
 
-Measurement reports for **1916: The Rising**. Every document here is
+Measurement reports for **1916: The Rising**. The seven era chapters these
+reports are grouped by are documented in
+[`../era-chapters.md`](../era-chapters.md). Every document here is
 *evidence*: it records seeded, reproducible figures from the headless match
 harness (`tests/the-rising/risingMatchHarness.ts`) via
 `scripts/rising-cadence-report.ts`. No document here changes a rule — a retune
@@ -58,41 +60,72 @@ it measured; it does not yet echo the attrition flag, so a saved flag-on report
 is named for the flag and its `VITE_RISING_FACE_OFF_ATTRITION` value recorded
 beside it (as below).
 
-**Flag-off parity is a test, not an opinion**
-(RISE-0MVXY8MJB002LFJ8).
-`tests/the-rising/TheRisingAttritionIntegration.test.ts` re-measures the
-committed current-tree baseline —
-[`rising-sweep-250-progressiveFaceOff-unplayable-discard/`](./rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.json)
-— and asserts the whole measured payload matches it field for field, generation
-metadata aside. (The older 1,000-seed
-`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin is not the parity
-target: it predates the unplayable-discard re-baseline and the report schema's
-clock-field removal, so it is history rather than a description of what today's
-flag-off build plays.) The same suite plays a flag-on headless batch to a
-rule-driven end, round-trips a damaged board through the save/load seam
-mid-match, and asserts a damaged stack fights again at its reduced strength.
+**Flag-off parity is evidence, not a test constant**
+(RISE-0MVXY8MJB002LFJ8). The field-for-field report-parity assertion that
+re-measured the committed current-tree baseline —
+[`rising-sweep-250-progressiveFaceOff-first-occupied-shift/`](./rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.json)
+— and asserted the whole measured payload matched it field for field, generation
+metadata aside, was **removed (RISE-0MW4XICXH006AEVS)**: a seeded sweep's
+measured payload only reproduces while the adversary policy is frozen, so the
+assertion tripped on any AI change instead of guarding the flag. The committed
+baselines remain the recorded evidence, reproduced on demand by
+`scripts/rising-cadence-report.ts`. The suite still plays a flag-on headless
+batch to a rule-driven end with no illegal transition, round-trips any damaged
+board through the save/load seam mid-match (returning the state untouched,
+damage included), asserts a damaged card fights again at its reduced,
+authored-minus-reduction strength, and asserts the flag-off build damages
+nothing. (The older `rising-sweep-250-progressiveFaceOff-unplayable-discard/`
+re-baseline and the 1,000-seed
+`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin are not the parity
+target either: they predate the first-occupied-slot compaction
+(RISE-0MW0VSK2Z0082YMF) and the report schema's clock-field removal, so they are
+history rather than a description of what today's flag-off build plays.)
 
 ### Attrition sweep evidence — committed flag-on baseline (RISE-0MVXY8MJB002LFJ8)
 
-- [`rising-sweep-250-attrition/`](./rising-sweep-250-attrition/confirmed-clock-cadence.md)
+- [`rising-sweep-250-attrition-first-occupied-shift/`](./rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.md)
   — the 250-seed flag-on sweep (`progressiveFaceOff`, the shipped default), the
   comparable counterpart of the flag-off baseline above. Every match ends on a
   rule-driven end, with **0** masked stalls, **0** illegal transitions and **0**
-  `stuck`/`turn-cap` ends; the report names its base commit as `1398b03-dirty`
-  because it was generated on the verification tree with that slice's test and
-  documentation changes in progress (those changes touch no rule, so the
-  figures are exactly what the flag-on build plays).
-- Headline, same 250 seeds, flag off → flag on: player win rate (ties count as
-  wins) **0.38 → 0.38**, average victory points player / adversary **9.82 /
-  7.95 → 3.74 / 5.54**, average player turns **68.35 → 56.29**, resolved
-  face-offs **2952 → 2866**, duel-level tie rate **27.2% → 48.4%**, `last-slot`
-  ends **218 → 248**, deck-exhaustion ends **32 → 2**.
+  `stuck`/`turn-cap` ends; the report names its base commit as
+  `fee408e-dirty` because it was generated on the implementation tree for the
+  first-occupied-slot compaction (RISE-0MW0VSK2Z0082YMF) with those
+  code/documentation changes in progress (those changes are a pure board move —
+  the arithmetic is untouched — so the figures are exactly what the flag-on
+  build plays). The previous flag-on report
+  ([`rising-sweep-250-attrition/`](./rising-sweep-250-attrition/confirmed-clock-cadence.md))
+  is the pre-compaction evidence and remains committed as history.
+- Headline, same 250 seeds, flag off → flag on: player win rate **0.34 → 0.36**,
+  average victory points player / adversary **10.74 /
+  8.79 → 3.74 / 5.76**, average player turns **68.20 → 52.82**, resolved
+  face-offs **3080 → 2818**, duel-level tie rate **24.9% → 45.6%**, `last-slot`
+  ends **217 → 248**, deck-exhaustion ends **33 → 2**.
 - The attrition ruleset is measured, not merely switched on: the winner now
-  absorbs the loser's strength, so the duel-tie rate rises from 27.2% to 48.4%
-  (×1.78) and the player's average VP falls from 9.82 to 3.74, while every match
-  still terminates on a rule-driven end. No rule was tuned here and no baseline
-  was re-derived: shipping the flag off leaves the shipped game byte-for-byte
-  unchanged.
+  absorbs the loser's strength, so the duel-tie rate rises from 24.9% to 45.6%
+  (×1.83) and the player's average VP falls from 10.74 to 3.74, while every
+  match still terminates on a rule-driven end.
+
+### First-occupied-slot compaction — measured and re-baselined (RISE-0MW0VSK2Z0082YMF)
+
+The conveyor now compacts the surviving row to the **first occupied slot** —
+closing the whole leading gap instead of a fixed one slot — so the resolved
+board the cascade hands on differs from the one-slot rule, and the committed
+cadence evidence is re-measured and re-baselined:
+
+- [`rising-sweep-250-progressiveFaceOff-first-occupied-shift/`](./rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.md)
+  — the **flag-off** parity target (same 250 seeds, `progressiveFaceOff`):
+  average player turns **69.46 → 68.20**, resolved face-offs **3130 → 3080**, player
+  wins **86 → 84**, duel-level tie rate **24.3% → 24.9%** against the predecessor
+  `rising-sweep-250-progressiveFaceOff-unplayable-discard/` report.
+- [`rising-sweep-250-attrition-first-occupied-shift/`](./rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.md)
+  — the **flag-on** counterpart: average player turns **53.98 → 52.82**, resolved
+  face-offs **2870 → 2818**, player wins **92 → 90**, duel-level tie rate
+  **45.4% → 45.6%** against the predecessor `rising-sweep-250-attrition/` report.
+
+The compaction is deterministic (a pure board move over the existing slot
+array) and no rule was tuned here: both directions resolve slightly fewer
+face-offs per match because the compacted cascade revisits a contested slot 0
+less often, and no base rule is re-derived.
 
 The `rising-sweep-250-clock/`, `rising-sweep-250-clock-support/`,
 `rising-sweep-250/` and `rising-sweep-1000/` directories are **historical —
@@ -227,9 +260,9 @@ any more.
   at `3745c46` measures **67.97** player turns for `progressiveFaceOff` and
   **65.35** for `instantFaceOff` (immediate face-offs 11.98 / 13.15, timeline
   shifts 1.16 / 2.63, win rate 0.348 / 0.508). The disposal mechanic is
-  therefore the *shorter* of the two on the current tree — the like-for-like
-  cadence assertion in `tests/the-rising/TheRisingMechanicCadence.test.ts` pins
-  that direction.
+  therefore the *shorter* of the two on the current tree — the direction is a
+  measured record, kept here; the cadence test no longer asserts it as a
+  constant (RISE-0MW4XICXH006AEVS removed the AI-dependent AC2 ordering pin).
 
 Reproduce each mechanic per build (there is no `--mechanic` flag; the build
 variable selects the mechanic):
@@ -247,6 +280,48 @@ The pre-split `-support/` and post-tune `-support-tuned/` directories remain
 `latestDeath` continuity evidence is the retained historical
 [`rising-sweep-1000/`](./rising-sweep-1000/confirmed-clock-cadence.md) (evidence
 only — the mechanic is deleted, so it is not re-measured or gated).
+
+## AI contest stacking — measured, recorded and accepted (RISE-0MW18TL9N000NHS2 / RISE-0MW2RRJL50034CUP)
+
+- [`ai-contest-stacking-decision.md`](./ai-contest-stacking-decision.md) — the
+  decision record (producer **Q2 = B**: ship, record, follow up) for the
+  adversary's **deep-stack contest trigger**: a multi-card play into a
+  player-held slot is eligible only when the player's stack there is **deep**
+  (≥ `DEEP_STACK_THRESHOLD` = 2 cards) **and** the combined play **wins** that
+  face-off. A one-card occupant keeps the retune of RISE-0MVUWCAMF006KGWH
+  (blanket contest stacking measured 0.308 / 6.95 and was banned). The record
+  also documents the **denial price and follow-up gate** (net-priced, gated on a
+  held card or a deterministic deck expectation), the **denial rung** that now
+  admits it at any player stack depth (RISE-0MW3GUQKX004W74K) with the retuned
+  `DENIAL_NET_THRESHOLD = 4` that restores baseline parity, and the
+  **`instantFaceOff` whole-play pricing**, together with the limits it still
+  carries as linked work: the seeded batch cannot exercise the deep-stack trigger
+  at all, and the absolute envelope verdict is deferred (RISE-0MW3GUBZA009EKRE).
+- [`rising-sweep-250-progressiveFaceOff-ai-contest/`](./rising-sweep-250-progressiveFaceOff-ai-contest/confirmed-clock-cadence.md)
+  — the post-change 250-seed sweep (`progressiveFaceOff`, measured with
+  `--compare` so `instantFaceOff` is on the same batch) plus
+  `pre-change-baseline-4476026.json`, the same batch measured on the tree before
+  the epic's first slice.
+- [`rising-sweep-250-instantFaceOff-ai-contest/`](./rising-sweep-250-instantFaceOff-ai-contest/confirmed-clock-cadence.md)
+  — the same pair for `instantFaceOff`.
+- **Headline, before → after (same 250 seeds).** `progressiveFaceOff` is
+  **unchanged** — win rate (ties count as wins) **0.348 → 0.348**, average VP
+  **9.64 / 8.94** both sides of the change, discards per side **9.04 / 8.71 →
+  9.04 / 8.71**, average player turns **67.97 → 67.97**, end mix **217 `last-slot`
+  / 33 deck-exhaustion → the same** — because the trigger fires **zero** times on
+  the batch (the harness's reference player never stacks). `instantFaceOff`
+  moves **0.508 → 0.484** win rate, VP **9.38 / 9.64 → 9.36 / 9.80** (spread
+  0.26 → 0.44), discards **9.70 / 10.48 → 9.82 / 10.50**, turns **65.35 → 65.62**,
+  end mix **250 `last-slot` / 0 → the same**; that movement belongs to the
+  **whole-play contest pricing** of single-card contests, not to the trigger.
+- **Envelope.** The item's **0.40–0.60** / **≤ 1** envelope is met by
+  `instantFaceOff` (0.484 / 0.44) and **breached on the win-rate floor by
+  `progressiveFaceOff` (0.348 / 0.70) — a pre-existing breach, unchanged by this
+  change and already recorded at `fc36b55`**, and also below the producer's
+  superseding ruling-A floor of **0.38**. Follow-ups opened and linked:
+  **RISE-0MW3GUBZA009EKRE** (balance), **RISE-0MW3GUJUA000XKGB** (the reference
+  player never stacks, so the trigger is unmeasurable) and
+  **RISE-0MW3GUQKX004W74K** (wire the denial branch into the ladder).
 
 ## Dead ends
 
@@ -400,8 +475,11 @@ so no figure above measures it.
 > `instantFaceOff` **65.35** player turns, while the disposal still re-contests
 > more face-offs (13.15 vs 11.98) and shifts more (2.63 vs 1.16). Both mechanics
 > stay end-clean (zero `stuck`, `masked-stall`, `turn-cap` and illegal
-> transitions). The direction is pinned by
-> `tests/the-rising/TheRisingMechanicCadence.test.ts` (AC2).
+> transitions). The AI-dependent cadence ordering is recorded here rather than
+> asserted as a test constant: the AC2 assertion in
+> `tests/the-rising/TheRisingMechanicCadence.test.ts` was removed with
+> RISE-0MW4XICXH006AEVS, which keeps only the suite's AI-invariant clean-sweep
+> and determinism checks.
 
 **Two producer questions, recorded not tuned:**
 
@@ -432,7 +510,13 @@ bonus of `ceil(sum of the adjacent same-side helpers' base strengths / 2)`,
 capped at **+2 per side per slot**
 (RISE-0MVRN69VD006HXYF), and it never scores VP (the winner's side scores the
 loser's base strength). It is the **only** face-off modifier — the +1
-chronological bonus was retired (RISE-0MVTU0HG7002DZWM). The accepted retune
+chronological bonus was retired (RISE-0MVTU0HG7002DZWM). Whether a defeat also
+**removes** the supporters is the separate build-time **support sweep** ruleset
+(`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on by default; see
+[`support-sweep-ruleset-decision.md`](./support-sweep-ruleset-decision.md)): with
+it on a losing or tieing side's contributing adjacent-slot supporters are swept
+with the champion, and with it off the legacy ruleset keeps them. The winning
+side's supporters always survive. The accepted retune
 and its evidence are recorded in
 [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md), and the
 tuned sweep is committed in

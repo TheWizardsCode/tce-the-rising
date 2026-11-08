@@ -26,7 +26,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ADVERSARIES } from '../../src/TheRisingContent';
+import {
+  ADVERSARIES,
+  ERAS,
+  SPIRITS,
+  SPIRIT_STRENGTHS,
+} from '../../src/TheRisingContent';
+import { THERISING_HELP_SECTIONS } from '../../src/TheRisingHelpContent';
 import {
   DEFAULT_PROGRESSION_MECHANIC,
   PROGRESSION_MECHANIC_ENV_VAR,
@@ -36,6 +42,10 @@ import {
   DEFAULT_FACE_OFF_ATTRITION,
   FACE_OFF_ATTRITION_ENV_VAR,
 } from '../../src/TheRisingAttrition';
+import {
+  DEFAULT_TIMELINE_VICTORY,
+  TIMELINE_VICTORY_ENV_VAR,
+} from '../../src/TheRisingTimelineVictory';
 import {
   describeOrderingViolations,
   figureToBoardCard,
@@ -50,6 +60,7 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildStackedBoard } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { TWO_CARD_STACK } from './stackFixtures';
 
@@ -264,6 +275,16 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/face-up/);
     expect(coreLoop).toMatch(/never reshuffled/);
     expect(coreLoop).toMatch(/next turn can draw/);
+    // The discard is a batch action (RISE-0MW3UHNPI003HUAZ): the step states
+    // the multi-card discard and the drag carrying the selection, while the
+    // single-card case stays described as the one-card case of the same action.
+    expect(coreLoop).toMatch(/select one or more hand cards/);
+    expect(coreLoop).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(coreLoop).toMatch(/drag \*\*any selected card\*\* onto it/);
+    expect(coreLoop).toMatch(/carries the selection exactly as it does for a play/);
+    expect(coreLoop).toMatch(/single-card discard is the one-card case/);
   });
 
   it('states the adversary obeys the same placement gate and discards on the finished policy', () => {
@@ -286,6 +307,75 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(README).not.toMatch(/placement is free/i);
     expect(README).not.toMatch(/free placement/i);
     expect(README).not.toMatch(/any free slot/i);
+  });
+});
+
+/**
+ * The multi-card discard copy (RISE-0MW3UHNPI003HUAZ).
+ *
+ * The interaction discards the **whole selection** as the turn's single action
+ * (RISE-0MW3UHO4M004BMET, RISE-0MW3UHNTF00958JQ), so the README and the
+ * in-game help must say the same thing: selecting several cards and discarding
+ * discards them all in one action, via a pile click or by dragging any selected
+ * card onto the pile, and the drag carries the selection exactly as a play
+ * does. The help's `[ Discard pile ]` control states the drag gesture, and the
+ * TypeScript mirror renders the same copy. These assertions pin the new wording
+ * so a later regression cannot silently reintroduce a single-card-only
+ * description.
+ */
+describe('multi-card discard copy (RISE-0MW3UHNPI003HUAZ)', () => {
+  it('states the batch and the drag-carries-the-selection sentence in the README intro', () => {
+    const intro = sectionOf(README, '1916: The Rising', 1);
+
+    expect(intro).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(intro).toMatch(/drag carries the selection exactly as it does for a play/);
+  });
+
+  it('states the batch in the How to Play, Features and Controls help bodies', () => {
+    const howToPlay = helpSection('How to Play');
+    expect(howToPlay).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(howToPlay).toMatch(/drag carries the selection exactly as it does for a play/);
+
+    expect(helpSection('Features')).toMatch(
+      /one card or a whole selection as the turn's single action/,
+    );
+
+    const controls = helpSection('Controls');
+    expect(controls).toMatch(/\[ discard pile \]/);
+    expect(controls).toMatch(/drag any selected card onto it/);
+    expect(controls).toMatch(/drag carries the selection exactly as it does for a play/);
+    expect(controls).toMatch(/discard them all as the turn's single action/);
+    // The hand-card control entry states the same batch, not the old
+    // single-card discard it used to describe.
+    expect(controls).toMatch(/\[ hand card \]/);
+    expect(controls).toMatch(
+      /discard the whole selection as the turn's single action/,
+    );
+  });
+
+  it('states the batch in the Usage Example and Test Plan help bodies', () => {
+    expect(helpSection('Usage Example')).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(helpSection('Test Plan')).toMatch(
+      /every selected card moves face-up to the discard pile as the turn's single action/,
+    );
+  });
+
+  it('mirrors the JSON copy in the rendered TypeScript help sections', () => {
+    const rendered = THERISING_HELP_SECTIONS.map((section) =>
+      collapse(section.body ?? ''),
+    ).join(' ');
+
+    expect(rendered).toMatch(
+      /selecting several cards and discarding discards them all as the turn's single action/,
+    );
+    expect(rendered).toMatch(/drag carries the selection exactly as it does for a play/);
+    expect(rendered).toMatch(/discard them all as the turn's single action/);
   });
 });
 
@@ -508,11 +598,20 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(sectionBody).toMatch(/player of strength 2 with one strength-3 helper totals 4 \(2 \+ 2\)/);
   });
 
-  it('states support never scores VP and helpers are never removed', () => {
+  it('states support never scores VP and names the sweep with both flag states', () => {
     const sectionBody = helpSection('Supporting Actors');
     expect(sectionBody).toMatch(/never scores/);
+    // The removal scope is the flag-gated support sweep, not a constant: the
+    // help names the build-time flag and both of its states (sweep on by
+    // default; legacy keeps the helpers), exactly as attrition and
+    // timeline-victory name their rulesets (RISE-0MW0VQ6NL0017E5T).
+    expect(sectionBody).toMatch(/support sweep/);
+    expect(sectionBody).toMatch(/vite_rising_face_off_support_sweep/);
+    expect(sectionBody).toMatch(/this build sweeps supporters|swept with the champion/);
     expect(sectionBody).toMatch(/never removed/);
     expect(sectionBody).toMatch(/only the losing champion leaves the board/);
+    // The value is interpolated from the live flag, never hard-coded.
+    expect(renderedHelpSection('Supporting Actors')).toContain('{{faceOffSupportSweep}}');
   });
 
   it('has no unknown placeholders in the rendered copy', () => {
@@ -542,15 +641,26 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     expect(actors).toMatch(/2 \+ ceil\(3 \/ 2\) = 4/);
   });
 
-  it('states support never scores VP and helpers are never removed', () => {
+  it('states support never scores VP and names the sweep with both flag states', () => {
     const actors = section('Supporting actors');
     expect(actors).toMatch(/support never scores/);
+    // The removal scope is the flag-gated support sweep: the README names the
+    // build-time flag and both of its states (sweep on by default; legacy
+    // keeps the helpers) rather than the unconditional legacy invariant.
+    expect(actors).toMatch(/support sweep/);
+    expect(actors).toMatch(/vite_rising_face_off_support_sweep/);
+    expect(actors).toMatch(/contributing adjacent-slot supporters are swept/);
     expect(actors).toMatch(/never removed/);
     expect(actors).toMatch(/only the losing champion leaves the board/);
   });
 
   it('names the support bonus in the core-loop resolution step', () => {
     expect(section('Core loop')).toMatch(/support bonus/);
+    // The face-off rules paragraph also names the sweep ruleset (the default)
+    // so the removal scope stated in the supporting-actors section is not
+    // contradicted by the resolution step (RISE-0MW3FPNK60006WMY AC3).
+    expect(section('Core loop')).toMatch(/support-sweep ruleset/);
+    expect(section('Core loop')).toMatch(/losing side's contributing adjacent-slot supporters leave with it/);
   });
 
   it('records the swing in the victory section', () => {
@@ -566,6 +676,14 @@ describe('README support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
  * assertions above are pinned against the actual implementation (AC9).
  */
 describe('support worked examples match the delivered arithmetic (RISE-0MVPWP3VZ008FZ2E)', () => {
+  // The legacy ruleset (RISE-0MW3FPLAN003MJ3P): this block pins the removal
+  // record of the worked examples, and the tie example carries a contributing
+  // helper on each side. With the support-sweep flag on those helpers leave with
+  // their champions, so the legacy record is installed explicitly rather than
+  // left to the ambient build default. The flag-on removal record is pinned by
+  // `TheRisingRules.support-invariants.test.ts`.
+  pinLegacySupportSweep();
+
   it('computes the adversary example: strength 3 with two strength-1 helpers → 4', () => {
     const board: LoopBoard = {
       cards: [
@@ -667,6 +785,10 @@ describe('balance docs record the support swing and the baseline note (RISE-0MVP
     expect(actors).not.toContain(RETIRED_SUPPORT_CAP_PHRASE);
     expect(actors).toMatch(/only face-off modifier/);
     expect(actors).toMatch(/never scores/);
+    // The removal scope is the flag-gated support sweep (on by default), not
+    // an unconditional invariant (RISE-0MW0VQ6NL0017E5T docs slice).
+    expect(actors).toMatch(/support sweep/);
+    expect(actors).toMatch(/swept with the champion/);
     expect(actors).toMatch(/never removed/);
     // The effect on the committed baselines is recorded as a note, split into
     // pre-support reports and the post-support re-measurement.
@@ -922,9 +1044,10 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     // No end-of-round beat: a contested slot resolves as it is formed.
     expect(mechanics).toMatch(/no grace turn/);
     expect(mechanics).toMatch(/immediate/);
-    // Slot 0 scores both cards, clears both, shifts the timeline and cascades.
+    // Slot 0 scores both cards, clears both, compacts the timeline to the first
+    // occupied slot and cascades.
     expect(mechanics).toMatch(/slot 0[^.]*both/);
-    expect(mechanics).toMatch(/shifts? [^.]*one slot/);
+    expect(mechanics).toMatch(/shifts to the first occupied slot/);
     expect(mechanics).toMatch(/cascad/);
     // The disposal mechanic's differentiating rule is stated too.
     expect(mechanics).toMatch(/discard pile/);
@@ -1456,6 +1579,31 @@ describe('the accepted support retune is documented and measured (RISE-0MVRN6GR3
     // The accepted verdict is recorded, not just the figures.
     expect(decision).toMatch(/envelope met/);
   });
+
+  it('records the support-sweep ruleset decision and links it from the copy surfaces', () => {
+    // The removal scope is a build-time ruleset, so the decision note records
+    // the flag, its default and the parent-AC amendment (RISE-0MW0VQ6NL0017E5T).
+    const note = collapse(
+      readFileSync(
+        fileURLToPath(
+          new URL(
+            '../../docs/balance/support-sweep-ruleset-decision.md',
+            import.meta.url,
+          ),
+        ),
+        'utf-8',
+      ),
+    );
+    expect(note).toMatch(/support-sweep ruleset/);
+    expect(note).toContain('vite_rising_face_off_support_sweep');
+    expect(note).toMatch(/default\*\*: on|default: on/);
+    expect(note).toMatch(/rise-0mvlhzw7b003xehv/i);
+    expect(note).toMatch(/ac4/);
+    // Every copy surface that states the rules claims links the note, so the
+    // documentation and the recorded decision cannot drift apart.
+    expect(BALANCE_README).toMatch(/support-sweep-ruleset-decision\.md/);
+    expect(collapse(README)).toMatch(/support sweep/);
+  });
 });
 
 /**
@@ -1762,8 +1910,14 @@ describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HD
  * delivered resolver rather than to an invented example.
  */
 describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
-  /** Collapse the prose wrapping, drop emphasis markers and lowercase. */
-  const plain = (text: string): string => collapse(text).replace(/[*`]/g, '');
+  /**
+   * Collapse the prose wrapping, drop JSDoc/emphasis markers and lowercase.
+   *
+   * Markers are stripped before the final whitespace collapse because a JSDoc
+   * line prefix (` * `) would otherwise leave a double space behind.
+   */
+  const plain = (text: string): string =>
+    collapse(text.replace(/[*`]/g, ''));
 
   /** The README's build-time configuration section, as plain prose. */
   const buildConfig = (): string => plain(section('Build-time gameplay configuration'));
@@ -1961,17 +2115,302 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     expect(doc).toMatch(/does not yet echo the attrition flag/);
   });
 
-  it('records the committed flag-on sweep and the flag-off parity pin', () => {
+  it('records the committed flag-on sweep and the retired flag-off parity pin', () => {
     // RISE-0MVXY8MJB002LFJ8: the verification child commits the comparable
-    // flag-on sweep and names the baseline its parity test re-measures, so a
-    // reader can check both figures and the guarantee against the tree.
+    // flag-on sweep and names the baseline its parity test re-measured, so a
+    // reader can check both figures against the tree.
+    // RISE-0MW4XICXH006AEVS retired that field-for-field pin: a seeded sweep's
+    // measured payload only reproduces while the adversary policy is frozen, so
+    // the README must state the removal and name the report script as the
+    // evidence surface rather than describe a parity assertion that is gone.
     const readme = collapse(BALANCE_README);
     expect(readme).toMatch(/rising-sweep-250-attrition/);
     expect(readme).toMatch(/rising-sweep-250-progressivefaceoff-unplayable-discard/);
+    expect(readme).toMatch(/rising-sweep-250-progressivefaceoff-first-occupied-shift/);
     expect(readme).toMatch(/field for field/);
-    // The parity target is the current-tree baseline, and the older twin is
-    // explicitly labelled history rather than a description of today's build.
+    // The retirement is named, and the recorded evidence still has a producer.
+    expect(readme).toMatch(/removed \(rise-0mw4xicxh006aevs\)/);
+    expect(readme).toMatch(/scripts\/rising-cadence-report\.ts/);
+    // The older twin is explicitly labelled history rather than a description
+    // of today's build, and it is never named as the parity target.
     expect(readme).toMatch(/rising-sweep-1000-progressivefaceoff-tie-neutral/);
     expect(readme).toMatch(/not the parity target/);
+  });
+});
+
+/**
+ * The timeline-victory documentation pass (parent RISE-0MW12YSRB007979Y, docs
+ * slice RISE-0MW2AYXJZ005NT97 — AC1 and AC2).
+ *
+ * The second win condition ships **on** by default behind
+ * `VITE_RISING_TIMELINE_VICTORY`, so every documentation surface must describe
+ * it consistently: the README's build-time configuration table and prose, the
+ * `env.d.ts` declaration, the module docblocks and the end-of-match dialog
+ * record. The copy is the deliverable, so these assertions read the committed
+ * documents by section and pin the flag's default to the resolver rather than
+ * to an invented example.
+ */
+describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
+  /**
+   * Collapse the prose wrapping, drop JSDoc/emphasis markers and lowercase.
+   *
+   * Markers are stripped before the final whitespace collapse because a JSDoc
+   * line prefix (` * `) would otherwise leave a double space behind.
+   */
+  const plain = (text: string): string =>
+    collapse(text.replace(/[*`]/g, ''));
+
+  /** The README's build-time configuration section, as plain prose. */
+  const buildConfig = (): string => plain(section('Build-time gameplay configuration'));
+
+  /** The README's victory section, as plain prose. */
+  const victoryAndDefeat = (): string => plain(section('Victory and defeat'));
+
+  /** The README's end-of-match dialog section, as plain prose. */
+  const endOfMatchDialogSection = (): string => plain(section('End-of-match dialog'));
+
+  /** The end-of-match dialog design record, as plain prose. */
+  const dialogDoc = (): string =>
+    plain(
+      readFileSync(
+        fileURLToPath(new URL('../../docs/end-of-match-dialog.md', import.meta.url)),
+        'utf-8',
+      ),
+    );
+
+  /** The committed env declaration, as plain prose. */
+  const envDeclaration = (): string =>
+    plain(readFileSync(fileURLToPath(new URL('../../env.d.ts', import.meta.url)), 'utf-8'));
+
+  it('names the flag, its on default, its values and its fallback in the README', () => {
+    const config = buildConfig();
+
+    expect(config).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    // The resolver's default is on, and the copy must not word it as opt-in.
+    expect(DEFAULT_TIMELINE_VICTORY).toBe(true);
+    expect(config).toMatch(/on by default/);
+    // Accepted values and the fallback diagnostic, exactly as the parser
+    // behaves (trimmed, case-insensitive; anything else resolves to on with one
+    // diagnostic and never throws).
+    expect(config).toMatch(/accepted values are true and false/);
+    expect(config).toMatch(/trimmed, case-insensitive/);
+    expect(config).toMatch(/unset, blank\s+and anything else resolve to on/);
+    expect(config).toMatch(/one diagnostic/);
+    expect(config).toMatch(/never throw/);
+    expect(config).toContain('src/therisingtimelinevictory.ts');
+    // A Settings/UI toggle is out of scope for the ruleset; the copy says so.
+    expect(config).toMatch(/no settings panel\s+entry/);
+    expect(config).not.toMatch(/settings toggle|toggle in settings/);
+  });
+
+  it('describes the second win condition and that it never ends a match early', () => {
+    const config = buildConfig();
+
+    expect(config).toMatch(/at least one of its own characters in every slot/);
+    expect(config).toMatch(/regardless of the victory-point balance/);
+    // Control is decided at the established last-slot trigger, never early.
+    expect(config).toMatch(/never ends a match early/);
+    expect(config).toMatch(/last-slot end trigger/);
+    // An opposing character in a slot does not break control.
+    expect(config).toMatch(/opposing character in a slot does not break control/);
+  });
+
+  it('states the both/neither fallback, the level-VP rule and the decision reason', () => {
+    const config = buildConfig();
+
+    expect(config).toMatch(/both sides control the timeline, or neither does/);
+    expect(config).toMatch(/canonical victory-point rule decides/);
+    expect(config).toMatch(/level standing is a player win/);
+    // The reason every consumer surface reads is named.
+    expect(config).toContain('timeline-control');
+    expect(config).toContain('decidedby');
+    // A flag-off build is unchanged, pinned by regression tests.
+    expect(config).toMatch(/byte-identical to today's game/);
+  });
+
+  it('states the second win condition in the README victory section', () => {
+    const victory = victoryAndDefeat();
+
+    expect(victory).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    expect(victory).toMatch(/at least one of its own characters in every slot/);
+    expect(victory).toMatch(/never ends a match early/);
+    expect(victory).toMatch(/level victory-point standing[^.]*player win/);
+  });
+
+  it('records the timeline-control copy in the end-of-match dialog docs', () => {
+    const dialog = dialogDoc();
+    const readmeDialog = endOfMatchDialogSection();
+
+    // Both records must agree that the copy names the deciding rule.
+    expect(readmeDialog).toContain('timeline-control');
+    expect(readmeDialog).toMatch(/names the side holding every slot/);
+    expect(dialog).toContain('timeline-control');
+    expect(dialog).toMatch(/names the side holding every slot/);
+    // The last-slot wording survives for a victory-point decision.
+    expect(dialog).toMatch(/last-slot/);
+    // The interaction is stated as the last-slot trigger, never a new one.
+    expect(dialog).toMatch(/never end\(s\)? (a )?match early|no new end trigger/);
+    expect(dialog).toMatch(/risingendstatecopy/);
+  });
+
+  it('declares the flag, its on default and its single read point in env.d.ts', () => {
+    const env = envDeclaration();
+
+    expect(env).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    // The declaration states the default the resolver applies.
+    expect(env).toMatch(/unset, blank or\s+unrecognised value — enables/);
+    expect(env).toContain('src/therisingtimelinevictory.ts');
+    expect(env).toMatch(/never\s+parse this variable anywhere else/);
+  });
+
+  it('documents the second win condition in the help copy too', () => {
+    const body = helpSection('Timeline Victory');
+
+    // The rendered status is authored behind the camelCase placeholder.
+    expect(renderedHelpSection('Timeline Victory')).toContain('{{timelineVictory}}');
+    expect(body).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
+    expect(body).toMatch(/at least one of its own characters in every slot/);
+    expect(body).toMatch(/never earlier/);
+  });
+
+  it('states the condition in the module docblocks it claims', () => {
+    const timelineModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingTimelineVictory.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const rulesModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingRules.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const adversaryModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingAdversary.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+
+    expect(timelineModule).toMatch(/at least one of its\s+own\s+characters in every slot/);
+    expect(timelineModule).toMatch(/never ends a match\s+early/);
+    expect(rulesModule).toMatch(/at least one of its own\s+characters in every slot/);
+    expect(rulesModule).toMatch(/never ends a match early/);
+    expect(adversaryModule).toMatch(/timeline-victory ruleset/);
+    expect(adversaryModule).toContain('timeline_coverage_weight');
+  });
+});
+
+/**
+ * The spirit-strength design note keeps its own copy of two roster-derived
+ * tables: the committed-strength assignment and the per-era chapter counts.
+ * Nothing compared those copies with the live decks, so a card that changed
+ * chapter left the copy contradicting `ERAS` — the RISE-0MW0V8SD1003IT8Q gap
+ * moved `hugh-oneill` to `plantation-cromwell` while the table still listed him
+ * under `gaelic-resurgence`. These assertions derive every expectation from the
+ * live decks, so moving a card without refreshing the note fails the suite
+ * instead of shipping a self-contradicting document.
+ */
+describe('spirit-strength design tables match the live roster (RISE-0MW0V8SD1003IT8Q)', () => {
+  /** A heading's raw body — table cells keep their backticks and pipes. */
+  const rawSection = (heading: string, level = 3): string => {
+    const marker = `${'#'.repeat(level)} ${heading}`;
+    const start = DESIGN_DOC.indexOf(marker);
+    if (start === -1) {
+      throw new Error(`Section "${heading}" (level ${level}) not found`);
+    }
+    const rest = DESIGN_DOC.slice(start + marker.length);
+    const nextHeading = rest.search(/\n#{2,4} /);
+    return nextHeading === -1 ? rest : rest.slice(0, nextHeading);
+  };
+
+  /** Every pipe table in a body, each as its data rows of trimmed cells. */
+  const tables = (body: string): string[][][] =>
+    body
+      .split(/\n{2,}/)
+      .map((block) => block.trim())
+      .filter((block) => block.startsWith('|'))
+      .map((block) =>
+        block
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => !/^\|\s*-/.test(line))
+          .slice(1)
+          .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim())),
+      );
+
+  /** The `index`-th pipe table of a section, or a loud failure when absent. */
+  const tableIn = (heading: string, index: number): string[][] => {
+    const found = tables(rawSection(heading))[index];
+    if (!found) {
+      throw new Error(`Table ${index + 1} not found in section "${heading}"`);
+    }
+    return found;
+  };
+
+  /** A spirit by the display name the table prints (either of its names). */
+  const spiritNamed = (label: string) =>
+    SPIRITS.find(
+      (spirit) => spirit.name === label || spirit.commonName === label,
+    );
+
+  /** Per-era rows for one deck: chapter, count, 1/2/3 split and points. */
+  const eraRows = (
+    members: readonly { eraId: string; strength: number }[],
+  ): string[][] =>
+    ERAS.map((era) => {
+      const cards = members.filter((card) => card.eraId === era.id);
+      const countAt = (strength: number): number =>
+        cards.filter((card) => card.strength === strength).length;
+      const points = cards.reduce((total, card) => total + card.strength, 0);
+      return [
+        `\`${era.id}\``,
+        String(cards.length),
+        `${countAt(1)} / ${countAt(2)} / ${countAt(3)}`,
+        String(points),
+      ];
+    });
+
+  /** The strength total a deck's committed values add up to. */
+  const deckPoints = (members: readonly { strength: number }[]): number =>
+    members.reduce((total, card) => total + card.strength, 0);
+
+  it('labels every committed strength with the chapter the roster gives it', () => {
+    const rows = tableIn('Committed strengths — all 67 spirits', 0);
+
+    const resolved = rows.map(([eraCell, label, strength]) => {
+      const spirit = spiritNamed(label);
+      if (!spirit) {
+        throw new Error(
+          `Committed-strength table names an unknown spirit "${label}"`,
+        );
+      }
+      return [spirit.id, eraCell.replace(/`/g, ''), Number(strength)];
+    });
+
+    // Row order follows `ERAS` / `ROSTER`: one row per spirit, chapter by chapter.
+    expect(resolved).toEqual(
+      ERAS.flatMap((era) =>
+        era.spiritIds.map((id) => [id, era.id, SPIRIT_STRENGTHS[id]]),
+      ),
+    );
+  });
+
+  it('reports the per-chapter counts and points the decks actually hold', () => {
+    expect(tableIn('Per-era chapters (both decks)', 0)).toEqual(eraRows(SPIRITS));
+    expect(tableIn('Per-era chapters (both decks)', 1)).toEqual(
+      eraRows(ADVERSARIES),
+    );
+  });
+
+  it('quotes the deck totals the committed strengths add up to', () => {
+    const body = collapse(rawSection('Per-era chapters (both decks)'));
+
+    expect(body).toContain(
+      `totals: **spirits ${deckPoints(SPIRITS)}** (${SPIRITS.length} cards) ` +
+        `and **adversaries ${deckPoints(ADVERSARIES)}** ` +
+        `(${ADVERSARIES.length} cards)`,
+    );
   });
 });

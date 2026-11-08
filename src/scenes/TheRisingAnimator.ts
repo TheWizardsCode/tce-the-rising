@@ -10,7 +10,9 @@
  * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
  * dealing a drawn card into hand, placing a card onto a shared-board slot
  * (both the player's and the adversary's — the adversary flight adds a landing
- * reveal, RISE-0MVN2IDVL002NA9C), per-slot face-off VP pops, the per-pair
+ * reveal, RISE-0MVN2IDVL002NA9C), discarding a card onto its owner's discard
+ * pile (the adversary's flying its back and revealing on landing,
+ * RISE-0MW3MG6H30017F24), per-slot face-off VP pops, the per-pair
  * attack beat that accompanies an immediate face-off, the mutual-destruction
  * beat of a **tied** face-off (both tied cards struck down, no winner
  * flourish), the cascade that follows a slot-0 resolution, the timeline shift,
@@ -23,13 +25,21 @@
  *
  * A placement always goes through {@link TheRisingAnimator.placeOnBoard}: the
  * adversary's flight is that same entry point plus an optional landing reveal,
- * so the two sides' placement pacing and audio cannot diverge.
+ * so the two sides' placement pacing and audio cannot diverge. A discard
+ * travels through the shared core `discardCard` helper's **destination** path on
+ * the beat {@link RISING_DISCARD_FLIGHT_DURATION} declares (the derived total
+ * {@link RISING_DISCARD_REVEAL_MS} adds the landing flip for the adversary's
+ * reveal), asserted to fit the per-slot cascade beat budget. The beat plays the
+ * single `SPIRIT_DISCARD` SFX itself on both the animated and the reduced-motion
+ * path — the helper's destination path is silent, so a discard stays audible
+ * even when reduced motion snaps it to the pile with no travel and no flip.
  *
  * @module src/scenes/TheRisingAnimator
  */
 
 import Phaser from 'phaser';
-import { dealCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
+import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
+import type { DiscardCardOptions } from '@ui';
 import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
 import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION } from './TheRisingConstants';
@@ -68,6 +78,40 @@ export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
  * window, so re-pacing the placement is a one-constant change.
  */
 export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
+
+// ── Discard flight (RISE-0MW18M9NJ0094BUY, AC1/AC3/AC4) ──
+//
+// A discarded card travels from its captured hand/board position to its
+// owner's discard pile centre through the shared core `discardCard` helper's
+// **destination** path (never the shrink path), so the pile's top card is
+// visibly replaced by the card that left — and the discard is audible, because
+// that path plays no SFX of its own.
+
+/**
+ * Duration (ms) of a discarded card's flight to its owner's discard pile.
+ *
+ * The pile sits inside the same presentation region as the hand and the board,
+ * so the flight is no longer than the deal/place lead-in (a discard reads as
+ * the same gesture as a play). It is deliberately **its own** constant rather
+ * than {@link RISING_ANIM_DURATION}: an `instantFaceOff` disposal flight runs
+ * inside that step's fixed cascade beat window, so re-pacing draws and plays
+ * must never silently re-pace the cascade (parent AC7). It must also fit the
+ * per-slot beat budget {@link pairBeatFits} asserts, the way the attack beat
+ * does, so growing it fails loudly instead of stretching the cadence.
+ */
+export const RISING_DISCARD_FLIGHT_DURATION = 380;
+
+/**
+ * Total (ms) of an adversary discard: the flight plus the landing reveal flip.
+ *
+ * The adversary's hand is face-down, so its discarded card flies showing the
+ * deck back and flips face-up once it lands on the public pile. Tests (and the
+ * controllers that defer a settle to the landing) await this one derived
+ * constant instead of a hardcoded window, so re-pacing the beat is a
+ * one-constant change (AC2/AC9).
+ */
+export const RISING_DISCARD_REVEAL_MS =
+  RISING_DISCARD_FLIGHT_DURATION + RISING_FLIP_DURATION;
 
 // ── Attack beat (RISE-0MVFSARH7009U5P9, AC2; re-paced RISE-0MVOHUSQB000BVD6) ──
 //
@@ -421,7 +465,76 @@ export interface PlaceAdversaryOnBoardOptions extends PlaceOnBoardOptions {
   readonly onReveal?: () => void;
 }
 
-/** Options for one contested pair's attack beat (AC2). */
+/**
+ * Options for flying a discarded card onto its owner's discard pile
+ * (RISE-0MW18M9NJ0094BUY AC1/AC3/AC4).
+ *
+ * Presentation only: the discard has already been applied to the state by the
+ * time this is called, so nothing here reads or writes the rules. The caller
+ * supplies the captured source, the pile centre from the layout document and
+ * the flight depth, so no position or millisecond window is hardcoded.
+ */
+export interface DiscardToPileOptions {
+  /** The card display object to animate (the flying hand/board sprite). */
+  readonly target: RisingCardTarget;
+  /**
+   * The card's captured start position.
+   *
+   * The shared helper's destination path animates from wherever the sprite
+   * already is, so the animator never teleports the card; the captured source
+   * is carried so the caller and the digest of a discard agree on where the
+   * beat started (a repaint may have moved a *new* sprite to the pile since).
+   */
+  readonly source: { x: number; y: number };
+  /**
+   * Where the flight lands — `layout.discard.center` /
+   * `layout.adversaryDiscard.center`, never a hardcoded pixel position.
+   */
+  readonly destination: { x: number; y: number };
+  /**
+   * Flight depth, above the hand row and the board cards, so the travelling
+   * card is never hidden behind a pile or a neighbour on its way.
+   */
+  readonly depth: number;
+  /**
+   * When false/absent the flying sprite survives the landing so the pile view
+   * reuses it (the pile paints its top card); when true the sprite is
+   * destroyed on landing (`instantFaceOff` disposals, parent AC7).
+   */
+  readonly destroyAfter?: boolean;
+  /**
+   * When true the card flies showing its back and flips face-up on landing
+   * (the adversary's public discard). When false/absent no flip is forced —
+   * the player's pile is face-up public information, and a dev-revealed
+   * adversary hand must never be forced back to a card back (AC5).
+   */
+  readonly reveal?: boolean;
+  /**
+   * Called at the landing flip's midpoint (edge-on) so the caller can swap the
+   * visible face from face-down to face-up — the existing `card-back-overlay` +
+   * reveal idiom, shared with the adversary placement and the draw. Ignored
+   * when {@link reveal} is false/absent.
+   */
+  readonly onReveal?: () => void;
+  /** Called once the flight (and any landing reveal) completes. */
+  readonly onComplete?: () => void;
+}
+
+/**
+ * The handle a discard flight returns (AC1).
+ *
+ * `tween` is the shared helper's tween, kept for symmetry with the other
+ * animator entry points (a caller may stop it); `landing` settles once the
+ * beat — the flight alone, or the flight plus the landing reveal — has
+ * finished, so a controller can defer its end-check/turn settle to the landing
+ * without re-deriving any timing (parent AC4).
+ */
+export interface DiscardFlight {
+  /** The shared `discardCard` tween driving the flight. */
+  readonly tween: Phaser.Tweens.Tween;
+  /** Resolves when the flight (and any landing reveal) has landed. */
+  readonly landing: Promise<void>;
+}
 export interface AttackCardOptions {
   /** The winning card that lunges and slashes. */
   readonly attacker: RisingCardTarget;
@@ -829,6 +942,78 @@ export class TheRisingAnimator {
         this.flipCard(options.target, options.onReveal, options.onComplete);
       },
     });
+  }
+
+  /**
+   * Fly a discarded card to its owner's discard pile centre
+   * (RISE-0MW18M9NJ0094BUY AC1/AC3/AC4, shipped by RISE-0MW3MG6H30017F24).
+   *
+   * The travel is the shared core `discardCard` helper's **destination** path:
+   * `destX`/`destY` from the layout document, a flight {@link depth} above the
+   * hand row and the board, and the pile sprite reused after landing
+   * (`destroyAfter: false`) unless the caller is disposing of a board card
+   * under `instantFaceOff`. The helper is handed `soundManager` + `sfx` for
+   * policy parity, but its destination path plays **no** SFX and its
+   * reduced-motion branch returns before any `onStart` — so this method plays
+   * the single `SPIRIT_DISCARD` beat itself, on both paths (AC6/AC10: exactly
+   * one discard sound per discard, animated or not).
+   *
+   * With {@link DiscardToPileOptions.reveal} the card flies showing its back
+   * and hands over to the container-safe {@link flipCard} only once the flight
+   * has landed, so the caller swaps the visible face at the flip's midpoint —
+   * the existing `card-back-overlay` + reveal idiom, never a forced back for a
+   * dev-revealed adversary hand (AC5). Without it the card lands face-up as it
+   * flew (the player's face-up pile).
+   *
+   * Under reduced motion nothing travels and nothing flips: the helper snaps
+   * the card to the pile on the same tick, the reveal is applied immediately
+   * and the completion settles on the instant window, while the discard SFX
+   * still plays (AC10).
+   */
+  discardToPile(options: DiscardToPileOptions): DiscardFlight {
+    const reveal = options.reveal ?? false;
+    const tween = discardCard({
+      scene: this.scene,
+      // Spirit/adversary cards are `Container`s: they carry the alpha/scale
+      // components the helper animates, but not its (optional) texture path —
+      // the landing reveal therefore reuses this animator's `flipCard`.
+      target: options.target as unknown as DiscardCardOptions['target'],
+      destX: options.destination.x,
+      destY: options.destination.y,
+      duration: RISING_DISCARD_FLIGHT_DURATION,
+      depth: options.depth,
+      destroyAfter: options.destroyAfter ?? false,
+      reducedMotion: this.reducedMotion,
+      soundManager: this.soundManager,
+      sfx: { start: THERISING_SFX_KEYS.SPIRIT_DISCARD },
+    });
+
+    this.playSfx(THERISING_SFX_KEYS.SPIRIT_DISCARD);
+
+    // The landing settles on its own timer rather than wrapping the caller's
+    // `onComplete`, so the completion callback keeps its identity (tests and
+    // callers compare it) and a caller that supplies no callback can still
+    // await the beat.
+    const landing = new Promise<void>((resolve) => {
+      if (this.reducedMotion) {
+        if (reveal) options.onReveal?.();
+        this.scheduleCompletion(options.onComplete, RISING_DISCARD_FLIGHT_DURATION);
+        this.scheduleCompletion(resolve, RISING_DISCARD_FLIGHT_DURATION);
+        return;
+      }
+      if (reveal) {
+        // Flight then flip, mirroring the draw and the adversary placement.
+        this.scheduleCompletion(() => {
+          this.flipCard(options.target, options.onReveal, options.onComplete);
+        }, RISING_DISCARD_FLIGHT_DURATION);
+        this.scheduleCompletion(resolve, RISING_DISCARD_REVEAL_MS);
+        return;
+      }
+      this.scheduleCompletion(options.onComplete, RISING_DISCARD_FLIGHT_DURATION);
+      this.scheduleCompletion(resolve, RISING_DISCARD_FLIGHT_DURATION);
+    });
+
+    return { tween, landing };
   }
 
   /**
@@ -1293,8 +1478,12 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Slide every surviving board card one slot towards the present after a
-   * slot-0 conveyor shift (AC1/AC2).
+   * Slide every surviving board card towards the present after a slot-0
+   * conveyor shift (AC1/AC2).
+   *
+   * The travel is distance-agnostic: the caller passes each card's pre-shift and
+   * compacted post-shift resting positions, so a card may slide across more than
+   * one slot when the leading gap is wider than one.
    *
    * The caller captures each card's pre-shift and post-shift resting positions
    * (the renderer repaints the shifted board before this runs), so the move is

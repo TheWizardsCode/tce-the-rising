@@ -45,10 +45,16 @@ import {
 } from '../../src/TheRisingRules';
 import { createAttritionRng } from '../../src/TheRisingAttrition';
 import {
+  getFaceOffSupportSweep,
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
+import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 import { zoneCensus, zoneViolations } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -166,7 +172,13 @@ const SLOT_ZERO_PLACEMENT: ImmediatePlacement = { side: 'adversary', slotIndex: 
 // ── The fold ────────────────────────────────────────────────
 
 describe('foldImmediateResolution — rules resolution into the state (progressiveFaceOff)', () => {
-  it('folds a slot-0 both-card resolution: both cards leave, survivors shift left, VP accrues', () => {
+  // The cascade fixture places a supporting neighbour beside the slot-0
+  // champion, so the legacy ruleset is pinned explicitly: a win removes only
+  // the losing stack, never the supporter that broke the duel
+  // (RISE-0MW3FPKKY004YDPM).
+  pinLegacySupportSweep();
+
+  it('folds a slot-0 both-card resolution: both cards leave, survivors compact to the front, VP accrues', () => {
     const before = contestedSlotZeroState();
     const resolution = resolveImmediateFaceOffs(
       stateBoardToLoopBoard(before),
@@ -178,9 +190,11 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     // Both slot-0 cards are gone for good.
     expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
     expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(-1);
-    // The survivors moved one slot towards the present (slot 4 stays empty).
-    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(1);
-    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(2);
+    // The lowest surviving slot was slot 2 (slot 1 was empty), so the whole
+    // leading gap closes: slot 2 → 0 and slot 3 → 1, leaving the front occupied.
+    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(1);
+    expect(folded.state.board[0]).not.toEqual({ player: [], adversary: [] });
     expect(folded.state.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: [], adversary: [] });
     // The winner scored both cards: the loser's strength (2) + its own (3).
     expect(folded.state.playerVp).toBe(5);
@@ -209,11 +223,12 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
 
     expect(folded.rejected).toBeNull();
     expect(folded.applied).toBe(1);
-    // Both tied cards are gone; the survivors shifted one slot towards the present.
+    // Both tied cards are gone; the survivors compact to the front (slot 2 → 0,
+    // slot 3 → 1).
     expect(slotOf(folded.state, TIE_SPIRIT)).toBe(-1);
     expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(-1);
-    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(1);
-    expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(2);
+    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+    expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(1);
     // Nobody scored, and the record carries no winner and no loser.
     expect(folded.state.playerVp).toBe(0);
     expect(folded.state.adversaryVp).toBe(0);
@@ -280,10 +295,11 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     const folded = foldImmediateResolution(state, resolution, 'player-play');
     expect(folded.rejected).toBeNull();
 
-    // The player's Ormond card survives (slot 0 resolved with a shift, so it
-    // slides slot 3 → 2); the adversary's Ormond card is gone.
+    // The player's Ormond card survives (slot 0 resolved with a shift, so the
+    // lone survivor compacts from slot 3 to slot 0); the adversary's Ormond
+    // card is gone.
     expect(
-      topOfStack(folded.state.board, 2, 'player')?.spiritId,
+      topOfStack(folded.state.board, 0, 'player')?.spiritId,
       'the player card survives the shift',
     ).toBe(ORMOND_EARL);
     expect(
@@ -317,10 +333,10 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(resolution.steps[0].loser).toBe('adversary');
 
     // The adversary copy is gone; the player's card of the same id on slot 3
-    // survives (shifted to slot 2 by the slot-0 shift).
+    // survives and compacts to slot 0 (the whole leading gap closes).
     const survivors = resolution.board.cards;
     expect(survivors).toHaveLength(1);
-    expect(survivors[0]).toMatchObject({ side: 'player', slotIndex: 2, cardId: COLLIDING });
+    expect(survivors[0]).toMatchObject({ side: 'player', slotIndex: 0, cardId: COLLIDING });
   });
 
   it('never mutates the state it folds into', () => {
@@ -371,6 +387,119 @@ describe('foldImmediateResolution — rules resolution into the state (progressi
     expect(folded.applied).toBe(0);
     expect(folded.rejected).not.toBeNull();
     expect(folded.state).toBe(before);
+  });
+});
+
+// ── Leading-gap compaction (RISE-0MW0VSK2Z0082YMF) ──────────
+//
+// A slot-0 resolution removes both slot-0 stacks. The surviving row must then
+// be compacted to the front by the **whole** leading gap — not a fixed one
+// slot — so `board[0]` is occupied whenever any card remains. The rules
+// resolution and the `shift-timeline` fold must agree exactly, which is why the
+// same `timelineShiftDistance` helper drives both.
+
+describe('timeline shift compacts to the first occupied slot (RISE-0MW0VSK2Z0082YMF)', () => {
+  pinLegacySupportSweep();
+
+  /**
+   * A board with a won slot-0 contest plus one player survivor at `survivorSlot`
+   * (its leading gap), and nothing else.
+   */
+  function slotZeroWithSurvivorAt(survivorSlot: number): RisingState {
+    let state = stateWith({ phase: 'idle' });
+    state = withPlayer(state, 0, STRONG_SPIRIT, 1116);
+    state = withAdversary(state, 0, STRONG_ADVERSARY);
+    if (survivorSlot >= 1) {
+      state = withPlayer(state, survivorSlot, WEAK_SPIRIT, 1135);
+    }
+    return state;
+  }
+
+  for (const gap of [1, 2, 3] as const) {
+    it(`closes a leading gap of ${gap} slot(s): the survivor lands at slot 0`, () => {
+      const before = slotZeroWithSurvivorAt(gap);
+      const resolution = resolveImmediateFaceOffs(
+        stateBoardToLoopBoard(before),
+        SLOT_ZERO_PLACEMENT,
+      );
+
+      // The rules resolution compacts the survivor to slot 0 …
+      expect(resolution.steps).toHaveLength(1);
+      expect(resolution.steps[0]!.shifted).toBe(true);
+      expect(resolution.steps[0]!.bothCardVp).toBe(true);
+      expect(resolution.board.cards.map((card) => [card.cardId, card.slotIndex])).toEqual([
+        [WEAK_SPIRIT, 0],
+      ]);
+
+      // … and the fold lands exactly the same board.
+      const folded = foldImmediateResolution(before, resolution, 'player-play');
+      expect(folded.rejected).toBeNull();
+      expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+      expect(folded.state.board[0]).not.toEqual({ player: [], adversary: [] });
+      // The top `gap` slots are empty (the row is the same length).
+      for (let slot = 1; slot < gap; slot += 1) {
+        expect(folded.state.board[slot], `slot ${slot} is empty`).toEqual({
+          player: [],
+          adversary: [],
+        });
+      }
+      expect(folded.state.board).toHaveLength(BOARD_SLOT_COUNT);
+    });
+  }
+
+  it('is a no-op on an empty board (nothing to compact, no crash)', () => {
+    const before = slotZeroWithSurvivorAt(0);
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+    );
+
+    const step = resolution.steps[0]!;
+    expect(step.shifted).toBe(true);
+    expect([...step.removedCardIds].sort()).toEqual(
+      [STRONG_SPIRIT, STRONG_ADVERSARY].sort(),
+    );
+    expect(resolution.board.cards).toEqual([]);
+
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    expect(folded.state.board).toEqual(
+      Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: [], adversary: [] })),
+    );
+    // One further shift on the empty board changes nothing.
+    const again = transition(folded.state, { type: 'shift-timeline' });
+    expect(again.result.legal).toBe(true);
+    expect(again.state.board).toEqual(folded.state.board);
+  });
+
+  it('the no-gap regression still shifts the whole row by exactly one slot', () => {
+    // The survivors start at slot 1 (there is no extra leading gap after the
+    // vacated slot 0), so every card moves exactly one slot and slot 1 keeps
+    // its relative position to slot 2.
+    let before = stateWith({ phase: 'idle' });
+    before = withPlayer(before, 0, STRONG_SPIRIT, 1116);
+    before = withAdversary(before, 0, STRONG_ADVERSARY);
+    before = withPlayer(before, 1, WEAK_SPIRIT, 1135);
+    before = withAdversary(before, 2, OTHER_ADVERSARY);
+
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(before),
+      SLOT_ZERO_PLACEMENT,
+    );
+    const folded = foldImmediateResolution(before, resolution, 'player-play');
+
+    expect(folded.rejected).toBeNull();
+    expect(slotOf(folded.state, WEAK_SPIRIT)).toBe(0);
+    expect(slotOf(folded.state, OTHER_ADVERSARY)).toBe(1);
+    // The rules board agrees with the folded state.
+    expect(resolution.board.cards.map((card) => [card.cardId, card.slotIndex])).toEqual([
+      [WEAK_SPIRIT, 0],
+      [OTHER_ADVERSARY, 1],
+    ]);
+    // The both-card award and removal policy are unchanged by the compaction.
+    expect(folded.state.playerVp).toBe(5);
+    expect(slotOf(folded.state, STRONG_SPIRIT)).toBe(-1);
+    expect(slotOf(folded.state, STRONG_ADVERSARY)).toBe(-1);
   });
 });
 
@@ -480,17 +609,19 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
     expect(folded.rejected).toBeNull();
     expect(boardCardIds(folded.state)).not.toContain(STRONG_SPIRIT);
 
-    // An extra shift is legal (slot 0 is empty): every other card slides left
-    // again, but the removed card stays gone.
-    const shifted = transition(folded.state, { type: 'shift-timeline' }).state;
-    expect(slotOf(shifted, WEAK_SPIRIT)).toBe(0);
-    expect(boardCardIds(shifted)).not.toContain(STRONG_SPIRIT);
-    expect(boardCardIds(shifted)).not.toContain(STRONG_ADVERSARY);
+    // The fold already compacted the lone survivor to slot 0, so a further
+    // shift is rejected (slot 0 is occupied) and the card stays at the front:
+    // the removed card stays gone either way.
+    const shifted = transition(folded.state, { type: 'shift-timeline' });
+    expect(shifted.result.legal).toBe(false);
+    expect(slotOf(shifted.state, WEAK_SPIRIT)).toBe(0);
+    expect(boardCardIds(shifted.state)).not.toContain(STRONG_SPIRIT);
+    expect(boardCardIds(shifted.state)).not.toContain(STRONG_ADVERSARY);
 
     // A repaint rebuilds the board from the settled state (exactly what the
     // renderer does via `stateBoardToLoopBoard`): a stale copy of the removed
     // card must not repopulate the slots.
-    const repainted = stateBoardToLoopBoard(shifted);
+    const repainted = stateBoardToLoopBoard(shifted.state);
     expect(repainted.cards.map((card) => card.cardId)).not.toContain(STRONG_SPIRIT);
     expect(repainted.cards.map((card) => card.cardId)).not.toContain(STRONG_ADVERSARY);
   });
@@ -538,6 +669,10 @@ describe('removed cards stay removed (RISE-0MVNABLJG000FLRQ)', () => {
 // regression spec at the bottom stays green before and after.
 
 describe('instantFaceOff disposal — both resolved cards leave the board (AC3)', () => {
+  // The legacy ruleset is pinned: the cascade and slot-0 wipe fixtures below
+  // carry supporting neighbours, which a face-off never removed before the
+  // support sweep (RISE-0MW3FPKKY004YDPM).
+  pinLegacySupportSweep();
   beforeEach(() => {
     setProgressionMechanicOverride('instantFaceOff');
   });
@@ -1030,6 +1165,11 @@ function slotZeroBehaviour(step: ImmediateFaceOffStep): Record<string, unknown> 
 }
 
 describe('immediate resolution reports the shared attrition aftermath (AC6)', () => {
+  // The slot-0 wipe fixture wins **only** through a supporting neighbour, so the
+  // legacy removal record is pinned with the support sweep off
+  // (RISE-0MW3FPKKY004YDPM).
+  pinLegacySupportSweep();
+
   it('copies the shared resolver’s record - damage, winner, wipe and absorption order', () => {
     const loop = stateBoardToLoopBoard(damageableSlotTwoState());
     const shared = resolveBoardFaceOffs(loop, { attrition: true }).faceOffs.find(
@@ -1443,5 +1583,349 @@ describe('foldImmediateResolution — a winning member removed by attrition (AC3
     // The loser left and the adversary scored its win.
     expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
     expect(folded.state.adversaryVp).toBe(before.adversaryVp + 2);
+  });
+});
+
+// ── Support sweep on the immediate path (RISE-0MW3FPM1C000N7T6) ──
+//
+// The end-of-board supporter sweep (RISE-0MW3FPLAN003MJ3P) carries onto the
+// progressive / immediate path: a defeat costs the swept side(s) their
+// contributing adjacent-slot supporters as well as the champion's stack, so the
+// two resolution paths never disagree (parent AC5). The whole block runs with
+// the build-time flag pinned **on**, so every spec exercises the default read
+// point rather than an ambient build value; the explicit `supportSweep: false`
+// override is covered at the end.
+
+/** A rules-level board card. `birthYear` is omitted, so every pair coexists. */
+function sweepCard(
+  cardId: string,
+  side: 'player' | 'adversary',
+  slotIndex: number,
+  strength: number,
+  deathYear: number,
+  stackIndex = 0,
+): BoardCard {
+  return { cardId, side, slotIndex, stackIndex, strength, deathYear };
+}
+
+/**
+ * A contested slot 2 the player wins, with the losing adversary champion
+ * flanked by two same-side supporters — one in each adjacent slot, so both
+ * contribute to its support bonus.
+ */
+function losingChampionWithSupportersBoard(): LoopBoard {
+  return {
+    cards: [
+      sweepCard('a-support-left', 'adversary', 1, 1, 1100),
+      sweepCard('a-champion', 'adversary', 2, 1, 1200),
+      sweepCard('a-support-right', 'adversary', 3, 1, 1300),
+      sweepCard('p-champion', 'player', 2, 4, 1250),
+    ],
+  };
+}
+
+/**
+ * A contested slot 1 the player wins **through support**, with a player
+ * supporter in each adjacent slot: the winner's helpers must survive.
+ */
+function winningChampionWithSupportersBoard(): LoopBoard {
+  return {
+    cards: [
+      sweepCard('p-support-left', 'player', 0, 1, 1100),
+      sweepCard('p-champion', 'player', 1, 3, 1200),
+      sweepCard('p-support-right', 'player', 2, 1, 1300),
+      sweepCard('a-champion', 'adversary', 1, 2, 1250),
+    ],
+  };
+}
+
+/**
+ * A contested slot 2 that ties **through mirrored support**: both champions are
+ * strength 3 and each carries one strength-2 supporter, so the two bonuses are
+ * identical whatever the support magnitude.
+ */
+function tiedChampionsWithSupportersBoard(): LoopBoard {
+  return {
+    cards: [
+      sweepCard('p-support', 'player', 1, 2, 1100),
+      sweepCard('p-champion', 'player', 2, 3, 1200),
+      sweepCard('a-champion', 'adversary', 2, 3, 1250),
+      sweepCard('a-support', 'adversary', 3, 2, 1300),
+    ],
+  };
+}
+
+describe('immediate resolution — supporter sweep (RISE-0MW3FPM1C000N7T6)', () => {
+  beforeEach(() => {
+    setFaceOffSupportSweepOverride(true);
+  });
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+  });
+
+  it('runs with the support-sweep flag on, so these specs cannot drift on the ambient default', () => {
+    expect(getFaceOffSupportSweep()).toBe(true);
+  });
+
+  it('a non-zero win removes the losing stack and its contributing supporters (parent AC1)', () => {
+    // Both adjacent adversary supporters fed the losing champion's bonus, so
+    // both leave with it — the losing stack first, then its helpers left →
+    // right, exactly as on the end-of-board path.
+    const resolution = resolveImmediateFaceOffs(losingChampionWithSupportersBoard(), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0]!;
+    expect(step).toMatchObject({ slotIndex: 2, outcome: 'player', shifted: false });
+    expect(step.removedCardIds).toEqual([
+      'a-champion',
+      'a-support-left',
+      'a-support-right',
+    ]);
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-champion',
+    ]);
+  });
+
+  it('never sweeps the winning side’s supporters (parent AC3)', () => {
+    const resolution = resolveImmediateFaceOffs(winningChampionWithSupportersBoard(), {
+      side: 'player',
+      slotIndex: 1,
+    });
+    const step = resolution.steps[0]!;
+    expect(step).toMatchObject({ outcome: 'player' });
+    expect(step.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-support-left',
+      'p-champion',
+      'p-support-right',
+    ]);
+  });
+
+  it('a tie removes both stacks and both sides’ supporters, each card exactly once (parent AC2)', () => {
+    const resolution = resolveImmediateFaceOffs(tiedChampionsWithSupportersBoard(), {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    expect(step.outcome).toBe('tie');
+    // Both stacks (player, then adversary), then each side's supporter.
+    expect(step.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-support',
+      'a-support',
+    ]);
+    expect(new Set(step.removedCardIds).size).toBe(step.removedCardIds.length);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('an attrition wipe sweeps both sides’ supporters (parent AC2)', () => {
+    // The player wins on support alone (base 1 + capped bonus 2 = 3 against 2),
+    // so the loser's base strength (2) is at least the winner's whole stack (1):
+    // the victor is wiped out and the slot is tie-equivalent, so **both** sides'
+    // supporters leave.
+    const wipeBoard: LoopBoard = {
+      cards: [
+        sweepCard('p-support-left', 'player', 1, 3, 1100),
+        sweepCard('p-champion', 'player', 2, 1, 1200),
+        sweepCard('p-support-right', 'player', 3, 3, 1300),
+        sweepCard('a-champion', 'adversary', 2, 2, 1250),
+      ],
+    };
+    const resolution = resolveImmediateFaceOffs(
+      wipeBoard,
+      { side: 'player', slotIndex: 2 },
+      { attrition: true },
+    );
+    const step = resolution.steps[0]!;
+    expect(step.outcome).toBe('tie');
+    expect(step.attrition).toMatchObject({ winner: 'player', wiped: true });
+    expect(step.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'p-support-left',
+      'p-support-right',
+    ]);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('a slot-0 resolution sweeps the adjacent supporter before the timeline shifts (parent AC1/AC2)', () => {
+    // The adversary loser's supporter sits at slot 1 — the slot that would
+    // become slot 0 after the shift. It must be gone **before** the shift, so
+    // it can never re-contest slot 0 in the same cascade.
+    const cascadeBoard: LoopBoard = {
+      cards: [
+        sweepCard('p-champion', 'player', 0, 5, 1200),
+        sweepCard('a-champion', 'adversary', 0, 1, 1250),
+        sweepCard('a-support', 'adversary', 1, 1, 1100),
+        sweepCard('p-survivor', 'player', 2, 1, 1300),
+      ],
+    };
+    const resolution = resolveImmediateFaceOffs(cascadeBoard, {
+      side: 'player',
+      slotIndex: 0,
+    });
+    expect(resolution.steps).toHaveLength(1);
+    expect(resolution.cascadeSteps).toBe(1);
+    const step = resolution.steps[0]!;
+    expect(step).toMatchObject({ slotIndex: 0, outcome: 'player', shifted: true });
+    // Both slot-0 stacks, then the swept supporter.
+    expect(step.removedCardIds).toEqual(['p-champion', 'a-champion', 'a-support']);
+    // The supporter is gone and the lone survivor compacts from slot 2 to slot
+    // 0 (the whole leading gap closes); the board is left with no contest, so
+    // the cascade terminated after the single step.
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-survivor',
+    ]);
+    expect(resolution.board.cards[0]!.slotIndex).toBe(0);
+    expect(resolution.cascadeTerminated).toBe(true);
+  });
+
+  it('disposes every swept supporter stack to discard under instantFaceOff (parent AC6, D4)', () => {
+    // A swept supporter never leaves play without a zone: it follows its side's
+    // losing destination (its owner's face-up discard pile), after the stacks'
+    // own winner-deck / loser-discard entries.
+    const resolution = resolveImmediateFaceOffs(
+      losingChampionWithSupportersBoard(),
+      { side: 'player', slotIndex: 2 },
+      { mechanic: 'instantFaceOff' },
+    );
+    const step = resolution.steps[0]!;
+    expect(step.disposals).toEqual([
+      { cardId: 'p-champion', side: 'player', destination: 'deck' },
+      { cardId: 'a-champion', side: 'adversary', destination: 'discard' },
+      { cardId: 'a-support-left', side: 'adversary', destination: 'discard' },
+      { cardId: 'a-support-right', side: 'adversary', destination: 'discard' },
+    ]);
+    expect(step.removedCardIds).toEqual([
+      'p-champion',
+      'a-champion',
+      'a-support-left',
+      'a-support-right',
+    ]);
+    expect(resolution.board.cards).toEqual([]);
+  });
+
+  it('never disposes a winning supporter under instantFaceOff (parent AC3)', () => {
+    const resolution = resolveImmediateFaceOffs(
+      winningChampionWithSupportersBoard(),
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'instantFaceOff' },
+    );
+    const step = resolution.steps[0]!;
+    expect(step.disposals).toEqual([
+      { cardId: 'p-champion', side: 'player', destination: 'deck' },
+      { cardId: 'a-champion', side: 'adversary', destination: 'discard' },
+    ]);
+    // The disposed winning **stack** leaves, its supporters stay on the board.
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-support-left',
+      'p-support-right',
+    ]);
+  });
+
+  it('sweeps a helper stack whole, every member exactly once (parent AC6)', () => {
+    // The losing adversary champion's only supporter is a two-member stack; the
+    // support read-out sums the stack, so the whole stack leaves with it and no
+    // member is recorded twice.
+    const stackedHelperBoard: LoopBoard = {
+      cards: [
+        sweepCard('a-champion', 'adversary', 2, 1, 1200),
+        sweepCard('a-support-a', 'adversary', 3, 1, 1100, 0),
+        sweepCard('a-support-b', 'adversary', 3, 1, 1100, 1),
+        sweepCard('p-champion', 'player', 2, 5, 1250),
+      ],
+    };
+    const resolution = resolveImmediateFaceOffs(stackedHelperBoard, {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    expect(step.removedCardIds).toEqual(['a-champion', 'a-support-a', 'a-support-b']);
+    expect(new Set(step.removedCardIds).size).toBe(step.removedCardIds.length);
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-champion',
+    ]);
+  });
+
+  it('sweeps a same-side neighbour that contributed no support never (ineligible window)', () => {
+    // The losing champion's neighbour's adult window cannot overlap its own, so
+    // the neighbour is not a helper and must survive the sweep.
+    const ineligibleBoard: LoopBoard = {
+      cards: [
+        sweepCard('a-neighbour', 'adversary', 1, 3, 1300),
+        sweepCard('a-champion', 'adversary', 2, 1, 1200),
+        sweepCard('p-champion', 'player', 2, 3, 1250),
+      ],
+    };
+    // Give the neighbour a birth year that puts its adult window centuries away.
+    const withWindow: LoopBoard = {
+      cards: ineligibleBoard.cards.map((entry) =>
+        entry.cardId === 'a-neighbour'
+          ? { ...entry, birthYear: 1792 }
+          : { ...entry, birthYear: 1133 },
+      ),
+    };
+    const resolution = resolveImmediateFaceOffs(withWindow, {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    expect(step.adversarySupport.helpers).toEqual([]);
+    expect(step.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'a-neighbour',
+      'p-champion',
+    ]);
+  });
+
+  it('never sweeps an opponent-side neighbour (it never contributes support)', () => {
+    const opponentNeighbourBoard: LoopBoard = {
+      cards: [
+        sweepCard('p-left', 'player', 1, 3, 1100),
+        sweepCard('a-champion', 'adversary', 2, 1, 1200),
+        sweepCard('p-champion', 'player', 2, 5, 1250),
+      ],
+    };
+    const resolution = resolveImmediateFaceOffs(opponentNeighbourBoard, {
+      side: 'player',
+      slotIndex: 2,
+    });
+    const step = resolution.steps[0]!;
+    expect(step.adversarySupport.helpers).toEqual([]);
+    expect(step.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'p-left',
+      'p-champion',
+    ]);
+  });
+
+  it('is order-independent and never mutates the board it resolves (determinism)', () => {
+    const fixture = losingChampionWithSupportersBoard();
+    const snapshot = structuredClone(fixture);
+    const first = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+    const second = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 2 });
+    expect(second.steps).toEqual(first.steps);
+    expect(second.board).toEqual(first.board);
+    expect(fixture).toEqual(snapshot);
+  });
+
+  it('honours an explicit supportSweep: false even when the build flag is on', () => {
+    // The explicit option is the test/tool override the flag-off pins use; it
+    // must win over the build-configured flag and restore the legacy record.
+    const resolution = resolveImmediateFaceOffs(
+      losingChampionWithSupportersBoard(),
+      { side: 'player', slotIndex: 2 },
+      { supportSweep: false },
+    );
+    const step = resolution.steps[0]!;
+    expect(step.removedCardIds).toEqual(['a-champion']);
+    expect(resolution.board.cards.map((survivor) => survivor.cardId)).toEqual([
+      'a-support-left',
+      'a-support-right',
+      'p-champion',
+    ]);
   });
 });

@@ -611,11 +611,11 @@ describe('TheRisingBalance — shipped 132-card deck', () => {
       ...era.spiritIds,
       ...era.adversaryIds,
     ]);
-    // 66 spirits + 66 adversaries, each figure under its own id (the Ormond
+    // 67 spirits + 67 adversaries, each figure under its own id (the Ormond
     // pair is `james-butler-ormond` / `james-butler-1st-duke-ormond`), so the
-    // solver sees 132 distinct card ids.
-    expect(cardIds).toHaveLength(132);
-    expect(new Set(cardIds).size).toBe(132);
+    // solver sees 134 distinct card ids.
+    expect(cardIds).toHaveLength(134);
+    expect(new Set(cardIds).size).toBe(134);
 
     const started = Date.now();
     const result = solveBalance(input);

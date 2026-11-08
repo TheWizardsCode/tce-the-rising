@@ -107,6 +107,36 @@ an actionable remedy, because silently skipping the gate is exactly the
 unverified-push failure this hook exists to prevent. Do **not** copy skill
 scripts into this repository — install the framework skills instead.
 
+## Changed-scope selection (`implement.py finish`)
+
+`finish` validates only the changed scope for fast iteration; the **full suite
+first runs here at the dev-push integration gate** (SA-0MVECQUGF0064U81). The
+changed-scope subset is chosen by the same `run_tests.py` selector, which
+consults the `groups` declared in `.pi/test-config.json` first
+(RISE-0MVZINRVC002TSWW):
+
+- `browser` — `paths: tests/the-rising/*.browser.test.ts`, command
+  `npx vitest run --project browser`. This repository's browser suite is a
+  vitest **project** (`--project browser` in `vite.config.ts`), so a bare
+  `vitest run <file>` convention command started the wrong project and died
+  with a browser RPC error before any test result (the `unparsed` gate
+  failure this item fixes).
+- `unit` — `paths: tests/the-rising/*.test.ts`, command `npm --silent test`.
+  A changed unit test therefore continues to validate through the pinned unit
+  command rather than a bare convention `vitest run <file>`.
+- `suiteCommands` is untouched; the `full` group (the dev-push gate) resolves
+  to it verbatim, so the pinned full suite is unchanged.
+
+Group `commands` are static strings — the selected group runs its whole set,
+never per-file interpolation. The browser group therefore runs the entire
+browser project (two files today) and the unit group runs the whole unit
+suite. **Mixed changes are not optimised:** a changed browser test plus a
+non-test source selects only the `browser` group (unit tests are skipped at
+changed scope), and a browser test plus a unit *test* selects `unit`; both
+residuals are accepted because the dev-push gate still runs the full pinned
+suite. The regression pin lives in
+`tests/the-rising/test-config-changed-scope.test.ts`.
+
 ## Cache evidence: push → cache → `--summary`/audit
 
 The green gate run populates the per-repo test cache

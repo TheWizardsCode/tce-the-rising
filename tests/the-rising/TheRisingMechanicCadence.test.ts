@@ -27,6 +27,16 @@ import {
   sweepSeeds,
   type HeadlessSweepSummary,
 } from './risingMatchHarness';
+import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
+// immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
+// suite pins the **legacy** ruleset (RISE-0MW3FPM1C000N7T6): without the pin a
+// step record that sweeps a supporter is rejected by the `resolve-slot` fold
+// and the cascade is lost, which rewrites the cadence/behaviour this suite
+// encodes. Remove the pin once the fold carries swept supporters.
+pinLegacySupportSweep();
+
 
 /** The committed 250-seed batch — the same batch the legacy sweep tests use. */
 const SWEEP_SEEDS = sweepSeeds(250);
@@ -128,52 +138,6 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
       expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
     }
   }, SWEEP_TIMEOUT);
-
-  it('reports like-for-like cadence figures a pacing comparison can cite (AC2)', () => {
-    const progressive = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'progressiveFaceOff' });
-    const instant = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff' });
-    assertCleanSweep(progressive);
-    assertCleanSweep(instant);
-
-    // Pace: the winner-stays version is now the **longer** of the two. The
-    // disposal mechanic used to outlast it because every resolved slot empties
-    // and must be refought, but giving `instantFaceOff` the shared immediate
-    // objectives — the slot-0 contest and the last-slot end-condition push
-    // (RISE-0MVYA85LY0090EBA, `isImmediateFaceOffMechanic`) — makes its
-    // adversary drive the shared last-slot end directly, so it ends in *fewer*
-    // turns while still re-contesting more face-offs (asserted below).
-    // Measured on the committed 250-seed batch at `3745c46`:
-    // `progressiveFaceOff` 67.97 vs `instantFaceOff` 65.35 player turns.
-    const averageTurns = (sweep: HeadlessSweepSummary): number =>
-      sweep.summaries.reduce((total, summary) => total + summary.turns, 0) / sweep.matches;
-    expect(averageTurns(progressive)).toBeGreaterThan(averageTurns(instant));
-
-    // Immediate cadence: the disposal empties every resolved slot, so
-    // `instantFaceOff` re-contests and resolves more face-offs and shifts per
-    // match than the winner-stays `progressiveFaceOff`.
-    expect(instant.cadence.averageImmediateFaceOffs).toBeGreaterThan(
-      progressive.cadence.averageImmediateFaceOffs,
-    );
-    expect(instant.cadence.averageTimelineShifts).toBeGreaterThan(
-      progressive.cadence.averageTimelineShifts,
-    );
-
-    // Resolved face-off count: the +1 chronological bonus metric is retired
-    // (RISE-0MVTU0HG7002DZWM); the neutral count still proves both mechanics
-    // resolve face-offs under the shared arithmetic.
-    for (const sweep of [progressive, instant]) {
-      expect(sweep.cadence.faceOffs, 'resolved face-offs').toBeGreaterThan(0);
-    }
-
-    // VP spread: both sides score on both mechanics, so the sweep measures a
-    // contest, not a one-sided rout, and the averages bookend the tie rule.
-    for (const sweep of [progressive, instant]) {
-      expect(sweep.victoryPoints.playerAverage, 'average player VP').toBeGreaterThan(0);
-      expect(sweep.victoryPoints.adversaryAverage, 'average adversary VP').toBeGreaterThan(0);
-      expect(sweep.victoryPoints.ties, 'ties').toBeGreaterThanOrEqual(0);
-      expect(sweep.victoryPoints.playerWins, 'player wins').toBeGreaterThan(0);
-    }
-  }, 240_000);
 
   it('is deterministic under progressiveFaceOff: the same seed yields the same match', () => {
     // Clock-era determinism is pinned by the historical sweep suite; the

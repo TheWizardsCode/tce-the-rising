@@ -26,6 +26,8 @@ import {
   createStateInspectorTool,
   type DebugToolsEntry,
 } from '@ui/debug';
+import { getEventLogPalette, setEventLogPalette } from '@ui/SettingsStore';
+import { THERISING_EVENT_PALETTES } from '../../TheRisingEventPalette';
 
 /** Whether the adversary hand is currently revealed (session-scoped). */
 let adversaryHandRevealed = false;
@@ -67,6 +69,42 @@ export function createRevealAdversaryHandTool(): DebugToolsEntry {
 }
 
 /**
+ * Resolve the persisted Game Events palette index against the Rising's
+ * palette list, falling back to index 0 when nothing (or an out-of-range
+ * index) is stored. Read at **activate** time so the choice survives
+ * close/reopen and a page reload (parent AC3).
+ */
+function resolveEventLogPaletteIndex(): number {
+  return getEventLogPalette(undefined, THERISING_EVENT_PALETTES.length) ?? 0;
+}
+
+/**
+ * The Rising's Game Events overlay: the engine tool plus the game's two
+ * palettes and a persisted `[ Palette: … ]` preference (RISE-0MW0V2CQ2006JDQV).
+ *
+ * The tool is rebuilt on every `activate` so the starting palette is re-read
+ * from `SettingsStore` — cycling a palette, closing the overlay and reopening
+ * it therefore shows the last choice rather than the one captured at startup.
+ */
+export function createTheRisingGameEventLogTool(): DebugToolsEntry {
+  const build = (): DebugToolsEntry =>
+    createGameEventLogTool({
+      palettes: THERISING_EVENT_PALETTES,
+      paletteIndex: resolveEventLogPaletteIndex(),
+      onPaletteChange: (index) => {
+        setEventLogPalette(index);
+      },
+    });
+
+  const template = build();
+  return {
+    label: template.label,
+    description: template.description,
+    activate: (scene: Phaser.Scene) => build().activate(scene),
+  };
+}
+
+/**
  * The game's full dev-only Debug Tools list.
  *
  * Supplying a custom `debugTools` list to `initSettingsPanel` replaces the
@@ -78,7 +116,7 @@ export function buildTheRisingDebugTools(): DebugToolsEntry[] {
   return [
     createSessionExportTool(),
     createStateInspectorTool(),
-    createGameEventLogTool(),
+    createTheRisingGameEventLogTool(),
     createAiDecisionViewerTool(),
     createRevealAdversaryHandTool(),
   ];

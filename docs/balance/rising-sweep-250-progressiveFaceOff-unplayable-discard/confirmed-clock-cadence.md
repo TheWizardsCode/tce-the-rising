@@ -1,6 +1,6 @@
 # Headless-match cadence report
 
-Generated 2026-11-02T21:34:05.707Z from base commit `1dc889a-dirty` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-05T20:51:51.596Z from base commit `c3669c0-dirty` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
@@ -17,11 +17,11 @@ Generated 2026-11-02T21:34:05.707Z from base commit `1dc889a-dirty` by `scripts/
 | Average boards resolved | 0.00 |
 | Median boards resolved | 0 |
 | Single-board matches | 0 (0.0%) |
-| Ends by deck exhaustion | 33 (13.2%) |
-| Ends on the `last-slot` rule | 217 (86.8%) |
-| Average immediate face-offs per match | 11.976 |
-| Average timeline shifts per match | 1.156 |
-| Resolved face-offs | 2994 |
+| Ends by deck exhaustion | 34 (13.6%) |
+| Ends on the `last-slot` rule | 216 (86.4%) |
+| Average immediate face-offs per match | 12.52 |
+| Average timeline shifts per match | 1.28 |
+| Resolved face-offs | 3130 |
 | Winners replayed from the deck bottom | 0 (0 seeds) |
 
 ## Before / after the retune
@@ -33,21 +33,21 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 | Average boards resolved | 2.10 | 0.00 |
 | Median boards resolved | 2 | 0 |
 | Single-board matches | 43.4% | 0.0% |
-| Ends by deck exhaustion | 0.0% | 13.2% |
-| Average player turns per match | 21.19 | 67.97 |
+| Ends by deck exhaustion | 0.0% | 13.6% |
+| Average player turns per match | 21.19 | 69.46 |
 
 ## Boards resolved per match
 
 - Distribution (count×matches): 0×250
 - p50 0, p90 0, max 0
-- Player turns per match: average 67.97, p50 39, p90 220, max 240
+- Player turns per match: average 69.46, p50 41, p90 227, max 245
 
 ## Outcomes
 
-- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 34.8% — 87 wins, 18 match-level ties
-- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 762 of 2994 resolved face-offs (25.4%), 99 of them at slot 0
-- Average victory points: player 9.64, adversary 8.94
-- Average match length: 67.97 player turns (p50 39, p90 220, max 240)
+- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 34.4% — 86 wins, 18 match-level ties
+- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 761 of 3130 resolved face-offs (24.3%), 98 of them at slot 0
+- Average victory points: player 11.05, adversary 8.97
+- Average match length: 69.46 player turns (p50 41, p90 227, max 245)
 
 ## Per-mechanic comparison (same 250 seeds)
 
@@ -55,13 +55,13 @@ Only the report's own mechanic was swept on this run (pass `--compare` to measur
 
 | Metric | progressiveFaceOff |
 | --- | --- |
-| Average player turns per match | 67.97 |
-| Average immediate face-offs per match | 11.98 |
-| Average timeline shifts per match | 1.16 |
-| Ends on the `last-slot` rule | 217 |
-| Ends by deck exhaustion | 33 |
-| Player win rate (ties count as wins) | 34.8% |
-| Average victory points: player / adversary | 9.64 / 8.94 |
+| Average player turns per match | 69.46 |
+| Average immediate face-offs per match | 12.52 |
+| Average timeline shifts per match | 1.28 |
+| Ends on the `last-slot` rule | 216 |
+| Ends by deck exhaustion | 34 |
+| Player win rate (ties count as wins) | 34.4% |
+| Average victory points: player / adversary | 11.05 / 8.97 |
 | Winners replayed from the deck bottom | 0 |
 | Deliberate adversary sacrifices | 0 |
 
@@ -83,9 +83,9 @@ proved the pre-change dead-ends; this sweep proves their removal).
 - Matches with at least one masked stall: 0 (0.0%)
 - Masked-stall turns (all sides): 0
 - By side: player 0, adversary 0
-- End-reason split: last-slot 217, deck-exhausted 33, masked-stall 0, stuck 0, turn-cap 0
+- End-reason split: last-slot 216, deck-exhausted 34, masked-stall 0, stuck 0, turn-cap 0
 - Masked-stall seeds: — (none)
-- Discard escapes taken: player 2259, adversary 2177 (235 of 250 seeds)
+- Discard escapes taken: player 2330, adversary 2107 (234 of 250 seeds)
 - Seeds with illegal transitions: —
 
 > A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`
