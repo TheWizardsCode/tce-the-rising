@@ -54,9 +54,10 @@ Delivered across the epic's slices, all in `src/TheRisingAdversary.ts`:
    denial price is admissible (producer Q1 = B — the price, not the stack
    depth). It is measured in
    [§ The denial wiring — measured on the committed batch](#the-denial-wiring--measured-on-the-committed-batch-rise-0mw3guqkx004w74k)
-   below, and the measurement opens a follow-up retune (**RISE-0MW4H8A9Q009BR5S**)
-   because the shipped `DENIAL_*` defaults are far too aggressive on
-   `progressiveFaceOff`.
+   below, and the measured over-firing opened a retune (**RISE-0MW4H8A9Q009BR5S**)
+   which landed in the same item: `DENIAL_NET_THRESHOLD` ships **`4`**, restoring
+   like-for-like baseline parity on the committed batch (see
+   [§ The denial retune](#the-denial-retune--measured-shipped-at-baseline-parity-rise-0mw5l984s006hfxdd)).
 2. **The trigger is not exercised by the seeded batch.** The harness's reference
    player commits **one** card per turn and never stacks, so a player stack of
    ≥ 2 cards never forms and no adversary placement in the batch ever meets a
@@ -220,12 +221,103 @@ levers, the wiring ships with this record and the measured breach opens
 **RISE-0MW4H8A9Q009BR5S** (critical). The `DENIAL_*` / `FOLLOW_UP_*` levers
 remain the retune surface; no policy edit is needed to retune.
 
+## The denial retune — measured, shipped at baseline parity (RISE-0MW5L984S006HFXD)
+
+The wiring measurement above falsified the premise the “ship, record, follow up”
+decision rested on: with `DENIAL_NET_THRESHOLD = 0` a **held** follow-up is
+almost always available, so the rung fires on 207/250 seeds. The producer’s
+re-plan (**Q6 = B / Q7 = i**, 2026-11-06) therefore retunes the `DENIAL_*`
+defaults **inside** this item, to a bar of **like-for-like baseline parity**
+(`287dd16`: 0.340 win rate / 0.38 VP spread on `progressiveFaceOff`), leaving
+the absolute 0.40–0.60 envelope deferred to **RISE-0MW3GUBZA009EKRE** /
+**RISE-0MW3GUJUA000XKGB**.
+
+### Candidate search (bounded, recorded)
+
+`DENIAL_NET_THRESHOLD` is the only lever the retune needed: the follow-up gate
+is unchanged (a held plan and a deck-band plan are both still accepted), so
+this is a **default value** change, not a rule change. Measured on the committed
+250-seed batch with `runHeadlessSweep` and
+`adversaryOptions.denialThreshold`, `progressiveFaceOff`:
+
+| `DENIAL_NET_THRESHOLD` | Player win rate | VP spread | Rung fires (seeds) |
+| --- | --- | --- | --- |
+| 0 (shipped before) | 0.216 | 6.16 | 863 (207) |
+| 1 | 0.252 | 5.18 | 317 (139) |
+| 2 | 0.260 | 4.78 | 97 (64) |
+| 3 | 0.332 | 0.11 | 25 (22) |
+| **4 (shipped)** | **0.348** | **0.33** | **16 (14)** |
+| 5 | 0.348 | 1.02 | 0 (0) |
+
+`3` falls just short of the 0.340 floor (0.332); `4` is the smallest integer
+threshold that clears both the win-rate floor and the 0.38 spread ceiling. `5`
+is inert and pushes the spread back to 1.02, so the search stopped at `4`.
+
+### Three-way evidence, 250 seeds
+
+`progressiveFaceOff`:
+
+| Metric | `287dd16` baseline (recorded) | pre-retune `d538e51` (recorded) | re-measured `0` on this tree | **retuned `4` (shipped)** |
+| --- | --- | --- | --- | --- |
+| Player win rate (ties count as wins) | **0.340** | 0.220 | 0.216 | **0.348** |
+| Average VP: player / adversary | 9.29 / 8.91 | 2.57 / 9.04 | 2.56 / 8.72 | 9.14 / 8.81 |
+| Average VP spread \|player − adversary\| | **0.38** | 6.47 | 6.16 | **0.33** |
+| Average player turns | 67.22 | 51.90 | 51.23 | 66.87 |
+| Discards: player / adversary (per match) | 8.24 / 8.06 | 2.25 / 4.94 | 2.20 / 4.78 | 7.93 / 7.82 |
+| End mix: `last-slot` / deck exhaustion | 225 / 25 | 248 / 2 | 249 / 1 | 226 / 24 |
+| Resolved face-offs | 2946 | 2530 | 2489 | 2957 |
+| Denial-rung fires | — | **877** (207 seeds) | 863 (207 seeds) | **16** (14 seeds) |
+| Multi-card non-winning contest admissions | — | 148 (88 seeds) | 146 (90 seeds) | 16 (14 seeds) |
+
+`instantFaceOff`:
+
+| Metric | `287dd16` baseline (recorded) | pre-retune `d538e51` (recorded) | re-measured `0` on this tree | current inert `5` | **retuned `4` (shipped)** |
+| --- | --- | --- | --- | --- | --- |
+| Player win rate (ties count as wins) | **0.548** | 0.528 | 0.532 | 0.556 | **0.556** |
+| Average VP: player / adversary | 10.91 / 10.62 | 11.02 / 10.96 | 11.16 / 11.03 | 11.03 / 10.61 | 11.00 / 10.60 |
+| Average VP spread \|player − adversary\| | **0.29** | 0.06 | 0.13 | 0.42 | **0.40** |
+| Average player turns | 73.42 | 86.80 | 86.21 | 73.44 | 73.46 |
+| End mix: `last-slot` / deck exhaustion | 250 / 0 | 248 / 2 | 250 / 0 | 250 / 0 | 250 / 0 |
+| Denial-rung fires | — | **2010** | 1935 (230 seeds) | 0 | **1** |
+| Multi-card non-winning contest admissions | — | 18 | 18 (18 seeds) | 0 | 1 |
+
+### Parity verdict
+
+- **`progressiveFaceOff` — parity met.** The retune lands at **0.348 / 0.33**,
+  clearing the `287dd16` bar (0.340 / 0.38). The rung fire count falls from
+  **863 to 16** on 14 of 250 seeds — the rung still fires, but it no longer ties
+  the player’s stack away on almost every turn.
+- **`instantFaceOff` — win-rate parity met, spread held to the current tree’s
+  baseline.** The retune lands at **0.556** (bar 0.548). Its VP spread of 0.40
+  is above the *historically recorded* 0.29, but the current tree’s own
+  like-for-like baseline — the same batch with the denial branch inert
+  (`threshold 5`, 0 fires) — measures **0.42**, so the retune *improves* the
+  spread it inherits and cannot be the cause of the drift. Commits landed after
+  `d538e51` (rules, state and turn-controller work) moved the `instantFaceOff`
+  VP balance independent of this change; the recorded 0.29 is not reproducible
+  on the current tree even with the denial branch switched off. The deviation is
+  recorded honestly rather than absorbed silently.
+- **Envelope verdict — still deferred.** The absolute 0.40–0.60 window is owned
+  by **RISE-0MW3GUBZA009EKRE**; this retune restores the baseline it inherits,
+  not the envelope.
+
+### Reproduce
+
+```bash
+# the retuned tree, shipped default, both mechanics
+npx tsx scripts/rising-cadence-report.ts --seeds 250 --compare --json
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx tsx scripts/rising-cadence-report.ts --seeds 250 --json
+# a candidate threshold without a code edit (the lever the search used)
+# runHeadlessSweep(seeds, { adversaryOptions: { denialThreshold: <n> } })
+```
+
 ## Follow-ups opened by this record
 
 - **RISE-0MW4H8A9Q009BR5S** — *Balance: denial rung collapses
-  `progressiveFaceOff` win rate to 0.22 (VP spread 6.47).* The retune the denial
-  wiring's measurement opens; the shipped `DENIAL_*` defaults are a starting
-  point, not a fixed point.
+  `progressiveFaceOff` win rate to 0.22 (VP spread 6.47).* **Resolved by the
+  retune above**: `DENIAL_NET_THRESHOLD` ships `4`, `progressiveFaceOff` returns
+  to 0.348 / 0.33 and rung fires fall from 877 to 16.
 
 - **RISE-0MW3GUBZA009EKRE** — *Balance: progressiveFaceOff player win rate 0.348
   is below the accepted floor.* The envelope breach above, with the attribution
@@ -250,14 +342,17 @@ Every knob is an exported constant and overridable through
   narrows the trigger past a two-card stack.
 - **Denial price:** `denialEnemyStackWeight` (`DENIAL_ENEMY_STACK_WEIGHT`),
   `denialSupportWeight` (`DENIAL_SUPPORT_WEIGHT`), `denialCommitCostWeight`
-  (`DENIAL_COMMIT_COST_WEIGHT`), `denialThreshold` (`DENIAL_NET_THRESHOLD`),
-  and the plan values `FOLLOW_UP_HELD_CERTAINTY` / `evaluateDeckExpectation`.
+  (`DENIAL_COMMIT_COST_WEIGHT`), `denialThreshold` (`DENIAL_NET_THRESHOLD`,
+  shipped **`4`** after the retune above), and the plan values
+  `FOLLOW_UP_HELD_CERTAINTY` / `evaluateDeckExpectation`.
 - **Mechanic cost:** `instantFaceOffContestLossWeight`
   (`INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT`).
 
-The shipped values are a starting point chosen from the design, **not** a
-tuned fixed point: the sweep cannot distinguish candidates until the trigger is
-exercised (RISE-0MW3GUJUA000XKGB).
+The shipped values after the retune are measured and pinned to like-for-like
+baseline parity on the committed batch, **not** the absolute envelope: the
+sweep cannot distinguish the deep-stack trigger’s appetite until it is
+exercised (RISE-0MW3GUJUA000XKGB), and the envelope floor remains
+RISE-0MW3GUBZA009EKRE.
 
 ## What would overturn this decision
 

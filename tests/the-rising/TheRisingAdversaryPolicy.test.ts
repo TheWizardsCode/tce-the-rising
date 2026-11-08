@@ -2628,6 +2628,20 @@ const LUCK_DEPENDENT_DECK: readonly string[] = [
   'thomas-cromwell',
 ];
 
+/**
+ * The denial gate’s boundary under test, independent of the shipped default.
+ *
+ * The retune (RISE-0MW5L984S006HFXD, producer Q6 = B / Q7 = i) raised
+ * `DENIAL_NET_THRESHOLD` from `0` to `4` so the wired rung stops collapsing
+ * `progressiveFaceOff` on the committed batch. The wiring specs below pin the
+ * **mechanism** (rung ranking, price-only admission, the decision mirror) at
+ * the original `0` boundary, so they keep proving the rung works without
+ * depending on the shipped value; the shipped default is pinned by the retune
+ * specs at the end of this block. A sweep can still select this configuration
+ * through {@link AdversaryTurnOptions.denialThreshold} (retune AC4).
+ */
+const DENIAL_GATE_BOUNDARY = { denialThreshold: 0 } as const;
+
 describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N000NHS2)', () => {
 
   it('prices the denial net of conceded VP, committed cards and attrition damage (AC2)', () => {
@@ -2738,7 +2752,7 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
 
   it('accepts the attack when a held card carries the plan on (AC3)', () => {
     const state = denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] });
-    const score = scoreDenialAttack(state, 3, ATTACK);
+    const score = scoreDenialAttack(state, 3, ATTACK, DENIAL_GATE_BOUNDARY);
 
     expect(score?.followUp).toMatchObject({
       kind: 'held',
@@ -2768,7 +2782,7 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
     expect(expectation.expectation).toBeCloseTo(1 / 3);
 
     // With no held card the plan is luck-dependent, and it is still a plan.
-    const score = scoreDenialAttack(state, 3, ATTACK);
+    const score = scoreDenialAttack(state, 3, ATTACK, DENIAL_GATE_BOUNDARY);
     expect(score?.followUp).toMatchObject({ kind: 'deck', heldCardIds: [] });
     expect(score?.followUp?.value).toBeCloseTo(1 / 3);
     expect(score?.admissible).toBe(true);
@@ -2792,7 +2806,7 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
 
   it('refuses a denial attack with no follow-up even though it would win the face-off (AC6)', () => {
     const state = denialTargetFixture();
-    const score = scoreDenialAttack(state, 3, ATTACK);
+    const score = scoreDenialAttack(state, 3, ATTACK, DENIAL_GATE_BOUNDARY);
 
     // The attack really wins 5 against 4…
     expect(score?.winning).toBe(true);
@@ -2835,11 +2849,13 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
     expect(DENIAL_ENEMY_STACK_WEIGHT).toBe(1);
     expect(DENIAL_SUPPORT_WEIGHT).toBe(1);
     expect(DENIAL_COMMIT_COST_WEIGHT).toBe(1);
-    expect(DENIAL_NET_THRESHOLD).toBe(0);
+    // The retune shipped `4` (RISE-0MW5L984S006HFXD); the mechanism specs above
+    // pin the original `0` boundary through {@link DENIAL_GATE_BOUNDARY}.
+    expect(DENIAL_NET_THRESHOLD).toBe(4);
     expect(FOLLOW_UP_HELD_CERTAINTY).toBe(1);
 
-    // The default threshold admits a planned attack whose net is 2…
-    expect(scoreDenialAttack(planless, 3, ATTACK)?.admissible).toBe(true);
+    // The gate boundary admits a planned attack whose net is 2…
+    expect(scoreDenialAttack(planless, 3, ATTACK, DENIAL_GATE_BOUNDARY)?.admissible).toBe(true);
     // …while a threshold the net must *exceed* refuses the same attack.
     const strict = scoreDenialAttack(planless, 3, ATTACK, { denialThreshold: 2 });
     expect(strict?.threshold).toBe(2);
@@ -2941,16 +2957,16 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
     expect(freeSlotExists(state)).toBe(true);
     // No winning play exists — the pair only ties, and single cards lose.
     expect(evaluateAdversaryPlay(state, 3, TIE_PAIR)?.winning).toBe(false);
-    const score = scoreDenialAttack(state, 3, TIE_PAIR);
+    const score = scoreDenialAttack(state, 3, TIE_PAIR, DENIAL_GATE_BOUNDARY);
     expect(score?.admissible).toBe(true);
     expect(score?.net ?? 0).toBeGreaterThan(score?.threshold ?? 0);
 
-    const choice = adversaryChoosePlacement(state);
+    const choice = adversaryChoosePlacement(state, DENIAL_GATE_BOUNDARY);
     expect(choice?.slotIndex).toBe(3);
     expect(choice?.adversaryIds).toEqual(orderAdversaryPlay(TIE_PAIR));
 
     // The `adversary-play` transition the chooser feeds accepts the play.
-    const round = playAdversaryRound(state);
+    const round = playAdversaryRound(state, DENIAL_GATE_BOUNDARY);
     expect(round.decision).toBe('place');
     expect(round.result.legal).toBe(true);
     expect(round.play.slotIndex).toBe(3);
@@ -2964,7 +2980,7 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
       hand: [...ATTACK, ...TIE_PAIR],
       deck: LUCK_DEPENDENT_DECK,
     });
-    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.admissible).toBe(true);
+    expect(scoreDenialAttack(state, 3, TIE_PAIR, DENIAL_GATE_BOUNDARY)?.admissible).toBe(true);
 
     const choice = adversaryChoosePlacement(state);
     expect(choice).not.toBeNull();
@@ -2982,14 +2998,14 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
         hand: ['sir-henry-sidney'],
         deck: LUCK_DEPENDENT_DECK,
       });
-      expect(scoreDenialAttack(state, 3, ['sir-henry-sidney'])?.admissible).toBe(true);
+      expect(scoreDenialAttack(state, 3, ['sir-henry-sidney'], DENIAL_GATE_BOUNDARY)?.admissible).toBe(true);
 
       // The denial rung decides even when the sacrifice rung is switched off:
       // the sacrifice score is not consulted for an admissible denial. This is
       // the ordering pin — the rung is consulted before
       // `adversaryChooseSacrifice`, so a play admitted on the price **and** the
       // plan is never dependent on the sacrifice score.
-      const off = { sacrificeThreshold: 100 };
+      const off = { sacrificeThreshold: 100, ...DENIAL_GATE_BOUNDARY };
       expect(adversaryChooseSacrifice(state, off)).toBeNull();
       const choice = adversaryChoosePlacement(state, off);
       expect(choice?.slotIndex).toBe(3);
@@ -2997,7 +3013,7 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
 
       // Under the shipped sacrifice scoring the same denial play is still the
       // chooser's answer, whether or not a sacrifice is also priced.
-      const on = adversaryChoosePlacement(state);
+      const on = adversaryChoosePlacement(state, DENIAL_GATE_BOUNDARY);
       expect(on?.slotIndex).toBe(3);
       expect(on?.adversaryId).toBe('sir-henry-sidney');
     } finally {
@@ -3014,12 +3030,12 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
       deck: LUCK_DEPENDENT_DECK,
     });
     expect(stackMembers(state.board, 3, 'player').length).toBeLessThan(DEEP_STACK_THRESHOLD);
-    const score = scoreDenialAttack(state, 3, ['sir-henry-sidney']);
+    const score = scoreDenialAttack(state, 3, ['sir-henry-sidney'], DENIAL_GATE_BOUNDARY);
     expect(score?.tie).toBe(true);
     expect(score?.admissible).toBe(true);
 
     expect(freeSlotExists(state)).toBe(true);
-    const choice = adversaryChoosePlacement(state);
+    const choice = adversaryChoosePlacement(state, DENIAL_GATE_BOUNDARY);
     expect(choice?.slotIndex).toBe(3);
     expect(choice?.adversaryId).toBe('sir-henry-sidney');
   });
@@ -3052,9 +3068,11 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
     const state = denialTargetFixture({ hand: TIE_PAIR, deck: LUCK_DEPENDENT_DECK });
     expect(TIE_PAIR.length).toBeGreaterThan(1);
     expect(evaluateAdversaryPlay(state, 3, TIE_PAIR)?.winning).toBe(false);
-    expect(scoreDenialAttack(state, 3, TIE_PAIR)?.admissible).toBe(true);
+    expect(scoreDenialAttack(state, 3, TIE_PAIR, DENIAL_GATE_BOUNDARY)?.admissible).toBe(true);
     // Reachable: the multi-card non-winning play is the chooser's answer.
-    expect(adversaryChoosePlacement(state)?.adversaryIds).toEqual(orderAdversaryPlay(TIE_PAIR));
+    expect(adversaryChoosePlacement(state, DENIAL_GATE_BOUNDARY)?.adversaryIds).toEqual(
+      orderAdversaryPlay(TIE_PAIR),
+    );
 
     // The same play with a non-admissible price keeps the pre-change refusal:
     // the multi-card contest is not a candidate, so the chooser falls back to
@@ -3073,8 +3091,8 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
     // A draw is legal here (deck non-empty, hand below the cap), so only the
     // denial rung turns this into a placement.
     expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(true);
-    expect(adversaryDecision(state)).toBe('place');
-    const round = playAdversaryRound(state);
+    expect(adversaryDecision(state, DENIAL_GATE_BOUNDARY)).toBe('place');
+    const round = playAdversaryRound(state, DENIAL_GATE_BOUNDARY);
     expect(round.decision).toBe('place');
     expect(round.play.slotIndex).toBe(3);
   });
@@ -3090,6 +3108,158 @@ describe('The Rising — the denial rung and price-only admission (RISE-0MW3GUQK
     expect(scoreDenialAttack(state, 3, TIE_PAIR, { denialEnemyStackWeight: 3 })?.denialValue).toBe(12);
     // The threshold lever the refused cases above rely on still round-trips.
     expect(scoreDenialAttack(state, 3, TIE_PAIR, { denialThreshold: 2 })?.threshold).toBe(2);
+  });
+});
+
+// ── RISE-0MW5L95PD008VZBY — retune: the denial defaults restore parity ──
+//
+// The retune (RISE-0MW5L984S006HFXD, producer Q6 = B / Q7 = i, parent
+// RISE-0MW3GUQKX004W74K AC7) moves `DENIAL_NET_THRESHOLD` from `0` to `4` so
+// the wired rung stops collapsing `progressiveFaceOff` on the committed batch
+// (877 fires on 207/250 seeds, win rate 0.220) instead of restoring the
+// `287dd16` like-for-like baseline (0.340 / 0.38).
+//
+// The fixtures flank the shared four-strength target with strength-1 supporters
+// (rory-odonnell) so the support the target lends moves the attack’s net across
+// the new boundary: one supporter gives net 4 (not *above* 4, refused), two give
+// net 6 (admitted). Both are admissible at the superseded `0` default, so this
+// pair fails before the retune and passes after it — the red-to-green contract
+// named in the parent plan. The gate itself is untouched: held and deck-only
+// plans are still both accepted, and only the net’s relation to the threshold
+// decides.
+
+describe('The Rising — retuned denial defaults restore baseline parity (RISE-0MW5L984S006HFXD)', () => {
+  /** A strength-1 supporter whose presence is what moves the support lent. */
+  const SUPPORTER = 'rory-odonnell';
+
+  /**
+   * The shared four-strength denial target flanked by strength-1 supporters.
+   * `left` lends support 2 (net 4); `both` lends support 4 (net 6).
+   */
+  function retuneTargetFixture(options: {
+    readonly flanking: 'left' | 'both';
+    readonly hand?: readonly string[];
+    readonly deck?: readonly string[];
+  }): RisingState {
+    const entries: Array<readonly [number, SlotSpec]> = [[2, { player: SUPPORTER }]];
+    if (options.flanking === 'both') {
+      entries.push([4, { player: SUPPORTER }]);
+    }
+    entries.push([3, { players: ['sorley-boy-macdonnell', 'fiach-mchugh-obyrne'] }]);
+    return policyState({
+      board: boardWith(entries),
+      hand: options.hand ?? ATTACK,
+      deck: options.deck ?? [],
+    });
+  }
+
+  it('refuses a denial at the retuned threshold and admits one clearly above it (AC1)', () => {
+    const atBoundary = retuneTargetFixture({
+      flanking: 'left',
+      hand: [...ATTACK, HELD_FOLLOW_UP],
+    });
+    const above = retuneTargetFixture({
+      flanking: 'both',
+      hand: [...ATTACK, HELD_FOLLOW_UP],
+    });
+
+    // Net 4 is not *above* the retuned threshold 4, so it is refused…
+    const boundary = scoreDenialAttack(atBoundary, 3, ATTACK);
+    expect(boundary?.threshold).toBe(DENIAL_NET_THRESHOLD);
+    expect(boundary?.threshold).toBe(4);
+    expect(boundary?.net).toBe(4);
+    expect(boundary?.admissible).toBe(false);
+
+    // …while net 6 (two supporters lending +4) is clearly above it.
+    const admitted = scoreDenialAttack(above, 3, ATTACK);
+    expect(admitted?.net).toBe(6);
+    expect(admitted?.admissible).toBe(true);
+
+    // The pair is chosen so it *fails* on the superseded `0` default: there the
+    // boundary case is admitted too, which is exactly the over-firing the
+    // retune removes.
+    expect(
+      scoreDenialAttack(atBoundary, 3, ATTACK, { denialThreshold: 0 })?.admissible,
+    ).toBe(true);
+    expect(
+      scoreDenialAttack(above, 3, ATTACK, { denialThreshold: 0 })?.admissible,
+    ).toBe(true);
+  });
+
+  it('keeps the follow-up gate unchanged — a deck-only plan still admits (AC2)', () => {
+    // The retune moved a default *threshold*; it did not tighten the gate. A
+    // held plan and a deck-band plan are both accepted, and only the net’s
+    // relation to the retuned threshold decides. (Where the retune had left the
+    // gate unchanged this spec pins that explicitly, per the retune AC.)
+    const held = retuneTargetFixture({
+      flanking: 'both',
+      hand: [...ATTACK, HELD_FOLLOW_UP],
+    });
+    const deckOnly = retuneTargetFixture({
+      flanking: 'both',
+      hand: ATTACK,
+      deck: [HELD_FOLLOW_UP],
+    });
+
+    expect(scoreDenialAttack(held, 3, ATTACK)?.followUp?.kind).toBe('held');
+    expect(scoreDenialAttack(held, 3, ATTACK)?.admissible).toBe(true);
+    expect(scoreDenialAttack(deckOnly, 3, ATTACK)?.followUp?.kind).toBe('deck');
+    expect(scoreDenialAttack(deckOnly, 3, ATTACK)?.admissible).toBe(true);
+
+    // A boundary (net 4) fixture with the same deck-only plan is still refused:
+    // the gate is unchanged, the threshold is doing the work.
+    const boundaryDeck = retuneTargetFixture({
+      flanking: 'left',
+      hand: ATTACK,
+      deck: [HELD_FOLLOW_UP],
+    });
+    expect(scoreDenialAttack(boundaryDeck, 3, ATTACK)?.followUp?.kind).toBe('deck');
+    expect(scoreDenialAttack(boundaryDeck, 3, ATTACK)?.admissible).toBe(false);
+  });
+
+  it('admits the retuned default through the chooser without altering the rule surface (AC3)', () => {
+    // The admitted fixture is a **tie** (mutual destruction), so the winning
+    // rung cannot take it: only the denial rung can. A deck-only plan keeps the
+    // held card out of the play, so the chosen ids are exactly ATTACK.
+    const state = retuneTargetFixture({
+      flanking: 'both',
+      hand: ATTACK,
+      deck: [HELD_FOLLOW_UP],
+    });
+    expect(evaluateAdversaryPlay(state, 3, ATTACK)?.winning).toBe(false);
+    expect(scoreDenialAttack(state, 3, ATTACK)?.admissible).toBe(true);
+
+    const choice = adversaryChoosePlacement(state);
+    expect(choice?.slotIndex).toBe(3);
+    expect(choice?.adversaryIds).toEqual(orderAdversaryPlay(ATTACK));
+
+    // A boundary fixture (net 4) at the same deck-only plan is not taken as a
+    // denial: no winning play exists either, so the chooser falls back to an
+    // uncontested placement, never the refused tie.
+    const refused = retuneTargetFixture({
+      flanking: 'left',
+      hand: ATTACK,
+      deck: [HELD_FOLLOW_UP],
+    });
+    const fallback = adversaryChoosePlacement(refused);
+    expect(fallback?.slotIndex).not.toBe(3);
+  });
+
+  it('still lets every option override the retuned default (AC4)', () => {
+    const state = retuneTargetFixture({
+      flanking: 'both',
+      hand: [...ATTACK, HELD_FOLLOW_UP],
+    });
+
+    // The shipped default is the retuned value…
+    expect(scoreDenialAttack(state, 3, ATTACK)?.threshold).toBe(DENIAL_NET_THRESHOLD);
+    expect(scoreDenialAttack(state, 3, ATTACK)?.threshold).toBe(4);
+    // …and the option still selects any sweep threshold: net 6 is above 5 but
+    // not above 6, so the same play flips at the boundary.
+    expect(scoreDenialAttack(state, 3, ATTACK, { denialThreshold: 5 })?.admissible).toBe(true);
+    expect(scoreDenialAttack(state, 3, ATTACK, { denialThreshold: 6 })?.admissible).toBe(false);
+    // The superseded `0` boundary stays selectable for a sweep.
+    expect(scoreDenialAttack(state, 3, ATTACK, DENIAL_GATE_BOUNDARY)?.threshold).toBe(0);
   });
 });
 

@@ -291,10 +291,12 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   face-off. A one-card occupant keeps the retune of RISE-0MVUWCAMF006KGWH
   (blanket contest stacking measured 0.308 / 6.95 and was banned). The record
   also documents the **denial price and follow-up gate** (net-priced, gated on a
-  held card or a deterministic deck expectation) and the **`instantFaceOff`
-  whole-play pricing**, together with two limits it carries as linked work: the
-  denial branch is priced but not yet admitted by the ladder, and the seeded
-  batch cannot exercise the trigger at all.
+  held card or a deterministic deck expectation), the **denial rung** that now
+  admits it at any player stack depth (RISE-0MW3GUQKX004W74K) with the retuned
+  `DENIAL_NET_THRESHOLD = 4` that restores baseline parity, and the
+  **`instantFaceOff` whole-play pricing**, together with the limits it still
+  carries as linked work: the seeded batch cannot exercise the deep-stack trigger
+  at all, and the absolute envelope verdict is deferred (RISE-0MW3GUBZA009EKRE).
 - [`rising-sweep-250-progressiveFaceOff-ai-contest/`](./rising-sweep-250-progressiveFaceOff-ai-contest/confirmed-clock-cadence.md)
   — the post-change 250-seed sweep (`progressiveFaceOff`, measured with
   `--compare` so `instantFaceOff` is on the same batch) plus

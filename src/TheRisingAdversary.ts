@@ -722,16 +722,31 @@ export const DENIAL_COMMIT_COST_WEIGHT = 1;
 
 /**
  * The net a denial attack must **exceed** before it is admissible (defaults to
- * `0`).
+ * `4`).
  *
  * A net at or below the threshold means the attack spends more (in VP, cards
  * and attrition) than the enemy stack it removes is worth, so it is refused.
- * The shipped `0` admits exactly the attacks that pay for themselves; a balance
- * review can raise it to demand a margin without touching the arithmetic.
+ * The shipped value was `0` when the denial rung was first wired, and the
+ * committed 250-seed batch measured that as far too aggressive: the rung fired
+ * 877 times on 207 of 250 seeds and collapsed `progressiveFaceOff` to a 0.220
+ * player win rate (VP spread 6.47), worse than the blanket-stacking regression
+ * the epic lifts (RISE-0MW4H8A9Q009BR5S). The retune
+ * (RISE-0MW5L984S006HFXD, producer Q6 = B / Q7 = i) measured the candidates
+ * `0`–`5` and ships `4`: it is the smallest integer threshold that restores
+ * like-for-like parity on the committed batch (`progressiveFaceOff` 0.348 win
+ * rate / 0.33 VP spread against the `287dd16` baseline 0.340 / 0.38;
+ * `instantFaceOff` 0.556 win rate, no worse than its pre-retune tree) while the
+ * rung still fires (16 fires on 14 of 250 seeds, down from 877). `3` fell just
+ * short of the 0.340 floor (0.332); `5` is inert and pushes the spread past
+ * 0.38 again, so the search stopped at `4`.
+ *
+ * A balance review can move it through
+ * {@link AdversaryTurnOptions.denialThreshold} without touching the arithmetic,
+ * and must never consult it as a rule: it is a default apptable, not a gate.
  *
  * Units: additive score points, directly comparable with the denial `net`.
  */
-export const DENIAL_NET_THRESHOLD = 0;
+export const DENIAL_NET_THRESHOLD = 4;
 
 /**
  * The value of a **held-card** follow-up plan — a certainty (defaults to `1`).

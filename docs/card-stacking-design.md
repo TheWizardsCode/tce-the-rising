@@ -282,12 +282,16 @@ tooltip are unchanged.
     play is a candidate when its denial price is admissible; the winning
     deep-stack trigger above is unchanged. The decision ladder mirrors the rung
     (`adversaryDecision` places, `bestLegalPlay` ranks through the same view), so
-    no denial position is drawn past or discarded against. Measured on the
-    committed 250-seed batch this made the AI far too aggressive on
-    `progressiveFaceOff` (win rate 0.34 → 0.22, VP spread 0.38 → 6.47), so the
-    `DENIAL_*` levers are the retune surface
-    (**RISE-0MW4H8A9Q009BR5S**); see the decision record's "denial wiring"
-    section.
+    no denial position is drawn past or discarded against. The shipped
+    `DENIAL_NET_THRESHOLD` is **`4`** (RISE-0MW5L984S006HFXD): the first cut at
+    `0` measured the AI far too aggressive on `progressiveFaceOff` (win rate
+    0.34 → 0.22, VP spread 0.38 → 6.47), and the retune measured the candidates
+    `0`–`5` and shipped `4`, which restores like-for-like baseline parity
+    (0.348 / 0.33 against the `287dd16` baseline 0.340 / 0.38) while the rung
+    still fires (16 fires on 14 of 250 seeds). The `DENIAL_*` / `FOLLOW_UP_*`
+    levers remain the retune surface; the absolute 0.40–0.60 envelope stays
+    deferred to RISE-0MW3GUBZA009EKRE. See the decision record's "denial
+    retune" section.
   - **Mechanic split.** Both shipped mechanics share one ladder. Under
     `instantFaceOff` **both** stacks leave the board, so a contest play is
     priced with **every** member of its stack committed
