@@ -476,8 +476,12 @@ overridable per match (`HeadlessMatchOptions.playerWeights`). They are
 grid on the committed 250-seed batch and commits the whole table under
 `docs/balance/rising-sweep-250-strategic-player-sensitivity{,-instantFaceOff}/`
 (`--weight-sensitivity`). The grid is declared in the measure script, never in
-`src/`, and the sweep selects no weight and changes no default. One victory
-point is the unit, so a weight of `1` means "worth one VP".
+`src/`, and the sweep selects no weight and changes no default. It finds the
+stacking/trigger **finding** in every cell **but its magnitude materially
+weight-dependent** along the declared `tempo`/`handScarcity` trade-off (halving
+the reward for extra cards, or doubling the per-card cost, suppresses the same
+stacking decision from opposite sides), so the baseline's exposure is quoted as
+a range. One victory point is the unit, so a weight of `1` means "worth one VP".
 
 **Trigger-agnostic by construction.** The scorer reads the board, the hand, the
 gate, the resolver and the declared weights — never `DEEP_STACK_THRESHOLD`, the

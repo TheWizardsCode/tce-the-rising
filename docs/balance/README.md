@@ -166,6 +166,22 @@ selected from the grid, no weight is chosen because it produces trigger hits,
 and no default changes here** — the table exists to show whether the finding is a
 property of the game's arithmetic or of one vector (RISE-0MW3N3N95008SJ0O AC4).
 
+**Finding — existence is weight-robust, magnitude is not.** Every one of the 17
+cells per mechanic forms player stacks and produces deep-contest hits, so the
+stacking behaviour and the trigger's exposure are properties of the game's
+arithmetic rather than of the shipped vector. The *size* of that exposure does
+move with the weights: `progressiveFaceOff` spans a 8.0–18.6% stacking rate and
+69–131 deep-contest placements (default cell 18.4% / 125), and `instantFaceOff`
+spans 6.7–29.8% and 3–143 (default cell 29.5% / 141). In both tables
+`tempox0.5` and `handScarcityx2` fall below the declared parity band (half the
+default cell's stacking rate and hits) — halving the per-extra-card reward and
+doubling the per-card cost suppress the same stacking trade-off from opposite
+sides. The other weights move the figures only slightly, and the two `hold` cells
+are identical under `instantFaceOff` because the durability term is published as
+`0` there. The verdict is therefore "the finding exists everywhere; its magnitude
+is materially weight-dependent", and the baseline above should be quoted as a
+range, not a point, until the `tempo`/`handScarcity` balance is itself re-derived.
+
 ### Ruleset selection (attrition build flag)
 
 A sweep always measures the **build-resolved** ruleset: there is no `--ruleset`

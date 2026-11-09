@@ -1,0 +1,1694 @@
+{
+  "generatedAt": "2026-11-09T23:18:57.343Z",
+  "baseCommit": "6fc6358",
+  "mode": "weight-sensitivity",
+  "mechanic": "progressiveFaceOff",
+  "mechanicSelection": {
+    "source": "build-resolved",
+    "variable": "VITE_RISING_PROGRESSION_MECHANIC"
+  },
+  "generation": {
+    "script": "scripts/rising-cadence-report.ts",
+    "command": "VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --weight-sensitivity --write docs/balance/rising-sweep-250-strategic-player-sensitivity",
+    "ruleset": {
+      "progressionMechanic": "progressiveFaceOff",
+      "attrition": true,
+      "supportSweep": true,
+      "timelineVictory": true
+    }
+  },
+  "seeds": 250,
+  "seedPrefix": "rising-sweep",
+  "playerPolicy": "strategic",
+  "deepStackThreshold": 2,
+  "slotZeroContestWeight": 3,
+  "defaults": {
+    "vpSwing": 1,
+    "denial": 0.5,
+    "ownLoss": 0.5,
+    "claim": 1,
+    "hold": 1,
+    "supportDelta": 0.5,
+    "tempo": 0.5,
+    "handScarcity": 0.25
+  },
+  "grid": {
+    "declaredIn": "scripts/rising-cadence-report.ts",
+    "weights": [
+      "vpSwing",
+      "denial",
+      "ownLoss",
+      "claim",
+      "hold",
+      "supportDelta",
+      "tempo",
+      "handScarcity"
+    ],
+    "factors": [
+      0.5,
+      2
+    ],
+    "cells": 17
+  },
+  "rows": [
+    {
+      "cell": "default",
+      "weight": null,
+      "factor": 1,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": true,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2275,
+        "multiCardPlays": 418,
+        "stackingRate": 0.1837,
+        "meanStackDepth": 1.473,
+        "maxStackDepth": 6,
+        "contestStacks": 125,
+        "deepContestPlacements": 125,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.62,
+        "averageAdversaryVp": 4.54
+      }
+    },
+    {
+      "cell": "vpSwingx0.5",
+      "weight": "vpSwing",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 0.5,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2263,
+        "multiCardPlays": 418,
+        "stackingRate": 0.1847,
+        "meanStackDepth": 1.4856,
+        "maxStackDepth": 6,
+        "contestStacks": 121,
+        "deepContestPlacements": 121,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.6,
+        "averageAdversaryVp": 4.42
+      }
+    },
+    {
+      "cell": "vpSwingx2",
+      "weight": "vpSwing",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 2,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2275,
+        "multiCardPlays": 418,
+        "stackingRate": 0.1837,
+        "meanStackDepth": 1.473,
+        "maxStackDepth": 6,
+        "contestStacks": 125,
+        "deepContestPlacements": 125,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.62,
+        "averageAdversaryVp": 4.54
+      }
+    },
+    {
+      "cell": "denialx0.5",
+      "weight": "denial",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.25,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2369,
+        "multiCardPlays": 423,
+        "stackingRate": 0.1786,
+        "meanStackDepth": 1.4964,
+        "maxStackDepth": 6,
+        "contestStacks": 132,
+        "deepContestPlacements": 131,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.85,
+        "averageAdversaryVp": 4.75
+      }
+    },
+    {
+      "cell": "denialx2",
+      "weight": "denial",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 1,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2334,
+        "multiCardPlays": 431,
+        "stackingRate": 0.1847,
+        "meanStackDepth": 1.3817,
+        "maxStackDepth": 6,
+        "contestStacks": 124,
+        "deepContestPlacements": 124,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.584,
+        "averagePlayerVp": 5.43,
+        "averageAdversaryVp": 4.57
+      }
+    },
+    {
+      "cell": "ownLossx0.5",
+      "weight": "ownLoss",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.25,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2345,
+        "multiCardPlays": 422,
+        "stackingRate": 0.18,
+        "meanStackDepth": 1.4209,
+        "maxStackDepth": 6,
+        "contestStacks": 121,
+        "deepContestPlacements": 121,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.552,
+        "averagePlayerVp": 5.6,
+        "averageAdversaryVp": 4.64
+      }
+    },
+    {
+      "cell": "ownLossx2",
+      "weight": "ownLoss",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 1,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2369,
+        "multiCardPlays": 423,
+        "stackingRate": 0.1786,
+        "meanStackDepth": 1.4964,
+        "maxStackDepth": 6,
+        "contestStacks": 132,
+        "deepContestPlacements": 131,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.85,
+        "averageAdversaryVp": 4.75
+      }
+    },
+    {
+      "cell": "claimx0.5",
+      "weight": "claim",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 0.5,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2300,
+        "multiCardPlays": 418,
+        "stackingRate": 0.1817,
+        "meanStackDepth": 1.4878,
+        "maxStackDepth": 6,
+        "contestStacks": 129,
+        "deepContestPlacements": 129,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.556,
+        "averagePlayerVp": 5.71,
+        "averageAdversaryVp": 4.66
+      }
+    },
+    {
+      "cell": "claimx2",
+      "weight": "claim",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 2,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2324,
+        "multiCardPlays": 400,
+        "stackingRate": 0.1721,
+        "meanStackDepth": 1.4664,
+        "maxStackDepth": 6,
+        "contestStacks": 126,
+        "deepContestPlacements": 126,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.71,
+        "averageAdversaryVp": 4.56
+      }
+    },
+    {
+      "cell": "holdx0.5",
+      "weight": "hold",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 0.5,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2306,
+        "multiCardPlays": 400,
+        "stackingRate": 0.1735,
+        "meanStackDepth": 1.4497,
+        "maxStackDepth": 6,
+        "contestStacks": 126,
+        "deepContestPlacements": 126,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.56,
+        "averagePlayerVp": 5.58,
+        "averageAdversaryVp": 4.58
+      }
+    },
+    {
+      "cell": "holdx2",
+      "weight": "hold",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 2,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2235,
+        "multiCardPlays": 414,
+        "stackingRate": 0.1852,
+        "meanStackDepth": 1.5047,
+        "maxStackDepth": 6,
+        "contestStacks": 124,
+        "deepContestPlacements": 124,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.548,
+        "averagePlayerVp": 5.5,
+        "averageAdversaryVp": 4.49
+      }
+    },
+    {
+      "cell": "supportDeltax0.5",
+      "weight": "supportDelta",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.25,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2307,
+        "multiCardPlays": 421,
+        "stackingRate": 0.1825,
+        "meanStackDepth": 1.4759,
+        "maxStackDepth": 6,
+        "contestStacks": 125,
+        "deepContestPlacements": 125,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.71,
+        "averageAdversaryVp": 4.56
+      }
+    },
+    {
+      "cell": "supportDeltax2",
+      "weight": "supportDelta",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 1,
+        "tempo": 0.5,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2261,
+        "multiCardPlays": 416,
+        "stackingRate": 0.184,
+        "meanStackDepth": 1.4564,
+        "maxStackDepth": 6,
+        "contestStacks": 123,
+        "deepContestPlacements": 123,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.568,
+        "averagePlayerVp": 5.5,
+        "averageAdversaryVp": 4.48
+      }
+    },
+    {
+      "cell": "tempox0.5",
+      "weight": "tempo",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.25,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2327,
+        "multiCardPlays": 185,
+        "stackingRate": 0.0795,
+        "meanStackDepth": 1.2376,
+        "maxStackDepth": 6,
+        "contestStacks": 69,
+        "deepContestPlacements": 69,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.672,
+        "averagePlayerVp": 5.25,
+        "averageAdversaryVp": 4.2
+      }
+    },
+    {
+      "cell": "tempox2",
+      "weight": "tempo",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 1,
+        "handScarcity": 0.25
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2259,
+        "multiCardPlays": 419,
+        "stackingRate": 0.1855,
+        "meanStackDepth": 1.4745,
+        "maxStackDepth": 6,
+        "contestStacks": 124,
+        "deepContestPlacements": 124,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.58,
+        "averageAdversaryVp": 4.49
+      }
+    },
+    {
+      "cell": "handScarcityx0.5",
+      "weight": "handScarcity",
+      "factor": 0.5,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.125
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2275,
+        "multiCardPlays": 418,
+        "stackingRate": 0.1837,
+        "meanStackDepth": 1.473,
+        "maxStackDepth": 6,
+        "contestStacks": 125,
+        "deepContestPlacements": 125,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.564,
+        "averagePlayerVp": 5.62,
+        "averageAdversaryVp": 4.54
+      }
+    },
+    {
+      "cell": "handScarcityx2",
+      "weight": "handScarcity",
+      "factor": 2,
+      "weights": {
+        "vpSwing": 1,
+        "denial": 0.5,
+        "ownLoss": 0.5,
+        "claim": 1,
+        "hold": 1,
+        "supportDelta": 0.5,
+        "tempo": 0.5,
+        "handScarcity": 0.5
+      },
+      "isDefault": false,
+      "seeds": 250,
+      "stacking": {
+        "playerPlays": 2327,
+        "multiCardPlays": 185,
+        "stackingRate": 0.0795,
+        "meanStackDepth": 1.2376,
+        "maxStackDepth": 6,
+        "contestStacks": 69,
+        "deepContestPlacements": 69,
+        "deepStackThreshold": 2
+      },
+      "outcomes": {
+        "winRate": 0.672,
+        "averagePlayerVp": 5.25,
+        "averageAdversaryVp": 4.2
+      }
+    }
+  ],
+  "verdict": {
+    "robust": false,
+    "existenceInEveryCell": true,
+    "parityFactor": 0.5,
+    "cellsWithoutStacking": [],
+    "cellsWithoutTriggerHits": [],
+    "cellsBelowParity": [
+      "tempox0.5",
+      "handScarcityx2"
+    ],
+    "stackingRate": {
+      "min": 0.0795,
+      "max": 0.1855,
+      "default": 0.1837
+    },
+    "meanStackDepth": {
+      "min": 1.2376,
+      "max": 1.5047,
+      "default": 1.473
+    },
+    "contestStacks": {
+      "min": 69,
+      "max": 132,
+      "default": 125
+    },
+    "deepContestPlacements": {
+      "min": 69,
+      "max": 131,
+      "default": 125
+    },
+    "statement": "The stacking/trigger finding exists in every one of the 17 declared grid cells under progressiveFaceOff (every cell forms player stacks and produces deep-contest hits), but its magnitude is materially weight-dependent: stacking rate spans 8.0%-18.6% and deep-contest placements span 69-131, and 2 cell(s) (tempox0.5, handScarcityx2) fall below the declared parity band of 50.0% of the default cell (stacking rate 18.4%, 125 deep-contest placements). No cell is preferred; the default is one cell among the grid."
+  },
+  "reproduction": {
+    "seeds": [
+      "rising-sweep-0",
+      "rising-sweep-1",
+      "rising-sweep-2"
+    ],
+    "cells": [
+      {
+        "cell": "default",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "vpSwingx0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "vpSwingx2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "denialx0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "denialx2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "ownLossx0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "ownLossx2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "claimx0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "claimx2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "holdx0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "holdx2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "supportDeltax0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "supportDeltax2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "tempox0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 98,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 18,
+            "timelineShifts": 0,
+            "faceOffs": 18,
+            "playerVp": 9,
+            "adversaryVp": 13,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 21,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 9,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 1,
+            "timelineShifts": 0,
+            "faceOffs": 1,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 2,
+            "multiCardPlays": 0,
+            "maxStackDepth": 1,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 21,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "tempox2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "handScarcityx0.5",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 23,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 4,
+            "timelineShifts": 1,
+            "faceOffs": 4,
+            "playerVp": 1,
+            "adversaryVp": 1,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 20,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 1,
+            "adversaryVp": 5,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 22,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 2,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      },
+      {
+        "cell": "handScarcityx2",
+        "matches": [
+          {
+            "seed": "rising-sweep-0",
+            "turns": 98,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 18,
+            "timelineShifts": 0,
+            "faceOffs": 18,
+            "playerVp": 9,
+            "adversaryVp": 13,
+            "winner": "adversary",
+            "tie": false,
+            "playerPlays": 21,
+            "multiCardPlays": 2,
+            "maxStackDepth": 3,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-1",
+            "turns": 9,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 1,
+            "timelineShifts": 0,
+            "faceOffs": 1,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 2,
+            "multiCardPlays": 0,
+            "maxStackDepth": 1,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          },
+          {
+            "seed": "rising-sweep-2",
+            "turns": 21,
+            "endReason": "last-slot",
+            "boardsResolved": 0,
+            "immediateFaceOffs": 2,
+            "timelineShifts": 0,
+            "faceOffs": 2,
+            "playerVp": 0,
+            "adversaryVp": 0,
+            "winner": "player",
+            "tie": true,
+            "playerPlays": 5,
+            "multiCardPlays": 1,
+            "maxStackDepth": 2,
+            "denialRungFires": 0,
+            "maskedStalls": 0,
+            "illegalTransitions": 0
+          }
+        ]
+      }
+    ]
+  }
+}
