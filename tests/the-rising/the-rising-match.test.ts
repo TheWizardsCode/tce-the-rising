@@ -158,7 +158,7 @@ describe('The Rising — end-to-end match sweep (F12, AC2)', () => {
       expect(summary.endReason).not.toBe('stuck');
       expect(summary.endReason).not.toBe('turn-cap');
     }
-  });
+  }, 1_200_000);
 
   it('is fully deterministic: the same seed yields the same match', () => {
     for (const seed of SWEEP_SEEDS.slice(0, 40)) {

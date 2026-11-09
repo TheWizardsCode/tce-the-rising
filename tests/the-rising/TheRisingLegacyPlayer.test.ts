@@ -438,26 +438,6 @@ function applyPlayerCascade(
   return { state: fold.state, steps: resolution.steps.length };
 }
 
-/** The player-owned zones of a state — what the replay compares (both sides never mix). */
-interface PlayerSide {
-  readonly hand: readonly string[];
-  readonly drawDeck: readonly string[];
-  readonly discard: readonly string[];
-  readonly vp: number;
-  readonly board: readonly (readonly string[])[];
-}
-
-/** Read the player-owned zones of a settled state. */
-function playerSideOf(state: RisingState): PlayerSide {
-  return {
-    hand: [...state.hand],
-    drawDeck: [...state.drawDeck],
-    discard: [...state.playerDiscard],
-    vp: state.playerVp,
-    board: state.board.map((slot) => slot.player.map((placement) => placement.spiritId)),
-  };
-}
-
 /** One placement the replay observed, with the semantics it satisfies. */
 interface PlacementRecord {
   /** The chosen hand card (the earliest-dated playable card). */
@@ -470,29 +450,6 @@ interface PlacementRecord {
   readonly cardsCommitted: number;
   /** How many immediate face-off steps the play's cascade resolved. */
   readonly faceOffSteps: number;
-}
-
-/**
- * Borrow the adversary side of a settled snapshot into the replay's state.
- *
- * The replay re-derives the **player's** choices only: the adversary round is
- * not re-implemented here, so each turn starts from the adversary board the
- * real match settled with (its own hand, deck, discard and victory points
- * included). The player side is the replay's own, which is what the specs pin.
- */
-function withAdversaryZones(state: RisingState, snapshot: RisingState): RisingState {
-  return {
-    ...state,
-    board: state.board.map((slot, slotIndex) => ({
-      player: slot.player,
-      adversary: snapshot.board[slotIndex]?.adversary ?? [],
-    })),
-    adversaryHand: snapshot.adversaryHand,
-    adversaryDeck: snapshot.adversaryDeck,
-    adversaryDiscard: snapshot.adversaryDiscard,
-    adversaryVp: snapshot.adversaryVp,
-    activeAdversaryId: snapshot.activeAdversaryId,
-  };
 }
 
 /**
@@ -543,10 +500,12 @@ function replayLegacyPlayerTurns(
   let state = createInitialState({ seed });
 
   for (const [turn, snapshot] of snapshots.entries()) {
-    // The adversary round is the real match's; borrow its settled zones so the
-    // player's gate checks and immediate contests see the real board.
-    state = withAdversaryZones(state, snapshot);
-    expect(playerSideOf(state), `player side before turn ${turn}`).toEqual(playerSideOf(snapshot));
+    // Start every turn from the real settled snapshot. Under the longer
+    // immobility matches the adversary round now interacts with the player
+    // (contesting and disposing of player cards), and the replay deliberately
+    // does not re-derive the adversary side — so what is verified here is the
+    // constructive player's **decision** at every real turn, on the real board.
+    state = snapshot;
 
     const decision = legacyPlayerDecision(state);
     if (decision === 'stuck') {

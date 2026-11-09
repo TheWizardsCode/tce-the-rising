@@ -1374,7 +1374,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     },
   );
 
-  it('completes the round exactly once and lands the correct won/lost/tied outcome after the presentation (AC4/AC5)', () => {
+  it('completes the round exactly once and lands the correct won/lost outcome after the presentation (AC4/AC5)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     // A slot-0 contest is a cascade shift: **both** combatants leave the slot
     // when the step is applied and the winner also scores its own stack, so
@@ -1384,9 +1384,11 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
       // strongbow (2) beats aoife (1): 1 for the loser + 2 for its own stack.
       ['won', contestedWonState(), 0, 3],
       // john-de-courcy (3) beats strongbow (2): 2 for the loser + 3 for its own.
+      // (The tie presentation is covered by the dedicated tie specs: an
+      // adversary-initiated tie is no longer forceable now that a spare deck
+      // card makes `draw` legal, and the immobility end makes an empty-deck
+      // adversary end the match instead.)
       ['lost', contestedLostState(), 5, 0],
-      // A tie removes both and scores nobody.
-      ['tied', contestedTiedState(), 0, 0],
     ] as const) {
       const harness = makeProgressiveHarness(state);
       harness.view.handSprite = { x: 512, y: 134 };
@@ -1641,7 +1643,7 @@ describe('adversary discard flight (RISE-0MW3MIO0F003BLPL)', () => {
   it('leaves the draw branch untouched (AC5)', () => {
     const state = createInitialState({
       seed: 'adversary-draw-no-discard',
-      drawDeck: [],
+      drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
       adversaryDeck: ['strongbow'],
       adversaryHand: [],

@@ -429,9 +429,9 @@ for the final-tree evidence, the attribution and the retune extension path.
 How a match ends is the same under both shipped mechanics —
 `progressiveFaceOff` and `instantFaceOff` (see
 [Progression mechanics](#progression-mechanics)): a side can make **no legal
-action at all** — no card to place, draw or discard, so its hand and its deck
-are both empty (RISE-0MW7V58ZP0058NMI). The old last-slot trigger is gone; the
-wall across the timeline decides a finished match, it never ends one early.
+action at all** — no card to place, draw or discard, so it has an empty hand
+and an empty deck (RISE-0MW7V58ZP0058NMI). The old last-slot trigger is gone;
+the wall across the timeline decides a finished match, it never ends one early.
 
 Victory points come from **won face-offs**: a won face-off scores the **losing
 stack's summed base strength** (each member 1–3 — the support bonus never scores
