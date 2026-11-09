@@ -1,37 +1,96 @@
 /**
- * Committed final-tree cadence evidence (RISE-0MVS6H2E90073C0J, F2 of
- * RISE-0MVRN4V5H0015D7M).
+ * Committed strategic-opponent cadence evidence
+ * (RISE-0MW3N3LMI0081XZ7; parent RISE-0MW3GUJUA000XKGB AC5/AC8/AC10).
  *
- * The balance review's evidence is the pair of generated reports under
- * `docs/balance/rising-sweep-250-*-final-tree/`. This file pins the properties
- * the parent's AC1/AC5 require of that evidence so a hand-edit or a stale
- * regeneration fails here rather than in the decision record:
+ * The re-measured baseline is the pair of generated reports under
+ * `docs/balance/rising-sweep-250-strategic-player{,-instantFaceOff}/`. This file
+ * pins the properties the parent's ACs require of that evidence so a hand-edit
+ * or a stale regeneration fails here rather than in a decision record:
  *
  * - both `.md` and `.json` twins are committed for each in-scope mechanic;
  * - each report names a **clean** base commit (no `-dirty`) — a worktree
- *   prototype is evidence, not a baseline;
+ *   prototype is evidence, not a baseline — and the payload names the exact
+ *   command that regenerated it (AC5);
  * - the report measured the mechanic its directory names, on the committed
- *   `rising-sweep-0` … `rising-sweep-249` batch;
+ *   `rising-sweep-0` … `rising-sweep-249` batch, against the **strategic**
+ *   reference player at the armed deep-stack threshold (AC1/AC3);
+ * - the same batch was measured with the trigger **disarmed** — at a threshold
+ *   above the armed batch's deepest player stack — and both readings live in
+ *   the same payload, so the measured effect is attributable to the trigger
+ *   rather than to the changed opponent (AC2);
+ * - the payload records the player policy, both thresholds, the weight set, the
+ *   measured mechanic, the seed prefix/count and the reproduce command (AC3);
+ * - a **named sub-batch** of seeds reproduces the committed per-match figures
+ *   in-process (AC5) — bounded rather than a full-batch parity check, because a
+ *   seeded sweep's payload only reproduces while the adversary policy is frozen
+ *   (RISE-0MW4XICXH006AEVS);
  * - the escape hatches are clean: zero `stuck`, zero `masked-stall` and zero
- *   illegal transitions (parent AC5).
+ *   illegal transitions.
  *
  * The reports are generated artefacts — never edited by hand — so these
- * assertions read the committed JSON, the machine-readable source of truth.
- * The `.md` twin is checked only for the same clean base commit, because it is
- * rendered from the same payload.
+ * assertions read the committed JSON, the machine-readable source of truth. The
+ * `.md` twin is checked only for the same clean base commit and the same
+ * armed/disarmed thresholds, because it is rendered from the same payload.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  matchDigest,
+  type ReproductionMatchDigest,
+} from '../../scripts/rising-cadence-report';
+import { DEEP_STACK_THRESHOLD } from '../../src/TheRisingAdversary';
+import type { Seed } from '../../src/TheRisingContent';
 import type { ProgressionMechanic } from '../../src/TheRisingProgression';
+import {
+  runHeadlessMatch,
+  type PlayerPolicy,
+} from './risingMatchHarness';
 
 interface CommittedCadenceReport {
   readonly baseCommit: string;
   readonly mechanic: ProgressionMechanic;
   readonly seeds: number;
   readonly seedPrefix: string;
+  readonly player: {
+    readonly policy: PlayerPolicy;
+    readonly deepStackThreshold: number;
+    readonly shippedDeepStackThreshold: number;
+    readonly stacking: {
+      readonly maxStackDepth: number;
+      readonly deepStackThreshold: number;
+      readonly deepContestPlacements: number;
+    };
+    readonly trigger: null | {
+      readonly armed: { readonly deepStackThreshold: number };
+      readonly disarmed: { readonly deepStackThreshold: number };
+      readonly disarmedThresholdAboveArmedMaxStackDepth: boolean;
+      readonly sameSeedBatch: boolean;
+    };
+  };
+  readonly generation: {
+    readonly script: string;
+    readonly command: string;
+    readonly ruleset: { readonly progressionMechanic: ProgressionMechanic };
+  };
+  readonly weights: {
+    readonly player: Record<string, number>;
+    readonly adversary: Record<string, number>;
+  };
+  readonly reproduction: {
+    readonly seeds: readonly Seed[];
+    readonly policy: PlayerPolicy;
+    readonly armed: {
+      readonly deepStackThreshold: number;
+      readonly matches: readonly ReproductionMatchDigest[];
+    };
+    readonly disarmed: null | {
+      readonly deepStackThreshold: number;
+      readonly matches: readonly ReproductionMatchDigest[];
+    };
+  };
   readonly cadence: {
     readonly matches: number;
     readonly endReasons: Record<string, number>;
@@ -51,11 +110,11 @@ interface EvidenceCase {
 const EVIDENCE: readonly EvidenceCase[] = [
   {
     mechanic: 'progressiveFaceOff',
-    dir: 'rising-sweep-250-progressiveFaceOff-final-tree',
+    dir: 'rising-sweep-250-strategic-player',
   },
   {
     mechanic: 'instantFaceOff',
-    dir: 'rising-sweep-250-instantFaceOff-final-tree',
+    dir: 'rising-sweep-250-strategic-player-instantFaceOff',
   },
 ];
 
@@ -71,7 +130,7 @@ function readReport(dir: string): CommittedCadenceReport {
   ) as CommittedCadenceReport;
 }
 
-describe('committed final-tree cadence evidence (F2)', () => {
+describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)', () => {
   for (const { mechanic, dir } of EVIDENCE) {
     describe(`${mechanic} (${dir})`, () => {
       it('commits both the .md and .json twins', () => {
@@ -88,12 +147,95 @@ describe('committed final-tree cadence evidence (F2)', () => {
         expect(markdown).not.toMatch(/from base commit `[0-9a-f]+-dirty`/);
       });
 
-      it('measured the mechanic the directory names on the committed batch', () => {
+      it('measured the mechanic the directory names, on the committed batch, against the strategic opponent', () => {
         const report = readReport(dir);
         expect(report.mechanic).toBe(mechanic);
         expect(report.seeds).toBe(250);
         expect(report.seedPrefix).toBe('rising-sweep');
         expect(report.cadence.matches).toBe(250);
+        // AC1/AC3 — the reference opponent is the strategic one, armed at the
+        // shipped threshold.
+        expect(report.player.policy).toBe('strategic');
+        expect(report.player.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+        expect(report.player.stacking.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+      });
+
+      it('records the armed and disarmed trigger on the same batch in one payload (AC2)', () => {
+        const report = readReport(dir);
+        const trigger = report.player.trigger;
+        expect(trigger).not.toBeNull();
+        // Armed at the shipped default; disarmed above every reachable stack.
+        expect(trigger?.armed.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+        expect(trigger?.disarmed.deepStackThreshold).toBeGreaterThan(
+          report.player.stacking.maxStackDepth,
+        );
+        expect(trigger?.disarmedThresholdAboveArmedMaxStackDepth).toBe(true);
+        expect(trigger?.sameSeedBatch).toBe(true);
+        // The disarm is real: no player stack met the disarmed threshold, so the
+        // trigger could not fire. (The armed hit count is asserted below as it
+        // is the figure the measurement exists to produce.)
+        const disarmedHits = readReportDisarmedHits(report);
+        expect(disarmedHits).toBe(0);
+        // The Markdown names both thresholds, so the twin cannot drift.
+        const markdown = readEvidence(`${dir}/confirmed-clock-cadence.md`);
+        expect(markdown).toContain(`threshold ${trigger?.armed.deepStackThreshold}`);
+        expect(markdown).toContain(`threshold ${trigger?.disarmed.deepStackThreshold}`);
+      });
+
+      it('records the policy, both thresholds, the weight set, the batch and the reproduce command (AC3)', () => {
+        const report = readReport(dir);
+        expect(report.player.policy).toBe('strategic');
+        expect(report.player.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+        expect(report.player.trigger?.disarmed.deepStackThreshold).toBeGreaterThan(
+          report.player.stacking.maxStackDepth,
+        );
+        // The weight set the run used is recorded, not implied.
+        expect(Object.keys(report.weights.player).length).toBeGreaterThan(0);
+        expect(report.weights.adversary.slotZeroContestWeight).toBeTypeOf('number');
+        expect(report.weights.adversary.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+        // The measured mechanic and batch.
+        expect(report.generation.ruleset.progressionMechanic).toBe(mechanic);
+        expect(report.seeds).toBe(250);
+        expect(report.seedPrefix).toBe('rising-sweep');
+        // AC5 — the payload names the command that generated it.
+        expect(report.generation.script).toBe('scripts/rising-cadence-report.ts');
+        expect(report.generation.command).toContain('scripts/rising-cadence-report.ts');
+        expect(report.generation.command).toContain(`--player-policy ${report.player.policy}`);
+        expect(report.generation.command).toContain('--trigger-companion');
+        expect(report.generation.command).toContain('--seeds 250');
+      });
+
+      it('reproduces the committed figures in-process on a named sub-batch (AC5)', () => {
+        const report = readReport(dir);
+        expect(report.reproduction.policy).toBe(report.player.policy);
+        expect(report.reproduction.seeds.length).toBeGreaterThan(0);
+        // The armed reading: each named seed replays to the committed figures.
+        expect(report.reproduction.armed.deepStackThreshold).toBe(
+          report.player.deepStackThreshold,
+        );
+        for (const committed of report.reproduction.armed.matches) {
+          const summary = runHeadlessMatch(committed.seed, {
+            mechanic,
+            playerPolicy: report.reproduction.policy,
+            adversaryOptions: { deepStackThreshold: report.reproduction.armed.deepStackThreshold },
+          });
+          expect(matchDigest(summary), `armed ${mechanic} seed ${committed.seed}`).toEqual(
+            committed,
+          );
+        }
+        // The disarmed reading: the same named seeds, with the trigger off.
+        const disarmed = report.reproduction.disarmed;
+        expect(disarmed).not.toBeNull();
+        for (const committed of disarmed?.matches ?? []) {
+          const summary = runHeadlessMatch(committed.seed, {
+            mechanic,
+            playerPolicy: report.reproduction.policy,
+            adversaryOptions: { deepStackThreshold: disarmed?.deepStackThreshold ?? 0 },
+          });
+          expect(matchDigest(summary), `disarmed ${mechanic} seed ${committed.seed}`).toEqual(
+            committed,
+          );
+        }
       });
 
       it('reports zero stuck, masked-stall and illegal transitions', () => {
@@ -108,3 +250,18 @@ describe('committed final-tree cadence evidence (F2)', () => {
     });
   }
 });
+
+/**
+ * Read the disarmed deep-contest count back from the committed payload.
+ *
+ * The digest block carries the per-seed figures the reproduction spec uses; the
+ * aggregate hit count lives in the trigger block's stacking summary, which the
+ * narrower {@link CommittedCadenceReport} shape keeps untyped to stay readable,
+ * so it is read here by key rather than widening every interface.
+ */
+function readReportDisarmedHits(report: CommittedCadenceReport): number {
+  const trigger = report.player.trigger as null | {
+    readonly disarmed: { readonly stacking: { readonly deepContestPlacements: number } };
+  };
+  return trigger?.disarmed.stacking.deepContestPlacements ?? Number.NaN;
+}

@@ -30,6 +30,9 @@
  * @module tests/the-rising/TheRisingAttritionIntegration.test
  */
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
@@ -265,5 +268,57 @@ describe('attrition flag on — a headless match survives save/load and reuses d
       }
       expect(reusedDamagedCards(summary), String(summary.seed)).toEqual([]);
     }
+  });
+});
+
+/**
+ * The committed strategic baselines were measured under **this** suite's
+ * ruleset (RISE-0MW3N3LMI0081XZ7 AC4).
+ *
+ * This suite proves the whole game holds with the attrition aftermath on; the
+ * strategic-opponent baselines are only comparable to its figures if they ran
+ * the same ruleset. The generated payload records the ruleset it measured, so
+ * the two readings cannot drift apart silently — a baseline measured flag-off
+ * would be attrition evidence that does not describe the game this suite
+ * proves.
+ */
+describe('the committed strategic baselines ran the attrition ruleset', () => {
+  const BASELINE_DIRS = [
+    'rising-sweep-250-strategic-player',
+    'rising-sweep-250-strategic-player-instantFaceOff',
+  ] as const;
+
+  it.each(BASELINE_DIRS)('%s records the shipped ruleset and the strategic opponent', (dir) => {
+    const report = JSON.parse(
+      readFileSync(
+        fileURLToPath(
+          new URL(`../../docs/balance/${dir}/confirmed-clock-cadence.json`, import.meta.url),
+        ),
+        'utf8',
+      ),
+    ) as {
+      generation: {
+        ruleset: { attrition: boolean; supportSweep: boolean; timelineVictory: boolean };
+      };
+      player: {
+        policy: string;
+        deepStackThreshold: number;
+        trigger: {
+          armed: { deepStackThreshold: number };
+          disarmed: { deepStackThreshold: number };
+        };
+      };
+    };
+
+    // The aftermath flag this suite exists to prove was **on** for the baseline.
+    expect(report.generation.ruleset.attrition).toBe(true);
+    expect(report.generation.ruleset.supportSweep).toBe(true);
+    expect(report.generation.ruleset.timelineVictory).toBe(true);
+    // The trigger readings the baseline pins are the armed/disarmed pair.
+    expect(report.player.policy).toBe('strategic');
+    expect(report.player.trigger.armed.deepStackThreshold).toBe(report.player.deepStackThreshold);
+    expect(report.player.trigger.disarmed.deepStackThreshold).toBeGreaterThan(
+      report.player.trigger.armed.deepStackThreshold,
+    );
   });
 });

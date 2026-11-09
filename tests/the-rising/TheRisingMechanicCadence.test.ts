@@ -17,31 +17,120 @@
  *   the generated `scripts/rising-cadence-report.ts` report and this suite
  *   cannot drift apart.
  *
+ * **Re-pointed to the strategic baseline (RISE-0MW3N3LMI0081XZ7 AC4).** The
+ * sweeps now play the shipped **strategic** reference opponent — the constructive
+ * player never stacked, so a figure measured with it said nothing about the
+ * deep-stack trigger — and every figure-pinning assertion reads the committed
+ * `docs/balance/rising-sweep-250-strategic-player{,-instantFaceOff}/` payload it
+ * must reproduce. The historical constructive-opponent sweeps stay frozen as
+ * history (`docs/balance/rising-sweep-250-*-final-tree/`) and are not re-measured
+ * here.
+ *
  * The suite comments record the measured figures (deterministic for the
  * committed seeds); the generated reports land in `docs/balance/`.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
+import type { ProgressionMechanic } from '../../src/TheRisingProgression';
 import {
   runHeadlessMatch,
   runHeadlessSweep,
   sweepSeeds,
   type HeadlessSweepSummary,
 } from './risingMatchHarness';
-import { pinLegacyAttrition } from './attritionConditioning';
-import { pinLegacySupportSweep } from './supportSweepConditioning';
 
-// The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
-// immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
-// suite pins the **legacy** ruleset (RISE-0MW3FPM1C000N7T6): without the pin a
-// step record that sweeps a supporter is rejected by the `resolve-slot` fold
-// and the cascade is lost, which rewrites the cadence/behaviour this suite
-// encodes. Remove the pin once the fold carries swept supporters.
-pinLegacySupportSweep();
-pinLegacyAttrition();
+// This suite measures the **shipped** ruleset, not a pinned legacy one: the
+// support-sweep and attrition flags (and the timeline-victory rule) all default
+// on, which is exactly how the committed strategic-opponent baselines were
+// measured (RISE-0MW3N3LMI0081XZ7). Pinning either flag here would measure a
+// ruleset the build does not play and could not reproduce those figures.
 
 
 /** The committed 250-seed batch — the same batch the legacy sweep tests use. */
 const SWEEP_SEEDS = sweepSeeds(250);
+
+/** The committed strategic-opponent baseline directory per mechanic. */
+const STRATEGIC_BASELINE_DIRS: Readonly<Record<ProgressionMechanic, string>> = {
+  progressiveFaceOff: 'rising-sweep-250-strategic-player',
+  instantFaceOff: 'rising-sweep-250-strategic-player-instantFaceOff',
+};
+
+/** The committed figures this suite's sweeps are re-pointed to (AC4). */
+interface CommittedStrategicBaseline {
+  readonly mechanic: ProgressionMechanic;
+  readonly seeds: number;
+  readonly seedPrefix: string;
+  readonly player: {
+    readonly policy: string;
+    readonly trigger: {
+      readonly armed: {
+        readonly stacking: { readonly deepContestPlacements: number; readonly stackingRate: number };
+      };
+    };
+  };
+  readonly cadence: {
+    readonly matches: number;
+    readonly averageImmediateFaceOffs: number;
+    readonly averageTimelineShifts: number;
+    readonly lastSlotMatches: number;
+    readonly deckExhaustedMatches: number;
+    readonly faceOffs: number;
+  };
+}
+
+/**
+ * Read the committed strategic baseline for a mechanic.
+ *
+ * The figure assertions below are **re-pointed** to this payload rather than to
+ * the retired constructive-opponent sweeps: the committed baseline is the
+ * evidence, and a sweep that stops reproducing it means the baseline must be
+ * regenerated alongside the change (RISE-0MW3N3LMI0081XZ7 AC4).
+ */
+function committedStrategicBaseline(mechanic: ProgressionMechanic): CommittedStrategicBaseline {
+  const dir = STRATEGIC_BASELINE_DIRS[mechanic];
+  return JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        new URL(`../../docs/balance/${dir}/confirmed-clock-cadence.json`, import.meta.url),
+      ),
+      'utf8',
+    ),
+  ) as CommittedStrategicBaseline;
+}
+
+/**
+ * Assert the in-process sweep still measures the committed strategic figures.
+ *
+ * This is the AC4 re-point: the batch, the opponent and the headline cadence
+ * figures the committed JSON records must be the ones this suite measures. It
+ * deliberately compares the cadence aggregates (the report's pinned figures),
+ * not the whole payload — a seeded payload only reproduces field for field
+ * while the adversary is frozen (RISE-0MW4XICXH006AEVS), so the bounded
+ * per-seed reproduction lives in `rising-cadence-evidence.test.ts`.
+ */
+function expectMatchesCommittedBaseline(
+  mechanic: ProgressionMechanic,
+  sweep: HeadlessSweepSummary,
+): void {
+  const committed = committedStrategicBaseline(mechanic);
+  expect(committed.mechanic).toBe(sweep.cadence.mechanic);
+  expect(committed.seeds).toBe(SWEEP_SEEDS.length);
+  expect(committed.seedPrefix).toBe('rising-sweep');
+  // The reference opponent really is the strategic one (AC1/AC4).
+  expect(committed.player.policy).toBe('strategic');
+  expect(committed.cadence.matches).toBe(sweep.matches);
+  // The re-pointed figures, each traceable to the committed JSON.
+  expect(committed.cadence.averageImmediateFaceOffs).toBe(sweep.cadence.averageImmediateFaceOffs);
+  expect(committed.cadence.averageTimelineShifts).toBe(sweep.cadence.averageTimelineShifts);
+  expect(committed.cadence.lastSlotMatches).toBe(sweep.cadence.lastSlotMatches);
+  expect(committed.cadence.deckExhaustedMatches).toBe(sweep.cadence.deckExhaustedMatches);
+  expect(committed.cadence.faceOffs).toBe(sweep.cadence.faceOffs);
+  // The trigger is measurable at all only because the strategic player stacks.
+  expect(committed.player.trigger.armed.stacking.stackingRate).toBeGreaterThan(0);
+  expect(committed.player.trigger.armed.stacking.deepContestPlacements).toBeGreaterThan(0);
+}
 
 /** The only legitimate terminal end reasons per mechanic (AC1). */
 const TERMINAL_END_REASONS = {
@@ -84,16 +173,15 @@ function assertCleanSweep(sweep: HeadlessSweepSummary): void {
 
 describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8CV06006B3AW)', () => {
   it('progressiveFaceOff: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
-    // The committed batch's cadence figures were measured with the constructive
-    // player, and the sibling `instantFaceOff` sweep above pins the same policy,
-    // so the two mechanics are compared like-for-like (a `progressiveFaceOff`
-    // sweep under the strategic opponent costs ~16x more per seed, which no
-    // sane budget would cover).
+    // Measured against the **strategic** reference opponent — the shipped one —
+    // so this suite and the committed baseline describe the same game
+    // (RISE-0MW3N3LMI0081XZ7 AC4).
     const sweep = runHeadlessSweep(SWEEP_SEEDS, {
       mechanic: 'progressiveFaceOff',
-      playerPolicy: 'legacy-single',
+      playerPolicy: 'strategic',
     });
     assertCleanSweep(sweep);
+    expectMatchesCommittedBaseline('progressiveFaceOff', sweep);
     expect(sweep.cadence.mechanic).toBe('progressiveFaceOff');
     // Every end is a rule-driven end of the conveyor mechanic: the last-slot
     // condition or the draw-deck-exhaustion rule.
@@ -119,8 +207,9 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
   }, SWEEP_TIMEOUT);
 
   it('instantFaceOff: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff', playerPolicy: 'legacy-single' });
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' });
     assertCleanSweep(sweep);
+    expectMatchesCommittedBaseline('instantFaceOff', sweep);
     expect(sweep.cadence.mechanic).toBe('instantFaceOff');
     // Every end is a rule-driven end of the conveyor mechanic: the last-slot
     // condition or the draw-deck-exhaustion rule. The disposal recycles
@@ -168,8 +257,8 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     // The disposal policy adds zones to the fold, so determinism is re-pinned
     // for the third mechanic — the committed cadence evidence depends on it.
     for (const seed of SWEEP_SEEDS.slice(0, 20)) {
-      expect(runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'legacy-single' })).toEqual(
-        runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'legacy-single' }),
+      expect(runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' })).toEqual(
+        runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' }),
       );
     }
   });

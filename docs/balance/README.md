@@ -44,6 +44,13 @@ markdown.
 (`2`). It forwards the adversary's deep-stack contest lever, so a threshold
 above the batch's `maxStackDepth` measures the trigger **disarmed** on the same
 seeds.
+- `--trigger-companion` — measures the **same** batch a second time with the
+  trigger **disarmed** and records both readings in one payload: the armed
+  reading is the headline, and the disarm threshold is derived as the deepest
+  *reachable* player stack + 1 (the 67-spirit roster + 1 = `68`), so the trigger
+  provably cannot fire there. The payload's `player.trigger` block carries both
+  thresholds with their stacking and hit counts, so the measured difference is
+  attributable to the trigger rather than to the changed opponent.
 
 Every report states the player's **stacking rate** (share of multi-card plays),
 the **mean stack depth it leaves behind** and the trigger's hit counts —
@@ -58,6 +65,66 @@ Reproduce a historical (constructive-opponent) sweep explicitly:
 npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --player-policy legacy-single --json
 ```
+
+### Strategic-opponent baseline — armed vs disarmed trigger (RISE-0MW3N3LMI0081XZ7)
+
+The reference opponent is the seeded **strategic** player, and it *does* stack:
+multi-card plays are 18.4% of its `progressiveFaceOff` plays and 29.5% of its
+`instantFaceOff` plays, leaving stacks up to 6 / 4 deep. That makes the
+deep-stack contest trigger measurable for the first time — the constructive
+player never stacked, so the trigger had nothing to fire on
+(RISE-0MW3GUJUA000XKGB).
+
+Both baselines are committed as generated evidence (never hand-edited), each
+recording an **armed** reading at the shipped threshold
+(`DEEP_STACK_THRESHOLD` = 2) and a **disarmed** reading at **68** (above every
+reachable player stack) on the **same** 250 seeds, in one payload:
+
+- [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
+  — `progressiveFaceOff`.
+- [`rising-sweep-250-strategic-player-instantFaceOff/`](./rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md)
+  — `instantFaceOff`.
+
+| Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
+| --- | --- | --- | --- | --- |
+| Deep-stack threshold | 2 | 68 | 2 | 68 |
+| Stacking rate (multi-card plays) | 18.4% | 17.8% | 29.5% | 28.6% |
+| Mean / max player stack depth | 1.47 / 6 | 1.65 / 6 | 0.97 / 4 | 0.93 / 4 |
+| Contest stacks | 125 | 23 | 141 | 0 |
+| Deep-contest placements (trigger hits) | **125** | **0** | **141** | **0** |
+| Player win rate (ties count as wins) | 56.4% | 81.6% | 81.2% | 93.2% |
+| Average victory points (player / adversary) | 5.62 / 4.54 | 6.29 / 1.99 | 14.69 / 7.40 | 15.12 / 4.26 |
+
+The comparison is attributable to the trigger alone: the same seeds, the same
+strategic player and the same ruleset, with the trigger provably unable to fire
+in the disarmed column. The measured effect is material and **favours the
+adversary** — arming the trigger costs the player roughly 25
+(`progressiveFaceOff`) / 12 (`instantFaceOff`) win-rate points and 0.8 / 3.1
+adversary victory points. Recording that effect is this baseline's job; whether
+the trigger keeps its shipped threshold is the decision record's call
+(RISE-0MW3N3NX4003B5TM), and no rule or weight was tuned here.
+
+Reproduce both mechanics, armed and disarmed, in one run each (the disarmed
+reading is the `--trigger-companion` sweep):
+
+```bash
+# progressiveFaceOff — armed (default threshold) + disarmed on the same batch
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --trigger-companion \
+  --write docs/balance/rising-sweep-250-strategic-player
+
+# instantFaceOff — the same, under the disposal mechanic
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --trigger-companion \
+  --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff
+```
+
+Each payload records the player policy, both thresholds, the weight set, the
+measured mechanic, the seed prefix/count and the exact command that generated
+it, plus a named in-process reproduction sub-batch (`reproduction`) that the
+evidence suite replays seed for seed
+(`tests/the-rising/rising-cadence-evidence.test.ts`).
 
 ### Ruleset selection (attrition build flag)
 

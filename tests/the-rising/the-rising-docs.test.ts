@@ -2442,3 +2442,98 @@ describe('spirit-strength design tables match the live roster (RISE-0MW0V8SD1003
     );
   });
 });
+
+/**
+ * The strategic-opponent baseline is indexed and quoted from its committed JSON
+ * (RISE-0MW3N3LMI0081XZ7 AC4/AC6).
+ *
+ * The re-measured baseline replaces the constructive-opponent figures as the
+ * source the prose quotes. Each figure this block checks is read from the
+ * committed payload and then expected in the balance README, so a regeneration
+ * that forgets the prose fails here while a hand-typed number that the evidence
+ * does not contain cannot pass. The historical `*-final-tree` figures stay
+ * quoted as history; they are not re-derived here.
+ */
+describe('the strategic-opponent baseline is indexed and quoted (RISE-0MW3N3LMI0081XZ7)', () => {
+  const BASELINES = [
+    { dir: 'rising-sweep-250-strategic-player', mechanic: 'progressiveFaceOff' },
+    { dir: 'rising-sweep-250-strategic-player-instantFaceOff', mechanic: 'instantFaceOff' },
+  ] as const;
+
+  interface CommittedStrategicBaseline {
+    readonly mechanic: string;
+    readonly player: {
+      readonly trigger: Record<
+        'armed' | 'disarmed',
+        {
+          readonly deepStackThreshold: number;
+          readonly stacking: {
+            readonly stackingRate: number;
+            readonly meanStackDepth: number;
+            readonly maxStackDepth: number;
+            readonly deepContestPlacements: number;
+          };
+          readonly outcomes: {
+            readonly winRate: number;
+            readonly averagePlayerVp: number;
+            readonly averageAdversaryVp: number;
+          };
+        }
+      >;
+    };
+  }
+
+  function readBaseline(dir: string): CommittedStrategicBaseline {
+    return JSON.parse(
+      readFileSync(
+        fileURLToPath(
+          new URL(`../../docs/balance/${dir}/confirmed-clock-cadence.json`, import.meta.url),
+        ),
+        'utf8',
+      ),
+    ) as CommittedStrategicBaseline;
+  }
+
+  it('links both baselines, the armed/disarmed comparison and the reproduce commands', () => {
+    for (const { dir } of BASELINES) {
+      expect(BALANCE_README).toContain(dir);
+    }
+    expect(BALANCE_README).toMatch(/--player-policy strategic/);
+    expect(BALANCE_README).toMatch(/--trigger-companion/);
+    expect(BALANCE_README).toMatch(/RISE-0MW3N3LMI0081XZ7/);
+    // The disarm threshold must be explained, not just quoted.
+    expect(BALANCE_README).toMatch(/reachable player stack/);
+  });
+
+  it.each(BASELINES)(
+    'quotes only figures the $dir payload contains',
+    ({ dir, mechanic }) => {
+      const report = readBaseline(dir);
+      expect(report.mechanic).toBe(mechanic);
+      const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+      for (const side of ['armed', 'disarmed'] as const) {
+        const reading = report.player.trigger[side];
+        // Stacking rate and the mean/max stack depth the prose quotes.
+        expect(BALANCE_README, `${side} stacking rate`).toContain(
+          pct(reading.stacking.stackingRate),
+        );
+        expect(BALANCE_README, `${side} mean/max depth`).toContain(
+          `${reading.stacking.meanStackDepth.toFixed(2)} / ${reading.stacking.maxStackDepth}`,
+        );
+        // The trigger's hit count and the outcome figures.
+        expect(BALANCE_README, `${side} deep-contest placements`).toContain(
+          `**${reading.stacking.deepContestPlacements}**`,
+        );
+        expect(BALANCE_README, `${side} win rate`).toContain(pct(reading.outcomes.winRate));
+        expect(BALANCE_README, `${side} victory points`).toContain(
+          `${reading.outcomes.averagePlayerVp.toFixed(2)} / ${reading.outcomes.averageAdversaryVp.toFixed(2)}`,
+        );
+        // Both thresholds are named beside the readings.
+        expect(BALANCE_README, `${side} threshold`).toContain(
+          String(reading.deepStackThreshold),
+        );
+      }
+    },
+  );
+});
