@@ -795,7 +795,16 @@ export function main(): void {
   // report names what was measured (RISE-0MVRZKK34008WTXJ AC1). The slot-0
   // weight is forwarded to every adversary-policy call (decision D4), so a
   // candidate can be measured without touching the shipped constant.
+  //
+  // The player policy is pinned to the **legacy** constructive profile here:
+  // the committed balance corpus and every decision record quoting it were
+  // measured with that opponent, and the CLI's `--player-policy` seam (with the
+  // strategic default and its re-baselined figures) is
+  // RISE-0MW3N3K65002K7EB / RISE-0MW3N3LMI0081XZ7. Until then this script must
+  // keep reproducing today's figures byte for byte.
+  const playerPolicy = 'legacy-single' as const;
   const sweep = runHeadlessSweep(seeds, {
+    playerPolicy,
     adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
   });
   // `--compare` sweeps every shipped mechanic on the same batch so the report
@@ -807,6 +816,7 @@ export function main(): void {
         .map((mechanic) =>
           runHeadlessSweep(seeds, {
             mechanic,
+            playerPolicy,
             adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
           }),
         )
@@ -818,7 +828,10 @@ export function main(): void {
     sweep:
       weight === options.slotZeroWeight
         ? sweep
-        : runHeadlessSweep(seeds, { adversaryOptions: { slotZeroContestWeight: weight } }),
+        : runHeadlessSweep(seeds, {
+          playerPolicy,
+          adversaryOptions: { slotZeroContestWeight: weight },
+        }),
   }));
   const report = buildReport(sweep, options, companionSweeps, weightSweeps);
 

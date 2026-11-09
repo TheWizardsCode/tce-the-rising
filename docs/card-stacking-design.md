@@ -402,6 +402,78 @@ All of this is presentation only: the stack arithmetic, the play order and the
 summed totals the rules and the face-off panel use stay exactly as the rules
 above describe.
 
+## Reference player: the strategic policy
+
+The seeded headless harness (`tests/the-rising/risingMatchHarness.ts`) plays the
+player side through a **policy seam** (`HeadlessMatchOptions.playerPolicy`):
+
+| Policy | What it does |
+|---|---|
+| `'strategic'` (default) | Scores **every** legal play each turn and commits the best |
+| `'legacy-single'` | The pre-seam constructive player (earliest-dated card into the lowest gate-legal player-free slot, one card per turn) — kept so the historical committed batches stay reproducible |
+| `'stack-max'` | The largest legal play, deterministically — a declared bracket only, never a headline configuration |
+
+Draw and discard are **resource mechanics**, not tactical choices: they stay on
+today's rules under every policy. An unknown policy value throws.
+
+**Candidates come from the rules, not the harness.** `enumerateHandPlays`
+enumerates every non-empty hand subset × every board slot (at most 31 × 5 = 155
+candidates at the hand cap); the **single placement gate**
+(`evaluatePlacementGate`) filters them — a free slot keeps the shared timeline
+order, a contested slot and an own stack are gated by coexistence — and the
+chosen play is committed through the public batch transition (`place-spirit`,
+the harness's `playHandCards`). A gate-rejected play is never chosen and the
+harness has no legality logic of its own.
+
+### The scorer
+
+Every surviving candidate is committed and resolved through the rules' own
+arithmetic (`resolveImmediateFaceOffs` + `evaluateSupportBonus`), and scored:
+
+```text
+score = vpSwing + denial + claim + hold + supportDelta + tempo
+        − ownLoss − handScarcity
+```
+
+| Term | Meaning (all read from the rules' arithmetic) | Default weight |
+|---|---|---|
+| `vpSwing` | VP won by the face-off the play triggers, minus VP conceded if it loses (the resolver's per-step awards) | `1` |
+| `denial` | Enemy stack value removed: its summed base strength plus the support it no longer lends its neighbours | `0.5` |
+| `ownLoss` | Own cards disposed by a modelled losing/tie resolution, at VP-per-strength — conditional on that outcome, never a flat charge per card | `0.5` |
+| `claim` | The play leaves the slot player-held where the player held nothing **and** leaves the row playable for the rest of the hand — a claim that wedges the player at the hand cap is the end condition, not progress | `1` |
+| `hold` | Durability: the surviving stack's face-off total (base + support) beats the strongest single adversary champion plus the support cap; **`0` under `instantFaceOff`**, where a resolved contest disposes of both sides | `1` |
+| `supportDelta` | Change in the support the resulting stack lends its own neighbours (the rules' support rule, before → after) | `0.5` |
+| `tempo` | Cards placed per action: a play costs one action however many cards it lays, so each extra card is action-cheap | `0.5` |
+| `handScarcity` | Residual per-card cost: the hand refills only by spending an action to draw and the hand cap caps banked value | `0.25` |
+
+All eight weights are **named constants** in the harness
+(`DEFAULT_STRATEGIC_PLAYER_WEIGHTS`), documented inline and individually
+overridable per match (`HeadlessMatchOptions.playerWeights`). They are
+**declared, not tuned to produce hits**: the sensitivity sweep is
+`RISE-0MW3N3N95008SJ0O`. One victory point is the unit, so a weight of `1` means
+"worth one VP".
+
+**Trigger-agnostic by construction.** The scorer reads the board, the hand, the
+gate, the resolver and the declared weights — never `DEEP_STACK_THRESHOLD`, the
+adversary's policy options or the sweep. A structural spec pins that, and a
+behavioural spec pins that the player's sequence on named seeds does not move
+when those levers do.
+
+### Tie-breaks
+
+Scores within `1e-9` are tied, then settled deterministically:
+
+1. **fewer cards committed** — a one-card play beats a two-card play of equal value;
+2. **lowest slot index**;
+3. **hand order** (lexicographic hand positions).
+
+### Cost
+
+The candidate pass is bounded by the hand cap (≤ 155 gate checks per turn) and
+one resolver call per gate-legal candidate; the measured worst case on a named
+seed is recorded in `RISE-0MW3N3JJL007L46P`, and that figure is what fixes the
+sweep batch size (`RISE-0MW3N3LMI0081XZ7`).
+
 ## Where the rules live
 
 | Concern | File |

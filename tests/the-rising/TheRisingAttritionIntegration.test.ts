@@ -176,6 +176,9 @@ describe('attrition flag on — a headless match survives save/load and reuses d
       let roundTripped = false;
       return runHeadlessMatch(seed, {
         mechanic: MECHANIC,
+        // The attrition figures this suite pins were measured with the
+        // constructive player (re-baselined by RISE-0MW3N3LMI0081XZ7).
+        playerPolicy: 'legacy-single',
         // The harness hands over the settled state at the start of every turn;
         // the first turn whose board carries attrition damage is round-tripped
         // through the production versioned save/load seam (the same serializer
@@ -241,7 +244,7 @@ describe('attrition flag on — a headless match survives save/load and reuses d
     setFaceOffAttritionOverride(false);
 
     const summaries = INTEGRATION_SEEDS.slice(0, 5).map((seed) =>
-      runHeadlessMatch(seed, { mechanic: MECHANIC }),
+      runHeadlessMatch(seed, { mechanic: MECHANIC, playerPolicy: 'legacy-single' }),
     );
 
     for (const summary of summaries) {

@@ -33,6 +33,15 @@
  * outcome is delegated to the production modules. It only sequences their
  * public entry points exactly as the interactive loop does.
  *
+ * **The player is a policy seam** (RISE-0MW3N3JJL007L46P):
+ * {@link HeadlessMatchOptions.playerPolicy} defaults to `'strategic'`, which
+ * scores every gate-legal play (all hand subsets × all slots) with the declared
+ * weights and commits the best; `'legacy-single'` keeps the pre-seam constructive
+ * player so the historical committed batches stay reproducible, and
+ * `'stack-max'` is the declared largest-legal-stack bracket. The scorer's
+ * arithmetic is the rules' own (the shared gate, `resolveImmediateFaceOffs` and
+ * `evaluateSupportBonus`); see `docs/card-stacking-design.md`.
+ *
  * @module risingMatchHarness
  */
 
@@ -63,11 +72,15 @@ import {
   type AdversaryTurnOptions,
 } from '../../src/TheRisingAdversary';
 import {
+  FACE_OFF_VP_PER_STRENGTH,
+  SUPPORT_BONUS_PER_SLOT_CAP,
   canPlaceInOrder,
   evaluatePlacementGate,
   evaluateProgressiveEndCondition,
+  evaluateSupportBonus,
   figureToBoardCard,
   foldImmediateResolution,
+  loopBoardToStateBoard,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardCard,
@@ -93,8 +106,14 @@ import {
   type ConfirmedMatchOutcome,
   type MatchOutcome,
 } from '../../src/TheRisingRules';
-import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
+import {
+  ADVERSARIES,
+  MAX_ADVERSARY_STRENGTH,
+  ROSTER,
+  deathYear,
+} from '../../src/TheRisingContent';
 import type { Adversary, Seed, Spirit } from '../../src/TheRisingContent';
+import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
 import type { StackFixture } from './stackFixtures';
 
 // ── Stacked-board builder (RISE-0MVSRU8FA008O1W4) ───────────
@@ -838,7 +857,180 @@ function adversarySideFull(state: RisingState): boolean {
   return state.board.every((slot) => slot.adversary.length > 0);
 }
 
-/** Options accepted by {@link runHeadlessMatch}. */
+// ── Player policy seam (RISE-0MW3N3JJL007L46P) ──────────────
+//
+// The harness's reference player used to be a single constructive policy. The
+// policy is now a seam with three declared values, exactly as the card-stacking
+// epic's Q1 decision records:
+//
+//   - `'strategic'` (default) — one per-turn choice over **every** legal play
+//     (all hand subsets × all gate-legal slots, single- and multi-card), scored
+//     with the declared term set below;
+//   - `'legacy-single'` — today's constructive player, kept **only** so the
+//     historical committed batches stay reproducible (the legacy-pin specs);
+//   - `'stack-max'` — the largest legal play, deterministically — a declared
+//     bracket, never a headline configuration.
+
+/**
+ * The reference player's placement policy.
+ *
+ * `'strategic'` is the default: a per-turn scoring choice over every legal play.
+ * `'legacy-single'` is the pre-seam constructive player (earliest-dated card into
+ * the lowest gate-legal player-free slot, one card per turn) retained for
+ * historical reproduction. `'stack-max'` plays the largest legal stack and is a
+ * declared bracket only.
+ */
+export type PlayerPolicy = 'strategic' | 'legacy-single' | 'stack-max';
+
+/**
+ * The declared weights of the strategic player's scorer — one named, documented,
+ * individually overridable constant per term (RISE-0MW3N3JJL007L46P, parent
+ * RISE-0MW3GUJUA000XKGB Q3).
+ *
+ * The weights live in the harness on purpose: the reference player is test
+ * tooling, so **no weight is a shipped game rule** and nothing in `src/` reads
+ * them. Every term adds with its own sign:
+ *
+ * `score = vpSwing + denial + claim + hold + supportDelta + tempo
+ *          − ownLoss − handScarcity`
+ *
+ * where each term is multiplied by its weight here. Scale: one victory point is
+ * the unit (`FACE_OFF_VP_PER_STRENGTH` — the rules' own VP-per-strength), so a
+ * weight of `1` means "worth one VP".
+ */
+export interface StrategicPlayerWeights {
+  /** VP won by the face-off the play triggers, minus VP conceded if it loses. */
+  readonly vpSwing: number;
+  /** Enemy stack value removed: base strength plus the support it lends its neighbours. */
+  readonly denial: number;
+  /** Own cards disposed by a modelled losing/tie resolution, at VP-per-strength. */
+  readonly ownLoss: number;
+  /** The play leaves the slot player-held where the player held nothing (progress). */
+  readonly claim: number;
+  /**
+   * Durability of a held slot: a resulting stack the opponent cannot beat with a
+   * single card. Published as `0` under `instantFaceOff` — a resolved contest
+   * disposes of both sides, so nothing is held through it.
+   */
+  readonly hold: number;
+  /** Change in the support the resulting stack lends its own neighbours. */
+  readonly supportDelta: number;
+  /** Cards placed per action: each extra card costs no extra action. */
+  readonly tempo: number;
+  /** Residual per-card cost: the hand refills only by spending an action to draw. */
+  readonly handScarcity: number;
+}
+
+/**
+ * The declared default weights of {@link StrategicPlayerWeights}.
+ *
+ * They are **declared, not tuned to produce hits**: no weight, branch or
+ * tie-break references the AI's deep-stack threshold, the adversary's policy or
+ * the sweep, so the player is trigger-agnostic (AC7). The sensitivity sweep is a
+ * separate item (RISE-0MW3N3N95008SJ0O); every weight is overridable per match
+ * through {@link HeadlessMatchOptions.playerWeights}.
+ *
+ * Rationale, one line each (the full prose lives in
+ * `docs/card-stacking-design.md`):
+ *
+ * - `vpSwing: 1` — victory points are how a match is decided; the unit.
+ * - `denial: 0.5` — removing enemy value is worth half its VP-equivalent: the
+ *   stack's future source is gone, but no VP is banked.
+ * - `ownLoss: 0.5` — the VP concession appears in `vpSwing` already; this is the
+ *   half-weight residual cost of losing the cards themselves, charged only on a
+ *   losing/tie outcome.
+ * - `claim: 1` — taking an empty slot is one step towards the last-slot end
+ *   condition, worth a VP.
+ * - `hold: 1` — a stack the opponent cannot beat with one card keeps its VP and
+ *   support on the board; worth a VP (zero under `instantFaceOff`).
+ * - `supportDelta: 0.5` — support never scores VP and caps at `+2`, so half a VP
+ *   per point of support lent is the honest scale.
+ * - `tempo: 0.5` — a play is one action however many cards it lays; each extra
+ *   card is therefore action-cheap and worth half a VP of initiative.
+ * - `handScarcity: 0.25` — cards are still finite and drawing costs an action, so
+ *   each committed card carries a deliberately small (quarter-VP) residual cost,
+ *   smaller than `tempo` so a batch play is never charged twice for the action.
+ */
+export const DEFAULT_STRATEGIC_PLAYER_WEIGHTS: Readonly<StrategicPlayerWeights> = {
+  vpSwing: 1,
+  denial: 0.5,
+  ownLoss: 0.5,
+  claim: 1,
+  hold: 1,
+  supportDelta: 0.5,
+  tempo: 0.5,
+  handScarcity: 0.25,
+};
+
+/** The scorer's per-term read-out for one candidate play. */
+export interface StrategicPlayTerms {
+  /** VP won by the face-off minus VP conceded (the rules' own step arithmetic). */
+  readonly vpSwing: number;
+  /** Enemy base strength removed plus the enemy support lost beside the slot. */
+  readonly denial: number;
+  /** Own base strength disposed by a modelled losing/tie resolution, at VP-per-strength. */
+  readonly ownLoss: number;
+  /** `1` when the play leaves the slot player-held where the player held nothing, else `0`. */
+  readonly claim: number;
+  /** `1` when the surviving stack cannot be beaten by one opponent card, else `0`. */
+  readonly hold: number;
+  /** Support the resulting stack lends its neighbours, after minus before. */
+  readonly supportDelta: number;
+  /** Cards committed beyond the first (`cardIds.length - 1`). */
+  readonly tempo: number;
+  /** Cards committed (`cardIds.length`). */
+  readonly handScarcity: number;
+}
+
+/** One scored candidate play — the choice plus its term read-out. */
+export interface ScoredPlayerPlay {
+  /** The slot every card of the play lands in. */
+  readonly slotIndex: number;
+  /** The play's card ids, in hand order. */
+  readonly cardIds: readonly string[];
+  /** The play's hand positions, ascending (the final deterministic tie-break). */
+  readonly handIndexes: readonly number[];
+  /** The weighted score. */
+  readonly score: number;
+  /** The unweighted term values, so a caller can explain or re-weight a choice. */
+  readonly terms: StrategicPlayTerms;
+}
+
+/**
+ * Scores within this distance are treated as tied, so the documented
+ * tie-breaks settle them rather than floating-point noise.
+ */
+const SCORE_TIE_EPSILON = 1e-9;
+
+/**
+ * Validate a caller-supplied policy and apply the default.
+ *
+ * An unknown value is rejected **loudly** (AC1): a typo must never silently
+ * fall back to a different opponent, because the policy decides what every
+ * measured figure describes.
+ */
+function resolvePlayerPolicy(policy: PlayerPolicy | undefined): PlayerPolicy {
+  const value = policy ?? 'strategic';
+  if (value !== 'strategic' && value !== 'legacy-single' && value !== 'stack-max') {
+    throw new RangeError(
+      `Unknown player policy "${String(value)}": expected 'strategic', 'legacy-single' or 'stack-max'.`,
+    );
+  }
+  return value;
+}
+
+/** Merge a caller's partial weight override over the declared defaults. */
+function resolvePlayerWeights(
+  override: Partial<StrategicPlayerWeights> | undefined,
+): Readonly<StrategicPlayerWeights> {
+  return override === undefined
+    ? DEFAULT_STRATEGIC_PLAYER_WEIGHTS
+    : { ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS, ...override };
+}
+
+/**
+ * Options accepted by {@link runHeadlessMatch}.
+ */
 export interface HeadlessMatchOptions {
   /** Safety cap on loop iterations (guards a genuine deadlock). Default 2000. */
   readonly maxTurns?: number;
@@ -887,6 +1079,25 @@ export interface HeadlessMatchOptions {
    * the state is used as-is, exactly as before.
    */
   readonly checkpoint?: (state: RisingState) => RisingState;
+  /**
+   * The reference player's placement policy (RISE-0MW3N3JJL007L46P).
+   *
+   * Defaults to `'strategic'`: on every placement turn the player scores every
+   * legal play (all hand subsets × all gate-legal slots) and commits the best.
+   * `'legacy-single'` is the pre-seam constructive player, retained so the
+   * historical committed batches stay reproducible, and `'stack-max'` is the
+   * declared largest-legal-stack bracket. Draw and discard stay on today's
+   * resource rules under every policy — they are resource mechanics, not tactical
+   * choices. An unknown value throws.
+   */
+  readonly playerPolicy?: PlayerPolicy;
+  /**
+   * Per-term overrides of the strategic player's weights
+   * ({@link DEFAULT_STRATEGIC_PLAYER_WEIGHTS}). Omitted terms keep their declared
+   * defaults; the override is ignored by the `'legacy-single'` and `'stack-max'`
+   * policies, which do not score.
+   */
+  readonly playerWeights?: Partial<StrategicPlayerWeights>;
 }
 
 /**
@@ -902,7 +1113,16 @@ export interface HeadlessMatchOptions {
  *   side genuinely out of cards;
  * - otherwise **draw** while the hand cannot yet fill the player's unfilled
  *   slots and a draw is legal (deck non-empty, hand below {@link HAND_CAP});
- * - otherwise **place** the strongest hand card at the lowest free player slot.
+ * - otherwise **place**, when the active policy has at least one legal play.
+ *
+ * Draw and discard are **resource rules**, deliberately unchanged by the policy
+ * seam: the strategic player chooses among placements, not between playing and
+ * drawing (RISE-0MW3N3JJL007L46P / parent assumption). The placement probe is
+ * therefore the policy's own: `'legacy-single'` asks
+ * {@link hasOrderedLegalPlayerPlacement} (a gate-legal card in a player-free
+ * slot), while the scoring and bracket policies pass their own candidate-existence
+ * verdict in through `hasLegalPlacement`, because they may also reinforce a slot
+ * the player already holds.
  *
  * Returns `'stuck'` only when the deck and the hand are both exhausted while
  * the player still has an unfilled slot, or the side is full with an empty hand
@@ -926,6 +1146,7 @@ export interface HeadlessMatchOptions {
  */
 function playerDecision(
   state: RisingState,
+  hasLegalPlacement: boolean = hasOrderedLegalPlayerPlacement(state),
 ): 'draw' | 'place' | 'discard' | 'stuck' {
   const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
   const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
@@ -946,7 +1167,7 @@ function playerDecision(
   // Ordered placement (RISE-0MVLJDVY600636W9 AC4): the harness only plays an
   // ordered-legal slot — an out-of-order placement is never used as a
   // workaround, so a blocked hand draws while a draw is legal...
-  if (hasOrderedLegalPlayerPlacement(state)) {
+  if (hasLegalPlacement) {
     if (canDraw && state.hand.length < unfilled) {
       return 'draw';
     }
@@ -1128,6 +1349,333 @@ export function playHandCards(
   });
 }
 
+// ── Strategic reference player (RISE-0MW3N3JJL007L46P) ──────
+//
+// Candidates come from the rules' own enumeration (`enumerateHandPlays`) and
+// are filtered by the same single placement gate every other consumer uses —
+// the harness has no legality logic of its own. Each surviving candidate is
+// committed through the public `place-spirit` batch transition (`playHandCards`)
+// and resolved through `resolveImmediateFaceOffs`, so the score is built from the
+// rules' arithmetic rather than a re-derivation.
+
+/**
+ * Whether a **play** (one or more hand cards into one slot) is accepted by the
+ * shared placement gate on the player's side.
+ *
+ * The gate call mirrors the adversary's `isPlayGateLegal`: the slot's own player
+ * stack is passed as `ownMembers` (stacking is gated by the same coexistence
+ * rule), the adversary's top card is the opposing figure when the slot is
+ * contested, and the play's remaining cards travel as `playmates` so the whole
+ * play is validated as one atomic action. A hand card outside the roster has no
+ * known dates and is treated as placeable, exactly as the legacy escape does.
+ */
+function playerPlayGateLegal(
+  state: RisingState,
+  board: LoopBoard,
+  slotIndex: number,
+  cardIds: readonly string[],
+): boolean {
+  const play: Spirit[] = [];
+  for (const cardId of cardIds) {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === cardId);
+    if (!spirit) {
+      return true;
+    }
+    play.push(spirit);
+  }
+  if (play.length === 0) {
+    return false;
+  }
+  const ownMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
+  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
+  const opposing = adversaryId
+    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
+    : null;
+  return evaluatePlacementGate({
+    board,
+    slotIndex,
+    candidate: play[0]!,
+    contested: adversaryId !== undefined,
+    opposing,
+    playmates: play.slice(1),
+    ownMembers,
+  }).legal;
+}
+
+/**
+ * Every gate-legal play the player may commit, in the enumeration's total order
+ * (slot by slot, then increasing size, then hand order).
+ *
+ * A play is a non-empty hand subset into a single slot ({@link HandPlay}); the
+ * candidate space is bounded by the hand cap, so a full hand offers at most
+ * 31 subsets × 5 slots = 155 candidates before the gate filters them.
+ */
+function playerPlayCandidates(state: RisingState): readonly HandPlay[] {
+  const board = stateBoardToLoopBoard(state);
+  return enumerateHandPlays(state.hand).filter((play) =>
+    playerPlayGateLegal(state, board, play.slotIndex, play.cardIds),
+  );
+}
+
+/** `Σ` base strength of a side's stack at a slot, read off the rules' board. */
+function boardStackStrength(board: LoopBoard, side: BoardSide, slotIndex: number): number {
+  return board.cards
+    .filter((card) => card.side === side && card.slotIndex === slotIndex)
+    .reduce((total, card) => total + card.strength, 0);
+}
+
+/**
+ * Whether `hand` still has **any** play the shared gate accepts on `board`.
+ *
+ * Used by the `claim` term: a claim that leaves the player with no legal follow
+ * up does not progress towards the last-slot end, it is the end condition (the
+ * confirmed rule ends the match for the side that is at the hand cap with no
+ * legal placement). Every free slot and every own stack is probed with a single
+ * card through {@link playerPlayGateLegal}, so the answer comes from the same
+ * gate a real play would have to pass.
+ */
+function handHasLegalPlay(
+  state: RisingState,
+  board: LoopBoard,
+  hand: readonly string[],
+): boolean {
+  if (hand.length === 0) {
+    return false;
+  }
+  for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+    for (const cardId of hand) {
+      if (playerPlayGateLegal(state, board, slotIndex, [cardId])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The support bonus the stack at `slotIndex` lends its own neighbours, before or
+ * after, read through the rules' own support helper ({@link evaluateSupportBonus}).
+ *
+ * Both neighbouring champions are summed; the value is used **as a difference**,
+ * so unrelated helpers cancel and the change is the marginal support the played
+ * stack contributes (cap effects included, exactly as the face-off arithmetic
+ * applies them).
+ */
+function lentSupport(board: LoopBoard, side: BoardSide, slotIndex: number): number {
+  let total = 0;
+  for (const neighbour of [slotIndex - 1, slotIndex + 1]) {
+    if (neighbour < 0 || neighbour >= BOARD_SLOT_COUNT) {
+      continue;
+    }
+    total += evaluateSupportBonus(board, side, neighbour).bonus;
+  }
+  return total;
+}
+
+/**
+ * Score one gate-legal candidate play.
+ *
+ * The arithmetic is the rules' own wherever the rules have an answer:
+ *
+ * - the play is committed through {@link playHandCards} (the public batch
+ *   transition), so an accepted candidate is exactly what the game will do;
+ * - wins, losses and removals come from one {@link resolveImmediateFaceOffs}
+ *   call on the post-play board (the same call the match loop makes), which is
+ *   why `vpSwing`, `ownLoss`, `denial` and `claim` cannot disagree with the
+ *   resolver;
+ * - support (both the lost enemy support in `denial` and `supportDelta`) comes
+ *   from {@link evaluateSupportBonus};
+ * - VP-per-strength comes from {@link FACE_OFF_VP_PER_STRENGTH} and the
+ *   opponent bound from the content's own declared maximum
+ *   ({@link MAX_ADVERSARY_STRENGTH});
+ * - `hold` is discounted to `0` under `instantFaceOff`, because a resolved
+ *   contest disposes of **both** sides (the winner to the bottom of its deck), so
+ *   no stack survives to be held.
+ *
+ * Returns `null` when the transition rejects the candidate — the gate should
+ * have refused it, so the candidate is simply not offered (a gate-rejected play
+ * is never chosen).
+ */
+export function scorePlayerPlay(
+  state: RisingState,
+  play: HandPlay,
+  weights: Readonly<StrategicPlayerWeights> = DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+): ScoredPlayerPlay | null {
+  const placed = playHandCards(state, play.slotIndex, play.cardIds);
+  if (!placed.result.legal) {
+    return null;
+  }
+  const boardBefore = stateBoardToLoopBoard(state);
+  const boardPlaced = stateBoardToLoopBoard(placed.state);
+  const resolution = resolveImmediateFaceOffs(
+    boardPlaced,
+    { side: 'player', slotIndex: play.slotIndex },
+    { seed: state.seed },
+  );
+  const boardAfter = resolution.board;
+
+  // VP won minus VP conceded, straight from the resolver's per-step awards.
+  const vpSwing = resolution.playerVpGained - resolution.adversaryVpGained;
+
+  // Own cards disposed by a modelled losing/tie resolution, at VP-per-strength —
+  // conditional on that outcome, never a flat charge on every card.
+  let ownLoss = 0;
+  let denialStrength = 0;
+  for (const step of resolution.steps) {
+    const adversaryRemoved = step.adversaryMembers
+      .filter((member) => step.removedCardIds.includes(member.cardId))
+      .reduce((total, member) => total + member.strength, 0);
+    denialStrength += adversaryRemoved;
+    if (step.loser === 'player' || step.tie) {
+      ownLoss += step.playerMembers
+        .filter((member) => step.removedCardIds.includes(member.cardId))
+        .reduce((total, member) => total + member.strength, 0);
+    }
+  }
+  ownLoss *= FACE_OFF_VP_PER_STRENGTH;
+  // Enemy stack value = its removed base strength plus the support it no longer
+  // lends its neighbours (a marginal read-out, so the cap is honoured).
+  const denial =
+    (denialStrength + (lentSupport(boardBefore, 'adversary', play.slotIndex)
+      - lentSupport(boardAfter, 'adversary', play.slotIndex))) * FACE_OFF_VP_PER_STRENGTH;
+
+  const playerHeldBefore = boardStackStrength(boardBefore, 'player', play.slotIndex) > 0;
+  const playerHeldAfter = boardStackStrength(boardAfter, 'player', play.slotIndex) > 0;
+  // Claim = the slot is newly player-held **and** the claim leaves the row
+  // playable. Filling a slot with a card that lifts the stack's timeline year
+  // above the rest of the hand is not progress towards the last-slot end: it is
+  // the end condition for the player (at the hand cap, with no legal placement),
+  // so the term is withheld exactly then and the play ranks below one that keeps
+  // the row extendable.
+  const remainingHand = state.hand.filter((cardId) => !play.cardIds.includes(cardId));
+  const claim =
+    !playerHeldBefore
+    && playerHeldAfter
+    && (remainingHand.length === 0
+      || handHasLegalPlay(
+        {
+          ...placed.state,
+          board: loopBoardToStateBoard(boardAfter, placed.state.board),
+        },
+        boardAfter,
+        remainingHand,
+      ))
+      ? 1
+      : 0;
+
+  // Durability: the surviving stack's face-off total (base + support) against a
+  // roster-bounded single card (the strongest admissible adversary champion plus
+  // the per-slot support cap). Zero under `instantFaceOff`, where nothing holds.
+  const playerTotalAfter =
+    boardStackStrength(boardAfter, 'player', play.slotIndex)
+    + evaluateSupportBonus(boardAfter, 'player', play.slotIndex).bonus;
+  const unbeatableByOneCard =
+    playerHeldAfter
+    && playerTotalAfter > MAX_ADVERSARY_STRENGTH + SUPPORT_BONUS_PER_SLOT_CAP;
+  const hold = getProgressionMechanic() === 'instantFaceOff' || !unbeatableByOneCard ? 0 : 1;
+
+  const supportDelta =
+    lentSupport(boardAfter, 'player', play.slotIndex)
+    - lentSupport(boardBefore, 'player', play.slotIndex);
+
+  const tempo = play.cardIds.length - 1;
+  const handScarcity = play.cardIds.length;
+
+  const score =
+    vpSwing * weights.vpSwing
+    + denial * weights.denial
+    + claim * weights.claim
+    + hold * weights.hold
+    + supportDelta * weights.supportDelta
+    + tempo * weights.tempo
+    - ownLoss * weights.ownLoss
+    - handScarcity * weights.handScarcity;
+
+  return {
+    slotIndex: play.slotIndex,
+    cardIds: play.cardIds,
+    handIndexes: play.handIndexes,
+    score,
+    terms: { vpSwing, denial, ownLoss, claim, hold, supportDelta, tempo, handScarcity },
+  };
+}
+
+/**
+ * The documented deterministic tie-break between equal-scoring candidates:
+ * **fewer cards committed**, then **lowest slot index**, then **hand order**
+ * (lexicographic hand positions).
+ */
+function compareStrategicPlays(a: ScoredPlayerPlay, b: ScoredPlayerPlay): number {
+  const difference = b.score - a.score;
+  if (Math.abs(difference) > SCORE_TIE_EPSILON) {
+    return difference;
+  }
+  if (a.cardIds.length !== b.cardIds.length) {
+    return a.cardIds.length - b.cardIds.length;
+  }
+  if (a.slotIndex !== b.slotIndex) {
+    return a.slotIndex - b.slotIndex;
+  }
+  for (let index = 0; index < a.handIndexes.length; index += 1) {
+    const left = a.handIndexes[index] ?? Number.POSITIVE_INFINITY;
+    const right = b.handIndexes[index] ?? Number.POSITIVE_INFINITY;
+    if (left !== right) {
+      return left - right;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The strategic player's per-turn choice: the highest-scoring gate-legal play,
+ * ties broken by fewer cards, lowest slot, then hand order.
+ *
+ * Exactly the candidate space {@link playerPlayCandidates} offers — every hand
+ * subset × every gate-legal slot, single- and multi-card — scored by
+ * {@link scorePlayerPlay}. Returns `null` when no legal play exists, which is
+ * the caller's dead-end signal (the same one the legacy policy reports).
+ *
+ * The choice is **trigger-agnostic** (AC7): it reads the board, the hand, the
+ * gate, the resolver and the declared weights, and never the AI's deep-stack
+ * threshold, the adversary's policy options or the sweep.
+ */
+export function strategicPlayerChoice(
+  state: RisingState,
+  weights: Readonly<StrategicPlayerWeights> = DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+): ScoredPlayerPlay | null {
+  let best: ScoredPlayerPlay | null = null;
+  for (const play of playerPlayCandidates(state)) {
+    const scored = scorePlayerPlay(state, play, weights);
+    if (scored === null) {
+      continue;
+    }
+    if (best === null || compareStrategicPlays(scored, best) < 0) {
+      best = scored;
+    }
+  }
+  return best;
+}
+
+/**
+ * The declared `'stack-max'` bracket: the **largest** gate-legal play, ties
+ * broken by lowest slot index then hand order.
+ *
+ * A bracket only — it exists so a report can bound what stacking could do when a
+ * mechanic's strategic play forms no deep stack, never as a headline
+ * configuration. Deterministic by construction.
+ */
+export function stackMaxPlayerChoice(state: RisingState): HandPlay | null {
+  let best: HandPlay | null = null;
+  for (const play of playerPlayCandidates(state)) {
+    if (best === null || play.cardIds.length > best.cardIds.length) {
+      best = play;
+    }
+  }
+  return best;
+}
+
 /** Copy one immediate `ImmediateFaceOffStep` into the harness's shared record shape. */
 function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecord {
   return {
@@ -1225,6 +1773,10 @@ function runProgressiveMatch(
   mechanic: ProgressionMechanic = 'progressiveFaceOff',
 ): HeadlessMatchSummary {
   const maxTurns = options.maxTurns ?? 2000;
+  // The policy seam (RISE-0MW3N3JJL007L46P): validated once, before any turn, so
+  // a typo can never silently measure a different opponent.
+  const policy = resolvePlayerPolicy(options.playerPolicy);
+  const weights = resolvePlayerWeights(options.playerWeights);
   let state = createInitialState({
     seed,
     ...(options.drawDeck !== undefined ? { drawDeck: options.drawDeck } : {}),
@@ -1336,7 +1888,11 @@ function runProgressiveMatch(
     }
 
     // ── Player action: draw, place or discard (one action) ──
-    const decision = playerDecision(state);
+    // The placement probe is the active policy's own candidate space
+    // (computed once per turn and reused by the placement branch), so the
+    // decision to place and the play actually committed can never disagree.
+    const candidates = policy === 'legacy-single' ? null : playerPlayCandidates(state);
+    const decision = playerDecision(state, candidates === null ? undefined : candidates.length > 0);
     if (decision === 'stuck') {
       // The hand and the deck are both spent: no card is left to draw, place or
       // discard. The only honest report is deck exhaustion — the confirmed
@@ -1363,7 +1919,10 @@ function runProgressiveMatch(
         break;
       }
       state = discarded.state;
-    } else {
+    } else if (policy === 'legacy-single') {
+      // Today's constructive player, byte for byte: earliest-dated card into the
+      // lowest gate-legal player-free slot, one card through the single-card
+      // `place-spirit` transition.
       const choice = playerOrderedChoice(state);
       if (choice === null) {
         maskedStalls.push({ side: 'player', turn: state.turn });
@@ -1375,6 +1934,31 @@ function runProgressiveMatch(
         slotIndex: choice.slotIndex,
         placement: placementFor(choice.spiritId),
       });
+      if (!placed.result.legal) {
+        illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      const cascaded = applyCascade(placed.state, 'player', choice.slotIndex);
+      if (cascaded === null) {
+        endReason = 'stuck';
+        break;
+      }
+      state = cascaded;
+    } else {
+      // The scoring and bracket profiles: the play chosen from the candidates
+      // computed above, committed through the public batch entry point
+      // (`play-spirit`), exactly as the turn controller does.
+      const choice =
+        policy === 'stack-max'
+          ? stackMaxPlayerChoice(state)
+          : strategicPlayerChoice(state, weights);
+      if (choice === null) {
+        maskedStalls.push({ side: 'player', turn: state.turn });
+        endReason = 'masked-stall';
+        break;
+      }
+      const placed = playHandCards(state, choice.slotIndex, choice.cardIds);
       if (!placed.result.legal) {
         illegalTransitions.push(`player place rejected: ${placed.result.reason ?? 'unknown'}`);
         endReason = 'stuck';

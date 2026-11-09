@@ -239,6 +239,9 @@ function legacySweep(mechanic: ProgressionMechanic): HeadlessSweepSummary {
   }
   const sweep = runHeadlessSweep(COMMITTED_SEEDS, {
     mechanic,
+    // This file is the pre-seam player's executable definition, so it names
+    // that profile explicitly (the default is now 'strategic').
+    playerPolicy: 'legacy-single',
     adversaryOptions: LEGACY_ADVERSARY_OPTIONS,
   });
   legacySweeps.set(mechanic, sweep);
@@ -638,6 +641,7 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
       const snapshots: RisingState[] = [];
       const summary = runHeadlessMatch(seed, {
         mechanic,
+        playerPolicy: 'legacy-single',
         adversaryOptions: LEGACY_ADVERSARY_OPTIONS,
         checkpoint: (state) => {
           snapshots.push(state);

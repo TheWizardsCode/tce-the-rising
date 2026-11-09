@@ -832,8 +832,14 @@ describe('The Rising — the sacrifice rung does not exist under the shipped mec
   // under `instantFaceOff`, whatever the AI plays elsewhere. The determinism
   // check below is a rule guarantee and is kept.
   it('is deterministic: the same seed twice yields the identical placement record', () => {
-    const first = runHeadlessMatch('instant-sacrifice-3', { mechanic: 'instantFaceOff' });
-    const second = runHeadlessMatch('instant-sacrifice-3', { mechanic: 'instantFaceOff' });
+    const first = runHeadlessMatch('instant-sacrifice-3', {
+      mechanic: 'instantFaceOff',
+      playerPolicy: 'legacy-single',
+    });
+    const second = runHeadlessMatch('instant-sacrifice-3', {
+      mechanic: 'instantFaceOff',
+      playerPolicy: 'legacy-single',
+    });
     expect(first.adversaryPlacements).toEqual(second.adversaryPlacements);
   });
 });

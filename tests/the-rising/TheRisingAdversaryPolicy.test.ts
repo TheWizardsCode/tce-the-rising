@@ -1477,7 +1477,7 @@ describe('The Rising — every chosen placement is accepted across 250 seeds (AC
     );
     let placements = 0;
     for (const seed of seeds) {
-      const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' });
+      const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff', playerPolicy: 'legacy-single' });
       // A rejected `adversary-play` would have ended the match `stuck` with a
       // recorded illegal transition — never the case: every placement the
       // policy chose was accepted by the transition.
@@ -1780,9 +1780,9 @@ describe('The Rising — no adversary contests an impossible face-off across a w
       'coexistence-match-b',
       'coexistence-match-c',
     ]) {
-      const match = runHeadlessMatch(seed);
+      const match = runHeadlessMatch(seed, { playerPolicy: 'legacy-single' });
       // Determinism is unchanged: the same seed yields the same match.
-      expect(match).toEqual(runHeadlessMatch(seed));
+      expect(match).toEqual(runHeadlessMatch(seed, { playerPolicy: 'legacy-single' }));
       expect(match.illegalTransitions).toEqual([]);
 
       for (const placement of match.adversaryPlacements) {
@@ -2324,6 +2324,7 @@ describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF
     for (const seed of seeds) {
       const match = runHeadlessMatch(seed, {
         mechanic: 'progressiveFaceOff',
+        playerPolicy: 'legacy-single',
         adversaryOptions: NO_DENIAL_RUNG,
       });
       expect(match.illegalTransitions, `seed ${seed}`).toEqual([]);
@@ -4299,8 +4300,8 @@ describe('The Rising — the adversary values timeline coverage (RISE-0MW2AYWRP0
       scoreTimelinePlacement(state, 4, 'king-john'),
     );
     // ...and a full seeded match under the flag reproduces exactly.
-    expect(runHeadlessMatch('timeline-coverage-determinism')).toEqual(
-      runHeadlessMatch('timeline-coverage-determinism'),
+    expect(runHeadlessMatch('timeline-coverage-determinism', { playerPolicy: 'legacy-single' })).toEqual(
+      runHeadlessMatch('timeline-coverage-determinism', { playerPolicy: 'legacy-single' }),
     );
   });
 });

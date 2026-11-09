@@ -98,7 +98,9 @@ describe('measurement readiness — in-scope mechanics and the per-build selecti
     for (const mechanic of PROGRESSION_MECHANICS) {
       setProgressionMechanicOverride(mechanic);
       const options = parseArgs(['--seeds', '2']);
-      const sweep = runHeadlessSweep(sweepSeeds(2, options.seedPrefix));
+      const sweep = runHeadlessSweep(sweepSeeds(2, options.seedPrefix), {
+        playerPolicy: 'legacy-single',
+      });
       const report = buildReport(sweep, options, []);
 
       expect(report.mechanic).toBe(mechanic);

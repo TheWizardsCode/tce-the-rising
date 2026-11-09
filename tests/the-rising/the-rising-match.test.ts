@@ -62,7 +62,13 @@ pinLegacySupportSweep();
  * it here to stay independent of the environment. The per-mechanic comparison
  * lives in `TheRisingMechanicCadence.test.ts`.
  */
-const SWEEP_OPTIONS = { mechanic: 'progressiveFaceOff' } as const;
+const SWEEP_OPTIONS = {
+  mechanic: 'progressiveFaceOff',
+  // Pinned to the pre-seam constructive player: this suite's figures were
+  // measured with it. The strategic default and its re-baselined figures are
+  // RISE-0MW3N3LMI0081XZ7.
+  playerPolicy: 'legacy-single',
+} as const;
 
 /** A deterministic batch of seeds for the sweep. */
 const SWEEP_SEEDS = Array.from({ length: 250 }, (_, index) => `rising-sweep-${index}`);
@@ -282,7 +288,7 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     // missing again, so a maxTurns-capped prefix of the former stall seed must
     // report `turn-cap` (legal progress was still being made), never
     // `masked-stall` (a side with no legal action).
-    const capped = runHeadlessMatch('rising-sweep-45', { maxTurns: 10 });
+    const capped = runHeadlessMatch('rising-sweep-45', { ...SWEEP_OPTIONS, maxTurns: 10 });
     expect(capped.endReason).toBe('turn-cap');
     expect(capped.maskedStalls).toEqual([]);
   });
@@ -486,7 +492,7 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
     for (const seed of ['rising-sweep-0', 'rising-sweep-1', 'rising-sweep-2', 'rising-sweep-3', 'rising-sweep-4']) {
       recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
       const candidate = runHeadlessMatch(seed, {
-        mechanic: 'progressiveFaceOff',
+        ...SWEEP_OPTIONS,
         transcript: recorder,
       });
       const events = recorder.getTranscript().events as ReadonlyArray<RisingImmediateFaceOffEvent>;
@@ -572,7 +578,7 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
     // seeds the whole-match suites already sweep, so no new seed surface.
     const summaries = [
       ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, SWEEP_OPTIONS)),
-      ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' })),
+      ...sweepSeeds(20).map((seed) => runHeadlessMatch(seed, SWEEP_OPTIONS)),
     ];
     const battles = summaries.flatMap((summary) => summary.faceOffs);
     expect(battles.length, 'the sample must resolve contested slots').toBeGreaterThan(0);
@@ -643,7 +649,7 @@ describe('The Rising — supporting actors end to end (RISE-0MVPWP59I0039SCW)', 
   it('AC5/AC9 — a small sweep completes without error and every contested slot carries the support read-out', () => {
     const sweeps = [
       runHeadlessSweep(sweepSeeds(20), SWEEP_OPTIONS),
-      runHeadlessSweep(sweepSeeds(20), { mechanic: 'progressiveFaceOff' }),
+      runHeadlessSweep(sweepSeeds(20), SWEEP_OPTIONS),
     ];
     for (const sweep of sweeps) {
       const label = `seed ${sweep.matches} under ${sweep.cadence.mechanic}`;

@@ -105,7 +105,7 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
   }, SWEEP_TIMEOUT);
 
   it('instantFaceOff: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff' });
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff', playerPolicy: 'legacy-single' });
     assertCleanSweep(sweep);
     expect(sweep.cadence.mechanic).toBe('instantFaceOff');
     // Every end is a rule-driven end of the conveyor mechanic: the last-slot
@@ -154,8 +154,8 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     // The disposal policy adds zones to the fold, so determinism is re-pinned
     // for the third mechanic — the committed cadence evidence depends on it.
     for (const seed of SWEEP_SEEDS.slice(0, 20)) {
-      expect(runHeadlessMatch(seed, { mechanic: 'instantFaceOff' })).toEqual(
-        runHeadlessMatch(seed, { mechanic: 'instantFaceOff' }),
+      expect(runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'legacy-single' })).toEqual(
+        runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'legacy-single' }),
       );
     }
   });
