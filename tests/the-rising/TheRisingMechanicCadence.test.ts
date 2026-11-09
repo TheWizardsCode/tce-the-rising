@@ -51,8 +51,10 @@ const TERMINAL_END_REASONS = {
 
 // Measured sweep cost is ~35 ms/seed (250 seeds ≈ 9 s under vite-node), so a
 // generous per-test timeout guards the CI host without masking a deadlock
-// (deadlocks are bounded by the harness's own turn cap).
-const SWEEP_TIMEOUT = 120_000;
+// (deadlocks are bounded by the harness's own turn cap). Raised to match the
+// project ceiling (RISE-0MW6MIT3K006ODLN) so a host running several agent
+// sessions' suites cannot fail this green batch on a timeout artifact.
+const SWEEP_TIMEOUT = 600_000;
 
 /**
  * The AC1 whole-batch verdict: a clean sweep of the full committed seed batch.

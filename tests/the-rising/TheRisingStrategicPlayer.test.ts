@@ -62,6 +62,13 @@ import {
   type ScoredPlayerPlay,
   type StrategicPlayerWeights,
 } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
+
+// The strategic-player parity expectations were authored against the legacy
+// (attrition-off) ruleset, whose adversary pricing the committed seed traces
+// record. The default flip must not silently rewrite the traces this suite
+// pins; the flag-off ruleset is pinned explicitly (RISE-0MW6MIT3K006ODLN).
+pinLegacyAttrition();
 
 // ── helpers ─────────────────────────────────────────────────
 
