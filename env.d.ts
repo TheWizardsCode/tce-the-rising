@@ -82,6 +82,27 @@ interface ImportMetaEnv {
    * never parse this variable anywhere else.
    */
   readonly VITE_RISING_FACE_OFF_SUPPORT_SWEEP?: string;
+
+  /**
+   * Whether this build plays the **loser-attenuation** face-off ruleset.
+   *
+   * A standalone boolean build-time flag: `true` — and every unset, blank or
+   * unrecognised value — attenuates a defeated side's participating cards
+   * (reducing their strength instead of removing them), while `false` plays the
+   * established ruleset in which the losing champion stack and its contributing
+   * supporters are swept from the board. The value is trimmed and matched
+   * case-insensitively; a fallback is reported once as a diagnostic and parsing
+   * never throws.
+   *
+   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
+   * `VITE_RISING_FACE_OFF_ATTRITION`, `VITE_RISING_TIMELINE_VICTORY` and
+   * `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, so it composes with both shipped
+   * mechanics and all other rulesets. There is no Settings entry and no runtime
+   * toggle (a build-time decision only). Read through
+   * `src/TheRisingLoserAttenuation.ts` (via `getFaceOffLoserAttenuation`) —
+   * never parse this variable anywhere else.
+   */
+  readonly VITE_RISING_FACE_OFF_LOSER_ATTENUATION?: string;
 }
 
 /**
