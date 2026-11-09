@@ -285,7 +285,11 @@ describe('the committed strategic baseline records a positive trigger headline (
         provenance.player.stacking.deepContestPlacements,
         `${batch.mechanic} committed deepContestPlacements`,
       ).toBeGreaterThanOrEqual(1);
-      expect(provenance.player.stacking.deepContestPlacements).toBe(
+      // A deep contest is a subset of every contest (a one-card contest is not
+      // deep), so the trigger hit count can never exceed the contest count.
+      // Under the longer immobility matches the progressive batch now contains
+      // a shallow contest, so equality is no longer the invariant.
+      expect(provenance.player.stacking.deepContestPlacements).toBeLessThanOrEqual(
         provenance.player.stacking.contestStacks,
       );
 
