@@ -30,9 +30,23 @@
  *
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+ *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+ *     --player-policy legacy-single --json
  *   VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
  *     npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
  *     --compare --write docs/balance/rising-sweep-250-instantFaceOff
+ *
+ * **The reference opponent is a flag** (RISE-0MW3N3K65002K7EB).
+ * `--player-policy <strategic|legacy-single|stack-max>` selects the harness's
+ * reference player (default `strategic`, the shipped opponent);
+ * `--player-policy legacy-single` reproduces the historical sweeps measured with
+ * the constructive player, and `stack-max` is the declared largest-stack
+ * bracket. `--deep-stack-threshold <n>` (default the shipped
+ * `DEEP_STACK_THRESHOLD`) forwards the trigger's depth lever to the adversary
+ * policy. Both values are echoed in the report metadata and markdown, and every
+ * report states the player's stacking rate, the mean/max stack depth it leaves
+ * behind, and the trigger's hit counts (`contestStacks`,
+ * `deepContestPlacements`) per mechanic.
  *
  * The default seed prefix and count match the committed sweep test
  * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
@@ -59,11 +73,16 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
-import { SLOT_ZERO_CONTEST_WEIGHT } from '../src/TheRisingAdversary';
+import {
+  DEEP_STACK_THRESHOLD,
+  SLOT_ZERO_CONTEST_WEIGHT,
+} from '../src/TheRisingAdversary';
 import {
   runHeadlessSweep,
   sweepSeeds,
   type HeadlessSweepSummary,
+  type PlayerPolicy,
+  type StackingSummary,
 } from '../tests/the-rising/risingMatchHarness';
 
 /**
@@ -134,6 +153,25 @@ export interface ReportOptions {
    * default: the table only exists when a caller asks for a sweep.
    */
   readonly slotZeroWeightCandidates: readonly number[];
+  /**
+   * The reference player's placement policy (RISE-0MW3N3K65002K7EB AC1).
+   *
+   * Defaults to `'strategic'`, the harness's shipped opponent;
+   * `'legacy-single'` reproduces the historical sweeps measured with the
+   * constructive player, and `'stack-max'` is the declared largest-stack
+   * bracket. Forwarded to every sweep this run takes.
+   */
+  readonly playerPolicy: PlayerPolicy;
+  /**
+   * The depth at which a player stack licenses the adversary's multi-card
+   * contest, forwarded as `AdversaryTurnOptions.deepStackThreshold` and used for
+   * the report's deep-contest count (RISE-0MW3N3K65002K7EB AC2/AC4).
+   *
+   * Defaults to the shipped {@link DEEP_STACK_THRESHOLD}; a value above the
+   * batch's `maxStackDepth` disarms the trigger, which is how an armed and a
+   * disarmed sweep are compared on one batch.
+   */
+  readonly deepStackThreshold: number;
 }
 
 /** Percentile (`p` in `[0, 1]`) of an ascending-sorted sample. */
@@ -168,6 +206,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   let compare = false;
   let slotZeroWeight = SLOT_ZERO_CONTEST_WEIGHT;
   let slotZeroWeightCandidates: readonly number[] = [];
+  let playerPolicy: PlayerPolicy = 'strategic';
+  let deepStackThreshold = DEEP_STACK_THRESHOLD;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -196,6 +236,12 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
         '--slot-zero-weights',
       );
       index += 1;
+    } else if (arg === '--player-policy') {
+      playerPolicy = parsePlayerPolicy(argv[index + 1]);
+      index += 1;
+    } else if (arg === '--deep-stack-threshold') {
+      deepStackThreshold = parseDeepStackThreshold(argv[index + 1]);
+      index += 1;
     } else if (arg === '--mechanic') {
       // Removed with the retired clock mechanic (RISE-0MVRZKK34008WTXJ AC1):
       // the sweep always measures the build-resolved mechanic, so a stale
@@ -217,7 +263,32 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     compare,
     slotZeroWeight,
     slotZeroWeightCandidates,
+    playerPolicy,
+    deepStackThreshold,
   };
+}
+
+/** Parse one of the harness's declared player policies (RISE-0MW3N3K65002K7EB AC1). */
+function parsePlayerPolicy(raw: string | undefined): PlayerPolicy {
+  if (raw === 'strategic' || raw === 'legacy-single' || raw === 'stack-max') {
+    return raw;
+  }
+  throw new Error(
+    '--player-policy expects one of "strategic", "legacy-single" or "stack-max", ' +
+      `got "${raw}"`,
+  );
+}
+
+/**
+ * Parse the deep-stack threshold: a positive integer, so a sweep can never be
+ * measured with a threshold the trigger treats as inert-by-typo (AC2).
+ */
+function parseDeepStackThreshold(raw: string | undefined): number {
+  const value = Number(raw);
+  if (raw === undefined || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`--deep-stack-threshold expects a positive integer, got "${raw}"`);
+  }
+  return value;
 }
 
 /** Parse one finite, non-negative weight argument (decision D4). */
@@ -268,6 +339,12 @@ interface MechanicCadenceFigures {
   readonly denialRungFires: number;
   /** Multi-card non-winning contest admissions across the batch. */
   readonly multiCardNonWinningContestAdmissions: number;
+  /**
+   * The player's stacking behaviour and the trigger's hit count on this
+   * mechanic's batch (RISE-0MW3N3K65002K7EB AC4): the per-mechanic figures the
+   * comparison table reports.
+   */
+  readonly stacking: StackingSummary;
 }
 
 /** Extract the comparison figures of a swept batch. */
@@ -306,6 +383,7 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
       (total, summary) => total + summary.multiCardNonWinningContestAdmissions,
       0,
     ),
+    stacking: sweep.stacking,
   };
 }
 
@@ -404,6 +482,19 @@ export function buildReport(
       weight: options.slotZeroWeight,
       shippedConstant: SLOT_ZERO_CONTEST_WEIGHT,
       overridden: options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT,
+    },
+    /**
+     * The reference player this sweep measured and the deep-stack threshold it
+     * ran the trigger with (RISE-0MW3N3K65002K7EB AC3). `stacking` is the
+     * harness's own aggregate over the batch's per-match records, so the report
+     * cannot disagree with the instrument (AC6).
+     */
+    player: {
+      policy: options.playerPolicy,
+      deepStackThreshold: options.deepStackThreshold,
+      shippedDeepStackThreshold: DEEP_STACK_THRESHOLD,
+      deepStackThresholdOverridden: options.deepStackThreshold !== DEEP_STACK_THRESHOLD,
+      stacking: sweep.stacking,
     },
     seeds: options.seeds,
     seedPrefix: options.seedPrefix,
@@ -541,7 +632,7 @@ export function buildReport(
 }
 
 /** Render the report payload as Markdown. */
-function renderMarkdown(report: ReturnType<typeof buildReport>): string {
+export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   const { cadence } = report;
   const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
   const list = (entries: Array<[number, number]>) =>
@@ -561,6 +652,8 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
     `- Deck: the shipped 67-spirit roster (\`src/data/adversaries.json\`)`,
     `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
+    `- Player policy: **${report.player.policy}** (\`--player-policy\`; \`strategic\` is the harness default, \`legacy-single\` reproduces the historical constructive opponent, \`stack-max\` is the declared largest-stack bracket)`,
+    `- Deep-stack threshold: **${report.player.deepStackThreshold}** (\`--deep-stack-threshold\`${report.player.deepStackThresholdOverridden ? `; candidate override, the build ships \`${report.player.shippedDeepStackThreshold}\`` : '; the shipped constant'})`,
     `- Slot-0 contest weight: **${report.slotZeroContest.weight}**${report.slotZeroContest.overridden ? ` (candidate override; the build ships \`${report.slotZeroContest.shippedConstant}\`)` : ' (the shipped constant)'}`,
     '',
     '## Headline cadence',
@@ -604,6 +697,19 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): ${report.tieMetrics.faceOffTies} of ${report.tieMetrics.resolvedFaceOffs} resolved face-offs (${pct(report.tieMetrics.faceOffTieRate)}), ${report.tieMetrics.slotZeroTies} of them at slot 0`,
     `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
     `- Average match length: ${report.turns.average} player turns (p50 ${report.turns.p50}, p90 ${report.turns.p90}, max ${report.turns.max})`,
+    '',
+    '## Player stacking and the deep-stack trigger',
+    '',
+    'The reference opponent\'s stacking behaviour and the deep-stack contest',
+    'trigger\'s hits on this batch, folded from the harness\'s own per-match records',
+    '(RISE-0MW3N3K65002K7EB): a **contest stack** is an adversary play committing',
+    'more than one card into a player-held slot, and a **deep-contest placement** is',
+    'such a contest against a player stack at least the deep-stack threshold deep.',
+    '',
+    `- Player plays: ${report.player.stacking.playerPlays}; multi-card plays: ${report.player.stacking.multiCardPlays}`,
+    `- Stacking rate (multi-card plays): ${pct(report.player.stacking.stackingRate)}`,
+    `- Mean player stack depth left behind: ${report.player.stacking.meanStackDepth.toFixed(2)} (max ${report.player.stacking.maxStackDepth})`,
+    `- Trigger hits: ${report.player.stacking.contestStacks} contest stacks, of which ${report.player.stacking.deepContestPlacements} are deep-contest placements against a player stack at least ${report.player.stacking.deepStackThreshold} deep`,
     '',
     ...renderWeightSweep(report, pct),
     `## Per-mechanic comparison (same ${report.seeds} seeds)`,
@@ -741,6 +847,19 @@ function renderComparisonSections(
       'Multi-card non-winning contest admissions',
       values((fig) => String(fig.multiCardNonWinningContestAdmissions)),
     ),
+    row('Stacking rate (multi-card plays)', values((fig) => pct(fig.stacking.stackingRate))),
+    row(
+      'Mean player stack depth left behind',
+      values((fig) => fig.stacking.meanStackDepth.toFixed(2)),
+    ),
+    row(
+      'Contest stacks (adversary multi-card contests)',
+      values((fig) => String(fig.stacking.contestStacks)),
+    ),
+    row(
+      'Deep-contest placements (trigger hits)',
+      values((fig) => String(fig.stacking.deepContestPlacements)),
+    ),
     '',
     'Each column is one progression mechanic played over the **same** committed',
     `${report.seeds}-seed batch (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`). The two shipped`,
@@ -793,19 +912,22 @@ export function main(): void {
   const seeds = sweepSeeds(options.seeds, options.seedPrefix);
   // The sweep always measures the build-resolved mechanic; the generated
   // report names what was measured (RISE-0MVRZKK34008WTXJ AC1). The slot-0
-  // weight is forwarded to every adversary-policy call (decision D4), so a
-  // candidate can be measured without touching the shipped constant.
+  // weight and the deep-stack threshold are forwarded to every
+  // adversary-policy call (decision D4 / RISE-0MW3N3K65002K7EB AC2), so a
+  // candidate can be measured without touching a shipped constant.
   //
-  // The player policy is pinned to the **legacy** constructive profile here:
-  // the committed balance corpus and every decision record quoting it were
-  // measured with that opponent, and the CLI's `--player-policy` seam (with the
-  // strategic default and its re-baselined figures) is
-  // RISE-0MW3N3K65002K7EB / RISE-0MW3N3LMI0081XZ7. Until then this script must
-  // keep reproducing today's figures byte for byte.
-  const playerPolicy = 'legacy-single' as const;
+  // The player policy is a CLI option (RISE-0MW3N3K65002K7EB AC1): the default
+  // is the harness's `'strategic'` opponent, while `--player-policy
+  // legacy-single` reproduces the historical sweeps that were measured with the
+  // constructive player. Every sweep this run takes uses the same policy and
+  // threshold, so the comparison columns stay like-for-like.
+  const adversaryOptions = {
+    slotZeroContestWeight: options.slotZeroWeight,
+    deepStackThreshold: options.deepStackThreshold,
+  } as const;
   const sweep = runHeadlessSweep(seeds, {
-    playerPolicy,
-    adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
+    playerPolicy: options.playerPolicy,
+    adversaryOptions,
   });
   // `--compare` sweeps every shipped mechanic on the same batch so the report
   // carries the like-for-like per-mechanic comparison (AC2). The shipped
@@ -816,8 +938,8 @@ export function main(): void {
         .map((mechanic) =>
           runHeadlessSweep(seeds, {
             mechanic,
-            playerPolicy,
-            adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
+            playerPolicy: options.playerPolicy,
+            adversaryOptions,
           }),
         )
     : [];
@@ -829,8 +951,8 @@ export function main(): void {
       weight === options.slotZeroWeight
         ? sweep
         : runHeadlessSweep(seeds, {
-          playerPolicy,
-          adversaryOptions: { slotZeroContestWeight: weight },
+          playerPolicy: options.playerPolicy,
+          adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
         }),
   }));
   const report = buildReport(sweep, options, companionSweeps, weightSweeps);

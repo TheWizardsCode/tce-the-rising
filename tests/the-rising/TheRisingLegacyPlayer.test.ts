@@ -84,6 +84,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { buildReport, type ReportOptions } from '../../scripts/rising-cadence-report';
+import { DEEP_STACK_THRESHOLD } from '../../src/TheRisingAdversary';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Seed } from '../../src/TheRisingContent';
@@ -227,6 +228,10 @@ const REPORT_OPTIONS: ReportOptions = {
   compare: false,
   slotZeroWeight: 3,
   slotZeroWeightCandidates: [],
+  // The historical payloads were measured with the constructive opponent at the
+  // shipped deep-stack threshold; naming both keeps the legacy report honest.
+  playerPolicy: 'legacy-single',
+  deepStackThreshold: DEEP_STACK_THRESHOLD,
 };
 
 /** Lazily cached legacy sweeps — one per mechanic, shared by the specs below. */
@@ -259,6 +264,15 @@ function legacyFigureGroups(mechanic: ProgressionMechanic): CadenceFigureGroups 
   legacySweep(mechanic);
   return legacyReports.get(mechanic) as CadenceFigureGroups;
 }
+
+/**
+ * The first test to touch the lazily-cached sweeps pays for **both** committed
+ * 250-seed batches (≈ 0.5 s/seed for `progressiveFaceOff`, ≈ 0.25 s/seed for
+ * `instantFaceOff` on the shared host), so it carries its own budget instead of
+ * the suite-wide 180 s default. Later tests read the cache and stay cheap; the
+ * harness's turn cap, not this value, is what bounds a genuine deadlock.
+ */
+const BATCH_SWEEP_TIMEOUT = 420_000;
 
 // ── 1. Semantics: the constructive player, replayed (AC1) ───
 //
@@ -686,7 +700,7 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
         ).toBeLessThanOrEqual(1);
       }
     }
-  });
+  }, BATCH_SWEEP_TIMEOUT);
 });
 
 // ── 2. Reproduction: the committed batches (AC2) ────────────

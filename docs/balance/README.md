@@ -29,6 +29,36 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 Add `--compare` to sweep every shipped mechanic on the same batch and record the
 like-for-like per-mechanic comparison table in one report.
 
+### Reference opponent and the deep-stack threshold
+
+The report names and measures the **reference opponent** the sweep played
+(RISE-0MW3N3K65002K7EB):
+
+- `--player-policy <strategic|legacy-single|stack-max>` — default `strategic`,
+the harness's per-turn scoring opponent. `legacy-single` is the constructive
+pre-seam player and is what every historical sweep below was measured with;
+`stack-max` is the declared largest-legal-stack bracket, used only to bound an
+effect, never as a headline. Both values are echoed in the report metadata and
+markdown.
+- `--deep-stack-threshold <n>` — default the shipped `DEEP_STACK_THRESHOLD`
+(`2`). It forwards the adversary's deep-stack contest lever, so a threshold
+above the batch's `maxStackDepth` measures the trigger **disarmed** on the same
+seeds.
+
+Every report states the player's **stacking rate** (share of multi-card plays),
+the **mean stack depth it leaves behind** and the trigger's hit counts —
+`contestStacks` (adversary multi-card plays into a player-held slot) and
+`deepContestPlacements` (those against a player stack at least the threshold
+deep) — per mechanic. The figures are folded from the harness's per-match
+records, so the report aggregates the measurement rather than re-deriving it.
+
+Reproduce a historical (constructive-opponent) sweep explicitly:
+
+```bash
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy legacy-single --json
+```
+
 ### Ruleset selection (attrition build flag)
 
 A sweep always measures the **build-resolved** ruleset: there is no `--ruleset`

@@ -62,6 +62,7 @@ import {
 } from '../../src/TheRisingState';
 import { drawCard } from '../../src/TheRisingEconomy';
 import {
+  DEEP_STACK_THRESHOLD,
   adversaryDiscardCard,
   adversaryDraw,
   evaluateAdversaryPlay,
@@ -725,6 +726,36 @@ export interface WinnerReentryRecord {
   readonly replayedAt: number;
 }
 
+/**
+ * One **player** play made during a headless match — the player-side counterpart
+ * of {@link AdversaryPlacementRecord}, recorded so the sweep can measure the
+ * reference opponent's stacking behaviour from the harness's own records
+ * (RISE-0MW3N3K65002K7EB AC4/AC6).
+ *
+ * The record is emitted on every committed placement, whatever the player
+ * policy: `'legacy-single'` always commits one card, while the scoring and
+ * bracket profiles may commit a batch.
+ */
+export interface PlayerPlacementRecord {
+  /** The board slot the player played into. */
+  readonly slotIndex: number;
+  /**
+   * Every card of the play, in play order. A one-card placement is a
+   * one-element list, so a consumer reads the play's shape without branching on
+   * the policy.
+   */
+  readonly cardIds: readonly string[];
+  /**
+   * The player stack **left behind** in the slot after the play and its immediate
+   * resolution: the depth the adversary then faces (`0` when a losing contest
+   * removed the player's stack, under `instantFaceOff` disposed entirely).
+   *
+   * This is the depth the deep-stack trigger reads, so the sweep's mean/max
+   * depth figures and its hit counts are measured on the same quantity.
+   */
+  readonly stackDepth: number;
+}
+
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
@@ -754,6 +785,16 @@ export interface HeadlessMatchSummary {
    * match the adversary never placed in.
    */
   readonly adversaryPlacements: readonly AdversaryPlacementRecord[];
+  /**
+   * Every card play the **player** committed during the match, in play order,
+   * with the stack depth each play left behind (RISE-0MW3N3K65002K7EB AC4).
+   * Empty for a match the player never placed in.
+   *
+   * Exposed so the sweep's stacking rate and mean/max stack depth are aggregated
+   * from the harness's own records rather than re-derived from board state by a
+   * report script (AC6).
+   */
+  readonly playerPlacements: readonly PlayerPlacementRecord[];
   /**
    * How many placements were taken by the **denial rung** (a play whose denial
    * price was admissible). Aggregated into the sweep report as the denial fire
@@ -1787,6 +1828,7 @@ function runProgressiveMatch(
   const illegalTransitions: string[] = [];
   const maskedStalls: MaskedStallRecord[] = [];
   const adversaryPlacements: AdversaryPlacementRecord[] = [];
+  const playerPlacements: PlayerPlacementRecord[] = [];
   const faceOffs: HarnessFaceOffRecord[] = [];
   const winnerReentries: WinnerReentryRecord[] = [];
   /**
@@ -1944,6 +1986,11 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
+      playerPlacements.push({
+        slotIndex: choice.slotIndex,
+        cardIds: [choice.spiritId],
+        stackDepth: stackDepth(cascaded.board, choice.slotIndex, 'player'),
+      });
       state = cascaded;
     } else {
       // The scoring and bracket profiles: the play chosen from the candidates
@@ -1969,6 +2016,11 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
+      playerPlacements.push({
+        slotIndex: choice.slotIndex,
+        cardIds: [...choice.cardIds],
+        stackDepth: stackDepth(cascaded.board, choice.slotIndex, 'player'),
+      });
       state = cascaded;
     }
 
@@ -2151,6 +2203,7 @@ function runProgressiveMatch(
     illegalTransitions,
     maskedStalls,
     adversaryPlacements,
+    playerPlacements,
     denialRungFires: adversaryPlacements.filter((placement) => placement.denial).length,
     multiCardNonWinningContestAdmissions: adversaryPlacements.filter(
       (placement) => placement.multiCardNonWinningContest,
@@ -2301,6 +2354,84 @@ export function summariseCadence(
   };
 }
 
+/**
+ * The reference player's stacking behaviour plus the deep-stack trigger's hit
+ * counts (RISE-0MW3N3K65002K7EB AC4/AC6).
+ *
+ * Every figure is a fold over the per-match records
+ * ({@link HeadlessMatchSummary.playerPlacements} and
+ * {@link HeadlessMatchSummary.adversaryPlacements}) — never a re-derivation from
+ * board state — so the report can render the measurement without owning the
+ * measurement. The definitions are the ones `ai-contest-stacking-decision.md`
+ * documents:
+ *
+ * - a **contest stack** is an adversary play that commits more than one card
+ *   into a player-held slot (the trigger's own play shape);
+ * - a **deep-contest placement** is such a contest against a player stack at
+ *   least `deepStackThreshold` deep (the trigger's hit).
+ */
+export interface StackingSummary {
+  /** Player plays recorded across the batch (the stacking-rate denominator). */
+  readonly playerPlays: number;
+  /** Plays that committed more than one card. */
+  readonly multiCardPlays: number;
+  /** Share of the player's plays that were multi-card (`0` when it never played). */
+  readonly stackingRate: number;
+  /** Mean depth of the player stack each play left behind. */
+  readonly meanStackDepth: number;
+  /**
+   * Deepest player stack any play left behind. A disarm threshold must exceed
+   * this, so it is the figure the armed/disarmed comparison is bracketed with.
+   */
+  readonly maxStackDepth: number;
+  /** Adversary multi-card plays into a player-held slot. */
+  readonly contestStacks: number;
+  /** Contest stacks against a player stack at least `deepStackThreshold` deep. */
+  readonly deepContestPlacements: number;
+  /** The deep-stack threshold the hit count was measured at. */
+  readonly deepStackThreshold: number;
+}
+
+/**
+ * Aggregate the player's stacking behaviour and the trigger's hits over a batch.
+ *
+ * Pure measurement over the harness's own records; `deepStackThreshold` is the
+ * same lever the adversary policy is driven with, so an armed and a disarmed
+ * sweep report comparable hit counts on one batch.
+ *
+ * @param summaries          The per-match summaries to aggregate.
+ * @param deepStackThreshold The depth at which a contest stack counts as a hit.
+ * @returns The folded stacking summary.
+ */
+export function summariseStacking(
+  summaries: readonly HeadlessMatchSummary[],
+  deepStackThreshold: number = DEEP_STACK_THRESHOLD,
+): StackingSummary {
+  const placements = summaries.flatMap((summary) => summary.playerPlacements);
+  const playerPlays = placements.length;
+  const multiCardPlays = placements.filter((placement) => placement.cardIds.length > 1).length;
+  const depths = placements.map((placement) => placement.stackDepth);
+  const contestStacks = summaries
+    .flatMap((summary) => summary.adversaryPlacements)
+    .filter((placement) => placement.adversaryIds.length > 1 && placement.contested);
+
+  return {
+    playerPlays,
+    multiCardPlays,
+    stackingRate: playerPlays === 0 ? 0 : round(multiCardPlays / playerPlays),
+    meanStackDepth:
+      playerPlays === 0
+        ? 0
+        : round(depths.reduce((total, depth) => total + depth, 0) / playerPlays),
+    maxStackDepth: depths.length === 0 ? 0 : Math.max(...depths),
+    contestStacks: contestStacks.length,
+    deepContestPlacements: contestStacks.filter(
+      (placement) => placement.playerStackDepth >= deepStackThreshold,
+    ).length,
+    deepStackThreshold,
+  };
+}
+
 /** The seed prefix the committed sweeps use (`rising-sweep-0`, `rising-sweep-1`, …). */
 export const DEFAULT_SWEEP_SEED_PREFIX = 'rising-sweep';
 
@@ -2369,6 +2500,11 @@ export interface HeadlessSweepSummary {
     readonly playerWins: number;
     readonly ties: number;
   }>;
+  /**
+   * The reference player's stacking behaviour and the deep-stack trigger's hit
+   * counts, folded from the per-match records (RISE-0MW3N3K65002K7EB AC4/AC6).
+   */
+  readonly stacking: StackingSummary;
 }
 
 /**
@@ -2386,6 +2522,10 @@ export function runHeadlessSweep(
 ): HeadlessSweepSummary {
   const summaries = seeds.map((seed) => runHeadlessMatch(seed, options));
   const cadence = summariseCadence(summaries);
+  const stacking = summariseStacking(
+    summaries,
+    options.adversaryOptions?.deepStackThreshold ?? DEEP_STACK_THRESHOLD,
+  );
   const maskedStallSeeds: Seed[] = [];
   const maskedStallBySide: Record<MaskedStallSide, number> = { player: 0, adversary: 0 };
   const illegalTransitionSeeds: Seed[] = [];
@@ -2435,6 +2575,7 @@ export function runHeadlessSweep(
       playerWins: summaries.filter((summary) => summary.outcome.winner === 'player').length,
       ties: summaries.filter((summary) => summary.outcome.tie).length,
     },
+    stacking,
   };
 }
 

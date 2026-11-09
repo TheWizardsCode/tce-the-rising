@@ -49,11 +49,13 @@ const TERMINAL_END_REASONS = {
   instantFaceOff: ['last-slot', 'deck-exhausted'],
 } as const;
 
-// Measured sweep cost is ~35 ms/seed (250 seeds ≈ 9 s under vite-node), so a
-// generous per-test timeout guards the CI host without masking a deadlock
-// (deadlocks are bounded by the harness's own turn cap). Raised to match the
-// project ceiling (RISE-0MW6MIT3K006ODLN) so a host running several agent
-// sessions' suites cannot fail this green batch on a timeout artifact.
+// Measured sweep cost is ~0.4–0.5 s/seed on the shared host (250 seeds ≈
+// 100–135 s; the progressive conveyor mechanic is the more expensive of the
+// two), so the per-test budget is set well above it. The timeout still guards
+// the CI host without masking a deadlock: deadlocks are bounded by the
+// harness's own turn cap, not by this value. Raised to match the project
+// ceiling (RISE-0MW6MIT3K006ODLN) so a host running several agent sessions'
+// suites cannot fail this green batch on a timeout artifact.
 const SWEEP_TIMEOUT = 600_000;
 
 /**
@@ -82,7 +84,15 @@ function assertCleanSweep(sweep: HeadlessSweepSummary): void {
 
 describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8CV06006B3AW)', () => {
   it('progressiveFaceOff: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'progressiveFaceOff' });
+    // The committed batch's cadence figures were measured with the constructive
+    // player, and the sibling `instantFaceOff` sweep above pins the same policy,
+    // so the two mechanics are compared like-for-like (a `progressiveFaceOff`
+    // sweep under the strategic opponent costs ~16x more per seed, which no
+    // sane budget would cover).
+    const sweep = runHeadlessSweep(SWEEP_SEEDS, {
+      mechanic: 'progressiveFaceOff',
+      playerPolicy: 'legacy-single',
+    });
     assertCleanSweep(sweep);
     expect(sweep.cadence.mechanic).toBe('progressiveFaceOff');
     // Every end is a rule-driven end of the conveyor mechanic: the last-slot

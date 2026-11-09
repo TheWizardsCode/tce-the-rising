@@ -97,7 +97,7 @@ describe('measurement readiness — in-scope mechanics and the per-build selecti
     // variable feeds, so this exercises the production selection path.
     for (const mechanic of PROGRESSION_MECHANICS) {
       setProgressionMechanicOverride(mechanic);
-      const options = parseArgs(['--seeds', '2']);
+      const options = parseArgs(['--seeds', '2', '--player-policy', 'legacy-single']);
       const sweep = runHeadlessSweep(sweepSeeds(2, options.seedPrefix), {
         playerPolicy: 'legacy-single',
       });
