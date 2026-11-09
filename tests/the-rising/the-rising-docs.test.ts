@@ -1097,7 +1097,9 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     // One end condition, one wording: both surfaces describe the single
     // immobility end (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
     expect(helpWinning).toMatch(/make no legal action/);
-    expect(victory).toMatch(/make no legal action/);
+    // The README emphasises the phrase in bold; strip the markdown markers
+    // before comparing the two surfaces.
+    expect(victory.replace(/[*`]/g, '')).toMatch(/make no legal action/);
   });
 });
 
