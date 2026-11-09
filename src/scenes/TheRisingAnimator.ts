@@ -879,6 +879,11 @@ export class TheRisingAnimator {
    * Plays `sfx-card-swap` at the start of the placement motion. This is the
    * single placement entry point: the adversary's flight
    * ({@link placeAdversaryOnBoard}) delegates to it.
+   *
+   * Under reduced motion `placeCard` plays no SFX (it snaps instantly), so the
+   * animator plays `SPIRIT_PLACE` itself to keep the "a card was played" signal
+   * audible (RISE-0MVTOOUZC006MT9X). Full-motion placement is unchanged: the
+   * beat stays sourced from `placeCard`'s `start` SFX to avoid a double-play.
    */
   placeOnBoard(options: PlaceOnBoardOptions): Phaser.Tweens.Tween {
     const tween = placeCard({
@@ -891,6 +896,12 @@ export class TheRisingAnimator {
       soundManager: this.soundManager,
       sfx: { start: THERISING_SFX_KEYS.SPIRIT_PLACE },
     });
+    if (this.reducedMotion) {
+      // placeCard plays no SFX in its reduced-motion branch, so the animator
+      // plays the placement beat itself to keep the "a card was played" signal
+      // audible (RISE-0MVTOOUZC006MT9X).
+      this.playSfx(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    }
     this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
     return tween;
   }

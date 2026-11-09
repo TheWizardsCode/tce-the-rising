@@ -1000,6 +1000,70 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   });
 });
 
+// ── Placement SFX under reduced motion (RISE-0MVTOOUZC006MT9X)
+
+// The core `placeCard` helper plays no SFX in its reduced-motion branch
+// (it snaps instantly). Under reduced motion the animator must play
+// the placement beat itself so the "a card was played" signal is never
+// lost. Under full motion the beat stays sourced from `placeCard`'n `start`
+// SFX so the animator does not double-play it.
+
+describe('placement SFX under reduced motion (RISE-0MVTOOUZC006MT9X)', () => {
+  beforeEach(() => {
+    mocks.dealCard.mockClear();
+    mocks.placeCard.mockClear();
+    mocks.shakeIllegalMove.mockClear();
+    mocks.popTextOrIcon.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('plays the placement beat under reduced motion (AC1)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+
+    animator.placeOnBoard({
+      target: { x: 0, y: 0 } as never,
+      destination: { x: 100, y: 200 },
+      onComplete,
+    });
+
+    // placeCard is called with reduced motion and the placement SFX key.
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(true);
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).sfx).toEqual({
+      start: THERISING_SFX_KEYS.SPIRIT_PLACE,
+    });
+    // The animator plays the placement beat itself.
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    // snap preserved: completion settles on the instant window (50 ms under
+    // reduced motion), with no travel or flip tween.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(50, onComplete);
+  });
+
+  it('does not double-play the placement beat under full motion (AC3)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+
+    animator.placeOnBoard({
+      target: { x: 0, y: 0 } as never,
+      destination: { x: 100, y: 200 },
+    });
+
+    // placeCard is called with full motion and the placement SFX key.
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(false);
+    // The animator does not play any SFX — the beat stays sourced from
+    // placeCard's `start` SFX, so there is no double-play.
+    expect(soundManager.play).not.toHaveBeenCalled();
+  });
+});
+
 
 // ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC, re-paced RISE-0MVCFXSLO003GV6K)
 
