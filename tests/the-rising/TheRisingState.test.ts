@@ -53,6 +53,7 @@ import {
 import { getFaceOffSupportSweep } from '../../src/TheRisingSupportSweep';
 import { buildAttritionState } from './attritionFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import {
   BATCH_DISCARD_SELECTION,
   BATCH_DRAW_DECK,
@@ -72,6 +73,7 @@ import {
 // The legacy (pre-attrition-default) ruleset is pinned per spec; the explicit
 // attrition specs pass `attrition: true`, which wins over this default.
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 /** An empty per-side support read-out (no eligible helpers). */
 const EMPTY_SUPPORT: PerSideSupport = {

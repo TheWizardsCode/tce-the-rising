@@ -60,6 +60,7 @@ import {
 } from '../../src/TheRisingProgression';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // Every spec in this file characterises the **shipped** ruleset, so the legacy
 // face-off removal applies throughout: a face-off removes only the contested
@@ -68,6 +69,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // flag-on removal is pinned by its own slices.
 pinLegacySupportSweep();
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 import { buildStackedBoard, readTieSlotRecord, tiedProgressiveBoard, tiedSlotBoard, type TieDirection } from './risingMatchHarness';
 import { TWO_CARD_STACK } from './stackFixtures';
 

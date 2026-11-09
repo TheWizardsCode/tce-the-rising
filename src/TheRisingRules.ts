@@ -93,6 +93,7 @@ import {
   type ProgressionMechanic,
 } from './TheRisingProgression';
 import { createAttritionRng, getFaceOffAttrition } from './TheRisingAttrition';
+import { getFaceOffLoserAttenuation } from './TheRisingLoserAttenuation';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 
@@ -1353,6 +1354,178 @@ function randomIndex(rng: () => number, count: number): number {
   return Math.min(count - 1, Math.max(0, scaled));
 }
 
+// ── Loser attenuation (RISE-0MW7VGD1X0024R2X) ────────────────
+//
+// The loser-attenuation ruleset replaces the all-or-nothing defeat of a
+// **lost** face-off: instead of every participating card leaving play, the
+// losing side absorbs a strength reduction equal to the **winning side's
+// summed base strength**. The reduction is applied to the contested-slot stack
+// first (weakest member first, the attrition absorption semantics), then spills
+// to the losing side's contributing supporters in seeded-random order; only a
+// card reduced to zero leaves play, and damage left once every participating
+// card is exhausted is discarded. It is the mirror of the winner-pays attrition
+// rule and composes with it (the winner still pays the loser's summed base
+// strength).
+
+/**
+ * One participating member the losing side's attenuation touched, in absorption
+ * order.
+ *
+ * Unlike {@link AttritionAbsorption} it carries the member's **slot**, because
+ * the reduction can spill from the contested slot into an adjacent supporter
+ * stack: a consumer persisting the survivor's `strengthReduction` must know
+ * which placement to write. `strengthAfter` is `0` exactly when `removed`.
+ */
+export interface LoserAttenuationAbsorption {
+  /** The affected member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The side that owns the member (the losing side). */
+  readonly side: BoardSide;
+  /** The slot the member occupies — the contested slot or a supporter slot. */
+  readonly slotIndex: number;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+  /** The member's effective strength as the damage reached it. */
+  readonly strengthBefore: number;
+  /** The strength left after absorption (`0` when removed). */
+  readonly strengthAfter: number;
+  /** Whether the member was removed from play (`strengthAfter === 0`). */
+  readonly removed: boolean;
+}
+
+/**
+ * The loser-attenuation aftermath of one **lost** face-off.
+ *
+ * Present only when the ruleset is on and the slot was a genuine loss (not a
+ * tie and not an attrition wipe, which keep the mutual-destruction removal).
+ * It names every participating member the reduction touched, in absorption
+ * order (contested stack weakest-first, then supporters in seeded-random
+ * order), so the record fully describes the graduated defeat.
+ */
+export interface SlotLoserAttenuation {
+  /**
+   * The total strength the losing side absorbed: the **winning** side's summed
+   * base strength. Support bonuses never add to it (the mirror of the winner's
+   * attrition basis).
+   */
+  readonly damage: number;
+  /** The side that lost the contest and absorbed the reduction. */
+  readonly loser: BoardSide;
+  /**
+   * Every participating member the reduction touched, in absorption order. A
+   * member listed with `removed: false` **survives** at its reduced strength; a
+   * `removed: true` member was reduced to zero and leaves play.
+   */
+  readonly absorbed: readonly LoserAttenuationAbsorption[];
+  /**
+   * Damage left once every participating card was exhausted. It is discarded —
+   * it never spills to a non-contributing card.
+   */
+  readonly discarded: number;
+}
+
+/** A supporter stack a loser's reduction can spill into. */
+export interface LoserSupporterStack {
+  /** The side that owns the supporter stack (the losing side). */
+  readonly side: BoardSide;
+  /** The slot the supporter stack occupies (immediately beside the contest). */
+  readonly slotIndex: number;
+  /** The stack's members, bottom to top. */
+  readonly members: readonly AttritionTargetMember[];
+}
+
+/**
+ * Pick a seeded-random permutation of `0…count−1` from an injected RNG.
+ *
+ * Used to choose the order in which a loser's contributing supporters absorb
+ * the remaining reduction. Deterministic from the caller's RNG (never
+ * `Math.random()`), so the same seed replays the same supporter order.
+ */
+function seededIndices(count: number, rng: () => number): number[] {
+  const indices = Array.from({ length: count }, (_, index) => index);
+  for (let i = count - 1; i > 0; i -= 1) {
+    const j = randomIndex(rng, i + 1);
+    const swap = indices[i]!;
+    indices[i] = indices[j]!;
+    indices[j] = swap;
+  }
+  return indices;
+}
+
+/**
+ * Apply the loser-attenuation `damage` to a losing side's participating cards.
+ *
+ * The **single** loser-attenuation loop (the mirror of
+ * {@link applyAttritionDamage}): the contested-slot stack absorbs first
+ * (weakest member first, seeded tie-break), then the remaining damage spills to
+ * the contributing supporter stacks in **seeded-random** order, each absorbing
+ * weakest-first the same way. A member reduced to zero is marked `removed`; the
+ * survivors keep the strength they were left with. Damage left after every
+ * participating card is exhausted is reported as `discarded` rather than
+ * spilling to a non-contributing card.
+ *
+ * Pure and total: inputs are never mutated, a non-positive/`NaN`/infinite
+ * `damage` or an empty participating set absorbs nothing, and the returned
+ * entries are in the order the damage reached the members.
+ *
+ * @param contestedMembers The losing stack in the contested slot, each naming
+ *   its owning side.
+ * @param contestedSlot    The slot the contested stack occupies.
+ * @param supporters       The losing side's contributing supporter stacks.
+ * @param damage           The total reduction (the winning side's summed base
+ *   strength in the resolver's own call).
+ * @param rng              The seeded RNG for supporter order and equal-strength
+ *   choices.
+ * @returns The absorbed members in absorption order plus any discarded damage.
+ */
+export function applyLoserAttenuation(
+  contestedMembers: readonly AttritionTargetMember[],
+  contestedSlot: number,
+  supporters: readonly LoserSupporterStack[],
+  damage: number,
+  rng: () => number = createAttritionRng(0, 0),
+): { absorbed: readonly LoserAttenuationAbsorption[]; discarded: number } {
+  if (!Number.isFinite(damage) || damage <= 0) {
+    return { absorbed: [], discarded: 0 };
+  }
+
+  const absorbed: LoserAttenuationAbsorption[] = [];
+  let remaining = Math.trunc(damage);
+  const record = (entry: AttritionAbsorption, slotIndex: number): void => {
+    absorbed.push({
+      cardId: entry.cardId,
+      side: entry.side,
+      slotIndex,
+      stackIndex: entry.stackIndex,
+      strengthBefore: entry.strengthBefore,
+      strengthAfter: entry.strengthAfter,
+      removed: entry.removed,
+    });
+    remaining -= entry.strengthBefore - entry.strengthAfter;
+  };
+
+  // 1. The contested stack absorbs first, weakest member first.
+  for (const entry of applyAttritionDamage(contestedMembers, remaining, rng)) {
+    record(entry, contestedSlot);
+  }
+
+  // 2. Remaining damage spills to the contributing supporters in
+  //    seeded-random order, each absorbing weakest-first the same way.
+  if (remaining > 0) {
+    for (const index of seededIndices(supporters.length, rng)) {
+      if (remaining <= 0) {
+        break;
+      }
+      const supporter = supporters[index]!;
+      for (const entry of applyAttritionDamage(supporter.members, remaining, rng)) {
+        record(entry, supporter.slotIndex);
+      }
+    }
+  }
+
+  return { absorbed, discarded: Math.max(0, remaining) };
+}
+
 /**
  * Options for {@link resolveBoardFaceOffs}.
  *
@@ -1385,10 +1558,27 @@ export interface ResolveBoardFaceOffsOptions {
    */
   readonly supportSweep?: boolean;
   /**
+   * Whether the **loser-attenuation** ruleset applies: a lost face-off reduces
+   * the losing side's participating cards (contested stack first, then its
+   * contributing supporters in seeded-random order) by the winning side's
+   * summed base strength instead of removing them, with only cards reduced to
+   * zero leaving play. Defaults to the build-time flag
+   * ({@link getFaceOffLoserAttenuation}), so an ordinary caller inherits the
+   * build's ruleset; an explicit `false` is the test/tool override that pins the
+   * shipped aftermath (wholesale losing removal + support sweep).
+   *
+   * Orthogonal to {@link attrition} and {@link supportSweep}: the winner still
+   * pays attrition and a tie/wipe still sweeps both sides. It only replaces the
+   * **loss** aftermath, so an exact tie (and an attrition wipe) keep today's
+   * mutual-destruction removal.
+   */
+  readonly loserAttenuation?: boolean;
+  /**
    * The seeded RNG used for equal-strength tie-breaks. Defaults to
    * `createAttritionRng(0, slotIndex)` — deterministic from the slot, so the
-   * same board always resolves identically. Only consulted when attrition
-   * applies and two members share the weakest strength.
+   * same board always resolves identically. Consulted when attrition applies
+   * and two members share the weakest strength, and when loser attenuation
+   * picks the supporter absorption order.
    */
   readonly rng?: () => number;
 }
@@ -1496,6 +1686,17 @@ export interface SlotFaceOff {
    * tell a wipe from an exact tie.
    */
   readonly attrition?: SlotAttrition;
+  /**
+   * The loser-attenuation aftermath of a **lost** contest
+   * (RISE-0MW7VGD1X0024R2X): the reduction, the losing side and every member
+   * the reduction touched, in absorption order.
+   *
+   * **Absent** when the ruleset is off, on an exact-strength tie and on an
+   * attrition wipe (all of which keep the mutual-destruction removal). Present
+   * on a genuine loss; a member listed with `removed: false` survives at its
+   * reduced strength, and a `removed: true` member leaves play.
+   */
+  readonly loserAttenuation?: SlotLoserAttenuation;
 }
 
 /**
@@ -1641,6 +1842,8 @@ export function resolveBoardFaceOffs(
 ): BoardFaceOffResolution {
   const attritionEnabled = options.attrition ?? getFaceOffAttrition();
   const supportSweepEnabled = options.supportSweep ?? getFaceOffSupportSweep();
+  const loserAttenuationEnabled =
+    options.loserAttenuation ?? getFaceOffLoserAttenuation();
   const faceOffs: SlotFaceOff[] = [];
   const winners: (BoardSide | null)[] = [];
   const winningDeathYears: number[] = [];
@@ -1774,6 +1977,9 @@ export function resolveBoardFaceOffs(
     // both stacks (a mutual destruction); a win removes the whole losing stack
     // while the winner's stack stays (at its reduced strength under attrition).
     const slotRemovedCardIds: string[] = [];
+    // The loser-attenuation aftermath of a genuine loss (absent on a tie/wipe
+    // and with the flag off). Declared here so the sweep gate below reads it.
+    let loserAttenuation: SlotLoserAttenuation | undefined;
     if (tieEquivalent) {
       if (wiped) {
         wipedSlots.push(slot);
@@ -1793,11 +1999,60 @@ export function resolveBoardFaceOffs(
       }
     } else {
       const losingMembers = outcome === 'player' ? adversaryMembers : playerMembers;
-      for (const member of losingMembers) {
-        // Keyed by side and slot as well as id: a card id that names both a
-        // spirit and an adversary (a hand-built board) must never sweep the
-        // other side's copy elsewhere on the board.
-        recordRemoval(loser!, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+      const losingSide = loser!;
+      if (loserAttenuationEnabled) {
+        // Graduated defeat (RISE-0MW7VGD1X0024R2X): the losing side absorbs the
+        // **winning** side's summed base strength, contested stack first
+        // (weakest-first) then its contributing supporters in seeded-random
+        // order. Only members reduced to zero leave play; survivors keep their
+        // reduced strength on the swept board.
+        const winnerBaseStrength =
+          successor === 'player' ? playerBaseStrength : adversaryBaseStrength;
+        const losingSupport = losingSide === 'player' ? playerSupport : adversarySupport;
+        const supporterStacks = losingSupport.helpers.map((helper) => ({
+          side: losingSide,
+          slotIndex: helper.slotIndex,
+          members: faceOffStackMembers(board, losingSide, helper.slotIndex).map((member) => ({
+            ...member,
+            side: losingSide,
+          })),
+        }));
+        const attenuation = applyLoserAttenuation(
+          losingMembers.map((member) => ({ ...member, side: losingSide })),
+          slot,
+          supporterStacks,
+          winnerBaseStrength,
+          options.rng ?? createAttritionRng(0, slot),
+        );
+        for (const entry of attenuation.absorbed) {
+          if (entry.removed) {
+            recordRemoval(
+              entry.side,
+              entry.slotIndex,
+              entry.cardId,
+              entry.stackIndex,
+              slotRemovedCardIds,
+            );
+          } else {
+            damagedStrength.set(
+              `${entry.side}:${entry.slotIndex}:${entry.cardId}:${entry.stackIndex}`,
+              entry.strengthAfter,
+            );
+          }
+        }
+        loserAttenuation = {
+          damage: winnerBaseStrength,
+          loser: losingSide,
+          absorbed: attenuation.absorbed,
+          discarded: attenuation.discarded,
+        };
+      } else {
+        for (const member of losingMembers) {
+          // Keyed by side and slot as well as id: a card id that names both a
+          // spirit and an adversary (a hand-built board) must never sweep the
+          // other side's copy elsewhere on the board.
+          recordRemoval(losingSide, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+        }
       }
       // Attrition removes a **winning** member whose strength the damage took
       // to zero (AC3). The losing stack keeps its place in the removal list
@@ -1818,7 +2073,12 @@ export function resolveBoardFaceOffs(
     // whole, because the support read-out sums the stack. `recordRemoval`
     // de-duplicates, so a helper stack that is also a resolved losing stack is
     // never counted twice.
-    if (supportSweepEnabled) {
+    //
+    // Loser attenuation replaces the loss sweep: when a genuine loss was
+    // attenuated, the losing side's supporters are **reduced** (above) rather
+    // than swept, so the sweep is skipped for that slot. A tie or an attrition
+    // wipe still sweeps both sides (the mutual destruction is unchanged).
+    if (supportSweepEnabled && loserAttenuation === undefined) {
       // The rule itself lives in `sweptSupporterStacks`, so the immediate path
       // applies the identical sweep scope.
       for (const {
@@ -1864,6 +2124,7 @@ export function resolveBoardFaceOffs(
       playerVp,
       adversaryVp,
       ...(attrition ? { attrition } : {}),
+      ...(loserAttenuation ? { loserAttenuation } : {}),
     });
     // Positional: a tied slot pushes `null` at its own index.
     winners.push(winner);

@@ -23,10 +23,12 @@ import { ADVERSARIES } from '../../src/TheRisingContent';
 import { readTieSlotRecord, tiedSlotBoard } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The legacy (pre-attrition-default) ruleset is pinned per spec; see
 // `attritionConditioning`.
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 // The scene-side gating contract (RISE-0MVCRIAP3004RQF8) is asserted at the
 // turn-controller seam in Node: Phaser and the @ui drag-drop factory are

@@ -62,10 +62,12 @@ import {
 import { buildStackedBoard } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The legacy (pre-attrition-default) ruleset is pinned per spec; the attrition
 // docs spec passes an explicit `attrition: true`, which wins over this default.
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { TWO_CARD_STACK } from './stackFixtures';
 

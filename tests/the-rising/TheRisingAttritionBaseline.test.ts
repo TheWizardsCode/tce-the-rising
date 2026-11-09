@@ -51,6 +51,7 @@ import {
 } from './attritionFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The support-sweep flag is pinned **off** for the whole file: this suite is
 // the characterisation pin for the shipped arithmetic, whose support case
@@ -58,6 +59,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // ruleset would remove and the legacy ruleset must leave in place.
 pinLegacySupportSweep();
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 // ── Fixture boards ──────────────────────────────────────────
 //

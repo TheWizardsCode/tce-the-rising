@@ -57,11 +57,13 @@ import { zoneCensus, zoneViolations } from './risingMatchHarness';
 import { buildAttritionBoard } from './attritionFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The legacy (pre-attrition-default) ruleset is pinned per spec; each attrition
 // spec passes an explicit `attrition: true`, which wins over this default. See
 // `attritionConditioning`.
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 // ── Fixtures ────────────────────────────────────────────────
 

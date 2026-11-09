@@ -38,6 +38,7 @@ import {
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The support-sweep flag is pinned **off** for the whole file: these specs
 // pin the shipped attrition arithmetic, including the supported wipe whose
@@ -45,6 +46,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // change the survivor sets they assert) — RISE-0MW3FPKKY004YDPM.
 pinLegacySupportSweep();
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 afterEach(() => {
   resetFaceOffAttritionOverride();
