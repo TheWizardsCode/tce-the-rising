@@ -126,6 +126,46 @@ it, plus a named in-process reproduction sub-batch (`reproduction`) that the
 evidence suite replays seed for seed
 (`tests/the-rising/rising-cadence-evidence.test.ts`).
 
+### Weight sensitivity of the strategic scorer (RISE-0MW3N3N95008SJ0O)
+
+The strategic player's weights are **declared, not tuned to produce hits** — so
+the finding the baseline above measures must not depend on one hand-picked
+vector. `scripts/rising-cadence-report.ts --weight-sensitivity` therefore sweeps
+every weight **one at a time** over a declared grid (each weight varied by a
+declared factor around its default, all other weights at their declared
+defaults) on the **same** 250-seed batch, and reports each cell's stacking rate,
+mean/max player stack depth and the trigger's `contestStacks` /
+`deepContestPlacements`.
+
+Both mechanics are committed as generated evidence (never hand-edited), beside
+the baseline they sweep:
+
+- [`rising-sweep-250-strategic-player-sensitivity/`](./rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.md)
+  — `progressiveFaceOff`.
+- [`rising-sweep-250-strategic-player-sensitivity-instantFaceOff/`](./rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md)
+  — `instantFaceOff`.
+
+```bash
+# progressiveFaceOff — the declared default vector plus every weight at x0.5/x2
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --weight-sensitivity \
+  --write docs/balance/rising-sweep-250-strategic-player-sensitivity
+
+# instantFaceOff — the same grid under the disposal mechanic
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --weight-sensitivity \
+  --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff
+```
+
+The grid is declared in the script (`STRATEGIC_WEIGHT_NAMES` /
+`STRATEGIC_WEIGHT_SENSITIVITY_FACTORS`), never in `src/`. Each payload identifies
+the declared default vector, reports **every** cell, and carries a computed
+weight-robustness verdict for the stacking/trigger finding. **No cell is
+selected from the grid, no weight is chosen because it produces trigger hits,
+and no default changes here** — the table exists to show whether the finding is a
+property of the game's arithmetic or of one vector (RISE-0MW3N3N95008SJ0O AC4).
+
 ### Ruleset selection (attrition build flag)
 
 A sweep always measures the **build-resolved** ruleset: there is no `--ruleset`

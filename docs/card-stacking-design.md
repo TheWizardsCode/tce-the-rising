@@ -472,8 +472,12 @@ All eight weights are **named constants** in the harness
 (`DEFAULT_STRATEGIC_PLAYER_WEIGHTS`), documented inline and individually
 overridable per match (`HeadlessMatchOptions.playerWeights`). They are
 **declared, not tuned to produce hits**: the sensitivity sweep is
-`RISE-0MW3N3N95008SJ0O`. One victory point is the unit, so a weight of `1` means
-"worth one VP".
+`RISE-0MW3N3N95008SJ0O`, which varies each weight one at a time over a declared
+grid on the committed 250-seed batch and commits the whole table under
+`docs/balance/rising-sweep-250-strategic-player-sensitivity{,-instantFaceOff}/`
+(`--weight-sensitivity`). The grid is declared in the measure script, never in
+`src/`, and the sweep selects no weight and changes no default. One victory
+point is the unit, so a weight of `1` means "worth one VP".
 
 **Trigger-agnostic by construction.** The scorer reads the board, the hand, the
 gate, the resolver and the declared weights — never `DEEP_STACK_THRESHOLD`, the
