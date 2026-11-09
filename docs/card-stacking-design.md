@@ -508,3 +508,23 @@ sweep batch size (`RISE-0MW3N3LMI0081XZ7`).
 | Attrition flag, seeded tie-break RNG | `src/TheRisingAttrition.ts` |
 | Adversary stacking policy | `src/TheRisingAdversary.ts` |
 | Player-facing copy | `src/help-content.json`, `src/TheRisingHelpContent.ts`, `README.md` |
+
+## Loser attenuation (build-time flag, on by default)
+
+A lost face-off no longer has to remove every participating card. Under
+`VITE_RISING_FACE_OFF_LOSER_ATTENUATION` (default **on**) the losing side
+absorbs a strength reduction equal to the **winning** side's summed base
+strength — the mirror of the attrition aftermath — applied to its
+contested-slot stack first (weakest member first) and then to its contributing
+adjacent-slot supporters in seeded-random order. A card reduced to zero leaves
+play; every other participating card stays on the board at its reduced strength,
+and the reduction is persisted on the placement (`strengthReduction`) so later
+face-offs, the tooltip and a save/load round trip read the reduced value. Damage
+left once every participating card is exhausted is discarded. With the flag on
+it **replaces the support-sweep removal** for the losing side (supporters are
+reduced, not swept); a surviving loser keeps its contested slot, so a slot-0
+loss leaves both the winner and the surviving loser in slot 0 and the timeline
+does **not** shift. An exact tie keeps today's mutual-destruction removal. With
+the flag **off**, the whole-stack sweep described above (and the support sweep)
+is unchanged. The rule is implemented once (`applyLoserAttenuation`) and shared
+by `resolveBoardFaceOffs` and the immediate path, so the two cannot drift.

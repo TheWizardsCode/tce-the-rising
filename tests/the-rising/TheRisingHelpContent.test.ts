@@ -389,11 +389,15 @@ describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
     resetFaceOffAttritionOverride();
   });
 
-  it('places a Face-off Attrition section between Progression Mechanics and Saving', () => {
+  it('places a Face-off Attrition section between Progression Mechanics and the loser-attenuation section', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Face-off Attrition');
     const index = THERISING_HELP_HEADINGS.indexOf('Face-off Attrition');
     expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Progression Mechanics');
-    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
+    // The loser-attenuation ruleset (RISE-0MW7VGD1X0024R2X) follows the
+    // attrition section and precedes the remaining sections.
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Face-off Loser Attenuation');
+    const loser = THERISING_HELP_HEADINGS.indexOf('Face-off Loser Attenuation');
+    expect(THERISING_HELP_HEADINGS[loser + 1]).toBe('Saving and Resuming');
   });
 
   it('states the build-time flag and that there is no in-game switch', () => {
@@ -674,9 +678,12 @@ describe('The Rising — support-sweep help copy (RISE-0MW3FPNK60006WMY)', () =>
     expect(body).toContain('VITE_RISING_FACE_OFF_SUPPORT_SWEEP');
     expect(body).toMatch(/no in-game switch/);
     expect(body).toMatch(/no saved preference/);
-    // The default is on: the copy never words the flag as opt-in and never
-    // invents a Settings toggle.
-    expect(body).toMatch(/with it on \(the default\)/i);
+    // The default is on, but loser attenuation now defaults on too and takes
+    // precedence for a lost face-off, so the copy states the sweep applies only
+    // when that ruleset is off rather than calling the sweep the unconditional
+    // default. It never invents a Settings toggle.
+    expect(body).toMatch(/with the sweep on/i);
+    expect(body).toMatch(/loser-attenuation/i);
     expect(body).not.toMatch(/settings/i);
   });
 

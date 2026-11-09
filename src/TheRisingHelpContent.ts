@@ -133,6 +133,7 @@ import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import { getFaceOffAttrition } from './TheRisingAttrition';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
+import { getFaceOffLoserAttenuation } from './TheRisingLoserAttenuation';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -186,6 +187,18 @@ export interface RisingHelpValues {
    * the legacy ruleset keeps them.
    */
   readonly faceOffSupportSweep: 'enabled' | 'disabled';
+  /**
+   * Whether this build attenuates a defeated side's participating cards instead
+   * of sweeping them.
+   *
+   * Resolved from {@link getFaceOffLoserAttenuation} so the copy names the
+   * ruleset the build actually plays, exactly as the attrition, timeline-victory
+   * and support-sweep copy name theirs (parent RISE-0MW7VGD1X0024R2X). With it
+   * on (the default) a lost face-off reduces the losing side's participating
+   * cards rather than removing them; with it off the legacy whole-stack removal
+   * and support sweep apply.
+   */
+  readonly faceOffLoserAttenuation: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -214,6 +227,7 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     faceOffAttrition: getFaceOffAttrition() ? 'enabled' : 'disabled',
     timelineVictory: getTimelineVictory() ? 'enabled' : 'disabled',
     faceOffSupportSweep: getFaceOffSupportSweep() ? 'enabled' : 'disabled',
+    faceOffLoserAttenuation: getFaceOffLoserAttenuation() ? 'enabled' : 'disabled',
   };
 }
 

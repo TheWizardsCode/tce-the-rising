@@ -614,7 +614,7 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     // timeline-victory name their rulesets (RISE-0MW0VQ6NL0017E5T).
     expect(sectionBody).toMatch(/support sweep/);
     expect(sectionBody).toMatch(/vite_rising_face_off_support_sweep/);
-    expect(sectionBody).toMatch(/this build sweeps supporters|swept with the champion/);
+    expect(sectionBody).toMatch(/with the sweep on, a defeat sweeps supporters|swept with the champion/i);
     expect(sectionBody).toMatch(/never removed/);
     expect(sectionBody).toMatch(/only the losing champion leaves the board/);
     // The value is interpolated from the live flag, never hard-coded.
