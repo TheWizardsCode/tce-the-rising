@@ -1476,7 +1476,10 @@ export class TheRisingRenderer {
    * press-and-hold path (Phaser reports a finger release as `wasTouch`, and a
    * mouse release therefore leaves the tooltip up while the pointer still
    * rests on the card). `gameout` dismisses the tooltip when the pointer leaves
-   * the canvas entirely, so no stale overlay survives.
+   * the canvas entirely, so no stale overlay survives. The game's `BLUR` and
+   * `HIDDEN` events drop it when the window loses focus or the tab is
+   * backgrounded — no pointer path runs then, so without them a raised card
+   * could survive the player looking away (AC3).
    */
   private wireCardTooltipPointer(): void {
     if (this.cardTooltipPointerWired) return;
@@ -1487,6 +1490,9 @@ export class TheRisingRenderer {
     input.on(Phaser.Input.Events.POINTER_DOWN, this.onCardTooltipPointerDown, this);
     input.on(Phaser.Input.Events.POINTER_UP, this.onCardTooltipPointerUp, this);
     input.on(Phaser.Input.Events.GAME_OUT, this.onCardTooltipPointerLeave, this);
+    const gameEvents = this.scene.game?.events;
+    gameEvents?.on(Phaser.Core.Events.BLUR, this.onCardTooltipPointerLeave, this);
+    gameEvents?.on(Phaser.Core.Events.HIDDEN, this.onCardTooltipPointerLeave, this);
   }
 
   /** Detach the card-tooltip pointer wiring (scene teardown). */
@@ -1494,6 +1500,9 @@ export class TheRisingRenderer {
     if (!this.cardTooltipPointerWired) return;
     this.cardTooltipPointerWired = false;
     const input = this.scene.input;
+    const gameEvents = this.scene.game?.events;
+    gameEvents?.off(Phaser.Core.Events.BLUR, this.onCardTooltipPointerLeave, this);
+    gameEvents?.off(Phaser.Core.Events.HIDDEN, this.onCardTooltipPointerLeave, this);
     if (!input) return;
     input.off(Phaser.Input.Events.POINTER_MOVE, this.onCardTooltipPointerMove, this);
     input.off(Phaser.Input.Events.POINTER_DOWN, this.onCardTooltipPointerDown, this);
@@ -1525,6 +1534,11 @@ export class TheRisingRenderer {
    * One router drives **both** the tooltip and the hover raise so they can
    * never disagree (RISE-0MW11SN8O005WV49 AC3). In order:
    *
+   * 0. While a pointer-owning overlay is open (the settings panel, a game-over
+   *    modal) the board behind it is **not** hoverable: any raise is dropped
+   *    and no face answers. The geometric `cardTooltipEntryAt` cannot see the
+   *    overlay, so without this a raised card would survive the player moving
+   *    onto the panel (AC1/AC3).
    * 1. A **raised card owns the hover** while the pointer stays inside its
    *    raised face. This stickiness is what stops raising a card from
    *    re-targeting it to a neighbour or oscillating as the face moves.
@@ -1539,6 +1553,11 @@ export class TheRisingRenderer {
    */
   private resolveCardHover(pointer: Phaser.Input.Pointer): CardTooltipEntry | undefined {
     if (!pointer) return undefined;
+
+    if (this.cardHoverBlocked()) {
+      this.restoreRaisedCard();
+      return undefined;
+    }
 
     if (this.cardRaiseSuppressed()) {
       this.restoreRaisedCard();
@@ -1596,7 +1615,9 @@ export class TheRisingRenderer {
 
   /**
    * Raise a covered board card: bring it above every stack-mate and the
-   * legal-target indicator band, and step it out along its own fan axis.
+   * legal-target indicator band, and step it towards its **uncovered** side
+   * (see {@link stackMemberRaise}), so the raised face keeps the pointer that
+   * triggered it.
    *
    * Restores the previous owner first so only one card is ever raised. The
    * resting transform is **recomputed** from {@link stackFanSpreads} on
@@ -1691,6 +1712,25 @@ export class TheRisingRenderer {
     return Boolean(
       controller?.isResolutionSequencePlaying || controller?.isCardDragInFlight,
     );
+  }
+
+  /**
+   * Whether a pointer-owning overlay currently covers the board.
+   *
+   * The shipped settings panel and the game-over modal are painted **above**
+   * every card, but {@link cardTooltipEntryAt} tests card faces geometrically
+   * and cannot see them, and a raised card's own stickiness would keep the
+   * hover alive over the overlay. So the board is treated as not hoverable
+   * while one is open: moving onto it restores any raise and hides the tooltip
+   * (AC1/AC3). Read through the scene's public fields, so a replay/test scene
+   * without them simply never blocks.
+   */
+  private cardHoverBlocked(): boolean {
+    const scene = this.scene as unknown as {
+      settingsPanel?: { isOpen?: boolean };
+      gameOverOverlay?: unknown;
+    };
+    return Boolean(scene.settingsPanel?.isOpen || scene.gameOverOverlay);
   }
 
   /**

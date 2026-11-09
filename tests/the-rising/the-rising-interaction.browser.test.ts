@@ -3620,6 +3620,232 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     await settlePointer();
     expect(scene.turnController.isCardDragInFlight).toBe(false);
   });
+
+  /** A player stack of `count` distinct roster spirits, bottom → top. */
+  function playerStackOf(count: number) {
+    return ROSTER.spirits.slice(0, count).map((spirit) => ({
+      spiritId: spirit.id,
+      eraId: spirit.eraId,
+      year: spirit.dateRange.from,
+    }));
+  }
+
+  /** An adversary stack of `count` distinct adversary cards, bottom → top. */
+  function adversaryStackOf(count: number) {
+    return ADVERSARIES.slice(0, count).map((adversary) => ({
+      adversaryId: adversary.id,
+      eraId: adversary.eraId,
+    }));
+  }
+
+  /** One board slot holding a `depth`-card stack on `side`. */
+  function stackSlot(
+    side: 'player' | 'adversary',
+    depth: number,
+  ): BoardSlot {
+    return side === 'player'
+      ? { player: playerStackOf(depth), adversary: [] }
+      : { player: [], adversary: adversaryStackOf(depth) };
+  }
+
+  /**
+   * Place a `depth`-card stack on `side` in `slot`, optionally with a decoy
+   * stack in another slot (so "move to another stack" has a real target), and
+   * repaint.
+   */
+  function setStack(
+    scene: TheRisingScene,
+    side: 'player' | 'adversary',
+    slot: number,
+    depth: number,
+    decoy?: { side: 'player' | 'adversary'; slot: number; depth: number },
+  ): void {
+    const board = emptyBoard();
+    board[slot] = stackSlot(side, depth);
+    if (decoy) board[decoy.slot] = stackSlot(decoy.side, decoy.depth);
+    setBoard(scene, board);
+  }
+
+  /** A painted card container's full resting transform. */
+  function restTransform(card: Phaser.GameObjects.Container) {
+    return {
+      x: card.x,
+      y: card.y,
+      rotation: card.rotation,
+      depth: card.depth,
+    };
+  }
+
+  /** Assert a card is back at exactly the transform it rested at. */
+  function expectAtRest(
+    card: Phaser.GameObjects.Container,
+    rest: ReturnType<typeof restTransform>,
+  ): void {
+    expect(card.depth).toBe(rest.depth);
+    expect(card.x).toBeCloseTo(rest.x, 9);
+    expect(card.y).toBeCloseTo(rest.y, 9);
+    expect(card.rotation).toBeCloseTo(rest.rotation, 9);
+  }
+
+  /** Dispatch the canvas' `mouseout` — the real DOM event behind GAME_OUT. */
+  function dispatchCanvasOut(): void {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    canvas.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, cancelable: true, view: window }));
+  }
+
+  /** Raise a covered member and return it with its resting transform. */
+  async function raiseCoveredMember(
+    scene: TheRisingScene,
+    side: 'player' | 'adversary',
+    slot: number,
+    depth: number,
+    index: number,
+  ): Promise<{ member: Phaser.GameObjects.Container; rest: ReturnType<typeof restTransform> }> {
+    setStack(scene, side, slot, depth);
+    await settlePointer();
+    const member = scene.boardRenderer.findBoardStack(side, slot)[index]!;
+    const rest = restTransform(member);
+    const trigger = visibleSliverPoint(member);
+    await movePointerTo(scene, trigger.x, trigger.y);
+    expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    return { member, rest };
+  }
+
+  it('AC2 — a right-of-centre covered member stays raised under the same pointer point', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    setStack(scene, 'player', 2, 4);
+    await settlePointer();
+
+    // Index 2 of a four-card fan sits right of the fan centre and is covered
+    // by index 3. The old `sign(offset)` step pushed its face 26 px right,
+    // out from under the pointer, so the next move raised its left-hand
+    // stack-mate instead of keeping it.
+    const members = renderer.findBoardStack('player', 2);
+    expect(members).toHaveLength(4);
+    const raised = members[2]!;
+    const spreads = stackFanSpreads(4, { budget: fanBudget(scene) });
+    const geometry = stackMemberRaise(spreads, 2);
+    expect(geometry.rest.offset).toBeGreaterThan(0);
+    expect(geometry.raised.offset).toBeLessThan(geometry.rest.offset);
+
+    const rest = restTransform(raised);
+    const trigger = visibleSliverPoint(raised);
+    await movePointerTo(scene, trigger.x, trigger.y);
+
+    // The hovered member — and only it — is raised board-wide.
+    expect(raised.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    for (const [index, member] of members.entries()) {
+      if (index !== 2) expect(member.depth).toBe(0);
+    }
+
+    // A further move over the *same* world point restores nothing and
+    // re-raises nothing: the lifted face still contains the trigger point, so
+    // the raised card keeps the hover (no re-target, no flicker).
+    await movePointerTo(scene, trigger.x, trigger.y);
+    expect(raised.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    for (const [index, member] of members.entries()) {
+      if (index !== 2) expect(member.depth).toBe(0);
+    }
+
+    // Leaving restores the exact resting fan transform, order unchanged.
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    expectAtRest(raised, rest);
+    expect(renderer.findBoardStack('player', 2)).toHaveLength(4);
+  });
+
+  it('AC1/AC5 — every pointer dismissal path restores exactly (depths 2–5, both sides)', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    let rotations = 0;
+
+    for (const depth of [2, 3, 4, 5]) {
+      for (const side of ['player', 'adversary'] as const) {
+        const slot = side === 'player' ? 2 : 3;
+        const decoySide = side === 'player' ? 'adversary' : 'player';
+        for (let index = 0; index < depth - 1; index += 1) {
+          setStack(scene, side, slot, depth, { side: decoySide, slot: 0, depth: 2 });
+          await settlePointer();
+
+          const members = renderer.findBoardStack(side, slot);
+          const member = members[index]!;
+          const rest = restTransform(member);
+          const trigger = visibleSliverPoint(member);
+          await movePointerTo(scene, trigger.x, trigger.y);
+          expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+          // A decoy stack gives the "another stack" path a real covered
+          // member to land on; the empty slot and HUD are genuinely off the
+          // main stack.
+          const decoy = renderer.findBoardStack(decoySide, 0)[0]!;
+          const decoySliver = visibleSliverPoint(decoy);
+          const emptySlot = renderer.getBoardSlotRects()[4]!;
+          const handCard = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+          const handCentre = cardFacePoint(handCard, { x: 0, y: 0 });
+          const paths = [
+            { name: 'empty board', run: () => movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y) },
+            { name: 'another slot', run: () => movePointerTo(scene, emptySlot.x, emptySlot.y) },
+            { name: 'another stack', run: () => movePointerTo(scene, decoySliver.x, decoySliver.y) },
+            { name: 'hand row', run: () => movePointerTo(scene, handCentre.x, handCentre.y) },
+            { name: 'HUD', run: () => movePointerTo(scene, 1236, 24) },
+          ];
+          const path = paths[rotations % paths.length]!;
+          rotations += 1;
+          await path.run();
+
+          // The main member is always restored exactly, whichever path took
+          // the pointer away (the decoy may raise in its place).
+          expectAtRest(member, rest);
+          expect(renderer.findBoardStack(side, slot)).toHaveLength(depth);
+        }
+      }
+    }
+  });
+
+  it('AC1/AC3 — leaving the canvas, losing focus and a pointer-owning overlay restore the raise', async () => {
+    const scene = await bootScene();
+
+    // Leaving the canvas entirely (the canvas' mouseout → Phaser GAME_OUT).
+    {
+      const { member, rest } = await raiseCoveredMember(scene, 'player', 2, 4, 2);
+      dispatchCanvasOut();
+      await settlePointer();
+      expectAtRest(member, rest);
+      expect(tooltipNode()!.style.display).toBe('none');
+    }
+
+    // Window blur / loss of focus (Phaser's Core BLUR event).
+    {
+      const { member, rest } = await raiseCoveredMember(scene, 'adversary', 3, 4, 2);
+      window.dispatchEvent(new Event('blur'));
+      await settlePointer();
+      expectAtRest(member, rest);
+      expect(tooltipNode()!.style.display).toBe('none');
+    }
+
+    // Moving onto an overlay that owns the pointer (the settings panel) while
+    // the raised face lies geometrically underneath it. The raise must drop:
+    // the board behind an overlay is not hoverable.
+    {
+      const { member, rest } = await raiseCoveredMember(scene, 'player', 4, 4, 2);
+      scene.settingsPanel.open();
+      await settlePointer();
+      const trigger = visibleSliverPoint(member);
+      await movePointerTo(scene, trigger.x, trigger.y);
+      expectAtRest(member, rest);
+      expect(tooltipNode()!.style.display).toBe('none');
+      scene.settingsPanel.close();
+      await settlePointer();
+    }
+
+    // A touch release is the fifth dismissal path: POINTER_UP with `wasTouch`
+    // calls the same `hideCardTooltip` → `restoreRaisedCard` this test proves
+    // restores the raise (see the card-tooltip AC2 touch spec, which pins that
+    // a real finger release reaches that handler). It is not re-driven here
+    // because Phaser's mouse pointer and touch pointer cannot be interleaved
+    // reliably in this harness (a mouse move before the touch sequence stops
+    // the release reaching the scene).
+  });
 });
 
 // ── Rising rejection reason toast (RISE-0MVPXGKNR001EN3Y, AC1–AC6) ──
