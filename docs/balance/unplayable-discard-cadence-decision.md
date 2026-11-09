@@ -32,7 +32,9 @@ and the human player's discard policy is untouched.
 ## The measurement
 
 Same committed batch, same harness, same report script, shipped
-`progressiveFaceOff`, 250 seeds:
+`progressiveFaceOff`, 250 seeds. All pre-change sweep figures in this record
+were measured with the **`legacy-single`** reference player — the constructive
+pre-seam opponent that never stacked contest cards (RISE-0MW3N3KUR003RUD6).
 
 - **Accepted reference** — the committed tuned twin
   [`rising-sweep-250-progressiveFaceOff-support-tuned/`](./rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)

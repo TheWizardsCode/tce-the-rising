@@ -24,6 +24,9 @@ pre-grace-turn/pre-66-card baseline, and the retune decision it supports.
   size) and the committed sweep test's **250 seeds** (`rising-sweep-0` …
   `rising-sweep-249`, a subset of the 1,000). Deck: the shipped 66-spirit roster
   (`src/data/adversaries.json`). Measurement base commit: `e5b99a0` (current `dev`).
+  All pre-change sweep figures were measured with the **`legacy-single`** reference
+  player — the constructive pre-seam opponent that never stacked contest cards
+  (RISE-0MW3N3KUR003RUD6).
 - Raw data: `docs/balance/confirmed-clock-cadence.{md,json}` (1,000 seeds) and
   `docs/balance/rising-sweep-250/confirmed-clock-cadence.{md,json}` (250 seeds).
 

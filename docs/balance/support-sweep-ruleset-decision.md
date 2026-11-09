@@ -59,3 +59,16 @@ now **conditional on the flag**:
 Cross-referenced from the README, the strength design doc, the balance evidence
 README and the support-bonus-retune decision, so a written rules statement can
 never contradict what the code enforces.
+
+## Loser-attenuation amendment (RISE-0MW7VGD1X0024R2X)
+
+The loser-attenuation ruleset (`VITE_RISING_FACE_OFF_LOSER_ATTENUATION`, default
+**on**) supersedes this decision's removal scope for a **lost** face-off: the
+losing side's participating cards — the contested stack first, then its
+contributing supporters in seeded-random order — are **reduced** by the winning
+side's summed base strength, and only cards taken to zero leave play. The
+support-sweep removal therefore applies only when loser attenuation is **off**
+(the legacy ruleset), and a supporting character is no longer unconditionally
+swept on a loss. An exact tie still removes both champions and both sides'
+contributing supporters. With both flags off, the original removal scope in
+this document holds unchanged.

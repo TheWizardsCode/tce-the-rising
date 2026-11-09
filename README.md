@@ -191,10 +191,14 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    [Stacking and combined plays](#stacking-and-combined-plays)) — the higher
    total wins, the winner's side **scores the losing stack's summed base
    strength** in victory points (the support bonus never scores VP), and the
-   **whole losing stack** leaves the board. Under the support-sweep ruleset
-   (the build default) the losing side's contributing adjacent-slot supporters
-   leave with it; the legacy ruleset keeps them (see
-   [Supporting actors](#supporting-actors)). An **exact tie** is a **mutual
+   **whole losing stack** leaves the board — the **legacy** aftermath, played
+   when loser attenuation is off. With **loser attenuation on (the default)**
+   the losing side's participating cards are **reduced** instead and only cards
+   taken to zero leave (see
+   [Face-off loser attenuation](#face-off-loser-attenuation)); when attenuation
+   is off, under the support-sweep ruleset the losing side's contributing
+   adjacent-slot supporters leave with it, and the legacy sweep-off ruleset
+   keeps them (see [Supporting actors](#supporting-actors)). An **exact tie** is a **mutual
    destruction**: **both stacks leave the board** and **neither side scores**.
    When **slot 0**
    resolves the winner additionally scores **its own stack's summed base
@@ -241,8 +245,11 @@ sum of its members' strengths**, and a neighbouring stack lends
 +1 chronological bonus is gone, RISE-0MVTU0HG7002DZWM). The winner's
 side scores the **losing stack's summed base strength** in victory points.
 
-**Whole-stack sweep.** The **entire losing stack leaves the board** — never
-half of it — while the winning stack stays in play, and a stack counts as **one
+**Whole-stack sweep (legacy aftermath).** With loser attenuation off, the
+**entire losing stack leaves the board** — never half of it — while the winning
+stack stays in play; with loser attenuation on (the default) the stack is
+reduced and only members taken to zero leave (see
+[Face-off loser attenuation](#face-off-loser-attenuation)). A stack counts as **one
 occupant** of its slot for the end condition. Its timeline year is its **latest
 member death year** (`max` over the members), so an early-dying card riding a
 later-dying stack-mate stays in play past its own death year; a stack is never
@@ -392,10 +399,13 @@ AI's winning and losing judgements never disagree with the resolver.
 
 Support changes how a face-off **totals**, never what it **scores**: the
 winner's side scores the loser's **base** strength in victory points (support
-never scores VP). Whether a defeat also **removes** the supporters is the
+never scores VP). Whether a defeat also **removes** the supporters is a build-time decision. With
+loser attenuation on (the default) a lost face-off **reduces** the losing
+side's participating cards instead of sweeping them, so the support sweep
+applies only when loser attenuation is off. With loser attenuation off, the
 build-time **support sweep** ruleset (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on
-by default — no in-game switch, no saved preference): with it on (the default)
-a losing or tieing side's contributing adjacent-slot supporters are swept with
+by default — no in-game switch, no saved preference) decides: with it on a
+losing or tieing side's contributing adjacent-slot supporters are swept with
 the champion, while with it off the legacy ruleset keeps them (helpers are
 **never removed**) so win or lose only the losing champion leaves the board.
 Either way the **winning** side's
@@ -734,6 +744,8 @@ changing one requires a new build:
 |----------|--------|---------|
 | `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
 | `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `true` (on) |
+| `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` | `true`, `false` | `true` (on) |
+| `VITE_RISING_FACE_OFF_LOSER_ATTENUATION` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 
 `progressiveFaceOff` (the default) resolves contested slots immediately and
@@ -842,6 +854,34 @@ surviving (possibly damaged) winner still leaves the board for the bottom of its
 owner's draw deck at the end of the resolution, so the reduction is not carried
 into a replay — it is a board fact, not a roster fact, and a redrawn card
 returns at its authored strength.
+
+**Face-off loser attenuation (`VITE_RISING_FACE_OFF_LOSER_ATTENUATION`).** An
+independent boolean build-time flag — **on by default** — changes a **lost**
+face-off from "every participating card leaves" to a graduated aftermath: the
+losing side absorbs a **strength reduction equal to the winning side's summed
+base strength** (the mirror of the attrition rule; support bonuses never add to
+it), applied to its contested-slot stack first (weakest member first) and then
+to its contributing adjacent-slot supporters in a seeded-random order. A card
+reduced to zero leaves play; every other participating card **stays on the
+board at its reduced strength** and fights later face-offs at that value, with
+the card tooltip showing `reduced from N`. Damage left once every participating
+card is exhausted is discarded and never spills to a non-contributing card. The
+winning side still pays attrition as usual, an **exact tie** still removes both
+stacks, and a surviving loser keeps its contested slot (at slot 0 the winner and
+loser both stay and the timeline does **not** shift).
+
+With the flag on it **replaces the support-sweep removal** for the losing side:
+supporters are reduced, not swept. With it explicitly off, the whole shipped
+aftermath (the entire losing stack removed, plus the support sweep when that
+flag is on) is unchanged and pinned by a regression suite. The rule applies
+identically through `resolveBoardFaceOffs` and the immediate path
+(`resolveImmediateFaceOffs`/`resolveImmediateSlot`), sharing one absorption
+implementation (`applyLoserAttenuation`), and the supporter order comes from the
+seeded RNG so the same match seed replays the same aftermath. It is parsed by
+`src/TheRisingLoserAttenuation.ts` only (`getFaceOffLoserAttenuation()` is the
+single read point, with `parseFaceOffLoserAttenuation` for the pure parse), and
+it is orthogonal to the progression, attrition, timeline-victory and support-sweep
+flags.
 
 **Timeline victory (`VITE_RISING_TIMELINE_VICTORY`).** A third, independent
 boolean build-time flag — **on by default** — adds a **second win condition**: a

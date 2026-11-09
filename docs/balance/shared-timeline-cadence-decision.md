@@ -48,7 +48,9 @@ figures in this record remain the acceptance-time evidence and are unchanged.
   66-spirit roster (`src/data/adversaries.json`); mechanic: the **removed death-date
   clock loop** — historical, recorded under the removed mechanic and retained as removal
   evidence (RISE-0MVRZKAKN002SFWM). The current script measures the build-resolved
-  mechanic, so these figures cannot be regenerated on today's tree.
+  mechanic, so these figures cannot be regenerated on today's tree.  All pre-change
+  sweep figures were measured with the **`legacy-single`** reference player — the
+  constructive pre-seam opponent that never stacked contest cards (RISE-0MW3N3KUR003RUD6).
 - Post-change tree: `b129298` (acceptance-time measurement); re-baseline tree: `f758c5e`
   (RISE-0MVPXMKZI001I8E8 — the tree the committed artefacts are regenerated on); committed
   baseline tree: `ff55ab4`; like-for-like pre-change tree: `cf3a228` (per-side ordering
