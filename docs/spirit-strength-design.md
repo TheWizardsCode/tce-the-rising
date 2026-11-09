@@ -409,8 +409,8 @@ adversary's stacking appetite) are recorded in
 
 ## Attrition and the 1–3 scale (build-time ruleset)
 
-The optional **attrition** aftermath (parent RISE-0MVWWBT8Y009FMZ6, flag
-`VITE_RISING_FACE_OFF_ATTRITION`, off by default) changes what a *won* face-off
+The **attrition** aftermath (parent RISE-0MVWWBT8Y009FMZ6, flag
+`VITE_RISING_FACE_OFF_ATTRITION`, on by default) changes what a *won* face-off
 costs without touching the authored values above. The winning stack absorbs
 damage equal to the **losing stack's summed base strength**, weakest member
 first, so the 1–3 scale reads as a card's **ability to absorb a win**: a

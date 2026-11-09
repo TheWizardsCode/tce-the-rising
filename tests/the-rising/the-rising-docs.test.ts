@@ -60,7 +60,12 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildStackedBoard } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// The legacy (pre-attrition-default) ruleset is pinned per spec; the attrition
+// docs spec passes an explicit `attrition: true`, which wins over this default.
+pinLegacyAttrition();
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { TWO_CARD_STACK } from './stackFixtures';
 
@@ -1901,13 +1906,14 @@ describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HD
  * The attrition documentation pass (parent RISE-0MVWWBT8Y009FMZ6, docs slice
  * RISE-0MVXY8LN2001657F — parent AC9).
  *
- * The attrition ruleset ships **off**, so the docs must split the flag-off
- * aftermath (the shipped game: the whole losing stack leaves and the winner is
- * untouched) from the flag-on one (the winner absorbs the loser's summed base
- * strength, weakest first) and must never state the unconditional claim that
- * the victor is always untouched. The copy is the deliverable, so these
- * assertions read the committed documents by section and pin the figures to the
- * delivered resolver rather than to an invented example.
+ * The attrition ruleset ships **on** by default, so the docs must split the
+ * flag-off aftermath (the legacy game: the whole losing stack leaves and the
+ * winner is untouched) from the flag-on one (the default: the winner absorbs
+ * the loser's summed base strength, weakest first, and a slot-0 winner that
+ * survives holds the slot at its reduced strength) and must never state the
+ * unconditional claim that the victor is always untouched. The copy is the
+ * deliverable, so these assertions read the committed documents by section and
+ * pin the figures to the delivered resolver rather than to an invented example.
  */
 describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
   /**
@@ -1980,15 +1986,15 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     const config = buildConfig();
 
     expect(config).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
-    // The resolver's default is off, and the copy must not claim otherwise.
-    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(false);
-    expect(config).toMatch(/off.{0,40}the default|default\).{0,20}every face-off/);
+    // The resolver's default is on, and the copy must state it.
+    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(true);
+    expect(config).toMatch(/on\s+by default/);
     // Accepted values and the fallback diagnostic, exactly as the parser
-    // behaves (trimmed, case-insensitive; anything else is off with one
+    // behaves (trimmed, case-insensitive; anything else is on with one
     // diagnostic and never throws).
     expect(config).toMatch(/accepted values are true and false/);
     expect(config).toMatch(/trimmed, case-insensitive/);
-    expect(config).toMatch(/unset, blank\s+and anything else resolve to off/);
+    expect(config).toMatch(/unset, blank\s+and anything else resolve to on/);
     expect(config).toMatch(/one diagnostic/);
     expect(config).toMatch(/never throw/);
     expect(config).toContain('src/therisingattrition.ts');
@@ -2005,7 +2011,7 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     }
     // The unchanged parts are named, so the copy scopes the flag to the
     // aftermath rather than implying a different comparison or scoring rule.
-    expect(config).toMatch(/only the\s+winner's aftermath differs/);
+    expect(config).toMatch(/only\s+the winner's aftermath and the slot-0\s+surviving-winner rule differ/);
     // A Settings/UI toggle is out of scope for the ruleset; the copy says so.
     expect(config).toMatch(/no settings panel\s+entry/);
     expect(config).not.toMatch(/settings toggle|toggle in settings/);
@@ -2056,9 +2062,9 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     const doc = stackingDoc();
 
     expect(doc).toMatch(/attrition aftermath \(build-time flag\)/);
-    expect(doc).toMatch(/flag off \(the shipped default\)/);
+    expect(doc).toMatch(/flag off \(vite_rising_face_off_attrition=false\)/);
     expect(doc).toMatch(/winning stack stays in play at full strength/);
-    expect(doc).toMatch(/flag on/);
+    expect(doc).toMatch(/flag on \(the shipped default\)/);
     expect(doc).toMatch(/absorbs damage equal to the losing stack's summed base strength/);
     // The unchanged comparison and sweep rules survive the flag-on sentence.
     expect(doc).toMatch(/whole losing stack leaves the board/);
@@ -2066,6 +2072,28 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     // The doc's own worked examples match the resolver's absorption order.
     expect(doc).toMatch(/the spirit wins and is reduced from 3 to 1/);
     expect(doc).toMatch(/the strength-2 member is removed and the strength-3 member becomes 2/);
+  });
+
+  it('states the surviving-winner slot-0 rule in the help text and both docs', () => {
+    // RISE-0MW6MIT3K006ODLN: a slot-0 winner that survives attrition keeps
+    // slot 0 at its reduced strength; only the losing stack leaves and the
+    // timeline does not shift.
+    const helpAttrition = collapse(
+      (THERISING_HELP_SECTIONS.find((section) => section.heading === 'Face-off Attrition')?.body ?? '')
+        .replace(/[*`]/g, ''),
+    ).toLowerCase();
+    expect(helpAttrition).toMatch(/slot-0 winner that survives holds the slot/);
+    expect(helpAttrition).toMatch(/only the losing stack leaves/);
+    expect(helpAttrition).toMatch(/does not shift/);
+
+    const config = buildConfig();
+    expect(config).toMatch(/slot-0 winner that survives holds the slot/);
+    expect(config).toMatch(/only the losing stack leaves/);
+    expect(config).toMatch(/does not\s+shift/);
+
+    const doc = stackingDoc();
+    expect(doc).toMatch(/slot-0 winner that attrition leaves alive/);
+    expect(doc).toMatch(/only the losing stack leaves/);
   });
 
   it('no longer claims the victor is always untouched', () => {

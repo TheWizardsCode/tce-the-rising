@@ -36,6 +36,7 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 // The support-sweep flag is pinned **off** for the whole file: these specs
@@ -43,6 +44,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // flanking helpers must survive (a sweep-ruleset removal would otherwise
 // change the survivor sets they assert) — RISE-0MW3FPKKY004YDPM.
 pinLegacySupportSweep();
+pinLegacyAttrition();
 
 afterEach(() => {
   resetFaceOffAttritionOverride();
@@ -674,20 +676,20 @@ describe('resolveImmediateFaceOffs — the immediate path inherits the shared ar
       {
         side: 'adversary',
         slotIndex: 0,
-        members: [{ cardId: 'slot0-adversary', strength: 1, birthYear: 1420, deathYear: 1470 }],
+        members: [{ cardId: 'slot0-adversary', strength: 2, birthYear: 1420, deathYear: 1470 }],
       },
       {
         side: 'player',
         slotIndex: 1,
         members: [
-          { cardId: 'damaged-member', strength: 1, birthYear: 1400, deathYear: 1450 },
-          { cardId: 'healthy-member', strength: 2, birthYear: 1420, deathYear: 1475 },
+          { cardId: 'damaged-member', strength: 1, birthYear: 1480, deathYear: 1530 },
+          { cardId: 'healthy-member', strength: 2, birthYear: 1480, deathYear: 1530 },
         ],
       },
       {
         side: 'adversary',
         slotIndex: 1,
-        members: [{ cardId: 'cascade-rival', strength: 2, birthYear: 1420, deathYear: 1470 }],
+        members: [{ cardId: 'cascade-rival', strength: 2, birthYear: 1480, deathYear: 1520 }],
       },
     ]);
 
@@ -699,6 +701,8 @@ describe('resolveImmediateFaceOffs — the immediate path inherits the shared ar
     );
 
     expect(immediate.steps).toHaveLength(2);
+    // Slot 0 was an exact tie, so both stacks left and the row shifted.
+    expect(immediate.steps[0]!.outcome).toBe('tie');
     const cascade = immediate.steps[1]!;
     // The shifted stack fought at 1 + 2 = 3, not at an invented 3 + 2 = 5.
     expect(cascade.slotIndex).toBe(0);
@@ -715,8 +719,8 @@ describe('resolveImmediateFaceOffs — the immediate path inherits the shared ar
             slotIndex: 0,
             stackIndex: 0,
             strength: 1,
-            birthYear: 1400,
-            deathYear: 1450,
+            birthYear: 1480,
+            deathYear: 1530,
           },
           {
             cardId: 'healthy-member',
@@ -724,8 +728,8 @@ describe('resolveImmediateFaceOffs — the immediate path inherits the shared ar
             slotIndex: 0,
             stackIndex: 1,
             strength: 2,
-            birthYear: 1420,
-            deathYear: 1475,
+            birthYear: 1480,
+            deathYear: 1530,
           },
           {
             cardId: 'cascade-rival',
@@ -733,15 +737,17 @@ describe('resolveImmediateFaceOffs — the immediate path inherits the shared ar
             slotIndex: 0,
             stackIndex: 0,
             strength: 2,
-            birthYear: 1420,
-            deathYear: 1470,
+            birthYear: 1480,
+            deathYear: 1520,
           },
         ],
       },
       { attrition: true },
     ).faceOffs[0]!;
     expect(shiftedFaceOff.attrition?.damage).toBe(2);
-    expect(cascade.playerVp).toBe(shiftedFaceOff.playerVp + 3 * FACE_OFF_VP_PER_STRENGTH);
+    // The cascade's winner survives attrition, so it holds slot 0 and takes no
+    // both-card award: its VP is exactly the shared resolver's losing-stack VP.
+    expect(cascade.playerVp).toBe(shiftedFaceOff.playerVp);
   });
 
   it('resolves the same immediate sequence identically twice for the same seed', () => {
@@ -766,6 +772,65 @@ describe('resolveImmediateFaceOffs — the immediate path inherits the shared ar
 
     expect(survivors(immediate.board, 'player', 2)).toEqual(['strength-3-spirit:3']);
     expect(survivors(immediate.board, 'adversary', 2)).toEqual([]);
+  });
+});
+
+// ── Slot-0 survivor parity (RISE-0MW6MIT3K006ODLN) ───────────
+//
+// The shared resolver already decides a slot-0 contest correctly (winner 3
+// absorbs 1 and stays at 2); the immediate path used to discard that and clear
+// both stacks because a slot-0 resolution always shifted. These specs pin that
+// the immediate path now reuses the shared aftermath and removes only the
+// losing stack when the winner survives.
+
+describe('resolveImmediateFaceOffs — a slot-0 survivor reuses the shared aftermath (RISE-0MW6MIT3K006ODLN)', () => {
+  /** The producer's worked example at slot 0: strength 1 loses to strength 3. */
+  const SLOT_ZERO_EXAMPLE: readonly AttritionStack[] = [
+    {
+      side: 'player',
+      slotIndex: 0,
+      members: [
+        { cardId: 'strength-1-spirit', strength: 1, birthYear: 1400, deathYear: 1450 },
+      ],
+    },
+    {
+      side: 'adversary',
+      slotIndex: 0,
+      members: [
+        { cardId: 'strength-3-adversary', strength: 3, birthYear: 1420, deathYear: 1470 },
+      ],
+    },
+  ];
+
+  it('reports the shared aftermath and removes only the losing stack', () => {
+    const board = buildAttritionBoard(SLOT_ZERO_EXAMPLE);
+    const sharedResolution = resolveBoardFaceOffs(board, { attrition: true });
+    const shared = sharedResolution.faceOffs[0]!;
+
+    const immediate = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 0 },
+      { attrition: true, mechanic: 'progressiveFaceOff' },
+    );
+    const step = immediate.steps[0]!;
+
+    // The same damage, winner and absorption order the shared resolver decided.
+    expect(step.attrition).toEqual(shared.attrition);
+    expect(step.attrition).toMatchObject({ damage: 1, winner: 'adversary', wiped: false });
+    // Only the losing stack leaves on both paths.
+    expect(step.removedCardIds).toEqual([...shared.removedCardIds]);
+    expect(step.removedCardIds).toEqual(['strength-1-spirit']);
+    // The slot-0 post-processing is the only difference: no shift, no
+    // both-card award, winner scores the losing stack's base strength.
+    expect(step.shifted).toBe(false);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.adversaryVp).toBe(shared.adversaryVp);
+
+    // Both paths leave the winner at slot 0 at its reduced strength.
+    expect(survivors(sharedResolution.swept, 'adversary', 0)).toEqual(['strength-3-adversary:2']);
+    expect(survivors(immediate.board, 'adversary', 0)).toEqual(['strength-3-adversary:2']);
+    expect(survivors(immediate.board, 'player', 0)).toEqual([]);
   });
 });
 

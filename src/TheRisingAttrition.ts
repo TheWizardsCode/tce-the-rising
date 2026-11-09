@@ -19,7 +19,8 @@
  *
  * It is a `VITE_`-prefixed variable (see `env.d.ts` for the type) so Vite bakes
  * it into the bundle; setting it in a `.env`/`.env.local` file or in the shell
- * before `npm run dev` / `npm run build` has the same effect.
+ * before `npm run dev` / `npm run build` has the same effect. Omitting the
+ * variable plays the new ruleset: the flag is **on by default**.
  *
  * The flag is deliberately **orthogonal** to
  * {@link module:TheRisingProgression | VITE_RISING_PROGRESSION_MECHANIC}: the
@@ -57,11 +58,13 @@ export const FACE_OFF_ATTRITION_ENV_VAR = 'VITE_RISING_FACE_OFF_ATTRITION';
 /**
  * The value a build plays when the variable is unset, blank or unaccepted.
  *
- * Off is the shipped default: a build that says nothing plays the established
- * face-off ruleset, so the ruleset is opt-in (the baseline suite pins that
- * "off" changes nothing).
+ * On is the shipped default: a build that says nothing plays the attrition
+ * ruleset, so a won face-off damages the winning stack unless the producer
+ * explicitly opts out. Off restores the legacy aftermath, where the winning
+ * stack stays at full strength (the baseline suite pins that "off" changes
+ * nothing).
  */
-export const DEFAULT_FACE_OFF_ATTRITION = false;
+export const DEFAULT_FACE_OFF_ATTRITION = true;
 
 /**
  * Why a resolution settled on the value it reports.
@@ -142,7 +145,7 @@ export function parseFaceOffAttrition(
       raw,
       diagnostic:
         `${FACE_OFF_ATTRITION_ENV_VAR} is not set; ` +
-        `defaulting to off (attrition disabled).`,
+        `defaulting to on (attrition enabled).`,
     };
   }
 
@@ -153,7 +156,7 @@ export function parseFaceOffAttrition(
       raw,
       diagnostic:
         `${FACE_OFF_ATTRITION_ENV_VAR} must be "true" or "false" but was ` +
-        `${describeRaw(raw)}; defaulting to off (attrition disabled).`,
+        `${describeRaw(raw)}; defaulting to on (attrition enabled).`,
     };
   }
 
@@ -166,7 +169,7 @@ export function parseFaceOffAttrition(
       raw,
       diagnostic:
         `${FACE_OFF_ATTRITION_ENV_VAR} is blank; ` +
-        `defaulting to off (attrition disabled).`,
+        `defaulting to on (attrition enabled).`,
     };
   }
 
@@ -184,7 +187,7 @@ export function parseFaceOffAttrition(
     raw,
     diagnostic:
       `${FACE_OFF_ATTRITION_ENV_VAR} has an unaccepted flag value ` +
-      `${describeRaw(value)}; defaulting to off (attrition disabled). ` +
+      `${describeRaw(value)}; defaulting to on (attrition enabled). ` +
       `Expected "true" or "false".`,
   };
 }

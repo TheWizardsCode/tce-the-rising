@@ -43,6 +43,12 @@ import {
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
 import { runHeadlessMatch } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
+
+// This suite characterises the adversary policy under a known ruleset; the
+// legacy (attrition-off) pricing is pinned explicitly so the default flip does
+// not silently rewrite the objective scores it pins.
+pinLegacyAttrition();
 
 // ── Fixtures ────────────────────────────────────────────────
 

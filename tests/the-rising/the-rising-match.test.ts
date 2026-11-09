@@ -44,6 +44,7 @@ import {
   type HeadlessMatchSummary,
   type WinnerReentryRecord,
 } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
@@ -53,6 +54,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // fold and the cascade is lost, which rewrites the committed 250-seed cadence
 // this suite measures. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
+pinLegacyAttrition();
 
 /**
  * The shipped default mechanic, pinned explicitly.

@@ -450,10 +450,10 @@ describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
   });
 
   it('names the ruleset this build plays, and follows the flag', () => {
-    // The shipped default is off, so the copy names the disabled ruleset.
-    expect(defaultRisingHelpValues().faceOffAttrition).toBe('disabled');
+    // The shipped default is on, so the copy names the enabled ruleset.
+    expect(defaultRisingHelpValues().faceOffAttrition).toBe('enabled');
     expect(allHelpText()).toContain(
-      'For this build the attrition ruleset is disabled.',
+      'For this build the attrition ruleset is enabled.',
     );
 
     setFaceOffAttritionOverride(true);

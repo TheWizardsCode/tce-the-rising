@@ -134,6 +134,7 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
@@ -143,6 +144,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // the cascade is lost, which rewrites the conductor beats and event sets these
 // specs assert. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
+pinLegacyAttrition();
 
 // The scene/controller tests in this file run the shipped default mechanic
 // (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS); the specs that need the other

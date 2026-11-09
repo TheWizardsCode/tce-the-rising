@@ -58,19 +58,21 @@ const unacceptedRawInputs: ReadonlyArray<unknown> = [
 ];
 
 describe('TheRisingAttrition — exposed contract (AC1)', () => {
-  it('defaults to off and honours the documented env var name', () => {
-    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(false);
+  it('defaults to on and honours the documented env var name', () => {
+    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(true);
     expect(FACE_OFF_ATTRITION_ENV_VAR).toBe('VITE_RISING_FACE_OFF_ATTRITION');
   });
 
-  it('reads off when the variable is unset (the shipped default)', async () => {
+  it('reads on when the variable is unset (the shipped default)', async () => {
     const mod = await freshModule();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv(FACE_OFF_ATTRITION_ENV_VAR, undefined);
 
-    expect(mod.getFaceOffAttrition()).toBe(false);
+    expect(mod.getFaceOffAttrition()).toBe(true);
     expect(mod.getFaceOffAttritionResolution().source).toBe('unset');
     expect(warn).toHaveBeenCalledTimes(1);
+    // The fallback diagnostic must state the build now defaults to **on**.
+    expect(warn.mock.calls[0][0]).toMatch(/defaulting to on/);
   });
 });
 
@@ -101,23 +103,24 @@ describe('parseFaceOffAttrition — accepted booleans', () => {
 });
 
 describe('parseFaceOffAttrition — fallbacks and diagnostics', () => {
-  it('resolves blank input to off with a diagnostic', () => {
+  it('resolves blank input to on with a diagnostic that states the default', () => {
     for (const raw of ['', '   ', '\t\n']) {
       const resolution = parseFaceOffAttrition(raw);
 
-      expect(resolution.enabled).toBe(false);
+      expect(resolution.enabled).toBe(true);
       expect(resolution.source).toBe('empty');
       expect(resolution.diagnostic).toContain(FACE_OFF_ATTRITION_ENV_VAR);
+      expect(resolution.diagnostic).toMatch(/defaulting to on/);
     }
   });
 
   it.each(unacceptedRawInputs)(
-    'resolves unaccepted input %j to off, naming the offending value',
+    'resolves unaccepted input %j to on, naming the offending value',
     (raw) => {
       const resolution = parseFaceOffAttrition(raw);
       const offending = typeof raw === 'string' ? raw.trim() : String(raw);
 
-      expect(resolution.enabled).toBe(false);
+      expect(resolution.enabled).toBe(true);
       expect(resolution.source).toBe('invalid');
       expect(resolution.raw).toBe(raw);
       expect(resolution.diagnostic).not.toBeNull();
@@ -125,10 +128,11 @@ describe('parseFaceOffAttrition — fallbacks and diagnostics', () => {
       expect(resolution.diagnostic).toContain(offending);
       expect(resolution.diagnostic).toContain('"true"');
       expect(resolution.diagnostic).toContain('"false"');
+      expect(resolution.diagnostic).toMatch(/defaulting to on/);
     },
   );
 
-  it('never throws on hostile input and always reports off with a diagnostic', () => {
+  it('never throws on hostile input and always reports on with a diagnostic', () => {
     const hostile = {
       toString() {
         throw new Error('nope');
@@ -152,7 +156,7 @@ describe('parseFaceOffAttrition — fallbacks and diagnostics', () => {
         resolution = parseFaceOffAttrition(raw);
       }).not.toThrow();
 
-      expect(resolution!.enabled).toBe(false);
+      expect(resolution!.enabled).toBe(true);
       expect(resolution!.diagnostic).not.toBeNull();
       expect(resolution!.diagnostic).toContain(FACE_OFF_ATTRITION_ENV_VAR);
     }
@@ -209,13 +213,14 @@ describe('attrition diagnostics — reported once (AC1)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv(FACE_OFF_ATTRITION_ENV_VAR, 'yes');
 
-    expect(mod.getFaceOffAttrition()).toBe(false);
+    expect(mod.getFaceOffAttrition()).toBe(true);
     mod.getFaceOffAttritionResolution();
     mod.getFaceOffAttrition();
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain(FACE_OFF_ATTRITION_ENV_VAR);
     expect(warn.mock.calls[0][0]).toContain('yes');
+    expect(warn.mock.calls[0][0]).toMatch(/defaulting to on/);
   });
 
   it('warns exactly once for an unset build value', async () => {

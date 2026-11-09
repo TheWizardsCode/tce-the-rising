@@ -40,10 +40,11 @@ progression mechanic is — by the build-time
 face-off resolution consults by default:
 
 ```bash
-# Flag off (the default): the established ruleset — the existing baseline.
-npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
+# Flag off (explicit opt-out): the established ruleset — the existing baseline.
+VITE_RISING_FACE_OFF_ATTRITION=false \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
 
-# Flag on: a won face-off damages the winning stack.
+# Flag on (the default): a won face-off damages the winning stack.
 VITE_RISING_FACE_OFF_ATTRITION=true \
   npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --write docs/balance/rising-sweep-250-attrition

@@ -58,6 +58,7 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 
 // Every spec in this file characterises the **shipped** ruleset, so the legacy
@@ -66,6 +67,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // fixture earns its totals from support (RISE-0MW3FPKKY004YDPM). The sweep's
 // flag-on removal is pinned by its own slices.
 pinLegacySupportSweep();
+pinLegacyAttrition();
 import { buildStackedBoard, readTieSlotRecord, tiedProgressiveBoard, tiedSlotBoard, type TieDirection } from './risingMatchHarness';
 import { TWO_CARD_STACK } from './stackFixtures';
 

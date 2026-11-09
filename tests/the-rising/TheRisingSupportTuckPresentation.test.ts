@@ -51,7 +51,12 @@ import {
   resetFaceOffSupportSweepOverride,
   setFaceOffSupportSweepOverride,
 } from '../../src/TheRisingSupportSweep';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+
+// The legacy (pre-attrition-default) ruleset is pinned per spec; see
+// `attritionConditioning`.
+pinLegacyAttrition();
 
 /** One tuck move as the controller hands it to the animator. */
 interface TuckMove {

@@ -52,6 +52,7 @@ import {
 } from '../../src/TheRisingProgression';
 import { getFaceOffSupportSweep } from '../../src/TheRisingSupportSweep';
 import { buildAttritionState } from './attritionFixtures';
+import { pinLegacyAttrition } from './attritionConditioning';
 import {
   BATCH_DISCARD_SELECTION,
   BATCH_DRAW_DECK,
@@ -67,6 +68,10 @@ import {
   risingStateSerializer,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
+
+// The legacy (pre-attrition-default) ruleset is pinned per spec; the explicit
+// attrition specs pass `attrition: true`, which wins over this default.
+pinLegacyAttrition();
 
 /** An empty per-side support read-out (no eligible helpers). */
 const EMPTY_SUPPORT: PerSideSupport = {
@@ -3561,25 +3566,40 @@ describe('TheRisingState — persisted attrition reductions (RISE-0MVXY8I670004V
     expect(folded.state.board[2]!.player).toEqual([placement(WINNING_PLAYER_CARD, 1110)]);
   });
 
-  it('reports no reductions when the resolution removes the winning stack (a slot-0 shift)', () => {
+  it('keeps a slot-0 survivor at reduced strength and reports its reduction (no shift)', () => {
     const state = withCards(emptyBoardState({ phase: 'place' }), [
       ['player', 0, WINNING_PLAYER_CARD],
       ['adversary', 0, ADVERSARY_CARD],
     ]);
     const board = stateBoardToLoopBoard(state);
-    // The damage was computed (the shared record reports the aftermath)…
+    // The damage was computed by the shared resolver (the record reports the
+    // aftermath)…
     expect(resolveBoardFaceOffs(board, { attrition: true }).faceOffs[0]?.attrition?.wiped).toBe(
       false,
     );
     const resolution = resolveImmediateFaceOffs(board, { side: 'adversary', slotIndex: 0 }, {
       attrition: true,
     });
-    // …but both slot-0 stacks leave on the shift, so there is nothing to keep.
-    expect(resolution.steps[0]).not.toHaveProperty('strengthReductions');
-    expect(resolution.steps[0]?.removedCardIds).toEqual([
-      WINNING_PLAYER_CARD,
-      ADVERSARY_CARD,
+    const step = resolution.steps[0]!;
+    // …and because the winner **survives**, only the losing stack leaves: the
+    // player's champion holds slot 0 at its reduced strength with no shift
+    // (RISE-0MW6MIT3K006ODLN).
+    expect(step.removedCardIds).toEqual([ADVERSARY_CARD]);
+    expect(step.shifted).toBe(false);
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: WINNING_PLAYER_CARD,
+        side: 'player',
+        stackIndex: 0,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
     ]);
+
+    const folded = foldImmediateResolution(state, resolution, 'adversary-play');
+    expect(folded.rejected).toBeNull();
+    expect(stackMembers(folded.state.board, 0, 'adversary')).toEqual([]);
+    expect(stackStrength(folded.state.board, 0, 'player')).toBe(1);
   });
 
   it('reports no reductions when instantFaceOff disposes of the winning stack', () => {

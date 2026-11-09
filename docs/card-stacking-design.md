@@ -96,12 +96,12 @@ scores** (RISE-0MVPAGZP0003EKZU) — a level **match-level** VP standing at the 
 of the match is a different rule and is still a player win (decision D2). These four examples are the fixtures the rules tests pin
 (`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
 
-**Flag off (the shipped default).** The four examples below are the whole
-aftermath: the higher total wins, the winner's side scores the losing stack's
-summed base strength, the **whole losing stack leaves the board** and the
-winning stack stays in play at full strength.
+**Flag off (`VITE_RISING_FACE_OFF_ATTRITION=false`).** The four examples below
+are the whole aftermath: the higher total wins, the winner's side scores the
+losing stack's summed base strength, the **whole losing stack leaves the board**
+and the winning stack stays in play at full strength.
 
-**Flag on** (`VITE_RISING_FACE_OFF_ATTRITION=true`). Comparison, the support
+**Flag on (the shipped default).** Comparison, the support
 bonus, the VP award and the losing-stack sweep are unchanged, but the winning
 stack then absorbs damage equal to the losing stack's summed base strength — see
 [Attrition aftermath](#attrition-aftermath-build-time-flag) below, which records
@@ -129,7 +129,10 @@ stack is also damaged — see [Attrition aftermath](#attrition-aftermath-build-t
 removes **both** slot-0 stacks, awards the winner its own stack's summed base
 strength as well, and compacts the remaining cards to the front — they shift to
 the first occupied slot, closing the whole leading gap (cascading while slot 0
-is contested again).
+is contested again). A slot-0 winner that attrition leaves **alive** is the
+exception: only the losing stack leaves, the winner holds slot 0 at its reduced
+strength, and neither the both-card award nor the shift applies, so the cascade
+stops with slot 0 still occupied (RISE-0MW6MIT3K006ODLN).
 
 The **void-slot guard** is widened with the stack shape: a contested slot whose
 two stacks contain **any** impossible pair (one member of each that could never
@@ -150,10 +153,10 @@ once rather than each member's own year.
 `VITE_RISING_FACE_OFF_ATTRITION` selects an alternative **aftermath** for a won
 face-off (parent RISE-0MVWWBT8Y009FMZ6). It is a **separate boolean** build-time
 flag — read once through `getFaceOffAttrition()` in `src/TheRisingAttrition.ts`,
-defaulting to **off** with a one-time diagnostic for an unaccepted value — and
+defaulting to **on** with a one-time diagnostic for an unaccepted value — and
 it composes with **both** progression mechanics. It changes nothing about
-comparison, the support bonus, the VP award or which side leaves; with it off
-the resolution record is unchanged.
+comparison, the support bonus, the VP award or which side leaves; with it
+explicitly off the resolution record is unchanged.
 
 - **The winner pays.** The winning stack absorbs damage equal to the **losing
   stack's summed base strength** — the same quantity the VP award uses. The
@@ -176,6 +179,15 @@ the resolution record is unchanged.
   the shipped exact-strength tie (including the slot-0 shift and the
   `instantFaceOff` disposal destinations) but is recorded under `wipedSlots`,
   not `tiedSlots`, so a wipe is never mistaken for a level contest.
+- **A slot-0 winner that survives holds the slot.** A slot-0 win normally also
+  scores its own stack's summed base strength and clears **both** slot-0 stacks
+  as the timeline shifts. When attrition leaves the winner **alive** (damage
+  below its whole strength) only the losing stack leaves: the winner holds slot
+  0 at its reduced strength, the both-card award is not paid, and the timeline
+  does not shift, so the cascade stops because slot 0 stays occupied. A slot-0
+  wipe and an exact tie still clear both stacks and shift; under
+  `instantFaceOff` the winner is disposed of too, so the legacy
+  both-removed/shift/both-card-VP rule is unchanged (RISE-0MW6MIT3K006ODLN).
 - **One implementation.** The absorption loop lives once, in
   `applyAttritionDamage`, and `resolveBoardFaceOffs` — the shared resolver behind
   the immediate per-slot path, the slot-0 both-card/shift cascade and any

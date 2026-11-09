@@ -81,10 +81,11 @@
  * copy states only behaviour the build can actually play.
  *
  * The **Face-off Attrition** section (parent RISE-0MVWWBT8Y009FMZ6, docs slice
- * RISE-0MVXY8LN2001657F) documents the optional attrition aftermath: the
- * build-time `VITE_RISING_FACE_OFF_ATTRITION` flag, the winner absorbing the
- * losing stack's summed base strength, weakest-first absorption with removal at
- * zero, the seeded equal-strength tie-break, the mutual wipe and the two worked
+ * RISE-0MVXY8LN2001657F) documents the attrition aftermath, which is **on by
+ * default**: the build-time `VITE_RISING_FACE_OFF_ATTRITION` flag, the winner
+ * absorbing the losing stack's summed base strength, weakest-first absorption
+ * with removal at zero, the seeded equal-strength tie-break, the mutual wipe,
+ * the slot-0 winner that survives and holds the slot, and the two worked
  * examples. It names whether this build plays the ruleset
  * (`{{faceOffAttrition}}`, interpolated from {@link getFaceOffAttrition}) and
  * states that there is no in-game switch, so the copy never invents a Settings

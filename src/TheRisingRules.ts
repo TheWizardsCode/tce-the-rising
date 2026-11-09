@@ -1924,6 +1924,10 @@ export function resolveBoardFaceOffs(
 //    for both sides, intake Q6 A), **both** slot-0 stacks are removed (intake
 //    Q7 A), and the remaining cards shift towards the present by the whole
 //    leading gap (the lowest occupied slot becomes slot 0, so slot 4 empties).
+//    A slot-0 winner that attrition leaves **alive** is exempt: only the losing
+//    stack leaves, the winner holds slot 0 at its reduced strength, neither the
+//    both-card VP nor the shift applies, and the cascade terminates because
+//    slot 0 stays occupied (RISE-0MW6MIT3K006ODLN).
 //    If the shift re-contests slot 0 the resolution cascades in the same call
 //    (intake Q9 A) until slot 0 is uncontested or empty.
 
@@ -1966,7 +1970,9 @@ export interface CardDisposal {
  * it exposes each side's stack membership and summed base strength alongside
  * the totals. A losing stack leaves the board **whole** (`removedCardIds` names
  * every member), a slot-0 shift removes **both** slot-0 stacks whole, and under
- * `instantFaceOff` every member of both stacks is disposed of per card.
+ * `instantFaceOff` every member of both stacks is disposed of per card. A
+ * slot-0 winner that attrition leaves **alive** is the exception: only the
+ * losing stack leaves and the winner stays at slot 0 (RISE-0MW6MIT3K006ODLN).
  */
 export interface ImmediateFaceOffStep {
   /** The slot that resolved this step. */
@@ -2021,11 +2027,13 @@ export interface ImmediateFaceOffStep {
    * re-deriving the scoring rule. */
   readonly ownStrengthVp: number;
   /** Every card id removed from the board this step (every member of both
-   * slot-0 stacks on a slot-0 resolution, every member of the losing stack
-   * otherwise, plus — under attrition — any winning member the damage took to
-   * zero, plus — with the support-sweep ruleset on — every member of the swept
-   * side(s)' contributing adjacent-slot supporter stacks). Exactly once per
-   * card, and the step's `next` board no longer holds any of them. */
+   * slot-0 stacks on a slot-0 resolution whose winner leaves, every member of
+   * the losing stack otherwise — including a slot-0 winner that survives
+   * attrition and therefore stays — plus — under attrition — any winning member
+   * the damage took to zero, plus — with the support-sweep ruleset on — every
+   * member of the swept side(s)' contributing adjacent-slot supporter stacks).
+   * Exactly once per card, and the step's `next` board no longer holds any of
+   * them. */
   readonly removedCardIds: readonly string[];
   /** The per-card disposal destinations this step records: each member of the
    * losing stack to its owner's face-up discard pile, each swept supporter stack
@@ -2143,9 +2151,12 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * totals, tie rule, winner, loser and losing-stack summed-base VP as the shared
  * board resolver — so the immediate path cannot drift from it. A losing
  * **stack** leaves whole (every member). A slot-0
- * resolution (`shiftTimeline`) adds the both-card own-strength VP, removes
- * **both** slot-0 stacks and compacts the remaining timeline to the front (the
- * whole leading gap closes, not a fixed one slot). Under
+ * resolution (`shiftTimeline`) normally adds the both-card own-strength VP,
+ * removes **both** slot-0 stacks and compacts the remaining timeline to the
+ * front (the whole leading gap closes, not a fixed one slot). A slot-0 winner
+ * that attrition leaves **alive** is exempt: only the losing stack leaves, the
+ * winner holds slot 0 at its reduced strength and the timeline does not shift
+ * (RISE-0MW6MIT3K006ODLN). Under
  * a disposing mechanic (`disposeWinner`, `instantFaceOff`) both stacks also
  * leave a **non-slot-0** resolution, each member with a recorded destination:
  * the winning stack's members to the bottom of their owner's draw deck, the
@@ -2278,11 +2289,23 @@ function resolveImmediateSlot(
       }
     }
   }
-  // A slot-0 shift removes both stacks; a tie removes both stacks at any slot
-  // (mutual destruction); a disposing non-zero resolution removes both stacks
-  // too, so the resolved non-zero slot is left empty (no shift). Otherwise only
-  // the losing stack leaves.
-  const removeBoth = isTie || shiftTimeline || disposeWinner;
+  // A slot-0 resolution normally clears **both** stacks and shifts the
+  // timeline, but with the attrition ruleset on a winner that survives the
+  // aftermath stays at slot 0 at its reduced strength: only the losing stack
+  // leaves and the timeline does not shift (RISE-0MW6MIT3K006ODLN). A winner
+  // "survives" only on a won contest where attrition actually applied (a tie
+  // and a wipe both leave `isTie` true) and the disposing mechanic is not
+  // removing it (`disposeWinner` drains the winner to its deck).
+  const winnerSurvives =
+    !isTie && faceOff.attrition !== undefined && !disposeWinner;
+  // Remove both stacks on a tie (mutual destruction), under the disposing
+  // mechanic (the winner leaves too), and on a slot-0 resolution whose winner
+  // does **not** survive attrition (the legacy both-card/shift rule). Otherwise
+  // only the losing stack leaves.
+  const removeBoth = isTie || disposeWinner || (shiftTimeline && !winnerSurvives);
+  // The timeline shifts only when the slot-0 winner actually leaves play, so a
+  // surviving winner keeps slot 0 occupied and the cascade terminates.
+  const shifts = shiftTimeline && !winnerSurvives;
   const removedMembers = removeBoth
     ? [...faceOff.playerMembers, ...faceOff.adversaryMembers]
     : loserMembers;
@@ -2351,9 +2374,11 @@ function resolveImmediateSlot(
   // (RISE-0MVXY8I670004VOV): `strengthBefore − strengthAfter` becomes the
   // member's `strengthReduction` on the board, so every later rules read sees
   // the reduced strength. Only present when the ruleset damaged a survivor that
-  // **stays on the board** — a slot-0 shift, a wipe and `instantFaceOff` all
-  // remove the winning stack, so a member of it has nothing to persist — and a
-  // flag-off step keeps the pre-attrition record shape.
+  // **stays on the board** — a slot-0 shift whose winner leaves, a wipe and
+  // `instantFaceOff` all remove the winning stack, so a member of it has
+  // nothing to persist — and a flag-off step keeps the pre-attrition record
+  // shape. A slot-0 winner that survives attrition is exactly such a survivor:
+  // it keeps slot 0 and its reductions must be reported (RISE-0MW6MIT3K006ODLN).
   const strengthReductions: StackStrengthReduction[] = removeBoth
     ? []
     : (faceOff.attrition?.absorbed ?? [])
@@ -2369,14 +2394,16 @@ function resolveImmediateSlot(
   // Slot 0 scores the winner its **own** stack's summed base strength (base
   // strengths, not the bonus-inflated total) in addition to the losing stack's
   // summed base strength. A **tie** scores nobody: the both-card award is the
-  // winner's, and a tie has no winner (RISE-0MVRMI9F0007HXBW).
+  // winner's, and a tie has no winner (RISE-0MVRMI9F0007HXBW). A slot-0 winner
+  // that **survives** attrition does not take the both-card award and scores
+  // only the losing stack's base strength (RISE-0MW6MIT3K006ODLN).
   const winnerBaseStrength =
     winner === 'player'
       ? faceOff.playerBaseStrength
       : winner === 'adversary'
         ? faceOff.adversaryBaseStrength
         : 0;
-  const ownStrengthVp = shiftTimeline && !isTie
+  const ownStrengthVp = shifts && !isTie
     ? winnerBaseStrength * FACE_OFF_VP_PER_STRENGTH
     : 0;
   const playerVp = faceOff.playerVp + (winner === 'player' ? ownStrengthVp : 0);
@@ -2402,17 +2429,17 @@ function resolveImmediateSlot(
   // the lowest occupied slot among the survivors — read through the same helper
   // the `shift-timeline` transition uses — so the rules board and the folded
   // state can never disagree.
-  const shiftDistance = shiftTimeline ? timelineShiftDistance({ cards: survivors }) : 0;
+  const shiftDistance = shiftTimeline && !winnerSurvives ? timelineShiftDistance({ cards: survivors }) : 0;
   const next: LoopBoard = {
     cards: withAttritionDamage(
-      shiftTimeline
+      shiftTimeline && !winnerSurvives
         ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - shiftDistance }))
         : survivors,
       // The shift already moved the slot indices, so apply the damage to the
       // surviving members by identity (side + stack position) rather than by
       // the pre-shift slot number.
       faceOff.attrition?.absorbed ?? [],
-      shiftTimeline ? slotIndex - shiftDistance : slotIndex,
+      shiftTimeline && !winnerSurvives ? slotIndex - shiftDistance : slotIndex,
     ),
   };
 
@@ -2438,7 +2465,7 @@ function resolveImmediateSlot(
       loserCardId: faceOff.loserCardId,
       playerVp,
       adversaryVp,
-      bothCardVp: shiftTimeline && !isTie,
+      bothCardVp: shiftTimeline && !winnerSurvives && !isTie,
       ownStrengthVp,
       removedCardIds,
       disposals,
@@ -2449,7 +2476,7 @@ function resolveImmediateSlot(
       // path never re-derives the damage, so a wipe here is exactly the wipe a
       // legacy full-board call reports for the same stacks.
       ...(faceOff.attrition ? { attrition: faceOff.attrition } : {}),
-      shifted: shiftTimeline,
+      shifted: shiftTimeline && !winnerSurvives,
     },
     next,
   };
@@ -2505,9 +2532,14 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  *   compacts every remaining card to the front by the whole leading gap (the
  *   lowest occupied slot becomes slot 0, so slot 4 empties). A slot-0
  *   **tie** still removes both stacks and still shifts, but awards `0` to both
- *   sides (`ownStrengthVp: 0`, `bothCardVp: false`). The shift can re-contest
- *   slot 0, which resolves again in the same call — a **cascade** — and a
- *   cascaded contest that ties follows the same mutual-destruction rule.
+ *   sides (`ownStrengthVp: 0`, `bothCardVp: false`). A slot-0 **win the winner
+ *   survives** (attrition on) is the exception: only the losing stack leaves,
+ *   the winner holds slot 0 at its reduced strength, `shifted` and
+ *   `bothCardVp` are `false`, `ownStrengthVp` is `0`, and the winner still
+ *   scores the losing stack's summed base strength (RISE-0MW6MIT3K006ODLN). The
+ *   shift can re-contest slot 0, which resolves again in the same call — a
+ *   **cascade** — and a cascaded contest that ties follows the same
+ *   mutual-destruction rule.
  * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
  *   drains two cards from slot 0, so at most five steps can run on a ten-card
  *   board. `cascadeTerminated` reports whether slot 0 ended the call

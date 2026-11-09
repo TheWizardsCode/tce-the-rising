@@ -306,11 +306,11 @@ and a winner can be drawn and replayed later. Under `instantFaceOff` the
 adversary may also deliberately lose a face-off when removing your card is worth
 more than the card it gives up (its strategic-sacrifice objective).
 
-Both mechanics can also play the optional **attrition aftermath**: an independent
-build-time flag under which a **won** face-off damages the winning stack instead
-of leaving it at full strength (see
+Both mechanics can also play the **attrition aftermath** (on by default): an
+independent build-time flag under which a **won** face-off damages the winning
+stack instead of leaving it at full strength (see
 [Build-time gameplay configuration](#build-time-gameplay-configuration)). With
-the flag off — the default — the descriptions above are the whole rule.
+the flag explicitly off, the descriptions above are the whole rule.
 
 The in-game **Help → Progression Mechanics** page states the same rules with the
 live constants of the build, and **Help → Face-off Attrition** describes the
@@ -733,7 +733,7 @@ changing one requires a new build:
 | Variable | Values | Default |
 |----------|--------|---------|
 | `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
-| `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `false` (off) |
+| `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 
 `progressiveFaceOff` (the default) resolves contested slots immediately and
@@ -769,22 +769,23 @@ or unrecognised value falls back to `progressiveFaceOff` and reports one
 diagnostic; parsing never throws, so a mis-typed build still runs the default
 mechanic.
 
-**Face-off attrition (`VITE_RISING_FACE_OFF_ATTRITION`).** A second, independent
+**Face-off attrition (`VITE_RISING_FACE_OFF_ATTRITION`).** An independent
 boolean flag selects an alternative **aftermath** for a *won* face-off: the
 winning stack absorbs damage equal to the **losing stack's summed base
 strength** — the same quantity the victory-point award uses, so the support
 bonus never adds to the damage. It is a standalone build-time flag, orthogonal
 to `VITE_RISING_PROGRESSION_MECHANIC`, so attrition composes with **both**
 `progressiveFaceOff` and `instantFaceOff`: comparison, the support bonus, the
-victory-point award, the whole-losing-stack sweep, the slot-0 both-card/shift
-rule and the `instantFaceOff` disposal rule are all unchanged, and only the
-winner's aftermath differs. With it off — the default — every face-off
-resolution, VP award and board state is exactly the shipped game (pinned by a
-regression suite).
+victory-point award, the whole-losing-stack sweep, the `instantFaceOff`
+disposal rule and a slot-0 **wipe** or exact **tie** are all unchanged, and only
+the winner's aftermath and the slot-0 surviving-winner rule differ. It is **on
+by default**: a build that sets nothing plays attrition, and only an explicit
+`VITE_RISING_FACE_OFF_ATTRITION=false` restores the legacy aftermath (pinned by
+a regression suite).
 
 Accepted values are `true` and `false` (trimmed, case-insensitive); unset, blank
-and anything else resolve to **off** with one diagnostic and never throw, so a
-mis-typed build still plays the established ruleset. There is no Settings Panel
+and anything else resolve to **on** with one diagnostic and never throw, so a
+mis-typed build plays the attrition ruleset. There is no Settings Panel
 entry and no saved preference — changing it requires a new build. It is parsed
 by `src/TheRisingAttrition.ts` only (`getFaceOffAttrition()` is the single read
 point, with `parseFaceOffAttrition` for the pure parse).
@@ -818,6 +819,16 @@ caller cannot drift:
    side scores** — exactly like an exact-strength tie, including the slot-0
    shift and the `instantFaceOff` disposal rule, but recorded as a wipe
    (`wipedSlots`) so it is never mistaken for a level contest.
+4. **A slot-0 winner that survives holds the slot.** At slot 0 the winner
+   usually scores its own stack's summed base strength as well and both slot-0
+   stacks leave as the timeline shifts. When attrition leaves the winner
+   **alive** (damage below its whole strength), only the losing stack leaves:
+   the winner holds slot 0 at its reduced strength, it does **not** take the
+   both-card award, and the timeline does **not** shift (so the cascade stops
+   because slot 0 stays occupied). A slot-0 **wipe** and an exact **tie** are
+   still mutual destructions that both leave and shift, and under
+   `instantFaceOff` the winner is disposed of too, so the legacy
+   both-removed/shift/both-card-VP rule is unchanged there.
 
 Worked examples (the two the ruleset reproduces exactly):
 
