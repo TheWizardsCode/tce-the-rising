@@ -30,6 +30,7 @@ import {
   runWeightSensitivity,
   STRATEGIC_WEIGHT_NAMES,
   STRATEGIC_WEIGHT_SENSITIVITY_FACTORS,
+  WEIGHT_SENSITIVITY_PARITY_FACTOR,
   weightSensitivityCells,
   weightSensitivityReproduceCommand,
   type WeightSensitivityReport,
@@ -145,17 +146,37 @@ describe('weight sensitivity payload (RISE-0MW3N3N95008SJ0O AC1/AC2/AC4)', () =>
   it('computes the verdict over the whole grid and selects no cell (AC3/AC4)', () => {
     const verdict = report.verdict;
     const rows = report.rows;
+    const defaultRow = rows[0]!;
     expect(verdict.cellsWithoutStacking).toEqual(
       rows.filter((row) => row.stacking.stackingRate <= 0).map((row) => row.cell),
     );
     expect(verdict.cellsWithoutTriggerHits).toEqual(
       rows.filter((row) => row.stacking.deepContestPlacements <= 0).map((row) => row.cell),
     );
-    expect(verdict.robust).toBe(
+    expect(verdict.existenceInEveryCell).toBe(
       verdict.cellsWithoutStacking.length === 0 && verdict.cellsWithoutTriggerHits.length === 0,
     );
+    // The parity band is declared and applied to both halves of the finding.
+    expect(verdict.parityFactor).toBe(WEIGHT_SENSITIVITY_PARITY_FACTOR);
+    const parityRate = defaultRow.stacking.stackingRate * verdict.parityFactor;
+    const parityHits =
+      defaultRow.stacking.deepContestPlacements * verdict.parityFactor;
+    expect(verdict.cellsBelowParity).toEqual(
+      rows
+        .filter(
+          (row) =>
+            row.stacking.stackingRate < parityRate ||
+            row.stacking.deepContestPlacements < parityHits,
+        )
+        .map((row) => row.cell),
+    );
+    expect(verdict.robust).toBe(
+      verdict.existenceInEveryCell && verdict.cellsBelowParity.length === 0,
+    );
     expect(verdict.statement).toContain(report.mechanic);
-    expect(verdict.statement).toContain(verdict.robust ? 'weight-robust' : 'weight-dependent');
+    expect(verdict.statement).toContain(
+      verdict.robust ? 'weight-robust' : 'materially weight-dependent',
+    );
 
     // AC4 — the payload reports the grid whole: there is no "best"/"chosen"
     // selector anywhere in it, and the default cell is marked only as default.
@@ -282,22 +303,39 @@ describe('weight sensitivity verdict mathematics (RISE-0MW3N3N95008SJ0O AC3)', (
     return buildWeightSensitivityReport('progressiveFaceOff', results, options);
   }
 
-  it('calls the finding weight-robust only when every cell stacks and fires', () => {
+  it('calls the finding weight-robust only when every cell stacks, fires and stays in band', () => {
     const robust = syntheticReport([
       { stackingRate: 0.2, deepContestPlacements: 3 },
-      { stackingRate: 0.1, deepContestPlacements: 1 },
+      { stackingRate: 0.15, deepContestPlacements: 2 },
     ]);
+    expect(robust.verdict.existenceInEveryCell).toBe(true);
+    expect(robust.verdict.cellsBelowParity).toEqual([]);
     expect(robust.verdict.robust).toBe(true);
-    expect(robust.verdict.cellsWithoutStacking).toEqual([]);
-    expect(robust.verdict.cellsWithoutTriggerHits).toEqual([]);
     expect(robust.verdict.statement).toMatch(/weight-robust under progressiveFaceOff/);
   });
 
-  it('names the cells that break a weight-dependent finding', () => {
+  it('reports a finding that exists everywhere but is magnitude-sensitive as weight-dependent', () => {
+    const dependent = syntheticReport([
+      { stackingRate: 0.2, deepContestPlacements: 100 },
+      { stackingRate: 0.05, deepContestPlacements: 10 },
+    ]);
+    expect(dependent.verdict.existenceInEveryCell).toBe(true);
+    expect(dependent.verdict.cellsBelowParity).toEqual(['vpSwingx0.5']);
+    expect(dependent.verdict.cellsWithoutStacking).toEqual([]);
+    expect(dependent.verdict.cellsWithoutTriggerHits).toEqual([]);
+    expect(dependent.verdict.robust).toBe(false);
+    const statement = dependent.verdict.statement;
+    expect(statement).toMatch(/exists in every/);
+    expect(statement).toMatch(/materially weight-dependent/);
+    expect(statement).toContain('vpSwingx0.5');
+  });
+
+  it('names the cells that break a finding which does not exist everywhere', () => {
     const dependent = syntheticReport([
       { stackingRate: 0.2, deepContestPlacements: 3 },
       { stackingRate: 0, deepContestPlacements: 0 },
     ]);
+    expect(dependent.verdict.existenceInEveryCell).toBe(false);
     expect(dependent.verdict.robust).toBe(false);
     expect(dependent.verdict.cellsWithoutStacking).toEqual(['vpSwingx0.5']);
     expect(dependent.verdict.cellsWithoutTriggerHits).toEqual(['vpSwingx0.5']);

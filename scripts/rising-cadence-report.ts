@@ -1418,21 +1418,49 @@ export interface GridRange {
 }
 
 /**
+ * The declared parity band the weight-robustness verdict compares each cell
+ * against (RISE-0MW3N3N95008SJ0O AC3).
+ *
+ * A cell is at parity with the declared default vector when **both** its stacking
+ * rate and its deep-contest placement count are at least this share of the
+ * default cell's. The band separates the two questions the sweep must answer:
+ * does the finding **exist** in every cell (every cell stacks and fires), and is
+ * its **magnitude** a property of the game rather than of one vector (every cell
+ * stays within the band)? A finding that exists everywhere but collapses to a
+ * fraction of the default in some cells is reported as materially
+ * weight-dependent, because its measured exposure is not.
+ */
+export const WEIGHT_SENSITIVITY_PARITY_FACTOR = 0.5;
+
+/**
  * The computed weight-robustness verdict (RISE-0MW3N3N95008SJ0O AC3).
  *
  * The finding under test is the parent item's: **the strategic player stacks
  * and the deep-stack trigger fires**. The verdict is a plain predicate over the
- * whole grid, never a selection from it: it is *weight-robust* only when every
- * cell forms a player stack (`stackingRate > 0`) **and** every cell produces at
- * least one deep-contest placement; otherwise it is *materially weight-dependent*
- * and the cells that break the finding are named.
+ * whole grid, never a selection from it:
+ *
+ * - {@link existenceInEveryCell} — every cell forms a player stack
+ *   (`stackingRate > 0`) **and** produces at least one deep-contest placement;
+ * - {@link cellsBelowParity} — cells whose stacking rate or trigger-hit count
+ *   falls below {@link WEIGHT_SENSITIVITY_PARITY_FACTOR} of the default cell's;
+ * - {@link robust} — both of the above are clean, i.e. the finding exists in
+ *   every cell **and** its magnitude is within the declared band everywhere.
+ *
+ * Anything else is *materially weight-dependent*, and the cells that break the
+ * finding (or its magnitude) are named.
  */
 export interface WeightSensitivityVerdict {
   readonly robust: boolean;
+  /** Whether every cell forms a player stack and produces a trigger hit. */
+  readonly existenceInEveryCell: boolean;
+  /** The declared share of the default's figures a cell must reach for parity. */
+  readonly parityFactor: number;
   /** Cells whose batch recorded no multi-card player play. */
   readonly cellsWithoutStacking: readonly string[];
   /** Cells whose batch recorded no deep-contest placement. */
   readonly cellsWithoutTriggerHits: readonly string[];
+  /** Holding cells whose stacking rate or hit count is below the parity band. */
+  readonly cellsBelowParity: readonly string[];
   readonly stackingRate: GridRange;
   readonly meanStackDepth: GridRange;
   readonly contestStacks: GridRange;
@@ -1572,7 +1600,22 @@ export function buildWeightSensitivityReport(
   const cellsWithoutTriggerHits = rows
     .filter((row) => row.stacking.deepContestPlacements <= 0)
     .map((row) => row.cell);
-  const robust = cellsWithoutStacking.length === 0 && cellsWithoutTriggerHits.length === 0;
+  const existenceInEveryCell =
+    cellsWithoutStacking.length === 0 && cellsWithoutTriggerHits.length === 0;
+  // A cell is at parity only if it keeps both halves of the finding's magnitude
+  // (the declared share of the default's stacking rate and hit count). A cell
+  // that does not exist at all is already named above, never also here.
+  const parityStackingRate = defaultRow.stacking.stackingRate * WEIGHT_SENSITIVITY_PARITY_FACTOR;
+  const parityDeepContestPlacements =
+    defaultRow.stacking.deepContestPlacements * WEIGHT_SENSITIVITY_PARITY_FACTOR;
+  const cellsBelowParity = rows
+    .filter(
+      (row) =>
+        row.stacking.stackingRate < parityStackingRate ||
+        row.stacking.deepContestPlacements < parityDeepContestPlacements,
+    )
+    .map((row) => row.cell);
+  const robust = existenceInEveryCell && cellsBelowParity.length === 0;
 
   const stackingRate = gridRange(
     rows.map((row) => row.stacking.stackingRate),
@@ -1592,24 +1635,34 @@ export function buildWeightSensitivityReport(
   );
 
   const cellCount = rows.length;
+  const defaultReading =
+    `stacking rate ${verdictPct(defaultRow.stacking.stackingRate)}, ` +
+    `${defaultRow.stacking.deepContestPlacements} deep-contest placements`;
   const statement = robust
     ? `The stacking/trigger finding is weight-robust under ${mechanic}: all ${cellCount} declared ` +
       `grid cells form player stacks (stacking rate ${verdictPct(stackingRate.min)}-${verdictPct(stackingRate.max)}, ` +
       `mean stack depth ${meanStackDepth.min.toFixed(2)}-${meanStackDepth.max.toFixed(2)}) and produce ` +
-      `deep-contest hits (${deepContestPlacements.min}-${deepContestPlacements.max}). The declared default ` +
-      `vector sits inside that range (stacking rate ${verdictPct(defaultRow.stacking.stackingRate)}, ` +
-      `${defaultRow.stacking.deepContestPlacements} deep-contest placements).`
-    : `The stacking/trigger finding is materially weight-dependent under ${mechanic}: ` +
-      `stacking rate spans ${verdictPct(stackingRate.min)}-${verdictPct(stackingRate.max)} and deep-contest ` +
-      `placements span ${deepContestPlacements.min}-${deepContestPlacements.max} across the ${cellCount} declared cells; ` +
-      (cellsWithoutStacking.length === 0
-        ? 'every cell forms a player stack, but '
-        : `${cellsWithoutStacking.length} cell(s) form no player stack (${cellsWithoutStacking.join(', ')}) and `) +
-      (cellsWithoutTriggerHits.length === 0
-        ? 'every cell produces a deep-contest hit.'
-        : `${cellsWithoutTriggerHits.length} cell(s) produce no deep-contest hit (${cellsWithoutTriggerHits.join(', ')}).`) +
-      ` The declared default cell (stacking rate ${verdictPct(defaultRow.stacking.stackingRate)}, ` +
-      `${defaultRow.stacking.deepContestPlacements} deep-contest placements) is one cell among the ${cellCount}, not a chosen one.`;
+      `deep-contest hits (${deepContestPlacements.min}-${deepContestPlacements.max}), and every cell stays ` +
+      `within the declared parity band of ${verdictPct(WEIGHT_SENSITIVITY_PARITY_FACTOR)} of the default's ` +
+      `figures. The declared default vector sits inside that range (${defaultReading}).`
+    : existenceInEveryCell
+      ? `The stacking/trigger finding exists in every one of the ${cellCount} declared grid cells under ` +
+        `${mechanic} (every cell forms player stacks and produces deep-contest hits), but its magnitude is ` +
+        `materially weight-dependent: stacking rate spans ${verdictPct(stackingRate.min)}-${verdictPct(stackingRate.max)} ` +
+        `and deep-contest placements span ${deepContestPlacements.min}-${deepContestPlacements.max}, and ` +
+        `${cellsBelowParity.length} cell(s) (${cellsBelowParity.join(', ')}) fall below the declared parity band of ` +
+        `${verdictPct(WEIGHT_SENSITIVITY_PARITY_FACTOR)} of the default cell (${defaultReading}). No cell is ` +
+        'preferred; the default is one cell among the grid.'
+      : `The stacking/trigger finding is materially weight-dependent under ${mechanic}: stacking rate spans ` +
+        `${verdictPct(stackingRate.min)}-${verdictPct(stackingRate.max)} and deep-contest placements span ` +
+        `${deepContestPlacements.min}-${deepContestPlacements.max} across the ${cellCount} declared cells; ` +
+        (cellsWithoutStacking.length === 0
+          ? 'every cell forms a player stack, but '
+          : `${cellsWithoutStacking.length} cell(s) form no player stack (${cellsWithoutStacking.join(', ')}) and `) +
+        (cellsWithoutTriggerHits.length === 0
+          ? 'every cell produces a deep-contest hit.'
+          : `${cellsWithoutTriggerHits.length} cell(s) produce no deep-contest hit (${cellsWithoutTriggerHits.join(', ')}).`) +
+        ` The declared default cell (${defaultReading}) is one cell among the ${cellCount}, not a chosen one.`;
 
   const reproductionSeeds = results[0]?.sweep.seeds.slice(0, REPRODUCTION_SUB_BATCH) ?? [];
   const reproductionCells: WeightSensitivityReproduction[] = results.map(({ cell, sweep }) => ({
@@ -1651,8 +1704,11 @@ export function buildWeightSensitivityReport(
     rows,
     verdict: {
       robust,
+      existenceInEveryCell,
+      parityFactor: WEIGHT_SENSITIVITY_PARITY_FACTOR,
       cellsWithoutStacking,
       cellsWithoutTriggerHits,
+      cellsBelowParity,
       stackingRate,
       meanStackDepth,
       contestStacks,
@@ -1828,6 +1884,9 @@ export function renderWeightSensitivityMarkdown(
     `- Mean player stack depth across the grid: ${report.verdict.meanStackDepth.min.toFixed(2)}–${report.verdict.meanStackDepth.max.toFixed(2)} (declared default ${report.verdict.meanStackDepth.default.toFixed(2)})`,
     `- Contest stacks across the grid: ${report.verdict.contestStacks.min}–${report.verdict.contestStacks.max} (declared default ${report.verdict.contestStacks.default})`,
     `- Deep-contest placements across the grid: ${report.verdict.deepContestPlacements.min}–${report.verdict.deepContestPlacements.max} (declared default ${report.verdict.deepContestPlacements.default})`,
+    `- Existence in every cell (every cell stacks and fires): ${report.verdict.existenceInEveryCell ? 'yes' : 'no'}`,
+    `- Declared parity band: a cell is at parity when its stacking rate and trigger-hit count are each at least ${pct(report.verdict.parityFactor)} of the default cell's`,
+    `- Cells below the parity band: ${report.verdict.cellsBelowParity.length === 0 ? '— (none)' : report.verdict.cellsBelowParity.join(', ')}`,
     `- Cells with no player stacking: ${report.verdict.cellsWithoutStacking.length === 0 ? '— (none)' : report.verdict.cellsWithoutStacking.join(', ')}`,
     `- Cells with no deep-contest placement: ${report.verdict.cellsWithoutTriggerHits.length === 0 ? '— (none)' : report.verdict.cellsWithoutTriggerHits.join(', ')}`,
     '',
