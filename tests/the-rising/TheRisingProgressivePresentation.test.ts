@@ -1680,7 +1680,9 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
       seed: 'instant-non-slot-0',
       drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
-      adversaryDeck: [],
+      // A spare keeps the adversary mobile under the immobility end
+      // (RISE-0MW7V58ZP0058NMI).
+      adversaryDeck: ['henry-ii'],
       adversaryHand: [],
     });
     const board: BoardSlot[] = base.board.map((_slot, index) => {

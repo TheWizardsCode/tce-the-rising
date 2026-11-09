@@ -517,7 +517,9 @@ const BATCH_HAND = DRAW_DECK.slice(0, 3);
 function batchClickState(): RisingState {
   return createInitialState({
     seed: 'event-log-batch-click-discard',
-    drawDeck: ['diarmait-mac-murchada'],
+    // The initial deal slices `startingHand.length` (3) off the deck, so three
+    // throw-away pads sit in front of the one real spare that survives.
+    drawDeck: ['pad-a', 'pad-b', 'pad-c', 'diarmait-mac-murchada'],
     startingHand: BATCH_HAND.map((spirit) => spirit.id),
     adversaryDeck: ['blackshade'],
     adversaryHand: [],
@@ -976,7 +978,9 @@ describe('one placement event per play (parent AC4)', () => {
   function playableHandState(hand: readonly string[]): RisingState {
     return createInitialState({
       seed: 'one-placement-per-play',
-      drawDeck: ['diarmait-mac-murchada'],
+      // The deal slices `hand.length` off the deck; the pads leave one real
+      // spare behind so the player stays mobile after the play.
+      drawDeck: ['pad-a', 'pad-b', 'pad-c', 'diarmait-mac-murchada'],
       startingHand: [...hand],
       adversaryDeck: ['blackshade'],
       adversaryHand: [],
