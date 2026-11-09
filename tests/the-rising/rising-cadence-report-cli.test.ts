@@ -23,14 +23,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildReport,
+  matchDigest,
+  MAX_REACHABLE_PLAYER_STACK_DEPTH,
   parseArgs,
   renderMarkdown,
+  REPRODUCTION_SUB_BATCH,
 } from '../../scripts/rising-cadence-report';
 import {
   DEEP_STACK_THRESHOLD,
   SLOT_ZERO_CONTEST_WEIGHT,
 } from '../../src/TheRisingAdversary';
 import {
+  DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
   runHeadlessMatch,
   runHeadlessSweep,
   summariseStacking,
@@ -71,6 +75,7 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       slotZeroWeightCandidates: [],
       playerPolicy: 'strategic',
       deepStackThreshold: DEEP_STACK_THRESHOLD,
+      triggerCompanion: false,
     });
     expect('mechanic' in options).toBe(false);
   });
@@ -184,6 +189,9 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       shippedDeepStackThreshold: DEEP_STACK_THRESHOLD,
       deepStackThresholdOverridden: true,
       stacking: sweep.stacking,
+      // No `--trigger-companion` was asked for, so the armed/disarmed block is
+      // absent rather than fabricated.
+      trigger: null,
     });
     // The per-mechanic comparison rows carry the harness's own aggregate too.
     expect(report.comparison[0]?.stacking).toEqual(sweep.stacking);
@@ -295,5 +303,77 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       source: 'build-resolved',
       variable: 'VITE_RISING_PROGRESSION_MECHANIC',
     });
+  });
+
+  it('parses --trigger-companion and keeps it off by default', () => {
+    expect(parseArgs([]).triggerCompanion).toBe(false);
+    expect(parseArgs(['--trigger-companion']).triggerCompanion).toBe(true);
+  });
+
+  it('records the armed and disarmed trigger, the weight set, the reproduce command and the reproduction sub-batch in one payload (AC2/AC3/AC5)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '3',
+      '--player-policy',
+      'strategic',
+      '--trigger-companion',
+    ]);
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, { playerPolicy: options.playerPolicy });
+    const disarmed = runHeadlessSweep(seeds, {
+      playerPolicy: options.playerPolicy,
+      adversaryOptions: { deepStackThreshold: MAX_REACHABLE_PLAYER_STACK_DEPTH + 1 },
+    });
+    const report = buildReport(sweep, options, [], [], disarmed);
+
+    // AC2 — both thresholds, on the identical batch, in one payload.
+    const trigger = report.player.trigger;
+    expect(trigger).not.toBeNull();
+    expect(trigger?.armed.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+    expect(trigger?.disarmed.deepStackThreshold).toBe(
+      MAX_REACHABLE_PLAYER_STACK_DEPTH + 1,
+    );
+    expect(trigger?.disarmedThresholdAboveArmedMaxStackDepth).toBe(true);
+    expect(trigger?.sameSeedBatch).toBe(true);
+    expect(trigger?.armed.stacking).toEqual(sweep.stacking);
+    // A threshold above every reachable stack cannot fire the trigger.
+    expect(trigger?.disarmed.stacking.deepContestPlacements).toBe(0);
+
+    // AC3 — player policy, both thresholds, the weight set and the command.
+    expect(report.generation.command).toContain(
+      'VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff',
+    );
+    expect(report.generation.command).toContain('--player-policy strategic');
+    expect(report.generation.command).toContain('--trigger-companion');
+    expect(report.weights.player).toEqual(DEFAULT_STRATEGIC_PLAYER_WEIGHTS);
+    expect(report.weights.adversary.slotZeroContestWeight).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+    expect(report.weights.adversary.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+
+    // AC5 — the named sub-batch carries the harness's own per-match figures.
+    expect(report.reproduction.seeds).toEqual(seeds.slice(0, REPRODUCTION_SUB_BATCH));
+    expect(report.reproduction.armed.matches).toEqual(
+      sweep.summaries.slice(0, REPRODUCTION_SUB_BATCH).map(matchDigest),
+    );
+    expect(report.reproduction.disarmed?.matches).toEqual(
+      disarmed.summaries.slice(0, REPRODUCTION_SUB_BATCH).map(matchDigest),
+    );
+
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('Armed vs disarmed deep-stack trigger');
+    expect(markdown).toContain('- Reproduce: `');
+    expect(markdown).toContain('Reproduction sub-batch');
+  });
+
+  it('refuses a companion whose threshold is not above the armed batch’s deepest stack', () => {
+    const options = parseArgs(['--seeds', '3', '--trigger-companion']);
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, {});
+    // A stack deeper than the candidate threshold is what a disarm must clear.
+    expect(sweep.stacking.maxStackDepth).toBeGreaterThan(0);
+    // A companion measured below the observed depth measured a still-armed trigger.
+    const stillArmed = runHeadlessSweep(seeds, {
+      adversaryOptions: { deepStackThreshold: 1 },
+    });
+    expect(() => buildReport(sweep, options, [], [], stillArmed)).toThrow(/does not exceed/);
   });
 });

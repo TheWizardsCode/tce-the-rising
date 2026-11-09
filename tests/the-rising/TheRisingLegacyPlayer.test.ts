@@ -232,6 +232,9 @@ const REPORT_OPTIONS: ReportOptions = {
   // shipped deep-stack threshold; naming both keeps the legacy report honest.
   playerPolicy: 'legacy-single',
   deepStackThreshold: DEEP_STACK_THRESHOLD,
+  // The historical payloads have no disarmed companion; the legacy reproduction
+  // measures the armed profile only.
+  triggerCompanion: false,
 };
 
 /** Lazily cached legacy sweeps — one per mechanic, shared by the specs below. */

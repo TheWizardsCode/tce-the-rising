@@ -48,6 +48,14 @@
  * behind, and the trigger's hit counts (`contestStacks`,
  * `deepContestPlacements`) per mechanic.
  *
+ * `--trigger-companion` runs the **same** batch a second time with the trigger
+ * **disarmed** (threshold derived as the armed batch's deepest player stack + 1)
+ * and records both readings, plus the weight set and the exact reproduce
+ * command, in one payload (RISE-0MW3N3LMI0081XZ7 AC2/AC3). The payload also
+ * records a named in-process reproduction sub-batch (`reproduction`), so a spec
+ * can re-run a handful of seeds and prove the committed figures reproduce
+ * (AC5).
+ *
  * The default seed prefix and count match the committed sweep test
  * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
@@ -74,16 +82,56 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
 import {
+  ATTRITION_LOSS_WEIGHT,
+  BLOCK_FACEOFF_WEIGHT,
+  DATE_FIT_WEIGHT,
   DEEP_STACK_THRESHOLD,
+  DENIAL_COMMIT_COST_WEIGHT,
+  DENIAL_ENEMY_STACK_WEIGHT,
+  DENIAL_NET_THRESHOLD,
+  DENIAL_SUPPORT_WEIGHT,
+  INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
+  LAST_SLOT_PUSH_WEIGHT,
+  SACRIFICE_COST_WEIGHT,
+  SACRIFICE_ENEMY_STRENGTH_WEIGHT,
+  SACRIFICE_FRONT_SLOT_WEIGHT,
+  SACRIFICE_LAST_SLOT_WEIGHT,
+  SACRIFICE_THRESHOLD,
   SLOT_ZERO_CONTEST_WEIGHT,
+  TIMELINE_COVERAGE_WEIGHT,
 } from '../src/TheRisingAdversary';
+import { ROSTER, type Seed } from '../src/TheRisingContent';
+import { getFaceOffAttrition } from '../src/TheRisingAttrition';
+import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
+import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
+  DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
   runHeadlessSweep,
   sweepSeeds,
+  type HeadlessMatchSummary,
   type HeadlessSweepSummary,
   type PlayerPolicy,
   type StackingSummary,
 } from '../tests/the-rising/risingMatchHarness';
+
+/**
+ * How many seeds of the committed batch the payload records per-match, so a spec
+ * can **reproduce** the committed figures in-process on a named sub-batch
+ * (RISE-0MW3N3LMI0081XZ7 AC5) without re-running all 250 seeds per mechanic.
+ */
+export const REPRODUCTION_SUB_BATCH = 3;
+
+/**
+ * A deep-stack threshold strictly above any player stack a match can reach.
+ *
+ * A board slot holds cards the player committed to it, and the player owns only
+ * the shipped roster's spirits, so no slot can ever be deeper than
+ * {@link ROSTER}.spirits.length. The disarmed companion sweep uses
+ * `MAX_REACHABLE_PLAYER_STACK_DEPTH + 1`, which is therefore above the deepest
+ * **reachable** stack — not merely above the depth the armed batch happened to
+ * reach — so the trigger provably cannot fire there (RISE-0MW3N3LMI0081XZ7 AC2).
+ */
+export const MAX_REACHABLE_PLAYER_STACK_DEPTH = ROSTER.spirits.length;
 
 /**
  * The pre-retune baseline this report compares against
@@ -172,6 +220,14 @@ export interface ReportOptions {
    * disarmed sweep are compared on one batch.
    */
   readonly deepStackThreshold: number;
+  /**
+   * Whether to run the **same batch** a second time with the deep-stack trigger
+   * disarmed and record both readings in this payload
+   * (RISE-0MW3N3LMI0081XZ7 AC2). The disarm threshold is derived from the armed
+   * batch's deepest player stack, so the measured difference is attributable to
+   * the trigger rather than to the changed opponent.
+   */
+  readonly triggerCompanion: boolean;
 }
 
 /** Percentile (`p` in `[0, 1]`) of an ascending-sorted sample. */
@@ -208,6 +264,7 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   let slotZeroWeightCandidates: readonly number[] = [];
   let playerPolicy: PlayerPolicy = 'strategic';
   let deepStackThreshold = DEEP_STACK_THRESHOLD;
+  let triggerCompanion = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -242,6 +299,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     } else if (arg === '--deep-stack-threshold') {
       deepStackThreshold = parseDeepStackThreshold(argv[index + 1]);
       index += 1;
+    } else if (arg === '--trigger-companion') {
+      triggerCompanion = true;
     } else if (arg === '--mechanic') {
       // Removed with the retired clock mechanic (RISE-0MVRZKK34008WTXJ AC1):
       // the sweep always measures the build-resolved mechanic, so a stale
@@ -265,6 +324,7 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     slotZeroWeightCandidates,
     playerPolicy,
     deepStackThreshold,
+    triggerCompanion,
   };
 }
 
@@ -432,12 +492,146 @@ export interface SlotZeroWeightFigure {
   readonly slotZeroTies: number;
 }
 
+/**
+ * The headline outcome figures of one swept batch, as the armed/disarmed
+ * comparison and the per-mechanic table both report them.
+ */
+function outcomeFiguresOf(sweep: HeadlessSweepSummary) {
+  return {
+    winRate:
+      sweep.matches === 0
+        ? 0
+        : Math.round((sweep.victoryPoints.playerWins / sweep.matches) * 10000) / 10000,
+    averagePlayerVp: sweep.victoryPoints.playerAverage,
+    averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
+  };
+}
+
+/**
+ * One seed's stable per-match figures, recorded so a spec can re-run exactly
+ * that seed in-process and compare the result (RISE-0MW3N3LMI0081XZ7 AC5).
+ *
+ * Only scalars that the harness reports directly: no state, no timestamps, so a
+ * hand-edit is detectable and a reproduction is a plain equality check.
+ */
+export interface ReproductionMatchDigest {
+  readonly seed: Seed;
+  readonly turns: number;
+  readonly endReason: string;
+  readonly boardsResolved: number;
+  readonly immediateFaceOffs: number;
+  readonly timelineShifts: number;
+  readonly faceOffs: number;
+  readonly playerVp: number;
+  readonly adversaryVp: number;
+  readonly winner: string;
+  readonly tie: boolean;
+  readonly playerPlays: number;
+  readonly multiCardPlays: number;
+  readonly maxStackDepth: number;
+  readonly denialRungFires: number;
+  readonly maskedStalls: number;
+  readonly illegalTransitions: number;
+}
+
+/** Fold one match summary into its reproduction digest. */
+export function matchDigest(summary: HeadlessMatchSummary): ReproductionMatchDigest {
+  const depths = summary.playerPlacements.map((placement) => placement.stackDepth);
+  return {
+    seed: summary.seed,
+    turns: summary.turns,
+    endReason: summary.endReason,
+    boardsResolved: summary.boardsResolved,
+    immediateFaceOffs: summary.immediateFaceOffs,
+    timelineShifts: summary.timelineShifts,
+    faceOffs: summary.faceOffs.length,
+    playerVp: summary.playerVp,
+    adversaryVp: summary.adversaryVp,
+    winner: summary.outcome.winner,
+    tie: summary.outcome.tie,
+    playerPlays: summary.playerPlacements.length,
+    multiCardPlays: summary.playerPlacements.filter((placement) => placement.cardIds.length > 1)
+      .length,
+    maxStackDepth: depths.length === 0 ? 0 : Math.max(...depths),
+    denialRungFires: summary.denialRungFires,
+    maskedStalls: summary.maskedStalls.length,
+    illegalTransitions: summary.illegalTransitions.length,
+  };
+}
+
+/**
+ * The exact command that regenerates this payload (RISE-0MW3N3LMI0081XZ7 AC3).
+ *
+ * Reconstructed from the parsed options and the mechanic the matches actually
+ * played, so the recorded command and the measured run cannot disagree. The
+ * ruleset flags are prefixed explicitly even at their shipped defaults, so a
+ * later flag flip cannot silently reinterpret a committed baseline.
+ */
+export function reproduceCommand(
+  options: ReportOptions,
+  mechanic: ProgressionMechanic,
+): string {
+  const parts = [
+    `VITE_RISING_PROGRESSION_MECHANIC=${mechanic}`,
+    `VITE_RISING_FACE_OFF_ATTRITION=${getFaceOffAttrition()}`,
+    `VITE_RISING_FACE_OFF_SUPPORT_SWEEP=${getFaceOffSupportSweep()}`,
+    `VITE_RISING_TIMELINE_VICTORY=${getTimelineVictory()}`,
+    'npx vite-node --script scripts/rising-cadence-report.ts',
+    `--seeds ${options.seeds}`,
+    `--seed-prefix ${options.seedPrefix}`,
+    `--player-policy ${options.playerPolicy}`,
+  ];
+  if (options.deepStackThreshold !== DEEP_STACK_THRESHOLD) {
+    parts.push(`--deep-stack-threshold ${options.deepStackThreshold}`);
+  }
+  if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
+    parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
+  }
+  if (options.compare) {
+    parts.push('--compare');
+  }
+  if (options.triggerCompanion) {
+    parts.push('--trigger-companion');
+  }
+  if (options.writeDir !== null) {
+    parts.push(`--write ${options.writeDir}`);
+  }
+  return parts.join(' ');
+}
+
+/** The weights the headline sweep ran with, recorded for traceability (AC3). */
+function weightsOf(options: ReportOptions) {
+  return {
+    player: { ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS },
+    adversary: {
+      slotZeroContestWeight: options.slotZeroWeight,
+      dateFitWeight: DATE_FIT_WEIGHT,
+      lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
+      sacrificeEnemyStrengthWeight: SACRIFICE_ENEMY_STRENGTH_WEIGHT,
+      sacrificeFrontSlotWeight: SACRIFICE_FRONT_SLOT_WEIGHT,
+      sacrificeLastSlotWeight: SACRIFICE_LAST_SLOT_WEIGHT,
+      sacrificeCostWeight: SACRIFICE_COST_WEIGHT,
+      sacrificeThreshold: SACRIFICE_THRESHOLD,
+      blockFaceoffWeight: BLOCK_FACEOFF_WEIGHT,
+      attritionLossWeight: ATTRITION_LOSS_WEIGHT,
+      instantFaceOffContestLossWeight: INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
+      timelineCoverageWeight: TIMELINE_COVERAGE_WEIGHT,
+      deepStackThreshold: options.deepStackThreshold,
+      denialEnemyStackWeight: DENIAL_ENEMY_STACK_WEIGHT,
+      denialSupportWeight: DENIAL_SUPPORT_WEIGHT,
+      denialCommitCostWeight: DENIAL_COMMIT_COST_WEIGHT,
+      denialNetThreshold: DENIAL_NET_THRESHOLD,
+    },
+  };
+}
+
 /** Build the machine-readable cadence payload for a sweep. */
 export function buildReport(
   sweep: HeadlessSweepSummary,
   options: ReportOptions,
   companionSweeps: readonly HeadlessSweepSummary[],
   weightSweeps: ReadonlyArray<{ readonly weight: number; readonly sweep: HeadlessSweepSummary }> = [],
+  triggerCompanionSweep: HeadlessSweepSummary | null = null,
 ) {
   const summaries = sweep.summaries;
   const cadence = sweep.cadence;
@@ -460,6 +654,36 @@ export function buildReport(
   }
   const measuredMechanic: ProgressionMechanic = cadence.mechanic;
 
+  if (triggerCompanionSweep !== null) {
+    // The disarm is only meaningful when it is above every player stack the
+    // armed batch left behind, on the identical batch and mechanic
+    // (RISE-0MW3N3LMI0081XZ7 AC2). A mis-derived companion would silently
+    // measure a still-armed trigger, so refuse it loudly instead.
+    if (
+      triggerCompanionSweep.stacking.deepStackThreshold <= sweep.stacking.maxStackDepth ||
+      triggerCompanionSweep.stacking.deepStackThreshold <=
+        triggerCompanionSweep.stacking.maxStackDepth
+    ) {
+      throw new Error(
+        `the disarmed companion's threshold (${triggerCompanionSweep.stacking.deepStackThreshold}) ` +
+          `does not exceed a batch's deepest player stack (armed ${sweep.stacking.maxStackDepth}, ` +
+          `disarmed ${triggerCompanionSweep.stacking.maxStackDepth})`,
+      );
+    }
+    if (triggerCompanionSweep.matches !== sweep.matches) {
+      throw new Error(
+        `the disarmed companion measured ${triggerCompanionSweep.matches} matches, the armed sweep ` +
+          `${sweep.matches}; both must run the same batch`,
+      );
+    }
+    if (triggerCompanionSweep.seeds.join() !== sweep.seeds.join()) {
+      throw new Error('the disarmed companion ran a different seed batch; both must match');
+    }
+  }
+
+  const reproductionSummaries = sweep.summaries.slice(0, REPRODUCTION_SUB_BATCH);
+  const seeds = options.seeds;
+
   return {
     generatedAt: new Date().toISOString(),
     baseCommit: baseCommit(),
@@ -473,6 +697,30 @@ export function buildReport(
       source: 'build-resolved',
       variable: 'VITE_RISING_PROGRESSION_MECHANIC',
     },
+    /**
+     * How the report was generated (RISE-0MW3N3LMI0081XZ7 AC3/AC5): the exact
+     * reproduce command and the ruleset flags the measurement actually ran
+     * under. The command is reconstructed from the parsed options and the
+     * mechanic read back from the matches, never hand-written.
+     */
+    generation: {
+      script: 'scripts/rising-cadence-report.ts',
+      command: reproduceCommand(options, measuredMechanic),
+      ruleset: {
+        progressionMechanic: measuredMechanic,
+        attrition: getFaceOffAttrition(),
+        supportSweep: getFaceOffSupportSweep(),
+        timelineVictory: getTimelineVictory(),
+      },
+    },
+    /**
+     * The weight set the headline sweep ran with (AC3): the strategic player's
+     * declared scorer weights and the adversary's scored constants. The two
+     * values a CLI flag can move (slot-0 weight, deep-stack threshold) are the
+     * ones recorded in {@link ReportOptions}, so the block can never claim a
+     * weight the run did not use.
+     */
+    weights: weightsOf(options),
     /**
      * The slot-0 contest weight the headline sweep ran with (decision D4).
      * `shippedConstant` is the value compiled into the build, so a mismatch
@@ -495,8 +743,33 @@ export function buildReport(
       shippedDeepStackThreshold: DEEP_STACK_THRESHOLD,
       deepStackThresholdOverridden: options.deepStackThreshold !== DEEP_STACK_THRESHOLD,
       stacking: sweep.stacking,
+      /**
+       * The armed/disarmed trigger comparison on the identical seed batch
+       * (RISE-0MW3N3LMI0081XZ7 AC2), or `null` when `--trigger-companion` was
+       * not given. The disarm threshold sits above the armed batch's deepest
+       * player stack, so the deep-contest count can only fall to zero because
+       * the trigger is off — never because the opponent changed.
+       */
+      trigger:
+        triggerCompanionSweep === null
+          ? null
+          : {
+              armed: {
+                deepStackThreshold: options.deepStackThreshold,
+                stacking: sweep.stacking,
+                outcomes: outcomeFiguresOf(sweep),
+              },
+              disarmed: {
+                deepStackThreshold: triggerCompanionSweep.stacking.deepStackThreshold,
+                stacking: triggerCompanionSweep.stacking,
+                outcomes: outcomeFiguresOf(triggerCompanionSweep),
+              },
+              disarmedThresholdAboveArmedMaxStackDepth:
+                triggerCompanionSweep.stacking.deepStackThreshold > sweep.stacking.maxStackDepth,
+              sameSeedBatch: triggerCompanionSweep.seeds.join() === sweep.seeds.join(),
+            },
     },
-    seeds: options.seeds,
+    seeds,
     seedPrefix: options.seedPrefix,
     baseline: PRE_RETUNE_BASELINE,
     traceability: TRACEABILITY.map(([id, description]) => ({ id, description })),
@@ -618,6 +891,28 @@ export function buildReport(
      * committed reports are never regenerated by this run.
      */
     comparison: [figuresOf(sweep), ...companionSweeps.map(figuresOf)],
+    /**
+     * The named in-process reproduction sub-batch (RISE-0MW3N3LMI0081XZ7 AC5):
+     * the first {@link REPRODUCTION_SUB_BATCH} seeds of the batch, with each
+     * match's stable figures. A spec re-runs exactly these seeds with the
+     * recorded policy and thresholds and compares the result, so a hand-edit or
+     * a stale regeneration fails against the committed JSON.
+     */
+    reproduction: {
+      seeds: reproductionSummaries.map((summary) => summary.seed),
+      policy: options.playerPolicy,
+      armed: {
+        deepStackThreshold: options.deepStackThreshold,
+        matches: reproductionSummaries.map(matchDigest),
+      },
+      disarmed:
+        triggerCompanionSweep === null
+          ? null
+          : {
+              deepStackThreshold: triggerCompanionSweep.stacking.deepStackThreshold,
+              matches: triggerCompanionSweep.summaries.slice(0, REPRODUCTION_SUB_BATCH).map(matchDigest),
+            },
+    },
     deadEnds: {
       maskedStallMatches: sweep.maskedStallSeeds.length,
       maskedStallSeeds: sweep.maskedStallSeeds,
@@ -655,6 +950,9 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Player policy: **${report.player.policy}** (\`--player-policy\`; \`strategic\` is the harness default, \`legacy-single\` reproduces the historical constructive opponent, \`stack-max\` is the declared largest-stack bracket)`,
     `- Deep-stack threshold: **${report.player.deepStackThreshold}** (\`--deep-stack-threshold\`${report.player.deepStackThresholdOverridden ? `; candidate override, the build ships \`${report.player.shippedDeepStackThreshold}\`` : '; the shipped constant'})`,
     `- Slot-0 contest weight: **${report.slotZeroContest.weight}**${report.slotZeroContest.overridden ? ` (candidate override; the build ships \`${report.slotZeroContest.shippedConstant}\`)` : ' (the shipped constant)'}`,
+    `- Deep-stack trigger: ${report.player.trigger === null ? '**armed** only (pass `--trigger-companion` for the disarmed reading on the same batch)' : `**armed** at ${report.player.trigger.armed.deepStackThreshold} and **disarmed** at ${report.player.trigger.disarmed.deepStackThreshold} on the same seeds`}`,
+    `- Reproduce: \`${report.generation.command}\``,
+    `- Reproduction sub-batch: ${report.reproduction.seeds.map((seed) => `\`${seed}\``).join(', ')} (re-run in-process; the committed per-seed figures are in the \`reproduction\` payload block)`,
     '',
     '## Headline cadence',
     '',
@@ -711,6 +1009,7 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Mean player stack depth left behind: ${report.player.stacking.meanStackDepth.toFixed(2)} (max ${report.player.stacking.maxStackDepth})`,
     `- Trigger hits: ${report.player.stacking.contestStacks} contest stacks, of which ${report.player.stacking.deepContestPlacements} are deep-contest placements against a player stack at least ${report.player.stacking.deepStackThreshold} deep`,
     '',
+    ...renderTriggerCompanion(report, pct),
     ...renderWeightSweep(report, pct),
     `## Per-mechanic comparison (same ${report.seeds} seeds)`,
     '',
@@ -746,6 +1045,50 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     'MEASUREMENT-ONLY: this report changes no rule; a balance retune is a separate work item.',
     '',
   ].join('\n');
+}
+
+/**
+ * Render the armed-vs-disarmed deep-stack trigger comparison
+ * (RISE-0MW3N3LMI0081XZ7 AC2).
+ *
+ * Empty when the run took no companion sweep, so a plain report is unchanged.
+ */
+function renderTriggerCompanion(
+  report: ReturnType<typeof buildReport>,
+  pct: (value: number) => string,
+): string[] {
+  const trigger = report.player.trigger;
+  if (trigger === null) {
+    return [];
+  }
+  const armed = trigger.armed;
+  const disarmed = trigger.disarmed;
+  return [
+    '### Armed vs disarmed deep-stack trigger (same batch)',
+    '',
+    'The trigger was measured twice on the **identical** seed batch: **armed** at the',
+    'shipped threshold, and **disarmed** at a threshold above the deepest player',
+    'stack the armed batch left behind. The two readings therefore differ only in',
+    'whether the trigger could fire, so the measured effect is attributable to the',
+    'trigger rather than to the changed reference opponent',
+    '(RISE-0MW3N3LMI0081XZ7 AC2).',
+    '',
+    `| Metric | Armed (threshold ${armed.deepStackThreshold}) | Disarmed (threshold ${disarmed.deepStackThreshold}) |`,
+    '| --- | --- | --- |',
+    `| Player plays | ${armed.stacking.playerPlays} | ${disarmed.stacking.playerPlays} |`,
+    `| Multi-card plays | ${armed.stacking.multiCardPlays} | ${disarmed.stacking.multiCardPlays} |`,
+    `| Stacking rate | ${pct(armed.stacking.stackingRate)} | ${pct(disarmed.stacking.stackingRate)} |`,
+    `| Mean player stack depth | ${armed.stacking.meanStackDepth.toFixed(2)} | ${disarmed.stacking.meanStackDepth.toFixed(2)} |`,
+    `| Max player stack depth | ${armed.stacking.maxStackDepth} | ${disarmed.stacking.maxStackDepth} |`,
+    `| Contest stacks | ${armed.stacking.contestStacks} | ${disarmed.stacking.contestStacks} |`,
+    `| Deep-contest placements (trigger hits) | ${armed.stacking.deepContestPlacements} | ${disarmed.stacking.deepContestPlacements} |`,
+    `| Player win rate | ${pct(armed.outcomes.winRate)} | ${pct(disarmed.outcomes.winRate)} |`,
+    `| Average victory points (player / adversary) | ${armed.outcomes.averagePlayerVp} / ${armed.outcomes.averageAdversaryVp} | ${disarmed.outcomes.averagePlayerVp} / ${disarmed.outcomes.averageAdversaryVp} |`,
+    '',
+    `- The disarm threshold exceeds the armed batch's deepest player stack: **${trigger.disarmedThresholdAboveArmedMaxStackDepth ? 'yes' : 'no'}**`,
+    `- Both readings ran the same seed batch: **${trigger.sameSeedBatch ? 'yes' : 'no'}**`,
+    '',
+  ];
 }
 
 /**
@@ -929,6 +1272,22 @@ export function main(): void {
     playerPolicy: options.playerPolicy,
     adversaryOptions,
   });
+  // The armed/disarmed comparison runs the **same** seeds with the trigger
+  // disarmed, at a threshold above every player stack the armed batch left
+  // behind (RISE-0MW3N3LMI0081XZ7 AC2). The threshold is derived, never
+  // hand-picked, so it is provably above this batch's deepest reachable stack.
+  const triggerCompanionSweep = options.triggerCompanion
+    ? runHeadlessSweep(seeds, {
+        playerPolicy: options.playerPolicy,
+        adversaryOptions: {
+          ...adversaryOptions,
+          // Above every *reachable* stack, not just this batch's observed
+          // maximum: the disarmed run can leave deeper stacks behind than the
+          // armed one, and the trigger must be provably unable to fire there.
+          deepStackThreshold: MAX_REACHABLE_PLAYER_STACK_DEPTH + 1,
+        },
+      })
+    : null;
   // `--compare` sweeps every shipped mechanic on the same batch so the report
   // carries the like-for-like per-mechanic comparison (AC2). The shipped
   // mechanics' committed reports are never regenerated.
@@ -955,7 +1314,7 @@ export function main(): void {
           adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
         }),
   }));
-  const report = buildReport(sweep, options, companionSweeps, weightSweeps);
+  const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep);
 
   if (options.writeDir !== null) {
     const json = `${JSON.stringify(report, null, 2)}\n`;
