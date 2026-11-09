@@ -2,6 +2,8 @@
 
 Generated 2026-11-05T11:27:22.016Z from base commit `cec19ff-dirty` by `scripts/rising-cadence-report.ts`.
 
+> This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards.  Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
+
 ## Sample
 
 - Seeds: **250** (`rising-sweep-0` … `rising-sweep-249`)

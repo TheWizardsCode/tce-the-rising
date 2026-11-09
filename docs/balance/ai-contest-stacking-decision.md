@@ -79,7 +79,10 @@ on the same batch) and
 (headline `instantFaceOff`). Each directory also carries
 `pre-change-baseline-4476026.json`, the **same batch** measured on the
 pre-change tree, so every before/after figure below is like-for-like and
-reproducible from committed evidence.
+reproducible from committed evidence.  All pre-change sweep figures in this
+document were measured with the **`legacy-single`** reference player — the
+constructive pre-seam opponent that never stacked contest cards
+(RISE-0MW3N3KUR003RUD6).
 
 ### Reproduce
 

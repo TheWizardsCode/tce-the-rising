@@ -96,6 +96,9 @@ npx tsx scripts/rising-cadence-report.ts --seeds 1000 --compare \
 
 - Sample: **1,000 seeds** (`rising-sweep-0` … `rising-sweep-999`) — the
   documented 1,000-seed batch, and a superset of the committed 250-seed batch.
+  All pre-change sweep figures were measured with the **`legacy-single`** reference
+  player — the constructive pre-seam opponent that never stacked contest cards
+  (RISE-0MW3N3KUR003RUD6).
 - Deck: the shipped 66-spirit roster (`src/data/adversaries.json`).
 - Mechanic: **`progressiveFaceOff`** (the build-resolved shipped default), with
   `instantFaceOff` measured on the same batch for the like-for-like comparison.

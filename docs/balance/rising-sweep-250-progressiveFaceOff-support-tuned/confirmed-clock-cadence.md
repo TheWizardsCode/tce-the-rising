@@ -2,6 +2,8 @@
 
 Generated 2026-10-30T14:01:48.390Z from base commit `59b83bb` by `scripts/rising-cadence-report.ts`.
 
+> This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards.  Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
+
 ## Retune rule measured (historical)
 
 The clock cadence below is reported for continuity with the committed historical
