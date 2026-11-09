@@ -13,7 +13,7 @@ shared-timeline ordering rule produces, compares it with the committed
 1,000-seed baseline, and separates the drift caused by this rule from the
 drift that already existed.
 
-> This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards.  Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
+> This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
 
 ## Reference status (re-baselined)
 
