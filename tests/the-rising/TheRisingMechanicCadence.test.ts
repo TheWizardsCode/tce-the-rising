@@ -40,12 +40,19 @@ import {
   sweepSeeds,
   type HeadlessSweepSummary,
 } from './risingMatchHarness';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
-// This suite measures the **shipped** ruleset, not a pinned legacy one: the
-// support-sweep and attrition flags (and the timeline-victory rule) all default
-// on, which is exactly how the committed strategic-opponent baselines were
-// measured (RISE-0MW3N3LMI0081XZ7). Pinning either flag here would measure a
-// ruleset the build does not play and could not reproduce those figures.
+// This suite measures the shipped ruleset that the committed strategic-opponent
+// baselines were generated with (RISE-0MW3N3LMI0081XZ7): support-sweep,
+// attrition and timeline-victory all default on. The **loser-attenuation**
+// ruleset (RISE-0MW7VGD1X0024R2X) is newer than those baselines and changes the
+// cadence it measures (a surviving loser keeps a contest going), so it is pinned
+// off here until the committed baseline is re-pointed to the attenuation default
+// — a clean-commit regeneration tracked as a follow-up (the evidence suite
+// refuses a `-dirty` base commit, so it cannot be regenerated in a working
+// tree). The attenuation default itself is exercised end-to-end by the whole
+// clean 250-seed sweeps recorded on the follow-up item.
+pinLegacyLoserAttenuation();
 
 
 /** The committed 250-seed batch — the same batch the legacy sweep tests use. */

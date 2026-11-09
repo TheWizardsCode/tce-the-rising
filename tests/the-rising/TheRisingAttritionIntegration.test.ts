@@ -59,6 +59,7 @@ import {
 } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -68,6 +69,7 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // encodes. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 
 afterEach(() => {

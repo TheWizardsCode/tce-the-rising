@@ -117,12 +117,14 @@ import {
 } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The legacy face-off ruleset (see the module header) applies to every spec in
 // this file: the corpus being reproduced was measured before the support-sweep
 // fold, so the pin is part of the definition, not a test convenience.
 pinLegacySupportSweep();
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 /** The committed batch the sweeps replay (`rising-sweep-0` … `rising-sweep-249`). */
 const COMMITTED_SEEDS = sweepSeeds(250);

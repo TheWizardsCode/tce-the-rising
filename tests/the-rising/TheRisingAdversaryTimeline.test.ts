@@ -47,6 +47,7 @@ import {
 import { runHeadlessMatch } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -60,6 +61,7 @@ import {
 // encodes. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
 pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 
 /**
