@@ -71,10 +71,7 @@ import {
 } from './TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
-  HAND_CAP,
   effectiveStrength,
-  isAdversarySlotFree,
-  isSlotFree,
   isValidSlotIndex,
   stackMembers,
   stackDepth,
@@ -3333,31 +3330,41 @@ export function evaluateMatchOutcome(
   };
 }
 
-// ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────
+// ── Immobility end condition (progressiveFaceOff / instantFaceOff, AC5) ────
 //
-// Parent RISE-0MVLFZZDM006YXPI AC5. The match ends on a last-slot trigger: one
-// side **occupies the last (rightmost) slot** and the
-// opposing side **cannot draw or play** — its hand is at {@link HAND_CAP} (so
-// it cannot draw) and it has **no legal placement** (every hand card is
-// blocked, either by the chronological ordering rule or by the coexistence
-// rule). The draw deck need not be empty. Most victory points win, and a tie
-// is a player win (the unchanged outcome rule).
+// RISE-0MW7V58ZP0058NMI decisions Q1=B / Q2=B / Q3=A. The only way a match ends
+// is **full immobility**: a side can make no legal action at all — it cannot
+// place a card (its hand is empty), cannot draw (its deck is empty) and cannot
+// discard (its hand is empty). Because a side holding any card can always
+// discard, that reduces to an empty hand **and** an empty deck. The old
+// last-slot trigger is gone: occupying the last (rightmost) slot no longer ends
+// a match, and building a wall across the whole timeline never ends one either.
 //
-// This is the pure, renderer-free predicate the turn controller evaluates after
-// each action. It reuses the same ordering/coexistence helpers the placement
-// gates use, so the model cannot drift from the legal actions the player and
-// the adversary can actually take.
+// The winner of a match that ends this way is decided by the unchanged
+// whole-timeline "wall" rule when the build-time flag is on
+// ({@link evaluateMatchOutcome} → {@link evaluateTimelineControl}), otherwise
+// by the victory-point rule (most VP wins, a level standing is a player win —
+// decision D2). This predicate is pure and renderer-free, and it only reports
+// **whether** the match is over and **which** sides are immobile; the winner is
+// always graded by {@link evaluateMatchOutcome}.
 
-/** Options for {@link evaluateProgressiveEndCondition}. */
+/**
+ * Options for {@link evaluateProgressiveEndCondition}.
+ *
+ * The immobility condition reads only each side's hand and deck sizes, so the
+ * roster and adversary deck are no longer consulted. They are retained on the
+ * options type (and ignored) so existing callers keep compiling; new callers
+ * may omit them.
+ */
 export interface ProgressiveEndConditionOptions {
-  /** Roster used to resolve player cards' birth/death years (defaults to {@link ROSTER}). */
+  /** Retained for compatibility; the immobility condition does not read it. */
   readonly roster?: Roster;
-  /** Adversary deck used to resolve adversary cards' birth/death years (defaults to {@link ADVERSARIES}). */
+  /** Retained for compatibility; the immobility condition does not read it. */
   readonly adversaryDeck?: AdversaryDeck;
 }
 
 /**
- * The evaluation of the progressive-face-off end condition.
+ * The evaluation of the match end condition (RISE-0MW7V58ZP0058NMI).
  *
  * `over` is the match-ending signal; the remaining fields expose **why** so the
  * turn controller can report the trigger and the tests can pin each clause.
@@ -3365,150 +3372,63 @@ export interface ProgressiveEndConditionOptions {
 export interface ProgressiveEndConditionEvaluation {
   /** Whether the end condition holds — the match should end. */
   readonly over: boolean;
-  /** The side occupying the last (rightmost) slot, or `null` when neither does. */
-  readonly occupyingSide: BoardSide | null;
-  /** The opposing side unable to draw or play, or `null` when no side occupies the last slot. */
-  readonly unableSide: BoardSide | null;
-  /** Whether the unable side's hand is at {@link HAND_CAP} (it cannot draw). */
-  readonly handAtCap: boolean;
-  /** Whether the unable side has any legal placement for any hand card. */
-  readonly hasLegalPlacement: boolean;
   /**
-   * The match outcome if it were to end now: most VP wins, and a level standing
-   * is a player win (decision D2 — the match-level rule, distinct from a drawn
-   * face-off's mutual destruction).
+   * The sides that can make **no legal action at all** (empty hand and empty
+   * deck), in the fixed order player then adversary. Empty while the match is
+   * still live.
+   */
+  readonly immobileSides: readonly BoardSide[];
+  /** Whether the player can make no legal action at all. */
+  readonly playerImmobile: boolean;
+  /** Whether the adversary can make no legal action at all. */
+  readonly adversaryImmobile: boolean;
+  /**
+   * The match outcome if it were to end now: the wall rule when the build-time
+   * flag is on, otherwise most VP wins and a level standing is a player win
+   * (decision D2 — the match-level rule, distinct from a drawn face-off's
+   * mutual destruction).
    */
   readonly outcome: ConfirmedMatchOutcome;
 }
 
-/** The side occupying the last (rightmost) slot, player-first on a contested slot 4. */
-function lastSlotOccupant(state: RisingState): BoardSide | null {
-  const slotIndex = BOARD_SLOT_COUNT - 1;
-  if (topOfStack(state.board, slotIndex, 'player') !== null) {
-    return 'player';
-  }
-  if (topOfStack(state.board, slotIndex, 'adversary') !== null) {
-    return 'adversary';
-  }
-  return null;
-}
-
-/** The hand of one side. */
-function sideHand(state: RisingState, side: BoardSide): readonly string[] {
-  return side === 'player' ? state.hand : state.adversaryHand;
-}
-
-/** The free slots of one side (the side's own occupancy only). */
-function sideFreeSlots(state: RisingState, side: BoardSide): readonly number[] {
-  const slots: number[] = [];
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const free = side === 'player'
-      ? isSlotFree(state.board, slot)
-      : isAdversarySlotFree(state.board, slot);
-    if (free) {
-      slots.push(slot);
-    }
-  }
-  return slots;
+/** Whether `side` can make no legal action at all (empty hand and empty deck). */
+function sideIsImmobile(state: RisingState, side: BoardSide): boolean {
+  return side === 'player'
+    ? state.hand.length === 0 && state.drawDeck.length === 0
+    : state.adversaryHand.length === 0 && state.adversaryDeck.length === 0;
 }
 
 /**
- * Whether `side` has any legal placement for any card in its hand.
+ * Whether a match has ended, and which sides can no longer act (AC2).
  *
- * Mirrors the single placement gate exactly
- * ({@link evaluatePlacementGate}, RISE-0MVPAAGM3008OJAB): a slot the other side
- * already holds is a face-off gated by coexistence alone, an empty slot keeps
- * the combined timeline order. The progressive end-condition therefore agrees
- * with both sides' gates — the end condition and an accepted play can never
- * disagree. A hand card outside the supplied
- * roster/deck has no resolvable lifespan, so it is treated as placeable (the
- * same defensive convention the placement gates and
- * {@link ./TheRisingAdversary.hasLegalOrderedAdversaryPlacement} use).
- */
-function sideHasLegalPlacement(
-  state: RisingState,
-  side: BoardSide,
-  board: LoopBoard,
-  roster: Roster,
-  adversaryDeck: AdversaryDeck,
-): boolean {
-  const hand = sideHand(state, side);
-  for (const slotIndex of sideFreeSlots(state, side)) {
-    const opposingId =
-      side === 'player'
-        ? topOfStack(state.board, slotIndex, 'adversary')?.adversaryId
-        : topOfStack(state.board, slotIndex, 'player')?.spiritId;
-    // Occupancy — not resolvability — makes the slot a face-off. An occupant
-    // whose id is outside the roster cannot be proven impossible, so the gate
-    // treats the pair as contestable.
-    const contested = opposingId !== undefined;
-    const opposing = opposingId
-      ? side === 'player'
-        ? adversaryDeck.find((candidate) => candidate.id === opposingId) ?? null
-        : roster.spirits.find((candidate) => candidate.id === opposingId) ?? null
-      : null;
-    for (const cardId of hand) {
-      const figure = side === 'player'
-        ? roster.spirits.find((candidate) => candidate.id === cardId)
-        : adversaryDeck.find((candidate) => candidate.id === cardId);
-      if (!figure) {
-        return true;
-      }
-      if (evaluatePlacementGate({ board, slotIndex, candidate: figure, contested, opposing }).legal) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Whether the `progressiveFaceOff` match has ended, and why (parent AC5).
+ * The match ends when a side can make **no legal action at all**: no card to
+ * place, no card to draw and no card to discard. Because discarding is always
+ * legal while a side holds a card, that is exactly an **empty hand and an empty
+ * deck** — the headless harness's `deck-exhausted` end. Last-slot occupancy is
+ * deliberately **not** an end trigger (AC1), and whole-timeline control never
+ * ends a match early either (Q2=B): the wall is graded by
+ * {@link evaluateMatchOutcome} only after the match has already ended.
  *
- * The match ends when one side **occupies the last (rightmost) slot** and the
- * opposing side cannot draw or play — its hand is at {@link HAND_CAP} and it
- * has no legal placement. The draw deck is deliberately ignored, so a match
- * with cards still in the deck can end this way. The outcome is evaluated with
- * the unchanged match-level rule (decision D2): most victory points win, and a
- * level standing is a player win — a drawn **face-off** is a different rule.
- *
- * Pure and total: the same state and roster always give the same evaluation,
- * and an empty/partial board simply reports `over: false`.
+ * Pure and total: the same state always gives the same evaluation.
  */
 export function evaluateProgressiveEndCondition(
   state: RisingState,
-  options: ProgressiveEndConditionOptions = {},
+  _options: ProgressiveEndConditionOptions = {},
 ): ProgressiveEndConditionEvaluation {
-  const roster = options.roster ?? ROSTER;
-  const adversaryDeck = options.adversaryDeck ?? ADVERSARIES;
-  const board = stateBoardToLoopBoard(state, roster, adversaryDeck);
-  const outcome = evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp);
-  const occupyingSide = lastSlotOccupant(state);
-  if (occupyingSide === null) {
-    return {
-      over: false,
-      occupyingSide: null,
-      unableSide: null,
-      handAtCap: false,
-      hasLegalPlacement: true,
-      outcome,
-    };
+  const playerImmobile = sideIsImmobile(state, 'player');
+  const adversaryImmobile = sideIsImmobile(state, 'adversary');
+  const immobileSides: BoardSide[] = [];
+  if (playerImmobile) {
+    immobileSides.push('player');
   }
-  const unableSide: BoardSide = occupyingSide === 'player' ? 'adversary' : 'player';
-  const handAtCap = sideHand(state, unableSide).length >= HAND_CAP;
-  const hasLegalPlacement = sideHasLegalPlacement(
-    state,
-    unableSide,
-    board,
-    roster,
-    adversaryDeck,
-  );
+  if (adversaryImmobile) {
+    immobileSides.push('adversary');
+  }
   return {
-    over: handAtCap && !hasLegalPlacement,
-    occupyingSide,
-    unableSide,
-    handAtCap,
-    hasLegalPlacement,
-    outcome,
+    over: playerImmobile || adversaryImmobile,
+    immobileSides,
+    playerImmobile,
+    adversaryImmobile,
+    outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
   };
 }

@@ -181,7 +181,7 @@ export type RisingPhase =
   | 'draw'            /** A card was drawn from the deck into a hand. */
   | 'place'           /** A card was placed on the shared board. */
   | 'discard'         /** A hand card was discarded to its side's face-up discard pile (escape hatch when no legal placement exists, RISE-0MVLJDX0J0070QXV). */
-  | 'game-over';      /** The match has ended (the last-slot end condition holds). */
+  | 'game-over';      /** The match has ended (a side can make no legal action). */
 
 /** All phases. */
 export const RISING_PHASES: readonly RisingPhase[] = [
@@ -2495,8 +2495,9 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       if (state.phase === 'game-over') {
         return reject(state, 'The game is already over.');
       }
-      // The end condition is evaluated by the live caller (the last-slot
-      // condition); the state machine only records the terminal phase.
+      // The end condition is evaluated by the live caller (immobility — a
+      // side with no legal action); the state machine only records the
+      // terminal phase.
       return accept({ ...state, phase: 'game-over', gameOver: true });
     }
 

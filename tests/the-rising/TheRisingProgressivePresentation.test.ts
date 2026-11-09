@@ -34,7 +34,6 @@ vi.mock('@ui', () => ({
 
 import {
   BOARD_SLOT_COUNT,
-  HAND_CAP,
   createInitialState,
   topOfStack,
   type BoardSlot,
@@ -326,9 +325,10 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
 // ── AC1: end-state copy and indication labels ──────────────
 
 // The copy is a pure function of the settled state: every shipped mechanic
-// words the same last-slot end when the victory-point rule decided, and names
+// words the same immobility end when the victory-point rule decided, and names
 // the controlling side when the timeline-control rule decided
-// (RISE-0MW2AYWD3002KEV6). The table below is driven by the single-sourced
+// (RISE-0MW2AYWD3002KEV6). The retired last-slot wording is gone
+// (RISE-0MW7V58ZP0058NMI). The table below is driven by the single-sourced
 // mechanic list (`PROGRESSION_MECHANICS`), so a mechanic added to the union
 // without widening the copy fails the suite (RISE-0MVS912270025UM5 AC2).
 describe.each([...PROGRESSION_MECHANICS])('$mechanic end-state copy (AC1)', (mechanic) => {
@@ -337,16 +337,19 @@ describe.each([...PROGRESSION_MECHANICS])('$mechanic end-state copy (AC1)', (mec
     resetTimelineVictoryOverride();
   });
 
-  it('words the last-slot end from the occupancy when the VP rule decided', () => {
+  it('words the immobility end when the VP rule decided (RISE-0MW7V58ZP0058NMI)', () => {
     setProgressionMechanicOverride(mechanic);
-    // Only the last slot is occupied, so neither side controls the whole
-    // timeline: the composed outcome is a victory-points decision and the
-    // copy keeps the last-slot wording.
-    expect(risingEndStateCopy(lastSlotOnly('player'))).toBe(
-      'Your timeline holds the last slot — the adversary could neither draw nor play.',
+    // An empty board with one side unable to act: neither side controls the
+    // whole timeline, so the composed outcome is a victory-points decision and
+    // the copy names the immobile side.
+    expect(risingEndStateCopy(immobileOnly('player'))).toBe(
+      'You have no cards left to draw, place or discard — victory points decide the match.',
     );
-    expect(risingEndStateCopy(lastSlotOnly('adversary'))).toBe(
-      'The adversary holds the last slot — you could neither draw nor play.',
+    expect(risingEndStateCopy(immobileOnly('adversary'))).toBe(
+      'The adversary has no cards left to draw, place or discard — victory points decide the match.',
+    );
+    expect(risingEndStateCopy(bothImmobile())).toBe(
+      'Both sides have no cards left to draw, place or discard — victory points decide the match.',
     );
   });
 
@@ -360,20 +363,21 @@ describe.each([...PROGRESSION_MECHANICS])('$mechanic end-state copy (AC1)', (mec
     );
   });
 
-  it('keeps the last-slot copy for a controlled timeline when the flag is off', () => {
+  it('falls back to the immobility copy for a controlled timeline when the flag is off', () => {
     setProgressionMechanicOverride(mechanic);
     setTimelineVictoryOverride(false);
     // Flag off: the board is ignored, so the victory-point rule decides and the
-    // copy is exactly today's last-slot wording.
+    // copy names the immobility end. These fixtures have spent hands and decks,
+    // so both sides are immobile and the copy says so.
     expect(risingEndStateCopy(fullTimeline('player'))).toBe(
-      'Your timeline holds the last slot — the adversary could neither draw nor play.',
+      'Both sides have no cards left to draw, place or discard — victory points decide the match.',
     );
     expect(risingEndStateCopy(fullTimeline('adversary'))).toBe(
-      'The adversary holds the last slot — you could neither draw nor play.',
+      'Both sides have no cards left to draw, place or discard — victory points decide the match.',
     );
   });
 
-  it('falls back to neutral copy when neither side holds the last slot', () => {
+  it('falls back to neutral copy when neither side is immobile', () => {
     setProgressionMechanicOverride(mechanic);
     const state = createInitialState({ seed: `copy-neutral-${mechanic}` });
     expect(risingEndStateCopy(state)).toBe(
@@ -421,15 +425,30 @@ describe('end-state copy labels (AC1)', () => {
 });
 
 /**
- * A state whose board is empty except for `occupant` in the last slot.
- *
- * Neither side covers the whole timeline, so the composed outcome is a
- * victory-points decision and the copy keeps the last-slot wording; the last
- * slot's occupant alone decides which side the copy names.
+ * A settled state where `side` cannot act (an empty hand and an empty deck)
+ * and the other side can. The board is empty, so neither side controls the
+ * whole timeline and the copy names the immobility end and the VP rule.
  */
-function lastSlotOnly(occupant: 'player' | 'adversary'): RisingState {
+function immobileOnly(side: 'player' | 'adversary'): RisingState {
   const base = createInitialState({
-    seed: `copy-last-slot-${occupant}`,
+    seed: `copy-immobile-${side}`,
+    startingHand: side === 'player' ? [] : ['spare-player'],
+    drawDeck: side === 'player' ? [] : ['spare-player-deck'],
+    adversaryHand: side === 'adversary' ? [] : ['spare-adversary'],
+    adversaryDeck: side === 'adversary' ? [] : ['spare-adversary-deck'],
+  });
+  return {
+    ...base,
+    board: base.board.map(() => ({ player: [], adversary: [] })),
+    gameOver: true,
+    phase: 'game-over',
+  };
+}
+
+/** A settled state where neither side can act (both hands and decks empty). */
+function bothImmobile(): RisingState {
+  const base = createInitialState({
+    seed: 'copy-both-immobile',
     startingHand: [],
     drawDeck: [],
     adversaryHand: [],
@@ -437,20 +456,7 @@ function lastSlotOnly(occupant: 'player' | 'adversary'): RisingState {
   });
   return {
     ...base,
-    board: base.board.map((_slot, index) =>
-      index === BOARD_SLOT_COUNT - 1
-        ? {
-            player:
-              occupant === 'player'
-                ? [{ spiritId: ROSTER.spirits[0]?.id ?? 'player-card', eraId: 'era', year: 1100 }]
-                : [],
-            adversary:
-              occupant === 'adversary'
-                ? [{ adversaryId: ADVERSARIES[0]?.id ?? 'adversary-card', eraId: 'era' }]
-                : [],
-          }
-        : { player: [], adversary: [] },
-    ),
+    board: base.board.map(() => ({ player: [], adversary: [] })),
     gameOver: true,
     phase: 'game-over',
   };
@@ -675,7 +681,9 @@ function cascadeState(): RisingState {
     seed: 'progressive-cascade',
     drawDeck: ['diarmait-mac-murchada'],
     startingHand: [],
-    adversaryDeck: [],
+    // A spare keeps the adversary mobile under the immobility end
+    // (RISE-0MW7V58ZP0058NMI); it is never drawn by these presentation specs.
+    adversaryDeck: ['henry-ii'],
     adversaryHand: [],
   });
   const board: BoardSlot[] = base.board.map((_slot, index) => {
@@ -816,7 +824,7 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
       seed: 'progressive-leading-gap',
       drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
-      adversaryDeck: [],
+      adversaryDeck: ['henry-ii'],
       adversaryHand: [],
     });
     const leadingGap: RisingState = {
@@ -885,7 +893,10 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
         return { player: [], adversary: [] };
       }),
       hand: ['edward-bruce'],
-      adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
+      // Immobility is the sole end trigger now (RISE-0MW7V58ZP0058NMI): an
+      // empty hand and an empty adversary deck.
+      adversaryHand: [],
+      adversaryDeck: [],
       playerVp: 1,
       adversaryVp: 4,
     };
@@ -919,9 +930,9 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
 function tiedContestState(slotIndex: number): RisingState {
   const base = createInitialState({
     seed: `progressive-tie-${slotIndex}`,
-    drawDeck: [],
+    drawDeck: ['diarmait-mac-murchada'],
     startingHand: [],
-    adversaryDeck: [],
+    adversaryDeck: ['henry-ii'],
     adversaryHand: [],
   });
   return {
@@ -1099,7 +1110,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   function adversaryPlaceState(): RisingState {
     return createInitialState({
       seed: 'adversary-placement-flight',
-      drawDeck: [],
+      drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
       adversaryDeck: [],
       adversaryHand: ['strongbow', 'henry-ii'],
@@ -1240,9 +1251,9 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   function contestedTiedState(): RisingState {
     const base = createInitialState({
       seed: 'adversary-contested-tie',
-      drawDeck: [],
+      drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
-      adversaryDeck: [],
+      adversaryDeck: ['henry-ii'],
       adversaryHand: ['william-de-burgh'],
     });
     return {
@@ -1411,7 +1422,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   it('presents no placement flight on a draw turn (AC3)', () => {
     const state = createInitialState({
       seed: 'adversary-draw-flight',
-      drawDeck: [],
+      drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
       adversaryDeck: ['strongbow'],
       adversaryHand: [],
@@ -1860,7 +1871,10 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
         return { player: [], adversary: [] };
       }),
       hand: ['edward-bruce'],
-      adversaryHand: ADVERSARIES.slice(0, HAND_CAP).map((adversary) => adversary.id),
+      // Immobility is the sole end trigger now (RISE-0MW7V58ZP0058NMI): an
+      // empty hand and an empty adversary deck.
+      adversaryHand: [],
+      adversaryDeck: [],
       playerVp: 1,
       adversaryVp: 4,
     };

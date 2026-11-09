@@ -498,14 +498,15 @@ describe('The Rising — help content (AC6)', () => {
     expect(values.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
   });
 
-  it('documents the immediate face-off resolution and the last-slot end condition', () => {
+  it('documents the immediate face-off resolution and the immobility end condition', () => {
     const text = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n')
       .toLowerCase();
     // Immediate resolution: the contest resolves the moment it is formed.
     expect(text).toMatch(/resolves the moment it is formed/);
-    expect(text).toMatch(/last slot/);
+    // The single immobility end (RISE-0MW7V58ZP0058NMI).
+    expect(text).toMatch(/make no legal action/);
   });
 
   it('documents the +1 chronological bonus and the match outcome', () => {

@@ -91,11 +91,9 @@ import {
   DENIAL_NET_THRESHOLD,
   DENIAL_SUPPORT_WEIGHT,
   INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
-  LAST_SLOT_PUSH_WEIGHT,
   SACRIFICE_COST_WEIGHT,
   SACRIFICE_ENEMY_STRENGTH_WEIGHT,
   SACRIFICE_FRONT_SLOT_WEIGHT,
-  SACRIFICE_LAST_SLOT_WEIGHT,
   SACRIFICE_THRESHOLD,
   SLOT_ZERO_CONTEST_WEIGHT,
   TIMELINE_COVERAGE_WEIGHT,
@@ -419,7 +417,9 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
     averageImmediateFaceOffs: sweep.cadence.averageImmediateFaceOffs,
     averageTimelineShifts: sweep.cadence.averageTimelineShifts,
     endSplit: {
-      lastSlot: sweep.cadence.lastSlotMatches,
+      // The last-slot end is retired (RISE-0MW7V58ZP0058NMI): the field is kept
+      // at `0` so the committed JSON schema stays readable by older tooling.
+      lastSlot: 0,
       deckExhausted: sweep.cadence.deckExhaustedMatches,
     },
     winRate:
@@ -606,10 +606,8 @@ function weightsOf(options: ReportOptions) {
     adversary: {
       slotZeroContestWeight: options.slotZeroWeight,
       dateFitWeight: DATE_FIT_WEIGHT,
-      lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
       sacrificeEnemyStrengthWeight: SACRIFICE_ENEMY_STRENGTH_WEIGHT,
       sacrificeFrontSlotWeight: SACRIFICE_FRONT_SLOT_WEIGHT,
-      sacrificeLastSlotWeight: SACRIFICE_LAST_SLOT_WEIGHT,
       sacrificeCostWeight: SACRIFICE_COST_WEIGHT,
       sacrificeThreshold: SACRIFICE_THRESHOLD,
       blockFaceoffWeight: BLOCK_FACEOFF_WEIGHT,
@@ -836,7 +834,7 @@ export function buildReport(
         averageAdversaryVp: adversaryVp,
         vpSpread: Math.round((playerVp - adversaryVp) * 100) / 100,
         averagePlayerTurns: figures.averagePlayerTurns,
-        lastSlotEnds: candidate.cadence.lastSlotMatches,
+        lastSlotEnds: 0,
         deckExhaustedEnds: candidate.cadence.deckExhaustedMatches,
         faceOffTies: tieMetricsOf(candidate).faceOffTies,
         slotZeroTies: tieMetricsOf(candidate).slotZeroTies,
@@ -963,7 +961,6 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `| Median boards resolved | ${cadence.medianBoards} |`,
     `| Single-board matches | ${report.boards.singleBoardMatches} (${pct(report.boards.singleBoardRate)}) |`,
     `| Ends by deck exhaustion | ${cadence.deckExhaustedMatches} (${pct(cadence.matches === 0 ? 0 : cadence.deckExhaustedMatches / cadence.matches)}) |`,
-    `| Ends on the \`last-slot\` rule | ${cadence.lastSlotMatches} (${pct(cadence.matches === 0 ? 0 : cadence.lastSlotMatches / cadence.matches)}) |`,
     `| Average immediate face-offs per match | ${cadence.averageImmediateFaceOffs} |`,
     `| Average timeline shifts per match | ${cadence.averageTimelineShifts} |`,
     `| Resolved face-offs | ${report.faceOffs} |`,
@@ -1122,11 +1119,11 @@ function renderWeightSweep(
     'is therefore re-derived rather than inherited: every row below is the same',
     'seeded batch re-run with the post-change rule and one candidate weight.',
     '',
-    '| W | Player win rate | Player / adversary VP | VP spread | Face-off ties | Slot-0 ties | Avg player turns | Last-slot ends | Deck-exhausted ends |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| W | Player win rate | Player / adversary VP | VP spread | Face-off ties | Slot-0 ties | Avg player turns | Deck-exhausted ends |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...report.weightSweep.map(
       (row) =>
-        `| ${row.weight}${row.chosen ? ' (**chosen**)' : ''} | ${pct(row.winRate)} (${row.playerWins}/${row.seeds}) | ${row.averagePlayerVp} / ${row.averageAdversaryVp} | ${row.vpSpread} | ${row.faceOffTies} | ${row.slotZeroTies} | ${row.averagePlayerTurns} | ${row.lastSlotEnds} | ${row.deckExhaustedEnds} |`,
+        `| ${row.weight}${row.chosen ? ' (**chosen**)' : ''} | ${pct(row.winRate)} (${row.playerWins}/${row.seeds}) | ${row.averagePlayerVp} / ${row.averageAdversaryVp} | ${row.vpSpread} | ${row.faceOffTies} | ${row.slotZeroTies} | ${row.averagePlayerTurns} | ${row.deckExhaustedEnds} |`,
     ),
     '',
     chosen === null
@@ -1176,7 +1173,6 @@ function renderComparisonSections(
       'Average timeline shifts per match',
       values((fig) => fig.averageTimelineShifts.toFixed(2)),
     ),
-    row('Ends on the `last-slot` rule', values((fig) => String(fig.endSplit.lastSlot))),
     row('Ends by deck exhaustion', values((fig) => String(fig.endSplit.deckExhausted))),
     row('Player win rate (ties count as wins)', values((fig) => pct(fig.winRate))),
     row(

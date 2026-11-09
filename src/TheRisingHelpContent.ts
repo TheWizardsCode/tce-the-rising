@@ -96,7 +96,7 @@
  * RISE-0MW2AYXJZ005NT97) documents the second win condition: the build-time
  * `VITE_RISING_TIMELINE_VICTORY` flag (on by default), a side holding at least
  * one of its **own** characters in every slot winning regardless of the
- * victory-point balance, and the interaction with the established last-slot end
+ * victory-point balance, and the interaction with the single immobility end
  * trigger — control never ends a match early. It names whether this build plays
  * the ruleset (`{{timelineVictory}}`, interpolated from
  * {@link getTimelineVictory}), states the both/neither fallback to the
@@ -112,8 +112,7 @@
  * leaves the board — the loser to its owner's face-up discard pile, the winner
  * appended to the bottom of its owner's draw deck so it can be drawn and
  * replayed later, leaving a resolved slot outside slot 0 empty. The copy names
- * the reuse of the `progressiveFaceOff` end condition (one side on the last
- * slot, the opponent at the hand cap with no legal placement) and the
+ * the shared immobility end condition (a side with no legal action) and the
  * adversary's strategic-sacrifice objective, so the player-facing rules never
  * claim more than {@link ./TheRisingRules} and {@link ./TheRisingAdversary}
  * enforce.

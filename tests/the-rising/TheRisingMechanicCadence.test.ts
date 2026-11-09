@@ -81,7 +81,6 @@ interface CommittedStrategicBaseline {
     readonly matches: number;
     readonly averageImmediateFaceOffs: number;
     readonly averageTimelineShifts: number;
-    readonly lastSlotMatches: number;
     readonly deckExhaustedMatches: number;
     readonly faceOffs: number;
   };
@@ -131,7 +130,6 @@ function expectMatchesCommittedBaseline(
   // The re-pointed figures, each traceable to the committed JSON.
   expect(committed.cadence.averageImmediateFaceOffs).toBe(sweep.cadence.averageImmediateFaceOffs);
   expect(committed.cadence.averageTimelineShifts).toBe(sweep.cadence.averageTimelineShifts);
-  expect(committed.cadence.lastSlotMatches).toBe(sweep.cadence.lastSlotMatches);
   expect(committed.cadence.deckExhaustedMatches).toBe(sweep.cadence.deckExhaustedMatches);
   expect(committed.cadence.faceOffs).toBe(sweep.cadence.faceOffs);
   // The trigger is measurable at all only because the strategic player stacks.
@@ -141,8 +139,10 @@ function expectMatchesCommittedBaseline(
 
 /** The only legitimate terminal end reasons per mechanic (AC1). */
 const TERMINAL_END_REASONS = {
-  progressiveFaceOff: ['last-slot', 'deck-exhausted'],
-  instantFaceOff: ['last-slot', 'deck-exhausted'],
+  // The only rule-driven end now is immobility, which the harness reports as
+  // `deck-exhausted` (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
+  progressiveFaceOff: ['deck-exhausted'],
+  instantFaceOff: ['deck-exhausted'],
 } as const;
 
 // Measured sweep cost is ~0.4–0.5 s/seed on the shared host (250 seeds ≈
@@ -190,17 +190,16 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     assertCleanSweep(sweep);
     expectMatchesCommittedBaseline('progressiveFaceOff', sweep);
     expect(sweep.cadence.mechanic).toBe('progressiveFaceOff');
-    // Every end is a rule-driven end of the conveyor mechanic: the last-slot
-    // condition or the draw-deck-exhaustion rule.
+    // Every end is the single rule-driven immobility end.
     for (const summary of sweep.summaries) {
       expect(
         TERMINAL_END_REASONS.progressiveFaceOff,
         `seed ${summary.seed} ended as "${summary.endReason}"`,
       ).toContain(summary.endReason);
     }
-    // The new end condition genuinely drives matches — the sweep is not
-    // passing because the batch never reaches it.
-    expect(sweep.cadence.lastSlotMatches, 'last-slot ends').toBeGreaterThan(0);
+    // The immobility end genuinely drives matches — the sweep is not passing
+    // because the batch never reaches it.
+    expect(sweep.cadence.deckExhaustedMatches, 'immobility ends').toBeGreaterThan(0);
     // The conveyor mechanic bypasses the end-of-board resolution round by
     // design: no boards are ever resolved, and every match ends on the start
     // year. Its cadence is measured in immediate face-offs and timeline shifts
@@ -218,13 +217,9 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     assertCleanSweep(sweep);
     expectMatchesCommittedBaseline('instantFaceOff', sweep);
     expect(sweep.cadence.mechanic).toBe('instantFaceOff');
-    // Every end is a rule-driven end of the conveyor mechanic: the last-slot
-    // condition or the draw-deck-exhaustion rule. The disposal recycles
-    // winners back into their deck, so on the full roster the last-slot
-    // condition drives every end (measured: 250 last-slot / 0 deck-exhausted)
-    // — the deck-exhaustion end _is_ reachable under this mechanic when the
-    // decks are shallow, which the re-entry fixture in `the-rising-match.test.ts`
-    // exercises.
+    // Every end is the single rule-driven immobility end. The disposal recycles
+    // winners back into their deck, so a deck can recycle rather than empty; a
+    // match that exhausts both a hand and a deck still ends on immobility.
     for (const summary of sweep.summaries) {
       expect(
         TERMINAL_END_REASONS.instantFaceOff,
@@ -232,8 +227,8 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
       ).toContain(summary.endReason);
     }
     // The disposal does not stall the match: every resolved slot empties, yet
-    // the batch still reaches the last-slot end condition on every match.
-    expect(sweep.cadence.lastSlotMatches, 'last-slot ends').toBeGreaterThan(0);
+    // the batch still reaches the immobility end.
+    expect(sweep.cadence.deckExhaustedMatches, 'immobility ends').toBeGreaterThan(0);
     // The conveyor cadence is measured in immediate face-offs, timeline shifts
     // and the resolved face-off count — the same metrics as
     // `progressiveFaceOff`, so the two disposal policies are compared

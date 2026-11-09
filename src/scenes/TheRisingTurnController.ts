@@ -230,9 +230,9 @@ export interface RisingTurnControllerOptions {
    */
   readonly onResolutionSequenceReleased?: () => void;
   /**
-   * Called once the match ends — the last-slot end condition holds. The scene
-   * uses this to show the game-over modal and clear the finished session's
-   * checkpoint (AC3).
+   * Called once the match ends — a side can make no legal action (immobility).
+   * The scene uses this to show the game-over modal and clear the finished
+   * session's checkpoint (AC3).
    */
   readonly onGameEnd?: (state: RisingState) => void;
   /** Optional transcript recorder; every key action is recorded when present. */
@@ -1613,10 +1613,11 @@ export class TheRisingTurnController {
    * immediately). `resolve-slot` also folds each step's **disposals** into the
    * owner's zones, so under `instantFaceOff` the winner's deck-bottom and the
    * loser's discard entry are part of the same all-or-nothing fold. After the
-   * cascade the new end condition is evaluated
-   * ({@link evaluateProgressiveEndCondition}): when it holds the state settles
-   * to `game-over`, otherwise the round returns to `idle` — a full side simply
-   * cannot place more, and the match continues until the end condition.
+   * cascade the immobility end condition is evaluated
+   * ({@link evaluateProgressiveEndCondition}): when a side can make no legal
+   * action the state settles to `game-over`, otherwise the round returns to
+   * `idle` — a full side simply cannot place more, and the match continues
+   * until immobility.
    */
   private resolveProgressiveCascade(
     placedState: RisingState,
@@ -1671,12 +1672,12 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Evaluate the immediate face-off end condition after a non-cascade action
-   * (a draw or a discard) and settle the round. A draw can push the drawing
-   * side's hand to the cap while the opponent holds the last slot, so this runs
-   * after **every** action — the unchanged `progressiveFaceOff` end condition
-   * (one side holds the last slot and the other cannot draw or place), reused
-   * for `instantFaceOff` (parent AC6).
+   * Evaluate the match end condition after a non-cascade action (a draw or a
+   * discard) and settle the round. A draw or discard can empty a side's hand
+   * while its deck is already spent, so this runs after **every** action — the
+   * single immobility end (a side with no legal action), shared by
+   * `progressiveFaceOff` and `instantFaceOff` (parent AC6). The wall never ends
+   * a match early; it only decides who won once immobility has ended it.
    */
   private applyProgressiveEndCheck(state: RisingState): {
     readonly state: RisingState;

@@ -212,6 +212,20 @@ evidence only (it changes no rule, so nothing needs reverting).
 - Re-opening RISE-0MVR5OPTK006V05H re-opens the win-rate/VP envelope, which this
   cadence acceptance cites.
 
+## Superseded end split (RISE-0MW7V58ZP0058NMI)
+
+The end split this record accepts is **historical**: it was measured while the
+last-slot trigger still ended matches. RISE-0MW7V58ZP0058NMI retired that
+trigger in favour of a single **immobility** end (a side with no legal action —
+an empty hand and an empty deck), and the wall across the timeline now only
+**decides** a finished match, never ends one early (decisions Q1=B / Q2=B /
+Q3=A). Re-measured on the committed 250-seed `progressiveFaceOff` batch under
+the legacy player, the batch now ends **250/250** by deck exhaustion
+(immobility), averaging **220.29** turns and **41.8 / 41.6** discards per side
+per match — the longer match length the producer accepted. The pre-change
+figures above remain as the record of how the previous cadence was accepted;
+the pinned unit-suite bands were re-baselined in the same change.
+
 ## Traceability
 
 - **RISE-0MVMX5GFK000AFFQ** — this item: the observation, the re-baseline

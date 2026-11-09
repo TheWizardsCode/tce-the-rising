@@ -480,19 +480,21 @@ export function readTieSlotRecord(
 /**
  * Why a headless match stopped.
  *
- * The taxonomy distinguishes the **rule-driven ends** (`last-slot`,
- * `deck-exhausted`, i.e. the `game-over` outcomes) from the two
+ * The taxonomy distinguishes the **rule-driven end** (`deck-exhausted`, the
+ * immobility end — a side can make no legal action) from the two
  * **no-legal-end** reports (`masked-stall`, `turn-cap`) and from the internal
- * hard-fail (`stuck`). Only the rule-driven ends are a legitimate way for a
- * match to stop.
+ * hard-fail (`stuck`). Only the rule-driven end is a legitimate way for a match
+ * to stop.
+ *
+ * The `last-slot` reason is retired (RISE-0MW7V58ZP0058NMI): occupying the
+ * rightmost slot no longer ends a match, so every rule-driven end is now
+ * immobility, which the harness reports as `deck-exhausted` (an empty hand and
+ * an empty deck).
  */
 export type HeadlessEndReason =
-  | 'last-slot'     /** One side occupies the last slot while the opposing side is at
-                    the hand cap with no legal placement — the
-                    `progressiveFaceOff` end condition (`evaluateProgressiveEndCondition`). */
-  | 'deck-exhausted' /** A draw deck ran out: the match ends by the confirmed
-                    "deck runs out" rule (a side has cards left to place but no
-                    deck left to draw from). */
+  | 'deck-exhausted' /** A side can make no legal action at all — an empty hand
+                    and an empty deck (the immobility end,
+                    `evaluateProgressiveEndCondition`). */
   | 'masked-stall'  /** The loop found a side with **no legal action at all** — no
                     legal placement, no legal draw and no legal discard. After
                     the discard replaced the pass (RISE-0MVLJDZ3H008G5VY AC1)
@@ -980,7 +982,7 @@ export interface StrategicPlayerWeights {
  * - `ownLoss: 0.5` — the VP concession appears in `vpSwing` already; this is the
  *   half-weight residual cost of losing the cards themselves, charged only on a
  *   losing/tie outcome.
- * - `claim: 1` — taking an empty slot is one step towards the last-slot end
+ * - `claim: 1` — taking an empty slot is one step towards wall coverage
  *   condition, worth a VP.
  * - `hold: 1` — a stack the opponent cannot beat with one card keeps its VP and
  *   support on the board; worth a VP (zero under `instantFaceOff`).
@@ -1471,7 +1473,7 @@ function boardStackStrength(board: LoopBoard, side: BoardSide, slotIndex: number
  * Whether `hand` still has **any** play the shared gate accepts on `board`.
  *
  * Used by the `claim` term: a claim that leaves the player with no legal follow
- * up does not progress towards the last-slot end, it is the end condition (the
+ * up does not progress towards wall coverage, it is the end condition (the
  * confirmed rule ends the match for the side that is at the hand cap with no
  * legal placement). Every free slot and every own stack is probed with a single
  * card through {@link playerPlayGateLegal}, so the answer comes from the same
@@ -1586,7 +1588,7 @@ export function scorePlayerPlay(
   const playerHeldAfter = boardStackStrength(boardAfter, 'player', play.slotIndex) > 0;
   // Claim = the slot is newly player-held **and** the claim leaves the row
   // playable. Filling a slot with a card that lifts the stack's timeline year
-  // above the rest of the hand is not progress towards the last-slot end: it is
+  // above the rest of the hand is not progress towards wall coverage: it is
   // the end condition for the player (at the hand cap, with no legal placement),
   // so the term is withheld exactly then and the play ranks below one that keeps
   // the row extendable.
@@ -1776,9 +1778,9 @@ function settleProgressivePhase(
  *
  * The predicate is the production one ({@link evaluateProgressiveEndCondition}),
  * so the harness cannot disagree with the turn controller about when the
- * conveyor mechanic ends: one side occupies the last slot and the opposing side
- * is at {@link HAND_CAP} with no legal placement. The draw deck is deliberately
- * ignored, as the rule requires.
+ * conveyor mechanic ends: a side can make no legal action at all — an empty
+ * hand and an empty deck. The retired last-slot trigger is gone; the wall never
+ * ends a match early.
  */
 function checkProgressiveEnd(state: RisingState): {
   readonly state: RisingState;
@@ -2028,7 +2030,7 @@ function runProgressiveMatch(
     const checked = checkProgressiveEnd(state);
     state = checked.state;
     if (checked.over) {
-      endReason = 'last-slot';
+      endReason = 'deck-exhausted';
       break;
     }
     const settledPlayer = settleProgressivePhase(state, illegalTransitions);
@@ -2073,7 +2075,7 @@ function runProgressiveMatch(
         const roundEnd = checkProgressiveEnd(state);
         state = roundEnd.state;
         if (roundEnd.over) {
-          endReason = 'last-slot';
+          endReason = 'deck-exhausted';
           break;
         }
         const settledRound = settleProgressivePhase(state, illegalTransitions);
@@ -2166,7 +2168,7 @@ function runProgressiveMatch(
     const roundEnd = checkProgressiveEnd(state);
     state = roundEnd.state;
     if (roundEnd.over) {
-      endReason = 'last-slot';
+      endReason = 'deck-exhausted';
       break;
     }
     const settled = settleProgressivePhase(state, illegalTransitions);
@@ -2190,7 +2192,6 @@ function runProgressiveMatch(
     finalState: state,
     gameOver:
       state.gameOver
-      || endReason === 'last-slot'
       || endReason === 'deck-exhausted',
     endReason,
     boardsResolved: 0,
@@ -2226,7 +2227,7 @@ function runProgressiveMatch(
  * The switch defaults to the build-resolved mechanic
  * ({@link getProgressionMechanic}), so a sweep measures what the build ships
  * unless the caller asks for the other mechanic. Both mechanics drive the
- * immediate cascade and the last-slot end condition, differing only in the
+ * immediate cascade and the immobility end condition, differing only in the
  * disposal of resolved cards (`instantFaceOff` sends every resolved card to
  * its owner's deck bottom / discard pile).
  */
@@ -2270,9 +2271,7 @@ export interface CadenceSummary {
   readonly medianBoards: number;
   /** How many matches ended per reason. */
   readonly endReasons: Readonly<Record<HeadlessEndReason, number>>;
-  /** Matches that ended by the `progressiveFaceOff` last-slot condition. */
-  readonly lastSlotMatches: number;
-  /** Matches that ended by deck exhaustion. */
+  /** Matches that ended by immobility (an empty hand and an empty deck). */
   readonly deckExhaustedMatches: number;
   /** Mean immediate face-off steps per match (the `progressiveFaceOff` cadence). */
   readonly averageImmediateFaceOffs: number;
@@ -2311,7 +2310,6 @@ export function summariseCadence(
   const matches = summaries.length;
   const boards = summaries.map((summary) => summary.boardsResolved).sort((a, b) => a - b);
   const endReasons: Record<HeadlessEndReason, number> = {
-    'last-slot': 0,
     'deck-exhausted': 0,
     'masked-stall': 0,
     stuck: 0,
@@ -2341,7 +2339,6 @@ export function summariseCadence(
     averageBoards: matches === 0 ? 0 : round(boards.reduce((total, count) => total + count, 0) / matches),
     medianBoards: round(medianBoards),
     endReasons,
-    lastSlotMatches: endReasons['last-slot'],
     deckExhaustedMatches: endReasons['deck-exhausted'],
     averageImmediateFaceOffs: meanOf(summaries.map((summary) => summary.immediateFaceOffs)),
     averageTimelineShifts: meanOf(summaries.map((summary) => summary.timelineShifts)),

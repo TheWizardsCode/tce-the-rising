@@ -2353,7 +2353,7 @@ describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF
     expect(oneCardContests).toBeGreaterThan(0);
     // A full-seed sweep under a contended host can exceed the vitest default
     // 180 s timeout; match the cadence suites' explicit sweep timeout.
-  }, 300_000);
+  }, 900_000);
 });
 
 // ── Deep-stack contest trigger (RISE-0MW18TL9N000NHS2, RISE-0MW2ROAGW008F37L) ──
@@ -2502,9 +2502,12 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
     // measured refusal byte for byte — no silent widening of AI appetite.
     const oneCard = oneCardContestFixture();
     expect(adversaryDecision(oneCard)).toBe('place');
+    // With the last-slot push retired (RISE-0MW7V58ZP0058NMI) the rightmost
+    // slot no longer wins the choice, so the one-card refusal settles into the
+    // next best legal slot instead.
     expect(adversaryChoosePlacement(oneCard, NO_DENIAL_RUNG)).toEqual({
       adversaryId: 'strongbow',
-      slotIndex: 4,
+      slotIndex: 2,
     });
 
     // The forfeited win is real: each single card only ties the occupant…
@@ -3309,14 +3312,14 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
    *   the whole 4-strength play leaves.
    * - **Slot 4 — the last-slot contest.** Geoffrey Keating (strength 1, adult
    *   `[1589, 1644]`) is answered by Murrough O’Brien (2, adult `[1634, 1674]`):
-   *   a win, the last-slot push (+3), a block (1644 < 1674, +2), one band of
-   *   date misfit (1674 is band 3, slot 4 is band 4, −1) and the coverage step
-   *   (+1). **Score 5 under `progressiveFaceOff`** — the play is a single card,
-   *   so only its own 2 strength leaves under `instantFaceOff` (5 → 3).
+   *   a win, a block (1644 < 1674, +2), one band of date misfit (1674 is band
+   *   3, slot 4 is band 4, −1) and the coverage step (+1). **Score 2 under
+   *   `progressiveFaceOff`** — the play is a single card, so only its own 2
+   *   strength leaves under `instantFaceOff` (2 → 0). The last-slot push is
+   *   retired (RISE-0MW7V58ZP0058NMI), so the rightmost slot earns no bonus.
    *
-   * Progressive therefore ranks the front pair (6 > 5) and `instantFaceOff`
-   * ranks the last-slot single (3 > 2): the same board, the mechanic-appropriate
-   * decision.
+   * Both mechanics now rank the front pair (progressive 6 > 2, `instantFaceOff`
+   * 2 > 0); the mechanic term changes the **prices**, not the choice.
    */
   function mechanicSplitFixture(): RisingState {
     return policyState({
@@ -3346,8 +3349,9 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
     // front (+3) + block (+2) − date fit (0) + coverage (+1)
     expect(progressiveFront?.score).toBe(6);
     expect(progressiveLast?.contestLoss).toBe(0);
-    // last slot (+3) + block (+2) − one band of date misfit (1) + coverage (+1)
-    expect(progressiveLast?.score).toBe(5);
+    // block (+2) − one band of date misfit (1) + coverage (+1); the retired
+    // last-slot push adds nothing (RISE-0MW7V58ZP0058NMI).
+    expect(progressiveLast?.score).toBe(2);
 
     const progressiveChoice = adversaryChoosePlacement(state);
     expect(progressiveChoice?.slotIndex).toBe(0);
@@ -3357,7 +3361,7 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
     expect(adversaryDecision(state)).toBe('place');
 
     // ── instantFaceOff: both stacks leave a resolved contest, so the front
-    // pair spends its whole 4 strength and drops below the last-slot single.
+    // pair spends its whole 4 strength, while the last-slot single spends 2.
     setProgressionMechanicOverride('instantFaceOff');
     const instantFront = scoreTimelinePlay(state, 0, FRONT_PAIR);
     const instantLast = scoreTimelinePlay(state, 4, ['murrough-obrien-inchiquin']);
@@ -3369,14 +3373,15 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
     expect(instantLast?.contestLoss).toBe(2);
     expect(instantLast?.score).toBe(progressiveLast!.score - 2);
 
-    // The ranking flips exactly where the mechanic-specific cost term does.
-    expect(instantFront!.score).toBeLessThan(instantLast!.score);
+    // Both mechanics rank the front pair above the rightmost single now that
+    // the last-slot push is retired (RISE-0MW7V58ZP0058NMI); the mechanic term
+    // changes the prices, not the choice.
+    expect(instantFront!.score).toBeGreaterThan(instantLast!.score);
     expect(progressiveFront!.score).toBeGreaterThan(progressiveLast!.score);
 
     const instantChoice = adversaryChoosePlacement(state);
-    expect(instantChoice?.slotIndex).toBe(4);
-    expect(instantChoice?.adversaryIds).toBeUndefined();
-    expect(instantChoice?.adversaryId).toBe('murrough-obrien-inchiquin');
+    expect(instantChoice?.slotIndex).toBe(0);
+    expect(instantChoice?.adversaryIds).toEqual(orderAdversaryPlay(FRONT_PAIR));
     expect(adversaryDecision(state)).toBe('place');
   });
 
@@ -4052,7 +4057,6 @@ describe('The Rising — the adversary values timeline coverage (RISE-0MW2AYWRP0
     orderViolationPenalty: 0,
     blockFaceoffWeight: 0,
     slotZeroContestWeight: 0,
-    lastSlotPushWeight: 0,
     attritionLossWeight: 0,
   } as const;
 

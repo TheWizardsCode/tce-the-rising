@@ -203,22 +203,24 @@ describe('TheRisingPlacementGate — every consumer agrees with the one helper (
     expect(hasLegalOrderedAdversaryPlacement(state)).toBe(gateLegalSomewhere);
   });
 
-  it('the progressive end-condition reads the same gate for the unable side', () => {
-    // The player fills slot 4 (the last slot) with a late card and holds nothing
-    // placeable; the adversary's single free slot is a legal contest.
+  it('the immobility end condition does not read the placement gate (RISE-0MW7V58ZP0058NMI)', () => {
+    // The player fills slot 4 with a late card and the adversary holds a card:
+    // even with no legal placement a non-empty hand can always be discarded, so
+    // the adversary is mobile and the match does not end. The retired last-slot
+    // trigger no longer consults the placement gate at all.
     const state = boardState({
       cards: {
         0: { player: ANNA },
         2: { player: DAVITT },
         4: { player: 'roger-casement' },
       },
+      // Both sides hold a card, so neither is immobile and the match is live.
+      hand: [ANNA],
       adversaryHand: [WYNDHAM],
     });
     expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
     const end = evaluateProgressiveEndCondition(state);
-    expect(end.occupyingSide).toBe('player');
-    expect(end.unableSide).toBe('adversary');
-    expect(end.hasLegalPlacement).toBe(true);
+    expect(end.adversaryImmobile).toBe(false);
     expect(end.over).toBe(false);
   });
 

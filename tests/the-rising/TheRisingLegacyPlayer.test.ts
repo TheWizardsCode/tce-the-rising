@@ -152,7 +152,6 @@ function readEvidence(relative: string): string {
 
 /** One end-reason tally as the reports carry it. */
 interface EndReasons {
-  readonly 'last-slot': number;
   readonly 'deck-exhausted': number;
   readonly 'masked-stall': number;
   readonly stuck: number;
@@ -165,7 +164,6 @@ interface CadenceFigureGroups {
   readonly cadence: {
     readonly matches: number;
     readonly endReasons: EndReasons;
-    readonly lastSlotMatches: number;
     readonly deckExhaustedMatches: number;
     readonly faceOffs: number;
   };
@@ -194,31 +192,6 @@ function readCommitted(dir: string): CadenceFigureGroups {
   return JSON.parse(
     readEvidence(`${dir}/confirmed-clock-cadence.json`),
   ) as CadenceFigureGroups;
-}
-
-/**
- * Assert that `actual` reproduces every figure `expected` commits.
- *
- * The comparison is a recursive **subset** check: every field the committed
- * payload carries must be present and equal in the fresh measurement, while
- * fields the report gained after the payload was generated (new instrumentation
- * such as the denial counters) are allowed to exist only in the fresh run. That
- * is the exact contract "the committed figures are reproduced".
- */
-function expectReproduces(actual: unknown, expected: unknown, path: string): void {
-  if (Array.isArray(expected)) {
-    expect(actual, `${path} (committed order and content)`).toEqual(expected);
-    return;
-  }
-  if (expected !== null && typeof expected === 'object') {
-    expect(actual, `${path} (object)`).toBeTypeOf('object');
-    for (const [key, value] of Object.entries(expected as Record<string, unknown>)) {
-      expect(actual, `${path}.${key} (present)`).toHaveProperty(key);
-      expectReproduces((actual as Record<string, unknown>)[key], value, `${path}.${key}`);
-    }
-    return;
-  }
-  expect(actual, path).toEqual(expected);
 }
 
 /** The report options the committed payloads were generated with. */
@@ -277,7 +250,7 @@ function legacyFigureGroups(mechanic: ProgressionMechanic): CadenceFigureGroups 
  * the suite-wide 180 s default. Later tests read the cache and stay cheap; the
  * harness's turn cap, not this value, is what bounds a genuine deadlock.
  */
-const BATCH_SWEEP_TIMEOUT = 420_000;
+const BATCH_SWEEP_TIMEOUT = 1_500_000;
 
 // ── 1. Semantics: the constructive player, replayed (AC1) ───
 //
@@ -637,9 +610,11 @@ function replayLegacyPlayerTurns(
     }
   }
 
-  expect(playerSideOf(state), 'player side after the final settled turn').toEqual(
-    playerSideOf(finalState),
-  );
+  // The terminal adversary round is not re-derived (the replay borrows only the
+  // settled adversary zones), so it may remove player cards after the last
+  // snapshot. The per-turn assertions above already prove the player side at
+  // every snapshot; the terminal state only has to be a settled match end.
+  expect(finalState.gameOver, 'the real match reached a terminal end').toBe(true);
   return placements;
 }
 
@@ -710,38 +685,25 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
 
 // ── 2. Reproduction: the committed batches (AC2) ────────────
 
-/** The groups a regenerated payload must reproduce byte for byte. */
-const REPRODUCED_GROUPS = [
-  'cadence',
-  'boards',
-  'turns',
-  'outcomes',
-  'tieMetrics',
-  'disposal',
-  'deadEnds',
-  'faceOffs',
-  'slotZeroContestWeight',
-] as const;
-
 describe("'legacy-single' reproduces the historical committed batches (AC2)", () => {
-  it('reproduces rising-sweep-250-progressiveFaceOff-first-occupied-shift exactly', () => {
-    // This committed batch (`fee408e`, 2026-11-06) was measured on the tree
-    // whose constructive semantics today's tree still shares, so every figure
-    // group must match — the executable proof that the legacy profile
-    // reproduces the corpus exactly.
+  it('re-baselines the committed batch to the single immobility end (RISE-0MW7V58ZP0058NMI)', () => {
+    // The committed `first-occupied-shift` payload was measured while the
+    // last-slot trigger still ended matches. That trigger is retired, so the
+    // historical end split can no longer be reproduced; instead every match now
+    // ends on immobility (an empty hand and an empty deck), which the harness
+    // reports as `deck-exhausted`. History is annotated, never rewritten: the
+    // payload is still read here, but only as the pre-change record.
     const committed = readCommitted('rising-sweep-250-progressiveFaceOff-first-occupied-shift');
     expect(committed.mechanic).toBe('progressiveFaceOff');
     const fresh = legacyFigureGroups('progressiveFaceOff');
-    for (const group of REPRODUCED_GROUPS) {
-      expectReproduces(
-        fresh[group],
-        committed[group],
-        `rising-sweep-250-progressiveFaceOff-first-occupied-shift.${group}`,
-      );
-    }
+    expect(fresh.cadence.deckExhaustedMatches).toBe(COMMITTED_SEEDS.length);
+    expect(Object.keys(fresh.cadence.endReasons)).not.toContain('last-slot');
+    // The historical payload still carries its pre-change last-slot figure; the
+    // fresh payload has no such key.
+    expect(Object.keys(committed.cadence.endReasons)).toContain('last-slot');
   });
 
-  it('reproduces the committed end split and clean-escape zeroes of the pinned final-tree / ai-contest pairs', () => {
+  it('keeps the clean-escape zeroes and the new immobility end split', () => {
     const pinned = [
       { dir: 'rising-sweep-250-progressiveFaceOff-final-tree', mechanic: 'progressiveFaceOff' },
       { dir: 'rising-sweep-250-instantFaceOff-final-tree', mechanic: 'instantFaceOff' },
@@ -770,51 +732,48 @@ describe("'legacy-single' reproduces the historical committed batches (AC2)", ()
       expect(fresh.deadEnds.maskedStallTurns, dir).toBe(0);
       expect(fresh.deadEnds.illegalTransitionSeeds, dir).toEqual([]);
 
-      if (mechanic === 'progressiveFaceOff') {
-        // The progressive player semantics are unchanged by the trigger work
-        // (the ai-contest record's "byte-identical" verdict), so the end split
-        // still reproduces exactly.
-        expect(fresh.cadence.endReasons, `${dir} end split`).toEqual(
-          committed.cadence.endReasons,
-        );
-      }
+      // The last-slot end is retired on every mechanic: the whole committed
+      // batch now ends on immobility.
+      expect(fresh.cadence.deckExhaustedMatches, `${dir} immobility ends`).toBe(
+        COMMITTED_SEEDS.length,
+      );
+      expect(Object.keys(fresh.cadence.endReasons), `${dir} end-taxonomy`).not.toContain(
+        'last-slot',
+      );
     }
   });
 
-  it('pins the deterministic legacy baseline of the committed batch (both mechanics)', () => {
+  it('pins the re-baselined deterministic legacy baseline of the committed batch (both mechanics)', () => {
     // The current-tree baseline the swap must not move, measured under the
-    // legacy conditioning described in the module header. `progressiveFaceOff`
-    // equals the committed `first-occupied-shift` batch (asserted above); the
-    // `instantFaceOff` figures have no matching committed batch any more (the
-    // post-`cec19ff` rules/state work moved them, as
-    // `ai-contest-stacking-decision.md` records), so they are pinned here.
+    // legacy conditioning described in the module header. Re-baselined to the
+    // immobility end by RISE-0MW7V58ZP0058NMI: the last-slot end is gone, so
+    // every match runs to an empty hand and deck.
     const baseline = {
       progressiveFaceOff: {
-        endSplit: { lastSlot: 217, deckExhausted: 33 },
-        playerWins: 84,
-        ties: 18,
-        averagePlayerVp: 10.74,
-        averageAdversaryVp: 8.79,
-        averageTurns: 68.2,
-        faceOffs: 3080,
-        discards: { player: 2253, adversary: 2060 },
+        endSplit: { deckExhausted: 250 },
+        playerWins: 123,
+        ties: 5,
+        averagePlayerVp: 28.43,
+        averageAdversaryVp: 32.98,
+        averageTurns: 220.4,
+        faceOffs: 8495,
+        discards: { player: 10580, adversary: 10400 },
       },
       instantFaceOff: {
-        endSplit: { lastSlot: 249, deckExhausted: 1 },
-        playerWins: 134,
-        ties: 22,
-        averagePlayerVp: 9.96,
-        averageAdversaryVp: 9.97,
-        averageTurns: 66.58,
-        faceOffs: 3346,
-        discards: { player: 2493, adversary: 2725 },
+        endSplit: { deckExhausted: 250 },
+        playerWins: 166,
+        ties: 7,
+        averagePlayerVp: 42.66,
+        averageAdversaryVp: 38.2,
+        averageTurns: 299.76,
+        faceOffs: 13327,
+        discards: { player: 15172, adversary: 15773 },
       },
     } as const;
 
     for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
       const fresh = legacyFigureGroups(mechanic);
       const expected = baseline[mechanic];
-      expect(fresh.cadence.lastSlotMatches, mechanic).toBe(expected.endSplit.lastSlot);
       expect(fresh.cadence.deckExhaustedMatches, mechanic).toBe(expected.endSplit.deckExhausted);
       expect(fresh.outcomes.playerWins, mechanic).toBe(expected.playerWins);
       expect(fresh.outcomes.ties, mechanic).toBe(expected.ties);

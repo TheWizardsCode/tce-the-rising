@@ -2419,15 +2419,14 @@ function endState(config: {
 }
 
 /**
- * The player occupies slot 4; the full adversary hand has no legal placement.
- *
- * Slot 4 is the only free adversary slot, and the player's card there is a
- * **face-off**: since the contested-vs-empty split (RISE-0MVPAAGM3008OJAB) an
- * opening-placement argument cannot block it, so the fixture blocks it with the
- * contemporary rule — `hi-3` (adult window 1698–1720) could never have met any
- * of the early hand cards (windows 1118–1220).
+ * A live board where the player occupies slot 4 but **both sides can still
+ * act** (each has a card in hand and a card in its deck). Slot 4 is the only
+ * free adversary slot and the player's card there is a face-off blocked by the
+ * contemporary rule, so the adversary has no legal placement — yet the match
+ * must not end: the retired last-slot trigger no longer ends a match
+ * (RISE-0MW7V58ZP0058NMI AC1), and a side holding a card can always discard.
  */
-function playerOccupiesLastSlot(): RisingState {
+function playerOnLastSlotBothMobile(): RisingState {
   return endState({
     board: [
       ['player', 4, 'hi-3'],
@@ -2436,102 +2435,102 @@ function playerOccupiesLastSlot(): RisingState {
       ['adversary', 2, 'end-late-2'],
       ['adversary', 3, 'end-late-3'],
     ],
+    hand: ['hi-0'],
+    drawDeck: [END_EXTRA.id],
     adversaryHand: END_EARLY.map((card) => card.id),
-    // The draw deck is deliberately non-empty: a progressive match can end
-    // with cards still in the deck.
     adversaryDeck: [END_EXTRA.id],
     playerVp: 5,
     adversaryVp: 3,
   });
 }
 
-describe('TheRisingRules — progressive end condition (AC5)', () => {
-  it('ends the match when a side occupies the last slot and the opponent is at the hand cap with no legal placement', () => {
-    const state = playerOccupiesLastSlot();
-    expect(state.adversaryHand).toHaveLength(HAND_CAP);
+describe('TheRisingRules — immobility end condition (RISE-0MW7V58ZP0058NMI)', () => {
+  it('does not end the match because one side occupies the last slot (AC1)', () => {
+    const state = playerOnLastSlotBothMobile();
+    // The old last-slot trigger would have ended this match; the new rule does
+    // not, because both sides can still act (draw, place or discard).
+    expect(evaluateProgressiveEndCondition(state, END_OPTIONS).over).toBe(false);
+  });
+
+  it('ends the match when the player can make no legal action (AC2)', () => {
+    const state = endState({
+      hand: [],
+      drawDeck: [],
+      adversaryHand: END_EARLY.map((card) => card.id),
+      adversaryDeck: [END_EXTRA.id],
+      playerVp: 5,
+      adversaryVp: 3,
+    });
 
     const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
 
-    expect(evaluation.occupyingSide).toBe('player');
-    expect(evaluation.unableSide).toBe('adversary');
-    expect(evaluation.handAtCap).toBe(true);
-    expect(evaluation.hasLegalPlacement).toBe(false);
+    expect(evaluation.playerImmobile).toBe(true);
+    expect(evaluation.adversaryImmobile).toBe(false);
+    expect(evaluation.immobileSides).toEqual(['player']);
     expect(evaluation.over).toBe(true);
   });
 
-  it('ends the match even when the deck is not empty (deck exhaustion is not the trigger)', () => {
-    const state = playerOccupiesLastSlot();
-    expect(state.adversaryDeck.length).toBeGreaterThan(0);
-
-    expect(evaluateProgressiveEndCondition(state, END_OPTIONS).over).toBe(true);
-  });
-
-  it('ends the match when the adversary occupies the last slot and the player is at the hand cap with no legal placement', () => {
+  it('ends the match when the adversary can make no legal action (AC2)', () => {
     const state = endState({
-      board: [
-        ['adversary', 4, 'end-late-0'],
-        ['player', 0, 'hi-0'],
-        ['player', 1, 'hi-1'],
-        ['player', 2, 'hi-2'],
-        ['player', 3, 'hi-3'],
-      ],
-      hand: ['lo-0', 'lo-1', 'lo-2', 'lo-3', 'lo-4'],
+      hand: ['lo-0'],
       drawDeck: [END_EXTRA.id],
+      adversaryHand: [],
+      adversaryDeck: [],
       playerVp: 2,
       adversaryVp: 6,
     });
 
     const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
 
-    expect(evaluation.occupyingSide).toBe('adversary');
-    expect(evaluation.unableSide).toBe('player');
-    expect(evaluation.handAtCap).toBe(true);
-    expect(evaluation.hasLegalPlacement).toBe(false);
+    expect(evaluation.adversaryImmobile).toBe(true);
+    expect(evaluation.playerImmobile).toBe(false);
+    expect(evaluation.immobileSides).toEqual(['adversary']);
     expect(evaluation.over).toBe(true);
   });
 
-  it('does not end the match when the opposing hand is below the cap', () => {
-    const state = playerOccupiesLastSlot();
-    const belowCap: RisingState = { ...state, adversaryHand: state.adversaryHand.slice(0, HAND_CAP - 1) };
-
-    const evaluation = evaluateProgressiveEndCondition(belowCap, END_OPTIONS);
-    expect(evaluation.occupyingSide).toBe('player');
-    expect(evaluation.handAtCap).toBe(false);
-    expect(evaluation.over).toBe(false);
-  });
-
-  it('does not end the match when the opposing side still has a legal placement', () => {
-    // Adversary row 0..3 dies early, so the in-order, coexisting hand card
-    // `end-early-4` (death 1220) can still be placed in the last free slot 4.
+  it('reports both sides when neither can act, in a stable order', () => {
     const state = endState({
-      board: [
-        ['player', 4, 'lo-4'],
-        ['adversary', 0, 'end-early-0'],
-        ['adversary', 1, 'end-early-1'],
-        ['adversary', 2, 'end-early-2'],
-        ['adversary', 3, 'end-early-3'],
-      ],
-      adversaryHand: ['end-early-4', ...END_FILL.map((card) => card.id)],
-      adversaryDeck: [END_EXTRA.id],
-    });
-    expect(state.adversaryHand).toHaveLength(HAND_CAP);
-
-    const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
-    expect(evaluation.handAtCap).toBe(true);
-    expect(evaluation.hasLegalPlacement).toBe(true);
-    expect(evaluation.over).toBe(false);
-  });
-
-  it('does not end the match when neither side occupies the last slot', () => {
-    const state = endState({
-      board: [['player', 3, 'lo-4']],
-      adversaryHand: END_EARLY.map((card) => card.id),
-      adversaryDeck: [END_EXTRA.id],
+      hand: [],
+      drawDeck: [],
+      adversaryHand: [],
+      adversaryDeck: [],
     });
 
     const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
-    expect(evaluation.occupyingSide).toBeNull();
-    expect(evaluation.unableSide).toBeNull();
+
+    expect(evaluation.playerImmobile).toBe(true);
+    expect(evaluation.adversaryImmobile).toBe(true);
+    expect(evaluation.immobileSides).toEqual(['player', 'adversary']);
+    expect(evaluation.over).toBe(true);
+  });
+
+  it('does not end the match while a side holds a card it could discard', () => {
+    // An empty deck still leaves the discard legal, so a non-empty hand keeps a
+    // side mobile (the unplayable-discard policy keeps the match alive).
+    const state = endState({
+      hand: ['hi-0'],
+      drawDeck: [],
+      adversaryHand: ['end-late-0'],
+      adversaryDeck: [],
+    });
+
+    expect(evaluateProgressiveEndCondition(state, END_OPTIONS).over).toBe(false);
+  });
+
+  it('does not end the match while a side can still draw', () => {
+    // An empty hand still leaves the free draw legal, so a non-empty deck keeps
+    // a side mobile.
+    const state = endState({
+      hand: [],
+      drawDeck: [END_EXTRA.id],
+      adversaryHand: [],
+      adversaryDeck: [END_EXTRA.id],
+    });
+
+    const evaluation = evaluateProgressiveEndCondition(state, END_OPTIONS);
+
+    expect(evaluation.playerImmobile).toBe(false);
+    expect(evaluation.adversaryImmobile).toBe(false);
     expect(evaluation.over).toBe(false);
   });
 
@@ -2540,7 +2539,12 @@ describe('TheRisingRules — progressive end condition (AC5)', () => {
     // deliberately unchanged by the drawn-duel rule — a level face-off destroys
     // both cards and scores nobody, while a level match standing is a player
     // win. The two rules are distinct and must never be conflated.
-    const base = playerOccupiesLastSlot();
+    const base = endState({
+      hand: [],
+      drawDeck: [],
+      adversaryHand: [],
+      adversaryDeck: [],
+    });
 
     const playerAhead = evaluateProgressiveEndCondition(
       { ...base, playerVp: 7, adversaryVp: 2 },
@@ -2561,8 +2565,8 @@ describe('TheRisingRules — progressive end condition (AC5)', () => {
     expect(tied.outcome).toEqual({ winner: 'player', tie: true, playerVp: 4, adversaryVp: 4 });
   });
 
-  it('is deterministic: the same state and roster give an identical evaluation', () => {
-    const state = playerOccupiesLastSlot();
+  it('is deterministic: the same state gives an identical evaluation', () => {
+    const state = endState({ hand: [], drawDeck: [] });
     expect(evaluateProgressiveEndCondition(state, END_OPTIONS)).toEqual(
       evaluateProgressiveEndCondition(state, END_OPTIONS),
     );
@@ -2711,23 +2715,26 @@ describe('TheRisingRules — instantFaceOff reuses the immediate rules (AC2/AC6)
     expect(instant.cascadeSteps).toBe(0);
   });
 
-  it('reuses evaluateProgressiveEndCondition unchanged: last slot + capped, blocked opponent, deck not empty', () => {
-    const state = playerOccupiesLastSlot();
-    // The end condition never requires an empty deck.
-    expect(state.adversaryDeck.length).toBeGreaterThan(0);
+  it('reuses evaluateProgressiveEndCondition unchanged under both immediate mechanics (AC2)', () => {
+    const state = endState({
+      hand: [],
+      drawDeck: [],
+      adversaryHand: ['end-late-0'],
+      adversaryDeck: [END_EXTRA.id],
+    });
 
     setProgressionMechanicOverride('progressiveFaceOff');
     const progressive = evaluateProgressiveEndCondition(state, END_OPTIONS);
     setProgressionMechanicOverride('instantFaceOff');
     const instant = evaluateProgressiveEndCondition(state, END_OPTIONS);
 
-    // Identical evaluation under both immediate mechanics.
+    // Identical evaluation under both immediate mechanics: the immobility end
+    // does not depend on the disposal rule.
     expect(instant).toEqual(progressive);
     expect(instant.over).toBe(true);
-    expect(instant.occupyingSide).toBe('player');
-    expect(instant.unableSide).toBe('adversary');
-    expect(instant.handAtCap).toBe(true);
-    expect(instant.hasLegalPlacement).toBe(false);
+    expect(instant.playerImmobile).toBe(true);
+    expect(instant.adversaryImmobile).toBe(false);
+    expect(instant.immobileSides).toEqual(['player']);
     // A tie is still a player win under the unchanged **match-level** outcome
     // rule (decision D2 — the predicate carries no outcome logic of its own;
     // distinct from the drawn-duel rule, RISE-0MVRMIISC009TXYX AC4).

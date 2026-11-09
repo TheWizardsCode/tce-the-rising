@@ -343,15 +343,23 @@ describe('evaluateMatchOutcome', () => {
     }
   });
 
-  it('never ends the match early: full control alone leaves the established end trigger the only way out (Q2=B)', () => {
-    const state = stateWith(playerOwns(ALL_SLOTS), { playerVp: 0, adversaryVp: 0 });
+  it('never ends the match early: full control alone is not an end trigger (Q2=B)', () => {
+    const base = stateWith(playerOwns(ALL_SLOTS), { playerVp: 0, adversaryVp: 0 });
+    // Give both sides a card so neither is immobile: the match is live.
+    const state: RisingState = {
+      ...base,
+      hand: ['player-card'],
+      drawDeck: ['player-deck'],
+      adversaryHand: ['adversary-card'],
+      adversaryDeck: ['adversary-deck'],
+    };
 
     const end = evaluateProgressiveEndCondition(state);
 
-    // The player holds the last slot, but the adversary is not stuck at its
-    // hand cap with no legal placement — the match plays on, controlled or not.
-    expect(end.occupyingSide).toBe('player');
-    expect(end.handAtCap).toBe(false);
+    // The player controls every slot, but both sides can still act (draw, place
+    // or discard), so the match plays on, controlled or not. The wall is read
+    // only once the match has ended on immobility.
+    expect(end.immobileSides).toEqual([]);
     expect(end.over).toBe(false);
   });
 });

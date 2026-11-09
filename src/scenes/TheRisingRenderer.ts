@@ -3233,19 +3233,18 @@ export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
  * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
  *
  * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` — end the
- * match the same way (RISE-0MVS912270025UM5): a side occupies the last
- * (rightmost) slot and the opponent can neither draw nor play, so the copy
- * names the last-slot end for every mechanic. The retired death-date clock
- * wording ("The Rising reaches <year>.") was deleted with the clock
- * (RISE-0MVRZKAKN002SFWM), so no mechanic words a clock year.
+ * match the same way (RISE-0MW7V58ZP0058NMI): a side can make **no legal action
+ * at all** (no card to place, draw or discard), i.e. an empty hand and an empty
+ * deck. Last-slot occupancy is no longer an end trigger, so the copy never
+ * words a last-slot race. The retired death-date clock wording ("The Rising
+ * reaches <year>.") was deleted with the clock (RISE-0MVRZKAKN002SFWM).
  *
  * When the composed match outcome ({@link evaluateMatchOutcome}) reports that
- * the **timeline-control** rule decided the match, the copy instead names the
- * side holding every slot of the timeline (RISE-0MW2AYWD3002KEV6): a
- * timeline-control win is a decisive win, so the dialog never words it as a
- * last-slot or VP race. The flag-off path is unchanged — with the ruleset off
- * the outcome is always `victory-points`, so the last-slot wording below is
- * exactly today's copy. The copy is a pure function of the settled state —
+ * the **timeline-control** rule decided the match, the copy names the side
+ * holding every slot (RISE-0MW2AYWD3002KEV6): a wall win is decisive even when
+ * the VP totals are level. Otherwise the match ended on immobility and the
+ * victory-point rule decided, so the copy names that end and the deciding rule
+ * (decision Q1=B). The copy is a pure function of the settled state —
  * presentation only, it reads the pure outcome and end-condition evaluations
  * rather than recomputing any rule.
  *
@@ -3259,11 +3258,14 @@ export function risingEndStateCopy(state: RisingState): string {
       : 'The adversary holds every slot of the timeline — the match is theirs.';
   }
   const evaluation = evaluateProgressiveEndCondition(state);
-  if (evaluation.occupyingSide === 'player') {
-    return 'Your timeline holds the last slot — the adversary could neither draw nor play.';
+  if (evaluation.playerImmobile && evaluation.adversaryImmobile) {
+    return 'Both sides have no cards left to draw, place or discard — victory points decide the match.';
   }
-  if (evaluation.occupyingSide === 'adversary') {
-    return 'The adversary holds the last slot — you could neither draw nor play.';
+  if (evaluation.playerImmobile) {
+    return 'You have no cards left to draw, place or discard — victory points decide the match.';
+  }
+  if (evaluation.adversaryImmobile) {
+    return 'The adversary has no cards left to draw, place or discard — victory points decide the match.';
   }
   return 'The timeline reaches the present.';
 }

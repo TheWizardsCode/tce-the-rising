@@ -139,7 +139,7 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(allHelpText()).toContain('This build plays progressiveFaceOff.');
   });
 
-  it('documents the progressiveFaceOff rules it claims: immediate face-off, both-card slot-0 VP, shift and cascade, last-slot end', () => {
+  it('documents the progressiveFaceOff rules it claims: immediate face-off, both-card slot-0 VP, shift and cascade, immobility end', () => {
     const text = allHelpText();
     // Immediate per-slot resolution with no grace turn or end-of-board beat.
     expect(text).toMatch(/resolves the moment it is formed/);
@@ -152,9 +152,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(text).toMatch(/slot 0 resolves, the winner additionally scores\s+its own card's strength/);
     expect(text).toMatch(/shifts to the first occupied slot/);
     expect(text).toMatch(/cascading until\s+slot 0 is uncontested or empty/);
-    // The new end condition, including "the deck need not be empty".
-    expect(text).toMatch(/occupies the\s+last \(rightmost\) slot/);
-    expect(text).toMatch(/deck need not be empty/);
+    // The single immobility end: no legal action, an empty hand and an empty
+    // deck (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
+    expect(text).toMatch(/make no legal action at all/);
+    expect(text).toMatch(/empty hand and an empty deck/);
   });
 
   it('quotes the live rules constants rather than hard-coded figures', () => {
@@ -553,8 +554,8 @@ describe('The Rising — legal-target guidance help copy (RISE-0MVTPB2XZ0081Y0Q)
  *
  * The second win condition ships **on** by default behind a build-time flag, so
  * the in-game help must describe it: the condition (a side holds at least one of
- * its own characters in every slot), the interaction with the established
- * last-slot end trigger (control never ends a match early), the both/neither
+ * its own characters in every slot), the interaction with the single
+ * immobility end trigger (control never ends a match early), the both/neither
  * fallback to the victory-point rule, and the rule that decided the match. The
  * copy names the ruleset this build plays through `{{timelineVictory}}`, so the
  * help never claims a ruleset the build does not play and never invents a
@@ -594,12 +595,11 @@ describe('The Rising — timeline-victory help copy (RISE-0MW2AYXJZ005NT97)', ()
     expect(allHelpText()).toContain(`${BOARD_SLOT_COUNT}-slot timeline`);
   });
 
-  it('states that control never ends a match early and the last-slot trigger still decides', () => {
+  it('states that control never ends a match early and the immobility trigger still decides', () => {
     const body = helpSectionBody('Timeline Victory');
     expect(body).toMatch(/never earlier/);
     expect(body).toMatch(/does not end the match by doing so/);
-    expect(body).toMatch(/last \(rightmost\) slot/);
-    expect(body).toMatch(/can neither draw nor play/i);
+    expect(body).toMatch(/can make no legal action/);
   });
 
   it('states the both/neither fallback and the decisive timeline-control win', () => {

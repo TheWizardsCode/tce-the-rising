@@ -12,7 +12,7 @@
  *   (`decidedBy: 'victory-points'`), while the control **fact** (a board
  *   observation, never a decision) is still reported under both settings.
  *
- * The rule is graded at the match end by the established last-slot trigger —
+ * The rule is graded at the match end by the single immobility trigger —
  * full timeline control never ends a match early (decision Q2=B) — which the
  * rule's own unit suite pins; this file asserts the composed grade.
  *

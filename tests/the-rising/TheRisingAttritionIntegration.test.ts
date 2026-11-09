@@ -214,7 +214,7 @@ describe('attrition flag on — a headless match survives save/load and reuses d
       expect(summary.illegalTransitions, String(summary.seed)).toEqual([]);
       expect(summary.maskedStalls, String(summary.seed)).toEqual([]);
       expect(summary.gameOver, String(summary.seed)).toBe(true);
-      expect(['last-slot', 'deck-exhausted'], String(summary.seed)).toContain(summary.endReason);
+      expect(summary.endReason, String(summary.seed)).toBe('deck-exhausted');
       // Attrition actually fired: at least one contest damaged a surviving stack.
       expect(summary.faceOffs.length, String(summary.seed)).toBeGreaterThan(0);
     }

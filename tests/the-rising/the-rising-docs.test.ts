@@ -1070,14 +1070,10 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     for (const mechanic of PROGRESSION_MECHANICS) {
       expect(victory).toContain(mechanic.toLowerCase());
     }
-    // The immediate mechanics end on the last slot while the opponent is
-    // capped and has no legal placement.
-    expect(victory).toMatch(/last \(rightmost\) slot|last slot/);
-    expect(victory).toMatch(/cap/);
-    expect(victory).toMatch(/no legal placement/);
-    // The deck need not be empty: that distinction is what makes the condition
-    // playable, so the copy has to state it.
-    expect(victory).toMatch(/deck need not be empty/);
+    // The immediate mechanics end on the single immobility condition: a side
+    // can make no legal action (an empty hand and an empty deck).
+    expect(victory).toMatch(/make no legal action|no legal action/);
+    expect(victory).toMatch(/empty hand and an empty deck/);
     // The match-level outcome rule still holds on every path, and it is stated
     // as the distinct D2 rule (RISE-0MVRMIGXS0073HDX): a level victory-point
     // standing is a player win, which is not the drawn-duel rule.
@@ -1098,10 +1094,10 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
       expect(helpWinning).toContain(mechanic.toLowerCase());
       expect(victory).toContain(mechanic.toLowerCase());
     }
-    // One end condition, one wording: both surfaces describe the occupying
-    // side holding the last slot against a capped opponent with no legal play.
-    expect(helpWinning).toMatch(/occupies the last/);
-    expect(victory).toMatch(/occupies the last/);
+    // One end condition, one wording: both surfaces describe the single
+    // immobility end (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
+    expect(helpWinning).toMatch(/make no legal action/);
+    expect(victory).toMatch(/make no legal action/);
   });
 });
 
@@ -2238,9 +2234,9 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
 
     expect(config).toMatch(/at least one of its own characters in every slot/);
     expect(config).toMatch(/regardless of the victory-point balance/);
-    // Control is decided at the established last-slot trigger, never early.
+    // Control is decided once the match has ended on immobility, never early.
     expect(config).toMatch(/never ends a match early/);
-    expect(config).toMatch(/last-slot end trigger/);
+    expect(config).toMatch(/single immobility end/);
     // An opposing character in a slot does not break control.
     expect(config).toMatch(/opposing character in a slot does not break control/);
   });
@@ -2276,9 +2272,9 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(readmeDialog).toMatch(/names the side holding every slot/);
     expect(dialog).toContain('timeline-control');
     expect(dialog).toMatch(/names the side holding every slot/);
-    // The last-slot wording survives for a victory-point decision.
-    expect(dialog).toMatch(/last-slot/);
-    // The interaction is stated as the last-slot trigger, never a new one.
+    // The victory-point branch names the immobility end.
+    expect(dialog).toMatch(/immobility/);
+    // The interaction is stated as a non-trigger, never a new end.
     expect(dialog).toMatch(/never end\(s\)? (a )?match early|no new end trigger/);
     expect(dialog).toMatch(/risingendstatecopy/);
   });

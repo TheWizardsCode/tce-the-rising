@@ -3,16 +3,16 @@
  *
  * Under the conveyor mechanic the adversary keeps the same deterministic,
  * documented policy surface but the objective set follows the build-time flag:
- * slot-0 contention (the both-card bonus and the cascade) and the last-slot
- * end-condition push are scored. The block objective is the per-slot face-off
+ * slot-0 contention (the both-card bonus and the cascade) is scored; the
+ * last-slot push was retired by RISE-0MW7V58ZP0058NMI and the rightmost slot
+ * now earns no special value. The block objective is the per-slot face-off
  * denial on both surviving mechanics — there is no clock-sweep block.
  *
  * The existing policy suites (`TheRisingAdversaryPolicy.test.ts`,
  * `TheRisingAdversaryTimeline.test.ts`, `TheRisingAdversary.test.ts`) pin their
  * own mechanic in their own files; this suite covers the objective set shared
  * by both immediate mechanics (`progressiveFaceOff` and `instantFaceOff`),
- * including the slot-0 and last-slot parity between them
- * (RISE-0MVYA85LY0090EBA).
+ * including the slot-0 parity between them (RISE-0MVYA85LY0090EBA).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -27,9 +27,7 @@ import {
   SACRIFICE_COST_WEIGHT,
   SACRIFICE_ENEMY_STRENGTH_WEIGHT,
   SACRIFICE_FRONT_SLOT_WEIGHT,
-  SACRIFICE_LAST_SLOT_WEIGHT,
   SACRIFICE_THRESHOLD,
-  LAST_SLOT_PUSH_WEIGHT,
   SLOT_ZERO_CONTEST_WEIGHT,
   adversaryChoosePlacement,
   adversaryChooseSacrifice,
@@ -103,15 +101,14 @@ const zeroWeights = {
   orderViolationPenalty: 0,
   blockFaceoffWeight: 0,
   slotZeroContestWeight: 0,
-  lastSlotPushWeight: 0,
   // The `instantFaceOff` contest-loss term (RISE-0MW2RRIWN003F4C6) is isolated
-  // out here too: this suite pins the slot-0/last-slot objectives the two
+  // out here too: this suite pins the slot-0 objective the two
   // immediate mechanics **share**, and the mechanic split deliberately makes a
   // contest play cost its whole own stack under `instantFaceOff` alone. Zeroing
   // the weight leaves the shared objectives comparable like-for-like.
   instantFaceOffContestLossWeight: 0,
   // The timeline-coverage term (RISE-0MW2AYWRP009NR9X) is isolated out here:
-  // this suite pins the slot-0/last-slot objectives under the default (on)
+  // this suite pins the slot-0 objective under the default (on)
   // timeline-victory flag, and every placement into an own-empty slot would
   // otherwise carry the coverage weight.
   timelineCoverageWeight: 0,
@@ -154,13 +151,16 @@ describe('The Rising — the adversary policy selects its objective set by mecha
 
   it('exports the documented weight constants next to the legacy weights', () => {
     expect(SLOT_ZERO_CONTEST_WEIGHT).toBeTypeOf('number');
-    expect(LAST_SLOT_PUSH_WEIGHT).toBeTypeOf('number');
     // The constants are the defaults used when the options are not supplied.
     const state = policyState({ board: [], hand: ['gerard-lake'] });
     const claimed = scoreTimelinePlacement(state, 0, 'gerard-lake');
     expect(claimed?.slotZeroValue).toBe(SLOT_ZERO_CONTEST_WEIGHT);
-    const pushed = scoreTimelinePlacement(state, 4, 'gerard-lake');
-    expect(pushed?.lastSlotValue).toBe(LAST_SLOT_PUSH_WEIGHT);
+    // The retired last-slot push is gone: the rightmost slot earns no special
+    // positional value (RISE-0MW7V58ZP0058NMI AC6).
+    const lastSlot = scoreTimelinePlacement(state, BOARD_SLOT_COUNT - 1, 'gerard-lake', {
+      ...zeroWeights,
+    });
+    expect(lastSlot?.score).toBe(0);
   });
 });
 
@@ -267,9 +267,9 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
   });
 });
 
-// ── Last-slot push ──────────────────────────────────────────
+// ── Retired last-slot push (RISE-0MW7V58ZP0058NMI AC6) ─────
 
-describe('The Rising — reaching the last slot is scored under progressiveFaceOff', () => {
+describe('The Rising — the rightmost slot carries no special value', () => {
   beforeEach(() => {
     setProgressionMechanicOverride('progressiveFaceOff');
   });
@@ -278,29 +278,23 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
     resetProgressionMechanicOverride();
   });
 
-  it('a placement into the last slot earns the push value', () => {
+  it('does not score a placement into the rightmost slot', () => {
     const state = policyState({ board: [], hand: ['gerard-lake'] });
-    const score = scoreTimelinePlacement(state, BOARD_SLOT_COUNT - 1, 'gerard-lake', {
+    const lastSlot = scoreTimelinePlacement(state, BOARD_SLOT_COUNT - 1, 'gerard-lake', {
       ...zeroWeights,
-      lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
     });
-    expect(score?.lastSlotValue).toBe(LAST_SLOT_PUSH_WEIGHT);
-    expect(score?.score).toBe(LAST_SLOT_PUSH_WEIGHT);
-    // A non-last slot earns no push value.
+    expect(lastSlot?.score).toBe(0);
+    // A non-last slot also earns no positional value.
     expect(
-      scoreTimelinePlacement(state, 1, 'gerard-lake', {
-        ...zeroWeights,
-        lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
-      })?.lastSlotValue,
+      scoreTimelinePlacement(state, 1, 'gerard-lake', { ...zeroWeights })?.score,
     ).toBe(0);
   });
 
-  it('combines the last-slot push with a per-slot face-off denial', () => {
+  it('still scores a per-slot face-off denial in the rightmost slot', () => {
     // King John (d. 1216, strength 3) at the last slot wins versus Aoife
     // (d. 1188, strength 1): the contested card is earlier-dated, so the
-    // placement earns the per-slot denial as well as the last-slot push — the
-    // only two terms that are non-zero here. (King John replaced Henry II, cut
-    // to strength 1 by the balance pass, RISE-0MVPZ33MJ002CRJC.)
+    // placement earns the per-slot denial — the only non-zero term here now
+    // that the last-slot push is retired.
     const state = policyState({
       board: boardWith([[4, { player: 'aoife-mac-murrough' }]]),
       hand: ['king-john'],
@@ -308,24 +302,21 @@ describe('The Rising — reaching the last slot is scored under progressiveFaceO
     const score = scoreTimelinePlacement(state, 4, 'king-john', {
       ...zeroWeights,
       blockFaceoffWeight: 2,
-      lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
     });
     expect(score?.block).toBe('faceoff');
     expect(score?.blockValue).toBe(2);
-    expect(score?.lastSlotValue).toBe(LAST_SLOT_PUSH_WEIGHT);
-    expect(score?.score).toBe(2 + LAST_SLOT_PUSH_WEIGHT);
+    expect(score?.score).toBe(2);
   });
 });
 
-// ── Slot-0 / last-slot parity across both immediate mechanics ──────────────
-// (RISE-0MVYA85LY0090EBA). The slot-0 own-strength award, the shift/cascade and
-// the last-slot end condition are mechanic-independent at the rules level, so
-// the adversary's win-first ladder must value slot 0 and the last slot
-// identically under `progressiveFaceOff` and `instantFaceOff`. Before this fix
-// the ladder gated both terms to `progressiveFaceOff`, pricing the same play as
-// valuable under one mechanic and worthless under the other.
+// ── Slot-0 parity across both immediate mechanics ─────────────
+// (RISE-0MVYA85LY0090EBA). The slot-0 own-strength award and the shift/cascade
+// are mechanic-independent at the rules level, so the adversary's win-first
+// ladder must value slot 0 identically under `progressiveFaceOff` and
+// `instantFaceOff`. (The last-slot term was retired by RISE-0MW7V58ZP0058NMI;
+// the rightmost slot now earns no special value on either mechanic.)
 
-describe('The Rising — slot-0 and last-slot scoring is identical under both immediate mechanics (RISE-0MVYA85LY0090EBA)', () => {
+describe('The Rising — slot-0 scoring is identical under both immediate mechanics (RISE-0MVYA85LY0090EBA)', () => {
   afterEach(() => {
     resetProgressionMechanicOverride();
   });
@@ -338,7 +329,7 @@ describe('The Rising — slot-0 and last-slot scoring is identical under both im
     state: RisingState,
     slotIndex: number,
     adversaryId: string,
-    weights: { slotZeroContestWeight?: number; lastSlotPushWeight?: number },
+    weights: { slotZeroContestWeight?: number },
   ) {
     setProgressionMechanicOverride(mechanic);
     return scoreTimelinePlacement(state, slotIndex, adversaryId, {
@@ -404,22 +395,10 @@ describe('The Rising — slot-0 and last-slot scoring is identical under both im
     }
   });
 
-  it('a placement into the last slot scores +LAST_SLOT_PUSH_WEIGHT under both mechanics (AC3)', () => {
-    const state = policyState({ board: [], hand: ['gerard-lake'] });
-    const [pf, instant] = mechanics.map((mechanic) =>
-      scoreUnder(mechanic, state, BOARD_SLOT_COUNT - 1, 'gerard-lake', {
-        lastSlotPushWeight: LAST_SLOT_PUSH_WEIGHT,
-      }),
-    );
-    expect(pf?.lastSlotValue).toBe(LAST_SLOT_PUSH_WEIGHT);
-    expect(instant?.lastSlotValue).toBe(LAST_SLOT_PUSH_WEIGHT);
-    expect(instant?.score).toBe(pf?.score);
-    expect(instant?.score).toBe(LAST_SLOT_PUSH_WEIGHT);
-  });
 });
 
 // ── Objective-set coherence: the sacrifice lane and the win-first ladder ────
-// (RISE-0MVYA85LY0090EBA AC4). Widening the win-first slot-0/last-slot terms to
+// (RISE-0MVYA85LY0090EBA AC4). Widening the win-first slot-0 term to
 // `instantFaceOff` must not double-count with the `instantFaceOff`-only
 // strategic-sacrifice lane: the win-first ladder prices winning/claiming/tied
 // plays (the new AC2/AC3 terms), the sacrifice lane prices deliberate losing
@@ -571,7 +550,7 @@ describe('The Rising — the adversary decision is deterministic under progressi
 
   it('plays the same winning slot-0 contest under instantFaceOff (decision-level parity, RISE-0MVYA85LY0090EBA)', () => {
     // The win-first rung is checked before the sacrifice rung and now reads the
-    // same slot-0/last-slot terms on both mechanics, so the decision is
+    // same slot-0 term on both mechanics, so the decision is
     // identical: the widening changes the valuation, never the determinism.
     const state = policyState({
       board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
@@ -612,7 +591,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
   it('exports the documented sacrifice weights next to the existing weights', () => {
     expect(SACRIFICE_ENEMY_STRENGTH_WEIGHT).toBeTypeOf('number');
     expect(SACRIFICE_FRONT_SLOT_WEIGHT).toBeTypeOf('number');
-    expect(SACRIFICE_LAST_SLOT_WEIGHT).toBeTypeOf('number');
     expect(SACRIFICE_COST_WEIGHT).toBeTypeOf('number');
     expect(SACRIFICE_THRESHOLD).toBeTypeOf('number');
   });
@@ -634,7 +612,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
     expect(score?.enemyStrength).toBe(3);
     expect(score?.sacrificedStrength).toBe(1);
     expect(score?.frontSlotValue).toBe(0);
-    expect(score?.lastSlotValue).toBe(0);
     // net = enemy strength × weight − sacrificed strength × weight =
     // 3 − 1 = 2, above the documented threshold.
     expect(score?.net).toBe(
@@ -658,7 +635,6 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
     });
     const score = scoreSacrificePlacement(state, 0, 'james-ussher');
     expect(score?.frontSlotValue).toBe(SACRIFICE_FRONT_SLOT_WEIGHT);
-    expect(score?.lastSlotValue).toBe(0);
     expect(score?.net).toBe(
       SACRIFICE_ENEMY_STRENGTH_WEIGHT * 3
         + SACRIFICE_FRONT_SLOT_WEIGHT
@@ -666,18 +642,15 @@ describe('The Rising — the strategic-sacrifice score under instantFaceOff (AC7
     );
   });
 
-  it('adds the last-slot positional value when freeing the slot denies the opponent end condition', () => {
+  it('adds no positional value for the rightmost slot (the retired push is gone)', () => {
     const state = policyState({
       board: boardWith([[BOARD_SLOT_COUNT - 1, { player: 'hugh-oneill' }]]),
       hand: ['james-ussher'],
     });
     const score = scoreSacrificePlacement(state, BOARD_SLOT_COUNT - 1, 'james-ussher');
     expect(score?.frontSlotValue).toBe(0);
-    expect(score?.lastSlotValue).toBe(SACRIFICE_LAST_SLOT_WEIGHT);
     expect(score?.net).toBe(
-      SACRIFICE_ENEMY_STRENGTH_WEIGHT * 3
-        + SACRIFICE_LAST_SLOT_WEIGHT
-        - SACRIFICE_COST_WEIGHT * 1,
+      SACRIFICE_ENEMY_STRENGTH_WEIGHT * 3 - SACRIFICE_COST_WEIGHT * 1,
     );
   });
 
