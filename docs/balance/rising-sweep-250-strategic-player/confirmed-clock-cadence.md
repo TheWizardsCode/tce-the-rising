@@ -1,8 +1,6 @@
 # Headless-match cadence report
 
-Generated 2026-11-10T17:42:50.493Z from base commit `cd51451` by `scripts/rising-cadence-report.ts`.
-
-> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
+Generated 2026-11-10T23:15:04.087Z from base commit `a1f3dd6` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
@@ -24,13 +22,12 @@ Generated 2026-11-10T17:42:50.493Z from base commit `cd51451` by `scripts/rising
 | Average boards resolved | 0.00 |
 | Median boards resolved | 0 |
 | Single-board matches | 0 (0.0%) |
-| Ends by deck exhaustion | 12 (4.8%) |
-| Ends on the `last-slot` rule | 238 (95.2%) |
-| Average immediate face-offs per match | 8.136 |
-| Average timeline shifts per match | 0.416 |
-| Resolved face-offs | 2034 |
-| Denial-rung fires | 6 (6 seeds) |
-| Multi-card non-winning contest admissions | 5 (5 seeds) |
+| Ends by deck exhaustion | 250 (100.0%) |
+| Average immediate face-offs per match | 34.776 |
+| Average timeline shifts per match | 1.012 |
+| Resolved face-offs | 8694 |
+| Denial-rung fires | 18 (17 seeds) |
+| Multi-card non-winning contest admissions | 17 (16 seeds) |
 | Winners replayed from the deck bottom | 0 (0 seeds) |
 
 ## Before / after the retune
@@ -42,21 +39,21 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 | Average boards resolved | 2.10 | 0.00 |
 | Median boards resolved | 2 | 0 |
 | Single-board matches | 43.4% | 0.0% |
-| Ends by deck exhaustion | 0.0% | 4.8% |
-| Average player turns per match | 21.19 | 50.05 |
+| Ends by deck exhaustion | 0.0% | 100.0% |
+| Average player turns per match | 21.19 | 218.84 |
 
 ## Boards resolved per match
 
 - Distribution (count×matches): 0×250
 - p50 0, p90 0, max 0
-- Player turns per match: average 50.05, p50 28, p90 122, max 237
+- Player turns per match: average 218.84, p50 219, p90 227, max 235
 
 ## Outcomes
 
-- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 54.4% — 136 wins, 63 match-level ties
-- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 651 of 2034 resolved face-offs (32.0%), 104 of them at slot 0
-- Average victory points: player 5.19, adversary 4.74
-- Average match length: 50.05 player turns (p50 28, p90 122, max 237)
+- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 78.0% — 195 wins, 7 match-level ties
+- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 2830 of 8694 resolved face-offs (32.6%), 253 of them at slot 0
+- Average victory points: player 23.78, adversary 15.58
+- Average match length: 218.84 player turns (p50 219, p90 227, max 235)
 
 ## Player stacking and the deep-stack trigger
 
@@ -66,10 +63,10 @@ trigger's hits on this batch, folded from the harness's own per-match records
 more than one card into a player-held slot, and a **deep-contest placement** is
 such a contest against a player stack at least the deep-stack threshold deep.
 
-- Player plays: 2329; multi-card plays: 405
-- Stacking rate (multi-card plays): 17.4%
+- Player plays: 8734; multi-card plays: 697
+- Stacking rate (multi-card plays): 8.0%
 - Mean player stack depth left behind: 1.36 (max 7)
-- Trigger hits: 129 contest stacks, of which 129 are deep-contest placements against a player stack at least 2 deep
+- Trigger hits: 328 contest stacks, of which 327 are deep-contest placements against a player stack at least 2 deep
 
 ### Armed vs disarmed deep-stack trigger (same batch)
 
@@ -82,15 +79,15 @@ trigger rather than to the changed reference opponent
 
 | Metric | Armed (threshold 2) | Disarmed (threshold 68) |
 | --- | --- | --- |
-| Player plays | 2329 | 2276 |
-| Multi-card plays | 405 | 381 |
-| Stacking rate | 17.4% | 16.7% |
-| Mean player stack depth | 1.36 | 1.49 |
-| Max player stack depth | 7 | 6 |
-| Contest stacks | 129 | 25 |
-| Deep-contest placements (trigger hits) | 129 | 0 |
-| Player win rate | 54.4% | 79.2% |
-| Average victory points (player / adversary) | 5.19 / 4.74 | 5.81 / 2.26 |
+| Player plays | 8734 | 8564 |
+| Multi-card plays | 697 | 678 |
+| Stacking rate | 8.0% | 7.9% |
+| Mean player stack depth | 1.36 | 1.47 |
+| Max player stack depth | 7 | 7 |
+| Contest stacks | 328 | 46 |
+| Deep-contest placements (trigger hits) | 327 | 0 |
+| Player win rate | 78.0% | 97.6% |
+| Average victory points (player / adversary) | 23.78 / 15.58 | 26.29 / 9.54 |
 
 - The disarm threshold exceeds the armed batch's deepest player stack: **yes**
 - Both readings ran the same seed batch: **yes**
@@ -101,21 +98,20 @@ Only the report's own mechanic was swept on this run (pass `--compare` to measur
 
 | Metric | progressiveFaceOff |
 | --- | --- |
-| Average player turns per match | 50.05 |
-| Average immediate face-offs per match | 8.14 |
-| Average timeline shifts per match | 0.42 |
-| Ends on the `last-slot` rule | 238 |
-| Ends by deck exhaustion | 12 |
-| Player win rate (ties count as wins) | 54.4% |
-| Average victory points: player / adversary | 5.19 / 4.74 |
+| Average player turns per match | 218.84 |
+| Average immediate face-offs per match | 34.78 |
+| Average timeline shifts per match | 1.01 |
+| Ends by deck exhaustion | 250 |
+| Player win rate (ties count as wins) | 78.0% |
+| Average victory points: player / adversary | 23.78 / 15.58 |
 | Winners replayed from the deck bottom | 0 |
 | Deliberate adversary sacrifices | 0 |
-| Denial-rung fires | 6 |
-| Multi-card non-winning contest admissions | 5 |
-| Stacking rate (multi-card plays) | 17.4% |
+| Denial-rung fires | 18 |
+| Multi-card non-winning contest admissions | 17 |
+| Stacking rate (multi-card plays) | 8.0% |
 | Mean player stack depth left behind | 1.36 |
-| Contest stacks (adversary multi-card contests) | 129 |
-| Deep-contest placements (trigger hits) | 129 |
+| Contest stacks (adversary multi-card contests) | 328 |
+| Deep-contest placements (trigger hits) | 327 |
 
 Each column is one progression mechanic played over the **same** committed
 250-seed batch (`rising-sweep-0` … `rising-sweep-249`). The two shipped
@@ -135,9 +131,9 @@ proved the pre-change dead-ends; this sweep proves their removal).
 - Matches with at least one masked stall: 0 (0.0%)
 - Masked-stall turns (all sides): 0
 - By side: player 0, adversary 0
-- End-reason split: last-slot 238, deck-exhausted 12, masked-stall 0, stuck 0, turn-cap 0
+- End-reason split: deck-exhausted 250, masked-stall 0, stuck 0, turn-cap 0
 - Masked-stall seeds: — (none)
-- Discard escapes taken: player 982, adversary 1425 (185 of 250 seeds)
+- Discard escapes taken: player 7087, adversary 8119 (250 of 250 seeds)
 - Seeds with illegal transitions: —
 
 > A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`
