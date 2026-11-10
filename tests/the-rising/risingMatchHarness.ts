@@ -984,8 +984,12 @@ export interface StrategicPlayerWeights {
  *   losing/tie outcome.
  * - `claim: 1` — taking an empty slot is one step towards wall coverage
  *   condition, worth a VP.
- * - `hold: 1` — a stack the opponent cannot beat with one card keeps its VP and
- *   support on the board; worth a VP (zero under `instantFaceOff`).
+ * - `hold: 0.25` — a stack the opponent cannot beat with one card keeps its VP
+ *   and support on the board, but a plausible human under-weights that
+ *   forward-looking read, so it is a quarter of a VP (zero under
+ *   `instantFaceOff`). Calibrated by RISE-0MW3GUBZA009EKRE (producer path B):
+ *   the reference player is a plausible-human instrument, not a near-optimal
+ *   solver. See `docs/balance/rising-sweep-250-label-decision.md`.
  * - `supportDelta: 0.5` — support never scores VP and caps at `+2`, so half a VP
  *   per point of support lent is the honest scale.
  * - `tempo: 0.5` — a play is one action however many cards it lays; each extra
@@ -999,7 +1003,7 @@ export const DEFAULT_STRATEGIC_PLAYER_WEIGHTS: Readonly<StrategicPlayerWeights> 
   denial: 0.5,
   ownLoss: 0.5,
   claim: 1,
-  hold: 1,
+  hold: 0.25,
   supportDelta: 0.5,
   tempo: 0.5,
   handScarcity: 0.25,

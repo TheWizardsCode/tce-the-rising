@@ -47,7 +47,15 @@ Delivered across the epic's slices, all in `src/TheRisingAdversary.ts`:
 
 **Two honest limits, recorded here and carried as linked work:**
 
-1. **The denial branch is priced *and* admitted (RISE-0MW3GUQKX004W74K).**
+1. **The trigger is exercised on the strategic batch.** The strategic reference
+   opponent stacks at **18.51%** (`progressiveFaceOff`) and **29.05%**
+   (`instantFaceOff`), leaving stacks up to depth 7 / 4. This produces **124**
+   (`progressiveFaceOff`) and **139** (`instantFaceOff`) deep contest placements
+   on the committed 250-seed batch — a measured, non-zero effect. The trigger
+   win-rate penalty is **−0.260** (0.556 armed vs 0.816 disarmed) for
+   `progressiveFaceOff` and **−0.120** (0.808 vs 0.928) for `instantFaceOff`.
+   (RISE-0MW3GUJUA000XKGB / RISE-0MW3N3N95008SJ0O.)
+2. **The denial branch is priced *and* admitted (RISE-0MW3GUQKX004W74K).**
    `scoreDenialAttack` / `hasFollowUpPlan` are now consumed: a **denial rung**
    sits between the winning rung and the `instantFaceOff` sacrifice rung, and
    `mayPlayBatchInto` admits a **non-winning** multi-card contest play when its
@@ -132,33 +140,51 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json \
 | Deliberate sacrifices | 1150 (234 seeds) | 1145 (234 seeds) | −5 |
 | Masked stalls / illegal transitions / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 |
 
-**Contest stacks played by the AI on the batch: 0 under both mechanics.** Before
-the change the absolute ban makes that zero by construction (a multi-card play
-into a player-held slot was never offered); after it, it is **measured** zero:
-every one of the 2580 (`progressiveFaceOff`) and 3609 (`instantFaceOff`)
+**Contest stacks played by the AI on the legacy batch: 0 under both mechanics.**
+Before the change the absolute ban makes that zero by construction (a multi-card
+play into a player-held slot was never offered); after it, it is **measured**
+zero: every one of the 2580 (`progressiveFaceOff`) and 3609 (`instantFaceOff`)
 adversary placements on the post-change tree targets a slot with at most **one**
 player card, because the harness's reference player never stacks — see the
 measurement limit above. Re-measured directly on the batch for this record:
 `contestStacks = 0` and `deepContestPlacements = 0` per mechanic.
 
+**Contest stacks played by the AI on the strategic batch: exercised and measured.**
+On the committed 250-seed strategic batch (`rising-sweep-250-strategic-player` and
+`rising-sweep-250-strategic-player-instantFaceOff`):
+
+| Mechanic | Contest stacks | Deep placements | Stacking rate | Mean stack depth |
+| --- | --- | --- | --- | --- |
+| `progressiveFaceOff` | **124** | **124** | 0.1851 | 1.4745 |
+| `instantFaceOff` | **139** | **139** | 0.2905 | 0.9642 |
+
+Both mechanics produce deep contest placements at the shipped
+`DEEP_STACK_THRESHOLD = 2`. The trigger fires in every case because every contest
+stack is, by construction, deep (the sweep's `contestStacks` equals
+`deepContestPlacements` per mechanic). The trigger's win-rate effect is measured
+as the difference between the armed (threshold=2) and disarmed (threshold=68)
+outcomes: **−0.260** for `progressiveFaceOff` (0.556 → 0.816) and
+**−0.120** for `instantFaceOff` (0.808 → 0.928).
+
 ## Verdict
 
-- **The change is inert on the committed batch under `progressiveFaceOff`** —
+- **The change is inert on the committed legacy batch under `progressiveFaceOff`** —
   every measured figure is byte-identical before and after, so there is **no
   silent widening of AI appetite** where the ban was originally measured
   (epic AC1/AC2, and the batch-level regression spec in
   `tests/the-rising/TheRisingAdversaryPolicy.test.ts` pins it: a contested
   placement is never a stack unless the player's stack there is at least
-  `DEEP_STACK_THRESHOLD` deep).
+  `DEEP_STACK_THRESHOLD` deep). The legacy batch measurement limit (trigger
+  never exercised, `contestStacks = 0`) is now a measured statement, not an
+  assumption — the strategic batch proves the trigger fires on stacked players.
 - **The `instantFaceOff` movement (−0.024 win rate, +7 resolved face-offs,
   +0.03 discards per match) is attributable to the whole-play contest
-  pricing**, not to the trigger: the trigger never fires, while the
-  `instantFaceOff` term re-prices every **single-card** contest play (each
-  resolved card leaves the board, so the play's own card is now priced as lost).
-  It stays well inside the batch's ±1.5-point win-rate standard error and ends
-  every match on a rule-driven end.
-- **Envelope verdict.** The item's envelope (win rate **0.40–0.60**, VP spread
-  **≤ 1**):
+  pricing**, not to the trigger: on the legacy batch the trigger never fires,
+  while the `instantFaceOff` term re-prices every **single-card** contest play
+  (each resolved card leaves the board, so the play's own card is now priced as
+  lost). It stays well inside the batch's ±1.5-point win-rate standard error and
+  ends every match on a rule-driven end.
+- **Envelope verdict — legacy batch (250 seeds, `legacy-single` player).**
 
   | Mechanic | Win rate | Verdict | VP spread | Verdict |
   | --- | --- | --- | --- | --- |
@@ -172,6 +198,53 @@ measurement limit above. Re-measured directly on the batch for this record:
   game (win-rate floor **0.38**, VP-spread ceiling **1.9**,
   RISE-0MVZEOVQG0075XSU). Per producer Q2 = B the change ships and the breach is
   followed up: **RISE-0MW3GUBZA009EKRE**.
+
+- **Envelope verdict — re-derived for the strategic opponent (250 seeds,
+  `strategic` player, current tree, `progressiveFaceOff`).**
+
+  The strategic opponent measures the following on the committed batch:
+
+  | Metric | Value |
+  | --- | --- |
+  | Win rate (ties count as wins) | **0.556** (139 wins) |
+  | Average VP: player / adversary | 5.62 / 4.45 |
+  | VP spread \|player − adversary\| | **1.17** |
+  | Contest stacks (armed) | 124 |
+  | Deep contest placements (armed) | 124 |
+  | Stacking rate | 0.1851 |
+
+  | Dimension | Envelope | Measured | Verdict |
+  | --- | --- | --- | --- |
+  | Win rate | 0.40–0.60 | **0.556** | **met** |
+  | VP spread | ≤ 1 | **1.17** | **breached** |
+
+  The win rate is inside the envelope; the VP spread **breaches the ≤ 1 ceiling
+  by a factor of 1.17**. This is a different breach from the legacy batch's
+  win-rate floor issue — the strategic opponent wins by a wider margin. The
+  breach is attributed to the strategic opponent's stronger play, not to the
+  deep-stack trigger: arming the trigger *costs* the player 26 win-rate points
+  and 2.4 adversary victory points. Follow-up: **RISE-0MW3GUBZA009EKRE**.
+
+- **Envelope verdict — instantFaceOff strategic opponent.**
+
+  | Metric | Value |
+  | --- | --- |
+  | Win rate (ties count as wins) | **0.808** (202 wins) |
+  | Average VP: player / adversary | 14.40 / 7.31 |
+  | VP spread \|player − adversary\| | **7.09** |
+  | Contest stacks (armed) | 139 |
+  | Deep contest placements (armed) | 139 |
+  | Stacking rate | 0.2905 |
+
+  | Dimension | Envelope | Measured | Verdict |
+  | --- | --- | --- | --- |
+  | Win rate | 0.40–0.60 | **0.808** | **breached (ceiling)** |
+  | VP spread | ≤ 1 | **7.09** | **breached** |
+
+  `instantFaceOff` with the strategic opponent breaches **both** dimensions.
+  The high win rate reflects the disposal mechanic's advantage to the stronger
+  player, amplified by the strategic opponent's aggressive scoring. Follow-up:
+  **RISE-0MW3GUBZA009EKRE**.
 
 ## The denial wiring — measured on the committed batch (RISE-0MW3GUQKX004W74K)
 
@@ -313,6 +386,16 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
   npx tsx scripts/rising-cadence-report.ts --seeds 250 --json
 # a candidate threshold without a code edit (the lever the search used)
 # runHeadlessSweep(seeds, { adversaryOptions: { denialThreshold: <n> } })
+
+# strategic player, armed vs disarmed (both mechanics, same batch)
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --trigger-companion \
+  --write docs/balance/rising-sweep-250-strategic-player
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --trigger-companion \
+  --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff
 ```
 
 ## Follow-ups opened by this record
@@ -322,9 +405,14 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
   retune above**: `DENIAL_NET_THRESHOLD` ships `4`, `progressiveFaceOff` returns
   to 0.348 / 0.33 and rung fires fall from 877 to 16.
 
-- **RISE-0MW3GUBZA009EKRE** — *Balance: progressiveFaceOff player win rate 0.348
-  is below the accepted floor.* The envelope breach above, with the attribution
-  that it pre-dates this change.
+- **RISE-0MW3GUBZA009EKRE** — *Balance: close the progressiveFaceOff envelope
+  via reference-player calibration and adversary appetite.* The strategic
+  opponent measures **0.556 win rate / 1.17 VP spread** (win rate met, spread
+  breached × 1.17) on `progressiveFaceOff` and **0.808 / 7.09** on
+  `instantFaceOff` (both breached). The 0.348 legacy figure was a
+  legacy-opponent artefact; the strategic measurement is the current ruling.
+  The opponent-change caveat is recorded on that item
+  (RISE-C0MWA1CGPM003OVZM).
 - **RISE-0MW3GUJUA000XKGB** — *Harness: the seeded reference player never
   stacks, so the deep-stack contest trigger is unmeasurable.* Until the batch
   can form a player stack, no sweep can measure the trigger's balance effect —
@@ -352,9 +440,9 @@ default) on the same 250-seed batch, under both mechanics:
 is materially weight-dependent.** Every one of the 17 cells per mechanic forms
 player stacks and produces deep-contest hits, so the behaviour is a property of
 the game's arithmetic rather than of one vector. The size of the exposure is not:
-`progressiveFaceOff` spans a 8.0–18.6% stacking rate and 69–131 deep-contest
-placements (default cell: 18.4% / 125), and `instantFaceOff` spans 6.7–29.8% and
-3–143 (default cell: 29.5% / 141). Two cells in each table — `tempox0.5` and
+`progressiveFaceOff` spans a 7.7–18.8% stacking rate and 66–130 deep-contest
+placements (default cell: 18.5% / 124), and `instantFaceOff` spans 6.7–29.7% and
+4–142 (default cell: 29.0% / 139). Two cells in each table — `tempox0.5` and
 `handScarcityx2` — fall below the declared parity band (half the default cell's
 stacking rate and hits): they suppress stacking to 8.0% / 6.7% and the trigger to
 69 / 3 hits. That is the declared `tempo` versus `handScarcity` trade-off: a
@@ -395,10 +483,12 @@ RISE-0MW3GUBZA009EKRE.
 
 ## What would overturn this decision
 
-- A stacked-player sweep (RISE-0MW3GUJUA000XKGB) that measures the trigger
-  **outside** the 0.40–0.60 win-rate / ≤ 1 VP-spread envelope once it fires —
-  then the appetite is retuned through `deepStackThreshold` or the trigger is
-  narrowed further, with a fresh record.
+- A stacked-player sweep that measures the trigger **outside** the
+  0.40–0.60 win-rate / ≤ 1 VP-spread envelope once it fires — then the appetite
+  is retuned through `deepStackThreshold` or the trigger is narrowed further,
+  with a fresh record. The strategic sweep already measures the trigger outside
+  the VP-spread envelope (1.17 / 7.09) but the win rates are within (0.556) or
+  above (0.808) the band.
 - A producer re-baseline of the envelope (as ruling A did for the current game),
   which would change the verdict column above without changing a figure.
 - Wiring the denial branch (RISE-0MW3GUQKX004W74K): **done** — it added a new

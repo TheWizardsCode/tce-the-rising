@@ -41,12 +41,12 @@ import {
   type HeadlessSweepSummary,
 } from './risingMatchHarness';
 
-// This suite measures the shipped ruleset that the committed strategic-opponent
-// baselines were generated with (RISE-0MW3N3LMI0081XZ7): support-sweep,
-// attrition, timeline-victory and **loser attenuation** all default on. The
-// baselines are regenerated under the immobility end
-// (RISE-0MW7V58ZP0058NMI), so the attenuation pin is gone: the committed
-// payload and this sweep now describe the same default ruleset.
+// This suite measures the **shipped** ruleset: support-sweep, attrition,
+// timeline-victory and loser attenuation all default on. The strategic-opponent
+// baselines were re-pointed to that ruleset in a clean-commit regeneration
+// (RISE-0MWA79PZU0021TG0), and re-measured again under the immobility end
+// (RISE-0MW7V58ZP0058NMI); the legacy-ruleset pin is gone, so the sweep below
+// and the committed payload describe the same game.
 
 
 /** The committed 250-seed batch — the same batch the legacy sweep tests use. */

@@ -121,6 +121,7 @@ import {
 } from '../src/TheRisingAdversary';
 import { ROSTER, type Seed } from '../src/TheRisingContent';
 import { getFaceOffAttrition } from '../src/TheRisingAttrition';
+import { getFaceOffLoserAttenuation } from '../src/TheRisingLoserAttenuation';
 import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
 import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
@@ -693,6 +694,7 @@ function rulesetCommandPrefix(mechanic: ProgressionMechanic): string[] {
     `VITE_RISING_FACE_OFF_ATTRITION=${getFaceOffAttrition()}`,
     `VITE_RISING_FACE_OFF_SUPPORT_SWEEP=${getFaceOffSupportSweep()}`,
     `VITE_RISING_TIMELINE_VICTORY=${getTimelineVictory()}`,
+    `VITE_RISING_FACE_OFF_LOSER_ATTENUATION=${getFaceOffLoserAttenuation()}`,
     'npx vite-node --script scripts/rising-cadence-report.ts',
   ];
 }
