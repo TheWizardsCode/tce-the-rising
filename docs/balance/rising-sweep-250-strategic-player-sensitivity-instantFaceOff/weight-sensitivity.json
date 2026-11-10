@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-10T11:14:01.250Z",
-  "baseCommit": "2c47db0-dirty",
+  "generatedAt": "2026-11-10T11:45:25.571Z",
+  "baseCommit": "4ec3d03-dirty",
   "mode": "weight-sensitivity",
   "mechanic": "instantFaceOff",
   "mechanicSelection": {
