@@ -2,6 +2,8 @@
 
 Generated 2026-11-10T17:43:40.107Z from base commit `d3161da` by `scripts/rising-cadence-report.ts`.
 
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
+
 ## Sample
 
 - Seeds: **250** (`rising-sweep-0` … `rising-sweep-249`)

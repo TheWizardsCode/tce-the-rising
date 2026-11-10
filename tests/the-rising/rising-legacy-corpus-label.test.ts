@@ -34,7 +34,7 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -322,6 +322,11 @@ describe('every labelled sweep states in prose which opponent measured it (AC2)'
     for (const artefact of ARTEFACTS) {
       const { opponent } = readLabel(artefact);
       expect(artefact.markdownPaths.length, `${artefact.name} has no markdown twin`).toBeGreaterThan(0);
+      // A weight-sensitivity table is reproduced with `--weight-sensitivity`; a
+      // cadence report is not. The prose command must match the payload it sits
+      // beside (RISE-0MWACBH110093ACD).
+      const isWeightSensitivity =
+        artefact.payloadPath !== null && basename(artefact.payloadPath) === 'weight-sensitivity.json';
       for (const markdownPath of artefact.markdownPaths) {
         const markdown = readFileSync(markdownPath, 'utf8');
         const prose = PROSE_LINE.exec(markdown);
@@ -335,6 +340,20 @@ describe('every labelled sweep states in prose which opponent measured it (AC2)'
             prose[0],
             `${relativeToBalance(markdownPath)} names no reproduce profile`,
           ).toContain(`--player-policy ${opponent}`);
+          // The reproduce command names the right report mode: a sensitivity
+          // table needs `--weight-sensitivity`, a cadence report must not
+          // carry it.
+          if (isWeightSensitivity) {
+            expect(
+              prose[0],
+              `${relativeToBalance(markdownPath)} reproduce command omits --weight-sensitivity`,
+            ).toContain('--weight-sensitivity');
+          } else {
+            expect(
+              prose[0],
+              `${relativeToBalance(markdownPath)} repeats --weight-sensitivity on a cadence report`,
+            ).not.toContain('--weight-sensitivity');
+          }
           continue;
         }
         // Reports the CLI generates outside cadence mode (the

@@ -26,7 +26,7 @@
  */
 
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 const BALANCE_DIR = resolve('docs/balance');
 
@@ -116,25 +116,53 @@ function sweepArtefacts(): SweepArtefact[] {
   return artefacts;
 }
 
-/** The reference player a committed payload records (absent before the seam). */
+/**
+ * The reference player a committed payload records (absent before the seam).
+ *
+ * Two payload shapes name the reference player:
+ *
+ * - a cadence report records it nested as `player.policy`;
+ * - a `weight-sensitivity.json` report records it at the **top level** as
+ *   `playerPolicy`.
+ *
+ * Both are read here (top level first, then nested) so a strategic sweep is
+ * labelled with its real measuring opponent rather than defaulting to
+ * `legacy-single` because the shape was not recognised
+ * (RISE-0MWACBH110093ACD).
+ */
 function measuredOpponent(payloadPath: string | null): string {
   if (payloadPath === null) {
     return LEGACY_OPPONENT;
   }
   const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
     readonly player?: { readonly policy?: string };
+    readonly playerPolicy?: string;
   };
-  return payload.player?.policy ?? LEGACY_OPPONENT;
+  return payload.playerPolicy ?? payload.player?.policy ?? LEGACY_OPPONENT;
+}
+
+/**
+ * Whether the artefact's payload is a weight-sensitivity table rather than a
+ * cadence report.
+ *
+ * A `weight-sensitivity.json` report needs `--weight-sensitivity` appended to
+ * its reproduce command: without it the cited command reproduces a *cadence*
+ * report, not the sensitivity table the reader is looking at
+ * (RISE-0MWACBH110093ACD).
+ */
+function isWeightSensitivityPayload(payloadPath: string | null): boolean {
+  return payloadPath !== null && basename(payloadPath) === 'weight-sensitivity.json';
 }
 
 /** The prose line the annotation writes into a markdown twin. */
-function proseFor(opponent: string): string {
+function proseFor(opponent: string, payloadPath: string | null): string {
   const description =
     OPPONENT_PROSE[opponent] ?? 'the reference player that measured these figures';
+  const mode = isWeightSensitivityPayload(payloadPath) ? ' --weight-sensitivity' : '';
   return (
     `> This sweep was measured with the **${opponent}** reference player — ${description}. ` +
     'Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts ' +
-    `--player-policy ${opponent} --seeds <count> --write docs/balance/<directory>\`.`
+    `--player-policy ${opponent} --seeds <count>${mode} --write docs/balance/<directory>\`.`
   );
 }
 
@@ -210,7 +238,7 @@ for (const artefact of artefacts) {
   if (writeLabel(artefact.labelPath, { opponent })) {
     labelsWritten += 1;
   }
-  const prose = proseFor(opponent);
+  const prose = proseFor(opponent, artefact.payloadPath);
   for (const markdownPath of artefact.markdownPaths) {
     if (annotateMarkdown(markdownPath, prose)) {
       markdownsWritten += 1;
