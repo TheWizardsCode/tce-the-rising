@@ -1,6 +1,6 @@
 # Strategic-player weight sensitivity sweep
 
-Generated 2026-11-10T11:56:29.410Z from base commit `4ec3d03-dirty` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-10T13:53:42.380Z from base commit `bd23949` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
