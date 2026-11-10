@@ -335,6 +335,42 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
   batch admission now consume `scoreDenialAttack` and are measured above; the
   measured `progressiveFaceOff` breach is carried as RISE-0MW4H8A9Q009BR5S.
 
+## Weight sensitivity of the strategic scorer — measured (RISE-0MW3N3N95008SJ0O)
+
+The reference opponent's weights are declared, not tuned to produce hits, so this
+record's verdict must not be an artefact of the shipped vector. The committed
+sensitivity tables sweep each of the eight scorer weights **one at a time** over
+a declared grid (`x0.5` and `x2` around its default; every other weight at its
+default) on the same 250-seed batch, under both mechanics:
+
+- [`rising-sweep-250-strategic-player-sensitivity/`](./rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.md)
+  — `progressiveFaceOff`.
+- [`rising-sweep-250-strategic-player-sensitivity-instantFaceOff/`](./rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md)
+  — `instantFaceOff`.
+
+**Finding — the stacking/trigger finding exists in every cell, but its magnitude
+is materially weight-dependent.** Every one of the 17 cells per mechanic forms
+player stacks and produces deep-contest hits, so the behaviour is a property of
+the game's arithmetic rather than of one vector. The size of the exposure is not:
+`progressiveFaceOff` spans a 8.0–18.6% stacking rate and 69–131 deep-contest
+placements (default cell: 18.4% / 125), and `instantFaceOff` spans 6.7–29.8% and
+3–143 (default cell: 29.5% / 141). Two cells in each table — `tempox0.5` and
+`handScarcityx2` — fall below the declared parity band (half the default cell's
+stacking rate and hits): they suppress stacking to 8.0% / 6.7% and the trigger to
+69 / 3 hits. That is the declared `tempo` versus `handScarcity` trade-off: a
+play's action-cheapness and its per-card cost are the same decision seen from two
+sides, so halving one is close to doubling the other. The remaining weights move
+the figures only slightly, and under `instantFaceOff` the two `hold` cells are
+identical because the durability term is published as `0` there.
+
+**No weight was selected or changed.** The grid is reported whole; the default
+vector is one identified cell among it, and the shipped weights, rules and
+thresholds are unchanged. The practical consequence for this record is that the
+trigger's measured effect (the baseline and the armed/disarmed comparison above)
+is a sound property of the game on every vector in the declared grid, while the
+**size** of that effect should be quoted as a range rather than a point until the
+`tempo`/`handScarcity` balance is itself re-derived — a separate decision.
+
 ## Levers and how to retune
 
 Every knob is an exported constant and overridable through

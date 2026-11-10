@@ -210,6 +210,8 @@ const REPORT_OPTIONS: ReportOptions = {
   // The historical payloads have no disarmed companion; the legacy reproduction
   // measures the armed profile only.
   triggerCompanion: false,
+  // The historical payloads are cadence reports, not weight sensitivity sweeps.
+  weightSensitivity: false,
 };
 
 /** Lazily cached legacy sweeps — one per mechanic, shared by the specs below. */

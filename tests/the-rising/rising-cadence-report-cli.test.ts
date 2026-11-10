@@ -76,6 +76,7 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       playerPolicy: 'strategic',
       deepStackThreshold: DEEP_STACK_THRESHOLD,
       triggerCompanion: false,
+      weightSensitivity: false,
     });
     expect('mechanic' in options).toBe(false);
   });
@@ -308,6 +309,16 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
   it('parses --trigger-companion and keeps it off by default', () => {
     expect(parseArgs([]).triggerCompanion).toBe(false);
     expect(parseArgs(['--trigger-companion']).triggerCompanion).toBe(true);
+  });
+
+  it('parses --weight-sensitivity and keeps it off by default', () => {
+    // The sensitivity mode is its own report mode (RISE-0MW3N3N95008SJ0O): a
+    // plain cadence run must never switch into it implicitly.
+    expect(parseArgs([]).weightSensitivity).toBe(false);
+    expect(parseArgs(['--weight-sensitivity']).weightSensitivity).toBe(true);
+    expect(
+      parseArgs(['--weight-sensitivity', '--seeds', '250']).weightSensitivity,
+    ).toBe(true);
   });
 
   it('records the armed and disarmed trigger, the weight set, the reproduce command and the reproduction sub-batch in one payload (AC2/AC3/AC5)', () => {
