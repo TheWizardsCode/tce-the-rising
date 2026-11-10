@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-10T12:02:12.785Z",
-  "baseCommit": "a3dccbf",
+  "generatedAt": "2026-11-10T17:43:40.107Z",
+  "baseCommit": "d3161da",
   "mechanic": "instantFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
@@ -8,7 +8,7 @@
   },
   "generation": {
     "script": "scripts/rising-cadence-report.ts",
-    "command": "VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --trigger-companion --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff",
+    "command": "VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --trigger-companion --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff",
     "ruleset": {
       "progressionMechanic": "instantFaceOff",
       "attrition": true,
@@ -22,7 +22,7 @@
       "denial": 0.5,
       "ownLoss": 0.5,
       "claim": 1,
-      "hold": 1,
+      "hold": 0.25,
       "supportDelta": 0.5,
       "tempo": 0.5,
       "handScarcity": 0.25

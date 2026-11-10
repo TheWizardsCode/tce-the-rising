@@ -1,6 +1,6 @@
 # Headless-match cadence report
 
-Generated 2026-11-10T12:02:12.785Z from base commit `a3dccbf` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-10T17:43:40.107Z from base commit `d3161da` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
@@ -11,7 +11,7 @@ Generated 2026-11-10T12:02:12.785Z from base commit `a3dccbf` by `scripts/rising
 - Deep-stack threshold: **2** (`--deep-stack-threshold`; the shipped constant)
 - Slot-0 contest weight: **3** (the shipped constant)
 - Deep-stack trigger: **armed** at 2 and **disarmed** at 68 on the same seeds
-- Reproduce: `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --trigger-companion --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff`
+- Reproduce: `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --trigger-companion --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff`
 - Reproduction sub-batch: `rising-sweep-0`, `rising-sweep-1`, `rising-sweep-2` (re-run in-process; the committed per-seed figures are in the `reproduction` payload block)
 
 ## Headline cadence
