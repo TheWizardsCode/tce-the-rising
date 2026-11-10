@@ -152,6 +152,10 @@ function readLabel(artefact: SweepArtefact): { readonly opponent: string } {
 }
 
 /** The pre-annotation sha256 of every committed payload (AC3). */
+// The two `strategic-player` payloads were **re-measured** under the
+// immobility end (RISE-0MW7V58ZP0058NMI), so their pinned digests below are the
+// post-re-measurement values rather than pre-annotation ones. Every other
+// payload remains byte-identical to its pre-annotation value.
 const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-1000-contested-slot-gate/confirmed-clock-cadence.json':
     '61c85e3bad8a2517e77b1fb3ffe3c52be39ff75912cca8cbab88b1b7a6dabcc2',
@@ -202,9 +206,9 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'b47735eb795073b30ed0211e06a405191b0e1f9635f95aea50bc5028a0c4bbb6',
+    '8876c3fdfa37f63cc37a68a1496ff2679e5f5c0bcc824b306a74ce667f8ac982',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '98333f78c48999a7a8470cb3e5116e0e43282deef348ad01fe1f6ebd649332c3',
+    'fafa5da6809bd2ac9e8b01fdf480317af8a938b295cfbfa06c0cdcb8a510c805',
   'docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json':
     'f3c841e62c08824aff4c0ce0ee40257684150e102e762d6af816e4d30af7dd6b',
   'docs/balance/rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json':
