@@ -435,3 +435,62 @@ describe('the annotation changed no measured figure (AC3)', () => {
     }
   });
 });
+
+describe('every payload is labelled history or cleanly generated evidence (release verification)', () => {
+  /** Dataset-carrying JSON files inside one labelled artefact. */
+  function payloadsOf(artefact: SweepArtefact): string[] {
+    if (!artefact.isDirectory) {
+      return artefact.payloadPath === null ? [] : [artefact.payloadPath];
+    }
+    return readdirSync(join(BALANCE_DIR, artefact.name))
+      .filter((file) => file.endsWith('.json') && !isLabelFile(file))
+      .map((file) => join(BALANCE_DIR, artefact.name, file));
+  }
+
+  it('keeps legacy payloads byte-identical to their pinned history', () => {
+    let legacyPayloads = 0;
+    for (const artefact of ARTEFACTS) {
+      if (readLabel(artefact).opponent !== LEGACY_OPPONENT) {
+        continue;
+      }
+      for (const payloadPath of payloadsOf(artefact)) {
+        legacyPayloads += 1;
+        const digest = createHash('sha256').update(readFileSync(payloadPath)).digest('hex');
+        expect(
+          PRE_ANNOTATION_FIGURES[relativeToBalance(payloadPath)],
+          `${relativeToBalance(payloadPath)} is not pinned history`,
+        ).toBe(digest);
+      }
+    }
+    // The annotation's whole premise: history is annotated, never rewritten.
+    expect(legacyPayloads).toBeGreaterThan(20);
+  });
+
+  it('records a clean (non-dirty) base commit for every non-legacy baseline', () => {
+    let generatedPayloads = 0;
+    for (const artefact of ARTEFACTS) {
+      if (readLabel(artefact).opponent === LEGACY_OPPONENT) {
+        continue;
+      }
+      for (const payloadPath of payloadsOf(artefact)) {
+        generatedPayloads += 1;
+        const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
+          readonly baseCommit?: unknown;
+        };
+        expect(
+          typeof payload.baseCommit,
+          `${relativeToBalance(payloadPath)} records no base commit`,
+        ).toBe('string');
+        // A payload generated on a dirty tree cannot be reproduced from any
+        // commit, so the release evidence may never carry the `-dirty` suffix.
+        expect(
+          String(payload.baseCommit),
+          `${relativeToBalance(payloadPath)} was generated on a dirty tree`,
+        ).not.toMatch(/-dirty$/);
+      }
+    }
+    // The strategic baseline, its armed/disarmed comparison and both weight
+    // sensitivity tables — the evidence this epic exists to produce.
+    expect(generatedPayloads).toBeGreaterThanOrEqual(4);
+  });
+});
