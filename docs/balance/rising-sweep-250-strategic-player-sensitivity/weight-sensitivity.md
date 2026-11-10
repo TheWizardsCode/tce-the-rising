@@ -1,5 +1,8 @@
 # Strategic-player weight sensitivity sweep
 
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy strategic --seeds <count> --weight-sensitivity --write docs/balance/<directory>`.
+
+
 Generated 2026-11-09T23:18:57.343Z from base commit `6fc6358` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
