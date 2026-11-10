@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-10T11:32:40.547Z",
-  "baseCommit": "4ec3d03",
+  "generatedAt": "2026-11-10T12:02:12.785Z",
+  "baseCommit": "a3dccbf",
   "mechanic": "instantFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
