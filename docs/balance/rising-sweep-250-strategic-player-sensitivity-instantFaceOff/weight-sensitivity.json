@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-10T14:01:11.435Z",
-  "baseCommit": "83f620f",
+  "generatedAt": "2026-11-10T18:05:20.062Z",
+  "baseCommit": "e46428a",
   "mode": "weight-sensitivity",
   "mechanic": "instantFaceOff",
   "mechanicSelection": {
@@ -9,7 +9,7 @@
   },
   "generation": {
     "script": "scripts/rising-cadence-report.ts",
-    "command": "VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --weight-sensitivity --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff",
+    "command": "VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --weight-sensitivity --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff",
     "ruleset": {
       "progressionMechanic": "instantFaceOff",
       "attrition": true,
@@ -27,7 +27,7 @@
     "denial": 0.5,
     "ownLoss": 0.5,
     "claim": 1,
-    "hold": 1,
+    "hold": 0.25,
     "supportDelta": 0.5,
     "tempo": 0.5,
     "handScarcity": 0.25
@@ -60,7 +60,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -92,7 +92,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -124,7 +124,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -156,7 +156,7 @@
         "denial": 0.25,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -188,7 +188,7 @@
         "denial": 1,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -220,7 +220,7 @@
         "denial": 0.5,
         "ownLoss": 0.25,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -252,7 +252,7 @@
         "denial": 0.5,
         "ownLoss": 1,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -284,7 +284,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 0.5,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -316,7 +316,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 2,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -348,7 +348,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 0.5,
+        "hold": 0.125,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -380,7 +380,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 2,
+        "hold": 0.5,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -412,7 +412,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.25,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -444,7 +444,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 1,
         "tempo": 0.5,
         "handScarcity": 0.25
@@ -476,7 +476,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.25,
         "handScarcity": 0.25
@@ -508,7 +508,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 1,
         "handScarcity": 0.25
@@ -540,7 +540,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.125
@@ -572,7 +572,7 @@
         "denial": 0.5,
         "ownLoss": 0.5,
         "claim": 1,
-        "hold": 1,
+        "hold": 0.25,
         "supportDelta": 0.5,
         "tempo": 0.5,
         "handScarcity": 0.5

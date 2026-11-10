@@ -1,6 +1,6 @@
 # Strategic-player weight sensitivity sweep
 
-Generated 2026-11-10T14:01:11.435Z from base commit `83f620f` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-10T18:05:20.062Z from base commit `e46428a` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
@@ -10,7 +10,7 @@ Generated 2026-11-10T14:01:11.435Z from base commit `83f620f` by `scripts/rising
 - Deep-stack threshold: **2**
 - Slot-0 contest weight: **3**
 - Grid: **17 cells** — the declared default vector plus each of the 8 weights at x0.5 and x2 of its default, one weight at a time (declared in `scripts/rising-cadence-report.ts`)
-- Reproduce: `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --weight-sensitivity --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff`
+- Reproduce: `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --weight-sensitivity --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff`
 - Reproduction sub-batch: `rising-sweep-0`, `rising-sweep-1`, `rising-sweep-2` (the committed per-cell, per-seed figures are in the `reproduction` payload block)
 
 ## Declared default weight vector
@@ -25,7 +25,7 @@ changed by this sweep**.
 | `denial` | 0.5 | 0.25 | 1 |
 | `ownLoss` | 0.5 | 0.25 | 1 |
 | `claim` | 1 | 0.5 | 2 |
-| `hold` | 1 | 0.5 | 2 |
+| `hold` | 0.25 | 0.125 | 0.5 |
 | `supportDelta` | 0.5 | 0.25 | 1 |
 | `tempo` | 0.5 | 0.25 | 1 |
 | `handScarcity` | 0.25 | 0.125 | 0.5 |
@@ -51,8 +51,8 @@ selected, ranked or preferred because it produces more trigger hits.
 | ownLossx2 | `ownLoss` | x2 | 1 | 28.0% | 0.99 | 4 | 138 | 138 | 80.4% |
 | claimx0.5 | `claim` | x0.5 | 0.5 | 29.4% | 0.96 | 4 | 138 | 138 | 81.2% |
 | claimx2 | `claim` | x2 | 2 | 28.9% | 0.97 | 4 | 142 | 142 | 80.4% |
-| holdx0.5 | `hold` | x0.5 | 0.5 | 29.0% | 0.96 | 4 | 139 | 139 | 80.8% |
-| holdx2 | `hold` | x2 | 2 | 29.0% | 0.96 | 4 | 139 | 139 | 80.8% |
+| holdx0.5 | `hold` | x0.5 | 0.125 | 29.0% | 0.96 | 4 | 139 | 139 | 80.8% |
+| holdx2 | `hold` | x2 | 0.5 | 29.0% | 0.96 | 4 | 139 | 139 | 80.8% |
 | supportDeltax0.5 | `supportDelta` | x0.5 | 0.25 | 29.2% | 0.96 | 4 | 139 | 139 | 80.8% |
 | supportDeltax2 | `supportDelta` | x2 | 1 | 29.1% | 0.97 | 4 | 139 | 139 | 81.2% |
 | tempox0.5 | `tempo` | x0.5 | 0.25 | 6.7% | 0.79 | 5 | 4 | 4 | 76.0% |
