@@ -352,9 +352,9 @@ default) on the same 250-seed batch, under both mechanics:
 is materially weight-dependent.** Every one of the 17 cells per mechanic forms
 player stacks and produces deep-contest hits, so the behaviour is a property of
 the game's arithmetic rather than of one vector. The size of the exposure is not:
-`progressiveFaceOff` spans a 8.0–18.6% stacking rate and 69–131 deep-contest
-placements (default cell: 18.4% / 125), and `instantFaceOff` spans 6.7–29.8% and
-3–143 (default cell: 29.5% / 141). Two cells in each table — `tempox0.5` and
+`progressiveFaceOff` spans a 7.7–18.8% stacking rate and 66–130 deep-contest
+placements (default cell: 18.5% / 124), and `instantFaceOff` spans 6.7–29.7% and
+4–142 (default cell: 29.0% / 139). Two cells in each table — `tempox0.5` and
 `handScarcityx2` — fall below the declared parity band (half the default cell's
 stacking rate and hits): they suppress stacking to 8.0% / 6.7% and the trigger to
 69 / 3 hits. That is the declared `tempo` versus `handScarcity` trade-off: a

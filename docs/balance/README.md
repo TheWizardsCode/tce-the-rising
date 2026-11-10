@@ -69,7 +69,7 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
 ### Strategic-opponent baseline — armed vs disarmed trigger (RISE-0MW3N3LMI0081XZ7)
 
 The reference opponent is the seeded **strategic** player, and it *does* stack:
-multi-card plays are 18.4% of its `progressiveFaceOff` plays and 29.5% of its
+multi-card plays are 18.5% of its `progressiveFaceOff` plays and 29.0% of its
 `instantFaceOff` plays, leaving stacks up to 6 / 4 deep. That makes the
 deep-stack contest trigger measurable for the first time — the constructive
 player never stacked, so the trigger had nothing to fire on
@@ -170,9 +170,9 @@ property of the game's arithmetic or of one vector (RISE-0MW3N3N95008SJ0O AC4).
 cells per mechanic forms player stacks and produces deep-contest hits, so the
 stacking behaviour and the trigger's exposure are properties of the game's
 arithmetic rather than of the shipped vector. The *size* of that exposure does
-move with the weights: `progressiveFaceOff` spans a 8.0–18.6% stacking rate and
-69–131 deep-contest placements (default cell 18.4% / 125), and `instantFaceOff`
-spans 6.7–29.8% and 3–143 (default cell 29.5% / 141). In both tables
+move with the weights: `progressiveFaceOff` spans a 7.7–18.8% stacking rate and
+66–130 deep-contest placements (default cell 18.5% / 124), and `instantFaceOff`
+spans 6.7–29.7% and 4–142 (default cell 29.0% / 139). In both tables
 `tempox0.5` and `handScarcityx2` fall below the declared parity band (half the
 default cell's stacking rate and hits) — halving the per-extra-card reward and
 doubling the per-card cost suppress the same stacking trade-off from opposite
