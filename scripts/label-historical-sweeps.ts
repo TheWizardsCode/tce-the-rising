@@ -99,6 +99,10 @@ function sweepArtefacts(): SweepArtefact[] {
     if (!name.endsWith('.md') || statSync(join(BALANCE_DIR, name)).isDirectory()) {
       continue;
     }
+    // Decision records are not sweep twins (RISE-0MW3GUBZA009EKRE).
+    if (name.endsWith('-decision.md')) {
+      continue;
+    }
     const basename = name.slice(0, -'.md'.length);
     const payloadPath = join(BALANCE_DIR, `${basename}.json`);
     artefacts.push({

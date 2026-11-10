@@ -69,8 +69,8 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
 ### Strategic-opponent baseline — armed vs disarmed trigger (RISE-0MW3N3LMI0081XZ7)
 
 The reference opponent is the seeded **strategic** player, and it *does* stack:
-multi-card plays are 18.5% of its `progressiveFaceOff` plays and 29.0% of its
-`instantFaceOff` plays, leaving stacks up to 6 / 4 deep. That makes the
+multi-card plays are 17.4% of its `progressiveFaceOff` plays and 29.0% of its
+`instantFaceOff` plays, leaving stacks up to 7 / 4 deep. That makes the
 deep-stack contest trigger measurable for the first time — the constructive
 player never stacked, so the trigger had nothing to fire on
 (RISE-0MW3GUJUA000XKGB).
@@ -88,21 +88,23 @@ reachable player stack) on the **same** 250 seeds, in one payload:
 | Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
 | --- | --- | --- | --- | --- |
 | Deep-stack threshold | 2 | 68 | 2 | 68 |
-| Stacking rate (multi-card plays) | 18.5% | 17.9% | 29.0% | 27.9% |
-| Mean / max player stack depth | 1.47 / 7 | 1.61 / 6 | 0.96 / 4 | 0.92 / 4 |
-| Contest stacks | 124 | 25 | 139 | 0 |
-| Deep-contest placements (trigger hits) | **124** | **0** | **139** | **0** |
-| Player win rate (ties count as wins) | 55.6% | 81.6% | 80.8% | 92.8% |
-| Average victory points (player / adversary) | 5.62 / 4.45 | 6.11 / 2.04 | 14.40 / 7.31 | 14.70 / 4.38 |
+| Stacking rate (multi-card plays) | 17.4% | 16.7% | 29.0% | 27.9% |
+| Mean / max player stack depth | 1.36 / 7 | 1.49 / 6 | 0.96 / 4 | 0.92 / 4 |
+| Contest stacks | 129 | 25 | 139 | 0 |
+| Deep-contest placements (trigger hits) | **129** | **0** | **139** | **0** |
+| Player win rate (ties count as wins) | 54.4% | 79.2% | 80.8% | 92.8% |
+| Average victory points (player / adversary) | 5.19 / 4.74 | 5.81 / 2.26 | 14.40 / 7.31 | 14.70 / 4.38 |
 
 The comparison is attributable to the trigger alone: the same seeds, the same
 strategic player and the same ruleset, with the trigger provably unable to fire
 in the disarmed column. The measured effect is material and **favours the
-adversary** — arming the trigger costs the player roughly 26
-(`progressiveFaceOff`) / 12 (`instantFaceOff`) win-rate points and 2.4 / 2.9
-adversary victory points. Recording that effect is this baseline's job; whether
-the trigger keeps its shipped threshold is the decision record's call
-(RISE-0MW3N3NX4003B5TM), and no rule or weight was tuned here.
+adversary** — arming the trigger costs the player roughly 25
+(`progressiveFaceOff`) / 12 (`instantFaceOff`) win-rate points and 2.5 / 2.9
+adversary victory points. These figures were re-measured at the calibrated
+`hold: 0.25` reference-player weight (RISE-0MW3GUBZA009EKRE). Recording that
+effect is this baseline's job; whether the trigger keeps its shipped threshold
+is the decision record's call (RISE-0MW3N3NX4003B5TM), and no rule or weight
+was tuned here.
 
 Reproduce both mechanics, armed and disarmed, in one run each (the disarmed
 reading is the `--trigger-companion` sweep):
@@ -125,6 +127,52 @@ measured mechanic, the seed prefix/count and the exact command that generated
 it, plus a named in-process reproduction sub-batch (`reproduction`) that the
 evidence suite replays seed for seed
 (`tests/the-rising/rising-cadence-evidence.test.ts`).
+
+### Reference-player calibration and the re-baselined VP-spread ceiling (RISE-0MW3GUBZA009EKRE)
+
+The reference player is a *measuring instrument* for a plausible human, not a
+near-optimal solver. On the item's baseline ruleset (attrition off, loser
+attenuation off) with the full `hold: 1` weight, it won the 250-seed
+`progressiveFaceOff` batch 56.4% of the time with a **VP spread of 6.66**
+(player 13.71 / adversary 7.05) — a blowout. The calibration **`hold: 1 → 0.25`**
+(a plausible player under-weights the forward-looking "unbeatable-by-one-card"
+read) narrows the spread to **5.81** while keeping the win rate in the project
+envelope at **55.2%**.
+
+- [`rising-sweep-250-strategic-baseline/`](./rising-sweep-250-strategic-baseline/confirmed-clock-cadence.md)
+  — the pre-calibration baseline (`hold: 1`, base `69cebd9`): 56.4% win rate,
+  spread 6.66.
+- [`rising-sweep-250-strategic-player-calibrated/`](./rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.md)
+  — the calibrated sweep (`hold: 0.25`): 55.2% win rate, spread 5.81.
+
+The **VP-spread ≤ 1 ceiling is not reachable** by calibrating the reference
+player: at the shipped threshold the adversary never contests a *single
+occupant*, so the player's VP is sticky. Reaching ≤ 1 needs
+`DEEP_STACK_THRESHOLD` = 1 (contest every occupied slot), which inverts the
+shipped "single occupant keeps the old refusal" semantic and collapses a
+non-stacking player's win rate from **0.348 to 0.092**. Producer decision path
+B keeps the shipped refusal and **re-baselines the VP-spread ceiling**; the win
+rate stays the gated dimension and the residual spread is tracked by
+[Residual VP-spread breach (RISE-0MWAVDPYP009O77V)](../). The full candidate
+table, the chosen values and the verdict are in
+[the decision record](./rising-sweep-250-label-decision.md).
+
+Reproduce both sweeps (both measured with attrition and loser attenuation off,
+so the figures are reproducible):
+
+```bash
+# baseline (pre-calibration) — measured at base 69cebd9 with hold: 1
+VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic \
+  --write docs/balance/rising-sweep-250-strategic-baseline
+
+# calibrated — the shipped hold: 0.25 weight
+VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic \
+  --write docs/balance/rising-sweep-250-strategic-player-calibrated
+```
 
 ### Weight sensitivity of the strategic scorer (RISE-0MW3N3N95008SJ0O)
 

@@ -114,6 +114,12 @@ function sweepArtefacts(): SweepArtefact[] {
     if (!name.endsWith('.md') || statSync(join(BALANCE_DIR, name)).isDirectory()) {
       continue;
     }
+    // A `*-decision.md` under docs/balance is a decision record, not a sweep
+    // twin: it has no payload and names no reference player, so it is not part
+    // of the labelled sweep corpus (RISE-0MW3GUBZA009EKRE).
+    if (name.endsWith('-decision.md')) {
+      continue;
+    }
     const basename = name.slice(0, -'.md'.length);
     const payloadPath = join(BALANCE_DIR, `${basename}.json`);
     artefacts.push({
@@ -207,13 +213,17 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    '79d7b3a2bfbfa7af2b1526afcd6dec288729b9dcb3202507d3167fa9607da0aa',
+    '5fffcc8e4daafb9b97199c79d87ccec1131dbdd6a2582ce17ad957695107dcad',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    '35d52184b28f2ef5d0124a2607d33e70b5bd3abd2d907652d81194dd0cebda94',
+    '65100fbe19fe279c2cf7d6b5310939ccb9ebed0aea678a462e1d43506b259879',
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    '092e461d0e60c867f89c5bee21c09ec37613ebcf0e7bea036febf40e97e3a5f8',
+    '67d4d06ea368b384b5225d1059fd699ed0764dfe1ce4fc1a13e3ba568c3bf2c7',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '305a90b406f188ec5a911c629fd0985208694e2c00c494eb9708739a2aff39fc',
+    '3c282c0ab653f81d0d9c9c91c3ae5edb40f7fe38f596ecc85d71c86373c18149',
+  'docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json':
+    'c54b19df1e82c888f11fb0c870a27b49e50dc38a9fd81f257ec436b35e6cf059',
+  'docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.json':
+    '02628aa805a18b8900d02fff5f0b7912a2d3b104076b5566b3cb76c2de5044ab',
   'docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json':
     'f3c841e62c08824aff4c0ce0ee40257684150e102e762d6af816e4d30af7dd6b',
   'docs/balance/rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json':
