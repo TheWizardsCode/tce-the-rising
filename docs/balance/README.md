@@ -88,18 +88,18 @@ reachable player stack) on the **same** 250 seeds, in one payload:
 | Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
 | --- | --- | --- | --- | --- |
 | Deep-stack threshold | 2 | 68 | 2 | 68 |
-| Stacking rate (multi-card plays) | 18.4% | 17.8% | 29.5% | 28.6% |
-| Mean / max player stack depth | 1.47 / 6 | 1.65 / 6 | 0.97 / 4 | 0.93 / 4 |
-| Contest stacks | 125 | 23 | 141 | 0 |
-| Deep-contest placements (trigger hits) | **125** | **0** | **141** | **0** |
-| Player win rate (ties count as wins) | 56.4% | 81.6% | 81.2% | 93.2% |
-| Average victory points (player / adversary) | 5.62 / 4.54 | 6.29 / 1.99 | 14.69 / 7.40 | 15.12 / 4.26 |
+| Stacking rate (multi-card plays) | 18.5% | 17.9% | 29.0% | 27.9% |
+| Mean / max player stack depth | 1.47 / 7 | 1.61 / 6 | 0.96 / 4 | 0.92 / 4 |
+| Contest stacks | 124 | 25 | 139 | 0 |
+| Deep-contest placements (trigger hits) | **124** | **0** | **139** | **0** |
+| Player win rate (ties count as wins) | 55.6% | 81.6% | 80.8% | 92.8% |
+| Average victory points (player / adversary) | 5.62 / 4.45 | 6.11 / 2.04 | 14.40 / 7.31 | 14.70 / 4.38 |
 
 The comparison is attributable to the trigger alone: the same seeds, the same
 strategic player and the same ruleset, with the trigger provably unable to fire
 in the disarmed column. The measured effect is material and **favours the
-adversary** — arming the trigger costs the player roughly 25
-(`progressiveFaceOff`) / 12 (`instantFaceOff`) win-rate points and 0.8 / 3.1
+adversary** — arming the trigger costs the player roughly 26
+(`progressiveFaceOff`) / 12 (`instantFaceOff`) win-rate points and 2.4 / 2.9
 adversary victory points. Recording that effect is this baseline's job; whether
 the trigger keeps its shipped threshold is the decision record's call
 (RISE-0MW3N3NX4003B5TM), and no rule or weight was tuned here.

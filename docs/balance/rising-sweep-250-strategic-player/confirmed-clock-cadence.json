@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-10T11:34:20.854Z",
-  "baseCommit": "4ec3d03-dirty",
+  "generatedAt": "2026-11-10T12:01:01.680Z",
+  "baseCommit": "1d43acf-dirty",
   "mechanic": "progressiveFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
