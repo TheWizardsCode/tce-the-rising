@@ -138,8 +138,13 @@ function measuredOpponent(payloadPath: string | null): string {
   }
   const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
     readonly player?: PayloadPlayer;
+    readonly playerPolicy?: string;
   };
-  return payload.player?.policy ?? LEGACY_OPPONENT;
+  // Two payload shapes record the measuring policy: the cadence report's
+  // `player` block (the post-seam baselines) and the weight-sensitivity
+  // table's top-level `playerPolicy`. Anything older records neither - that
+  // corpus predates the seam and was measured with the constructive player.
+  return payload.player?.policy ?? payload.playerPolicy ?? LEGACY_OPPONENT;
 }
 
 /** Read an artefact's machine-readable label. */
@@ -201,6 +206,10 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     'be4981c32fbf1793504fae6b78e359f0f0e4b0ff7ac14ea647b6fe38bf5c8b6a',
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
+  'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
+    'aead317343fd77fbca94c423587134e91dddfb8bca094983687f6e7e7ef4659a',
+  'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
+    'de64fcbd73b8a768b5091b5e91abcca8b5dc843b96024ba578e18e063bf9adab',
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
     'b47735eb795073b30ed0211e06a405191b0e1f9635f95aea50bc5028a0c4bbb6',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
@@ -306,12 +315,38 @@ describe('every labelled sweep states in prose which opponent measured it (AC2)'
       for (const markdownPath of artefact.markdownPaths) {
         const markdown = readFileSync(markdownPath, 'utf8');
         const prose = PROSE_LINE.exec(markdown);
-        expect(prose, `${relativeToBalance(markdownPath)} states no measuring opponent`).not.toBeNull();
-        expect(prose![1], `${relativeToBalance(markdownPath)} names the wrong opponent`).toBe(opponent);
-        // The line points at the reproduction profile, not just the name.
-        expect(prose![0], `${relativeToBalance(markdownPath)} names no reproduce profile`).toContain(
-          `--player-policy ${opponent}`,
-        );
+        if (prose) {
+          expect(
+            prose[1],
+            `${relativeToBalance(markdownPath)} names the wrong opponent`,
+          ).toBe(opponent);
+          // The line points at the reproduction profile, not just the name.
+          expect(
+            prose[0],
+            `${relativeToBalance(markdownPath)} names no reproduce profile`,
+          ).toContain(`--player-policy ${opponent}`);
+          continue;
+        }
+        // Reports the CLI generates outside cadence mode (the
+        // weight-sensitivity table) state the same two facts as structured
+        // bullets: the measuring policy, and the `--player-policy` that
+        // reproduces the table.
+        const statesOpponent = new RegExp(
+          `^- Player policy: \\*\\*${opponent}\\*\\*`,
+          'm',
+        ).test(markdown);
+        const namesReproduction = new RegExp(
+          `^- Reproduce: .*--player-policy ${opponent}(?:\\s|$)`,
+          'm',
+        ).test(markdown);
+        expect(
+          statesOpponent,
+          `${relativeToBalance(markdownPath)} states no measuring opponent`,
+        ).toBe(true);
+        expect(
+          namesReproduction,
+          `${relativeToBalance(markdownPath)} names no reproduce profile`,
+        ).toBe(true);
       }
     }
   });
