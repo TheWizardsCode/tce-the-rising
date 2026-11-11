@@ -110,7 +110,17 @@ export default defineConfig(({ mode }) => ({
           // concurrently — a timeout is a host-contention artifact, never an
           // assertion failure, and the same tests pass in ~60–120 s on a quieter
           // host. A higher ceiling keeps a loaded host from failing a green tree.
-          testTimeout: 600_000,
+          //
+          // Raised again 600 s -> 2400 s (RISE-0MW7V58ZP0058NMI): the immobility
+          // end (the only end trigger now) makes every match run to an empty
+          // hand and deck, ~5x longer than the retired last-slot cadence. The
+          // 250-seed adversary-policy batch alone measured ~932 s on a quiet
+          // host (previously ~155 s), so 600 s is now a deterministic timeout,
+          // not a contention artifact. The 250-seed cadence evidence must stay
+          // at 250 seeds, so the ceiling is raised with headroom rather than the
+          // batch shrunk; the accepted match length is recorded in
+          // docs/balance/coexistence-discard-cadence-decision.md.
+          testTimeout: 2_400_000,
           maxWorkers: 4,
         },
       },

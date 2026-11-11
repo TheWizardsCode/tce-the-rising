@@ -146,7 +146,7 @@ const TERMINAL_END_REASONS = {
 // harness's own turn cap, not by this value. Raised to match the project
 // ceiling (RISE-0MW6MIT3K006ODLN) so a host running several agent sessions'
 // suites cannot fail this green batch on a timeout artifact.
-const SWEEP_TIMEOUT = 600_000;
+const SWEEP_TIMEOUT = 1_200_000;
 
 /**
  * The AC1 whole-batch verdict: a clean sweep of the full committed seed batch.
