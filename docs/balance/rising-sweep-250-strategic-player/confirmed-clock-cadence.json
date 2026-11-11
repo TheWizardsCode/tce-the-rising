@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-11T11:40:21.190Z",
-  "baseCommit": "c1914c2",
+  "generatedAt": "2026-11-11T22:35:28.218Z",
+  "baseCommit": "4895c61",
   "mechanic": "progressiveFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
@@ -13,7 +13,8 @@
       "progressionMechanic": "progressiveFaceOff",
       "attrition": true,
       "supportSweep": true,
-      "timelineVictory": true
+      "timelineVictory": true,
+      "loserAttenuation": true
     }
   },
   "weights": {

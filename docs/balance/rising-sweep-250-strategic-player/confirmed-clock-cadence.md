@@ -1,6 +1,6 @@
 # Headless-match cadence report
 
-Generated 2026-11-11T11:40:21.190Z from base commit `c1914c2` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-11T22:35:28.218Z from base commit `4895c61` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
