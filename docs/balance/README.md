@@ -124,10 +124,14 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 ```
 
 Each payload records the player policy, both thresholds, the weight set, the
-measured mechanic, the seed prefix/count and the exact command that generated
-it, plus a named in-process reproduction sub-batch (`reproduction`) that the
-evidence suite replays seed for seed
-(`tests/the-rising/rising-cadence-evidence.test.ts`).
+measured mechanic, the seed prefix/count, the ruleset flags it ran under — in
+the exact command **and** in the structured `generation.ruleset` block
+(progression mechanic, attrition, support sweep, timeline victory and face-off
+loser attenuation) — plus a named in-process reproduction sub-batch
+(`reproduction`) that the evidence suite replays seed for seed
+(`tests/the-rising/rising-cadence-evidence.test.ts`). A baseline is therefore
+readable without interpreting a command string: the block names the ruleset the
+figures belong to.
 
 ### Reference-player calibration, the calibration ruleset and the shipped-configuration verdict (RISE-0MW3GUBZA009EKRE / RISE-0MWAVDPYP009O77V)
 
@@ -171,7 +175,7 @@ Committed evidence:
   — calibrated sweep on the calibration ruleset (`hold: 0.25`): 55.2% win rate,
   spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — the **current-configuration** strategic sweep (base `c1914c2`): 0.84 win
+  — the **current-configuration** strategic sweep (base `4895c61`): 0.84 win
   rate, VP 25.09 / 15.06, spread **10.03** (breach).
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
@@ -198,7 +202,7 @@ Reproduce the **current-configuration** sweeps (all default flags on — the gam
 that ships):
 
 ```bash
-# strategic — the shipped measuring instrument (payload base c1914c2)
+# strategic — the shipped measuring instrument (payload base 4895c61)
 VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
 VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
 VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \

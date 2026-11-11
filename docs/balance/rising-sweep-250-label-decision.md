@@ -27,7 +27,7 @@ original 6.66 premise. That is a calibration-ruleset figure, *not* a shipped-gam
 one. On the **current configuration** (all default flags on, including the
 immobility end from RISE-0MW7V58ZP0058NMI) the committed 250-seed sweeps record a
 **double-digit strategic spread** (0.84 win rate, VP 25.09 / 15.06 → spread
-**10.03** at the base `c1914c2` payload) and a non-stacking spread of **0.84**
+**10.03** at the base `4895c61` payload) and a non-stacking spread of **0.84**
 (0.472 win rate, 15.73 / 16.57). The strategic spread **breaches the current
 accepted 1.9 ceiling** (producer ruling A, RISE-0MVZEOVQG0075XSU); the legacy
 spread is inside it. The required retune is carried by **RISE-0MWC9J1OD001CT26**
@@ -132,7 +132,7 @@ committed 250-seed `rising-sweep` payloads record:
   — calibrated sweep (`hold: 0.25`, base `52eb249`): 0.552 win rate, VP
   12.88 / 7.07, spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — the **current-configuration** strategic sweep (base `c1914c2`): 0.84 win
+  — the **current-configuration** strategic sweep (base `4895c61`): 0.84 win
   rate, VP 25.09 / 15.06, spread **10.03**.
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
