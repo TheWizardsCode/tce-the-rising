@@ -345,6 +345,54 @@ export function cardBadgeStrength(
 }
 
 /**
+ * The truthful re-paint for a card's strength badge mid-animation
+ * (RISE-0MWBX02H2005S77V, parent AC3).
+ *
+ * A duel exchange reduces a card's **displayed** strength to a new value; the
+ * re-paint must paint only the value the rules really produced (the
+ * truthful-display constraint), never an invented chip. This pure helper
+ * derives that value from the authored strength and the requested reduced
+ * strength:
+ *
+ * - the implied `strengthReduction` is `authored − requested`, floored at `0`
+ *   (a requested value above the authored strength is clamped, so the badge
+ *   never advertises more than the card really has);
+ * - the `displayed` value is that authored strength through the one shared
+ *   {@link cardBadgeStrength} helper, so the re-paint can never disagree with
+ *   the face, tooltip or face-off panel;
+ * - `damaged` is `true` when a real reduction was applied, so the badge gains
+ *   the same distinct stroke a card that absorbed attrition already shows.
+ */
+export interface StrengthBadgeRepaint {
+  /** The value the badge paints — the truthful effective strength. */
+  readonly displayed: number;
+  /** The attrition damage implied by the requested value (never negative). */
+  readonly strengthReduction: number;
+  /** Whether the card now shows the distinct damaged stroke. */
+  readonly damaged: boolean;
+}
+
+/**
+ * Compute the truthful badge re-paint for a mid-animation strength change.
+ *
+ * See {@link StrengthBadgeRepaint}. This is presentation only and pure: it
+ * reads no display state and mutates nothing, so the duel animator can call it
+ * for every exchange and a unit test can pin the truthfulness contract without
+ * a live scene.
+ *
+ * @param authoredStrength The card's authored (roster) strength.
+ * @param requestedStrength The reduced strength the exchange asks to display.
+ */
+export function strengthBadgeRepaint(
+  authoredStrength: number,
+  requestedStrength: number,
+): StrengthBadgeRepaint {
+  const strengthReduction = Math.max(0, authoredStrength - requestedStrength);
+  const displayed = cardBadgeStrength(authoredStrength, strengthReduction);
+  return { displayed, strengthReduction, damaged: strengthReduction > 0 };
+}
+
+/**
  * The numeral a card face's badge paints for one card.
  *
  * The reduced value for a damaged card, the authored value otherwise, rendered

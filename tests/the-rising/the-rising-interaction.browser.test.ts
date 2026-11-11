@@ -809,6 +809,47 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(scene.turnController.uiPhase).toBe('idle');
     expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(0);
   });
+
+  it('AC1/AC3/AC4/AC6 — repaints a board card badge to its true reduced strength in place', async () => {
+    const scene = await bootScene();
+    const spirit = ROSTER.spirits.find((candidate) => candidate.strength >= 2)!;
+    const board = sessionState().board.map((slot, index) =>
+      index === 0
+        ? {
+            player: [{ spiritId: spirit.id, eraId: spirit.eraId, year: 1150 }],
+            adversary: [],
+          }
+        : slot,
+    );
+    setState(scene, sessionState({ board }));
+
+    const card = scene.boardRenderer.findBoardCard('player', 0) as Phaser.GameObjects.Container;
+    expect(card).toBeTruthy();
+    const group = card.getByName(`strength-badge-group-${spirit.id}`) as Phaser.GameObjects.Container;
+    const numeral = group.getByName(`strength-badge-numeral-${spirit.id}`) as Phaser.GameObjects.Text;
+    // The settled repaint paints the authored strength.
+    expect(numeral.text).toBe(String(spirit.strength));
+
+    // A duel exchange repaints the badge to a reduced value in place.
+    scene.boardRenderer.repaintCardStrength(spirit.id, 'player', 0, 1);
+    expect(numeral.text).toBe('1');
+    expect(scene.boardRenderer.getDuelCardStrength(spirit.id, 'player', 0)).toBe(1);
+
+    // Idempotent: repainting the same value updates the same badge object —
+    // no duplicate badge group is fabricated.
+    scene.boardRenderer.repaintCardStrength(spirit.id, 'player', 0, 1);
+    const groups = card.list.filter(
+      (child) => child.name === `strength-badge-group-${spirit.id}`,
+    );
+    expect(groups).toHaveLength(1);
+    expect(numeral.text).toBe('1');
+
+    // Reduced motion: the repaint is a no-op and the state read-out is unchanged.
+    scene.boardRenderer.reducedMotion = true;
+    scene.boardRenderer.repaintCardStrength(spirit.id, 'player', 0, 0);
+    expect(numeral.text).toBe('1');
+    expect(scene.boardRenderer.getDuelCardStrength(spirit.id, 'player', 0)).toBe(1);
+  });
 });
 
 // ── End-of-board resolution (AC3) ─────────────────────────

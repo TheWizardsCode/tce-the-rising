@@ -100,6 +100,7 @@ import {
   formatStackCountLabel,
   formatStrengthLabel,
   regionCentre,
+  strengthBadgeRepaint,
   toCardRelative,
 } from './TheRisingCardFace';
 import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
@@ -391,6 +392,94 @@ interface BoardCardSprite {
   readonly sprite: Phaser.GameObjects.Container;
 }
 
+/**
+ * Key for the duel's transient per-card strength map (AC6).
+ *
+ * Side, slot and card id together identify a card unambiguously while a duel
+ * is in flight, since the same card id can only occupy one side/slot at a time.
+ */
+function duelStrengthKey(side: BoardSide, slotIndex: number, cardId: string): string {
+  return `${side}:${slotIndex}:${cardId}`;
+}
+
+/** The minimal badge-circle surface the in-place repaint needs (AC3/AC4). */
+interface StrengthBadgeCircleLike {
+  setFillStyle(colour: number): unknown;
+  setStrokeStyle(width: number, colour: number, alpha?: number): unknown;
+}
+
+/** The minimal badge-numeral surface the in-place repaint needs (AC3/AC4). */
+interface StrengthBadgeNumeralLike {
+  setText(text: string): unknown;
+  setColor(colour: string): unknown;
+}
+
+/**
+ * A container-like object that can look a child up by name.
+ *
+ * Only the `getByName` surface is used, so a unit test can drive the in-place
+ * badge repaint with a plain fake — no Phaser scene required (AC1/AC3/AC4).
+ */
+export interface StrengthBadgeContainerLike {
+  getByName(name: string): unknown;
+}
+
+/**
+ * Repaint one card's strength badge **in place** from already-resolved values
+ * (RISE-0MWBX02H2005S77V, AC1/AC3/AC4).
+ *
+ * Finds the card's named badge group (`strength-badge-group-<cardId>`) and
+ * updates only the badge circle's fill/stroke and the numeral text — never
+ * rebuilding the face, so the repaint cannot flicker (AC3). It mutates the
+ * existing objects, so calling it repeatedly is idempotent and never stacks
+ * duplicate badge layers (AC4).
+ *
+ * Returns `true` when the badge group was found (whether or not each part was
+ * present); `false` when the card has no badge group.
+ *
+ * @param container - the card sprite (or any `getByName`-capable stand-in).
+ * @param cardId - the card whose badge changes.
+ * @param displayed - the truthful strength to paint (already derived).
+ * @param damaged - whether the card shows the distinct damaged stroke.
+ */
+export function repaintStrengthBadgeOn(
+  container: StrengthBadgeContainerLike,
+  cardId: string,
+  displayed: number,
+  damaged: boolean,
+): boolean {
+  const group = container.getByName(`strength-badge-group-${cardId}`) as
+    | StrengthBadgeContainerLike
+    | null;
+  if (!group || typeof group.getByName !== 'function') return false;
+
+  const circle = group.getByName(`strength-badge-${cardId}`) as
+    | Partial<StrengthBadgeCircleLike>
+    | null;
+  const numeral = group.getByName(`strength-badge-numeral-${cardId}`) as
+    | Partial<StrengthBadgeNumeralLike>
+    | null;
+
+  const level = badgeStrengthValue(displayed);
+  if (circle && typeof circle.setFillStyle === 'function') {
+    circle.setFillStyle(BADGE_COLOURS[level]);
+    if (typeof circle.setStrokeStyle === 'function') {
+      if (damaged) {
+        circle.setStrokeStyle(2, BADGE_DAMAGED_STROKE_COLOUR, 1);
+      } else {
+        circle.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+      }
+    }
+  }
+  if (numeral && typeof numeral.setText === 'function') {
+    numeral.setText(formatStrengthLabel(displayed));
+    if (typeof numeral.setColor === 'function') {
+      numeral.setColor(BADGE_NUMERAL_COLOURS[level]);
+    }
+  }
+  return true;
+}
+
 /** A card face registered with the shared tooltip and the hover-raise router. */
 interface CardTooltipEntry {
   readonly container: Phaser.GameObjects.Container;
@@ -655,6 +744,27 @@ export class TheRisingRenderer {
   private readonly boardSlotPositions: readonly { x: number; y: number }[];
   /** Every rendered board card, per side/slot. */
   private boardSprites: BoardCardSprite[] = [];
+
+  /**
+   * Whether reduced motion is requested (mirrors the animator's flag).
+   *
+   * The scene sets this alongside `animator.reducedMotion`
+   * (RISE-0MWBX02H2005S77V). It is presentation only: {@link repaintCardStrength}
+   * is a no-op while it is `true`, because a reduced-motion face-off resolves on
+   * one tick and the settled repaint already paints every badge at its final
+   * value — there is no mid-animation reduction to show.
+   */
+  public reducedMotion = false;
+
+  /**
+   * The duel's per-card strength display, keyed by `side:slotIndex:cardId`.
+   *
+   * Written by {@link repaintCardStrength} on every exchange so a unit/browser
+   * test can read the mid-animation state without reaching into Phaser display
+   * objects (AC6). It is transient presentation state — cleared whenever the
+   * board is rebuilt — and never affects rules, state or save data.
+   */
+  private readonly duelCardStrength = new Map<string, number>();
   /**
    * Grouped multi-card selection highlights, one per selected hand card
    * (RISE-0MVSRUFHX004YPO6).
@@ -881,6 +991,81 @@ export class TheRisingRenderer {
       (candidate) => candidate.side === side && candidate.cardId === cardId,
     );
     return entry ? { slotIndex: entry.slotIndex, sprite: entry.sprite } : undefined;
+  }
+
+  /**
+   * Repaint one board card's strength badge to a reduced value **in place**
+   * (RISE-0MWBX02H2005S77V, parent AC3/AC5).
+   *
+   * Called by the duel choreography after each exchange to show a card's
+   * **true** reduced strength without rebuilding the whole face: it finds the
+   * rendered card's named badge group (`strength-badge-group-<cardId>`) and
+   * updates only the badge circle's fill/stroke and the numeral text, so the
+   * face does not flicker (AC3). The displayed value is derived through the one
+   * shared {@link strengthBadgeRepaint} helper (`cardBadgeStrength` with the
+   * implied reduction), so only reductions the rules really applied are shown —
+   * the truthful-display constraint (AC2).
+   *
+   * Idempotent: it updates the existing badge objects in place rather than
+   * creating new ones, so calling it repeatedly with the same value is a visual
+   * no-op and never stacks duplicate badge layers (AC4).
+   *
+   * Under reduced motion it does nothing: the face-off resolves on one tick and
+   * the settled repaint already paints the final value (AC5).
+   *
+   * Presentation only: no rule, state or save data is read or written; the
+   * `duelCardStrength` map is transient display state exposed to tests (AC6).
+   *
+   * @param cardId - the card whose badge changes.
+   * @param side - which side's stack the card belongs to.
+   * @param slotIndex - the slot the contested stack currently occupies.
+   * @param newStrength - the reduced strength the exchange asks to display.
+   */
+  repaintCardStrength(
+    cardId: string,
+    side: BoardSide,
+    slotIndex: number,
+    newStrength: number,
+  ): void {
+    if (this.reducedMotion) return;
+
+    const authored = side === 'player'
+      ? this.rosterById.get(cardId)?.strength
+      : this.adversaryById.get(cardId)?.strength;
+    if (authored === undefined) return;
+
+    const repaint = strengthBadgeRepaint(authored, newStrength);
+    this.duelCardStrength.set(duelStrengthKey(side, slotIndex, cardId), repaint.displayed);
+
+    const entry = this.boardSprites.find(
+      (candidate) =>
+        candidate.side === side
+        && candidate.slotIndex === slotIndex
+        && candidate.cardId === cardId,
+    );
+    if (!entry) return;
+
+    repaintStrengthBadgeOn(entry.sprite, cardId, repaint.displayed, repaint.damaged);
+  }
+
+  /**
+   * The mid-animation strength the duel has painted for a board card, or
+   * `undefined` when it has not been repainted (RISE-0MWBX02H2005S77V, AC6).
+   *
+   * Test-only introspection: reads the transient `duelCardStrength` map so a
+   * spec can assert the duel's per-card state without reaching into Phaser
+   * display objects. Presentation only — never read by a rule.
+   *
+   * @param cardId - the card to look up.
+   * @param side - which side's stack the card belongs to.
+   * @param slotIndex - the slot the contested stack currently occupies.
+   */
+  getDuelCardStrength(
+    cardId: string,
+    side: BoardSide,
+    slotIndex: number,
+  ): number | undefined {
+    return this.duelCardStrength.get(duelStrengthKey(side, slotIndex, cardId));
   }
 
   /**
@@ -2184,6 +2369,9 @@ export class TheRisingRenderer {
    */
   private rebuildBoard(): void {
     this.clearBoard();
+    // A rebuild repaints every badge from state, so the duel's transient
+    // mid-animation strengths no longer apply.
+    this.duelCardStrength.clear();
     this.rebuildBoardSlotRects();
 
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {

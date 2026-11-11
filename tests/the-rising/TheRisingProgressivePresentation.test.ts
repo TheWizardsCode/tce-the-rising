@@ -51,9 +51,16 @@ import {
 import {
   RISING_BOTH_CARD_VP_LABEL,
   RISING_TIMELINE_SHIFT_LABEL,
+  repaintStrengthBadgeOn,
   risingEndStateCopy,
   risingEndStateTitle,
+  type StrengthBadgeContainerLike,
 } from '../../src/scenes/TheRisingRenderer';
+import {
+  BADGE_COLOURS,
+  BADGE_DAMAGED_STROKE_COLOUR,
+  BADGE_NUMERAL_COLOURS,
+} from '../../src/scenes/TheRisingCardFace';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import {
   RISING_CASCADE_HOLD,
@@ -2121,5 +2128,91 @@ describe('composed outcome routes the win/loss sting (RISE-0MW2AYWD3002KEV6)', (
     expect(harness.animator.playGameResult).toHaveBeenCalledWith('lost');
     expect(harness.transcript.getTranscript().results).toMatchObject({ outcome: 'lost' });
     expect(harness.transcript.getTranscript().results).not.toHaveProperty('decidedBy');
+  });
+});
+
+// ── Mid-animation badge repaint (RISE-0MWBX02H2005S77V, AC1/AC3/AC4) ───
+//
+// `repaintStrengthBadgeOn` updates one board card's strength badge in place —
+// the circle's fill/stroke and the numeral text — without rebuilding the face.
+// A fake container exercises the update deterministically without a Phaser
+// scene, asserting the truthful value, the damaged stroke, and idempotency.
+
+/** Build a fake card container whose badge group holds a circle and numeral. */
+function fakeBadgeContainer(cardId: string): {
+  container: StrengthBadgeContainerLike;
+  circle: { setFillStyle: ReturnType<typeof vi.fn>; setStrokeStyle: ReturnType<typeof vi.fn> };
+  numeral: { setText: ReturnType<typeof vi.fn>; setColor: ReturnType<typeof vi.fn> };
+} {
+  const circle = { setFillStyle: vi.fn(), setStrokeStyle: vi.fn() };
+  const numeral = { setText: vi.fn(), setColor: vi.fn() };
+  const group: StrengthBadgeContainerLike = {
+    getByName: (name: string) => {
+      if (name === `strength-badge-${cardId}`) return circle;
+      if (name === `strength-badge-numeral-${cardId}`) return numeral;
+      return undefined;
+    },
+  };
+  const container: StrengthBadgeContainerLike = {
+    getByName: (name: string) =>
+      name === `strength-badge-group-${cardId}` ? group : undefined,
+  };
+  return { container, circle, numeral };
+}
+
+describe('repaintStrengthBadgeOn (RISE-0MWBX02H2005S77V AC1/AC3/AC4)', () => {
+  it('updates the badge circle and numeral in place to the reduced value', () => {
+    const { container, circle, numeral } = fakeBadgeContainer('card-1');
+
+    const applied = repaintStrengthBadgeOn(container, 'card-1', 1, true);
+
+    expect(applied).toBe(true);
+    expect(numeral.setText).toHaveBeenCalledWith('1');
+    expect(numeral.setColor).toHaveBeenCalledWith(BADGE_NUMERAL_COLOURS[1]);
+    expect(circle.setFillStyle).toHaveBeenCalledWith(BADGE_COLOURS[1]);
+    // A damaged card gains the distinct stroke.
+    expect(circle.setStrokeStyle).toHaveBeenCalledWith(
+      2,
+      BADGE_DAMAGED_STROKE_COLOUR,
+      1,
+    );
+  });
+
+  it('uses the undamaged cream stroke when no reduction was applied', () => {
+    const { container, circle } = fakeBadgeContainer('card-2');
+    repaintStrengthBadgeOn(container, 'card-2', 3, false);
+    expect(circle.setStrokeStyle).toHaveBeenCalledWith(1.5, 0xf2ecd9, 0.85);
+  });
+
+  it('is idempotent — repeated repaints never create duplicate badge layers', () => {
+    const { container, circle, numeral } = fakeBadgeContainer('card-3');
+    // The same container/group is reused, so two calls update the same objects.
+    repaintStrengthBadgeOn(container, 'card-3', 2, true);
+    repaintStrengthBadgeOn(container, 'card-3', 2, true);
+    // One circle, one numeral: no extra objects were fabricated.
+    expect(circle.setFillStyle).toHaveBeenCalledTimes(2);
+    expect(numeral.setText).toHaveBeenCalledTimes(2);
+    // The final value is the requested one.
+    expect(numeral.setText).toHaveBeenLastCalledWith('2');
+    expect(circle.setFillStyle).toHaveBeenLastCalledWith(BADGE_COLOURS[2]);
+  });
+
+  it('reports false when the card has no badge group (a card back)', () => {
+    const container: StrengthBadgeContainerLike = { getByName: () => undefined };
+    expect(repaintStrengthBadgeOn(container, 'card-4', 1, true)).toBe(false);
+  });
+
+  it('tolerates a group missing its circle or numeral', () => {
+    const numeral = { setText: vi.fn(), setColor: vi.fn() };
+    const group: StrengthBadgeContainerLike = {
+      getByName: (name: string) =>
+        name === 'strength-badge-numeral-card-5' ? numeral : undefined,
+    };
+    const container: StrengthBadgeContainerLike = {
+      getByName: (name: string) =>
+        name === 'strength-badge-group-card-5' ? group : undefined,
+    };
+    expect(repaintStrengthBadgeOn(container, 'card-5', 1, true)).toBe(true);
+    expect(numeral.setText).toHaveBeenCalledWith('1');
   });
 });
