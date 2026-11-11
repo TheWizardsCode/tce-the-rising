@@ -77,6 +77,7 @@ import {
   duelExchangeDuration,
   duelStepTotal,
   duelStepFitsBudget,
+  duelExchangePlan,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
 // Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS`)
@@ -1350,6 +1351,197 @@ describe('face-off duel cadence constants (AC4)', () => {
       expect(() => duelStepFitsBudget(20, 5)).toThrow();
       expect(() => duelStepFitsBudget(20, 5)).toThrow();
     });
+  });
+});
+
+// ── Face-off duel choreography (RISE-0MWBX02H2005S77V, AC3/AC4/AC5/AC6) ──
+//
+// A decided face-off is presented as a paced duel of shrinking exchanges: the
+// attacker lunges and slashes, the defender counter-strikes, both badges
+// repaint to their truthful reduced values, a card at zero crumbles, and the
+// completion callback fires once the duel resolves. The schedule never exceeds
+// the recorded step budget.
+
+describe('duelExchangePlan (AC4/AC5)', () => {
+  it('steps the defender down one point per exchange to zero', () => {
+    const plan = duelExchangePlan(3, 3, 3, 0);
+    expect(plan.map((step) => step.defenderStrength)).toEqual([2, 1, 0]);
+  });
+
+  it('leaves the attacker unchanged when no attrition was paid (truthful)', () => {
+    const plan = duelExchangePlan(3, 3, 3, 0);
+    expect(plan.every((step) => step.attackerStrength === 3)).toBe(true);
+  });
+
+  it('spreads the attacker attrition evenly across the exchanges', () => {
+    // Attacker starts at 3 and pays 1 attrition across 3 exchanges.
+    const plan = duelExchangePlan(3, 2, 3, 0);
+    expect(plan).toHaveLength(3);
+    expect(plan[plan.length - 1]!.attackerStrength).toBe(2);
+    // The attacker never drops below its truthful final value.
+    expect(plan.every((step) => step.attackerStrength >= 2)).toBe(true);
+  });
+
+  it('makes each later exchange shorter, floored (shrinking cadence)', () => {
+    const plan = duelExchangePlan(3, 3, 3, 0);
+    expect(plan[0]!.duration).toBe(RISING_EXCHANGE_DURATION_FIRST);
+    for (let i = 1; i < plan.length; i += 1) {
+      expect(plan[i]!.duration).toBeLessThanOrEqual(plan[i - 1]!.duration);
+      expect(plan[i]!.duration).toBeGreaterThanOrEqual(RISING_EXCHANGE_DURATION_MIN);
+    }
+    expect(plan[0]!.duration).toBeGreaterThan(plan[1]!.duration);
+  });
+
+  it('always produces at least one exchange', () => {
+    const plan = duelExchangePlan(1, 1, 1, 1);
+    expect(plan).toHaveLength(1);
+    expect(plan[0]!.attackerStrength).toBe(1);
+    expect(plan[0]!.defenderStrength).toBe(1);
+  });
+
+  it('lands on exactly the requested final strengths', () => {
+    const plan = duelExchangePlan(2, 1, 4, 0);
+    const last = plan[plan.length - 1]!;
+    expect(last.attackerStrength).toBe(1);
+    expect(last.defenderStrength).toBe(0);
+  });
+
+  it('stays within the recorded step budget for a decided step', () => {
+    const plan = duelExchangePlan(3, 2, 3, 0);
+    // One crumble (the defender) and plan.length exchanges must fit.
+    expect(() => duelStepFitsBudget(plan.length, 1)).not.toThrow();
+  });
+});
+
+describe('duelExchange (AC3/AC5/AC6)', () => {
+  /** Build a duel combatant with a mock sprite. */
+  function combatant(
+    cardId: string,
+    side: 'player' | 'adversary',
+    x: number,
+    y: number,
+    displayedStrength: number,
+  ): {
+    cardId: string;
+    side: 'player' | 'adversary';
+    slotIndex: number;
+    sprite: { x: number; y: number; setScale: ReturnType<typeof vi.fn> };
+    displayedStrength: number;
+  } {
+    return {
+      cardId,
+      side,
+      slotIndex: 2,
+      sprite: { x, y, setScale: vi.fn() },
+      displayedStrength,
+    };
+  }
+
+  it('plays the whole duel and completes after the defender crumbles (AC3/AC6)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    const onStrengthChange = vi.fn();
+    const attacker = combatant('winner', 'player', 200, 360, 3);
+    const defender = combatant('loser', 'adversary', 200, 230, 3);
+
+    animator.duelExchange({
+      attacker: attacker as never,
+      defender: defender as never,
+      attackerFinalStrength: 3,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete,
+    });
+
+    // The first exchange's lunge is the first tween; nothing has struck yet.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Drive every scheduled tween/callback to completion by repeatedly firing
+    // the most-recent onComplete and delayed calls until the duel completes.
+    let guard = 0;
+    while (!onComplete.mock.calls.length && guard < 200) {
+      guard += 1;
+      const calls = scene.tweens.add.mock.calls;
+      let fired = false;
+      for (let i = calls.length - 1; i >= 0; i -= 1) {
+        const candidate = calls[i]?.[0] as
+          | { onComplete?: () => void; _fired?: boolean }
+          | undefined;
+        if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
+          candidate._fired = true;
+          candidate.onComplete();
+          fired = true;
+          break;
+        }
+      }
+      if (!fired) {
+        // No tween to fire: drain a delayed call (inter-exchange pause).
+        const delayed = scene.time.delayedCall.mock.calls;
+        const next = delayed.find((call) => !(call as unknown as { _fired?: boolean })._fired);
+        if (next) {
+          (next as unknown as { _fired?: boolean })._fired = true;
+          (next[1] as () => void)();
+        } else if (!onComplete.mock.calls.length) {
+          // Nothing left to drive but not complete — fail loudly.
+          break;
+        }
+      }
+    }
+
+    expect(guard).toBeLessThan(200);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    // The defender's badge repainted down to zero on the final exchange.
+    expect(onStrengthChange).toHaveBeenCalledWith('loser', 'adversary', 2, 0);
+    // The attacker stayed truthful (no attrition): always 3.
+    const attackerStrengths = onStrengthChange.mock.calls
+      .filter((call) => call[0] === 'winner')
+      .map((call) => call[3]);
+    expect(attackerStrengths.every((value) => value === 3)).toBe(true);
+    // The defender crumbled (scale collapsed to zero).
+    expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
+  });
+
+  it('snaps the whole duel under reduced motion (AC7)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const onStrengthChange = vi.fn();
+
+    animator.duelExchange({
+      attacker: combatant('winner', 'player', 200, 360, 3) as never,
+      defender: combatant('loser', 'adversary', 200, 230, 3) as never,
+      attackerFinalStrength: 3,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete,
+    });
+
+    // No travel, no strokes, no crumble: the beat collapses to one tick.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(onStrengthChange).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('asserts the budget before animating and throws when it cannot fit', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    // A defender swinging from a huge strength to zero would need many
+    // exchanges, exceeding the recorded step budget.
+    expect(() =>
+      animator.duelExchange({
+        attacker: combatant('winner', 'player', 200, 360, 3) as never,
+        defender: combatant('loser', 'adversary', 200, 230, 40) as never,
+        attackerFinalStrength: 3,
+        defenderFinalStrength: 0,
+        onComplete: vi.fn(),
+      }),
+    ).toThrow(/Duel step exceeds budget/);
+    // Nothing animated: the assertion fires before any tween.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
   });
 });
 

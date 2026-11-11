@@ -825,6 +825,129 @@ export interface HelperTuckOptions {
 }
 
 /**
+ * One combatant in a face-off duel (RISE-0MWBX02H2005S77V, parent AC3/AC5).
+ *
+ * A duel is fought between the two **primary** cards of a contested slot — the
+ * winner (attacker) and the loser (defender). The controller resolves every
+ * field from the resolution record and the board geometry; the animator only
+ * tweens and paints.
+ */
+export interface DuelCombatant {
+  /** The card's spirit/adversary id. */
+  readonly cardId: string;
+  /** Which side the card belongs to (colours the repaint lookup). */
+  readonly side: BoardSide;
+  /** The contested slot the card fights in. */
+  readonly slotIndex: number;
+  /** The card's live board sprite (lunges, counter-strikes and crumbles). */
+  readonly sprite: RisingCardTarget;
+  /** The card's displayed strength at the duel's start. */
+  readonly displayedStrength: number;
+}
+
+/**
+ * One step of a duel's exchange plan (RISE-0MWBX02H2005S77V, parent AC4).
+ *
+ * A step is one exchange: its duration (shrinking per {@link duelExchangeDuration})
+ * and both cards' truthful displayed strength **after** that exchange.
+ */
+export interface DuelExchangeStep {
+  /** Zero-based exchange index. */
+  readonly index: number;
+  /** Duration (ms) of this exchange, from the shrinking cadence. */
+  readonly duration: number;
+  /** The attacker's displayed strength after this exchange. */
+  readonly attackerStrength: number;
+  /** The defender's displayed strength after this exchange. */
+  readonly defenderStrength: number;
+}
+
+/**
+ * Derive a duel's exchange plan from the start and final truthful strengths.
+ *
+ * The defender (the loser) falls from its displayed strength to its final value
+ * (zero on a decided step) **one point per exchange**; the attacker (the
+ * winner) falls only by the attrition it actually paid, spread evenly across
+ * the same exchanges. The number of exchanges is the defender's point swing
+ * (at least one), and each exchange's duration comes from the named shrinking
+ * cadence ({@link duelExchangeDuration}).
+ *
+ * This is pure and presentation only, so a unit test can pin the sequencing,
+ * the truthful strength path and the shrinking cadence without a live scene.
+ *
+ * @param attackerStart - the attacker's displayed strength now.
+ * @param attackerFinal - the attacker's truthful final strength.
+ * @param defenderStart - the defender's displayed strength now.
+ * @param defenderFinal - the defender's truthful final strength (0 on a win).
+ */
+export function duelExchangePlan(
+  attackerStart: number,
+  attackerFinal: number,
+  defenderStart: number,
+  defenderFinal: number,
+): readonly DuelExchangeStep[] {
+  const attackerFrom = Math.round(attackerStart);
+  const attackerTo = Math.round(attackerFinal);
+  const defenderFrom = Math.round(defenderStart);
+  const defenderTo = Math.round(defenderFinal);
+  const exchanges = Math.max(1, Math.max(0, defenderFrom - defenderTo));
+  const plan: DuelExchangeStep[] = [];
+  for (let index = 0; index < exchanges; index += 1) {
+    const progress = (index + 1) / exchanges;
+    const isLast = index === exchanges - 1;
+    const defenderStrength = isLast
+      ? defenderTo
+      : Math.round(defenderFrom + (defenderTo - defenderFrom) * progress);
+    const attackerStrength = isLast
+      ? attackerTo
+      : Math.round(attackerFrom + (attackerTo - attackerFrom) * progress);
+    plan.push({
+      index,
+      duration: duelExchangeDuration(index),
+      attackerStrength,
+      defenderStrength,
+    });
+  }
+  return plan;
+}
+
+/**
+ * The face-off duel beat for one contested slot
+ * (RISE-0MWBX02H2005S77V, parent AC3/AC5/AC6).
+ *
+ * A decided face-off is presented as a paced duel between the two primary
+ * cards: each exchange has the attacker lunge and draw a slash across the
+ * defender while the defender visibly counter-strikes, then both badges
+ * repaint to their truthful reduced strengths. The exchanges repeat while the
+ * defender still holds strength; the exchange that takes it to zero crumbles
+ * the defender out, and the completion callback fires. A **tie** or an
+ * attrition **wipe** is never presented through this shape (the controller
+ * keeps `playTieRemoval` for it).
+ */
+export interface DuelExchangeOptions {
+  /** The winner (lunges and slashes). */
+  readonly attacker: DuelCombatant;
+  /** The loser (counter-strikes, then crumbles at zero). */
+  readonly defender: DuelCombatant;
+  /** The attacker's truthful final displayed strength (attrition-reduced). */
+  readonly attackerFinalStrength: number;
+  /** The defender's truthful final displayed strength (0 on a decided step). */
+  readonly defenderFinalStrength: number;
+  /**
+   * Repaint hook fired after each exchange with a card's new displayed value.
+   * The controller forwards this to `renderer.repaintCardStrength`.
+   */
+  readonly onStrengthChange?: (
+    cardId: string,
+    side: BoardSide,
+    slotIndex: number,
+    strength: number,
+  ) => void;
+  /** Called once the duel resolves (and any crumble has finished). */
+  readonly onComplete?: () => void;
+}
+
+/**
  * Drives card movement and feedback animations for The Rising.
  */
 export class TheRisingAnimator {
@@ -1525,6 +1648,190 @@ export class TheRisingAnimator {
         onComplete: settled,
       });
     }
+  }
+
+  /**
+   * Play a decided face-off as a paced duel of shrinking exchanges
+   * (RISE-0MWBX02H2005S77V, parent AC3/AC4/AC5/AC6).
+   *
+   * The duel is derived from the resolution record's truthful strengths: the
+   * defender (loser) falls to zero and crumbles, while the attacker (winner)
+   * falls only by the attrition it actually paid. The exchange plan comes from
+   * {@link duelExchangePlan} and its total is asserted against
+   * {@link RISING_FACEOFF_STEP_BUDGET} before a single tween runs, so a future
+   * re-tune fails loudly instead of silently lengthening the face-off (AC6).
+   *
+   * Each exchange has the attacker lunge and slash the defender while the
+   * defender counter-strikes, then both badges repaint to their truthful
+   * reduced values (AC1). A readable pause separates exchanges (AC2), and the
+   * sequence repeats while the defender still holds strength; the exchange
+   * that takes it to zero crumbles it out (AC3/AC4) and completes the beat.
+   *
+   * Under reduced motion there is no travel, slash or crumble: the beat snaps
+   * and the completion callback fires immediately (AC7) — the face-off panel
+   * and settled repaint carry the same information.
+   */
+  duelExchange(options: DuelExchangeOptions): void {
+    const { attacker, defender } = options;
+    const plan = duelExchangePlan(
+      attacker.displayedStrength,
+      options.attackerFinalStrength,
+      defender.displayedStrength,
+      options.defenderFinalStrength,
+    );
+
+    // Bound and assert the cadence before animating: the schedule is a named,
+    // tested constant, not ad-hoc arithmetic buried in the beat (AC6).
+    const crumbleCount =
+      (Math.round(options.defenderFinalStrength) <= 0 ? 1 : 0)
+      + (Math.round(options.attackerFinalStrength) <= 0 ? 1 : 0);
+    duelStepFitsBudget(plan.length, crumbleCount);
+
+    if (this.reducedMotion) {
+      options.onComplete?.();
+      return;
+    }
+
+    const attackerRest = { x: attacker.sprite.x, y: attacker.sprite.y };
+    const defenderRest = { x: defender.sprite.x, y: defender.sprite.y };
+
+    const runStep = (stepIndex: number): void => {
+      if (stepIndex >= plan.length) {
+        options.onComplete?.();
+        return;
+      }
+      const step = plan[stepIndex]!;
+      const attackerLunge = {
+        x: attackerRest.x + (defenderRest.x - attackerRest.x) * RISING_ATTACK_LUNGE_FRACTION,
+        y: attackerRest.y + (defenderRest.y - attackerRest.y) * RISING_ATTACK_LUNGE_FRACTION,
+      };
+      const defenderLunge = {
+        x: defenderRest.x + (attackerRest.x - defenderRest.x) * RISING_ATTACK_LUNGE_FRACTION,
+        y: defenderRest.y + (attackerRest.y - defenderRest.y) * RISING_ATTACK_LUNGE_FRACTION,
+      };
+      const lungeDuration = Math.max(1, Math.round(step.duration * 0.35));
+      const slashDuration = Math.max(1, Math.round(step.duration * 0.35));
+      const returnDuration = Math.max(1, step.duration - lungeDuration - slashDuration);
+
+      // The attacker's blow: lunge in, then a slash across the defender.
+      this.scene.tweens.add({
+        targets: attacker.sprite as unknown as object,
+        x: attackerLunge.x,
+        y: attackerLunge.y,
+        duration: lungeDuration,
+        ease: 'Sine.in',
+        onComplete: () => {
+          this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
+          const blow = this.drawSlashStroke(defenderRest);
+          // The defender's counter-strike: lunge toward the attacker with its
+          // own stroke, so each side visibly strikes (AC1).
+          this.scene.tweens.add({
+            targets: defender.sprite as unknown as object,
+            x: defenderLunge.x,
+            y: defenderLunge.y,
+            duration: slashDuration,
+            ease: 'Sine.inOut',
+          });
+          const counter = this.drawSlashStroke(
+            { x: attackerLunge.x, y: attackerLunge.y },
+          );
+          this.scene.tweens.add({
+            targets: blow as unknown as object,
+            alpha: 0,
+            duration: slashDuration,
+            ease: 'Sine.out',
+            onComplete: () => blow.destroy(),
+          });
+          this.scene.tweens.add({
+            targets: counter as unknown as object,
+            alpha: 0,
+            duration: slashDuration,
+            ease: 'Sine.out',
+            onComplete: () => counter.destroy(),
+          });
+
+          // Repaint both badges to their truthful values for this exchange.
+          options.onStrengthChange?.(
+            attacker.cardId,
+            attacker.side,
+            attacker.slotIndex,
+            step.attackerStrength,
+          );
+          options.onStrengthChange?.(
+            defender.cardId,
+            defender.side,
+            defender.slotIndex,
+            step.defenderStrength,
+          );
+
+          // Withdraw both cards to rest before the next exchange (or crumble).
+          this.scene.tweens.add({
+            targets: attacker.sprite as unknown as object,
+            x: attackerRest.x,
+            y: attackerRest.y,
+            duration: returnDuration,
+            ease: 'Sine.out',
+          });
+          this.scene.tweens.add({
+            targets: defender.sprite as unknown as object,
+            x: defenderRest.x,
+            y: defenderRest.y,
+            duration: returnDuration,
+            ease: 'Sine.out',
+            onComplete: () => {
+              const defenderDone = step.defenderStrength <= 0;
+              const attackerDone = step.attackerStrength <= 0;
+              if (defenderDone) {
+                this.crumbleCard(defender.sprite, () => options.onComplete?.());
+                return;
+              }
+              if (attackerDone) {
+                this.crumbleCard(attacker.sprite, () => options.onComplete?.());
+                return;
+              }
+              // A readable pause, then the next (shorter) exchange (AC2/AC4).
+              this.scene.time.delayedCall(RISING_EXCHANGE_PAUSE, () => {
+                runStep(stepIndex + 1);
+              });
+            },
+          });
+        },
+      });
+    };
+
+    runStep(0);
+  }
+
+  /**
+   * Crumble a card out of the duel: scale it down and fade it out over
+   * {@link RISING_CRUMBLE_DURATION}, then run the completion callback
+   * (RISE-0MWBX02H2005S77V, parent AC5).
+   *
+   * Presentation only: the rules layer already removed the loser; the crumble
+   * is the visible exit. It is a no-op beyond an immediate callback under
+   * reduced motion, where the settled repaint already paints the removal.
+   */
+  private crumbleCard(card: RisingCardTarget, onComplete?: () => void): void {
+    if (this.reducedMotion) {
+      onComplete?.();
+      return;
+    }
+    const target = card as unknown as {
+      scale?: number;
+      alpha?: number;
+      setScale?: (value: number) => void;
+    };
+    this.scene.tweens.add({
+      targets: card as unknown as object,
+      scale: 0,
+      alpha: 0,
+      duration: RISING_CRUMBLE_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        target.setScale?.(0);
+        onComplete?.();
+      },
+    });
   }
 
   /**
