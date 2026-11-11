@@ -69,8 +69,9 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
 ### Strategic-opponent baseline — armed vs disarmed trigger (RISE-0MW3N3LMI0081XZ7)
 
 The reference opponent is the seeded **strategic** player, and it *does* stack:
-multi-card plays are 17.4% of its `progressiveFaceOff` plays and 29.0% of its
-`instantFaceOff` plays, leaving stacks up to 7 / 4 deep. That makes the
+multi-card plays are 8.0% of its `progressiveFaceOff` plays and 14.6% of its
+`instantFaceOff` plays, leaving stacks up to 7 / 7 deep. The figures are
+re-measured under the immobility end (RISE-0MW7V58ZP0058NMI). That makes the
 deep-stack contest trigger measurable for the first time — the constructive
 player never stacked, so the trigger had nothing to fire on
 (RISE-0MW3GUJUA000XKGB).
@@ -88,18 +89,18 @@ reachable player stack) on the **same** 250 seeds, in one payload:
 | Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
 | --- | --- | --- | --- | --- |
 | Deep-stack threshold | 2 | 68 | 2 | 68 |
-| Stacking rate (multi-card plays) | 17.4% | 16.7% | 29.0% | 27.9% |
-| Mean / max player stack depth | 1.36 / 7 | 1.49 / 6 | 0.96 / 4 | 0.92 / 4 |
-| Contest stacks | 129 | 25 | 139 | 0 |
-| Deep-contest placements (trigger hits) | **129** | **0** | **139** | **0** |
-| Player win rate (ties count as wins) | 54.4% | 79.2% | 80.8% | 92.8% |
-| Average victory points (player / adversary) | 5.19 / 4.74 | 5.81 / 2.26 | 14.40 / 7.31 | 14.70 / 4.38 |
+| Stacking rate (multi-card plays) | 8.0% | 7.9% | 14.6% | 14.1% |
+| Mean / max player stack depth | 1.36 / 7 | 1.47 / 7 | 0.93 / 7 | 0.90 / 6 |
+| Contest stacks | 328 | 46 | 359 | 4 |
+| Deep-contest placements (trigger hits) | **327** | **0** | **359** | **0** |
+| Player win rate (ties count as wins) | 78.0% | 97.6% | 97.6% | 99.2% |
+| Average victory points (player / adversary) | 23.78 / 15.58 | 26.29 / 9.54 | 52.39 / 26.92 | 53.28 / 20.33 |
 
 The comparison is attributable to the trigger alone: the same seeds, the same
 strategic player and the same ruleset, with the trigger provably unable to fire
 in the disarmed column. The measured effect is material and **favours the
-adversary** — arming the trigger costs the player roughly 25
-(`progressiveFaceOff`) / 12 (`instantFaceOff`) win-rate points and 2.5 / 2.9
+adversary** — arming the trigger costs the player roughly 19.6
+(`progressiveFaceOff`) / 1.6 (`instantFaceOff`) win-rate points and 6.0 / 6.6
 adversary victory points. These figures were re-measured at the calibrated
 `hold: 0.25` reference-player weight (RISE-0MW3GUBZA009EKRE). Recording that
 effect is this baseline's job; whether the trigger keeps its shipped threshold
