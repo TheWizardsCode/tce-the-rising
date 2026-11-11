@@ -4,13 +4,16 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. The copy states
- * the **contested-vs-empty placement split** (RISE-0MVPAAGM3008OJAB): an
+ * the **contested, own-stack and empty-slot placement split**
+ * (RISE-0MVPAAGM3008OJAB; own-stack scope RISE-0MW6M3LBD001PDSW): an
  * **empty** slot is opened in shared-timeline order (non-decreasing death years
  * across the whole board — player *and* adversary cards, so either side's cards
  * constrain an opening placement — with gaps and equal years allowed and
- * illegal slots not highlighted), while a slot the **other side already holds**
- * is a **face-off** gated by the contemporary rule alone, so a legal contest
- * may leave the combined row out of date order. It also states the
+ * illegal slots not highlighted), a slot the **other side already holds** is a
+ * **face-off** gated by the contemporary rule alone, so a legal contest may
+ * leave the combined row out of date order, and a slot the **placing side
+ * already holds** is a **stack target** gated by adult-lifetime overlap alone,
+ * so a neighbour's death year never vetoes a stack addition. It also states the
  * **discard** escape hatch (consumes the turn, face-up discard pile, draw again
  * next turn, and **one card or the whole selection** in a single action — a
  * pile click or a drag carrying the selection, exactly as a play does)

@@ -104,6 +104,7 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   createInitialState,
+  stackDepth,
   topOfStack,
   transition,
   type RisingState,
@@ -278,6 +279,7 @@ function placementFor(spiritId: string): SpiritPlacement {
  * Whether a player hand spirit may legally be placed at `slotIndex` — the same
  * shared placement gate the rules layer, the state machine and the adversary
  * use (`evaluatePlacementGate`). A slot the adversary holds is a contest gated
+ * by coexistence alone; a slot the player already holds is a stack target gated
  * by coexistence alone; an empty slot keeps the ordered rule.
  */
 function playerPlacementLegal(
@@ -299,6 +301,7 @@ function playerPlacementLegal(
     slotIndex,
     candidate: spirit,
     contested: adversaryId !== undefined,
+    ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
     opposing,
   }).legal;
 }

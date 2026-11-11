@@ -1262,6 +1262,7 @@ function playerPlacementLegal(
     slotIndex,
     candidate: spirit,
     contested: adversaryId !== undefined,
+    ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
     opposing,
   }).legal;
 }
@@ -1445,6 +1446,7 @@ function playerPlayGateLegal(
     slotIndex,
     candidate: play[0]!,
     contested: adversaryId !== undefined,
+    ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
     opposing,
     playmates: play.slice(1),
     ownMembers,

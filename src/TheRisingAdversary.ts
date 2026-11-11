@@ -2436,13 +2436,18 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  *   ({@link stateBoardToLoopBoard}) in non-decreasing death-year order, checked
  *   **once** on the final stack shape
  *   (RISE-0MVSRU9I8005A4PU), exactly as the player's opening placements do
- *   (RISE-0MVNZXRMZ001EZTC).
+ *   (RISE-0MVNZXRMZ001EZTC);
+ * - a slot the **adversary already occupies** is a **stack target** gated by
+ *   the coexistence rule alone, exactly like the player's own-stack additions
+ *   (RISE-0MW6M3LBD001PDSW): a neighbour's death year never vetoes it.
  *
  * The adversary's own stack in the slot is passed as `ownMembers` so stacking
  * is gated by the same coexistence rule as the player's; a card outside the
  * supplied deck has no known death year and is therefore unconstrained
  * (matching the legacy strongest-into-lowest-free-slot escape — the state
- * machine rejects it later only if the shipped deck knows it).
+ * machine rejects it later only if the shipped deck knows it). The raw
+ * own-side occupancy flag is passed explicitly so an unresolvable own member
+ * still counts as occupying the slot.
  */
 function isPlayGateLegal(
   state: RisingState,
@@ -2477,6 +2482,9 @@ function isPlayGateLegal(
     slotIndex,
     candidate: play[0],
     contested: playerPlacement !== null,
+    // Raw own-side occupancy: a slot the adversary already holds is a stack
+    // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
+    ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
     opposing,
     playmates: play.slice(1),
     ownMembers,

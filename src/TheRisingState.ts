@@ -41,10 +41,13 @@
  * adult windows `[birth + 20, death]` must intersect, with a
  * shared boundary year counting as an overlap ({@link mayContestFigures}).
  * Since the split (RISE-0MVPAAGM3008OJAB) this is the **only** rule a
- * contested placement answers to — ordering binds empty slots — and the
+ * contested placement answers to — ordering binds empty-slot openings — and a
+ * slot the placing side already occupies is a **stack target** gated by the same
+ * coexistence rule alone (RISE-0MW6M3LBD001PDSW). The
  * `adversary-play` transition and the player's placement share it through the
  * one helper ({@link ./TheRisingOrdering.evaluatePlacementGate}), so neither
- * side can contest an impossible pair, and the gate never applies the AI's win
+ * side can contest an impossible pair nor be blocked from its own stack by a
+ * neighbour's death year, and the gate never applies the AI's win
  * rule. The defensive void guard in
  * {@link ./TheRisingRules.resolveBoardFaceOffs} covers a legacy save or
  * hand-built board that predates the rule.
@@ -1237,12 +1240,15 @@ function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
  * whenever every card of the play could have been alive alongside the opposing
  * figure and the player's own stack members, whatever the death years of cards
  * in other slots; the play's cards need not coexist with each other in a
- * face-off (RISE-0MVXY2465002GQP8) — and an **uncontested** slot (empty, or
- * holding only the player's own stack) keeps the **combined** shared timeline in
- * non-decreasing representative-death-year order (RISE-0MVNZXRMZ001EZTC). The
+ * face-off (RISE-0MVXY2465002GQP8) — a slot the player already holds is a
+ * **stack target** likewise gated by coexistence alone (RISE-0MW6M3LBD001PDSW),
+ * and an **empty slot (free on both sides)** keeps the **combined** shared
+ * timeline in non-decreasing death-year order (RISE-0MVNZXRMZ001EZTC). The
  * gate runs **once** over the play's final stack shape, so a batch cannot sneak
  * an out-of-order or non-coexisting card past the rule: one offending card
- * refuses the whole play.
+ * refuses the whole play. Occupancy is read from the **raw** board, so an
+ * own-occupied slot whose figure does not resolve still counts as a stack
+ * target.
  *
  * Precedence is the gate's: a contested pair that could never coexist is
  * reported with the coexistence copy only — a neighbour's date is never
@@ -1278,6 +1284,9 @@ function playerPlayRejection(
     slotIndex,
     candidate: play[0],
     contested: adversaryPlacement !== null,
+    // Raw own-side occupancy: a slot the player already holds is a stack
+    // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
+    ownOccupied: stackDepth(board, slotIndex, 'player') > 0,
     opposing,
     playmates: play.slice(1),
     ownMembers,
@@ -1294,9 +1303,10 @@ function playerPlayRejection(
  * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
  * player already holds is a **face-off** gated by coexistence alone — every card
  * of the play must overlap the opposing figure and the adversary's own stack
- * members, but not each other (RISE-0MVXY2465002GQP8) — while an **uncontested**
- * slot (empty, or holding only the adversary's own stack) keeps the **combined**
- * shared timeline in non-decreasing representative-death-year order
+ * members, but not each other (RISE-0MVXY2465002GQP8) — a slot the adversary
+ * already holds is a **stack target** likewise gated by coexistence alone
+ * (RISE-0MW6M3LBD001PDSW), while an **empty slot (free on both sides)** keeps the
+ * **combined** shared timeline in non-decreasing death-year order
  * (RISE-0MVNZXRMZ001EZTC). Because the transition, `canPlaceFromHand` and the AI
  * policy's candidate filter share the helper, a direct (AI, harness or UI) play
  * can never be accepted where the player gate would refuse it, or refused where
@@ -1335,6 +1345,9 @@ function adversaryPlayRejection(
     slotIndex,
     candidate: play[0],
     contested: playerPlacement !== null,
+    // Raw own-side occupancy: a slot the adversary already holds is a stack
+    // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
+    ownOccupied: stackDepth(board, slotIndex, 'adversary') > 0,
     opposing: spirit,
     playmates: play.slice(1),
     ownMembers,
@@ -1770,8 +1783,10 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       }
       // The single placement gate (RISE-0MVPAAGM3008OJAB, play signature
       // RISE-0MVSRUDCV0061WH0): a slot the player already holds is a face-off
-      // gated by coexistence alone; an uncontested slot keeps the combined
-      // non-decreasing death-year rule. The gate is the shared one from
+      // gated by coexistence alone; a slot the adversary already holds is a
+      // stack target likewise gated by coexistence alone (RISE-0MW6M3LBD001PDSW);
+      // only an empty slot keeps the combined non-decreasing death-year rule.
+      // The gate is the shared one from
       // {@link ./TheRisingOrdering}, so the pure transition, canPlaceFromHand
       // and the AI policy cannot drift. It runs once over the whole play, so
       // one offending card refuses the batch atomically.

@@ -66,14 +66,18 @@ applied in one state transition (`src/TheRisingRules.ts`,
 `src/TheRisingState.ts`). If any card fails any gate, **nothing** is placed and
 the hand is unchanged; no partial batch can reach the board.
 
-**Ordering.** A stack's **timeline year is its latest member death year**
-(`max` over the members). Adding a card or a batch is legal only when the
-resulting stack's representative year keeps the **combined** timeline — player
-and adversary cards together — non-decreasing left → right, checked **once per
-play** on the final stack shape (`findOrderingViolations`). Adding an
-earlier-dying card can never break the order; adding a later-dying card is
-rejected when it would pass a later right-hand neighbour. Existing cards are
-never re-sorted.
+**Ordering — empty-slot openings only.** A stack's **timeline year is its
+latest member death year** (`max` over the members). The death-year order rule
+binds **only when a card opens an empty slot (free on both sides)**: the
+candidate's death year must keep the **combined** timeline — player and
+adversary cards together — non-decreasing left → right, checked **once per
+play** on the final stack shape. Adding a card to a slot the placing side
+already holds is a **stack target**, gated by adult-lifetime overlap alone
+(`evaluatePlacementGate`): a card that shares an adult year with every member
+may join the stack, and the death years of cards in other slots never veto it
+(RISE-0MW6M3LBD001PDSW). A legal addition may therefore leave the row out of
+date order, exactly as a legal contest already may. Existing cards are never
+re-sorted.
 
 **Member ordering.** The cards of a play are laid in a deterministic order
 (`orderSpiritPlay`): **strength descending**, ties broken by **death year**
@@ -145,8 +149,9 @@ member; it leaves whole or not at all, and its timeline year is its latest
 member death year. An **early-dying card riding a later-dying stack-mate
 therefore stays in play past its own death year** — the stack's date is the
 surviving pair's date, not the earliest member's. This is the confirmed rule,
-and it is why the ordering gate checks the final stack's representative year
-once rather than each member's own year.
+and it is why a neighbouring stack binds the ordering rule by its
+representative year (its latest member death year) rather than each member's
+own year.
 
 ## Attrition aftermath (build-time flag)
 

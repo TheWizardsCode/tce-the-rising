@@ -28,6 +28,7 @@ import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
+  stackDepth,
   topOfStack,
   transition,
   type BoardSlot,
@@ -123,6 +124,7 @@ function playerGate(state: RisingState, spiritId: string, slotIndex: number) {
     slotIndex,
     candidate: spirit(spiritId),
     contested: opposingId !== undefined,
+    ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
     opposing: opposingId ? adversary(opposingId) : null,
   });
 }
@@ -135,6 +137,7 @@ function adversaryGate(state: RisingState, adversaryId: string, slotIndex: numbe
     slotIndex,
     candidate: adversary(adversaryId),
     contested: opposingId !== undefined,
+    ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
     opposing: opposingId ? spirit(opposingId) : null,
   });
 }
@@ -273,6 +276,7 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
       slotIndex: 1,
       candidate: spirit(DAVITT),
       contested: false,
+      ownOccupied: false,
       opposing: null,
       playmates: [spirit('maud-gonne')],
       ownMembers: [],
@@ -294,6 +298,7 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
       slotIndex: 0,
       candidate: spirit(DAVITT),
       contested: false,
+      ownOccupied: true,
       opposing: null,
       playmates: [spirit('thomas-francis-meagher')],
       ownMembers: [spirit(ANNA)],
@@ -332,6 +337,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         slotIndex: 2,
         candidate: spirit(MEAGHER),
         contested: true,
+        ownOccupied: false,
         opposing: adversary(occupantId),
         playmates: [spirit(ANNA)],
       });
@@ -365,6 +371,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
       slotIndex: 1,
       candidate: spirit(MEAGHER),
       contested: true,
+      ownOccupied: false,
       opposing: null,
       playmates: [spirit(ANNA)],
     });
@@ -376,6 +383,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
           slotIndex: 1,
           candidate: spirit(id),
           contested: true,
+          ownOccupied: false,
           opposing: null,
         }).legal,
         id,
@@ -426,6 +434,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         slotIndex: 2,
         candidate: figure,
         contested: true,
+        ownOccupied: false,
         opposing: carson,
       });
       expect(gate.legal, figure.id).toBe(mayContestFigures(figure, carson));
@@ -440,9 +449,183 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         slotIndex: 2,
         candidate: figure,
         contested: true,
+        ownOccupied: false,
         opposing: anna,
       });
       expect(gate.legal, figure.id).toBe(mayContestFigures(figure, anna));
     }
   });
 });
+
+describe('own-stack additions are gated by coexistence alone (RISE-0MW6M3LBD001PDSW)', () => {
+  /** Robert Emmet (1778–1803, adult window 1798–1803, death 1803). */
+  const EMMET = 'robert-emmet';
+  /** Dónall Ó Conaill (1775–1847, adult window 1795–1847, death 1847). */
+  const OCONAILL = 'daniel-oconnell';
+  /** Sir Robert Peel (1788–1850, adult window 1808–1850, death 1850), adversary. */
+  const PEEL = 'sir-robert-peel';
+  /** Anne Devlin (1778–1851, adult window 1798–1851, death 1851). */
+  const DEVLIN = 'anne-devlin';
+  /** Thomas Francis Meagher (1823–1867, adult window 1843–1867) — cannot join Emmet. */
+  const MEAGHER = 'thomas-francis-meagher';
+
+  /** A board slot carrying a multi-member player and/or adversary stack. */
+  function slotWithStacks(
+    slot: BoardSlot,
+    playerIds: readonly string[],
+    adversaryIds: readonly string[],
+  ): BoardSlot {
+    return {
+      ...slot,
+      player: playerIds.map((id) => {
+        const figure = spirit(id);
+        return { spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from };
+      }),
+      adversary: adversaryIds.map((id) => {
+        const figure = adversary(id);
+        return { adversaryId: figure.id, eraId: figure.eraId };
+      }),
+    };
+  }
+
+  /** Build a state with per-slot player/adversary stacks plus the supplied hands. */
+  function stackedBoardState(options: {
+    readonly cards: Readonly<Record<number, { player?: readonly string[]; adversary?: readonly string[] }>>;
+    readonly hand?: readonly string[];
+    readonly adversaryHand?: readonly string[];
+  }): RisingState {
+    const base = createInitialState({
+      drawDeck: [],
+      adversaryDeck: [],
+      startingHand: [...(options.hand ?? [])],
+      adversaryHand: [...(options.adversaryHand ?? [])],
+    });
+    const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => {
+      const spec = options.cards[index];
+      return spec
+        ? slotWithStacks(base.board[index], spec.player ?? [], spec.adversary ?? [])
+        : base.board[index];
+    });
+    return { ...base, board, phase: 'place' };
+  }
+
+  /** The representative death year of each side's slot, read from the final board. */
+  function rowYears(state: RisingState): readonly number[] {
+    const board = stateBoardToLoopBoard(state);
+    return Array.from({ length: BOARD_SLOT_COUNT }, (_, slot) => {
+      const member = board.cards
+        .filter((card) => card.slotIndex === slot)
+        .reduce<number | null>(
+          (latest, card) => (latest === null || card.deathYear > latest ? card.deathYear : latest),
+          null,
+        );
+      return member ?? Number.NaN;
+    });
+  }
+
+  /**
+   * The reported reproduction: Emmet and Ó Conaill already share the player's
+   * slot 3, Peel holds slot 4, and Anne Devlin is in hand. Her adult window
+   * (1798–1851) overlaps both stack members, so she may join the stack — the
+   * row then reads 1851 → 1850 left to right, which the accepted trade-off
+   * allows.
+   */
+  function reproductionState(): RisingState {
+    return stackedBoardState({
+      cards: {
+        3: { player: [EMMET, OCONAILL] },
+        4: { adversary: [PEEL] },
+      },
+      hand: [DEVLIN, MEAGHER],
+    });
+  }
+
+  it('lands Devlin on the player stack in slot 3 and leaves 1851 -> 1850', () => {
+    const state = reproductionState();
+    // The gate accepts the addition on coexistence alone.
+    expect(canPlaceFromHand(state, DEVLIN, 3).legal).toBe(true);
+    const played = applyPlay(state, DEVLIN, 3);
+    expect(played.result.legal).toBe(true);
+    // She lands on the stack (stack order is the deterministic play order).
+    expect(played.state.board[3].player.map((member) => member.spiritId)).toContain(DEVLIN);
+    expect(stackDepth(played.state.board, 3, 'player')).toBe(3);
+    // The row reads 1851 (Devlin's latest member) then 1850 (Peel) left to right.
+    const years = rowYears(played.state);
+    expect(years[3]).toBe(deathYear(spirit(DEVLIN)));
+    expect(years[4]).toBe(deathYear(adversary(PEEL)));
+    expect(years.slice(3, 5)).toEqual([1851, 1850]);
+  });
+
+  it('still refuses a card that cannot join the stack (coexistence unchanged)', () => {
+    // Meagher's adult window (1843–1867) never meets Emmet's (1798–1803), so the
+    // addition is refused by the coexistence rule — not by a neighbour's date.
+    const state = reproductionState();
+    const result = canPlaceFromHand(state, MEAGHER, 3);
+    expect(result.legal).toBe(false);
+    const reason = result.legal ? '' : result.reason;
+    expect(reason).toContain('Thomas Francis Meagher');
+    expect(reason).toContain('Robert Emmet');
+    expect(reason).toContain('could not have been alive at the same time');
+  });
+
+  it('extends the adversary own stack by the same shape (symmetric exemption)', () => {
+    // Wickham (d. 1840) and Peel (d. 1850) hold the adversary's slot 3; Smith
+    // O'Brien (d. 1864) sits in slot 4, so the row is in order (1850 -> 1864).
+    // Trevelyan (d. 1886, adult 1827–1886) overlaps both members but dies
+    // after the right neighbour — refused under the old rule, legal now.
+    const state = stackedBoardState({
+      cards: {
+        3: { adversary: ['william-wickham', PEEL] },
+        4: { player: ['william-smith-obrien'] },
+      },
+      adversaryHand: ['charles-trevelyan'],
+    });
+    expect(rangeYearsSubset(rowYears(state), [3, 4])).toEqual([1850, 1864]);
+    const played = transition(state, {
+      type: 'adversary-play',
+      slotIndex: 3,
+      placement: {
+        adversaryId: 'charles-trevelyan',
+        eraId: adversary('charles-trevelyan').eraId,
+      },
+    });
+    expect(played.result.legal).toBe(true);
+    expect(played.state.board[3].adversary.map((member) => member.adversaryId)).toContain(
+      'charles-trevelyan',
+    );
+    const years = rowYears(played.state);
+    expect(years.slice(3, 5)).toEqual([1886, 1864]);
+  });
+
+  it('counts an unresolved own card as occupying the slot (raw occupancy, no ordering check)', () => {
+    // The player's slot 1 holds a card whose id is outside the roster, so it
+    // resolves to no `ownMembers` entry — but it still occupies the slot. Devlin
+    // (d. 1851) would pass Emmet (d. 1803) in slot 2, so an inferred empty slot
+    // would refuse her; the raw occupancy flag skips the ordering check and she
+    // is legal.
+    const base = createInitialState({ drawDeck: [], startingHand: [DEVLIN] });
+    const board = base.board.map((slot, index) => {
+      if (index === 1) {
+        return {
+          ...slot,
+          player: [{ spiritId: 'ghost-spirit', eraId: 'era-1', year: 1400 }],
+        };
+      }
+      if (index === 2) {
+        const emmet = spirit(EMMET);
+        return {
+          ...slot,
+          player: [{ spiritId: emmet.id, eraId: emmet.eraId, year: emmet.dateRange.from }],
+        };
+      }
+      return slot;
+    });
+    const state: RisingState = { ...base, board, phase: 'place' };
+    expect(canPlaceFromHand(state, DEVLIN, 1).legal).toBe(true);
+  });
+});
+
+/** The subset of a row in the given slot order (helper for the adversary mirror). */
+function rangeYearsSubset(years: readonly number[], slots: readonly number[]): readonly number[] {
+  return slots.map((slot) => years[slot]);
+}

@@ -3312,9 +3312,11 @@ describe('TheRisingRules — immediate resolution of stacked slots (RISE-0MVSRUD
 // A **play** is a one-card placement or a set of hand cards laid **together
 // into the same slot**. The gate validates the play as a whole — every card in
 // hand, none already on the board, every card coexisting with every existing
-// stack member, every other card of the play and the opposing card, and the
-// resulting stack's representative year keeping the timeline in order — so a
-// failure places nothing. Rejections name the offending card.
+// stack member, every other card of the play and the opposing card — and, when
+// the play opens an empty slot, the resulting stack's representative year
+// keeping the timeline in order (an own-stack addition and a contest are gated
+// by coexistence alone, RISE-0MW6M3LBD001PDSW) — so a failure places nothing.
+// Rejections name the offending card.
 
 /** A synthetic spirit with exact birth/death years (adult windows differ). */
 function playFigure(id: string, birth: number, death: number): Spirit {
@@ -3534,19 +3536,27 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
     expect(reason).toContain(S1.name);
   });
 
-  it('checks the order once on the final stack, so a batch cannot sneak a card past the rule', () => {
-    // S1 (rep 1440) sits in slot 1; LATE_NEIGHBOUR (d. 1490) in slot 2.
-    const state = stackedPlayState({ 1: [S1], 2: [LATE_NEIGHBOUR] }, [
+  it('checks the order once on an empty-slot opening, and not at all on an own stack', () => {
+    // Deliberate rule change (RISE-0MW6M3LBD001PDSW): the death-year order
+    // rule binds only when the play **opens an empty slot**. A slot holding the
+    // player's own stack is a stack target gated by adult-lifetime overlap
+    // alone, so a neighbour's death year no longer vetoes it. The old pin's
+    // empty-slot half is kept; its own-stack half is re-pinned below rather
+    // than deleted.
+
+    // Empty slot 1, LATE_NEIGHBOUR (d. 1490) in slot 2: a batch's
+    // representative year is checked once, on the final stack shape.
+    const empty = stackedPlayState({ 2: [LATE_NEIGHBOUR] }, [
       S2.id,
       S4.id,
       STACK_BREAKER.id,
     ]);
     // S2 (d. 1470) and S4 (d. 1480) stay at or below the right neighbour.
-    expect(canPlaceFromHand(state, [S2], 1, PLAY_ROSTER).legal).toBe(true);
-    expect(canPlaceFromHand(state, [S2, S4], 1, PLAY_ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(empty, [S2], 1, PLAY_ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(empty, [S2, S4], 1, PLAY_ROSTER).legal).toBe(true);
     // STACK_BREAKER dies 1550, so the batch's representative year (1550) would
     // pass the right-hand neighbour; the copy names it and the neighbour.
-    const batch = canPlaceFromHand(state, [S2, STACK_BREAKER], 1, PLAY_ROSTER);
+    const batch = canPlaceFromHand(empty, [S2, STACK_BREAKER], 1, PLAY_ROSTER);
     expect(batch.legal).toBe(false);
     const reason = rejectionReason(batch);
     expect(reason).toContain(STACK_BREAKER.name);
@@ -3554,7 +3564,18 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
     expect(reason).toContain('1490');
     // The same card alone is refused for the same reason: a batch cannot buy
     // an out-of-order card a place it could not take on its own.
-    expect(canPlaceFromHand(state, [STACK_BREAKER], 1, PLAY_ROSTER)).toEqual(batch);
+    expect(canPlaceFromHand(empty, [STACK_BREAKER], 1, PLAY_ROSTER)).toEqual(batch);
+
+    // The identical out-of-order addition into the player's own stack is now
+    // legal: slot 1 holds S1, so the ordering rule is skipped and the right
+    // neighbour no longer vetoes the play.
+    const ownStack = stackedPlayState({ 1: [S1], 2: [LATE_NEIGHBOUR] }, [
+      S2.id,
+      STACK_BREAKER.id,
+    ]);
+    expect(canPlaceFromHand(ownStack, [S2], 1, PLAY_ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(ownStack, [STACK_BREAKER], 1, PLAY_ROSTER).legal).toBe(true);
+    expect(canPlaceFromHand(ownStack, [S2, STACK_BREAKER], 1, PLAY_ROSTER).legal).toBe(true);
   });
 
   it('accepts an earlier-dying card added to a stack, leaving the occupants in place', () => {
@@ -3565,25 +3586,23 @@ describe('TheRisingRules — one play, one slot, one atomic action (RISE-0MVSRU9
     expect(state).toEqual(before);
   });
 
-  it('does not attribute an existing stack\'s own ordering violations to the play', () => {
-    // A legal contest may leave the row non-monotonic: S3 (d. 1500) in slot 1
-    // already passes LATE_NEIGHBOUR (d. 1490) in slot 2.
-    const state = stackedPlayState({ 1: [S3], 2: [LATE_NEIGHBOUR] }, [FURTHER.id, MID.id]);
-    // FURTHER (d. 1520) overlaps S3 and keeps the *same* violation, so it is
-    // not blamed for an order the stack already had.
-    expect(canPlaceFromHand(state, [FURTHER], 1, PLAY_ROSTER).legal).toBe(true);
-    // Give the play a **new** right-hand neighbour it would pass (MID, d. 1510)
-    // and the same card is refused, naming that neighbour.
-    const withMid = stackedPlayState(
+  it('does not gate an existing stack\'s non-monotonic row (ordering is empty-slot only)', () => {
+    // Deliberate rule change (RISE-0MW6M3LBD001PDSW): the old "existing
+    // violations are not attributed to the play" machinery was a patch on the
+    // combined-always rule; with the own-stack exemption it is gone. An
+    // addition into the player's own stack is gated by coexistence alone, so a
+    // row that already reads out of order no longer constrains it.
+    // S3 (d. 1500) in slot 1 already passes LATE_NEIGHBOUR (d. 1490) in slot 2;
+    // FURTHER (d. 1520) overlapped S3 and kept the same violation, MID
+    // (d. 1510) in slot 3 would once have been blamed — both are legal now.
+    const state = stackedPlayState(
       { 1: [S3], 2: [LATE_NEIGHBOUR], 3: [MID] },
       [FURTHER.id],
     );
-    const result = canPlaceFromHand(withMid, [FURTHER], 1, PLAY_ROSTER);
-    expect(result.legal).toBe(false);
-    const reason = rejectionReason(result);
-    expect(reason).toContain(FURTHER.name);
-    expect(reason).toContain('slot 3');
-    expect(reason).toContain('1510');
+    // Under the old rule this was refused because FURTHER (d. 1520) would pass
+    // the new right-hand neighbour MID (d. 1510); now the own-stack target
+    // skips the ordering check and the addition is legal.
+    expect(canPlaceFromHand(state, [FURTHER], 1, PLAY_ROSTER).legal).toBe(true);
   });
 
   it('gates a contested slot by coexistence alone, and the whole play must satisfy the contest', () => {

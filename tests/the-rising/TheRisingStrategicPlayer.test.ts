@@ -46,6 +46,7 @@ import {
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
+  stackDepth,
   stackMembers,
   topOfStack,
   transition,
@@ -140,6 +141,7 @@ function gateLegal(state: RisingState, board: LoopBoard, play: HandPlay): boolea
     slotIndex: play.slotIndex,
     candidate: figures[0]!,
     contested: adversaryId !== undefined,
+    ownOccupied: stackDepth(state.board, play.slotIndex, 'player') > 0,
     opposing: adversaryId
       ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
       : null,

@@ -318,10 +318,13 @@ timeline, and stays silent on backs.
 The canonical-layout machinery (`buildCanonicalLayout`, `canonicalSlotCount`,
 era-of-slot) and the +2/+1/+0 placement bonus tiers of the original design are
 **removed**. Under the confirmed shared 5-slot board there is no canonical
-position per spirit: placement is **ordered** on the **shared timeline** (a card
-may only be played where its death year keeps the whole board — both sides'
-cards — non-decreasing left → right, with gaps and equal death years allowed,
-and a card already in the target slot exempt as a contest pair), and at
+position per spirit: **opening an empty slot** is **ordered** on the **shared
+timeline** (a card may only be played there where its death year keeps the whole
+board — both sides' cards — non-decreasing left → right, with gaps and equal
+death years allowed), a slot holding the **other side's** card is a contest pair
+gated by coexistence alone, and a slot the placing side **already holds** is a
+stack target gated by adult-lifetime overlap alone, so a neighbour's death year
+never vetoes a stack addition (RISE-0MW6M3LBD001PDSW). At
 face-off a card compares its
 base strength (plus the supporting-actors bonus; the chronological +1 is
 retired, RISE-0MVTU0HG7002DZWM). An era restructure therefore no longer changes any rules

@@ -158,15 +158,17 @@ export {
  *   {@link mayContestFigures} / {@link evaluatePlacementGate}, so the rules
  *   layer carries no inline window comparison and no second "adult age".
  * - **Ordering** — a contested slot is a **face-off** gated by coexistence
- *   alone, regardless of the death years of cards in other slots; an
- *   **uncontested** slot (empty, or holding only the same side's stack) keeps
- *   the **combined** timeline — player and adversary cards together — in
- *   **non-decreasing representative-death-year order left → right**
+ *   alone, and a slot the player already occupies is a **stack target** likewise
+ *   gated by coexistence alone (RISE-0MW6M3LBD001PDSW): neither is constrained
+ *   by the death years of cards in other slots. Only an **empty slot (free on
+ *   both sides)** keeps the **combined** timeline — player and adversary cards
+ *   together — in **non-decreasing death-year order left → right**
  *   ({@link canPlaceInOrder}, fed the combined board from
- *   {@link stateBoardToLoopBoard}). The representative year is
- *   `max(deathYear)` over the existing members and every card of the play, and
- *   the check runs once per play on the final stack shape, so a batch cannot
- *   sneak an out-of-order card past the rule.
+ *   {@link stateBoardToLoopBoard}). The check runs once per play on the final
+ *   stack shape, so a batch cannot sneak an out-of-order card past the rule.
+ *   Occupancy is read from the **raw** board, so a slot holding an
+ *   unresolvable own card still counts as occupied and skips the ordering
+ *   check.
  *
  * If **any** card fails any gate the whole play is illegal and nothing is
  * placed; the rejection names the offending card (an existing stack member, a
@@ -244,6 +246,11 @@ export function canPlaceFromHand(
     slotIndex,
     candidate: figures[0],
     contested: opposing !== null,
+    // Raw own-side occupancy: a slot the player already holds is a stack
+    // target, not an ordered opening (RISE-0MW6M3LBD001PDSW). `ownMembers`
+    // (the resolvable subset) cannot stand in for this — an unresolvable own
+    // card still occupies the slot.
+    ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
     opposing: opposing
       ? ADVERSARIES.find((figure) => figure.id === opposing.adversaryId) ?? null
       : null,

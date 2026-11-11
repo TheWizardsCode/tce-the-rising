@@ -140,8 +140,10 @@ Each turn is a single decision — **draw**, **play** or **discard**:
      you: you may lay one card onto your own stack, or lay **several hand cards
      together** into the same slot as the turn's **single action**, whenever
      every card joining the stack overlaps every member already there — and, in
-     an uncontested slot, every other card in the play — and the resulting stack
-     keeps the shared timeline in order (see
+     an uncontested slot, every other card in the play. A slot you already hold
+     is a **stack target** gated by that adult-lifetime overlap alone, so the
+     death years of cards in other slots never veto the addition — a legal one
+     may leave the row out of date order, exactly as a legal contest may (see
      [Stacking and combined plays](#stacking-and-combined-plays)). A **contested**
      slot relaxes only that play-internal pair: each card must still overlap the
      opposing figure and your own stack there, but the cards of the play need
