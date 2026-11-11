@@ -50,8 +50,8 @@
  *    timeline-victory flag a side that holds **at least one of its own
  *    characters in every slot** wins regardless of the VP balance
  *    ({@link evaluateMatchOutcome}, RISE-0MW2AYVZJ0065D2U); the condition is
- *    decided only once the established last-slot end trigger has fired — full
- *    timeline control never ends a match early.
+ *    graded only once the immobility end trigger has fired — full timeline
+ *    control never ends a match early (RISE-0MW7V58ZP0058NMI).
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.
@@ -628,10 +628,10 @@ export function scorePlacement(
 // Memory/conversation/Insight), **immediate face-offs** (higher total strength
 // wins, an exact tie is a mutual destruction — both cards removed, no VP — the
 // winner's side scores the loser's strength in VP, the losing card is removed)
-// and a last-slot end condition — the side with the most VP wins, and a level
-// standing being a player win (that match-level VP tie rule is unchanged,
-// decision D2, and distinct from a drawn duel's mutual destruction,
-// RISE-0MVRMI9F0007HXBW).
+// and an immobility end condition — the match ends when a side can make no
+// legal action at all, and the side with the most VP wins, a level standing
+// being a player win (that match-level VP tie rule is unchanged, decision D2,
+// and distinct from a drawn duel's mutual destruction, RISE-0MVRMI9F0007HXBW).
 //
 // The confirmed **+1 chronological placement bonus** was retired
 // (RISE-0MVTU0HG7002DZWM): a face-off total is now exactly
@@ -3174,9 +3174,10 @@ export function evaluateConfirmedMatchOutcome(
 // least one of its own characters in each of the five slots** controls the
 // whole timeline and wins regardless of the VP balance. The producer's three
 // decisions are fixed: control is *own* occupancy, so an opposing character may
-// share a slot (Q1=A); the condition is decided only at the established
-// last-slot end trigger and never ends a match early (Q2=B); and a simultaneous
-// double control falls back to the unchanged VP rule (Q3=A).
+// share a slot (Q1=A); the condition is decided only at the immobility end
+// trigger (RISE-0MW7V58ZP0058NMI supersedes the parent's last-slot trigger) and
+// never ends a match early (Q2=B); and a simultaneous double control falls back
+// to the unchanged VP rule (Q3=A).
 
 /**
  * Per-side coverage of the timeline, and who — if anyone — controls all of it.
@@ -3301,9 +3302,9 @@ export interface MatchOutcomeOptions extends TimelineControlOptions {
  * `decidedBy: 'victory-points'`.
  *
  * This function decides **who won**, never **whether the match is over**: the
- * established last-slot end condition ({@link evaluateProgressiveEndCondition})
- * remains the only end trigger, so full timeline control never ends a match
- * early (Q2=B).
+ * immobility end condition ({@link evaluateProgressiveEndCondition}) is the
+ * only end trigger, so full timeline control never ends a match early (Q2=B,
+ * RISE-0MW7V58ZP0058NMI).
  *
  * Pure and total: it reads the board and the two VP totals, and no new RNG or
  * persisted state is involved.
@@ -3383,10 +3384,13 @@ export interface ProgressiveEndConditionEvaluation {
   /** Whether the adversary can make no legal action at all. */
   readonly adversaryImmobile: boolean;
   /**
-   * The match outcome if it were to end now: the wall rule when the build-time
-   * flag is on, otherwise most VP wins and a level standing is a player win
-   * (decision D2 — the match-level rule, distinct from a drawn face-off's
-   * mutual destruction).
+   * The **victory-point** outcome if the match ended now: most VP wins and a
+   * level standing is a player win (decision D2 — the match-level rule,
+   * distinct from a drawn face-off's mutual destruction). This is deliberately
+   * the raw VP rule: the whole-timeline wall that decides a finished match is
+   * composed on top of it by {@link evaluateMatchOutcome} (the function the
+   * turn controller, the game-over dialog and the transcript actually grade
+   * with), so the wall is never double-applied here.
    */
   readonly outcome: ConfirmedMatchOutcome;
 }
