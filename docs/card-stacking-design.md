@@ -341,6 +341,23 @@ carry it are part of the shipped look and are pinned by tests
   drafts of this item fanned and tilted the hand; the producer rejected that and
   the hand is deliberately straight.) The hand carries **no** count/strength
   read-out; the per-card badges are the strength surface.
+- **The hand renders above the timeline (RISE-0MW7VDIAG0066NDK).** The hand
+  band and the board band overlap at the bottom of the board, and a selected
+  card lifts `HAND_SELECTION_LIFT` out of its row into that overlap while a
+  single-card drag carries a row card towards the board. So that no part of the
+  card the player is inspecting or moving is hidden behind a timeline card, both
+  hand rows paint on one explicit **hand z-layer** — every hand card sits at
+  `RISING_HAND_DEPTH + index × RISING_HAND_DEPTH_STEP` — which is strictly
+  **above** every board card and its indicators (the resting card, the
+  legal-target glow/chevron and the hover raise `RISING_CARD_RAISE_DEPTH`) yet
+  strictly **below** every transient overlay that must win over the hand (the
+  face-off panel, the discard flight, the multi-card drag fan, the illegal-move
+  toast and the game-over modal). The step is a fraction of a depth unit so a
+  full five-card row still fits under the face-off panel while keeping its own
+  left-to-right order (a card to the right still renders above its left
+  neighbour). The depth is re-applied after every `HandView.setCards` rebuild,
+  so a repaint never drops a hand card back onto the board's depth. Presentation
+  only: no rule, state or save behaviour reads it.
 - **A board stack fans and tilts.** A slot's side renders as a **centred fan**:
   its members lay out as the core engine's **centred hand row**
   (`layoutCardPositions`), so an odd depth keeps its middle member upright on

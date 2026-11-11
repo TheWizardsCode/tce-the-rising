@@ -50,6 +50,7 @@ import {
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
+  RISING_DRAG_FAN_DEPTH,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard-flight specs can reach the timing
 // constant Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION`) by name without a
@@ -58,6 +59,9 @@ import * as risingAnimatorModule from '../../src/scenes/TheRisingAnimator';
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_DISCARD_FLIGHT_DEPTH,
+  RISING_HAND_DEPTH,
+  RISING_HAND_DEPTH_STEP,
   RISING_HELPER_TUCK_DEPTH,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
@@ -84,7 +88,7 @@ import {
   RISING_CARD_RAISE_DEPTH,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
-import type { RisingDragData } from '../../src/scenes/TheRisingTurnController';
+import { HAND_SELECTION_LIFT, type RisingDragData } from '../../src/scenes/TheRisingTurnController';
 import {
   BADGE_CENTRE,
   BADGE_DAMAGED_STROKE_COLOUR,
@@ -3364,6 +3368,211 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(tooltipNode()!.style.display).toBe('none');
     expect(scene.turnController.selectedHandIndex).toBe(0);
     expect(scene.turnController.selectionCount).toBe(1);
+  });
+});
+
+// ── Hand z-layer above the timeline (RISE-0MW7VDIAG0066NDK) ──
+//
+// A card in either hand row must always render above every timeline/board card
+// (and its indicators) wherever the row and the board overlap — most visibly
+// when a hand card is selected and lifted, or dragged towards the board — while
+// the transient overlays (face-off panel, discard flight, drag fan, illegal-move
+// toast, game-over modal) still win over the hand. These specs pin the whole
+// depth relationship the player sees, and fail before the hand layer exists
+// (a leftmost hand card used to sit at the same depth `0` as a board card).
+
+describe('TheRisingScene hand z-layer (RISE-0MW7VDIAG0066NDK)', () => {
+  let game: Phaser.Game | null = null;
+
+  /** The game-over modal is painted by {@link TheRisingScene} at this depth. */
+  const GAME_OVER_MODAL_DEPTH = 2000;
+
+  beforeEach(async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** An empty shared board with one slot record per slot. */
+  function emptyBoard(): BoardSlot[] {
+    return Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: [], adversary: [] }));
+  }
+
+  /** Replace the scene's board and repaint, as the interaction specs do. */
+  function setBoard(scene: TheRisingScene, board: BoardSlot[]): void {
+    scene.risingState = sessionState({ board });
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  type DepthSprite = Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Depth;
+
+  function handSprites(view: { getSprites: () => Phaser.GameObjects.GameObject[] }): DepthSprite[] {
+    return view.getSprites() as DepthSprite[];
+  }
+
+  /**
+   * A board holding a two-card player stack and a two-card adversary stack, so
+   * there are board cards on **both** sides for the hand rows to clear.
+   */
+  function boardWithStacks(): BoardSlot[] {
+    const board = emptyBoard();
+    board[1] = {
+      player: [
+        { spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 },
+        { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 },
+      ],
+      adversary: [],
+    };
+    board[3] = {
+      player: [],
+      adversary: [
+        { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+        { adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship' },
+      ],
+    };
+    return board;
+  }
+
+  function allBoardSprites(scene: TheRisingScene): DepthSprite[] {
+    return [
+      ...scene.boardRenderer.findBoardStack('player', 1),
+      ...scene.boardRenderer.findBoardStack('adversary', 3),
+    ] as DepthSprite[];
+  }
+
+  it('AC1/AC2/AC3 — both hand rows render above every board card and below every transient overlay, keeping their own row order', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    setBoard(scene, boardWithStacks());
+    await settlePointer();
+
+    const boardSprites = allBoardSprites(scene);
+    expect(boardSprites.length).toBeGreaterThan(0);
+
+    for (const [label, view] of [
+      ['player', renderer.handView],
+      ['adversary', renderer.adversaryHandView],
+    ] as const) {
+      const sprites = handSprites(view);
+      expect(sprites.length, `${label} hand is non-empty`).toBeGreaterThan(0);
+
+      sprites.forEach((sprite, index) => {
+        // AC2: each row keeps its own left-to-right order — a card to the right
+        // still renders above its left neighbour.
+        if (index > 0) {
+          expect(sprite.depth, `${label} hand card ${index} above ${index - 1}`).toBeGreaterThan(
+            sprites[index - 1]!.depth,
+          );
+        }
+        // AC1: above **every** board card. The resting card is depth 0; the
+        // hover-raise ceiling (`RISING_CARD_RAISE_DEPTH`) is the highest a board
+        // card ever reaches, so clearing it clears every board card.
+        for (const boardSprite of boardSprites) {
+          expect(sprite.depth, `${label} hand card ${index} above board card`).toBeGreaterThan(
+            boardSprite.depth,
+          );
+        }
+        expect(sprite.depth, `${label} hand card ${index} above the hover raise`).toBeGreaterThan(
+          RISING_CARD_RAISE_DEPTH,
+        );
+
+        // AC3: every transient overlay still wins over the hand.
+        expect(sprite.depth, `${label} hand card ${index} below the face-off panel`).toBeLessThan(
+          RISING_FACE_OFF_DEPTH,
+        );
+        expect(sprite.depth, `${label} hand card ${index} below the discard flight`).toBeLessThan(
+          RISING_DISCARD_FLIGHT_DEPTH,
+        );
+        expect(sprite.depth, `${label} hand card ${index} below the drag fan`).toBeLessThan(
+          RISING_DRAG_FAN_DEPTH,
+        );
+        expect(sprite.depth, `${label} hand card ${index} below the illegal-move toast`).toBeLessThan(
+          ILLEGAL_MOVE_TOAST_DEPTH,
+        );
+        expect(sprite.depth, `${label} hand card ${index} below the game-over modal`).toBeLessThan(
+          GAME_OVER_MODAL_DEPTH,
+        );
+      });
+    }
+  });
+
+  it('AC2 — the hand layer is the documented base + per-index step, and survives a repaint', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    setBoard(scene, boardWithStacks());
+    await settlePointer();
+
+    const expectRow = (view: { getSprites: () => Phaser.GameObjects.GameObject[] }): void => {
+      const sprites = handSprites(view);
+      sprites.forEach((sprite, index) => {
+        expect(sprite.depth).toBeCloseTo(RISING_HAND_DEPTH + index * RISING_HAND_DEPTH_STEP, 9);
+      });
+    };
+
+    expectRow(renderer.handView);
+    expectRow(renderer.adversaryHandView);
+
+    // A repaint rebuilds every hand sprite; the layer must be re-applied.
+    scene.turnController.refresh();
+    expectRow(renderer.handView);
+    expectRow(renderer.adversaryHandView);
+
+    // The adversary's face-unveil repaints only that row; the layer survives it.
+    renderer.setAdversaryFacesHidden(false);
+    expectRow(renderer.adversaryHandView);
+  });
+
+  it('AC1 — selecting and lifting a hand card keeps it above the timeline cards', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    setBoard(scene, boardWithStacks());
+    await settlePointer();
+
+    const sprites = handSprites(renderer.handView);
+    expect(sprites.length).toBeGreaterThan(0);
+    const leftmost = sprites[0]!;
+    const restingY = leftmost.y;
+    const restingDepth = leftmost.depth;
+    const boardSprites = allBoardSprites(scene);
+
+    renderer.setHandSelection([0], HAND_SELECTION_LIFT);
+
+    // It lifts out of the row but keeps the hand layer (a lift never changes
+    // depth), so the raised card still clears every board card.
+    expect(leftmost.y).toBeCloseTo(restingY - HAND_SELECTION_LIFT, 6);
+    expect(leftmost.depth).toBe(restingDepth);
+    for (const boardSprite of boardSprites) {
+      expect(leftmost.depth).toBeGreaterThan(boardSprite.depth);
+    }
+    expect(leftmost.depth).toBeLessThan(RISING_FACE_OFF_DEPTH);
   });
 });
 

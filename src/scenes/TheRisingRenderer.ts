@@ -119,6 +119,8 @@ import {
   RISING_CARD_RAISE_DEPTH,
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_FACE_OFF_DEPTH,
+  RISING_HAND_DEPTH,
+  RISING_HAND_DEPTH_STEP,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
   RISING_SLOT_FILL_COLOR,
@@ -616,6 +618,8 @@ export class TheRisingRenderer {
     this.adversaryHandView.setCards(
       this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
     );
+    // The rebuild reset every card to `depth = index`; restore the hand band.
+    this.applyHandDepths(this.adversaryHandView);
   }
 
   /**
@@ -1886,11 +1890,39 @@ export class TheRisingRenderer {
     this.adversaryDiscardModel.setSpirits(this.state.adversaryDiscard);
     this.refreshDiscardPile('adversary');
     this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
+    this.applyHandDepths(this.handView);
     this.adversaryHandView.setCards(
       this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
     );
+    this.applyHandDepths(this.adversaryHandView);
     this.rebuildBoard();
     this.refreshHud();
+  }
+
+  /**
+   * Paint the hand z-layer over a freshly rebuilt hand row
+   * (RISE-0MW7VDIAG0066NDK).
+   *
+   * `HandView.setCards` rebuilds every card sprite and re-assigns its per-card
+   * `depth = index`, so a hand card would drop back onto the board's default
+   * depth `0` and lose the overlap. This re-applies the explicit hand band —
+   * `RISING_HAND_DEPTH + index × RISING_HAND_DEPTH_STEP` — restoring the whole
+   * row above the timeline/board cards and their indicators while keeping the
+   * row's own left-to-right order and staying under every transient overlay (see
+   * {@link RISING_HAND_DEPTH}). It must run after **every** `setCards` rebuild
+   * ({@link refreshAll} and {@link setAdversaryFacesHidden}); a new rebuild site
+   * must call it too.
+   *
+   * Presentation only: the depth is a rendering detail, so no rule, state or
+   * save behaviour reads it.
+   */
+  private applyHandDepths(view: HandView): void {
+    const sprites = view.getSprites() as Array<
+      Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Depth
+    >;
+    sprites.forEach((sprite, index) => {
+      sprite.setDepth(RISING_HAND_DEPTH + index * RISING_HAND_DEPTH_STEP);
+    });
   }
 
   /**
