@@ -220,6 +220,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '71acd4b2aba9597026645f248bfcead61329def4c417f0d3a592deae7d14e38d',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
     'f8d97b39c719c7b54250f5bcf19ef7c11f65499f0f7e39c2147681007a6cb470',
+  // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
+  // as deliberate corpus growth (a payload added is pinned here per the AC3
+  // note above), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-legacy-single/confirmed-clock-cadence.json':
+    '38e9b2f6456b5f015714ba2c72844740985be9410b19c550fa1b922bfb3830e0',
   'docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json':
     'c54b19df1e82c888f11fb0c870a27b49e50dc38a9fd81f257ec436b35e6cf059',
   'docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.json':

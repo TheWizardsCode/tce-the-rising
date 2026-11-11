@@ -17,12 +17,25 @@ twins.
 strategic baselines and weight-sensitivity grids were re-measured at `hold:
 0.25` on top of these.
 
-**Envelope verdict: win rate MET, VP spread BREACHED (and re-baselined by
-producer decision).** Calibrated 250-seed `progressiveFaceOff`:
-player win rate **0.552** (project envelope 0.40–0.60 — met) and average VP
-spread **5.81** (project ceiling ≤ 1 — breached). The ceiling is re-baselined
-below rather than forced, because reaching ≤ 1 requires an adversary that
-dominates a non-stacking player.
+**Envelope verdict: BREACHED on the calibration ruleset (historically
+re-baselined) — and the shipped configuration breaches the current ceiling
+too.** The calibrated 250-seed `progressiveFaceOff` figure this record's tuning
+search produced — win rate **0.552**, average VP spread **5.81** — was measured
+on the **non-shipped calibration ruleset** (`VITE_RISING_FACE_OFF_ATTRITION=false`,
+`VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false`), chosen so the batch matched the
+original 6.66 premise. That is a calibration-ruleset figure, *not* a shipped-game
+one. On the **current configuration** (all default flags on, including the
+immobility end from RISE-0MW7V58ZP0058NMI) the committed 250-seed sweeps record a
+**double-digit strategic spread** (0.84 win rate, VP 25.09 / 15.06 → spread
+**10.03** at the base `c1914c2` payload) and a non-stacking spread of **0.84**
+(0.472 win rate, 15.73 / 16.57). The strategic spread **breaches the current
+accepted 1.9 ceiling** (producer ruling A, RISE-0MVZEOVQG0075XSU); the legacy
+spread is inside it. The required retune is carried by **RISE-0MWC9J1OD001CT26**
+(producer directed a new rebalance item; no lever ships in this record-correction
+slice), and the ≤ 6.0 re-baselined ceiling is **retired as a shipped-game
+ceiling** — it survives only as this calibration batch's historical bar. The
+committed payloads are authoritative if a later re-record moves the figures; the
+breach verdict is what this record corrects.
 
 ## Decision
 
@@ -76,15 +89,39 @@ only by making the adversary dominate a non-stacking player (0.348 → 0.092) an
 reversing a deliberately-pinned shipped AI semantic — which producer path B
 declined.
 
-## Re-baselined VP-spread ceiling
+## Re-baselined VP-spread ceiling — scoped to the calibration ruleset only
 
-The project ceiling for `progressiveFaceOff` is re-baselined from **≤ 1** to
-**≤ 6.0** (measured calibrated spread **5.81**, headroom 0.19). The ceiling is a
-*documented* bar, not a code guard (the per-epoch deck-parity guard is separate
-and unaffected). The **win rate (0.40–0.60) stays the gated dimension.** A real
-reduction toward the original ≤ 1 target — without dominating a non-stacking
-player — is tracked by **RISE-0MWAVDPYP009O77V**; that follow-up owns tightening
-the documented ceiling again if it succeeds.
+The **≤ 6.0** bar (measured calibrated spread **5.81**, headroom 0.19) is
+**retired as a shipped-game ceiling**. It survives only as this batch's own
+historical bar: it describes the non-shipped calibration ruleset (attrition off,
+loser attenuation off) the tuning search ran on, and must never be read as a
+current-configuration figure. The ceiling is a *documented* bar, not a code
+guard (the per-epoch deck-parity guard is separate and unaffected).
+
+## Current-configuration verdict: the shipped game breaches and needs a retune
+
+The producer's directive is that balance is judged on the **current feature-flag
+configuration**. On the default flags (including the immobility end) the
+committed 250-seed `rising-sweep` payloads record:
+
+| Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
+| --- | --- | --- | --- | --- |
+| strategic (calibrated, `hold: 0.25`) | **0.84** | **25.09 / 15.06** | **10.03** | **BREACH** |
+| legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
+
+- **Governing ceiling.** The **current accepted** ceiling is a win-rate floor
+  **0.38** and a VP-spread ceiling **1.9** (producer ruling A,
+  RISE-0MVZEOVQG0075XSU), superseding the 0.40–0.60 / ≤ 1 retune envelope.
+- **Breach and delegation.** The strategic spread breaches 1.9, so a deck-neutral,
+  policy-first retune is required; the producer directed a **new rebalance item,
+  RISE-0MWC9J1OD001CT26**, to own it (no lever authorised or shipped here). The
+  non-stacking player is inside the envelope (0.84 spread, 0.472 win rate) and
+  its win rate is a floor guard on that retune.
+- **Payloads are authoritative.** The figures above track the committed payloads;
+  a later re-record moves the numbers, not the verdict.
+- **Measurement scope corrected.** The 5.81 figure is a calibration-ruleset
+  measurement, not a shipped-game one. No feature flag was changed to reach any
+  target.
 
 ## Committed evidence
 
@@ -95,8 +132,14 @@ the documented ceiling again if it succeeds.
   — calibrated sweep (`hold: 0.25`, base `52eb249`): 0.552 win rate, VP
   12.88 / 7.07, spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  and [`rising-sweep-250-strategic-player-instantFaceOff/`](./rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md)
-  — the armed/disarmed strategic baselines, re-measured at `hold: 0.25`.
+  — the **current-configuration** strategic sweep (base `c1914c2`): 0.84 win
+  rate, VP 25.09 / 15.06, spread **10.03**.
+- [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
+  — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
+  rate, VP 15.73 / 16.57, spread **0.84**.
+- [`rising-sweep-250-strategic-player-instantFaceOff/`](./rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md)
+  — the armed/disarmed strategic baseline for the disposal mechanic, re-measured
+  at `hold: 0.25`.
 - The weight-sensitivity grids
   ([`…-sensitivity/`](./rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.md),
   [`…-sensitivity-instantFaceOff/`](./rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md))

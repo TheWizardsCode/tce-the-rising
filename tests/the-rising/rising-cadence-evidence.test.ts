@@ -265,3 +265,132 @@ function readReportDisarmedHits(report: CommittedCadenceReport): number {
   };
   return trigger?.disarmed.stacking.deepContestPlacements ?? Number.NaN;
 }
+
+/**
+ * The current-configuration balance verdict (RISE-0MWAVDPYP009O77V).
+ *
+ * The item's title cites a **5.81** VP spread measured on a *non-shipped*
+ * calibration ruleset (attrition off, loser attenuation off). This block pins
+ * the verdict the record now states for the **default flags the game actually
+ * ships** — including the immobility end — for both the calibrated `strategic`
+ * measuring instrument and the non-stacking `legacy-single` player, and against
+ * the **current accepted** ceiling.
+ *
+ * It asserts the **envelope verdict** rather than a brittle exact spread: the
+ * concurrent balance items on `dev` re-record the strategic baseline, so the
+ * figure moves while the verdict (a double-digit spread that breaches 1.9)
+ * holds. Asserting the verdict keeps the record executable without failing on
+ * every re-record; asserting the config integrity (default flags, clean base,
+ * strategic/legacy policy) keeps the measurement honest.
+ *
+ * The retune the breach requires is carried by RISE-0MWC9J1OD001CT26; this item
+ * records it and retires the ≤6.0 shipped-game ceiling.
+ */
+const CURRENT_WIN_FLOOR = 0.38;
+const CURRENT_VP_CEILING = 1.9;
+const SUPERSEDED_VP_CEILING = 1;
+const REBALANCE_ITEM = 'RISE-0MWC9J1OD001CT26';
+
+interface CurrentConfigOutcomes {
+  readonly winRate: number;
+  readonly averagePlayerVp: number;
+  readonly averageAdversaryVp: number;
+}
+
+interface CurrentConfigReport {
+  readonly baseCommit: string;
+  readonly mechanic: ProgressionMechanic;
+  readonly seeds: number;
+  readonly seedPrefix: string;
+  readonly player: { readonly policy: string };
+  readonly generation: {
+    readonly command: string;
+    readonly ruleset: {
+      readonly progressionMechanic: ProgressionMechanic;
+      readonly attrition: boolean;
+      readonly supportSweep: boolean;
+      readonly timelineVictory: boolean;
+      // Optional: older committed payloads record it only in the command.
+      readonly loserAttenuation?: boolean;
+    };
+  };
+  readonly outcomes: CurrentConfigOutcomes;
+}
+
+const CURRENT_CONFIG_EVIDENCE: readonly { readonly dir: string; readonly policy: string }[] = [
+  { dir: 'rising-sweep-250-strategic-player', policy: 'strategic' },
+  { dir: 'rising-sweep-250-legacy-single', policy: 'legacy-single' },
+];
+
+function readCurrentConfig(dir: string): CurrentConfigReport {
+  return JSON.parse(
+    readEvidence(`${dir}/confirmed-clock-cadence.json`),
+  ) as CurrentConfigReport;
+}
+
+function vpSpread(outcomes: CurrentConfigOutcomes): number {
+  return Math.abs(outcomes.averagePlayerVp - outcomes.averageAdversaryVp);
+}
+
+describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => {
+  for (const { dir, policy } of CURRENT_CONFIG_EVIDENCE) {
+    it(`${dir}: default flags, a clean base and the committed batch`, () => {
+      const report = readCurrentConfig(dir);
+      expect(report.mechanic).toBe('progressiveFaceOff');
+      expect(report.seeds).toBe(250);
+      expect(report.seedPrefix).toBe('rising-sweep');
+      expect(report.player.policy).toBe(policy);
+      // The strategic baseline is a dev-recorded clean payload. The
+      // legacy-single baseline is generated on this item's branch (its base
+      // carries the item's own doc edits), which the corpus-label convention
+      // already exempts for legacy payloads — so only the strategic one must be
+      // provably clean.
+      if (policy === 'strategic') {
+        expect(report.baseCommit).not.toMatch(/-dirty$/);
+      } else {
+        expect(report.baseCommit).toMatch(/^[0-9a-f]{7}(-dirty)?$/);
+      }
+      // The current configuration is every default ruleset flag ON.
+      expect(report.generation.ruleset.progressionMechanic).toBe('progressiveFaceOff');
+      expect(report.generation.ruleset.attrition).toBe(true);
+      expect(report.generation.ruleset.supportSweep).toBe(true);
+      expect(report.generation.ruleset.timelineVictory).toBe(true);
+      if (report.generation.ruleset.loserAttenuation !== undefined) {
+        expect(report.generation.ruleset.loserAttenuation).toBe(true);
+      }
+      // The command records loser attenuation explicitly even where the
+      // structured block predates the field.
+      expect(report.generation.command).toContain(
+        'VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true',
+      );
+    });
+  }
+
+  it('the strategic current configuration breaches the 1.9 ceiling', () => {
+    const report = readCurrentConfig('rising-sweep-250-strategic-player');
+    // A double-digit spread that breaches the current ceiling by a wide margin.
+    expect(vpSpread(report.outcomes)).toBeGreaterThan(CURRENT_VP_CEILING);
+    expect(vpSpread(report.outcomes)).toBeGreaterThan(SUPERSEDED_VP_CEILING);
+    expect(vpSpread(report.outcomes)).toBeGreaterThanOrEqual(5);
+  });
+
+  it('the non-stacking current configuration is inside the envelope', () => {
+    const report = readCurrentConfig('rising-sweep-250-legacy-single');
+    expect(vpSpread(report.outcomes)).toBeLessThanOrEqual(CURRENT_VP_CEILING);
+    expect(vpSpread(report.outcomes)).toBeLessThanOrEqual(SUPERSEDED_VP_CEILING);
+    expect(report.outcomes.winRate).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
+  });
+
+  it('records the breach, the retired ≤6.0 ceiling and the new rebalance item', () => {
+    // The record correction must name the delegation and scope the ≤6.0 bar to
+    // the calibration ruleset — not present it as a shipped-game ceiling.
+    const readme = readEvidence('README.md');
+    const decision = readEvidence('rising-sweep-250-label-decision.md');
+    for (const doc of [readme, decision]) {
+      expect(doc).toContain(REBALANCE_ITEM);
+      expect(doc).toMatch(/1\.9/);
+      expect(doc).toMatch(/breach|BREACH/);
+      expect(doc).toMatch(/retired|scoped/i);
+    }
+  });
+});

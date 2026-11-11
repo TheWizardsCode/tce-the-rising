@@ -129,37 +129,56 @@ it, plus a named in-process reproduction sub-batch (`reproduction`) that the
 evidence suite replays seed for seed
 (`tests/the-rising/rising-cadence-evidence.test.ts`).
 
-### Reference-player calibration and the re-baselined VP-spread ceiling (RISE-0MW3GUBZA009EKRE)
+### Reference-player calibration, the calibration ruleset and the shipped-configuration verdict (RISE-0MW3GUBZA009EKRE / RISE-0MWAVDPYP009O77V)
 
 The reference player is a *measuring instrument* for a plausible human, not a
-near-optimal solver. On the item's baseline ruleset (attrition off, loser
-attenuation off) with the full `hold: 1` weight, it won the 250-seed
-`progressiveFaceOff` batch 56.4% of the time with a **VP spread of 6.66**
-(player 13.71 / adversary 7.05) — a blowout. The calibration **`hold: 1 → 0.25`**
-(a plausible player under-weights the forward-looking "unbeatable-by-one-card"
-read) narrows the spread to **5.81** while keeping the win rate in the project
-envelope at **55.2%**.
+near-optimal solver. The calibration **`hold: 1 → 0.25`** was measured on a
+**non-shipped calibration ruleset** — attrition **off**, loser attenuation
+**off** — chosen so the batch matched the original 6.66 premise. On that ruleset
+the 250-seed `progressiveFaceOff` batch records **0.552 win rate / spread 5.81**
+(player 12.88 / adversary 7.07); the `hold: 1` baseline recorded 0.564 / 6.66.
+
+**That 5.81 is not the shipped game.** On the **current feature-flag
+configuration** (all defaults on, including the immobility end from
+RISE-0MW7V58ZP0058NMI and the later ordering change) the committed 250-seed
+sweeps record:
+
+| Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
+| --- | --- | --- | --- | --- |
+| strategic (calibrated, `hold: 0.25`) | **0.84** | **25.09 / 15.06** | **10.03** | **BREACH** |
+| legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
+
+The immobility end raised the VP totals and let the strategic instrument run
+away (a double-digit spread), while the non-stacking player is inside the
+envelope. **The ceiling is scoped to the configuration it was measured on.** The
+**≤ 6.0** re-baselined ceiling is **retired as a shipped-game ceiling** (it is the
+non-shipped calibration ruleset's historical bar; the shipped config now exceeds
+even it). The **current accepted** ceiling is a win-rate floor **0.38** and a
+VP-spread ceiling **1.9** (producer ruling A, RISE-0MVZEOVQG0075XSU), which
+supersedes the 0.40–0.60 / ≤ 1 retune envelope. On the shipped configuration the
+strategic spread **breaches 1.9**, so a deck-neutral, policy-first retune is
+**required** and is carried by **RISE-0MWC9J1OD001CT26** (the producer directed
+a new rebalance item; no tuning lever ships in this record-correction slice). The
+figures above track the committed payloads — those are authoritative if a later
+re-record moves them; the breach verdict is what this record corrects.
+
+Committed evidence:
 
 - [`rising-sweep-250-strategic-baseline/`](./rising-sweep-250-strategic-baseline/confirmed-clock-cadence.md)
-  — the pre-calibration baseline (`hold: 1`, base `69cebd9`): 56.4% win rate,
-  spread 6.66.
+  — pre-calibration baseline on the calibration ruleset (`hold: 1`, base
+  `69cebd9`): 56.4% win rate, spread 6.66.
 - [`rising-sweep-250-strategic-player-calibrated/`](./rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.md)
-  — the calibrated sweep (`hold: 0.25`): 55.2% win rate, spread 5.81.
+  — calibrated sweep on the calibration ruleset (`hold: 0.25`): 55.2% win rate,
+  spread 5.81.
+- [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
+  — the **current-configuration** strategic sweep (base `c1914c2`): 0.84 win
+  rate, VP 25.09 / 15.06, spread **10.03** (breach).
+- [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
+  — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
+  rate, VP 15.73 / 16.57, spread **0.84** (met).
 
-The **VP-spread ≤ 1 ceiling is not reachable** by calibrating the reference
-player: at the shipped threshold the adversary never contests a *single
-occupant*, so the player's VP is sticky. Reaching ≤ 1 needs
-`DEEP_STACK_THRESHOLD` = 1 (contest every occupied slot), which inverts the
-shipped "single occupant keeps the old refusal" semantic and collapses a
-non-stacking player's win rate from **0.348 to 0.092**. Producer decision path
-B keeps the shipped refusal and **re-baselines the VP-spread ceiling**; the win
-rate stays the gated dimension and the residual spread is tracked by
-[Residual VP-spread breach (RISE-0MWAVDPYP009O77V)](../). The full candidate
-table, the chosen values and the verdict are in
-[the decision record](./rising-sweep-250-label-decision.md).
-
-Reproduce both sweeps (both measured with attrition and loser attenuation off,
-so the figures are reproducible):
+Reproduce the calibration-ruleset sweeps (attrition and loser attenuation off,
+so the 6.66 / 5.81 figures are reproducible):
 
 ```bash
 # baseline (pre-calibration) — measured at base 69cebd9 with hold: 1
@@ -168,11 +187,32 @@ VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=fals
   --player-policy strategic \
   --write docs/balance/rising-sweep-250-strategic-baseline
 
-# calibrated — the shipped hold: 0.25 weight
+# calibrated — the calibrated hold: 0.25 weight
 VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false \
   npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --player-policy strategic \
   --write docs/balance/rising-sweep-250-strategic-player-calibrated
+```
+
+Reproduce the **current-configuration** sweeps (all default flags on — the game
+that ships):
+
+```bash
+# strategic — the shipped measuring instrument (payload base c1914c2)
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
+VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --seed-prefix rising-sweep --player-policy strategic \
+  --trigger-companion --write docs/balance/rising-sweep-250-strategic-player
+
+# non-stacking floor (payload base 6dc17bf)
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
+VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --seed-prefix rising-sweep --player-policy legacy-single \
+  --trigger-companion --write docs/balance/rising-sweep-250-legacy-single
 ```
 
 ### Weight sensitivity of the strategic scorer (RISE-0MW3N3N95008SJ0O)
