@@ -350,6 +350,165 @@ export function cascadeReleaseOffset(stepCount: number): number {
 /** Duration (ms) of a tied pair's removal beat (each stroke's fade). */
 export const RISING_TIE_REMOVAL_DURATION = RISING_ATTACK_SLASH_DURATION;
 
+// ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──────────────
+//
+// A contested face-off step is choreographed as a sequence of visible duel
+// exchanges: the attacker lunges and slashes, the defender counter-strikes,
+// each card's strength badge repaints to its true reduced value, and then —
+// while both sides still hold cards in the contest — the next exchange begins.
+// Later exchanges are shorter than their predecessor (a shrinking, accelerating
+// cadence), floored so a long duel does not drag, and the total is asserted
+// against a named beat budget.
+//
+// This section is presentation only: the rules layer already resolved the
+// contest and recorded disposals, attrition, VP awards and the settled
+// outcome. The duel choreography derives from that record and must land on
+// exactly the same board state, transcript and end-condition evaluation.
+
+/**
+ * Duration (ms) of the first duel exchange.
+ *
+ * The first exchange is the longest and most deliberate, giving the player a
+ * clear read on what is happening — the attacker lunges, the slash lands,
+ * the defender counter-strikes, and both badges repaint to their true
+ * reduced values.
+ *
+ * Each subsequent exchange is shorter by {@link RISING_EXCHANGE_SHRINK_FACTOR},
+ * so a long duel accelerates rather than dragging. The floor
+ * ({@link RISING_EXCHANGE_DURATION_MIN}) prevents any exchange from shrinking
+ * below a readable minimum.
+ */
+export const RISING_EXCHANGE_DURATION_FIRST = 600;
+
+/**
+ * Per-exchange shrink factor for the face-off duel cadence.
+ *
+ * Each exchange after the first is `previousDuration × RISING_EXCHANGE_SHRINK_FACTOR`
+ * — a value between 0 and 1 — so later exchanges are shorter than their
+ * predecessor. For example, with 0.7: 600 → 420 → 294 → 200 (floor).
+ *
+ * The floor ({@link RISING_EXCHANGE_DURATION_MIN}) caps the acceleration so
+ * a long duel does not become a blur.
+ */
+export const RISING_EXCHANGE_SHRINK_FACTOR = 0.7;
+
+/**
+ * Minimum (ms) duration for any duel exchange.
+ *
+ * Even after repeated shrinkage, no exchange falls below this floor. It keeps
+ * the tail of a long duel readable and prevents a rapid-fire blur of exchanges.
+ */
+export const RISING_EXCHANGE_DURATION_MIN = 200;
+
+/**
+ * Pause (ms) between consecutive duel exchanges.
+ *
+ * A readable gap after each exchange so the player can process what happened —
+ * the badge repaint, any strength change — before the next blow lands.
+ */
+export const RISING_EXCHANGE_PAUSE = 150;
+
+/**
+ * Duration (ms) of a card's crumble animation.
+ *
+ * When a card's displayed strength reaches zero, it crumbles — scales/shrinks
+ * and fades — over this window, then exits the duel entirely. The crumble
+ * plays after the exchange that took it to zero and before the next exchange
+ * (if any) begins.
+ */
+export const RISING_CRUMBLE_DURATION = 500;
+
+/**
+ * Computed duration of a duel exchange at index `i` (zero-based).
+ *
+ * The first exchange is {@link RISING_EXCHANGE_DURATION_FIRST}; each subsequent
+ * exchange shrinks by {@link RISING_EXCHANGE_SHRINK_FACTOR}, floored at
+ * {@link RISING_EXCHANGE_DURATION_MIN}.
+ *
+ * This is a pure function of constants — no scene, no animation state — so it
+ * is directly testable.
+ *
+ * @param i - zero-based exchange index.
+ */
+export function duelExchangeDuration(i: number): number {
+  const raw = RISING_EXCHANGE_DURATION_FIRST * Math.pow(RISING_EXCHANGE_SHRINK_FACTOR, i);
+  return Math.max(raw, RISING_EXCHANGE_DURATION_MIN);
+}
+
+/**
+ * Total (ms) of a duel step: all exchanges, inter-exchange pauses, and crumble.
+ *
+ * The step comprises:
+ * - N exchanges, each with its own {@link duelExchangeDuration},
+ * - (N - 1) inter-exchange pauses of {@link RISING_EXCHANGE_PAUSE} ms,
+ * - One crumble animation of {@link RISING_CRUMBLE_DURATION} ms (played after
+ *   whichever exchange reduced a card to zero, if any).
+ *
+ * The budget assertion ({@link duelStepFitsBudget}) fires if the total exceeds
+ * {@link RISING_FACEOFF_STEP_BUDGET}. This is the single named budget that
+ * the scheduler checks before advancing to the next cascade step.
+ *
+ * @param exchangeCount - number of exchanges in the duel (≥ 1).
+ * @param crumbleCount - number of cards that crumble during the step (≥ 0).
+ */
+export function duelStepTotal(exchangeCount: number, crumbleCount: number): number {
+  let total = 0;
+  for (let i = 0; i < exchangeCount; i++) {
+    total += duelExchangeDuration(i);
+  }
+  // Inter-exchange pauses: one less than the number of exchanges.
+  if (exchangeCount > 1) {
+    total += (exchangeCount - 1) * RISING_EXCHANGE_PAUSE;
+  }
+  // Crumble: each card that reaches zero crumbles.
+  total += crumbleCount * RISING_CRUMBLE_DURATION;
+  return total;
+}
+
+/**
+ * Contested-step beat budget (ms) for a single face-off duel step.
+ *
+ * This is the maximum total time a single face-off duel step may consume
+ * (exchanges + pauses + crumble) before the scheduler advances to the next
+ * cascade step or the settled repaint. It is deliberately larger than
+ * the old per-slot interval ({@link RISING_CASCADE_STEP_INTERVAL}) because a
+ * multi-exchange duel must accommodate multiple blows with readable pacing.
+ *
+ * The budget is asserted by {@link duelStepFitsBudget} — if a computed step
+ * total exceeds this value, the assertion fires with a message naming the
+ * constants involved, so a future re-tune cannot silently break the cadence.
+ *
+ * Default: 3,500 ms. A three-exchange duel with crumble totals
+ * 600 + 420 + 294 + 150 + 150 + 500 = 2,114 ms, well within budget.
+ * Even a four-exchange duel (600 + 420 + 294 + 200 + 150×3 + 500 = 2,664 ms)
+ * fits comfortably.
+ */
+export const RISING_FACEOFF_STEP_BUDGET = 3500;
+
+/**
+ * Whether a duel step's total fits within the step budget.
+ *
+ * `exchangeCount` is the number of exchanges; `crumbleCount` is the number of
+ * cards that crumble during the step. If the computed total exceeds
+ * {@link RISING_FACEOFF_STEP_BUDGET}, the assertion fires with a clear message
+ * naming the constants and the offending total.
+ *
+ * Presentation only: this function reads constants and performs no animation.
+ */
+export function duelStepFitsBudget(exchangeCount: number, crumbleCount: number): boolean {
+  const total = duelStepTotal(exchangeCount, crumbleCount);
+  if (total > RISING_FACEOFF_STEP_BUDGET) {
+    throw new Error(
+      `Duel step exceeds budget: ${total}ms > ${RISING_FACEOFF_STEP_BUDGET}ms ` +
+      `(exchanges=${exchangeCount}, crumbleCount=${crumbleCount}, ` +
+      `first=${RISING_EXCHANGE_DURATION_FIRST}ms, ` +
+      `shrink=${RISING_EXCHANGE_SHRINK_FACTOR}, min=${RISING_EXCHANGE_DURATION_MIN}ms, ` +
+      `pause=${RISING_EXCHANGE_PAUSE}ms, crumble=${RISING_CRUMBLE_DURATION}ms)`,
+    );
+  }
+  return total <= RISING_FACEOFF_STEP_BUDGET;
+}
+
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;

@@ -67,6 +67,16 @@ import {
   cascadeStepOffset,
   dragFanOffsets,
   pairBeatFits,
+  // ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──
+  RISING_EXCHANGE_DURATION_FIRST,
+  RISING_EXCHANGE_SHRINK_FACTOR,
+  RISING_EXCHANGE_DURATION_MIN,
+  RISING_EXCHANGE_PAUSE,
+  RISING_CRUMBLE_DURATION,
+  RISING_FACEOFF_STEP_BUDGET,
+  duelExchangeDuration,
+  duelStepTotal,
+  duelStepFitsBudget,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
 // Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS`)
@@ -1181,6 +1191,165 @@ describe('end-of-round pair beat budget (AC5)', () => {
     expect(pairBeatFits(finalBeats, false)).toBe(false);
     expect(pairBeatFits(finalBeats, true)).toBe(true);
     expect(pairBeatFits([RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET + 1], true)).toBe(false);
+  });
+});
+
+// ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──────────────
+//
+// The duel cadence is a named, tested constant: first-exchange duration,
+// per-exchange shrink factor with a floor, inter-exchange pause, crumble
+// duration, and the contested-step beat budget with an assertion.
+
+describe('face-off duel cadence constants (AC4)', () => {
+  it('exports RISING_EXCHANGE_DURATION_FIRST with a documented default (AC1)', () => {
+    expect(RISING_EXCHANGE_DURATION_FIRST).toBe(600);
+  });
+
+  it('exports RISING_EXCHANGE_SHRINK_FACTOR between 0 and 1 (AC2)', () => {
+    expect(RISING_EXCHANGE_SHRINK_FACTOR).toBeGreaterThan(0);
+    expect(RISING_EXCHANGE_SHRINK_FACTOR).toBeLessThan(1);
+    expect(RISING_EXCHANGE_SHRINK_FACTOR).toBe(0.7);
+  });
+
+  it('exports RISING_EXCHANGE_DURATION_MIN as the floor (AC3)', () => {
+    expect(RISING_EXCHANGE_DURATION_MIN).toBe(200);
+  });
+
+  it('exports RISING_EXCHANGE_PAUSE (AC4)', () => {
+    expect(RISING_EXCHANGE_PAUSE).toBe(150);
+  });
+
+  it('exports RISING_CRUMBLE_DURATION (AC5)', () => {
+    expect(RISING_CRUMBLE_DURATION).toBe(500);
+  });
+
+  it('exports RISING_FACEOFF_STEP_BUDGET as the contested-step budget (AC6)', () => {
+    expect(RISING_FACEOFF_STEP_BUDGET).toBe(3500);
+  });
+
+  describe('duelExchangeDuration', () => {
+    it('returns the first exchange duration for index 0', () => {
+      expect(duelExchangeDuration(0)).toBe(RISING_EXCHANGE_DURATION_FIRST);
+    });
+
+    it('shrinks each subsequent exchange by the shrink factor', () => {
+      const first = duelExchangeDuration(0);
+      const second = duelExchangeDuration(1);
+      // second = first × shrink_factor, floored
+      const expected = Math.max(first * RISING_EXCHANGE_SHRINK_FACTOR, RISING_EXCHANGE_DURATION_MIN);
+      expect(second).toBe(expected);
+      expect(second).toBeLessThan(first);
+    });
+
+    it('floors at RISING_EXCHANGE_DURATION_MIN regardless of index', () => {
+      const min = RISING_EXCHANGE_DURATION_MIN;
+      // At a high enough index, the shrink would bring us below the floor.
+      const deep = duelExchangeDuration(20);
+      expect(deep).toBe(min);
+      // And any index beyond that stays at the floor.
+      expect(duelExchangeDuration(30)).toBe(min);
+    });
+
+    it('each later exchange is strictly shorter than its predecessor (until floor)', () => {
+      // Walk exchanges until we hit the floor.
+      let prev = duelExchangeDuration(0);
+      for (let i = 1; i < 50; i++) {
+        const cur = duelExchangeDuration(i);
+        if (cur === RISING_EXCHANGE_DURATION_MIN) {
+          // Once at floor, all subsequent stay equal.
+          const rest = duelExchangeDuration(i + 1);
+          expect(rest).toBe(RISING_EXCHANGE_DURATION_MIN);
+          break;
+        }
+        expect(cur).toBeLessThan(prev);
+        prev = cur;
+      }
+    });
+  });
+
+  describe('duelStepTotal', () => {
+    it('sums exchanges + pauses + crumble', () => {
+      // 2 exchanges: 600 + 420 = 1020
+      // 1 pause: 150
+      // 1 crumble: 500
+      const total = duelStepTotal(2, 1);
+      expect(total).toBe(600 + 420 + 150 + 500);
+    });
+
+    it('single exchange with no crumble', () => {
+      expect(duelStepTotal(1, 0)).toBe(600);
+    });
+
+    it('single exchange with crumble', () => {
+      expect(duelStepTotal(1, 1)).toBe(600 + 500);
+    });
+
+    it('three exchanges: 600 + 420 + 294 + 2×150 + 500', () => {
+      const total = duelStepTotal(3, 1);
+      // 600 + (600×0.7) + (600×0.49) + 300 + 500
+      expect(total).toBe(600 + 420 + 294 + 300 + 500);
+    });
+
+    it('four exchanges: none hit the floor yet', () => {
+      // 600 + (600×0.7=420) + (600×0.49=294) + (600×0.343=205.8) + 3×150
+      // = 600 + 420 + 294 + 205.8 + 450 = 1969.8
+      const total = duelStepTotal(4, 0);
+      expect(total).toBeCloseTo(1969.8);
+    });
+
+    it('zero exchanges returns zero', () => {
+      expect(duelStepTotal(0, 0)).toBe(0);
+    });
+  });
+
+  describe('duelStepFitsBudget (AC7)', () => {
+    it('accepts a 2-exchange duel with crumble', () => {
+      // 600 + 420 + 150 + 500 = 1670 ≤ 3500
+      expect(duelStepFitsBudget(2, 1)).toBe(true);
+    });
+
+    it('accepts a 3-exchange duel with crumble', () => {
+      // 600 + 420 + 294 + 300 + 500 = 2114 ≤ 3500
+      expect(duelStepFitsBudget(3, 1)).toBe(true);
+    });
+
+    it('accepts a 4-exchange duel with crumble', () => {
+      // 600 + 420 + 294 + 200 + 450 + 500 = 2464 ≤ 3500
+      expect(duelStepFitsBudget(4, 1)).toBe(true);
+    });
+
+    it('throws when the total exceeds the budget', () => {
+      // A very large exchange count will exceed the budget.
+      expect(() => duelStepFitsBudget(20, 5)).toThrow(
+        /Duel step exceeds budget: \d+(\.\d+)?ms > 3500ms/,
+      );
+    });
+
+    it('includes constant names in the error message', () => {
+      expect(() => duelStepFitsBudget(20, 5)).toThrow(
+        /exchanges=20.*crumbleCount=5.*first=600.*shrink=0\.7.*min=200.*pause=150.*crumble=500/,
+      );
+    });
+
+    it('does not throw for a 5-exchange duel', () => {
+      // 600 + 420 + 294 + 205.8 + 200 + 4×150 + 500 = ~2249.8 ≤ 3500
+      expect(duelStepFitsBudget(5, 1)).toBe(true);
+    });
+
+    it('does not throw for a 6-exchange duel', () => {
+      // All after index 3 are floored at 200: 600 + 420 + 294 + 205.8 + 200 + 200 + 5×150 + 500 = ~2599.8
+      expect(duelStepFitsBudget(6, 1)).toBe(true);
+    });
+
+    it('is idempotent — calling with same params always passes or always throws', () => {
+      // Pass case: call twice.
+      expect(duelStepFitsBudget(3, 1)).toBe(true);
+      expect(duelStepFitsBudget(3, 1)).toBe(true);
+
+      // Fail case: throw each time.
+      expect(() => duelStepFitsBudget(20, 5)).toThrow();
+      expect(() => duelStepFitsBudget(20, 5)).toThrow();
+    });
   });
 });
 
