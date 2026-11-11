@@ -1095,9 +1095,10 @@ export class TheRisingRenderer {
    * face-down during its flight by laying the same orange back the adversary
    * hand and draw deck paint (`deckBackKey('adversary')`) over it. The overlay
    * reuses the shared name `card-back-overlay-<cardId>`, so the existing
-   * {@link showSpiritFace} removes it at the landing flip's midpoint — one
-   * reveal mechanism for both sides. A repaint rebuilds the board, so a stale
-   * overlay can never outlive its card.
+   * {@link showSpiritFace} removes it at the reveal flip's midpoint — in the
+   * hand for a placement (RISE-0MWBX68GF0066W77), on landing for a discard —
+   * one reveal mechanism for both sides. A repaint rebuilds the board, so a
+   * stale overlay can never outlive its card.
    */
   showAdversaryCardBack(container: Phaser.GameObjects.Container, cardId: string): void {
     this.addCardBackOverlay(container, cardId, 'adversary');
@@ -1105,7 +1106,8 @@ export class TheRisingRenderer {
 
   /**
    * Present a card face-up again, removing the face-down overlay (the reveal
-   * flip's midpoint swap).
+   * flip's midpoint swap — in the hand for a placement, on landing for a
+   * discard).
    *
    * Side-agnostic: the overlay is keyed by card id, so this removes the
    * player's green back ({@link showSpiritCardBack}) and the adversary's orange

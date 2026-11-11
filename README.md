@@ -961,18 +961,20 @@ game-specific notes:
   shared `flipCard` helper cannot be used); its midpoint callback swaps the
   visible face. Durations are exported as `RISING_FLIP_DURATION` and the
   derived `RISING_DEAL_FLIP_MS`.
-- **Animated placement** — a played card flies from the hand to the slot it
+- **Animated placement** — a played card moves from the hand to the slot it
   was played into, for **both** sides: the player's card from the selected hand
   card, and the adversary's from its position in the adversary hand row to the
-  slot its round decision chose. Both flights go through the one animator entry
+  slot its round decision chose. The slide goes through the one animator entry
   point (`placeOnBoard`, over the shared `placeCard` tween at
   `RISING_ANIM_DURATION` with `sfx-card-swap`), so their pace and audio cannot
-  diverge. An adversary card played out of a **face-down** hand shows the
-  adversary's card back in flight and reveals its face on landing (the same
-  `flipCard` reveal, awaited in tests as `RISING_PLACE_REVEAL_MS`); with the
-  dev-only *Reveal AI Cards* toggle on, the flight stays face-up and adds no
-  flip — a revealed hand is never forced back to a card back
-  (RISE-0MVN2IDVL002NA9C).
+  diverge. An adversary card played out of a **face-down** hand is turned over
+  **in the hand first** — the same container-safe `flipCard` reveal, raised to
+  `RISING_HAND_TURN_DEPTH` so a neighbouring hand card cannot hide it — and
+  then slides **face-up** onto the slot; the full beat is
+  `RISING_PLACE_REVEAL_MS` (`RISING_FLIP_DURATION` + `RISING_ANIM_DURATION`),
+  with no landing flip. With the dev-only *Reveal AI Cards* toggle on, the
+  flight stays face-up and adds no flip — a revealed hand is never forced back
+  to a card back (RISE-0MVN2IDVL002NA9C, re-ordered by RISE-0MWBX68GF0066W77).
 - **Presentation only, never a gate** — the rules state settles first; every
   flight is safety-net fire-and-forget with a **contested** exception: an
   adversary placement that resolves a cascade is **flown** from the hand to

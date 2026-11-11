@@ -316,6 +316,23 @@ export const RISING_HAND_DEPTH_STEP = 0.05;
 export const RISING_HAND_DEPTH = RISING_CARD_RAISE_DEPTH + RISING_HAND_DEPTH_STEP;
 
 /**
+ * Depth of a played card while it is turned over in its hand
+ * (RISE-0MWBX68GF0066W77 AC2).
+ *
+ * A face-down adversary card is flipped **in place at its captured hand
+ * position** before it slides to the timeline, so it must render above every
+ * hand card (the row's band tops out at
+ * `RISING_HAND_DEPTH + (HAND_CAP − 1) × RISING_HAND_DEPTH_STEP`) and above
+ * the board cards — otherwise a neighbouring hand card would hide the
+ * turn-over. It sits a hair below the face-off panel
+ * ({@link RISING_FACE_OFF_DEPTH}) so a turn-over never covers a resolved
+ * slot's indication. The depth is presentation only: the animator restores
+ * the card's captured resting depth once it lands on the slot, and a settled
+ * repaint rebuilds the sprite from the board anyway.
+ */
+export const RISING_HAND_TURN_DEPTH = RISING_FACE_OFF_DEPTH - RISING_HAND_DEPTH_STEP;
+
+/**
  * Depth of the tucked helper's base-strength badge.
  *
  * Above the face-off panel ({@link RISING_FACE_OFF_DEPTH}) so the strength

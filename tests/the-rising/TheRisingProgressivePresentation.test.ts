@@ -1165,7 +1165,7 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
   });
 
-  it('reveals the face at the landing beat and never before (AC2)', () => {
+  it('reveals the face only at the in-hand turn-over midpoint, and the landing hook follows it (AC1/AC2)', () => {
     const harness = makeProgressiveHarness(adversaryPlaceState());
     harness.view.handSprite = { x: 512, y: 134 };
     harness.view.boardSprite = { x: 260, y: 300 };
@@ -1173,12 +1173,20 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     harness.controller.startAdversaryTurn();
 
     const options = harness.animator.placeAdversaryOnBoard.mock.calls[0][0];
-    // Until the animator reaches the landing midpoint the overlay is still in
+    // Until the animator reaches the turn-over midpoint the overlay is still in
     // place, so the face is never pre-released.
     expect(harness.renderer.showSpiritFace).not.toHaveBeenCalled();
     options.onReveal?.();
     expect(harness.renderer.showSpiritFace).toHaveBeenCalledTimes(1);
     expect(harness.renderer.showSpiritFace.mock.calls[0][1]).toBe('strongbow');
+    // The reveal is a midpoint beat: the landing hook (the contested hold) only
+    // runs once the animator reports the slide has landed.
+    const order: string[] = [];
+    options.onReveal = () => order.push('reveal');
+    options.onComplete = () => order.push('land');
+    options.onReveal?.();
+    options.onComplete?.();
+    expect(order).toEqual(['reveal', 'land']);
   });
 
   it('flies a revealed hand face-up with no overlay and no flip (AC2)', () => {

@@ -753,9 +753,9 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Present an adversary's placement: fly the played card from the hand to the
-   * slot it chose and reveal its face on landing
-   * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC3).
+   * Present an adversary's placement: turn the played card over **in its
+   * hand**, then slide it face-up from the hand to the slot it chose
+   * (RISE-0MVN2IDVL002NA9C, re-ordered by RISE-0MWBX68GF0066W77 AC1).
    *
    * Runs **after** `applyState`, so it animates the freshly painted board
    * sprite (never a stale one) and is fire-and-forget for an empty-slot
@@ -763,8 +763,8 @@ export class TheRisingTurnController {
    * cascade cadence. A contested placement instead passes a landing hook that
    * the caller sequences the settled repaint and the face-off beats from — the
    * flight's completion (`placeAdversaryOnBoard`'s `onComplete`, which the
-   * animator already threads through `placeOnBoard`/`flipCard`) is the landing
-   * beat (RISE-0MVXBSR4I008N0PF AC1/AC2).
+   * animator runs only after the in-hand turn-over **and** the slide have
+   * both finished) is the landing beat (RISE-0MVXBSR4I008N0PF AC1/AC2).
    *
    * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
    * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
@@ -799,8 +799,8 @@ export class TheRisingTurnController {
     located.x = source.x;
     located.y = source.y;
     const card = located as unknown as Phaser.GameObjects.Container;
-    // A face-down hand means the flight shows the card back and reveals on
-    // landing; a revealed hand stays face-up throughout.
+    // A face-down hand means the card is turned over in the hand before it
+    // slides; a revealed hand stays face-up throughout (AC3).
     const reveal = this.renderer.adversaryFacesHidden;
     if (reveal) this.renderer.showAdversaryCardBack(card, adversaryId);
     this.animator.placeAdversaryOnBoard({
@@ -1474,8 +1474,8 @@ export class TheRisingTurnController {
    * immediate cascade; otherwise the round settles back to the idle phase so
    * the player can act again. Either way the round's card movement is
    * presented after the state is applied — a draw flies to the hand, a
-   * placement flies from the hand to its slot and reveals on landing
-   * (RISE-0MVN2IDVL002NA9C AC1/AC3).
+   * placement is turned over in the hand and then slides face-up to its slot
+   * (RISE-0MVN2IDVL002NA9C AC1/AC3, re-ordered by RISE-0MWBX68GF0066W77).
    *
    * The auto adversary continuation is held back by the controller gate while
    * a cascade presentation plays (AC3): the scene's `onSpiritTurnSettled` only

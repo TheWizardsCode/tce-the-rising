@@ -9,8 +9,9 @@
  *
  * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
  * dealing a drawn card into hand, placing a card onto a shared-board slot
- * (both the player's and the adversary's — the adversary flight adds a landing
- * reveal, RISE-0MVN2IDVL002NA9C), discarding a card onto its owner's discard
+ * (both the player's and the adversary's — the adversary turns its card over
+ * **in its hand** and then slides it face-up onto the slot,
+ * RISE-0MWBX68GF0066W77), discarding a card onto its owner's discard
  * pile (the adversary's flying its back and revealing on landing,
  * RISE-0MW3MG6H30017F24), per-slot face-off VP pops, the per-pair
  * attack beat that accompanies an immediate face-off, the mutual-destruction
@@ -24,7 +25,7 @@
  * Memory/Insight economy is removed, AC4).
  *
  * A placement always goes through {@link TheRisingAnimator.placeOnBoard}: the
- * adversary's flight is that same entry point plus an optional landing reveal,
+ * adversary's flight is that same entry point preceded by an in-hand turn-over,
  * so the two sides' placement pacing and audio cannot diverge. A discard
  * travels through the shared core `discardCard` helper's **destination** path on
  * the beat {@link RISING_DISCARD_FLIGHT_DURATION} declares (the derived total
@@ -42,7 +43,7 @@ import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } fro
 import type { DiscardCardOptions } from '@ui';
 import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION } from './TheRisingConstants';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
 
@@ -50,14 +51,14 @@ import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRising
 export const RISING_ANIM_DURATION = 380;
 
 /**
- * Duration (ms) of the in-place reveal flip after a card lands.
+ * Duration (ms) of a container-safe card flip.
  *
  * The player's drawn card flies face-down from the deck and flips face-up in
- * place once the flight lands (RISE-0MVCFRD8I007Z1W3 AC1); an adversary card
- * played from a face-down hand does the same on its board slot
- * (RISE-0MVN2IDVL002NA9C AC2). The flip is a
- * container-safe `scaleX` close/open tween ({@link TheRisingAnimator.flipCard})
- * that takes this long end-to-end (two half-duration tweens).
+ * place once the flight lands (RISE-0MVCFRD8I007Z1W3 AC1). An adversary card
+ * played from a face-down hand instead flips **in the hand**, before it slides
+ * to its slot (RISE-0MWBX68GF0066W77 AC1). The flip is a container-safe
+ * `scaleX` close/open tween ({@link TheRisingAnimator.flipCard}) that takes
+ * this long end-to-end (two half-duration tweens).
  */
 export const RISING_FLIP_DURATION = 260;
 
@@ -71,10 +72,13 @@ export const RISING_FLIP_DURATION = 260;
 export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
 
 /**
- * Total (ms) of an animated adversary placement: the hand → slot flight plus
- * the in-place landing reveal flip (RISE-0MVN2IDVL002NA9C AC2).
+ * Total (ms) of an animated adversary placement: the in-hand turn-over flip
+ * plus the face-up hand → slot flight (RISE-0MWBX68GF0066W77 AC1/AC4).
  *
- * Browser tests await this one derived constant instead of a hardcoded
+ * The two beats run in that order — turn the card over in the hand, then slide
+ * it face-up — so the total is {@link RISING_FLIP_DURATION} +
+ * {@link RISING_ANIM_DURATION}, the same 640 ms the old landing-reveal order
+ * cost. Browser tests await this one derived constant instead of a hardcoded
  * window, so re-pacing the placement is a one-constant change.
  */
 export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
@@ -601,25 +605,27 @@ export interface PlaceOnBoardOptions {
 
 /**
  * Options for flying an adversary's played card from its hand onto a
- * shared-board slot (RISE-0MVN2IDVL002NA9C).
+ * shared-board slot (RISE-0MVN2IDVL002NA9C, re-ordered by
+ * RISE-0MWBX68GF0066W77).
  *
  * The flight itself is {@link PlaceOnBoardOptions} — the player's placement
- * entry point — plus an optional landing reveal, so both sides share one
- * motion and one audio beat.
+ * entry point — preceded by an optional in-hand turn-over, so both sides share
+ * one motion and one audio beat.
  */
 export interface PlaceAdversaryOnBoardOptions extends PlaceOnBoardOptions {
   /**
-   * When true the card flies showing the adversary's own orange deck back
-   * (`deckBackKey('adversary')`, the same back its hand and draw deck paint)
-   * and flips face-up on landing (the default face-down adversary hand). When
-   * false/absent the card flies face-up with no flip — a revealed hand is
-   * never forced back to a card back (RISE-0MVCFSM9B0019M8L).
+   * When true the card is first turned over **in the hand** (showing the
+   * adversary's own orange deck back, `deckBackKey('adversary')`, at the
+   * flip's midpoint) and then slides face-up onto the slot (the default
+   * face-down adversary hand). When false/absent the card flies face-up with
+   * no flip — a revealed hand is never forced back to a card back
+   * (RISE-0MVCFSM9B0019M8L).
    */
   readonly reveal?: boolean;
   /**
-   * Called at the landing flip's midpoint (edge-on) so the caller can swap the
-   * visible face from face-down to face-up. Ignored when {@link reveal} is
-   * false/absent.
+   * Called at the in-hand turn-over's midpoint (edge-on) so the caller can
+   * swap the visible face from face-down to face-up, while the card is still
+   * at its hand position. Ignored when {@link reveal} is false/absent.
    */
   readonly onReveal?: () => void;
 }
@@ -980,15 +986,15 @@ export class TheRisingAnimator {
     target: RisingCardTarget,
     onMidpoint?: () => void,
     onComplete?: () => void,
-  ): void {
+  ): Phaser.Tweens.Tween | undefined {
     if (this.reducedMotion) {
       onMidpoint?.();
       onComplete?.();
-      return;
+      return undefined;
     }
     const restingScaleX = (target as unknown as { scaleX?: number }).scaleX ?? 1;
     const half = RISING_FLIP_DURATION / 2;
-    this.scene.tweens.add({
+    return this.scene.tweens.add({
       targets: target as unknown as object,
       scaleX: 0,
       duration: half,
@@ -1189,20 +1195,32 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Fly an adversary's played card from its hand slot onto the chosen
-   * shared-board slot, revealing its face on landing
-   * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC4).
+   * Present an adversary's played card: turn it over **in its hand**, then
+   * slide it face-up onto the chosen shared-board slot
+   * (RISE-0MWBX68GF0066W77 AC1/AC2/AC3/AC4).
    *
-   * The flight **is** {@link placeOnBoard}: same `placeCard` snap, same
-   * {@link RISING_ANIM_DURATION} and the same `sfx-card-swap` beat, so the
-   * player's and the adversary's placements cannot diverge in pace or audio.
-   * All this entry point adds is the optional landing reveal — a
-   * container-safe {@link flipCard} over {@link RISING_FLIP_DURATION} whose
-   * midpoint lets the caller drop the card-back overlay and show the face.
+   * The two beats are deliberately ordered so a play reads as one gesture —
+   * the adversary shows its card, then lays it down:
+   *
+   * 1. **Turn over in the hand.** A container-safe {@link flipCard} over
+   *    {@link RISING_FLIP_DURATION} runs at the card's captured hand position;
+   *    its midpoint lets the caller drop the card-back overlay and show the
+   *    face while the card is still in the hand region. The card is raised to
+   *    {@link RISING_HAND_TURN_DEPTH} for the whole presentation so a
+   *    neighbouring hand card cannot hide the turn-over (AC2).
+   * 2. **Slide face-up.** Once the flip completes, the slide **is**
+   *    {@link placeOnBoard}: same `placeCard` snap, same
+   *    {@link RISING_ANIM_DURATION} and the same `sfx-card-swap` beat, so the
+   *    player's and the adversary's placements cannot diverge in pace or
+   *    audio. There is **no** landing flip — the card arrives face-up — and
+   *    the caller's `onComplete` (the landing hook) fires only once it has
+   *    landed, so the contested hold and the settled repaint keep their order
+   *    (AC4). The raised depth is settled back to the card's resting value on
+   *    landing.
    *
    * Under reduced motion the card lands instantly: no travel, no flip and no
    * added delay (the reveal is applied on the same tick), while the placement
-   * beat is unchanged from the player's placement.
+   * beat is unchanged from the player's placement (AC5).
    *
    * Fire-and-forget: nothing waits on this flight, so a caller can hand the
    * round on immediately. A missing/destroyed target is Phaser's concern, not
@@ -1211,7 +1229,9 @@ export class TheRisingAnimator {
   placeAdversaryOnBoard(options: PlaceAdversaryOnBoardOptions): Phaser.Tweens.Tween {
     const reveal = options.reveal ?? false;
     if (!reveal) {
-      // A revealed hand flies face-up: the player's placement, unchanged.
+      // A revealed hand flies face-up: the player's placement, unchanged — no
+      // card back is forced on, no flip is created and the reveal never fires
+      // (AC3).
       return this.placeOnBoard(options);
     }
     if (this.reducedMotion) {
@@ -1226,15 +1246,33 @@ export class TheRisingAnimator {
       options.onComplete?.();
       return tween;
     }
-    return this.placeOnBoard({
-      target: options.target,
-      destination: options.destination,
-      onComplete: () => {
-        // The reveal starts only once the flight has landed, mirroring the
-        // draw's flight-then-flip beat (RISE-0MVCFRD8I007Z1W3).
-        this.flipCard(options.target, options.onReveal, options.onComplete);
-      },
-    });
+
+    // Raise the card above the hand band for the turn-over (AC2). The resting
+    // depth is captured now and settled back once the card lands on the slot.
+    const depthTarget = options.target as unknown as {
+      depth?: number;
+      setDepth?: (depth: number) => void;
+    };
+    const restingDepth = depthTarget.depth ?? 0;
+    depthTarget.setDepth?.(RISING_HAND_TURN_DEPTH);
+
+    // Beat 1: turn the card over in the hand (face swapped at the midpoint).
+    // A full-motion flip always creates its leading close tween, so the
+    // optional return only widens for the reduced-motion snap handled above.
+    return this.flipCard(options.target, options.onReveal, () => {
+      // Beat 2: now slide the face-up card onto the slot. The caller's
+      // `onComplete` (the landing hook) runs at the slide's completion, never
+      // at the flip's end, so the settled repaint cannot paint over a card
+      // still in flight.
+      this.placeOnBoard({
+        target: options.target,
+        destination: options.destination,
+        onComplete: () => {
+          depthTarget.setDepth?.(restingDepth);
+          options.onComplete?.();
+        },
+      });
+    }) as Phaser.Tweens.Tween;
   }
 
   /**

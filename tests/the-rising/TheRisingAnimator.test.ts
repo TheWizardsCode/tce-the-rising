@@ -90,7 +90,7 @@ import {
 // Namespace import so AC4 can pin the animator's no-op branch by injecting a
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
-import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
 import {
   RISING_HELPER_TUCK_BADGE_DEPTH,
   RISING_HELPER_TUCK_BEAT_DURATION,
@@ -844,39 +844,111 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(soundManager.play).not.toHaveBeenCalled();
   });
 
-  it('reveals the face only once the flight lands (AC2)', () => {
+  it('turns the card over in the hand before any slide, then slides face-up with no landing flip (AC1)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const onReveal = vi.fn();
     const onComplete = vi.fn();
+    const target = { x: 10, y: 20, scaleX: 1 } as { x: number; y: number; scaleX: number };
 
     animator.placeAdversaryOnBoard({
-      target: { x: 10, y: 20, scaleX: 1 } as never,
+      target: target as never,
       destination: { x: 300, y: 400 },
       reveal: true,
       onReveal,
       onComplete,
     });
 
-    // Mid-flight the card is still face-down: no flip tween yet, and the
-    // reveal fires only after the shared flight duration.
-    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // Beat 1 is the in-place turn-over: the close tween exists **before** any
+    // placement call, the card has not moved, and the face is still hidden.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(mocks.placeCard).not.toHaveBeenCalled();
     expect(onReveal).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(target).toMatchObject({ x: 10, y: 20 });
+
+    // The flip's midpoint swaps the face while the card is still at its
+    // captured hand coordinates; the slide has not started yet.
+    const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    close.onComplete?.();
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    expect(target).toMatchObject({ x: 10, y: 20 });
+    expect(mocks.placeCard).not.toHaveBeenCalled();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+
+    // Only once the flip completes does the shared placement flight start —
+    // the one entry point, at the shared duration and SFX beat.
+    const open = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    open.onComplete?.();
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    const opts = mocks.placeCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(opts.destX).toBe(300);
+    expect(opts.destY).toBe(400);
+    expect(opts.duration).toBe(RISING_ANIM_DURATION);
+    expect((opts.sfx as Record<string, string>).start).toBe(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    // No landing flip: the card arrived face-up, so the flip tween count stays
+    // at the two halves of the in-hand turn-over.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The landing hook fires from the slide's completion.
     expect(scene.time.delayedCall).toHaveBeenCalledWith(
       RISING_ANIM_DURATION,
       expect.any(Function),
     );
-
-    // The landing beat flips the card: its midpoint swaps the face and its
-    // completion settles the placement.
     (scene.time.delayedCall.mock.calls[0][1] as () => void)();
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+  });
+
+  it('raises the flipping card above the hand band for the presentation and restores it on landing (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const setDepth = vi.fn();
+    const target = { x: 10, y: 20, scaleX: 1, depth: 0, setDepth };
+
+    animator.placeAdversaryOnBoard({
+      target: target as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+    });
+
+    // Above every hand card (the row band tops out below this) and below the
+    // face-off panel — the named band constant, never a bare number.
+    expect(RISING_HAND_TURN_DEPTH).toBeGreaterThan(RISING_FACE_OFF_DEPTH - 1);
+    expect(RISING_HAND_TURN_DEPTH).toBeLessThan(RISING_FACE_OFF_DEPTH);
+    expect(setDepth).toHaveBeenNthCalledWith(1, RISING_HAND_TURN_DEPTH);
+
+    // The flight starts only after the flip; its landing settles the depth back
+    // to the card's captured resting value.
     const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
     close.onComplete?.();
-    expect(onReveal).toHaveBeenCalledTimes(1);
     const open = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
     open.onComplete?.();
-    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(setDepth).toHaveBeenCalledTimes(1);
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(setDepth).toHaveBeenNthCalledWith(2, 0);
+  });
+
+  it('never flips a revealed hand (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const flipSpy = vi.spyOn(animator, 'flipCard');
+    const onReveal = vi.fn();
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: false,
+      onReveal,
+    });
+
+    // Plain placement flight only: no card back is forced on, no flip tween is
+    // created and the reveal callback never fires.
+    expect(flipSpy).toHaveBeenCalledTimes(0);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect(onReveal).not.toHaveBeenCalled();
   });
 
   it('flies a revealed hand face-up with no flip (AC2)', () => {
@@ -939,9 +1011,10 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   // These are green today: they pin the machinery the contested flight reuses,
   // so the implementation cannot diverge from the player's placement pace.
 
-  it('anchors a face-down contested landing on RISING_PLACE_REVEAL_MS and a revealed one on RISING_ANIM_DURATION (AC4/AC6)', () => {
-    // Face-down: the face must be on show before the placement settles, so the
-    // anchor is the flight plus the flip — never the flight alone.
+  it('anchors a face-down contested landing on RISING_PLACE_REVEAL_MS after the turn-over and slide, a revealed one on RISING_ANIM_DURATION (AC4/AC6)', () => {
+    // Face-down: the turn-over (flip) and the slide are both required before
+    // the placement settles, so the anchor is the flip plus the flight — never
+    // the flight alone, and never the flip's end.
     const hiddenScene = makeScene();
     const hiddenAnimator = new TheRisingAnimator(hiddenScene as never, null);
     const hiddenSettled = vi.fn();
@@ -951,23 +1024,26 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
       reveal: true,
       onComplete: hiddenSettled,
     });
-    expect(hiddenScene.time.delayedCall).toHaveBeenCalledWith(
-      RISING_ANIM_DURATION,
-      expect.any(Function),
-    );
+    // The flip runs first: the slide (and its completion timer) has not begun.
+    expect(hiddenScene.time.delayedCall).not.toHaveBeenCalled();
     expect(hiddenSettled).not.toHaveBeenCalled();
-    // The flight lands: the flip starts, and the settle must not fire while the
-    // face is still turning over.
-    (hiddenScene.time.delayedCall.mock.calls[0][1] as () => void)();
     const close = hiddenScene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
     close.onComplete?.();
     expect(hiddenSettled).not.toHaveBeenCalled();
     const open = hiddenScene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
     open.onComplete?.();
+    // The flip is done and the slide has started; the settle still waits for
+    // the slide to land.
+    expect(hiddenScene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+    expect(hiddenSettled).not.toHaveBeenCalled();
+    (hiddenScene.time.delayedCall.mock.calls[0][1] as () => void)();
     expect(hiddenSettled).toHaveBeenCalledTimes(1);
     // Both beats are the project's own totals — a contested hold adds no
     // hardcoded millisecond window of its own.
-    expect(RISING_PLACE_REVEAL_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+    expect(RISING_PLACE_REVEAL_MS).toBe(RISING_FLIP_DURATION + RISING_ANIM_DURATION);
 
     // Revealed: the same anchor is the flight itself; there is no flip beat.
     const openScene = makeScene();

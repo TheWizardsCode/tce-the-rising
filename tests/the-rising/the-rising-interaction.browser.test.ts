@@ -62,6 +62,7 @@ import {
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
+  RISING_HAND_TURN_DEPTH,
   RISING_HELPER_TUCK_DEPTH,
   RISING_SLOT_DEPTH,
   RISING_SLOT_FILL_ALPHA,
@@ -1157,7 +1158,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     return scene.boardRenderer.findBoardCardAtSlot('adversary', adversaryId);
   }
 
-  it('AC1/AC2 — the played card flies from its hand slot to the slot centre and reveals on landing', async () => {
+  it('AC1/AC2 — the played card is turned over in the hand, then slides face-up onto the slot centre', async () => {
     const scene = await bootScene();
     setState(scene, adversaryPlaceState());
     const layout = scene.boardRenderer.getLayout();
@@ -1179,6 +1180,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     );
 
     const placeSpy = vi.spyOn(scene.animator, 'placeAdversaryOnBoard');
+    const placeOnBoardSpy = vi.spyOn(scene.animator, 'placeOnBoard');
     const flipSpy = vi.spyOn(scene.animator, 'flipCard');
     scene.turnController.startAdversaryTurn();
 
@@ -1190,12 +1192,21 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     const card = painted!.sprite as unknown as {
       x: number;
       y: number;
+      depth: number;
       getByName(name: string): Phaser.GameObjects.GameObject | null;
     };
     expect(card.x).toBeCloseTo(handPosition.x, 0);
     expect(card.y).toBeCloseTo(handPosition.y, 0);
-    // Mid-flight the card is face-down: the adversary's orange deck back sits
-    // over the painted face (the same back its hand and deck paint).
+    // Beat 1 (turn over) comes first: the flip is running in the hand and the
+    // slide has not started yet (AC1).
+    expect(flipSpy).toHaveBeenCalledTimes(1);
+    expect(placeOnBoardSpy).not.toHaveBeenCalled();
+    // Raised above the hand band so a neighbouring hand card cannot hide the
+    // turn-over (AC2).
+    expect(card.depth).toBe(RISING_HAND_TURN_DEPTH);
+    // The card is face-down in the hand while it turns over: the adversary's
+    // orange deck back sits over the painted face (the same back its hand and
+    // deck paint).
     const overlay = card.getByName('card-back-overlay-strongbow') as
       | Phaser.GameObjects.Image
       | null;
@@ -1206,23 +1217,54 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     // hand).
     expect(overlay!.texture.key).not.toBe('card_back');
 
-    // Once the landing beat completes the overlay is gone and the card rests
-    // exactly on its slot centre.
+    // Beat 2 (slide) starts only once the turn-over completes, and the card
+    // flies face-up.
+    const slideDeadline = Date.now() + 8000;
+    while (Date.now() < slideDeadline && placeOnBoardSpy.mock.calls.length === 0) {
+      await waitMs(10);
+    }
+    expect(placeOnBoardSpy).toHaveBeenCalledTimes(1);
+    expect(flipSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      placeOnBoardSpy.mock.invocationCallOrder[0]!,
+    );
+    expect(
+      (boardCardOf(scene, 'strongbow')!.sprite as unknown as {
+        getByName(name: string): Phaser.GameObjects.GameObject | null;
+      }).getByName('card-back-overlay-strongbow'),
+    ).toBeFalsy();
+
+    // Once the slide lands the card rests exactly on its slot centre and the
+    // raised turn-over depth has been settled back. The rest threshold is the
+    // assertion's own sub-pixel window (a looser one is satisfied by the
+    // tween's last moving frame), and the depth is part of the same condition
+    // so the poll never races the completion callback.
+    const REST_TOLERANCE_PX = 0.05;
     const deadline = Date.now() + RISING_PLACE_REVEAL_MS + 8000;
     while (Date.now() < deadline) {
       const live = boardCardOf(scene, 'strongbow');
-      if (live && !(live.sprite as unknown as { getByName(n: string): unknown })
-        .getByName('card-back-overlay-strongbow')) break;
-      await waitMs(50);
+      const sprite = live?.sprite as unknown as
+        | { x: number; y: number; depth: number }
+        | undefined;
+      if (
+        sprite &&
+        Math.abs(sprite.x - expected.x) < REST_TOLERANCE_PX &&
+        Math.abs(sprite.y - expected.y) < REST_TOLERANCE_PX &&
+        sprite.depth !== RISING_HAND_TURN_DEPTH
+      ) {
+        break;
+      }
+      await waitMs(25);
     }
     const landed = boardCardOf(scene, 'strongbow');
     expect(landed).toBeTruthy();
-    const settled = landed!.sprite as unknown as { x: number; y: number; getByName(n: string): unknown };
+    const settled = landed!.sprite as unknown as { x: number; y: number; depth: number; getByName(n: string): unknown };
     expect(settled.getByName('card-back-overlay-strongbow')).toBeFalsy();
     expect(settled.x).toBeCloseTo(expected.x, 0);
     expect(settled.y).toBeCloseTo(expected.y, 0);
-    // The landing beat is a real flip, not a silent face swap.
+    // Exactly one flip — the in-hand turn-over — and no landing flip.
     expect(flipSpy).toHaveBeenCalledTimes(1);
+    // The raised turn-over depth is settled back once the card lands (AC2).
+    expect(settled.depth).toBe(0);
     // The round itself was never gated on the motion.
     expect(scene.risingState.phase).not.toBe('place');
   });
