@@ -7,7 +7,7 @@
  *
  * ## Ranked balance priorities (highest first)
  *
- * Ranks 1–3 are **hard feasibility gates**; ranks 4–5 are **optimisation
+ * Ranks 1–4 are **hard feasibility gates**; ranks 5–6 are **optimisation
  * objectives** applied lexicographically after them.
  *
  * 1. `deck-totals` — the spirit deck and the adversary deck total exactly
@@ -17,18 +17,26 @@
  *    within one card of each other (see {@link isBellCurve}).
  * 3. `gender-tilt` — women's mean strength minus men's mean strength lies in
  *    `(0, 0.5]` across all cards of both decks (Q5 option a).
- * 4. `change-direction` — minimise direction violations: an increase should
+ * 4. `era-parity` — per era chapter the Spirit point total and the Adversary
+ *    point total differ by at most {@link ERA_PARITY_THRESHOLD} (1) point, so
+ *    no chapter becomes a one-sided fight while the deck totals stay equal.
+ *    This is a guard: the committed data already satisfies it.
+ * 5. `change-direction` — minimise direction violations: an increase should
  *    land on a female card and a decrease on a male card, relative to the
  *    input strengths. This is a soft objective because the authored decks
  *    contain all-male or all-female chapters that must gain or lose a point
  *    to become bell-shaped; a hard per-card rule would make the shipped data
  *    unsatisfiable.
- * 5. `minimal-change` — fewest cards changed, then the smallest total
+ * 6. `minimal-change` — fewest cards changed, then the smallest total
  *    absolute deviation; a fully balanced input is returned unchanged.
  *
  * The solver therefore returns the least-violating assignment satisfying
- * ranks 1–3, and only then minimises changes and deviation. An infeasibility
- * result names the first of ranks 1–3 that cannot be met.
+ * ranks 1–3, and only then minimises changes and deviation. `era-parity`
+ * (rank 4) is enforced by the checker and by the solver's post-solve
+ * validation, but it is deliberately **not** part of the search's cost
+ * function yet (checker gate first, solver priority second). An infeasibility
+ * result names the first hard rank that cannot be met, and a post-solve
+ * `era-parity` failure is surfaced as a producer decision.
  *
  * ## Invariant detail keys
  *
@@ -38,6 +46,9 @@
  * - `bell-curve`: `eras` — a comma-separated list of offending
  *   `eraId:side` entries (empty when the invariant passes).
  * - `gender-tilt`: `femaleMean`, `maleMean`, `delta` (`femaleMean - maleMean`).
+ * - `era-parity`: `threshold`, `deltas` (every `eraId:delta`), `eras` — the
+ *   offending `eraId:delta` entries (empty when the invariant passes) — and
+ *   `maxAbsDelta`.
  * - `change-direction`: `violations` (count of mis-directed changes).
  * - `minimal-change`: `changedCards`, `totalDeviation`.
  *
@@ -71,6 +82,16 @@ export const SHIPPED_DECK_SIZE = 66;
 
 /** Target strength total for each deck (Q4 option b: 136 spirits / 136 adversaries). */
 export const DEFAULT_TARGET_TOTAL = 136;
+
+/**
+ * The maximum permitted absolute difference between one era chapter's Spirit
+ * strength points and its Adversary strength points (`era-parity`, hard).
+ *
+ * The shipped data sits at `|delta| <= 1` for every chapter, so this is a
+ * guard against a future strength edit tilting one chapter while the deck
+ * totals stay equal — not a rebalancing target.
+ */
+export const ERA_PARITY_THRESHOLD = 1;
 
 /**
  * The default strength target for a deck of the given per-side size,
@@ -134,6 +155,7 @@ export type BalanceInvariantId =
   | 'deck-totals'
   | 'bell-curve'
   | 'gender-tilt'
+  | 'era-parity'
   | 'change-direction'
   | 'minimal-change';
 
@@ -284,6 +306,7 @@ export function checkBalance(input: BalanceInput): BalanceReport {
     checkDeckTotals(totals, target),
     checkBellCurve(layout, input.strengths),
     checkGenderTilt(layout, input.strengths),
+    checkEraParity(layout, input.strengths),
     checkChangeDirection(layout, baseline, input.strengths),
     checkMinimalChange(changes),
   ];
@@ -384,7 +407,7 @@ export function solveBalance(input: BalanceInput): BalanceSolveResult {
     );
   }
 
-  // Ranks 4–5 (soft objectives): the full search minimises direction
+  // Ranks 5–6 (soft objectives): the full search minimises direction
   // violations first, then changed cards and deviation. Violations are
   // unavoidable where an all-male/all-female chapter must move against the
   // direction rule to become bell-shaped.
@@ -435,6 +458,15 @@ export function solveBalance(input: BalanceInput): BalanceSolveResult {
   });
   if (!report.ok) {
     const unmet = report.checks.find((check) => !check.passed);
+    if (unmet?.id === 'era-parity') {
+      return infeasible(
+        'era-parity',
+        'The solver does not yet include per-era parity in its search, and its ' +
+          'least-change assignment leaves an era outside the ' +
+          `${ERA_PARITY_THRESHOLD}-point band: ${unmet.reason} ` +
+          'A parity-preserving rebalance is a producer decision.',
+      );
+    }
     return infeasible(
       unmet?.id ?? 'bell-curve',
       'The solved assignment is not valid for the supplied card ids (an id ' +
@@ -1099,7 +1131,58 @@ function checkGenderTilt(
   };
 }
 
-/** Rank 4: increases must land on female cards, decreases on male cards. */
+/** Rank 4: every era chapter's Spirit and Adversary point totals stay within one point. */
+function checkEraParity(
+  layout: BalanceLayout,
+  strengths: Readonly<Record<string, BalanceStrength>>,
+): BalanceInvariantResult {
+  const order: string[] = [];
+  const points = new Map<string, { spirit: number; adversary: number }>();
+
+  for (const era of layout.eraSides) {
+    let entry = points.get(era.eraId);
+    if (entry === undefined) {
+      entry = { spirit: 0, adversary: 0 };
+      points.set(era.eraId, entry);
+      order.push(era.eraId);
+    }
+    for (const card of era.cards) {
+      entry[era.side] += strengths[card.id];
+    }
+  }
+
+  const deltas: string[] = [];
+  const offenders: string[] = [];
+  let maxAbsDelta = 0;
+  for (const eraId of order) {
+    const entry = points.get(eraId)!;
+    const delta = entry.spirit - entry.adversary;
+    deltas.push(`${eraId}:${delta}`);
+    maxAbsDelta = Math.max(maxAbsDelta, Math.abs(delta));
+    if (Math.abs(delta) > ERA_PARITY_THRESHOLD) {
+      offenders.push(`${eraId}:${delta}`);
+    }
+  }
+
+  const passed = offenders.length === 0;
+  return {
+    id: 'era-parity',
+    passed,
+    reason: passed
+      ? `Every era chapter keeps its Spirit and Adversary point totals within ` +
+        `${ERA_PARITY_THRESHOLD} point of each other.`
+      : `Era chapter(s) whose Spirit-vs-Adversary point difference exceeds ` +
+        `${ERA_PARITY_THRESHOLD}: ${offenders.join(', ')}.`,
+    detail: {
+      threshold: ERA_PARITY_THRESHOLD,
+      deltas: deltas.join(','),
+      eras: offenders.join(','),
+      maxAbsDelta,
+    },
+  };
+}
+
+/** Rank 5: increases must land on female cards, decreases on male cards. */
 function checkChangeDirection(
   layout: BalanceLayout,
   baseline: Readonly<Record<string, BalanceStrength>>,
@@ -1127,7 +1210,7 @@ function checkChangeDirection(
   };
 }
 
-/** Rank 5: the assignment must not differ from its baseline. */
+/** Rank 6: the assignment must not differ from its baseline. */
 function checkMinimalChange(changes: BalanceChangeSummary): BalanceInvariantResult {
   const passed = changes.changedCards === 0 && changes.totalDeviation === 0;
   return {

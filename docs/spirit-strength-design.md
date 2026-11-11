@@ -141,6 +141,27 @@ same **138** points (the 67-card target preserving the shipped 136/66 density;
 
 Totals: **spirits 138** (67 cards) and **adversaries 138** (67 cards).
 
+### Per-era Spirit-vs-Adversary parity
+
+A hard constraint keeps every chapter a fair fight: within each era chapter the
+Spirit point total and the Adversary point total differ by at most **1** point
+(`|spiritPoints(era) - adversaryPoints(era)| <= 1`). It is the `era-parity`
+invariant in `src/TheRisingBalance.ts`, with its threshold exported as
+`ERA_PARITY_THRESHOLD`. The guard test
+`tests/the-rising/TheRisingBalanceGuard.test.ts` pins the committed data and
+rejects an edit that pushes one era to a delta of 2; `npm run balance:strength`
+reports the invariant and every era's delta.
+
+| Era chapter | Spirit points | Adversary points | Delta (spirit - adversary) |
+|---|---|---|---|
+| `norman-lordship` | 19 | 19 | 0 |
+| `gaelic-resurgence` | 20 | 20 | 0 |
+| `plantation-cromwell` | 20 | 21 | -1 |
+| `penal-united-irishmen` | 19 | 18 | +1 |
+| `union-emancipation-famine` | 21 | 20 | +1 |
+| `fenians-land-war-home-rule` | 21 | 21 | 0 |
+| `road-to-the-rising` | 18 | 19 | -1 |
+
 ### The mechanical re-assignment rule and its ranked priorities
 
 The strengths are not a hand-tuned list. `npm run balance:strength`
@@ -160,13 +181,18 @@ Ranked priorities, highest first:
 3. **Gender tilt** — the women’s mean strength sits above the men’s by more than
    0 and at most 0.5, measured over **all 134 cards** (Q5 option a). As shipped:
    women **2.154** (13 cards), men **2.050** (121 cards), delta **+0.104**.
-4. **Change direction** — increases land on female cards and decreases on male
+4. **Per-era Spirit-vs-Adversary parity** — within each era chapter the Spirit
+   and Adversary point totals stay within **1** point of each other, so a
+   future edit cannot make one chapter one-sided while both deck totals stay
+   equal. This is a hard checker gate (`era-parity`); the solver validates its
+   result against it but does not yet optimise for it.
+5. **Change direction** — increases land on female cards and decreases on male
    ones. 19 of the 26 changes follow that rule; the 7 male cards that gain
    strength do so because their chapter’s only low-strength cards are male and
    the bell curve outranks the direction rule. The solver **minimises** those
    violations rather than eliminating them, and they are recorded here rather
    than glossed over.
-5. **Minimal change** — fewest cards re-assigned, then the smallest total
+6. **Minimal change** — fewest cards re-assigned, then the smallest total
    absolute deviation from the previous authored values.
 
 The pass (RISE-0MVPZ33MJ002CRJC) re-assigned 26 cards. The content rebalance

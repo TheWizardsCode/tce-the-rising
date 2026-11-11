@@ -656,7 +656,8 @@ audit.
 
 The 67-spirit roster and 67-adversary deck must stay balanced: equal strength
 points per deck (138 each), a bell-shaped 1/2/3 distribution in every era
-chapter on both sides, and a women's mean strength slightly above the men's
+chapter on both sides, a per-era Spirit-vs-Adversary point difference of at
+most 1, and a women's mean strength slightly above the men's
 (`0 < difference <= 0.5`). The solver and its invariants live in
 `src/TheRisingBalance.ts`; `npm run balance:strength` is the designer-facing
 command that reports what is out of balance and what the fix would be.
@@ -668,9 +669,10 @@ npm run balance:strength -- --json        # machine-readable report
 ```
 
 The report shows the ranked invariants on the current data (deck totals, per-era
-bell curve, gender tilt, change direction and minimal change), the per-card
-before/after diff, the per-era summary (1/2/3 counts, points, delta and
-bell-curve pass/fail per side), the deck totals and the women's/men's means.
+bell curve, gender tilt, per-era Spirit-vs-Adversary parity, change direction
+and minimal change), the per-card before/after diff, the per-era summary
+(1/2/3 counts, points, delta, bell-curve pass/fail per side and each era's
+Spirit-vs-Adversary delta), the deck totals and the women's/men's means.
 
 On already-balanced data the command prints "No changes needed", writes
 nothing and exits `0`, so it is safe to run repeatedly.

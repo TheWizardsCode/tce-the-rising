@@ -209,6 +209,24 @@ describe('TheRisingBalanceToolkit — the report view', () => {
     expect(view.tiltAfter?.delta).toBeCloseTo(13 / 6 - 11 / 6, 10);
   });
 
+  it("reports each era's Spirit-vs-Adversary point parity, before and after", () => {
+    const view = buildBalanceView(unbalancedDeck(), { targetTotal: TARGET });
+
+    expect(view.eraParity).toHaveLength(1);
+    expect(view.eraParity[0]).toMatchObject({
+      eraId: ERA_ID,
+      eraTitle: ERA_TITLE,
+      spiritPointsBefore: 11,
+      adversaryPointsBefore: 12,
+      deltaBefore: -1,
+      okBefore: true,
+      spiritPointsAfter: 12,
+      adversaryPointsAfter: 12,
+      deltaAfter: 0,
+      okAfter: true,
+    });
+  });
+
   it('reports a structured infeasibility without inventing an assignment', () => {
     const view = buildBalanceView(balancedDeck(), { targetTotal: 99 });
 
@@ -238,8 +256,10 @@ describe('TheRisingBalanceToolkit — rendering', () => {
 
     expect(output).toContain('[FAIL] 1 deck-totals');
     expect(output).toContain('[PASS] 2 bell-curve');
+    expect(output).toContain('[PASS] 4 era-parity');
     expect(output).toContain('Per-card diff');
     expect(output).toContain('Per-era summary');
+    expect(output).toContain('Per-era Spirit-vs-Adversary parity');
     expect(output).toContain(view.diffs[0]!.name);
     expect(output).toContain('2 -> 3');
     expect(output).toContain('Deck totals');
