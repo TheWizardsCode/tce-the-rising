@@ -300,7 +300,12 @@ describe('the committed strategic baselines ran the attrition ruleset', () => {
       ),
     ) as {
       generation: {
-        ruleset: { attrition: boolean; supportSweep: boolean; timelineVictory: boolean };
+        ruleset: {
+          attrition: boolean;
+          supportSweep: boolean;
+          timelineVictory: boolean;
+          loserAttenuation: boolean;
+        };
       };
       player: {
         policy: string;
@@ -316,6 +321,10 @@ describe('the committed strategic baselines ran the attrition ruleset', () => {
     expect(report.generation.ruleset.attrition).toBe(true);
     expect(report.generation.ruleset.supportSweep).toBe(true);
     expect(report.generation.ruleset.timelineVictory).toBe(true);
+    // The loser-attenuation ruleset is part of that shipped configuration
+    // (RISE-0MW9NLYJV00113AC): the payload names the flag it measured rather
+    // than leaving it to the reproduce command alone.
+    expect(report.generation.ruleset.loserAttenuation).toBe(true);
     // The trigger readings the baseline pins are the armed/disarmed pair.
     expect(report.player.policy).toBe('strategic');
     expect(report.player.trigger.armed.deepStackThreshold).toBe(report.player.deepStackThreshold);

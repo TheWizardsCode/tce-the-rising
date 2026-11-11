@@ -836,6 +836,10 @@ export function buildReport(
      * reproduce command and the ruleset flags the measurement actually ran
      * under. The command is reconstructed from the parsed options and the
      * mechanic read back from the matches, never hand-written.
+     *
+     * Every flag in the command is mirrored here, so the payload names the
+     * ruleset it measured instead of leaving a synonym behind in a string a
+     * later flag flip cannot reinterpret (RISE-0MW9NLYJV00113AC).
      */
     generation: {
       script: 'scripts/rising-cadence-report.ts',
@@ -845,6 +849,7 @@ export function buildReport(
         attrition: getFaceOffAttrition(),
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
+        loserAttenuation: getFaceOffLoserAttenuation(),
       },
     },
     /**
@@ -1489,6 +1494,7 @@ export interface WeightSensitivityReport {
       readonly attrition: boolean;
       readonly supportSweep: boolean;
       readonly timelineVictory: boolean;
+      readonly loserAttenuation: boolean;
     };
   };
   readonly seeds: number;
@@ -1685,6 +1691,7 @@ export function buildWeightSensitivityReport(
         attrition: getFaceOffAttrition(),
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
+        loserAttenuation: getFaceOffLoserAttenuation(),
       },
     },
     seeds: options.seeds,

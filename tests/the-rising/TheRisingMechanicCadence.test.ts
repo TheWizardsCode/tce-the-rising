@@ -44,9 +44,11 @@ import {
 // This suite measures the **shipped** ruleset: support-sweep, attrition,
 // timeline-victory and loser attenuation all default on. The strategic-opponent
 // baselines were re-pointed to that ruleset in a clean-commit regeneration
-// (RISE-0MWA79PZU0021TG0), and re-measured again under the immobility end
-// (RISE-0MW7V58ZP0058NMI); the legacy-ruleset pin is gone, so the sweep below
-// and the committed payload describe the same game.
+// (RISE-0MWA79PZU0021TG0), re-measured again under the immobility end
+// (RISE-0MW7V58ZP0058NMI), and re-recorded once more when the loser-attenuation
+// ruleset became the shipped default (RISE-0MW9NLYJV00113AC); the legacy-ruleset
+// pin is gone, so the sweep below and the committed payload describe the same
+// game.
 
 
 /** The committed 250-seed batch — the same batch the legacy sweep tests use. */
@@ -63,6 +65,13 @@ interface CommittedStrategicBaseline {
   readonly mechanic: ProgressionMechanic;
   readonly seeds: number;
   readonly seedPrefix: string;
+  /** The ruleset flags the payload records it was measured under. */
+  readonly generation: {
+    readonly ruleset: {
+      readonly progressionMechanic: ProgressionMechanic;
+      readonly loserAttenuation: boolean;
+    };
+  };
   readonly player: {
     readonly policy: string;
     readonly trigger: {
@@ -118,6 +127,11 @@ function expectMatchesCommittedBaseline(
   expect(committed.mechanic).toBe(sweep.cadence.mechanic);
   expect(committed.seeds).toBe(SWEEP_SEEDS.length);
   expect(committed.seedPrefix).toBe('rising-sweep');
+  // The payload names the ruleset it was measured under, and this suite
+  // measures the **shipped** default (RISE-0MW9NLYJV00113AC): loser
+  // attenuation on, with no legacy pin in this file to reinterpret it.
+  expect(committed.generation.ruleset.loserAttenuation).toBe(true);
+  expect(committed.generation.ruleset.progressionMechanic).toBe(mechanic);
   // The reference opponent really is the strategic one (AC1/AC4).
   expect(committed.player.policy).toBe('strategic');
   expect(committed.cadence.matches).toBe(sweep.matches);

@@ -310,7 +310,8 @@ interface CurrentConfigReport {
       readonly attrition: boolean;
       readonly supportSweep: boolean;
       readonly timelineVictory: boolean;
-      // Optional: older committed payloads record it only in the command.
+      // Optional: the legacy-single payload predates the field and names the
+      // flag in the command only (RISE-0MW9NLYJV00113AC).
       readonly loserAttenuation?: boolean;
     };
   };
@@ -355,11 +356,15 @@ describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => 
       expect(report.generation.ruleset.attrition).toBe(true);
       expect(report.generation.ruleset.supportSweep).toBe(true);
       expect(report.generation.ruleset.timelineVictory).toBe(true);
-      if (report.generation.ruleset.loserAttenuation !== undefined) {
+      // The face-off loser ruleset is part of the configuration this baseline
+      // measures (RISE-0MW9NLYJV00113AC): the re-recorded **strategic**
+      // payloads name it in the structured block, so a later default flip
+      // cannot silently reinterpret them. The legacy-single sweep is a
+      // different measurement and still records it in the command only.
+      if (policy === 'strategic') {
         expect(report.generation.ruleset.loserAttenuation).toBe(true);
       }
-      // The command records loser attenuation explicitly even where the
-      // structured block predates the field.
+      // The command records loser attenuation explicitly in every payload.
       expect(report.generation.command).toContain(
         'VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true',
       );
