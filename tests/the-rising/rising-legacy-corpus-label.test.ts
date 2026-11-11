@@ -213,13 +213,13 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    'a33872b37a3277afcf04b858f7baee35944b068d8def544cd1173ae2bdeb46ab',
+    '442f60742bb76c55a0c66ba839c252bec10d7f1b923801ae09ffeb4ca23fe6b5',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    'af6ba39fb3260258ef96faeb53ed72aa4933a343a4728752efd59866569c2e68',
+    'a295c43995cebf7e8afa1788fc8a8c741f906f90fcd81c935a705035bdd46b23',
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    '8be3d43fc035231ff261552c6e441242cf84010324bd4c0eaf6c02b9a1a746d8',
+    '71acd4b2aba9597026645f248bfcead61329def4c417f0d3a592deae7d14e38d',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    'ddc6707de1448c4312c3395386d85cce31f0766c751dd1adf9268a18ecdbdffe',
+    'f8d97b39c719c7b54250f5bcf19ef7c11f65499f0f7e39c2147681007a6cb470',
   'docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json':
     'c54b19df1e82c888f11fb0c870a27b49e50dc38a9fd81f257ec436b35e6cf059',
   'docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.json':
