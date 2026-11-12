@@ -213,17 +213,20 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    '442f60742bb76c55a0c66ba839c252bec10d7f1b923801ae09ffeb4ca23fe6b5',
+    'd0c63bea0b11cae1effbe292b323a6ecccfc6b4312a7e714f6c4b33fdb8ed5df',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
     'a295c43995cebf7e8afa1788fc8a8c741f906f90fcd81c935a705035bdd46b23',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
   // measured figures are unchanged; the pins track the deliberate re-record.
+  // RISE-0MW7V58ZP0058NMI (2026-11-12, Q2=A): the payloads were re-measured
+  // once more because the completed whole-timeline wall is now an end trigger,
+  // moving the end-reason split and the cadence figures.
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'bc346eb9cdb9081c4592e82b442b9094601ea13ce8d37a4e0b3296b06a9ec341',
+    'cf16d9208caa5c84a7c9d8b4b26253ed011adebde66eebe329ea0e91371e5149',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '76f81cfd85546907f9aa4f6b96ee66324ff3dbfaafc9b36a27807e8f848d8cd7',
+    '62aeceeb0f2198b46ef400f6b810269a7f642346783731a783a6e4f121a216e1',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
